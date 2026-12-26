@@ -841,8 +841,8 @@ mutants:
     invariant: INV-AGT-01
     file: apps/core/src/api/entities_api/services/assistants_service.py
     edits:
-      - find: "        if db_asst.owner_id is None and is_associated:\n"
-        replace: "        if is_associated:\n"
+      - find: "        if db_asst.owner_id is not None and db_asst.owner_id == user_id:\n            return  # the owner: no association is read\n"
+        replace: "        if db_asst.owner_id == user_id or any(u.id == user_id for u in db_asst.users):\n            return\n"
     tests: [test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant]
     rationale: Users an assistant is shared with may change or delete it.
 

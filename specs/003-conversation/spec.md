@@ -21,11 +21,10 @@ Where the code does not keep a rule, the rule still stands and the shortfall is 
 
 **Updated 2026-12-26**: the passages marked "from dev at e0e16e4" were reverse engineered from
 `dev` at e0e16e4 (the message and scratchpad routes, thread records, what deletion removes, the
-thread purge). The same pass found behaviour that breaks a rule of this context. Each such place
-names a proposed gap id (GAP-151, GAP-153, GAP-155, GAP-156; GAP-154 and GAP-157 to GAP-159 are
-[002](../002-identity-access/spec.md)'s) and has a task in [tasks.md](tasks.md), Phase 13. These
-gaps are not in the catalogue yet, so [contracts/invariants.md](contracts/invariants.md) does not
-show them.
+thread purge). The same pass found behaviour that breaks a rule of this context, with a task for
+each in [tasks.md](tasks.md), Phase 13. GAP-151 (INV-CNV-01), GAP-153 (INV-CNV-10) and GAP-155
+(INV-CNV-12) are closed; a passage that names GAP-156 says what is not kept yet (GAP-157 is
+[002](../002-identity-access/spec.md)'s), and those gaps are not in the catalogue.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -58,8 +57,7 @@ the platform's most direct data breach (GAP-01 was critical; closed 2026-12-11).
    `materialized` (whether it holds a user message). Neither route is paged.
 6. (from dev at e0e16e4) **Given** any user id, **When** A creates a thread with it as a
    participant, **Then** the thread appears in that user's list, and the answer to A carries that
-   user's email and full name (not as it should be: GAP-154, FR-020 of
-   [002](../002-identity-access/spec.md)).
+   user's id alone (INV-IAM-14 of [002](../002-identity-access/spec.md)).
 
 ---
 
@@ -93,8 +91,8 @@ keeps_the_metadata or participant_list or only_the_fields or create_route"`.
 7. (from dev at e0e16e4) **Given** A's thread, **When** A deletes it, **Then** its messages, its
    participants, its repository binding, its coding workspace, its scratchpad record and its
    history in Redis go with it; its Runs stay, naming a thread that is gone.
-8. (from dev at e0e16e4) **Given** a thread whose owner's account was erased, **Then** it has no
-   owner and nobody may change or delete it. Today each participant may (GAP-151).
+8. **Given** a thread whose owner's account was erased, **Then** it has no owner and nobody may
+   change it, delete it, post on it or run on it; its participants still read it (INV-CNV-01).
 
 ---
 
@@ -133,9 +131,9 @@ deletes messages by sender (GAP-03 was high; closed 2026-12-12).
    **Then** the history that Redis holds is the thread's end and begins at the same message for
    fifty more, whoever adds them and whether it was read from the database or appended to
    (INV-CNV-10).
-8. (from dev at e0e16e4) **Given** A's message, **When** A deletes it, **Then** no list shows it
-   and no model is sent it again. The list does; the copy in Redis keeps it, and a Run that reads
-   the copy still sends it (GAP-153).
+8. **Given** A's message, **When** A deletes it, **Then** no list shows it and no model is sent
+   it again, also when a load of the copy in Redis was under way; **Given** that the copy cannot
+   be dropped, **Then** the request answers 503 and nothing is deleted (INV-CNV-10).
 9. (from dev at e0e16e4) **Given** A's thread, **When** A posts to `POST /v1/messages/assistant`,
    **Then** one complete message is stored with the body's role, content and assistant and A as
    its sender, whatever the body's `is_last_chunk`. Its `meta_data`, `tool_call_id`, `tool_id`
@@ -217,8 +215,9 @@ that thread's owner.
 - (from dev at e0e16e4) The thread purge (`daemons/purge_orphaned_threads.py`, hourly) deletes a
   thread that was never used (no message, no Run) seven days after it was created
   (`ABANDONED_THREAD_RETENTION_DAYS`), and a thread without an owner, with its messages, thirty
-  days after it was created (`ORPHAN_THREAD_RETENTION_DAYS`); a thread kept by an erasure is such
-  a thread (GAP-159 of [002](../002-identity-access/spec.md)).
+  days after it was created (`ORPHAN_THREAD_RETENTION_DAYS`). A thread that an erasure kept is
+  such a thread, and its thirty days run from the erasure (INV-IAM-16 of
+  [002](../002-identity-access/spec.md)).
 - (from dev at e0e16e4) `MessageCreate` allows `content` to be a list of parts, but the column is
   text: a list answers 500 (task T037). The SDK sends a string with attachments.
 - (from dev at e0e16e4) The message routes write no erasure fence (GAP-157 of
@@ -272,13 +271,14 @@ that thread's owner.
   once. Invariant: INV-CNV-11.
 - **FR-012** (a deletion reaches the model, from dev at e0e16e4): A message that was deleted MUST
   NOT be sent to a model again, so the copy of its thread in Redis MUST lose it. Invariant:
-  INV-CNV-10 ("all of them or its end", of the thread's own messages). Not kept: GAP-153.
+  INV-CNV-10.
 - **FR-013** (nobody inherits a thread, from dev at e0e16e4): A thread whose owner was erased
   MUST NOT be changed, deleted or run on by anyone; its participants keep what they had, which is
-  to read it. Invariant: INV-CNV-01. Not kept: GAP-151.
+  to read it. Invariant: INV-CNV-01.
 - **FR-014** (cost by the thread, from dev at e0e16e4): Reading, listing and deleting a thread's
   history MUST cost in proportion to that thread, not to all threads, and one call of a list route
-  MUST return a bounded number of rows. Not kept: GAP-155 (proposed INV-CNV-12).
+  MUST return a bounded number of rows. Invariant: INV-CNV-12 (the cost of a history). Not kept:
+  the list routes that no bound limits (task T038).
 - **FR-015** (kept or refused, from dev at e0e16e4): A message route MUST store every field it
   accepts, or refuse it with 4xx; a body it cannot store MUST NOT answer 500. Not kept: GAP-156
   (proposed INV-CNV-13).
@@ -286,8 +286,8 @@ that thread's owner.
   be readable and writable by its owner alone, MUST expire a stated time after the last write and
   MUST be purged with the scratchpad.
 - **FR-017** (retention, from dev at e0e16e4): A thread MUST NOT be removed by housekeeping
-  except as stated: never used for seven days, or without an owner for thirty days (today counted
-  from its creation: GAP-159).
+  except as stated: never used for seven days, or without an owner for thirty days, counted from
+  the erasure that left it without one.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -302,12 +302,14 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 11 conversation invariants are proved by at least one test (30 test functions, 2 of
-  them on a MySQL server); checked by `test_registry.py`.
+- **SC-001**: All 12 conversation invariants are proved by at least one test (30 test functions
+  at 2026-12-24, 2 of them on a MySQL server, and those added on 2026-12-26 in
+  `test_erasure_content.py`, `test_prompt_cache.py` and `test_conversation.py`, one of them on a
+  MySQL server); checked by `test_registry.py`.
 - **SC-002**: All required conversation mutants are killed (11 at baseline, 14 since GAP-01
   was closed, 22 since the other four gaps were, 29 since the side findings of the second
   convergence pass were fixed, 30 since GAP-78 was closed, 36 since GAP-89 was closed, 41 with
-  INV-CNV-11); checked by
+  INV-CNV-11, 45 since 2026-12-26); checked by
   `python mutation/run_kill_list.py --context conversation`.
 - **SC-003**: After remediation, the 5 gaps of the baseline (GAP-01 critical, GAP-02 and GAP-03
   high, GAP-11 medium, GAP-12 low) are closed, each detected by its strict expected failure
@@ -315,11 +317,10 @@ Full model: [data-model.md](data-model.md).
   2026-12-12. This context's part of GAP-78 (medium: the second of two requests to delete one thread
   answered 500) was registered and closed on 2026-12-22, and GAP-89 (medium: the first answer after a
   pause was given without the conversation before it) on 2026-12-23; none of these remains open. The
-  pass of 2026-12-26 raised GAP-151, GAP-153, GAP-155 and GAP-156, which are open and not yet
-  catalogued.
-- **SC-005**: No model context holds a deleted message (not met: GAP-153).
-- **SC-006**: No history statement of the message service reads rows of another thread (not met:
-  GAP-155).
+  pass of 2026-12-26 raised GAP-151, GAP-153 and GAP-155, registered and closed the same day, and
+  GAP-156, which is open and not yet catalogued.
+- **SC-005**: No model context holds a deleted message.
+- **SC-006**: No history statement of the message service reads rows of another thread.
 - **SC-004**: A stranger's read, list, change or delete of a thread, and a stranger's use of its
   messages, is indistinguishable from the same call on a missing thread or message (INV-IAM-08;
   GAP-10 of [002](../002-identity-access/spec.md), closed on 2026-12-12).

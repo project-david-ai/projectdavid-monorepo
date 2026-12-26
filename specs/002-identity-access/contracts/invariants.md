@@ -11,17 +11,17 @@ Aggregates: User, ApiKey, AccountErasure.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 12 | 1 | 0 | 13 |
+| aggregate | 15 | 1 | 0 | 16 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 14 | 1 | 0 | 15 |
+| **all** | 17 | 1 | 0 | 18 |
 
-56 test functions prove them, 1 open gap touches them (6 closed) and 76 mutants are required to be killed.
+66 test functions prove them, 1 open gap touches them (9 closed) and 90 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_assistants.py test_coding_agent.py test_conversation.py test_execution_authority_boundaries.py test_iam.py test_inference_accounting.py test_knowledge.py test_mysql_meetings.py test_openai_compat.py test_runs.py
+python -m pytest test_assistants.py test_coding_agent.py test_conversation.py test_erasure_content.py test_execution_authority_boundaries.py test_iam.py test_inference_accounting.py test_knowledge.py test_mysql_meetings.py test_openai_compat.py test_prompt_cache.py test_runs.py
 python mutation/run_kill_list.py --context identity
 python -m pytest test_registry.py
 ```
@@ -140,6 +140,33 @@ The hash of the service's own key is computed once. The one key that Core's own 
 - Closed gaps: GAP-83 (medium)
 - Mutants: M-IAM12-01 to M-IAM12-08
 
+### INV-IAM-13: aggregate AccountErasure, enforced
+
+An erasure that began can complete once the account's own work has ended: no record of another account holds it open. A Run that another account made on an assistant or a thread of the erased account, also after the share was taken back, keeps its record, without the tool declarations and resources that it had copied from an assistant that goes.
+
+- Code: `apps/core/src/api/entities_api/services/account_erasure.py::erase_user`, `apps/core/src/api/entities_api/services/erasure_content.py::erase_shared_content`
+- Tests: `test_erasure_content.py::test_a_run_of_another_account_on_the_owners_thread_holds_no_erasure_open`, `test_erasure_content.py::test_an_erasure_completes_although_another_account_ran_the_shared_assistant`
+- Closed gaps: GAP-150 (high)
+- Mutants: M-IAM13-01 to M-IAM13-03
+
+### INV-IAM-14: aggregate User, enforced
+
+A read of a thread tells a caller no profile but their own: every other participant is shown by id alone, so naming a user's id in a thread tells nobody that user's email address or name.
+
+- Code: `apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed`
+- Tests: `test_erasure_content.py::test_naming_a_user_in_a_thread_tells_nobody_their_email_or_name`
+- Closed gaps: GAP-154 (high)
+- Mutants: M-IAM14-01
+
+### INV-IAM-16: aggregate AccountErasure, enforced
+
+After an erasure nobody can read, or send to a model, what only the erased account wrote. Its messages, the replies and tool outputs of its Runs, the metadata and tool resources of its threads and its assistants, shared or not, are removed. A thread that another account takes part in, wrote in or ran on is kept with the other accounts' messages, managed by nobody (INV-CNV-01), and the retention purge takes it a stated time after the erasure, not after the thread was made. No history of a thread that it took from is kept in Redis.
+
+- Code: `apps/core/src/api/entities_api/services/erasure_content.py::holdings`, `apps/core/src/api/entities_api/services/erasure_content.py::erase_shared_content`, `apps/core/src/api/entities_api/services/account_erasure.py::erase_user`, `apps/core/src/api/entities_api/services/message_service.py::submit_tool_output_internal`, `apps/core/src/api/entities_api/services/native_execution_service.py::submit_tool_output`, `apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_orphaned_threads`
+- Tests: `test_erasure_content.py::test_a_kept_thread_holds_nothing_that_only_the_erased_account_wrote`, `test_erasure_content.py::test_a_kept_thread_is_purged_a_stated_time_after_the_erasure`, `test_erasure_content.py::test_an_erasure_completes_although_another_account_ran_the_shared_assistant`, `test_erasure_content.py::test_the_purge_passes_over_batches_of_threads_that_are_not_due`, `test_erasure_content.py::test_the_tool_outputs_of_an_erased_accounts_runs_leave_another_accounts_thread`, `test_erasure_content.py::test_the_tool_outputs_that_core_writes_record_their_run`, `test_prompt_cache.py::test_a_tool_message_of_a_chat_records_its_run`, `test_prompt_cache.py::test_an_erasure_fences_the_histories_that_it_takes_from`
+- Closed gaps: GAP-159 (high)
+- Mutants: M-IAM16-01 to M-IAM16-10
+
 ### PI-02: process across identity, runs, ledger, accounting, enforced
 
 Account erasure starts with a durable quarantine: one idempotent transaction writes the pending receipt and revokes every key (protected ones included) without deleting data, after which authentication, run admission, ledger admission and accounting all refuse new work for that account while other tenants are unaffected.
@@ -191,6 +218,9 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-77 | medium | INV-IAM-11 | While Core checked an API key, it answered nobody else | Closed 2026-12-22 (spec 002 T021): the check runs in a worker thread, at most one per processor at once. The same twelve checks now hold up another request for 35 milliseconds at most, and they end in 1.9 seconds instead of 3.4, because both processors work on them. What a check costs a processor has not changed. | `test_iam.py::test_another_request_is_answered_while_a_key_is_checked`, `test_iam.py::test_no_part_of_a_key_check_runs_on_the_event_loop`, `test_iam.py::test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest`, `test_iam.py::test_no_coroutine_of_core_computes_the_hash_of_a_key` |
 | GAP-78 | medium | PI-22, PI-02, INV-IAM-06, INV-INF-05, INV-CNV-01 | Two requests that met on MySQL could end with an error for one of them | Closed 2026-12-22 (001 T043, spec 002 T022, 003 T029, 006 T019, 007 T019): every pair of these requests, and every writer of a Run beside the owner's cancel, another worker and itself, now meets at each step of both, on the MySQL image that the platform ships, with every change to the repository. What the two leave must be what they leave one after the other. | `test_mysql_meetings.py::test_a_writer_of_a_run_meets_another_worker`, `test_mysql_meetings.py::test_an_application_asks_for_accounts_twice_at_a_time`, `test_mysql_meetings.py::test_the_deletions_of_two_accounts_begin`, `test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works`, `test_mysql_meetings.py::test_the_revocation_of_a_provider_key_meets`, `test_mysql_meetings.py::test_the_deletion_of_a_thread_meets` |
 | GAP-83 | medium | INV-COD-37, INV-IAM-12 | A coding Run lost a second of its own at every call | Closed 2026-12-23 (spec 016 T111, spec 002 T023): the same step takes about 0.3 seconds, most of it the writes of the Run's record. The pause stays for every other Run, because nobody wrote down what it is for. | `test_coding_model_calls.py::test_a_coding_run_goes_from_a_result_to_its_next_call_at_once`, `test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process`, `test_iam.py::test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time` |
+| GAP-150 | high | INV-IAM-13 | Another account's Run holds an erasure open for good | Closed 2026-12-26 (spec 002 T024): the erasure counts no other account's Runs. It keeps their records and empties the tool declarations and resources that they had copied from the assistants that go. | `test_erasure_content.py::test_an_erasure_completes_although_another_account_ran_the_shared_assistant`, `test_erasure_content.py::test_a_run_of_another_account_on_the_owners_thread_holds_no_erasure_open` |
+| GAP-154 | high | INV-IAM-14 | Naming a user in a thread tells their email address and full name | Closed 2026-12-26 (spec 002 T031): a thread read carries the caller's own profile and the ids of the others. | `test_erasure_content.py::test_naming_a_user_in_a_thread_tells_nobody_their_email_or_name` |
+| GAP-159 | high | INV-IAM-16 | Erasure leaves what only the erased account wrote in what it had shared | Closed 2026-12-26 (spec 002 T025, owner's decision under principles I and II): as the remediation says; a kept thread's metadata holds the time of the erasure (erasure_orphaned_at), from which the purge counts. | `test_erasure_content.py::test_a_kept_thread_holds_nothing_that_only_the_erased_account_wrote`, `test_erasure_content.py::test_the_tool_outputs_of_an_erased_accounts_runs_leave_another_accounts_thread`, `test_erasure_content.py::test_the_tool_outputs_that_core_writes_record_their_run`, `test_erasure_content.py::test_a_kept_thread_is_purged_a_stated_time_after_the_erasure`, `test_erasure_content.py::test_the_purge_passes_over_batches_of_threads_that_are_not_due`, `test_prompt_cache.py::test_a_tool_message_of_a_chat_records_its_run`, `test_prompt_cache.py::test_an_erasure_fences_the_histories_that_it_takes_from` |
 
 ## Required mutants
 
@@ -268,6 +298,20 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-IAM12-06 | INV-IAM-12 | `apps/core/src/api/entities_api/dependencies.py` | A key that its hash refused is let in at the second try, because it was remembered before the check. | `test_nothing_but_the_services_own_key_is_let_in_without_its_hash` |
 | M-IAM12-07 | INV-IAM-12 | `apps/core/src/api/entities_api/dependencies.py` | Every other key that is checked makes the process forget its own, so its hash is computed again each time. | `test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time` |
 | M-IAM12-08 | INV-IAM-12 | `apps/core/src/api/entities_api/dependencies.py` | What the environment holds is a key although no hash ever said so. | `test_nothing_but_the_services_own_key_is_let_in_without_its_hash`, `test_a_change_of_the_services_own_key_counts_at_the_next_request` |
+| M-IAM13-01 | INV-IAM-13 | `apps/core/src/api/entities_api/services/account_erasure.py` | Another account's Run on a shared assistant holds the erasure open for good. | `test_an_erasure_completes_although_another_account_ran_the_shared_assistant` |
+| M-IAM13-02 | INV-IAM-13 | `apps/core/src/api/entities_api/services/erasure_content.py` | Another account's Run keeps the erased owner's tool declarations and resources. | `test_an_erasure_completes_although_another_account_ran_the_shared_assistant` |
+| M-IAM13-03 | INV-IAM-13 | `apps/core/src/api/entities_api/services/erasure_content.py` | A thread with another account's Run is deleted with the erased account's own. | `test_a_run_of_another_account_on_the_owners_thread_holds_no_erasure_open` |
+| M-IAM14-01 | INV-IAM-14 | `apps/core/src/api/entities_api/services/threads_service.py` | Naming a stranger's id in a thread tells their email address and name. | `test_naming_a_user_in_a_thread_tells_nobody_their_email_or_name` |
+| M-IAM16-01 | INV-IAM-16 | `apps/core/src/api/entities_api/services/erasure_content.py` | A shared assistant keeps the erased owner's instructions. | `test_a_kept_thread_holds_nothing_that_only_the_erased_account_wrote` |
+| M-IAM16-02 | INV-IAM-16 | `apps/core/src/api/entities_api/services/erasure_content.py` | A kept thread keeps the erased owner's messages and tool outputs. | `test_a_kept_thread_holds_nothing_that_only_the_erased_account_wrote` |
+| M-IAM16-03 | INV-IAM-16 | `apps/core/src/api/entities_api/services/erasure_content.py` | A kept thread keeps the erased owner's title and tool resources. | `test_a_kept_thread_holds_nothing_that_only_the_erased_account_wrote` |
+| M-IAM16-04 | INV-IAM-16 | `apps/core/src/api/entities_api/services/message_service.py` | A tool message records no Run, so an erasure cannot tell whose it is. | `test_the_tool_outputs_that_core_writes_record_their_run` |
+| M-IAM16-05 | INV-IAM-16 | `apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py` | A kept thread older than the retention goes at the purge's next pass. | `test_a_kept_thread_is_purged_a_stated_time_after_the_erasure` |
+| M-IAM16-06 | INV-IAM-16 | `apps/core/src/api/entities_api/services/erasure_content.py` | What the erased account's Runs read stays in another account's thread. | `test_the_tool_outputs_of_an_erased_accounts_runs_leave_another_accounts_thread` |
+| M-IAM16-07 | INV-IAM-16 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | The engine's tool messages of a chat record no Run. | `test_a_tool_message_of_a_chat_records_its_run` |
+| M-IAM16-08 | INV-IAM-16 | `apps/core/src/api/entities_api/services/native_execution_service.py` | Core's tool messages outside Agent Mode record no Run. | `test_the_tool_outputs_that_core_writes_record_their_run` |
+| M-IAM16-09 | INV-IAM-16 | `apps/core/src/api/entities_api/services/account_erasure.py` | A Run that loads a thread during the erasure keeps the erased words in Redis. | `test_an_erasure_fences_the_histories_that_it_takes_from` |
+| M-IAM16-10 | INV-IAM-16 | `apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py` | A batch of threads that are not yet due hides the ones that are. | `test_the_purge_passes_over_batches_of_threads_that_are_not_due` |
 | M-IAM-58 | INV-IAM-17 | `apps/core/src/api/entities_api/services/user_service.py` | An erased account's files stay in the bucket as old versions. | `test_erasure_removes_every_version_where_the_deployment_deletes_versions` |
 | M-IAM-44 | INV-IAM-04 | `apps/core/src/api/entities_api/services/erasure_state.py` | A key is issued while the deletion of its account begins, and outlives the revocation of all keys. | `test_a_deletion_begins_while_its_owner_works[a key is issued]` |
 | M-IAM-45 | INV-IAM-06 | `apps/core/src/api/entities_api/services/admin_provisioning_service.py` | Two accounts that an application asks for at the same moment lock the gap where the other one goes, and MySQL ends one of the two requests. | `test_an_application_asks_for_accounts_twice_at_a_time[two accounts-new]` |

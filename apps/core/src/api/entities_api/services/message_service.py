@@ -666,9 +666,10 @@ class MessageService:
     ) -> validator.MessageRead:
         """FOR INTERNAL/TRUSTED CALLERS ONLY.
 
-        ``harness_epoch_id`` is the attempt of the Agent Mode Run ``run_id`` that the writer
-        executes under: once a newer attempt exists the write is refused with
-        ``HarnessFenced`` (INV-HRN-08).
+        ``run_id`` is the Run whose call this is the output of; it is recorded on the message,
+        so that an erasure finds what a Run wrote (INV-IAM-16). ``harness_epoch_id`` is the
+        attempt of the Agent Mode Run ``run_id`` that the writer executes under: once a newer
+        attempt exists the write is refused with ``HarnessFenced`` (INV-HRN-08).
         """
         with SessionLocal() as db:
             db_thread = db.query(Thread).filter(Thread.id == message.thread_id).first()
@@ -683,6 +684,7 @@ class MessageService:
                 meta_data=message.meta_data or {},
                 object="message",
                 role="tool",
+                run_id=run_id,
                 thread_id=message.thread_id,
                 tool_id=message.tool_id,
                 tool_call_id=message.tool_call_id,
@@ -1138,9 +1140,26 @@ class MessageService:
             )
 
     def delete_message(self, message_id: str, user_id: str) -> validator.MessageDeleted:
+        from src.api.entities_api.cache import message_cache
+
         with SessionLocal() as db:
-            self._assert_message_owner(db, message_id, user_id)
-            db_msg = db.query(Message).filter(Message.id == message_id).first()
+            db_msg = self._assert_message_owner(db, message_id, user_id)
+            # The model is sent the thread's copy in Redis, which every later message keeps
+            # alive: it goes before the row does, so that once this answers no Run is sent
+            # the deleted text (INV-CNV-10). Without Redis nothing is deleted.
+            try:
+                message_cache.get_sync_message_cache().forget_deleted_sync(
+                    db_msg.thread_id
+                )
+            except Exception:
+                logging_utility.warning(
+                    "The cached history of a thread could not be dropped; "
+                    "nothing was deleted."
+                )
+                raise HTTPException(
+                    status_code=503,
+                    detail="The message could not be deleted now; retry later.",
+                )
             db.delete(db_msg)
             db.commit()
             return validator.MessageDeleted(id=message_id)

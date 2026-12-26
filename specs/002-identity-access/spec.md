@@ -23,10 +23,10 @@ does not keep a rule, the rule still stands and the shortfall is a registered ga
 
 **Updated 2026-12-26**: the passages marked "from dev at e0e16e4" were reverse engineered from
 `dev` at e0e16e4 (self-service and administrator routes, provisioning, the scope of erasure). The
-same pass found behaviour that breaks a rule of this context. Each such place names a proposed
-gap id (GAP-150, GAP-154, GAP-157, GAP-158, GAP-159) and has a task in [tasks.md](tasks.md),
-Phase 13. These gaps and the invariants proposed with them are not in the catalogue yet, so
-[contracts/invariants.md](contracts/invariants.md) does not show them.
+same pass found behaviour that breaks a rule of this context, with a task for each in
+[tasks.md](tasks.md), Phase 13. GAP-150 (INV-IAM-13), GAP-154 (INV-IAM-14) and GAP-159
+(INV-IAM-16) are closed; a passage that names GAP-157 or GAP-158 says what is not kept yet, and
+those gaps and the invariant proposed for the second are not in the catalogue.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -108,17 +108,19 @@ unknown_user"` and `python -m pytest test_inference_accounting.py test_openai_co
    records; **Given** a call that died with its process, **Then** an operator closes its attempt
    only with proof that it cannot run, never because of its age; another tenant's calls neither
    block the erasure nor go with it (PI-18, INV-IAM-04).
-5. (from dev at e0e16e4) **Given** an account whose work has ended, **When** its erasure is
-   completed, **Then** the threads it owns with no other participant and the assistants it owns
-   with no other user are deleted, as are its scratchpads, its messages (by sender and by Run),
-   its Runs and their evidence, its credentials, keys and user row and its cached keys in Redis,
-   and its audit rows lose their identifiers. A thread or an assistant that it had shared stays,
-   with no owner (what that leaves to others: GAP-151 in [003](../003-conversation/spec.md) and
-   [004](../004-agent-configuration/spec.md), and GAP-159 here).
-6. (from dev at e0e16e4) **Given** a Run of another user on a thread or an assistant that the
-   erasure would delete, **When** the erasure is completed, **Then** it is refused (409) and stays
-   pending. Today that also happens for good when the owner had shared an assistant, the other
-   user ran it and the owner removed the share (GAP-150).
+5. **Given** an account whose work has ended, **When** its erasure is completed, **Then** what
+   it owns goes: its assistants, shared or not, the threads that no other account takes part in,
+   wrote in or ran on, its scratchpads, its messages (by sender and by Run, the tool outputs of
+   its Runs included), its Runs and their evidence, its credentials, keys and user row and its
+   cached keys in Redis, and its audit rows lose their identifiers. A thread that another account
+   takes part in, wrote in or ran on is kept for that account: without anything that only the
+   erased account wrote, with no owner, so that nobody manages it (INV-CNV-01), and with the time
+   of the erasure in its metadata, from which the thread purge counts its retention
+   (`ORPHAN_THREAD_RETENTION_DAYS`, 30 by default) (INV-IAM-16).
+6. **Given** a Run that another account made on an assistant or a thread of the account, also
+   after the share was removed, **When** the erasure is completed, **Then** it completes; the Run
+   keeps its record, without the tool declarations and resources that it had copied from an
+   assistant that goes (INV-IAM-13).
 
 ---
 
@@ -291,9 +293,9 @@ covers provisioning.
   administrator's to change.
 - Naming a user as a thread participant, or as the one to share an assistant with, is itself a
   lookup of that user, so the owner learns whether the id exists; user ids are random and only
-  an owner can reach the lookup (INV-IAM-08). The answer of a thread create or read also carries
-  the email and full name of every participant, so whoever knows a user's id learns both by
-  adding that user to a thread of their own (from dev at e0e16e4; GAP-154).
+  an owner can reach the lookup (INV-IAM-08). The answer of a thread create or read carries the
+  caller's own profile and only the ids of the other participants, so naming a user's id tells
+  nobody that user's email or name (INV-IAM-14).
 - Some 403s stay because they say nothing about an id: another user's id on the users routes
   and on the API key routes (refused before the user is looked up), the administrator routes,
   the signature check of a signed link or a sandbox token, the key-type check on a caller's own
@@ -303,8 +305,10 @@ covers provisioning.
   Core image runs one API process (`uvicorn` under supervisord, without workers), so the count
   sees every request; with more than one API process an erasure would not see the requests of
   another (reviewed, not tested).
-- (from dev at e0e16e4) The tool messages that the engine writes carry neither a sender nor a
-  Run id, so an erasure does not find them in a thread that it keeps (GAP-159).
+- The engine records the Run on every tool message that it writes; a tool output from before
+  that names the Action of its Run, by which an erasure finds it in another account's thread. A
+  reply or a tool output that names neither, in a thread of another account, cannot be
+  attributed and stays (INV-IAM-16).
 - (from dev at e0e16e4) Provisioning matches an account by the external reference or by the
   email, and takes the caller's word that the email was verified.
 - (from dev at e0e16e4) A key lifetime of millions of days passes the schema and answers 500
@@ -379,14 +383,14 @@ covers provisioning.
 - **FR-018** (what erasure keeps, from dev at e0e16e4): Erasure MUST delete what only the account
   holds, and a resource that it keeps for others MUST NOT hold content that only the account
   wrote, MUST NOT pass to anyone else's management and MUST NOT be deleted by housekeeping before
-  a stated retention period from the erasure. Not kept: GAP-159 (and GAP-151), proposed
-  INV-IAM-16.
+  a stated retention period from the erasure. Invariants: INV-IAM-16, INV-CNV-01, INV-AGT-01.
 - **FR-019** (erasure can finish, from dev at e0e16e4): An erasure that has begun MUST be able to
   complete once the account's own work has ended: no record of another tenant may hold it open.
-  Not kept: GAP-150, proposed INV-IAM-13.
+  Invariant: INV-IAM-13.
 - **FR-020** (profiles are private, from dev at e0e16e4): A user's email and name MUST NOT be
-  given to another tenant who holds nothing but the user's id (what the participants of one
-  thread see of each other is the maintainer's decision). Not kept: GAP-154, proposed INV-IAM-14.
+  given to another tenant who holds nothing but the user's id. The participants of a thread see
+  each other by id alone; whether a user must consent to being named is open. Invariant:
+  INV-IAM-14.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -400,17 +404,19 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 14 invariants of this context (12 aggregate, 2 process) are proved by at least
-  one test (54 test functions: 27 in `test_iam.py`; 11 more that prove INV-IAM-08 on the routes of
+- **SC-001**: All 18 invariants of this context (16 aggregate, 2 process) are proved by at least
+  one test, INV-IAM-17 as far as it is kept (GAP-223); the proofs added on 2026-12-26 are in
+  `test_erasure_content.py` and `test_prompt_cache.py`, and the earlier 54 test functions are: 27 in `test_iam.py`; 11 more that prove INV-IAM-08 on the routes of
   the other contexts, in `test_conversation.py`, `test_runs.py`, `test_assistants.py`,
   `test_knowledge.py`, `test_coding_agent.py` and `test_execution_authority_boundaries.py`; 4 that
   prove INV-IAM-10 in `test_openai_compat.py`; 3 that prove PI-18, 1 in
   `test_inference_accounting.py` and 2 in `test_openai_compat.py`; and 9 in
   `test_mysql_meetings.py`, in which two requests meet on a MySQL server); checked by
   `test_registry.py`.
-- **SC-002**: All 75 required identity mutants are killed (M-IAM-01 to M-IAM-45, M-IAM10-01 to
-  M-IAM10-04, M-IAM11-01 to M-IAM11-06, M-IAM12-01 to M-IAM12-08, M-PI02-01 to M-PI02-04 and
-  M-PI18-01 to M-PI18-08; M-IAM-44, M-IAM-45, M-PI02-03, M-PI02-04 and M-PI18-08 on MySQL); checked by
+- **SC-002**: All 90 required identity mutants are killed (M-IAM-01 to M-IAM-45, M-IAM-58,
+  M-IAM10-01 to M-IAM10-04, M-IAM11-01 to M-IAM11-06, M-IAM12-01 to M-IAM12-08, M-IAM13-01 to
+  M-IAM13-03, M-IAM14-01, M-IAM16-01 to M-IAM16-10, M-PI02-01 to M-PI02-04 and M-PI18-01 to
+  M-PI18-08; M-IAM-44, M-IAM-45, M-PI02-03, M-PI02-04 and M-PI18-08 on MySQL); checked by
   `python mutation/run_kill_list.py --context identity`, and with `--mysql` for those five.
 - **SC-003**: After remediation, the 6 gaps of this context (GAP-05, GAP-10, GAP-50, GAP-77, GAP-78
   and GAP-83, all medium) are closed. GAP-05 and GAP-10 were detected by their strict expected failures
@@ -418,14 +424,15 @@ Full model: [data-model.md](data-model.md).
   registered and closed together on 2026-12-18, and GAP-77, raised in another, and GAP-78, which the
   first run on a MySQL server showed, on 2026-12-22. GAP-83, which the coding agent's own time for
   each call showed (its other part is that of [016](../016-coding-agent/spec.md)), followed on
-  2026-12-23. None of the catalogued gaps is open; the pass of 2026-12-26 raised GAP-150,
-  GAP-154, GAP-157, GAP-158 and GAP-159, which are open and not yet catalogued.
+  2026-12-23. The pass of 2026-12-26 raised GAP-150, GAP-154 and GAP-159, registered and closed
+  the same day, and GAP-157 and GAP-158, which are open and not yet catalogued; GAP-223 (old
+  versions of files) is open for the owner.
 - **SC-004**: Zero admission paths accept an account under erasure (PI-02 together with PI-01,
   PI-03 and INV-LED-08 in the contexts that own them).
 - **SC-005**: Every erasure that began can be completed by retrying it once the account's own
-  work has ended (not met: GAP-150).
+  work has ended.
 - **SC-006**: After a completed erasure, no tenant can read content that only the erased account
-  wrote (not met: GAP-151, GAP-159).
+  wrote, but for the unattributable records of the edge case above.
 
 ## Assumptions
 

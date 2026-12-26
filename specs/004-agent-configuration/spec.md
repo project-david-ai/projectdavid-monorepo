@@ -22,10 +22,9 @@ tests in `tests/invariants/test_assistants.py`. INV-AGT-05 and its gap, GAP-26, 
 
 **Updated 2026-12-26**: the passages marked "from dev at e0e16e4" were reverse engineered from
 `dev` at e0e16e4 (public model ids, reasoning effort, summaries, soft and permanent deletion, how
-a Run takes the instructions). The same pass found behaviour that breaks a rule: INV-AGT-01 is
-not kept for an assistant whose owner was erased (GAP-151), an update can leave an assistant
-that cannot be read (GAP-152) and accepted fields are dropped (GAP-156). These gaps are not in
-the catalogue yet; their tasks are in [tasks.md](tasks.md), Phase 3.
+a Run takes the instructions). The same pass found behaviour that breaks a rule, with a task for
+each in [tasks.md](tasks.md), Phase 3: GAP-151 (INV-AGT-01) and GAP-152 (INV-AGT-06) are closed;
+accepted fields that are dropped (GAP-156) are not in the catalogue yet.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -57,9 +56,10 @@ them; a stranger who could change them would steer the owner's runs.
    (`limit` 1 to 100, 50 by default, newest first, with a cursor and filters for the id, a name
    prefix read literally, the model and the mode) without the ephemeral research and
    coding-explorer assistants, and with A's Playground assistant only for A's protected key.
-5. (from dev at e0e16e4) **Given** an assistant whose owner's account was erased, **Then** nobody
-   owns it and nobody may read, change, share or delete it. Today every user it was shared with
-   may (GAP-151).
+5. **Given** an assistant without an owner, **Then** nobody may read, change, share or delete it
+   through the management API and it is in nobody's list; the users it is shared with may still
+   use it in runs (INV-AGT-01). An erasure deletes the assistants of the erased account, shared or
+   not (INV-IAM-16 of [002](../002-identity-access/spec.md)).
 
 ---
 
@@ -141,10 +141,11 @@ covers 4 and 5, and no invariant test covers this story).
 4. **Given** an explicit null for a setting in an update, **Then** what may be empty is emptied
    (`description`, `instructions`, `meta_data`, `tool_resources`, `max_tokens`,
    `reasoning_effort`) and anything else is refused with 422 and nothing is stored. Today nulls
-   for `temperature`, `top_p`, `response_format` and `max_turns` are stored and the assistant and
-   the owner's list then answer 500, and a null model is stored and breaks its Runs; nulls for
-   `name` and the flags answer 500; a null for `users`, `vector_stores` or `tools` removes all of
-   them (GAP-152).
+   for `name`, `model`, `top_p`, `temperature`, `response_format`, `max_turns`, the flags,
+   `tools`, `users` and `vector_stores` answer 422 (INV-AGT-06); an empty list empties `tools`,
+   `users` or `vector_stores`; `description`, `instructions`, `meta_data`, `tool_resources`,
+   `max_tokens` (Auto) and `reasoning_effort` (the model's default) may be null. A row that holds
+   a null from before is read with the default.
 5. **Given** a create or update that names `webhook_url` or `webhook_secret`, a `users` list
    with an id that no user has or a `vector_stores` list with an id that is not the caller's,
    **Then** it is stored or refused. Today all are dropped and the answer of an update even
@@ -198,12 +199,12 @@ covers 4 and 5, and no invariant test covers this story).
   effective model supports, or be refused with 422; a null MUST clear it.
 - **FR-008** (readable after a change, from dev at e0e16e4): An accepted change MUST leave the
   assistant readable by the API and by the engine; a value that the assistant cannot hold MUST be
-  refused with 422 and change nothing. Not kept: GAP-152 (proposed INV-AGT-06).
+  refused with 422 and change nothing. Invariant: INV-AGT-06.
 - **FR-009** (kept or refused, from dev at e0e16e4): Every field that an assistant route accepts
   MUST be stored or refused. Not kept: GAP-156 (proposed INV-AGT-07).
 - **FR-010** (nobody inherits an assistant, from dev at e0e16e4): An assistant whose owner was
   erased MUST NOT be read, changed, shared or deleted through the management API by anyone.
-  Invariant: INV-AGT-01. Not kept: GAP-151.
+  Invariant: INV-AGT-01.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -221,10 +222,9 @@ Full model: [data-model.md](data-model.md).
 - **SC-002**: All 7 required agent mutants are killed; checked by
   `python mutation/run_kill_list.py --context agent`.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
-  catalogued with a test. Not met since 2026-12-26: GAP-151, GAP-152 and GAP-156 are proposed and
-  open.
+  catalogued with a test. Not met since 2026-12-26: GAP-156 is proposed and open.
 - **SC-004**: After any accepted create or update, the assistant and its owner's list are
-  readable (not met: GAP-152).
+  readable.
 
 ## Assumptions
 

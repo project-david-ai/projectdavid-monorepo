@@ -5,9 +5,11 @@ from __future__ import annotations
 import pytest
 from projectdavid_common import ValidationInterface
 from projectdavid_orm import Assistant
+from sqlalchemy import text
 from src.api.entities_api.services.assistants_service import (
     PLAYGROUND_ASSISTANT_PREFIX,
     AssistantService,
+    SummaryFilters,
     playground_assistant_id,
 )
 from src.api.entities_api.services.mcp_tool_config import (
@@ -314,3 +316,69 @@ def test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept(
     assert _stored(db, playground.id).max_tokens == 4096
     assert set_cap(None).max_tokens is None
     assert _stored(db, playground.id).max_tokens is None
+
+
+# --- INV-AGT-06: an accepted update leaves the assistant readable ----------------------------
+
+
+@pytest.mark.invariant("INV-AGT-06")
+@pytest.mark.parametrize("field", sorted(validator.AssistantUpdate.model_fields))
+def test_no_update_field_set_to_null_leaves_an_assistant_unreadable(
+    db, make, service, field
+):
+    """GAP-152: one ``PUT {"temperature": null}`` answered 500 after the NULL was committed, and
+    from then on the assistant, its owner's whole list and every Run that read it failed."""
+    owner, shared = make.user(), make.user()
+    assistant = make.assistant(owner, shared_with=[shared])
+    before = (
+        assistant.name,
+        assistant.model,
+        assistant.temperature,
+        list(assistant.tool_configs),
+        len(assistant.users),
+    )
+    change = validator.AssistantUpdate(**{field: None})
+
+    status = http_status(service.update_assistant, assistant.id, change, owner.id)
+
+    assert status in (None, 422), field
+    stored = _stored(db, assistant.id)
+    if status == 422:
+        assert (
+            stored.name,
+            stored.model,
+            stored.temperature,
+            list(stored.tool_configs),
+            len(stored.users),
+        ) == before
+    read = service.retrieve_assistant(assistant.id, owner.id)
+    assert read.model and read.temperature is not None and read.tools
+    assert [a.id for a in service.list_assistants_by_user(owner.id)] == [assistant.id]
+    assert service.retrieve_assistant_internal(assistant.id).model
+    page = service.list_summaries(db, owner.id, SummaryFilters())
+    assert [a.id for a in page.items] == [assistant.id]
+
+
+@pytest.mark.invariant("INV-AGT-06")
+def test_a_null_that_an_earlier_update_stored_is_read_with_the_default(
+    db, make, service
+):
+    owner = make.user()
+    assistant = make.assistant(owner)
+    for column in ("model", "temperature", "top_p", "response_format", "max_turns"):
+        db.execute(
+            text(f"UPDATE assistants SET {column} = NULL WHERE id = :id"),
+            {"id": assistant.id},
+        )
+    db.commit()
+
+    read = service.retrieve_assistant(assistant.id, owner.id)
+
+    assert (
+        read.model,
+        read.temperature,
+        read.top_p,
+        read.response_format,
+        read.max_turns,
+    ) == ("", 1.0, 1.0, "auto", 1)
+    assert service.list_assistants_by_user(owner.id)[0].id == assistant.id

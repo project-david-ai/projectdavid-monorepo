@@ -14,9 +14,9 @@ against the thread's owner, so messages live inside this boundary.
 | Field | Meaning | Rule |
 |---|---|---|
 | `id` | server-assigned id | |
-| `owner_id` | the creator | fixed at creation, never reassigned (INV-CNV-01); emptied by the foreign key when the owner's account is erased (from dev at e0e16e4: every participant then passes the owner check, GAP-151) |
+| `owner_id` | the creator | fixed at creation, never reassigned (INV-CNV-01); empty once the owner's account was erased (or on a row from before the column whose owner was not certain), and then nobody changes, deletes, posts on or runs on the thread |
 | participants (`thread_participants`) | users the owner added; includes the owner | read access only (INV-CNV-02); the owner's `participant_ids` replaces the list on update and the owner always stays in it (INV-CNV-01) |
-| `meta_data` | owner-editable JSON | stored as sent at creation; every accepted change persists, and every detailed read reports the owner (INV-CNV-01; GAP-11 and GAP-12, closed) |
+| `meta_data` | owner-editable JSON | stored as sent at creation; every accepted change persists, and every detailed read reports the owner (INV-CNV-01; GAP-11 and GAP-12, closed). An erasure that keeps the thread replaces it with `erasure_orphaned_at`, the time of the erasure (INV-IAM-16) |
 | `tool_resources`, `created_at`, `object` | descriptive | |
 
 **Message** (entity inside Thread, table `messages`): `role`, `content`, `attachments`
@@ -31,10 +31,10 @@ against the thread's owner, so messages live inside this boundary.
   the authenticated principal, whatever the body names; only the run engine records an assistant
   as the sender of its replies (INV-CNV-07; GAP-03, closed).
 - Lists are ordered by `sequence_no` (INV-CNV-08).
-- (from dev at e0e16e4) `thread_id` has no foreign key and no index, in the ORM and in the
-  migrations, so every history statement reads the whole table (GAP-155). A reply that the engine
-  writes carries its Run's id; a tool message that it writes carries neither a sender nor a Run
-  (GAP-159 of [002](../002-identity-access/spec.md)).
+- `thread_id` has no foreign key; the index `ix_messages_thread_sequence`
+  (`thread_id`, `sequence_no`) serves every history statement (INV-CNV-12). A reply and a tool
+  message that the engine writes carry their Run's id (INV-IAM-16 of
+  [002](../002-identity-access/spec.md)).
 
 **History in Redis** (a copy, no entity of its own; `thread:<thread id>:history`, written by
 `cache/message_cache.py` and `routers/messages_router.py`): the thread's messages as the model path
@@ -44,8 +44,10 @@ It expires an hour after a Run last wrote to it (`REDIS_HISTORY_TTL_SECONDS`). A
 copy that is there; a read that finds none loads the thread from `messages`, which stays the record, and
 writes the copy (INV-CNV-10; GAP-89 closed 2026-12-23). A Run's later calls, every call of a coding Run
 or to a managed vision model, and a call whose copy holds a message with an attachment read the database.
-Deleting a thread removes the copy; deleting one message does not change it (from dev at e0e16e4,
-GAP-153).
+Deleting a thread removes the copy, and so does deleting one message, before the deletion is
+committed; for five minutes after it no loaded history of the thread is kept
+(`thread:<thread id>:history:deleted`), and while the copy cannot be dropped nothing is deleted
+(INV-CNV-10).
 
 ### Scratchpad (root)
 

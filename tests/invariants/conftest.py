@@ -346,6 +346,12 @@ class _EmptyCache:
     def delete(self, *keys):
         return 0
 
+    def rpush(self, key, *values):
+        return len(values)
+
+    def expire(self, key, seconds):
+        return True
+
     def close(self):
         pass
 

@@ -20,7 +20,8 @@ On 2026-12-26 a brownfield pass read the code again (`dev` at e0e16e4) and descr
 artifacts had left out: public model ids for managed models, reasoning effort, the summaries
 route, permanent deletion, the configuration cache and how a Run takes the instructions. It
 found three shortfalls, proposed as GAP-151 (INV-AGT-01), GAP-152 (INV-AGT-06) and GAP-156
-(INV-AGT-07); the work is Phase 3 of [tasks.md](tasks.md).
+(INV-AGT-07); the work is Phase 3 of [tasks.md](tasks.md). GAP-151 and GAP-152 were closed the
+same day, which makes 6 invariants.
 
 ## Technical Context
 
@@ -55,9 +56,9 @@ v8.0.0, from dev at e0e16e4 (2026-12-26).*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | **Fails** | INV-AGT-02 and INV-AGT-03 hold; a stranger's id answers like a missing one and a user the assistant is shared with is told 403 on a change (GAP-10, owned by [002](../002-identity-access/spec.md), closed 2026-12-12). Open: an erased owner's shared assistant is managed by those it was shared with (GAP-151) |
+| I Tenant isolation | Passes | INV-AGT-02 and INV-AGT-03 hold; a stranger's id answers like a missing one and a user the assistant is shared with is told 403 on a change (GAP-10, owned by [002](../002-identity-access/spec.md), closed 2026-12-12); an assistant without an owner is managed by nobody (GAP-151, closed) |
 | II Erasure fenced and durable | **Fails** | only the Playground bootstrap takes the fence (`require_mutable_user`); create, update, delete, share and unshare do not (GAP-157, in 002). The plan of 2026-12-10 said otherwise and was wrong |
-| III Aggregates own their invariants | **Fails** | id uniqueness, the reserved namespace, managed tools and the token cap hold (INV-AGT-03 to INV-AGT-05; GAP-26 closed 2026-12-14). Open: an update can store a state the read model refuses (GAP-152) and accepted fields are dropped (GAP-156) |
+| III Aggregates own their invariants | **Fails** | id uniqueness, the reserved namespace, managed tools, the token cap and a readable state after a change hold (INV-AGT-03 to INV-AGT-06; GAP-26 and GAP-152 closed). Open: accepted fields are dropped (GAP-156) |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
 | V Secrets never leave, errors say nothing | Passes | `webhook_secret` is dropped, never stored or returned; no finding |
 | VI Outbound access policy-gated | Not applicable | MCP connections belong to [009](../009-tool-integration/spec.md) |

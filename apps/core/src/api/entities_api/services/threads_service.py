@@ -53,16 +53,13 @@ class ThreadService:
         A participant already knows the thread exists and may read it, so a
         participant who is not the owner is told the truth (403).
 
-        Fast path: owner_id column (add via migration to unlock this).
-        Fallback:  thread_participants association table (works today,
-                   remove once owner_id is NOT NULL and back-filled).
+        A thread without an owner, such as one that the erasure of its owner kept
+        for its participants, is changed, deleted and run on by nobody
+        (INV-CNV-01): a right to read never becomes a right to manage.
         """
         if db_thread.owner_id is not None:
             if db_thread.owner_id == user_id:
                 return
-        elif user_id in {u.id for u in db_thread.participants}:
-            # Fallback during back-fill window.
-            return
 
         if ThreadService._is_reader(db_thread, user_id):
             raise HTTPException(
@@ -115,7 +112,7 @@ class ThreadService:
 
             db.commit()
             db.refresh(db_thread)
-            return self._create_thread_read_detailed(db_thread)
+            return self._create_thread_read_detailed(db_thread, user_id)
 
     def get_thread(
         self,
@@ -127,7 +124,7 @@ class ThreadService:
         with SessionLocal() as db:
             db_thread = self._get_thread_or_404(thread_id, db)
             self._assert_reader(db_thread, user_id)
-            return self._create_thread_read_detailed(db_thread)
+            return self._create_thread_read_detailed(db_thread, user_id)
 
     def delete_thread(
         self,
@@ -230,7 +227,7 @@ class ThreadService:
             db_thread.meta_data = merged_metadata
             db.commit()
             db.refresh(db_thread)
-            return self._create_thread_read_detailed(db_thread)
+            return self._create_thread_read_detailed(db_thread, user_id)
 
     def update_thread(
         self,
@@ -274,7 +271,7 @@ class ThreadService:
             db.commit()
             db.refresh(db_thread)
             logging_utility.info(f"Successfully updated thread with id: {thread_id}")
-            return self._create_thread_read_detailed(db_thread)
+            return self._create_thread_read_detailed(db_thread, user_id)
 
     # ──────────────────────────────────────────────────────────
     # Internal helpers
@@ -364,10 +361,17 @@ class ThreadService:
         )
 
     def _create_thread_read_detailed(
-        self, db_thread: Thread
+        self, db_thread: Thread, viewer_id: str
     ) -> validator.ThreadReadDetailed:
+        # A user's email and name go to that user alone: naming somebody's id in a thread
+        # must not tell their profile (INV-IAM-14). Administrators read profiles through
+        # the users routes.
         participants = [
-            ValidationInterface.UserBase.from_orm(user)
+            (
+                ValidationInterface.UserBase.from_orm(user)
+                if user.id == viewer_id
+                else ValidationInterface.UserBase(id=user.id)
+            )
             for user in db_thread.participants
         ]
         return validator.ThreadReadDetailed(

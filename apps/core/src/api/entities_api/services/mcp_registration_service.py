@@ -243,8 +243,6 @@ class McpRegistrationService:
             return  # the owner: no association is read
 
         is_associated = any(user.id == user_id for user in assistant.users)
-        if assistant.owner_id is None and is_associated:
-            return  # back-fill window: an association stands for ownership
         if is_associated:
             raise HTTPException(
                 status_code=403,

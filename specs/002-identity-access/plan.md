@@ -29,8 +29,9 @@ test functions and guarded by 75 required mutants.
 On 2026-12-26 a brownfield pass read the code again (`dev` at e0e16e4), described what the
 artifacts had left out (self-service and administrator routes, provisioning, what an erasure
 removes and keeps) and found five shortfalls, proposed as GAP-150, GAP-154, GAP-157, GAP-158 and
-GAP-159 with INV-IAM-13 to INV-IAM-16; the work is Phase 13 of [tasks.md](tasks.md). The counts
-above are the catalogue's and do not include them.
+GAP-159 with INV-IAM-13 to INV-IAM-16; the work is Phase 13 of [tasks.md](tasks.md). GAP-150,
+GAP-154 and GAP-159 were closed the same day; with them and INV-IAM-17 the context has 18
+invariants and 90 required mutants.
 
 ## Technical Context
 
@@ -68,8 +69,8 @@ v8.0.0, from dev at e0e16e4 (2026-12-26).*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | **Fails** | INV-IAM-08 enforced (GAP-10 closed 2026-12-12) and authentication itself (INV-IAM-02); but a thread's answer gives the email and name of any user whose id its creator names (GAP-154), and the resources an erased owner had shared pass to those they were shared with (GAP-151, in [003](../003-conversation/plan.md) and [004](../004-agent-configuration/plan.md)) |
-| II Erasure fenced and durable | **Fails** | PI-02, INV-IAM-05 and PI-18 enforced (GAP-50 and GAP-78 closed); but assistant, thread, message and scratchpad writes take no fence (GAP-157, INV-IAM-04), a removed share can keep an erasure from ever completing (GAP-150), and content that only the erased account wrote stays in retained threads (GAP-159) |
+| I Tenant isolation | Passes | INV-IAM-08 enforced (GAP-10 closed 2026-12-12) and authentication itself (INV-IAM-02); a thread's answer gives no other user's profile (INV-IAM-14), and what an erasure keeps belongs to nobody (INV-CNV-01, INV-AGT-01) |
+| II Erasure fenced and durable | **Fails** | PI-02, INV-IAM-05, INV-IAM-13, INV-IAM-16 and PI-18 enforced (GAP-50, GAP-78, GAP-150 and GAP-159 closed); but assistant, thread, message and scratchpad writes take no fence (GAP-157, INV-IAM-04) |
 | III Aggregates own their invariants | Passes | INV-IAM-07 and INV-IAM-09 enforced; GAP-05 (medium, profile updates acknowledged and dropped) closed 2026-12-12 |
 | IV Evidence append-only and verifiable | Not applicable | the receipt is state, not evidence |
 | V Secrets never leave, errors say nothing | Passes | hash-only key storage (INV-IAM-01); protected keys never revealed (INV-IAM-03); a process remembers of one key alone, the service's own, which its environment holds in the clear, that it matched its hash, and of no other key anything (INV-IAM-12) |
@@ -113,13 +114,14 @@ apps/core/src/api/entities_api/
 ├── routers/admin_router.py              # /v1/admin: provision, keys for users, protection, protected resources
 ├── routers/files_router.py              # generate_signed_url (INV-IAM-08)
 ├── routers/inference_router.py          # completions: authenticate, then look the run up (INV-IAM-08)
-├── daemons/purge_orphaned_threads.py    # deletes threads without an owner (GAP-159)
+├── daemons/purge_orphaned_threads.py    # deletes threads without an owner, after the erasure (INV-IAM-16)
 └── services/
     ├── admin_provisioning_service.py    # ensure_user_api_key (GAP-158)
     ├── api_key_policy.py                # read-only keys (015)
     ├── api_key_service.py               # create_key, protected-key guards
     ├── erasure_state.py                 # subject_hash, require_mutable_user
     ├── account_erasure.py               # begin_erasure (quarantine), erase_user
+    ├── erasure_content.py               # what an erasure keeps and removes of what is shared (INV-IAM-13, INV-IAM-16)
     ├── user_service.py                  # update_user, PROFILE_FIELDS (INV-IAM-09)
     ├── runs_service.py                  # _assert_owner, the checks at run admission (INV-IAM-08)
     ├── threads_service.py               # _assert_owner, _is_reader (INV-IAM-08)

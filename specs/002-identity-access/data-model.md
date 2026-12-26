@@ -89,16 +89,16 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
 
 | | |
 |---|---|
-| Removed | the account's Runs, Actions and ledger records; messages by thread (of the threads below), by sender and by Run; scratchpads; git link and workspace bindings; threads with no participant but the owner; assistants with no user but the owner (soft-deleted ones included); credentials; keys; the user row |
-| Removed from Redis | the cached configurations of the removed assistants, the histories of affected threads, scratchpad keys, inventory, coding steering and frame keys; a Redis that cannot be reached answers 503 |
+| Removed | the account's Runs, Actions and ledger records; messages by thread (of the threads below), by sender and by Run, and the tool outputs of its Runs that name their Action instead; scratchpads; git link and workspace bindings; threads that no other account takes part in, wrote in or ran on; the account's assistants, shared or not (soft-deleted ones included); credentials; keys; the user row. A thread or assistant without an owner whose only participant or user is the account goes with it |
+| Removed from Redis | the cached configurations of the removed assistants, the histories of affected threads (fenced for five minutes, so that a load under way keeps nothing, INV-CNV-10), scratchpad keys, inventory, coding steering and frame keys; a Redis that cannot be reached answers 503 |
 | Minimised | audit rows of the account and of the removed ids lose user, entity, address and details |
-| Kept | threads with another participant and assistants shared with another user, with `owner_id` empty; their participants and shares; what in them carries neither the account's sender nor one of its Runs (GAP-151, GAP-159) |
-| Refused (409, stays pending) | requests still counted; a Run not ended; ingestion not drained; a model call not ended; sandboxes, datasets, training jobs or fine-tuned models left; an execution actor not retired; a delegation across accounts; a retention hold not released; **a Run of another user on a thread or assistant that would be removed** (GAP-150) |
+| Kept | a thread that another account takes part in, wrote in or ran on: without an owner, without the erased account's messages, metadata and tool resources, with the time of the erasure in `meta_data.erasure_orphaned_at`, and with the other accounts' messages, Runs and participants; a Run of another account on a removed assistant, without its tool declarations and resources (INV-IAM-13, INV-IAM-16) |
+| Refused (409, stays pending) | requests still counted; a Run of the account not ended; ingestion not drained; a model call not ended; sandboxes, datasets, training jobs or fine-tuned models left; an execution actor not retired; a delegation across accounts; a retention hold not released |
 
-A thread that is kept has no owner, so the thread purge (`daemons/purge_orphaned_threads.py`)
-deletes it, with its messages, 30 days after the thread was **created**
-(`ORPHAN_THREAD_RETENTION_DAYS`), not after the erasure (GAP-159); an assistant that is kept is
-never deleted.
+A thread that is kept has no owner: nobody changes, deletes or runs on it (INV-CNV-01). The thread
+purge (`daemons/purge_orphaned_threads.py`) deletes it, with its messages,
+`ORPHAN_THREAD_RETENTION_DAYS` (30) after the erasure; an ownerless thread without that record is
+purged by its creation time.
 
 ## Relationships to other contexts
 

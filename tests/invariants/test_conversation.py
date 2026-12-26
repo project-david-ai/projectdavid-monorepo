@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from fastapi import HTTPException
 from projectdavid_common import ValidationInterface
 from projectdavid_orm import Message, Thread
+from sqlalchemy import create_engine, event
 from src.api.entities_api.routers.threads_router import (
     create_thread,
     get_thread,
     list_user_thread_records,
     list_user_threads,
 )
+from src.api.entities_api.services import threads_service
 from src.api.entities_api.services.message_service import MessageService
 from src.api.entities_api.services.scratchpad_resource_service import (
     ScratchpadResourceService,
@@ -697,3 +700,78 @@ def test_a_caller_over_http_is_told_at_once(db, make, monkeypatch):
         )
 
     assert (len(tries), _stored(db)) == (1, [])
+
+
+# --- INV-CNV-12: a thread's history is read and deleted through an index --------------------
+
+
+def _history_statements(db, make, engine) -> list:
+    """What the service layer sends about one thread's messages: the list, the formatted list,
+    the records of the user's threads and the thread's deletion."""
+    owner = make.user()
+    thread = make.thread(owner)
+    assistant = make.assistant(owner)
+    service = MessageService()
+    service.create_message(_message(thread, assistant_id=assistant.id), user_id=owner.id)
+    sent: list = []
+
+    def keep(conn, cursor, statement, parameters, context, executemany):
+        words = statement.lower()
+        if "messages" in words and words.lstrip().startswith(("select", "delete")):
+            sent.append((statement, parameters))
+
+    event.listen(engine, "before_cursor_execute", keep)
+    try:
+        service.list_messages(thread.id, owner.id)
+        service.get_formatted_messages(thread.id, owner.id)
+        ThreadService().list_thread_records_by_user(owner.id)
+        ThreadService().delete_thread(thread.id, owner.id)
+    finally:
+        event.remove(engine, "before_cursor_execute", keep)
+    about_one_thread = [
+        (statement, parameters)
+        for statement, parameters in sent
+        if "thread_id" in statement.split("WHERE", 1)[-1]
+    ]
+    assert len(about_one_thread) >= 4
+    return about_one_thread
+
+
+@pytest.mark.invariant("INV-CNV-12")
+def test_a_threads_history_is_read_and_deleted_through_an_index(
+    db, make, engine, monkeypatch
+):
+    """GAP-155: ``messages.thread_id`` had no index, so each of these read the whole table."""
+    monkeypatch.setattr(threads_service, "get_sync_message_cache", lambda: Mock())
+    statements = _history_statements(db, make, engine)
+    with engine.connect() as connection:
+        for statement, parameters in statements:
+            plan = " | ".join(
+                row[-1]
+                for row in connection.exec_driver_sql(
+                    f"EXPLAIN QUERY PLAN {statement}", parameters
+                )
+            )
+            assert "ix_messages_thread_sequence" in plan, (statement, plan)
+            assert "SCAN messages" not in plan, (statement, plan)
+
+
+@pytest.mark.mysql
+@pytest.mark.invariant("INV-CNV-12")
+def test_mysql_reads_and_deletes_a_threads_history_through_the_index(mysql_database):
+    """On the platform's database, as its migrations build it: a delete without an index
+    also locked every row that it read."""
+    server = create_engine(mysql_database.address)
+    statements = (
+        "SELECT id FROM messages WHERE thread_id = 't' ORDER BY sequence_no",
+        "SELECT id FROM messages WHERE thread_id = 't' AND role = 'user' LIMIT 1",
+        "DELETE FROM messages WHERE thread_id = 't'",
+    )
+    try:
+        with server.connect() as connection:
+            for statement in statements:
+                plan = connection.exec_driver_sql(f"EXPLAIN {statement}").mappings()
+                keys = [row["key"] for row in plan]
+                assert keys == ["ix_messages_thread_sequence"], (statement, keys)
+    finally:
+        server.dispose()

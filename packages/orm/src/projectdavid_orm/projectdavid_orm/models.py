@@ -367,6 +367,9 @@ class Scratchpad(Base):
 
 class Message(Base):
     __tablename__ = "messages"
+    # A thread's history is read and deleted through this index (INV-CNV-12).
+    __table_args__ = (Index("ix_messages_thread_sequence", "thread_id", "sequence_no"),)
+
     id = Column(String(64), primary_key=True, index=True)
     assistant_id = Column(String(64), index=True)
     attachments = Column(JSON, default=[])
