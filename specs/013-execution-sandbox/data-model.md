@@ -69,7 +69,7 @@ Limits, their hardened defaults (gVisor) and what enforces each:
 
 | Limit | Variable | Default (every runtime) | `none` | Firejail | gVisor |
 |---|---|---|---|---|---|
-| Wall time (Code Interpreter only, note 1) | `SANDBOX_LIMIT_WALL_SECONDS` | 300 s | handler | handler | handler |
+| Wall time (note 1) | `SANDBOX_LIMIT_WALL_SECONDS` | 300 s | handler | handler | handler |
 | CPU time | `SANDBOX_LIMIT_CPU_SECONDS` | 300 s | not enforced | `RLIMIT_CPU` | `RLIMIT_CPU` in the sentry |
 | Memory | `SANDBOX_LIMIT_MEMORY_MB` | 1 GiB | watchdog (soft) | address space plus watchdog | address space plus watchdog |
 | Processes | `SANDBOX_LIMIT_PROCESSES` | 256 | not enforced | `RLIMIT_NPROC` | `RLIMIT_NPROC` in the sentry |
@@ -79,15 +79,14 @@ Limits, their hardened defaults (gVisor) and what enforces each:
 | Workspace | `SANDBOX_LIMIT_WORKSPACE_MB` | 1 GiB | watchdog (soft) | watchdog (soft) | watchdog (soft) |
 | Output (note 2) | `SANDBOX_LIMIT_OUTPUT_MB` | 16 MiB | handler | handler | handler |
 
-1. A computer shell does not apply the wall-time limit to a command; its idle timer (300 s, fixed)
-   bounds one (T046). In the Code Interpreter the limit is looked at between lines of output, so a
-   client that stops reading delays it (T047).
-2. Counted per execution; in a computer shell per command, while the command is pending, and not at
-   all for what a background process prints afterwards (T046).
+1. Of an execution, or of each command of a computer shell; an idle timer of 300 s also ends a
+   shell. A client that does not read delays neither: every message to it is waited for a bounded
+   time (INV-SBX-14).
+2. Counted per execution; in a computer shell from each command on, what background processes print
+   after it included (INV-SBX-14).
 
-Two further bounds of the Code Interpreter are fixed in the code and are no setting: an execution
-that prints nothing for 30 s is ended, and so is one that writes more than 64 KiB without a line
-break (T048, T049).
+There is no other limit on silence or on the length of a line: a line longer than 128 KiB arrives
+in several messages.
 
 Every runtime starts from these defaults (GAP-24 closed; the former unlimited defaults of the
 legacy runtimes no longer exist), and an operator can still raise or remove a limit with its
@@ -128,17 +127,17 @@ failure, a path or a traceback):
 
 A file that was stored is announced to the client as `uploaded_files` of the `complete` frame (Code
 Interpreter) or as one `computer_file` frame each with the file's id, name, media type and signed
-link (computer shell). `System Error` also answers an execution that was silent for 30 s or wrote a
-line over 64 KiB (T048, T049).
+link (computer shell). A file that is not returned is named with its reason in the output of the
+execution or the shell: `Files not returned: <name> (<reason>); ...` (INV-SBX-15).
 
-## Uploads and harvests (from `dev` at e0e16e4)
+## Uploads and harvests
 
 | Part | Code Interpreter | Computer shell |
 |---|---|---|
-| when | after the program ends | on a `harvest_files` request (uploaded files are then removed), when the idle timer fires and when the session ends |
+| when | after the program ends | on a `harvest_files` request (uploaded files are then removed), when the idle timer fires and when the session ends, after the shell was stopped |
 | what | regular files at the top of the workspace that are not links or noise; in a run's workspace only those whose content changed since their last upload | the same, of at most 50 MiB each |
-| how many at once | one after another, no limit on the number | all at once, no limit on the number (T051) |
-| what the client is told of a failure | `Artifact upload failed: <names>` | nothing: a failed upload, a file over 50 MiB and a file in a subdirectory are logged at most (T050) |
+| how many | at most 100, one after another | at most 100, four at a time |
+| what the client is told of what is left | `Artifact upload failed: <names>`, and `Files not returned: ...` for a file in a subfolder, past the number, or not a regular file | `Files not returned: ...` for the same, a file over 50 MiB and a failed upload |
 
 ## Admission and artifacts (from `dev` at e0e16e4)
 

@@ -9,7 +9,7 @@ that do not separate tenants (`none`, `firejail`) run generated code only behind
 acknowledgement meant for local development; every runtime starts from the hardened limits. The
 computer shell runs in the same runtime as generated code, and the sandbox container holds only the
 settings that the sandbox reads and shares a network with the API alone. All registered gaps of
-this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200, GAP-201 and GAP-207). A second reading of
+this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-205 and GAP-207). A second reading of
 the code (2026-12-26, `dev` at e0e16e4) found further work, FR-017, FR-018 and the known
 shortfalls under Edge Cases, with their tasks in
 [tasks.md](tasks.md), Phase 3. The deployer's upgrade steps and the rollback are in
@@ -34,7 +34,7 @@ contexts applies to what it does; only the sandbox stands between it and another
 context specifies that sandbox: the sandbox service under `apps/core/src/api/sandbox/`, the
 isolation runtime seam in `apps/core/src/api/sandbox/services/isolation/`, the computer shell that
 the same service starts, and the container that the compose files start the service in. Its rules
-are the invariants `INV-SBX-01` to `INV-SBX-13` and the process invariant `PI-14` in
+are the invariants `INV-SBX-01` to `INV-SBX-15` and the process invariant `PI-14` in
 [contracts/invariants.md](contracts/invariants.md), proved by `tests/invariants/test_sandbox.py`
 (offline, in every CI run), by the probes against the real runtimes in
 `apps/core/tests/sandbox_isolation` and by the container boundary check on a real Docker engine
@@ -280,25 +280,24 @@ The cases below were reverse engineered from `dev` at e0e16e4 on 2026-12-26. Eac
 built; where it falls short of a requirement or of the constitution, the task that closes it is
 named ([tasks.md](tasks.md), Phase 3).
 
-- **The limits of a computer shell.** The configured wall-time limit is not applied to a shell's
-  command. What bounds one is the idle timer of 300 s, which every command and every harvest request
-  starts again; a command that is still running when it fires is stopped with the session. The output
-  limit counts only while a command is pending: what a background process prints after its command
-  has finished is forwarded without a limit until the session ends (T046).
-- **A client that stops reading** keeps an execution, and the lock of its run's workspace, past the
-  wall-time limit: the limit is looked at between lines, and a send waits for the client (T047).
-- **Silence and long lines.** An execution that prints nothing for 30 s is ended as failed, whatever
-  its wall-time limit, and so is one that writes a line longer than 64 KiB without a line break; both
-  answer `System Error` (T048, T049).
+- **The limits of a computer shell.** Each command ends at the wall-time limit; the output limit
+  counts from each command on, what background processes print afterwards included; an idle timer
+  of 300 s, which every command and every harvest request starts again, also ends the session
+  (INV-SBX-14).
+- **A client that stops reading** delays neither a limit nor the end of the sandbox: every message
+  is waited for a bounded time, and a shell whose client does not take one within 10 s ends
+  (INV-SBX-14).
+- **Silence and long lines.** There is no limit on silence but the wall-time limit, and a line of
+  output arrives whole, up to 128 KiB in one message (INV-SBX-14).
 - **The code that runs is the code that was sent.** The handler takes away a Markdown fence around
   it and adds the standard imports above it (after a docstring and `from __future__` imports). A
   program that does not parse as sent may lose an indentation common to all of it, and typographic
   quotes outside a literal become plain ones, only if it then parses. A single expression is no
   longer wrapped in `print()`: the program prints what it prints (FR-017).
-- **What a harvest or an upload returns.** Only regular files at the top of the workspace. A computer
-  shell skips a file over 50 MiB and logs a failed upload; neither it nor a file in a subdirectory is
-  reported to the client, and the workspace is removed at the end of the session (T050). The number of
-  files is not limited, and a shell uploads all of them at once (T051).
+- **What a harvest or an upload returns.** Only regular files at the top of the workspace, at most
+  100 of them, and of a computer shell only files of at most 50 MiB. Every other file, and every
+  failed upload, is named to the client with its reason before the workspace is removed; a shell
+  uploads four at a time (INV-SBX-15).
 - **Erasure and other tenants.** The drain answers 409 while the drained account has an execution, a
   shell, a task or a sandbox process of its own, or something runs whose owner is not known; Core's
   erasure of the account then stays pending and is retried. Another owner's work, viewers included,
@@ -334,7 +333,9 @@ named ([tasks.md](tasks.md), Phase 3).
 - **FR-005** (limits): Nine limits (wall time, CPU time, memory, processes, file size, open files,
   scratch space, workspace size, output) MUST be explicit, hardened by default for every runtime,
   strictly parsed, and a limit a runtime cannot enforce MUST be reported. Memory MUST be charged by what
-  the sandbox really holds. Invariants: INV-SBX-05 (GAP-24 closed), INV-SBX-06 (GAP-101 and GAP-131 closed).
+  the sandbox really holds. A limit MUST end an execution and each shell command whatever its client
+  does, and the output limit of a shell MUST count background output too. Invariants: INV-SBX-05
+  (GAP-24 closed), INV-SBX-06 (GAP-101 and GAP-131 closed), INV-SBX-14 (GAP-202 to GAP-204 closed).
 - **FR-006** (disposal): A workspace MUST be disposed of completely whatever the code left in it,
   by the handler, the sweepers and the erasure drain alike. The sweepers wait while a process that
   may hold a workspace runs; the processes of live coding sessions, whose sandboxes mount only
@@ -395,9 +396,10 @@ named ([tasks.md](tasks.md), Phase 3).
 - **FR-015** (computer session and harvest): A computer shell session MUST end, with everything it
   started and its workspace, when the client leaves, the shell exits, a limit stops it or 300 s pass
   without a command or a harvest request. A harvest, asked for by the client or made at the end of
-  the session, MUST upload the regular files of at most 50 MiB at the top of the workspace as the
-  owner's files and announce each to the room with a signed link that lives ten minutes. Reverse
-  engineered from `dev` at e0e16e4; what is left behind without a word is T050.
+  the session, MUST upload the regular files of at most 50 MiB at the top of the workspace, at most
+  100 of them, as the owner's files and announce each to the room with a signed link that lives ten
+  minutes, and MUST name every other file with its reason (INV-SBX-15, GAP-205 closed). Reverse
+  engineered from `dev` at e0e16e4.
 - **FR-016** (admission and artifacts): The sandbox service MUST admit a socket only on Core's answer
   for the signed token that it carries, MUST store a generated file only through Core's internal
   artifact routes and as the owner that Core named, and Core MUST refuse both for an account under

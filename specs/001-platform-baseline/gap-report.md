@@ -483,6 +483,10 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-108 | high | closed 2026-12-23 | V | INV-SDK-01 | The settings of the command-line client were not held to its user's |
 | GAP-200 | high | closed 2026-12-26 | II | INV-SBX-12 | Any tenant's open socket made every account's erasure drain wait without bound |
 | GAP-201 | high | closed 2026-12-26 | IX | INV-SBX-13 | The Code Interpreter rewrote the program before it ran it |
+| GAP-202 | medium | closed 2026-12-26 | IX, XII | INV-SBX-14 | The limits of the computer shell did not hold for its commands and their output |
+| GAP-203 | medium | closed 2026-12-26 | IX, XII | INV-SBX-14 | A client that stopped reading outlasted the wall-time limit |
+| GAP-204 | medium | closed 2026-12-26 | IX | INV-SBX-14 | An execution failed on a long line and after 30 silent seconds |
+| GAP-205 | medium | closed 2026-12-26 | XII | INV-SBX-15 | Files that were not returned vanished without a word, and uploads had no bound |
 | GAP-207 | medium | closed 2026-12-26 | IX | INV-SBX-10 | The sandbox image held a setuid Firejail and network tools that nothing used |
 | GAP-217 | medium | closed 2026-12-26 | V | INV-DST-03 | The generated `.env` was readable by other users of the host and its secrets were printed |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |

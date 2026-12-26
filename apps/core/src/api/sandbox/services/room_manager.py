@@ -10,6 +10,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("room_manager")
 
+#: How long a client of a room may take to accept one message.
+SEND_SECONDS = 10
+
 
 class RoomManager:
     """
@@ -125,16 +128,37 @@ class RoomManager:
     # ── Broadcast ─────────────────────────────────────────────────────────
 
     async def broadcast(self, room: str, message: dict) -> None:
+        """Send ``message`` to every connection of the room. A client that does not take it
+        within ``SEND_SECONDS`` is dropped from the room, so that one that does not read holds
+        neither the shell nor the service's memory."""
         async with self._lock:
-            sockets = self.connections.get(room, set()).copy()
+            sockets = [
+                socket
+                for socket in self.connections.get(room, set())
+                if socket.client_state.name == "CONNECTED"
+            ]
 
         if not sockets:
             return
 
-        coros = [
-            ws.send_json(message)
-            for ws in sockets
-            if ws.client_state.name == "CONNECTED"
-        ]
-        if coros:
-            await asyncio.gather(*coros, return_exceptions=True)
+        results = await asyncio.gather(
+            *[
+                asyncio.wait_for(socket.send_json(message), SEND_SECONDS)
+                for socket in sockets
+            ],
+            return_exceptions=True,
+        )
+        for socket, result in zip(sockets, results):
+            if isinstance(result, asyncio.TimeoutError):
+                logger.warning("A client of room %s does not read; dropped.", room)
+                await self.disconnect(room, socket)
+                try:
+                    await asyncio.wait_for(
+                        socket.close(code=status.WS_1008_POLICY_VIOLATION),
+                        SEND_SECONDS,
+                    )
+                except Exception:
+                    pass
+
+    def holds(self, room: str, websocket: WebSocket) -> bool:
+        return websocket in self.connections.get(room, set())

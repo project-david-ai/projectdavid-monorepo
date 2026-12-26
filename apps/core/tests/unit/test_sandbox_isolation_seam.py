@@ -232,7 +232,7 @@ class Stub(SandboxRuntime):
     async def launch(self, request):
         self.requests.append(request)
         proc = SimpleNamespace(
-            stdout=SimpleNamespace(readline=AsyncMock(side_effect=[b"hi\n", b""])),
+            stdout=SimpleNamespace(read=AsyncMock(side_effect=[b"hi\n", b""])),
             wait=AsyncMock(return_value=0),
             returncode=0,
             pid=None,
@@ -354,7 +354,8 @@ def _stream(limits, readline):
     handler.active_processes = {}
     handler.limits = limits
     proc = SimpleNamespace(
-        stdout=SimpleNamespace(readline=readline), wait=AsyncMock(return_value=0)
+        stdout=SimpleNamespace(read=lambda size: readline()),
+        wait=AsyncMock(return_value=0),
     )
     socket = SimpleNamespace(send_json=AsyncMock(), send_text=AsyncMock())
     return handler, proc, socket
@@ -381,23 +382,20 @@ def test_wall_clock_limit_applies_even_while_output_keeps_coming():
     assert excinfo.value.limit == "wall_seconds"
 
 
-def test_idle_timeout_is_unchanged_for_runtimes_without_limits():
+def test_a_quiet_program_is_bounded_by_its_wall_limit_alone(monkeypatch):
+    """There is no idle limit (spec 013 T049): with no wall limit a quiet read is awaited
+    with no timeout at all."""
+
     async def silent():
-        await asyncio.sleep(60)
+        await asyncio.sleep(0.05)
+        return b""
+
+    async def no_timeout(*args, **kwargs):
+        raise AssertionError("a quiet program was given a timeout")
 
     handler, proc, socket = _stream(ResourceLimits(), silent)
-    original = asyncio.wait_for
-
-    async def quick(awaitable, timeout):
-        assert timeout == 30  # the legacy idle limit
-        return await original(awaitable, timeout=0.01)
-
-    asyncio.wait_for = quick
-    try:
-        with pytest.raises(RuntimeError, match="30s idle limit"):
-            asyncio.run(handler._stream_process_output(proc, socket, "run"))
-    finally:
-        asyncio.wait_for = original
+    monkeypatch.setattr(module.asyncio, "wait_for", no_timeout)
+    assert asyncio.run(handler._stream_process_output(proc, socket, "run")) == 0
 
 
 def test_limit_message_reaches_the_client_and_the_process_is_killed(
@@ -410,7 +408,7 @@ def test_limit_message_reaches_the_client_and_the_process_is_killed(
             async def hang():
                 await asyncio.sleep(60)
 
-            launched.process.stdout.readline = hang
+            launched.process.stdout.read = lambda size: hang()
             launched.process.returncode = None
             launched.process.communicate = AsyncMock()
             return launched

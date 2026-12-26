@@ -1,5 +1,6 @@
 import ast
 import asyncio
+import codecs
 import os
 import re
 import tempfile
@@ -9,6 +10,7 @@ import traceback
 
 from dotenv import load_dotenv
 from fastapi import WebSocket
+from sandbox.services import harvest
 from sandbox.services.account_drain import activity
 from sandbox.services.core_artifacts import create_workspace, upload_artifact
 from sandbox.services.isolation import (
@@ -54,6 +56,21 @@ def _parses(code: str) -> bool:
     except (SyntaxError, ValueError):
         return False
     return True
+
+
+#: How much of the program's output is read at once.
+READ_BYTES = 64 * 1024
+#: A line longer than this is sent in pieces of this size. The client's limit is 1 MiB a
+#: message, and a control character takes six bytes of it.
+PIECE_BYTES = 128 * 1024
+#: How long one message to the client is waited for outside the program's run, so that a client
+#: that does not read holds nothing.
+SEND_SECONDS = 10
+
+
+async def say(send) -> None:
+    """One message to the client, given up after ``SEND_SECONDS``."""
+    await asyncio.wait_for(send, SEND_SECONDS)
 
 
 class StreamingCodeExecutionHandler:
@@ -173,16 +190,24 @@ class StreamingCodeExecutionHandler:
             except SyntaxError as e:
                 error_msg = traceback.format_exception_only(type(e), e)
                 # Send the raw error so the LLM knows exactly which line failed
-                await websocket.send_json(
-                    {"error": f"Syntax Error during validation:\n{''.join(error_msg)}"}
+                await say(
+                    websocket.send_json(
+                        {
+                            "error": "Syntax Error during validation:\n"
+                            + "".join(error_msg)
+                        }
+                    )
                 )
                 return
 
             if not self._validate_code_security(full_code):
-                await websocket.send_json(
-                    {
-                        "error": "Security violation: Forbidden import or command detected."
-                    }
+                await say(
+                    websocket.send_json(
+                        {
+                            "error": "Security violation: Forbidden import or command "
+                            "detected."
+                        }
+                    )
                 )
                 return
 
@@ -203,8 +228,12 @@ class StreamingCodeExecutionHandler:
 
             state = isolation_status()
             if self.runtime is None or state.get("state") == "failed":
-                await websocket.send_json(
-                    {"error": "Execution sandbox unavailable. Contact the operator."}
+                await say(
+                    websocket.send_json(
+                        {
+                            "error": "Execution sandbox unavailable. Contact the operator."
+                        }
+                    )
                 )
                 return
 
@@ -252,36 +281,54 @@ class StreamingCodeExecutionHandler:
                 raise RuntimeError(f"Python execution exited with status {exit_code}.")
 
             # Upload files
-            uploaded_files, failed_files = await self._upload_generated_files(
+            uploaded_files, failed_files, left = await self._upload_generated_files(
                 user_id=user_id
             )
             if failed_files:
-                await websocket.send_json(
-                    {"error": "Artifact upload failed: " + ", ".join(failed_files)}
+                await say(
+                    websocket.send_json(
+                        {"error": "Artifact upload failed: " + ", ".join(failed_files)}
+                    )
+                )
+            if left:
+                words = harvest.not_returned(left) + "\n"
+                await say(
+                    websocket.send_json({"type": "stdout", "content": words})
+                    if self.framed_stdout
+                    else websocket.send_text(words)
                 )
 
-            await websocket.send_json(
-                {
-                    "status": "complete",
-                    "execution_id": execution_id,
-                    "uploaded_files": uploaded_files,
-                }
+            await say(
+                websocket.send_json(
+                    {
+                        "status": "complete",
+                        "execution_id": execution_id,
+                        "uploaded_files": uploaded_files,
+                    }
+                )
             )
         except LimitExceeded as exceeded:
             self.logging_utility.warning(
                 "Execution stopped by limit: %s", exceeded.limit
             )
+            # Stop the program first: the client may take its time to read why.
+            if proc is not None and proc.returncode is None:
+                terminate_process(proc)
             try:
-                await websocket.send_json(
-                    {"error": limit_words(exceeded.limit, exceeded.value)}
+                await say(
+                    websocket.send_json(
+                        {"error": limit_words(exceeded.limit, exceeded.value)}
+                    )
                 )
             except Exception:
                 pass
         except Exception as e:
             self.logging_utility.error("Execution failed: %s", e, exc_info=True)
             try:
-                await websocket.send_json(
-                    {"error": "System Error: the execution failed unexpectedly."}
+                await say(
+                    websocket.send_json(
+                        {"error": "System Error: the execution failed unexpectedly."}
+                    )
                 )
             except Exception:
                 pass
@@ -318,58 +365,82 @@ class StreamingCodeExecutionHandler:
                     follow_symlinks=False,
                 )
             try:
-                await websocket.close()
+                await say(websocket.close())
             except Exception:
                 pass
 
     async def _stream_process_output(
         self, proc, websocket: WebSocket, execution_id: str
     ) -> int:
+        """Forward what the program prints, a line at a time, until it ends. The wall-time
+        limit ends it whatever it prints, however quiet it is, and whatever the client reads.
+        """
         limits = getattr(self, "limits", None)
         wall = limits.wall_seconds if limits is not None else None
         cap = limits.output_bytes if limits is not None else None
         loop = asyncio.get_running_loop()
         deadline = loop.time() + wall if wall is not None else None
         sent = 0
+        pending = b""
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+
+        async def within(awaitable):
+            if deadline is None:
+                return await awaitable
+            try:
+                return await asyncio.wait_for(
+                    awaitable, timeout=max(deadline - loop.time(), 0.001)
+                )
+            except asyncio.TimeoutError as exc:
+                raise LimitExceeded("wall_seconds", wall) from exc
+
+        async def forward(piece: bytes, final: bool = False) -> None:
+            content = decoder.decode(piece, final)
+            if not content:
+                return
+            if self.framed_stdout:
+                await within(
+                    websocket.send_json({"type": "stdout", "content": content})
+                )
+            else:
+                await within(websocket.send_text(content))
+
         try:
             while True:
-                timeout = 30
-                if deadline is not None:
-                    remaining = deadline - loop.time()
-                    if remaining <= 0:
-                        raise LimitExceeded("wall_seconds", wall)
-                    timeout = min(timeout, remaining)
-                try:
-                    line = await asyncio.wait_for(
-                        proc.stdout.readline(), timeout=timeout
-                    )
-                except asyncio.TimeoutError as exc:
-                    if deadline is not None and loop.time() >= deadline:
-                        raise LimitExceeded("wall_seconds", wall) from exc
-                    raise
-                if not line:
+                if deadline is not None and loop.time() >= deadline:
+                    raise LimitExceeded("wall_seconds", wall)
+                data = await within(proc.stdout.read(READ_BYTES))
+                if not data:
                     break
-                sent += len(line)
-                if cap is not None and sent > cap:
+                over = cap is not None and sent + len(data) > cap
+                if over:
+                    data = data[: cap - sent]
+                sent += len(data)
+                pending += data
+                while True:
+                    end = pending.find(b"\n")
+                    if 0 <= end < PIECE_BYTES:
+                        piece, pending = pending[: end + 1], pending[end + 1 :]
+                    elif len(pending) >= PIECE_BYTES and not over:
+                        piece, pending = pending[:PIECE_BYTES], pending[PIECE_BYTES:]
+                    else:
+                        break
+                    await forward(piece)
+                if over:
                     raise LimitExceeded("output_bytes", cap)
-                # Stream logs back to client
-                content = line.decode(errors="replace")
-                if self.framed_stdout:
-                    await websocket.send_json({"type": "stdout", "content": content})
-                else:
-                    await websocket.send_text(content)
+            await forward(pending, final=True)
 
-            exit_code = await proc.wait()
-            await websocket.send_json(
-                {
-                    "status": "process_complete",
-                    "exit_code": exit_code,
-                    "execution_id": execution_id,
-                }
+            exit_code = await within(proc.wait())
+            await within(
+                websocket.send_json(
+                    {
+                        "status": "process_complete",
+                        "exit_code": exit_code,
+                        "execution_id": execution_id,
+                    }
+                )
             )
             return exit_code
-        except asyncio.TimeoutError as exc:
-            raise RuntimeError("Execution output timed out (30s idle limit).") from exc
         finally:
             self.active_processes.pop(execution_id, None)
 
@@ -384,26 +455,30 @@ class StreamingCodeExecutionHandler:
         ]
         return not any(re.search(p, code) for p in blocked)
 
-    async def _upload_generated_files(self, user_id: str) -> tuple[list, list]:
+    async def _upload_generated_files(self, user_id: str) -> tuple[list, list, list]:
+        """The uploaded artifacts, the names whose upload failed and what was not returned."""
         uploaded_files = []
         failed_files = []
         persistent = self.run_id is not None
         previous = load_uploads(self.generated_files_dir) if persistent else {}
         current = {}
+        returned = 0
 
-        for filename in sorted(os.listdir(self.generated_files_dir)):
-            path = os.path.join(self.generated_files_dir, filename)
-            if path == self.last_executed_script_path:
-                continue
-            if filename in self.runtime.workspace_noise:
-                continue
-            if os.path.islink(path) or not os.path.isfile(path):
-                continue
+        found, left = harvest.outputs(
+            self.generated_files_dir,
+            skip={self.last_executed_script_path},
+            noise=self.runtime.workspace_noise,
+        )
+        for filename, path in found:
             try:
                 digest = fingerprint(path) if persistent else None
                 if persistent and previous.get(filename) == digest:
                     current[filename] = digest
                     continue
+                if returned >= harvest.MAX_FILES:
+                    left.append((filename, harvest.TOO_MANY.format(harvest.MAX_FILES)))
+                    continue
+                returned += 1
                 if self.artifact_upload_token is not None:
                     artifact = await upload_artifact(
                         user_id, filename, path, upload_token=self.artifact_upload_token
@@ -431,4 +506,4 @@ class StreamingCodeExecutionHandler:
             # Only successful uploads are recorded; failures retry next call.
             save_uploads(self.generated_files_dir, current)
 
-        return uploaded_files, failed_files
+        return uploaded_files, failed_files, left

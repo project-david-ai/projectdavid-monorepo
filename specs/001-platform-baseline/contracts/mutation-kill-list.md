@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3273 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3288 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -524,7 +524,7 @@ The list has 3273 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-PI14-04 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The workspace of a run is removed after one execution, so the next execution of the run loses its files. | `test_the_workspace_of_a_run_is_kept_for_its_run_and_nothing_else_is` |
 | M-PI14-05 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The client is told the text of the failure, which can carry a path or a credential. | `test_an_execution_that_fails_answers_in_fixed_words_and_leaves_nothing_behind` |
 | M-PI14-06 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The socket of the client is left open after the execution. | `test_an_execution_that_finishes_leaves_nothing_behind` |
-| M-PI14-07 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | A link or a device in the workspace is uploaded as an artifact, so code can publish files of the host. | `test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner` |
+| M-PI14-07 | PI-14 | `apps/core/src/api/sandbox/services/harvest.py` | A link or a device in the workspace is uploaded as an artifact, so code can publish files of the host. | `test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner` |
 | M-PI14-08 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | Artifacts are uploaded under another account than the one that ran the code. | `test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner` |
 | M-PI14-09 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | Artifacts of an execution without a scoped token are uploaded under another account than the one that ran the code. | `test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner` |
 | M-PI14-10 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | A sandbox that the watchdog killed is reported as a generic failure, not as the limit it passed. | `test_an_execution_stopped_by_a_limit_is_killed_with_everything_it_started` |
@@ -1225,6 +1225,21 @@ The list has 3273 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-SBX13-02 | INV-SBX-13 | `apps/core/src/api/sandbox/services/code_execution_service.py` | Every character that is not ASCII is deleted from the tenant's program. | `test_a_program_runs_as_it_was_sent` |
 | M-SBX13-03 | INV-SBX-13 | `apps/core/src/api/sandbox/services/code_execution_service.py` | Typographic quotes inside a program that parses are replaced. | `test_a_program_runs_as_it_was_sent` |
 | M-SBX13-04 | INV-SBX-13 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The imports above a docstring and a future import make the program fail. | `test_a_program_runs_as_it_was_sent` |
+| M-SBX14-01 | INV-SBX-14 | `apps/core/src/api/sandbox/services/shell_session.py` | A background process prints without a limit once its command has ended. | `test_what_a_background_process_prints_after_its_command_counts_too` |
+| M-SBX14-02 | INV-SBX-14 | `apps/core/src/api/sandbox/services/shell_session.py` | A command runs for as long as the client keeps the shell. | `test_a_shell_command_ends_at_its_wall_time` |
+| M-SBX14-03 | INV-SBX-14 | `apps/core/src/api/sandbox/services/shell_session.py` | The timer of a finished command stops the shell later. | `test_a_shell_command_ends_at_its_wall_time` |
+| M-SBX14-04 | INV-SBX-14 | `apps/core/src/api/sandbox/services/room_manager.py` | A client that does not read holds the shell and its output. | `test_a_shell_whose_client_does_not_read_ends_and_holds_no_output` |
+| M-SBX14-05 | INV-SBX-14 | `apps/core/src/api/sandbox/services/shell_session.py` | Files are read while the shell that writes them still runs. | `test_an_idle_shell_is_stopped_before_its_files_are_read` |
+| M-SBX14-06 | INV-SBX-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | A client that does not read keeps the program past its wall time. | `test_an_execution_ends_at_its_wall_time_although_its_client_does_not_read` |
+| M-SBX14-07 | INV-SBX-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | A quiet program is ended after 30 s, whatever its wall-time limit. | `test_a_quiet_program_is_given_the_rest_of_its_wall_time` |
+| M-SBX14-08 | INV-SBX-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | A line longer than 64 KiB ends the execution as a failure. | `test_a_line_longer_than_a_pipe_buffer_arrives_whole` |
+| M-SBX15-01 | INV-SBX-15 | `apps/core/src/api/sandbox/services/shell_session.py` | Files of a shell vanish with its workspace and nobody is told. | `test_a_shell_names_every_file_that_it_does_not_return` |
+| M-SBX15-02 | INV-SBX-15 | `apps/core/src/api/sandbox/services/harvest.py` | Files in subfolders are left out without a word. | `test_an_execution_names_what_it_does_not_return` |
+| M-SBX15-03 | INV-SBX-15 | `apps/core/src/api/sandbox/services/shell_session.py` | A shell uploads every file at once. | `test_a_shell_returns_a_bounded_number_of_files_a_few_at_a_time` |
+| M-SBX15-04 | INV-SBX-15 | `apps/core/src/api/sandbox/services/shell_session.py` | A shell returns any number of files. | `test_a_shell_returns_a_bounded_number_of_files_a_few_at_a_time` |
+| M-SBX15-05 | INV-SBX-15 | `apps/core/src/api/sandbox/services/code_execution_service.py` | An execution uploads any number of files. | `test_an_execution_names_what_it_does_not_return` |
+| M-SBX15-06 | INV-SBX-15 | `apps/core/src/api/sandbox/services/shell_session.py` | A failed upload is lost with the workspace without a word. | `test_a_shell_names_every_file_that_it_does_not_return` |
+| M-SBX15-07 | INV-SBX-15 | `apps/core/src/api/sandbox/services/code_execution_service.py` | What an execution does not return is not named. | `test_an_execution_names_what_it_does_not_return` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

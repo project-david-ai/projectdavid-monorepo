@@ -3905,6 +3905,95 @@ gaps:
     regression_tests:
       - test_sandbox.py::test_a_program_runs_as_it_was_sent
       - test_sandbox.py::test_only_a_program_that_does_not_parse_is_repaired
+  - id: GAP-202
+    severity: medium
+    status: closed
+    title: The limits of the computer shell did not hold for its commands and their output
+    invariants: [INV-SBX-14]
+    observed:
+      - apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession
+    impact: >-
+      What a background process printed after its command had finished was forwarded without
+      a limit, no wall-time limit ended a command, each chunk became a task of its own with
+      no backpressure, and the idle path read the files while the shell still ran.
+    remediation: >-
+      Count output from each command on, end a command at its wall time, await each send and
+      stop the shell before its files are read.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T046): a shell's command ends at the wall-time limit, its
+      output and its background output count against the output limit, sends are awaited and
+      bounded, and the idle path stops the shell before it harvests.
+    regression_tests:
+      - test_sandbox.py::test_what_a_background_process_prints_after_its_command_counts_too
+      - test_sandbox.py::test_a_shell_command_ends_at_its_wall_time
+      - test_sandbox.py::test_an_idle_shell_is_stopped_before_its_files_are_read
+  - id: GAP-203
+    severity: medium
+    status: closed
+    title: A client that stopped reading outlasted the wall-time limit
+    invariants: [INV-SBX-14]
+    observed:
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+    impact: >-
+      The deadline was looked at between lines only and a send had no bound, so a client
+      that stopped reading kept the program, the lock of its run's workspace and the sandbox
+      busy.
+    remediation: >-
+      Bound each send by the deadline, and the messages after the program by a fixed wait.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T047): every send of an execution is bounded, and a shell
+      whose client does not read ends.
+    regression_tests:
+      - test_sandbox.py::test_an_execution_ends_at_its_wall_time_although_its_client_does_not_read
+      - test_sandbox.py::test_a_shell_whose_client_does_not_read_ends_and_holds_no_output
+  - id: GAP-204
+    severity: medium
+    status: closed
+    title: An execution failed on a long line and after 30 silent seconds
+    invariants: [INV-SBX-14]
+    observed:
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+    impact: >-
+      A line longer than 64 KiB ended an execution as System Error although the output limit
+      is 16 MiB, and so did a program that printed nothing for 30 s, a limit in no setting
+      and no spec.
+    remediation: >-
+      Read the output in pieces, and keep no limit on silence shorter than the wall-time
+      limit.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T048, T049): output is read in pieces and a line up to 128
+      KiB arrives in one message, longer ones in several; the 30 s limit on silence is gone,
+      so the wall-time limit is the only one.
+    regression_tests:
+      - test_sandbox.py::test_a_line_longer_than_a_pipe_buffer_arrives_whole
+      - test_sandbox.py::test_a_quiet_program_is_given_the_rest_of_its_wall_time
+  - id: GAP-205
+    severity: medium
+    status: closed
+    title: Files that were not returned vanished without a word, and uploads had no bound
+    invariants: [INV-SBX-15]
+    observed:
+      - apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+    impact: >-
+      Files in a subfolder, files over 50 MiB and failed uploads of a computer shell
+      disappeared with its workspace with no message, a shell uploaded every file at once
+      and an execution any number of them.
+    remediation: >-
+      Name every file that is not returned and why, and bound the number of files and of
+      uploads at a time.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T050, T051): the client is told by name of every file that
+      was not returned and why; one execution or harvest returns at most 100 files, a shell
+      at most four at a time.
+    regression_tests:
+      - test_sandbox.py::test_a_shell_names_every_file_that_it_does_not_return
+      - test_sandbox.py::test_an_execution_names_what_it_does_not_return
+      - test_sandbox.py::test_a_shell_returns_a_bounded_number_of_files_a_few_at_a_time
   - id: GAP-207
     severity: medium
     status: closed

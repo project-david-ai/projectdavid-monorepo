@@ -1501,7 +1501,8 @@ def streaming(limits, readline):
     async def send_text(text):
         sent.append(text)
 
-    process = SimpleNamespace(stdout=SimpleNamespace(readline=readline), wait=wait)
+    stdout = SimpleNamespace(read=lambda size: readline())
+    process = SimpleNamespace(stdout=stdout, wait=wait)
     socket = SimpleNamespace(send_json=send_json, send_text=send_text)
     return handler, process, socket, sent
 
@@ -1529,7 +1530,8 @@ def test_output_past_the_cap_stops_the_stream():
         stream(handler, process, socket)
     assert stopped.value.limit == "output_bytes"
     assert stopped.value.message == "Execution stopped: it printed more than 1 MiB."
-    assert len(sent) == 1, "the output under the cap was delivered, nothing past it"
+    delivered = "".join(frame["content"] for frame in sent)
+    assert delivered == "x" * 600_000 + "\n", "the output under the cap, nothing past it"
     # Exactly at the cap is allowed.
     lines = iter([b"x" * (MIB // 2 - 1) + b"\n"] * 2 + [b""])
 
@@ -1538,7 +1540,10 @@ def test_output_past_the_cap_stops_the_stream():
 
     handler, process, socket, sent = streaming(ResourceLimits(output_bytes=MIB), exact)
     assert stream(handler, process, socket) == 0
-    assert len(sent) == 3 and sent[-1]["status"] == "process_complete"
+    assert sent[-1]["status"] == "process_complete"
+    assert "".join(frame["content"] for frame in sent[:-1]) == (
+        "x" * (MIB // 2 - 1) + "\n"
+    ) * 2
 
 
 @pytest.mark.invariant("INV-SBX-06")
@@ -3427,3 +3432,273 @@ def test_a_program_that_does_not_parse_is_refused_with_its_own_line_numbers(
     ended = execute(spy, "x = 1\ny = (\n", reaper=reaper)
     assert len(ended.errors) == 1 and "line 2" in ended.errors[0]
     assert not spy.processes
+
+
+# =================================================================================================
+# INV-SBX-14  An execution or a shell command ends at its limits, whatever its client does
+# =================================================================================================
+
+
+def shell_errors(socket) -> list[str]:
+    return [f["content"] for f in socket.frames if f["type"] == "shell_error"]
+
+
+@pytest.mark.invariant("INV-SBX-14")
+def test_what_a_background_process_prints_after_its_command_counts_too(shell_room):
+    spy = ShellSpy(shell_room.reaper, ResourceLimits(output_bytes=MIB))
+    session, socket = open_shell(shell_room, runtime=spy)
+    command = "(sleep 0.3; head -c 8000000 /dev/zero | tr '\\0' x) & echo started"
+
+    async def scenario():
+        started = asyncio.create_task(session.start())
+        await socket.run(command)
+        await _wait(lambda: shell_errors(socket))
+        await socket.leave()
+        await asyncio.wait_for(started, 20)
+
+    asyncio.run(scenario())
+    assert shell_errors(socket) == ["Execution stopped: it printed more than 1 MiB."]
+    assert len(socket.output) <= MIB + len(command) + 2
+    assert gone(spy.processes[0].pid)
+
+
+@pytest.mark.invariant("INV-SBX-14")
+def test_a_shell_command_ends_at_its_wall_time(shell_room):
+    spy = ShellSpy(shell_room.reaper, ResourceLimits(wall_seconds=1))
+    session, socket = open_shell(shell_room, runtime=spy)
+
+    async def scenario():
+        started = asyncio.create_task(session.start())
+        # A command that ends in time takes its limit with it.
+        await socket.run("true")
+        await asyncio.sleep(1.3)
+        await socket.run("echo still here")
+        assert not shell_errors(socket) and "still here" in socket.output
+        began = time.monotonic()
+        await socket.run("sleep 30")
+        assert time.monotonic() - began < 8
+        await socket.leave()
+        await asyncio.wait_for(started, 20)
+
+    asyncio.run(scenario())
+    assert shell_errors(socket) == ["Execution stopped: it ran longer than 1 seconds."]
+    assert gone(spy.processes[0].pid)
+
+
+class Stalls(ShellSocket):
+    """A client that stops reading the shell's output."""
+
+    async def send_json(self, frame):
+        if frame["type"] == "shell_output" and len(frame["content"]) > 100:
+            await asyncio.sleep(3600)
+        await super().send_json(frame)
+
+
+@pytest.mark.invariant("INV-SBX-14")
+def test_a_shell_whose_client_does_not_read_ends_and_holds_no_output(
+    shell_room, monkeypatch
+):
+    from sandbox.services import room_manager
+
+    monkeypatch.setattr(room_manager, "SEND_SECONDS", 0.3)
+    spy = ShellSpy(shell_room.reaper)
+    socket = Stalls()
+    session = shell_session.PersistentShellSession(
+        socket, ROOM, RoomManager(), owner_id=OWNER, runtime=spy
+    )
+
+    async def scenario():
+        started = asyncio.create_task(session.start())
+        await socket.inbox.put(
+            json.dumps({"action": "shell_command", "command": "yes"})
+        )
+        await _wait(lambda: spy.processes and spy.processes[0].returncode is not None)
+        assert len(account_drain.activity.tasks) < 5, "output piled up in the service"
+        await socket.leave()
+        await asyncio.wait_for(started, 20)
+
+    asyncio.run(scenario())
+    assert gone(spy.processes[0].pid)
+
+
+@pytest.mark.invariant("INV-SBX-14")
+def test_an_idle_shell_is_stopped_before_its_files_are_read(shell_room, monkeypatch):
+    monkeypatch.setattr(shell_session, "IDLE_TIMEOUT_SECONDS", 1)
+    spy = ShellSpy(shell_room.reaper)
+    running_at_upload = []
+
+    async def upload(owner, filename, path, **kwargs):
+        running_at_upload.append(spy.processes[0].returncode is None)
+        return {"id": "file_1", "url": "/files/1"}
+
+    monkeypatch.setattr(shell_session, "upload_artifact", upload)
+    session, socket = open_shell(shell_room, runtime=spy)
+
+    async def scenario():
+        started = asyncio.create_task(session.start())
+        await socket.run("(while true; do echo x >> grow.txt; sleep 0.05; done) &")
+        await _wait(lambda: running_at_upload)
+        await socket.leave()
+        await asyncio.wait_for(started, 20)
+
+    asyncio.run(scenario())
+    assert running_at_upload == [False]
+    assert [f["context"] for f in socket.frames if f["type"] == "computer_file"] == [
+        "idle_timeout"
+    ]
+
+
+class Silent(Socket):
+    """A client that stops reading: every send to it waits for ever."""
+
+    async def send_json(self, frame):
+        await asyncio.sleep(3600)
+
+    async def send_text(self, text):
+        await asyncio.sleep(3600)
+
+    async def close(self):
+        self.closes += 1
+
+
+@pytest.mark.invariant("INV-SBX-14")
+def test_an_execution_ends_at_its_wall_time_although_its_client_does_not_read(
+    service, reaper, monkeypatch
+):
+    monkeypatch.setattr(execution, "SEND_SECONDS", 0.5)
+    spy = Spy(reaper, ResourceLimits(wall_seconds=1))
+    handler = execution.StreamingCodeExecutionHandler(
+        OWNER, framed_stdout=True, runtime=spy
+    )
+    socket, workspace = Silent(), Path(handler.generated_files_dir)
+    program, pidfile = with_pidfile(FORK + "print('x', flush=True)\ntime.sleep(30)\n")
+
+    async def run():
+        await asyncio.wait_for(
+            handler.execute_code_streaming(socket, program, OWNER), 15
+        )
+
+    asyncio.run(run())
+    assert_nothing_left(Ended(handler, socket, spy, workspace, reaper, pidfile))
+
+
+@pytest.mark.invariant("INV-SBX-14")
+def test_a_line_longer_than_a_pipe_buffer_arrives_whole(service, reaper):
+    size = 100 * 1024
+    ended = execute(Spy(reaper), f"print('x' * {size}, end='')", reaper=reaper)
+    assert ended.errors == []
+    frames = [f["content"] for f in ended.frames if f.get("type") == "stdout"]
+    assert frames == ["x" * size]
+
+
+@pytest.mark.invariant("INV-SBX-14")
+def test_a_quiet_program_is_given_the_rest_of_its_wall_time(monkeypatch):
+    async def quiet():
+        await asyncio.sleep(0.01)
+        return b""
+
+    handler, process, socket, sent = streaming(ResourceLimits(wall_seconds=300), quiet)
+    given = []
+    original = asyncio.wait_for
+
+    async def recording(awaitable, timeout):
+        given.append(timeout)
+        return await original(awaitable, timeout=timeout)
+
+    monkeypatch.setattr(execution.asyncio, "wait_for", recording)
+    asyncio.run(handler._stream_process_output(process, socket, "execution"))
+    assert given and min(given) > 200, "no shorter silent limit than the wall time"
+
+
+# =================================================================================================
+# INV-SBX-15  What a harvest does not return is named to the client, and its number is bounded
+# =================================================================================================
+
+
+@pytest.mark.invariant("INV-SBX-15")
+def test_a_shell_names_every_file_that_it_does_not_return(shell_room, monkeypatch):
+    monkeypatch.setattr(shell_session, "MAX_HARVEST_FILE_SIZE_MB", 1)
+
+    async def upload(owner, filename, path, **kwargs):
+        if filename == "fails.txt":
+            raise RuntimeError("canary-secret")
+        return {"id": f"file_{filename}", "url": "/files/1"}
+
+    monkeypatch.setattr(shell_session, "upload_artifact", upload)
+    session, socket = open_shell(
+        shell_room, runtime=ShellSpy(shell_room.reaper, ResourceLimits())
+    )
+
+    async def scenario():
+        started = asyncio.create_task(session.start())
+        await socket.run(
+            "head -c 2000000 /dev/zero > big.bin; mkdir -p sub/deeper; "
+            "echo x > sub/deeper/inner.txt; echo y > ok.txt; echo z > fails.txt; "
+            "ln -s ok.txt link.txt"
+        )
+        await socket.leave()
+        await asyncio.wait_for(started, 20)
+
+    asyncio.run(scenario())
+    words = socket.frames[-1]
+    assert words["type"] == "shell_output"
+    for named in (
+        "big.bin (larger than 1 MB)",
+        "sub/deeper/inner.txt (in a subfolder)",
+        "fails.txt (the upload failed)",
+        "link.txt (not a regular file)",
+    ):
+        assert named in words["content"]
+    assert "ok.txt" not in words["content"].replace("ok.txt)", "")
+    assert [f["filename"] for f in socket.frames if f["type"] == "computer_file"] == [
+        "ok.txt"
+    ]
+    assert "canary-secret" not in json.dumps(socket.frames)
+
+
+@pytest.mark.invariant("INV-SBX-15")
+def test_a_shell_returns_a_bounded_number_of_files_a_few_at_a_time(
+    shell_room, monkeypatch
+):
+    running, peak, uploaded = [0], [0], []
+
+    async def upload(owner, filename, path, **kwargs):
+        running[0] += 1
+        peak[0] = max(peak[0], running[0])
+        await asyncio.sleep(0.01)
+        running[0] -= 1
+        uploaded.append(filename)
+        return {"id": f"file_{filename}", "url": "/files/1"}
+
+    monkeypatch.setattr(shell_session, "upload_artifact", upload)
+    session, socket = open_shell(shell_room, runtime=ShellSpy(shell_room.reaper))
+
+    async def scenario():
+        started = asyncio.create_task(session.start())
+        await socket.run("for i in $(seq 100 249); do echo $i > f$i.txt; done")
+        await socket.leave()
+        await asyncio.wait_for(started, 30)
+
+    asyncio.run(scenario())
+    assert len(uploaded) == 100 and peak[0] <= 4
+    words = socket.frames[-1]["content"]
+    assert "(more than 100 files)" in words and "and 30 more" in words
+
+
+@pytest.mark.invariant("INV-SBX-15")
+def test_an_execution_names_what_it_does_not_return(service, reaper, monkeypatch):
+    from sandbox.services import harvest
+
+    monkeypatch.setattr(harvest, "MAX_FILES", 2)
+    program = (
+        "for i in range(4):\n    open(f'f{i}.txt', 'w').write('x')\n"
+        "os.makedirs('sub')\nopen('sub/inner.txt', 'w').write('x')\n"
+    )
+    ended = execute(Spy(reaper), program, reaper=reaper)
+    assert ended.errors == []
+    assert [name for _, name in service.uploads] == ["f0.txt", "f1.txt"]
+    assert ended.stdout == (
+        "Files not returned: sub/inner.txt (in a subfolder); f2.txt (more than 2 files); "
+        "f3.txt (more than 2 files).\n"
+    )
+    assert ended.final["status"] == "complete"

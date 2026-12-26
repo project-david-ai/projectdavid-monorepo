@@ -3962,8 +3962,8 @@ mutants:
     invariant: INV-SBX-06
     file: apps/core/src/api/sandbox/services/code_execution_service.py
     edits:
-      - find: "                    if deadline is not None and loop.time() >= deadline:\n"
-        replace: "                    if False:\n"
+      - find: "                raise LimitExceeded(\"wall_seconds\", wall) from exc\n"
+        replace: "                raise\n"
     tests: [test_sandbox.py::test_a_run_past_its_wall_time_is_stopped_whatever_it_prints]
     rationale: A silent program past its wall time is reported as an idle timeout and not as a limit.
 
@@ -3971,8 +3971,8 @@ mutants:
     invariant: INV-SBX-06
     file: apps/core/src/api/sandbox/services/code_execution_service.py
     edits:
-      - find: "                if cap is not None and sent > cap:\n"
-        replace: "                if False:\n"
+      - find: "                over = cap is not None and sent + len(data) > cap\n"
+        replace: "                over = False\n"
     tests: [test_sandbox.py::test_output_past_the_cap_stops_the_stream]
     rationale: The output cap is never applied, so a program can stream without end.
 
@@ -4610,8 +4610,8 @@ mutants:
     invariant: PI-14
     file: apps/core/src/api/sandbox/services/code_execution_service.py
     edits:
-      - find: "            if proc is not None and proc.returncode is None:\n                terminate_process(proc)\n"
-        replace: "            if False:\n                terminate_process(proc)\n"
+      - find: "            if proc is not None and proc.returncode is None:\n                terminate_process(proc)\n                try:\n"
+        replace: "            if False:\n                terminate_process(proc)\n                try:\n"
     tests:
       - test_sandbox.py::test_an_execution_the_client_walks_away_from_is_killed_with_everything_it_started
       - test_sandbox.py::test_an_execution_that_is_cancelled_is_killed_with_everything_it_started
@@ -4657,17 +4657,17 @@ mutants:
     invariant: PI-14
     file: apps/core/src/api/sandbox/services/code_execution_service.py
     edits:
-      - find: "                await websocket.close()\n"
+      - find: "                await say(websocket.close())\n"
         replace: "                pass\n"
     tests: [test_sandbox.py::test_an_execution_that_finishes_leaves_nothing_behind]
     rationale: The socket of the client is left open after the execution.
 
   - id: M-PI14-07
     invariant: PI-14
-    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    file: apps/core/src/api/sandbox/services/harvest.py
     edits:
-      - find: "            if os.path.islink(path) or not os.path.isfile(path):\n"
-        replace: "            if False:\n"
+      - find: "        if os.path.islink(path):\n            left.append((name, NOT_A_FILE))\n        elif os.path.isfile(path):\n"
+        replace: "        if False:\n            left.append((name, NOT_A_FILE))\n        elif True:\n"
     tests: [test_sandbox.py::test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner]
     rationale: A link or a device in the workspace is uploaded as an artifact, so code can publish files of the host.
 

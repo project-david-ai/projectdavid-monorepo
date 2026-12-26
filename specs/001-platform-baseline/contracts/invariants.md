@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 200 | 1 | 0 | 201 |
+| aggregate | 202 | 1 | 0 | 203 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 229 | 2 | 0 | 231 |
+| **all** | 231 | 2 | 0 | 233 |
 
-1358 test functions prove them, 143 gaps are registered (3 open, 140 closed) and 3273 mutants are required to be killed.
+1368 test functions prove them, 147 gaps are registered (3 open, 144 closed) and 3288 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1092,6 +1092,24 @@ The program that runs is the program that was sent. The Code Interpreter takes a
 - Closed gaps: GAP-201 (high)
 - Mutants: M-SBX13-01 to M-SBX13-04
 
+### INV-SBX-14: aggregate ExecutionSandbox, enforced
+
+An execution or a computer shell command ends at its limits, whatever its client does and whatever it prints or does not print. The wall-time limit bounds each execution and each shell command, and there is no shorter limit on silence. A client that does not read delays neither a limit nor the end of the sandbox: every message to it is waited for a bounded time, and a shell whose client stops reading ends, so that unread output does not pile up in the service. The output limit of a shell counts from each command on, what its background processes print afterwards included. A line of output arrives whole. An idle shell is stopped before its files are read.
+
+- Code: `apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler`, `apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession`, `apps/core/src/api/sandbox/services/room_manager.py::RoomManager`
+- Tests: `test_sandbox.py::test_a_line_longer_than_a_pipe_buffer_arrives_whole`, `test_sandbox.py::test_a_quiet_program_is_given_the_rest_of_its_wall_time`, `test_sandbox.py::test_a_shell_command_ends_at_its_wall_time`, `test_sandbox.py::test_a_shell_whose_client_does_not_read_ends_and_holds_no_output`, `test_sandbox.py::test_an_execution_ends_at_its_wall_time_although_its_client_does_not_read`, `test_sandbox.py::test_an_idle_shell_is_stopped_before_its_files_are_read`, `test_sandbox.py::test_what_a_background_process_prints_after_its_command_counts_too`
+- Closed gaps: GAP-202 (medium), GAP-203 (medium), GAP-204 (medium)
+- Mutants: M-SBX14-01 to M-SBX14-08
+
+### INV-SBX-15: aggregate SandboxWorkspace, enforced
+
+What an execution or a harvest does not return is named to the client with its reason: a file in a subfolder, one larger than a shell's limit of 50 MB, one past the number that is returned, one that is not a regular file and one whose upload failed. One execution or harvest returns at most 100 files, a shell at most four uploads at a time.
+
+- Code: `apps/core/src/api/sandbox/services/harvest.py::outputs`, `apps/core/src/api/sandbox/services/harvest.py::not_returned`, `apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler`, `apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession`
+- Tests: `test_sandbox.py::test_a_shell_names_every_file_that_it_does_not_return`, `test_sandbox.py::test_a_shell_returns_a_bounded_number_of_files_a_few_at_a_time`, `test_sandbox.py::test_an_execution_names_what_it_does_not_return`
+- Closed gaps: GAP-205 (medium)
+- Mutants: M-SBX15-01 to M-SBX15-07
+
 ### PI-14: process across runs, sandbox, enforced
 
 One code execution is one disposable sandbox. Whichever way it ends (it finished, it failed, a limit stopped it, the client left, it was cancelled, it could not start, or the sandbox is unavailable) the process the runtime launched is killed together with its process group while it still runs and is reaped, the runtime's own state is cleaned up exactly once (and not at all when nothing started), the one-off workspace is removed (the workspace of a run is kept for that run), only regular files of the workspace are uploaded and as the owner, the client is told in fixed words (never the text of a failure, a path or a traceback), and the client's socket is closed.
@@ -2105,4 +2123,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 140 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 144 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

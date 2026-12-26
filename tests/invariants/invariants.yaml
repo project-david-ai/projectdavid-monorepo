@@ -1856,6 +1856,39 @@ invariants:
     code:
       - apps/core/src/api/sandbox/services/code_execution_service.py::strip_fence
       - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+  - id: INV-SBX-14
+    kind: aggregate
+    context: sandbox
+    aggregate: ExecutionSandbox
+    rule: >-
+      An execution or a computer shell command ends at its limits, whatever its client does and
+      whatever it prints or does not print. The wall-time limit bounds each execution and each
+      shell command, and there is no shorter limit on silence. A client that does not read delays
+      neither a limit nor the end of the sandbox: every message to it is waited for a bounded
+      time, and a shell whose client stops reading ends, so that unread output does not pile up
+      in the service. The output limit of a shell counts from each command on, what its
+      background processes print afterwards included. A line of output arrives whole. An idle
+      shell is stopped before its files are read.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+      - apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession
+      - apps/core/src/api/sandbox/services/room_manager.py::RoomManager
+  - id: INV-SBX-15
+    kind: aggregate
+    context: sandbox
+    aggregate: SandboxWorkspace
+    rule: >-
+      What an execution or a harvest does not return is named to the client with its reason: a
+      file in a subfolder, one larger than a shell's limit of 50 MB, one past the number that is
+      returned, one that is not a regular file and one whose upload failed. One execution or
+      harvest returns at most 100 files, a shell at most four uploads at a time.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/harvest.py::outputs
+      - apps/core/src/api/sandbox/services/harvest.py::not_returned
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+      - apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession
   - id: PI-14
     kind: process
     context: sandbox
