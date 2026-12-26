@@ -114,7 +114,6 @@ apps/core/src/api/entities_api/
 │                                        # generate_signed_url, _verify_sig, download
 ├── routers/vectors_router.py            # stores, attachments, raw vectors, search
 ├── routers/tool_invocations_router.py   # an administrator reads one tool attempt
-├── routers/samba_router.py              # not mounted, calls FileService without user_id: cannot run
 ├── clients/vector_storage_bridge.py     # Core's side of storage billing
 ├── clients/platform_tool_billing_bridge.py
 ├── orchestration/mixins/file_search_mixin.py   # the tool, its admission and settlement

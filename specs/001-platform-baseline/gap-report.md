@@ -3769,12 +3769,14 @@ Found by an independent reading of the whole change that asked what becomes of t
 
 ## Other observations (not invariant violations)
 
-- `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
-  routes and OpenAPI operations.
-- `routers/samba_router.py` is not mounted anywhere. It is the only caller of
-  `FileService.get_file_as_signed_url`, and it calls four `FileService` read methods without the
-  required `user_id`, so it could not run even if it were mounted. Deleting it is the
-  maintainer's decision.
+- `api_key_router` was included twice in `routers/__init__.py`: duplicate routes and OpenAPI
+  operations. Fixed 2026-12-26 (T044): it is mounted once, and
+  `apps/core/tests/unit/test_router_wiring.py` refuses a route that is mounted twice and a router
+  module that is not mounted.
+- `routers/samba_router.py` was not mounted anywhere. It was the only caller of
+  `FileService.get_file_as_signed_url`, and it called four `FileService` read methods without the
+  required `user_id`, and took the owner of an upload from a form field, so mounting it would have
+  crossed tenants. Removed 2026-12-26 (T044); the method now has no caller.
 - `projectdavid_common.constants.platform` holds a second copy of the run monitor's two
   constants, and its `ACTION_REQUIRED_STATUS` is the member name `"pending_action"` as well (its
   `TERMINAL_STATUSES` is a correct set of strings). Nothing imports either one, so no behaviour

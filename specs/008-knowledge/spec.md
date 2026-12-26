@@ -221,11 +221,10 @@ funded metering, and account erasure settles the storage account first.
 - Both copies of `SambaClient` (the services package's and Core's own
   `utilities/samba_client.py`) once carried a signer that could never run, because a storage
   client has no database; both are deleted (GAP-14, closed). `FileService.get_file_as_signed_url`
-  has no live caller in Core: `routers/samba_router.py`, the only module that calls it, is not
-  mounted anywhere and omits the required `user_id`, so it can neither run nor leak (deleting it
-  is the maintainer's decision). Core and the services file service each hold one live signer,
-  because Core must not import a new symbol from a package that releases separately; the
-  regression test keeps their formats in step.
+  has no caller in Core: the only module that called it, the unmounted `routers/samba_router.py`
+  that omitted the required `user_id`, was removed on 2026-12-26 (001: T044). Core and the
+  services file service each hold one live signer, because Core must not import a new symbol from
+  a package that releases separately; the regression test keeps their formats in step.
 - Several guards are layered (query filter and post-check); the kill list removes both layers
   where one alone is invisible.
 - Storage failures must reach the client as fixed messages (INV-ARC-03 in
