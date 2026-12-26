@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 229 | 2 | 0 | 231 |
 
-1354 test functions prove them, 143 gaps are registered (3 open, 140 closed) and 3270 mutants are required to be killed.
+1357 test functions prove them, 144 gaps are registered (3 open, 141 closed) and 3275 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -882,11 +882,12 @@ A training job is visible and cancellable only by its owner (others get 404).
 
 ### INV-TRN-02: aggregate TrainingJob, enforced
 
-Cancellation never rewrites a finished job and is idempotent.
+The status of a training job, and of a dataset's preparation, changes only from the status that the change leaves: cancellation never rewrites a finished job and is idempotent, a worker starts only a queued job and completes or fails only a job in progress, a job that was cancelled gets no model, and a queue message delivered again runs nothing. The model's owner is the job row's.
 
-- Code: `apps/core/src/api/training/services/training_service.py::cancel_training_job`
-- Tests: `test_training.py::test_cancellation_never_rewrites_a_finished_job`
-- Mutants: M-TRN-02
+- Code: `apps/core/src/api/training/services/training_service.py::cancel_training_job`, `apps/core/src/api/training/services/job_state.py::move`, `apps/core/src/api/training/worker.py::process_job`, `apps/core/src/api/training/services/dataset_service.py::prepare`
+- Tests: `test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored`, `test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed`, `test_training.py::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs`, `test_training.py::test_cancellation_never_rewrites_a_finished_job`
+- Closed gaps: GAP-212 (high)
+- Mutants: M-TRN-02, M-TRN02-01 to M-TRN02-05
 
 ### INV-TRN-03: aggregate FineTunedModel, enforced
 
@@ -2105,4 +2106,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 140 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 141 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

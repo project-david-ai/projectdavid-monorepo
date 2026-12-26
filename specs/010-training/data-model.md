@@ -43,8 +43,8 @@ base model's path, and uses it only for the model's owner, whichever matched (GA
 | `cancelling`, `cancelled` | unchanged (idempotent) |
 | `completed`, `failed` | unchanged, no `cancelled_at` |
 
-The table holds for calls that do not race the worker. The cancel reads and then writes without a
-condition, and so does the worker's claim (T010).
+The cancel changes the status only from the status it read: when a worker changed it in between,
+the cancel reads again and answers with what is stored (INV-TRN-02).
 
 ## Status changes of a job
 
@@ -53,13 +53,16 @@ condition, and so does the worker's claim (T010).
 | (new) | `queued` | API | the job is created and pushed to `training_jobs` |
 | `queued` | `failed` | API | the push fails |
 | `queued`, `in_progress` | `cancelled`, `cancelling` | API | the owner cancels (table above) |
-| `queued` | `in_progress` | worker | it takes the message and finds the job neither `cancelled` nor `cancelling` |
-| `in_progress` | `completed` | worker | the trainer exits 0; the fine-tuned model is recorded in the same commit |
+| `queued` | `in_progress` | worker | it takes the message and claims the job; `output_path` names where it writes |
+| `in_progress` | `completed` | worker | the trainer exits 0; the fine-tuned model is recorded in the same transaction |
 | `in_progress` | `failed` | worker | any error; `last_error` holds fixed words |
-| `cancelling`, `cancelled` | `cancelled` | worker | it stops the process group, or skips a job cancelled before its start |
+| `cancelling` | `cancelled` | worker | it stops the process group and discards what it wrote |
 
-Of the worker's changes only the last row is conditional on the status it leaves, and the cancel takes no lock (T010). No process moves a job or a dataset
-whose worker or preparation task has died (T011), and no route deletes a job (T012).
+Every change is one conditional update on the status it leaves (`services/job_state.py`,
+INV-TRN-02), a preparation's too (`pending` or `failed` to `processing`, `processing` to `active`
+or `failed`): a message delivered again finds a job that is not `queued` and does nothing. No
+process moves a job or a dataset whose worker or preparation task has died (T011), and no route
+deletes a job (T012).
 
 ## Other tables of the training application
 

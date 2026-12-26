@@ -113,6 +113,7 @@ def process_job(job_id: str, user_id: str):
     from projectdavid_common.utilities.identifier_service import (
         IdentifierService as _IdentifierService,
     )
+    from sqlalchemy import func as _func
     from sqlalchemy.orm import Session
 
     from src.api.training.db.database import SessionLocal as _SessionLocal
@@ -123,11 +124,15 @@ def process_job(job_id: str, user_id: str):
         dataset_storage as _dataset_storage,
     )
     from src.api.training.services.file_service import SambaClient as _SambaClient
+    from src.api.training.services.job_state import move as _move
+    from src.api.training.services.key_policy import (
+        owner_is_being_erased as _owner_is_being_erased,
+    )
     from src.api.training.services.safe_errors import JOB_FAILED as _JOB_FAILED
     from src.api.training.services.safe_errors import SafeError as _SafeError
 
     _NODE_ID = _os.getenv("NODE_ID", f"node_{__import__('socket').gethostname()}")
-    _LOCAL_SCRATCH = "/tmp/training"  # nosec B108
+    _LOCAL_SCRATCH = LOCAL_SCRATCH
     _SHARED_PATH = _os.getenv("SHARED_PATH", "/mnt/training_data")
     _r = get_redis()
 
@@ -149,12 +154,11 @@ def process_job(job_id: str, user_id: str):
             return False
 
     def _db_confirms_cancel(job_id: str) -> bool:
+        """True once the job is no longer this worker's: cancelled, ended or gone."""
         _db = _SessionLocal()
         try:
             _job = _db.query(_TrainingJob).filter(_TrainingJob.id == job_id).first()
-            if not _job:
-                return False
-            return _job.status in (_StatusEnum.cancelling, _StatusEnum.cancelled)
+            return not _job or _job.status != _StatusEnum.in_progress
         except Exception as e:
             logging_utility.warning(f"[{job_id}] DB cancel check failed: {e}")
             return False
@@ -195,28 +199,40 @@ def process_job(job_id: str, user_id: str):
                     f"[{job_id}] SIGKILL failed — subprocess may be orphaned: {e}"
                 )
 
-    def _cleanup_partial_artifact(output_path: str, job_id: str) -> None:
+    def _cleanup_partial_artifact(output_path: str, job_id: str) -> bool:
+        """Remove what a job that did not complete wrote; True when nothing of it is left."""
         if not output_path or not _os.path.exists(output_path):
-            return
+            return True
         try:
             shutil.rmtree(output_path)
             logging_utility.info(
                 f"[{job_id}] Deleted partial adapter output: {output_path}"
             )
+            return True
         except Exception as e:
             logging_utility.warning(
                 f"[{job_id}] Could not delete partial adapter {output_path}: {e}"
             )
+            return False
 
-    def _finalize_cancelled(job_id: str) -> None:
+    def _finalize_cancelled(job_id: str, cleaned: bool = True) -> None:
         _db = _SessionLocal()
         try:
-            _job = _db.query(_TrainingJob).filter(_TrainingJob.id == job_id).first()
-            if _job:
-                _job.status = _StatusEnum.cancelled
-                if not _job.cancelled_at:
-                    _job.cancelled_at = int(_time.time())
-                _job.updated_at = int(_time.time())
+            now = int(_time.time())
+            values = {
+                "cancelled_at": _func.coalesce(_TrainingJob.cancelled_at, now),
+            }
+            if cleaned:
+                values["output_path"] = None
+            # Only a cancel that was asked for is finished here; a job that has ended stays.
+            if _move(
+                _db,
+                _TrainingJob,
+                job_id,
+                (_StatusEnum.cancelling,),
+                _StatusEnum.cancelled,
+                **values,
+            ):
                 _db.commit()
                 logging_utility.info(f"[{job_id}] Job finalized as CANCELLED")
         except Exception as e:
@@ -235,36 +251,61 @@ def process_job(job_id: str, user_id: str):
     local_data_path = None
     full_output_path = None
     config_path = None
-    job = None
+    claimed = False
 
     try:
         job = db.query(_TrainingJob).filter(_TrainingJob.id == job_id).first()
-
-        # Pre-start cancel check — handles cancelled-while-queued
-        if job and job.status in (_StatusEnum.cancelled, _StatusEnum.cancelling):
-            logging_utility.info(
-                f"[{job_id}] Skipping — job was cancelled before execution "
-                f"(status={job.status.value})"
-            )
-            _finalize_cancelled(job_id)
+        if not job:
+            logging_utility.warning(f"[{job_id}] Skipping — the job does not exist")
             return
+        # The owner is the job row's, never the queue message's.
+        owner_id = job.user_id
+
+        if _owner_is_being_erased(db, owner_id):
+            _move(
+                db,
+                _TrainingJob,
+                job_id,
+                (_StatusEnum.queued,),
+                _StatusEnum.cancelled,
+                cancelled_at=int(_time.time()),
+            )
+            db.commit()
+            return
+
+        model_uuid = _IdentifierService.generate_prefixed_id("ftm")
+        model_rel_path = f"models/{model_uuid}"
+
+        # The claim: only a queued job is started. A job cancelled before its start, and a
+        # message that is delivered again, find another status and do nothing (INV-TRN-02).
+        if not _move(
+            db,
+            _TrainingJob,
+            job_id,
+            (_StatusEnum.queued,),
+            _StatusEnum.in_progress,
+            started_at=int(_time.time()),
+            output_path=model_rel_path,
+        ):
+            db.rollback()
+            logging_utility.info(f"[{job_id}] Skipping — the job is not queued")
+            _r.delete(_cancel_key(job_id))
+            return
+        db.commit()
+        claimed = True
+        logging_utility.info(f"🚀 Node {_NODE_ID} claiming Training Job: {job_id}")
 
         dataset = (
             db.query(_Dataset)
-            .filter(_Dataset.id == job.dataset_id, _Dataset.user_id == job.user_id)
+            .filter(_Dataset.id == job.dataset_id, _Dataset.user_id == owner_id)
             .first()
         )
-
-        logging_utility.info(f"🚀 Node {_NODE_ID} claiming Training Job: {job_id}")
-        job.status = _StatusEnum.in_progress
-        job.started_at = int(_time.time())
-        db.commit()
 
         from projectdavid_services.storage import (
             get_storage_backend as _get_storage_backend,
         )
 
-        storage = dataset and _dataset_storage(db, dataset.file_id, job.user_id)
+        storage = dataset and _dataset_storage(db, dataset.file_id, owner_id)
         if not storage:
             raise _SafeError("The file of this job's dataset is not available.")
         local_data_path = _os.path.join(_LOCAL_SCRATCH, f"{job_id}.jsonl")
@@ -277,8 +318,6 @@ def process_job(job_id: str, user_id: str):
         finally:
             storage_backend.close()
 
-        model_uuid = _IdentifierService.generate_prefixed_id("ftm")
-        model_rel_path = f"models/{model_uuid}"
         full_output_path = _os.path.join(_SHARED_PATH, model_rel_path)
         _os.makedirs(full_output_path, exist_ok=True)
 
@@ -431,8 +470,9 @@ def process_job(job_id: str, user_id: str):
         if cancel_detected:
             logging_utility.info(f"[{job_id}] Cancelling subprocess")
             _terminate_subprocess(process, job_id)
-            _cleanup_partial_artifact(full_output_path, job_id)
-            _finalize_cancelled(job_id)
+            _finalize_cancelled(
+                job_id, _cleanup_partial_artifact(full_output_path, job_id)
+            )
             return
 
         # Normal completion path
@@ -444,41 +484,76 @@ def process_job(job_id: str, user_id: str):
                 f"[{job_id}] Late cancel detected post-subprocess — "
                 f"discarding artifact"
             )
-            _cleanup_partial_artifact(full_output_path, job_id)
-            _finalize_cancelled(job_id)
+            _finalize_cancelled(
+                job_id, _cleanup_partial_artifact(full_output_path, job_id)
+            )
             return
 
-        if process.returncode == 0:
-            new_ftm = _FineTunedModel(
+        if process.returncode != 0:
+            raise _subprocess.CalledProcessError(process.returncode, cmd)
+
+        # The job completes only from in_progress, and its model is recorded by the same
+        # transaction; a cancel that came in between, or the owner's erasure, discards it.
+        now = int(_time.time())
+        db.rollback()
+        erased = _owner_is_being_erased(db, owner_id)
+        if erased or not _move(
+            db,
+            _TrainingJob,
+            job_id,
+            (_StatusEnum.in_progress,),
+            _StatusEnum.completed,
+            completed_at=now,
+        ):
+            if erased:
+                _move(
+                    db,
+                    _TrainingJob,
+                    job_id,
+                    (_StatusEnum.in_progress,),
+                    _StatusEnum.cancelling,
+                )
+                db.commit()
+            db.rollback()
+            _finalize_cancelled(
+                job_id, _cleanup_partial_artifact(full_output_path, job_id)
+            )
+            return
+
+        db.add(
+            _FineTunedModel(
                 id=model_uuid,
-                user_id=user_id,
+                user_id=owner_id,
                 training_job_id=job_id,
                 name=f"FT: {job.base_model}",
                 base_model=job.base_model,
                 storage_path=model_rel_path,
                 status=_StatusEnum.active,
-                created_at=int(_time.time()),
-                updated_at=int(_time.time()),
+                created_at=now,
+                updated_at=now,
             )
-
-            db.add(new_ftm)
-            job.status = _StatusEnum.completed
-            job.completed_at = int(_time.time())
-            job.output_path = model_rel_path
-            db.commit()
-            logging_utility.info(f"✨ Job {job_id} finalized successfully.")
-        else:
-            raise _subprocess.CalledProcessError(process.returncode, cmd)
+        )
+        db.commit()
+        logging_utility.info(f"✨ Job {job_id} finalized successfully.")
 
     except Exception as e:
         logging_utility.error("❌ Training Failure (%s): %s", job_id, e, exc_info=True)
-        if job:
-            job.status = _StatusEnum.failed
-            job.last_error = _JOB_FAILED
-            job.failed_at = int(_time.time())
+        db.rollback()
+        cleaned = _cleanup_partial_artifact(full_output_path, job_id)
+        if claimed:
+            failed = _move(
+                db,
+                _TrainingJob,
+                job_id,
+                (_StatusEnum.in_progress,),
+                _StatusEnum.failed,
+                last_error=_JOB_FAILED,
+                failed_at=int(_time.time()),
+                **({"output_path": None} if cleaned else {}),
+            )
             db.commit()
-        if full_output_path:
-            _cleanup_partial_artifact(full_output_path, job_id)
+            if not failed:
+                _finalize_cancelled(job_id, cleaned)
     finally:
         if local_data_path and _os.path.exists(local_data_path):
             _os.remove(local_data_path)

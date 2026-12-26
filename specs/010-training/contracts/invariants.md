@@ -14,7 +14,7 @@ Aggregates: TrainingJob, FineTunedModel, Dataset, BaseModel, InferenceDeployment
 | aggregate | 5 | 0 | 0 | 5 |
 | **all** | 5 | 0 | 0 | 5 |
 
-8 test functions prove them, 0 open gaps touch them (3 closed) and 14 mutants are required to be killed.
+11 test functions prove them, 0 open gaps touch them (4 closed) and 19 mutants are required to be killed.
 
 ## Verify
 
@@ -39,11 +39,12 @@ A training job is visible and cancellable only by its owner (others get 404).
 
 ### INV-TRN-02: aggregate TrainingJob, enforced
 
-Cancellation never rewrites a finished job and is idempotent.
+The status of a training job, and of a dataset's preparation, changes only from the status that the change leaves: cancellation never rewrites a finished job and is idempotent, a worker starts only a queued job and completes or fails only a job in progress, a job that was cancelled gets no model, and a queue message delivered again runs nothing. The model's owner is the job row's.
 
-- Code: `apps/core/src/api/training/services/training_service.py::cancel_training_job`
-- Tests: `test_training.py::test_cancellation_never_rewrites_a_finished_job`
-- Mutants: M-TRN-02
+- Code: `apps/core/src/api/training/services/training_service.py::cancel_training_job`, `apps/core/src/api/training/services/job_state.py::move`, `apps/core/src/api/training/worker.py::process_job`, `apps/core/src/api/training/services/dataset_service.py::prepare`
+- Tests: `test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored`, `test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed`, `test_training.py::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs`, `test_training.py::test_cancellation_never_rewrites_a_finished_job`
+- Closed gaps: GAP-212 (high)
+- Mutants: M-TRN-02, M-TRN02-01 to M-TRN02-05
 
 ### INV-TRN-03: aggregate FineTunedModel, enforced
 
@@ -85,6 +86,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-45 | medium | INV-TRN-03 | Core resolved a fine-tuned model for inference by its id alone | Closed 2026-12-17 (spec 016, phase 1, where it was proposed as PG-02): every lookup of the resolver names the owner, and a deployment that serves a fine-tuned model is used only for that model's owner, whichever identifier matched it; the stateless mode refuses an id that resolves nowhere instead of sending it to the configured server. | `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path` |
 | GAP-210 | critical | INV-TRN-04 | A tenant could register another tenant's file as a dataset, train on it and delete it | Closed 2026-12-26 (spec 010 T008): registration answers 404 unless the file is live and the caller's, preparation and the worker read a dataset's bytes only through the owner check, and a hard delete marks only the owner's own file. A row written before this that names another owner's file fails at preparation and training, and deleting it leaves the file. | `test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner`, `test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner` |
 | GAP-211 | high | INV-TRN-05 | Anyone could take down or replace what the deployment served through the legacy model routes | Closed 2026-12-26 (spec 010 T009): the five lifecycle routes of /v1/fine-tuned-models require an administrator; they are kept for the SDK's deprecated client.models calls. The unused services/fine_tuned_models_router.py is removed. | `test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving`, `test_training.py::test_the_legacy_activation_and_teardown_still_serve_an_administrator` |
+| GAP-212 | high | INV-TRN-02 | A cancelled training job could complete with a model, and a finished one stay cancelling | Closed 2026-12-26 (spec 010 T010): every change of a job's and a preparation's status is one conditional update (`job_state.move`), the claim takes only a queued job, completion and failure only one in progress, the cancel reads again when it lost, and the owner is the job row's. | `test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored`, `test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed`, `test_training.py::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs` |
 
 ## Required mutants
 
@@ -106,3 +108,8 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TRN05-02 | INV-TRN-05 | `apps/core/src/api/training/routers/fine_tuned_models_router.py` | Anyone without a key takes a base model's deployment down. | `test_every_training_route_authenticates_and_only_an_administrator_changes_serving` |
 | M-TRN05-03 | INV-TRN-05 | `apps/core/src/api/training/routers/fine_tuned_models_router.py` | Any tenant removes every deployment through the legacy routes. | `test_every_training_route_authenticates_and_only_an_administrator_changes_serving` |
 | M-TRN05-04 | INV-TRN-05 | `apps/core/src/api/training/routers/deployments_router.py` | Any tenant activates and tears down deployments. | `test_every_training_route_authenticates_and_only_an_administrator_changes_serving` |
+| M-TRN02-01 | INV-TRN-02 | `apps/core/src/api/training/services/job_state.py` | Every status change rewrites whatever it finds (GAP-212). | `test_a_cancel_that_meets_the_worker_answers_with_what_is_stored`, `test_a_job_that_was_cancelled_is_neither_started_nor_completed` |
+| M-TRN02-02 | INV-TRN-02 | `apps/core/src/api/training/worker.py` | A job cancelled before its start, or one that has ended, is run. | `test_a_job_that_was_cancelled_is_neither_started_nor_completed`, `test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs` |
+| M-TRN02-03 | INV-TRN-02 | `apps/core/src/api/training/worker.py` | A cancel that arrives as the trainer ends is answered and then completed with a model. | `test_a_job_that_was_cancelled_is_neither_started_nor_completed` |
+| M-TRN02-04 | INV-TRN-02 | `apps/core/src/api/training/worker.py` | The model belongs to whoever the queue message names. | `test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs` |
+| M-TRN02-05 | INV-TRN-02 | `apps/core/src/api/training/services/training_service.py` | A cancel overwrites what happened between its read and its write. | `test_a_cancel_that_meets_the_worker_answers_with_what_is_stored` |

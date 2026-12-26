@@ -1469,10 +1469,18 @@ invariants:
     kind: aggregate
     context: training
     aggregate: TrainingJob
-    rule: Cancellation never rewrites a finished job and is idempotent.
+    rule: >-
+      The status of a training job, and of a dataset's preparation, changes only from the status
+      that the change leaves: cancellation never rewrites a finished job and is idempotent, a
+      worker starts only a queued job and completes or fails only a job in progress, a job that
+      was cancelled gets no model, and a queue message delivered again runs nothing. The model's
+      owner is the job row's.
     status: enforced
     code:
       - apps/core/src/api/training/services/training_service.py::cancel_training_job
+      - apps/core/src/api/training/services/job_state.py::move
+      - apps/core/src/api/training/worker.py::process_job
+      - apps/core/src/api/training/services/dataset_service.py::prepare
   - id: INV-TRN-03
     kind: aggregate
     context: training

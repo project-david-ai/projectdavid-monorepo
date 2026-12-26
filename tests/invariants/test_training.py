@@ -449,3 +449,134 @@ def test_the_legacy_activation_and_teardown_still_serve_an_administrator(
         == 200
     )
     assert db.query(InferenceDeployment).count() == 0
+
+
+# --- INV-TRN-02: a status changes only from the status the change leaves -----------------------
+
+
+def _interleave(monkeypatch, module, status, action):
+    """Run ``action`` just before ``module`` first changes a status to ``status``."""
+    from src.api.training.services.job_state import move
+
+    done = []
+
+    def moving(db, model, row_id, leaving, to, **values):
+        if to == StatusEnum(status) and not done:
+            done.append(True)
+            action()
+        return move(db, model, row_id, leaving, to, **values)
+
+    monkeypatch.setattr(module, "move", moving)
+
+
+def _elsewhere(db, job_id, **values):
+    """A change that another process commits."""
+    with sessionmaker(bind=db.get_bind())() as other:
+        other.query(TrainingJob).filter(TrainingJob.id == job_id).update(values)
+        other.commit()
+
+
+def _cancel_elsewhere(db, job):
+    with sessionmaker(bind=db.get_bind())() as other:
+        TrainingService(other).cancel_training_job(job.id, job.user_id)
+
+
+@pytest.mark.invariant("INV-TRN-02")
+def test_a_cancel_that_meets_the_worker_answers_with_what_is_stored(
+    db, make, training, monkeypatch
+):
+    from src.api.training.services import training_service
+
+    owner = make.user()
+    dataset = _dataset(make, owner, _file(make, owner))
+
+    # A worker claims the job between the cancel's read and its write.
+    job = _queued_job(make, dataset)
+    _interleave(
+        monkeypatch,
+        training_service,
+        "cancelled",
+        lambda: _elsewhere(db, job.id, status=StatusEnum.in_progress),
+    )
+    answered = TrainingService(db).cancel_training_job(job.id, owner.id)
+    db.expire_all()
+    assert answered["status"] == "cancelling" and job.status == StatusEnum.cancelling
+
+    # The job ends between the cancel's read and its write.
+    job = _queued_job(make, dataset)
+    _elsewhere(db, job.id, status=StatusEnum.in_progress)
+    db.expire_all()
+    _interleave(
+        monkeypatch,
+        training_service,
+        "cancelling",
+        lambda: _elsewhere(db, job.id, status=StatusEnum.completed),
+    )
+    answered = TrainingService(db).cancel_training_job(job.id, owner.id)
+    db.expire_all()
+    assert answered["status"] == "completed" and job.status == StatusEnum.completed
+    assert job.cancelled_at is None
+
+
+@pytest.mark.invariant("INV-TRN-02")
+def test_a_job_that_was_cancelled_is_neither_started_nor_completed(
+    db, make, training, monkeypatch
+):
+    from src.api.training.services import job_state
+
+    owner = make.user()
+    dataset = _dataset(make, owner, _file(make, owner))
+
+    # Cancelled between the worker's read and its claim: nothing starts.
+    job = _queued_job(make, dataset)
+    _interleave(
+        monkeypatch, job_state, "in_progress", lambda: _cancel_elsewhere(db, job)
+    )
+    training.run(job)
+    assert job.status == StatusEnum.cancelled and training.trainers == []
+    assert job.started_at is None
+
+    # Cancelled while the trainer runs: no model, and nothing of the output stays.
+    monkeypatch.setattr(job_state, "move", job_state.move)
+    job = _queued_job(make, dataset)
+    training.during = lambda: _cancel_elsewhere(db, job)
+    training.run(job)
+    assert job.status == StatusEnum.cancelled and job.output_path is None
+    assert db.query(FineTunedModel).count() == 0
+    assert list(training.shared.glob("models/*")) == []
+
+    # Cancelled after the trainer ended, as the worker writes its outcome: the same.
+    training.during = None
+    job = _queued_job(make, dataset)
+    _interleave(
+        monkeypatch, job_state, "completed", lambda: _cancel_elsewhere(db, job)
+    )
+    training.run(job)
+    assert job.status == StatusEnum.cancelled and job.completed_at is None
+    assert db.query(FineTunedModel).count() == 0
+    assert list(training.shared.glob("models/*")) == []
+
+
+@pytest.mark.invariant("INV-TRN-02")
+def test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs(
+    db, make, training
+):
+    owner, other = make.user(), make.user()
+    job = _queued_job(make, _dataset(make, owner, _file(make, owner)))
+
+    training.run(job, user_id=other.id)  # a message that names someone else
+    model = db.query(FineTunedModel).one()
+    assert job.status == StatusEnum.completed and model.user_id == owner.id
+    assert (model.training_job_id, job.output_path) == (job.id, model.storage_path)
+
+    training.run(job)  # the same job again
+    assert len(training.trainers) == 1 and db.query(FineTunedModel).count() == 1
+    assert job.status == StatusEnum.completed
+
+    # A trainer that fails is recorded on the job it claimed, and leaves nothing behind.
+    job = _queued_job(make, _dataset(make, owner, _file(make, owner)))
+    training.exit_code = 1
+    training.run(job)
+    assert job.status == StatusEnum.failed and job.output_path is None
+    assert db.query(FineTunedModel).count() == 1
+    assert len(list(training.shared.glob("models/*"))) == 1

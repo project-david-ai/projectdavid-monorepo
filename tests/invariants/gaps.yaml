@@ -3928,6 +3928,33 @@ gaps:
       - test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving
       - test_training.py::test_the_legacy_activation_and_teardown_still_serve_an_administrator
 
+  - id: GAP-212
+    severity: high
+    status: closed
+    title: A cancelled training job could complete with a model, and a finished one stay cancelling
+    invariants: [INV-TRN-02]
+    observed:
+      - apps/core/src/api/training/worker.py::process_job
+      - apps/core/src/api/training/services/training_service.py::cancel_training_job
+    impact: >-
+      The worker checked for a cancel and then wrote the status, and wrote the outcome without
+      looking, while the cancel read and then wrote. A cancel answered as done could end as
+      completed with a model, a job that ended in between stayed cancelling for ever and held its
+      dataset, a redelivered message ran a finished job again, and the model's owner came from the
+      queue message.
+    remediation: >-
+      Make every change conditional on the status it leaves, and take the owner from the job row.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 010 T010): every change of a job's and a preparation's status is one
+      conditional update (`job_state.move`), the claim takes only a queued job, completion and
+      failure only one in progress, the cancel reads again when it lost, and the owner is the job
+      row's.
+    regression_tests:
+      - test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored
+      - test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed
+      - test_training.py::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs
+
   - id: GAP-214
     severity: critical
     status: closed

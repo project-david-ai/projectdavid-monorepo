@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from src.api.training.models.models import Dataset, TrainingJob
 from src.api.training.services.file_service import SambaClient
+from src.api.training.services.job_state import move
 from src.api.training.services.safe_errors import (
     JOB_FAILED,
     SafeError,
@@ -357,13 +358,16 @@ class DatasetService:
 
         if dataset.status == StatusEnum.active:
             return {"status": "active", "dataset_id": dataset_id}
-        if dataset.status == StatusEnum.processing:
-            return {"status": "processing", "dataset_id": dataset_id}
 
-        dataset.status = StatusEnum.processing
-        dataset.updated_at = int(time.time())
-
+        # Only one preparation at a time: it starts from a dataset that none is working on.
         try:
+            started = move(
+                self.db,
+                Dataset,
+                dataset_id,
+                (StatusEnum.pending, StatusEnum.failed),
+                StatusEnum.processing,
+            )
             self.db.commit()
         except Exception as e:
             self.db.rollback()
@@ -372,6 +376,9 @@ class DatasetService:
                 e,
                 detail="Database error.",
             ) from e
+        if not started:
+            return {"status": "processing", "dataset_id": dataset_id}
+        self.db.refresh(dataset)
 
         asyncio.create_task(
             _run_preparation(dataset.id, dataset.file_id, dataset.format)
@@ -399,70 +406,71 @@ async def _run_preparation(
     from src.api.training.db.database import SessionLocal
 
     db_bg = SessionLocal()
-    bg_dataset = None
     try:
         bg_dataset = db_bg.query(Dataset).filter(Dataset.id == dataset_id).first()
         if not bg_dataset:
             logging_utility.error("Background prep: dataset %s not found.", dataset_id)
             return
+        config = dict(bg_dataset.config or {})
 
-        storage_record = dataset_storage(db_bg, file_id, bg_dataset.user_id)
-        if not storage_record:
-            raise SafeError(f"No storage record found for file_id {file_id}")
-
-        logging_utility.info(
-            "🚀 Internal Prep: Fetching %s from storage (%s)",
-            storage_record.storage_path,
-            storage_record.storage_system,
-        )
-
-        from projectdavid_services.storage import get_storage_backend
-
-        backend = get_storage_backend(
-            storage_record.storage_system,
-            samba_client_factory=_get_samba_client,
-        )
-        loop = asyncio.get_event_loop()
         try:
-            file_bytes = await loop.run_in_executor(
-                None, backend.get_bytes, storage_record.storage_path
+            storage_record = dataset_storage(db_bg, file_id, bg_dataset.user_id)
+            if not storage_record:
+                raise SafeError(f"No storage record found for file_id {file_id}")
+
+            logging_utility.info(
+                "🚀 Internal Prep: Fetching %s from storage (%s)",
+                storage_record.storage_path,
+                storage_record.storage_system,
             )
-        finally:
-            backend.close()
 
-        train_samples, eval_samples = _split_and_validate(
-            file_bytes, fmt=fmt, eval_ratio=0.1
-        )
+            from projectdavid_services.storage import get_storage_backend
 
-        bg_dataset.train_samples = train_samples
-        bg_dataset.eval_samples = eval_samples
-        bg_dataset.status = StatusEnum.active
-        bg_dataset.updated_at = int(time.time())
+            backend = get_storage_backend(
+                storage_record.storage_system,
+                samba_client_factory=_get_samba_client,
+            )
+            loop = asyncio.get_event_loop()
+            try:
+                file_bytes = await loop.run_in_executor(
+                    None, backend.get_bytes, storage_record.storage_path
+                )
+            finally:
+                backend.close()
 
-        logging_utility.info(
-            "✅ Dataset %s prepared: %d train / %d eval samples",
-            dataset_id,
-            train_samples,
-            eval_samples,
-        )
-
-    except Exception as e:
-        logging_utility.error("❌ Dataset %s preparation failed: %s", dataset_id, e)
-        if bg_dataset:
-            bg_dataset.status = StatusEnum.failed
-            bg_dataset.config = {
-                **(bg_dataset.config or {}),
-                "preparation_error": public_text(e, JOB_FAILED),
-            }
-            bg_dataset.updated_at = int(time.time())
-
-    finally:
-        try:
-            db_bg.commit()
+            train_samples, eval_samples = _split_and_validate(
+                file_bytes, fmt=fmt, eval_ratio=0.1
+            )
+            outcome = StatusEnum.active
+            values = {"train_samples": train_samples, "eval_samples": eval_samples}
+            logging_utility.info(
+                "✅ Dataset %s prepared: %d train / %d eval samples",
+                dataset_id,
+                train_samples,
+                eval_samples,
+            )
         except Exception as e:
-            logging_utility.error(
-                "Failed to commit preparation result for %s: %s", dataset_id, e
-            )
+            logging_utility.error("❌ Dataset %s preparation failed: %s", dataset_id, e)
             db_bg.rollback()
-        finally:
-            db_bg.close()
+            outcome = StatusEnum.failed
+            values = {
+                "config": {
+                    **config,
+                    "preparation_error": public_text(e, JOB_FAILED),
+                }
+            }
+
+        # A preparation that was given up meanwhile writes nothing (INV-TRN-02).
+        if move(
+            db_bg, Dataset, dataset_id, (StatusEnum.processing,), outcome, **values
+        ):
+            db_bg.commit()
+        else:
+            db_bg.rollback()
+    except Exception as e:
+        logging_utility.error(
+            "Failed to commit preparation result for %s: %s", dataset_id, e
+        )
+        db_bg.rollback()
+    finally:
+        db_bg.close()

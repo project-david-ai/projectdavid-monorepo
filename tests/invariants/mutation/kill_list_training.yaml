@@ -75,3 +75,52 @@ mutants:
         replace: "    if False:\n"
     tests: [test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving]
     rationale: Any tenant activates and tears down deployments.
+
+  - id: M-TRN02-01
+    invariant: INV-TRN-02
+    file: apps/core/src/api/training/services/job_state.py
+    edits:
+      - find: ".filter(model.id == row_id, model.status.in_(leaving))"
+        replace: ".filter(model.id == row_id)"
+    tests:
+      - test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored
+      - test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed
+    rationale: Every status change rewrites whatever it finds (GAP-212).
+
+  - id: M-TRN02-02
+    invariant: INV-TRN-02
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "            (_StatusEnum.queued,),\n            _StatusEnum.in_progress,\n"
+        replace: "            (_StatusEnum.queued, _StatusEnum.cancelled, _StatusEnum.completed),\n            _StatusEnum.in_progress,\n"
+    tests:
+      - test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed
+      - test_training.py::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs
+    rationale: A job cancelled before its start, or one that has ended, is run.
+
+  - id: M-TRN02-03
+    invariant: INV-TRN-02
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "            (_StatusEnum.in_progress,),\n            _StatusEnum.completed,\n"
+        replace: "            (_StatusEnum.in_progress, _StatusEnum.cancelling),\n            _StatusEnum.completed,\n"
+    tests: [test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed]
+    rationale: A cancel that arrives as the trainer ends is answered and then completed with a model.
+
+  - id: M-TRN02-04
+    invariant: INV-TRN-02
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "        owner_id = job.user_id\n"
+        replace: "        owner_id = user_id\n"
+    tests: [test_training.py::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs]
+    rationale: The model belongs to whoever the queue message names.
+
+  - id: M-TRN02-05
+    invariant: INV-TRN-02
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "                (leaving,),\n"
+        replace: "                (leaving, StatusEnum.in_progress, StatusEnum.completed),\n"
+    tests: [test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored]
+    rationale: A cancel overwrites what happened between its read and its write.

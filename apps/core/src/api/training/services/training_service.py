@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from src.api.training.models.models import TrainingJob
 from src.api.training.services.dataset_service import DatasetService
 from src.api.training.services.disk_preflight import DiskPreflight
+from src.api.training.services.job_state import move
 from src.api.training.services.safe_errors import JOB_FAILED
 from src.api.training.services.training_config_resolver import resolve_training_config
 
@@ -307,27 +308,15 @@ class TrainingService:
 
         if job.status == StatusEnum.queued:
             # Queued jobs: flip straight to CANCELLED.
-            # The worker inspects DB status on claim and will skip.
-            job.status = StatusEnum.cancelled
-            job.cancelled_at = now
-            job.updated_at = now
-
-            try:
-                self.db.commit()
-                logging_utility.info(
-                    "Training job %s cancelled while queued (user %s)",
-                    job_id,
-                    user_id,
-                )
-            except Exception as e:
-                self.db.rollback()
-                logging_utility.error(
-                    "DB commit failed cancelling queued job %s: %s", job_id, e
-                )
-                raise HTTPException(
-                    status_code=500, detail="Database error during cancellation."
-                )
-
+            # The worker claims only queued jobs, so it will never start this one.
+            if not self._cancel_from(job_id, StatusEnum.queued, StatusEnum.cancelled, now):
+                # A worker claimed it meanwhile: cancel it as it is now.
+                return self.cancel_training_job(job_id, user_id)
+            logging_utility.info(
+                "Training job %s cancelled while queued (user %s)",
+                job_id,
+                user_id,
+            )
             return {
                 "job_id": job_id,
                 "status": StatusEnum.cancelled.value,
@@ -339,20 +328,11 @@ class TrainingService:
             # In-progress: flip to CANCELLING, set Redis signal.
             # The worker polls the Redis key between subprocess stdout reads
             # and initiates two-stage subprocess shutdown (SIGTERM → grace → SIGKILL).
-            job.status = StatusEnum.cancelling
-            job.cancelled_at = now
-            job.updated_at = now
-
-            try:
-                self.db.commit()
-            except Exception as e:
-                self.db.rollback()
-                logging_utility.error(
-                    "DB commit failed flagging job %s for cancellation: %s", job_id, e
-                )
-                raise HTTPException(
-                    status_code=500, detail="Database error during cancellation."
-                )
+            if not self._cancel_from(
+                job_id, StatusEnum.in_progress, StatusEnum.cancelling, now
+            ):
+                # It ended meanwhile: answer with its outcome.
+                return self.cancel_training_job(job_id, user_id)
 
             # Set the cancel signal. If Redis is unreachable, the DB flip is
             # authoritative — worker does a periodic DB check as a backstop,
@@ -387,6 +367,32 @@ class TrainingService:
             status_code=400,
             detail=f"Cannot cancel job in unexpected status: {current_status}",
         )
+
+    def _cancel_from(
+        self, job_id: str, leaving: StatusEnum, status: StatusEnum, now: int
+    ) -> bool:
+        """One conditional change of a cancel; False when the job no longer has ``leaving``."""
+        try:
+            changed = move(
+                self.db,
+                TrainingJob,
+                job_id,
+                (leaving,),
+                status,
+                cancelled_at=now,
+                updated_at=now,
+            )
+            if not changed:
+                self.db.rollback()
+                return False
+            self.db.commit()
+        except Exception as e:
+            self.db.rollback()
+            logging_utility.error("DB commit failed cancelling job %s: %s", job_id, e)
+            raise HTTPException(
+                status_code=500, detail="Database error during cancellation."
+            )
+        return True
 
     # ------------------------------------------------------------------
     # Diagnostics
@@ -429,8 +435,15 @@ class TrainingService:
             logging_utility.info("Training job %s enqueued to Redis.", job.id)
         except Exception as e:
             logging_utility.error("Failed to enqueue job %s to Redis: %s", job.id, e)
-            job.status = StatusEnum.failed
             job.config = {**(job.config or {}), "queue_error": JOB_FAILED}
+            move(
+                self.db,
+                TrainingJob,
+                job.id,
+                (StatusEnum.queued,),
+                StatusEnum.failed,
+                failed_at=int(time.time()),
+            )
             self.db.commit()
             raise HTTPException(
                 status_code=500, detail="Failed to enqueue training job to worker."

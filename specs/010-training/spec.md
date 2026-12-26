@@ -160,7 +160,8 @@ test yet: [tasks.md](tasks.md) T011, T012).
 - A preparation runs as a task of the API process; if that process ends first, the dataset stays
   `processing` and cannot be deleted (T011).
 - A cancel that arrives between the worker's check and its claim, or between the cancel's read and
-  its write when the job ends, is not handled (T010).
+  its write when the job ends, loses nothing: the change that finds another status reads again
+  (INV-TRN-02).
 - GPU workers, datasets on storage and model registries are infrastructure outside the suite.
 
 ## Requirements *(mandatory)*
@@ -169,7 +170,8 @@ test yet: [tasks.md](tasks.md) T011, T012).
 
 - **FR-001** (owner-only): A training job MUST be visible and cancellable only by its owner, and
   others MUST get 404. Invariant: INV-TRN-01.
-- **FR-002** (cancellation): Cancellation MUST NOT rewrite a finished job and MUST be idempotent.
+- **FR-002** (cancellation): Cancellation MUST NOT rewrite a finished job and MUST be idempotent, and
+  every change of a job's or a preparation's status MUST depend on the status that it leaves.
   Invariant: INV-TRN-02.
 - **FR-003** (fine-tuned models): A fine-tuned model MUST be resolved for inference only for its
   owner, on the Run path, in the stateless mode and on the OpenAI-compatible route, and anyone
@@ -199,9 +201,9 @@ yet; "not kept" names the task.
   as a subprocess with the stored configuration, writes its progress into `metrics`, and on success
   records an `active` fine-tuned model for the job's owner; a failure records a fixed message; a
   cancel stops the process group (SIGTERM, then SIGKILL after 30 seconds) and discards the partial
-  output. Every change of a job's status MUST depend on the status that it leaves (not kept: T010),
-  and every job and preparation MUST reach a final state, also when its process dies (not kept:
-  T011).
+  output. Every change of a job's status MUST depend on the status that it leaves (INV-TRN-02; was
+  GAP-212), and every job and preparation MUST reach a final state, also when its process dies (not
+  kept: T011).
 - **FR-008** (base-model catalogue): Administrators register base models, by their Hugging Face id
   or by a path under the Model Hub root, and remove them; any authenticated user lists and reads
   them.

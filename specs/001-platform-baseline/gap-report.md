@@ -458,6 +458,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-215 | high | closed 2026-12-26 | V | INV-ARC-06 | Every inference image let one fixed key of the repository's log in as root |
 | GAP-216 | high | closed 2026-12-26 | III | INV-DST-04 | A new installation was given an address of its API that no client could parse |
 | GAP-218 | high | closed 2026-12-26 | VII, VIII | INV-SDK-02 | The SDK asked for a release of the shared package that lacked a name it imports |
+| GAP-212 | high | closed 2026-12-26 | III | INV-TRN-02 | A cancelled training job could complete with a model, and a finished one stay cancelling |
 | GAP-211 | high | closed 2026-12-26 | I, XI | INV-TRN-05 | Anyone could take down or replace what was served through the legacy model routes |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
@@ -3813,6 +3814,20 @@ destroy versions that an operator keeps on purpose.
 - **Regression tests**: `test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving`
   and `::test_the_legacy_activation_and_teardown_still_serve_an_administrator`.
 - **Guard**: M-TRN05-01 to M-TRN05-04.
+
+### GAP-212: a training job's status changes were not conditional (high, closed)
+
+- **Where it was**: `training/worker.py` and `services/training_service.py::cancel_training_job`.
+- **Impact**: a cancel that met the worker could end as `completed` with a model; a job that ended
+  between the cancel's read and write stayed `cancelling` and held its dataset; a redelivered
+  message ran a finished job again; the model's owner came from the queue message.
+- **Resolution**: each change of a job's or a preparation's status is one conditional update on the
+  status it leaves (`services/job_state.py`); the worker takes the owner from the job row
+  (spec 010, task T010).
+- **Regression tests**: `test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored`,
+  `::test_a_job_that_was_cancelled_is_neither_started_nor_completed` and
+  `::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs`.
+- **Guard**: M-TRN02-01 to M-TRN02-05, and M-TRN-02 as before.
 
 ## Other observations (not invariant violations)
 
