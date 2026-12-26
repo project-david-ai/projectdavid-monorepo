@@ -4298,3 +4298,24 @@ gaps:
       the interpreter for the whole page.
     regression_tests:
       - test_tooling.py::test_a_page_search_is_bounded_and_runs_off_the_loop
+
+  - id: GAP-195
+    severity: medium
+    status: closed
+    title: A disabled MCP server stranded the Runs of the Assistants that used it
+    invariants: [INV-TOL-12]
+    observed:
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::build_runtime_executors
+    impact: >-
+      Hydration raised for an enabled attachment of a disabled registration before the engine's
+      first try, so the stream failed, the Run stayed queued and an erasure of its account waited
+      for it.
+    remediation: >-
+      Leave the tools of a disabled registration out of the Run.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 009 T027). The Assistant's configuration that a Run reads leaves out
+      the tools of a disabled registration, and hydration binds no executor for it; the Run goes
+      on without the server, and a call that names one of its tools is refused.
+    regression_tests:
+      - test_coding_outside.py::test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none

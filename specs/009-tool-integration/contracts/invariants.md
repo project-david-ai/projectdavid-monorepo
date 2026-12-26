@@ -11,11 +11,11 @@ Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocation
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 11 | 0 | 0 | 11 |
+| aggregate | 12 | 0 | 0 | 12 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 12 | 0 | 0 | 12 |
+| **all** | 13 | 0 | 0 | 13 |
 
-38 test functions prove them, 0 open gaps touch them (11 closed) and 71 mutants are required to be killed.
+39 test functions prove them, 0 open gaps touch them (12 closed) and 73 mutants are required to be killed.
 
 ## Verify
 
@@ -124,6 +124,15 @@ What the server of a tenant's registration sends has a bound that the platform s
 - Closed gaps: GAP-193 (high)
 - Mutants: M-TOL11-01 to M-TOL11-05
 
+### INV-TOL-12: aggregate McpServerRegistration, enforced
+
+Disabling a registration takes its tools from the calls that follow and leaves no Run without an outcome: a model is not offered them, a call that names one is refused like any tool the Assistant does not have, and the Run goes on without the server.
+
+- Code: `apps/core/src/api/entities_api/cache/assistant_cache.py::retrieve`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::build_runtime_executors`, `apps/core/src/api/entities_api/services/mcp_tool_config.py::disabled_mcp_tool_names`
+- Tests: `test_coding_outside.py::test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none`
+- Closed gaps: GAP-195 (medium)
+- Mutants: M-TOL12-01, M-TOL12-02
+
 ### PI-06: process across runs, tooling, enforced
 
 A model-directed web read passes the outbound policy on every request it makes, the first navigation, its redirects and the page's own requests included: it reaches only public addresses, each origin over connections pinned for the whole read to the address that was checked, and never internal, loopback or metadata addresses. The browser that renders the page has no network of its own and no UDP of its own either: the page gets neither WebRTC nor a window in which to find it, and no other page gets anything. In gateway mode each of those requests leaves through the agent egress plane (INV-GWY-01), and the browser shares a network only with Core's API (INV-GWY-06).
@@ -154,6 +163,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-192 | high | INV-TOL-10 | A page that a Run opened could stall the whole service | Closed 2026-12-26 (spec 009 T024). The document is cut at 4,000,000 characters in the browser and again in Core, converted on threads of its own, and at most 1,000,000 characters are kept; lists and quotes are followed 8 deep, and the page's title, description and declared addresses are cut too. A page past the bound ends in a line that says that it was cut. | `test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole`, `test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written`, `test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes` |
 | GAP-193 | high | INV-TOL-11 | A server that one tenant registered could take the memory of the process | Closed 2026-12-26 (spec 009 T025). Each response is bounded while it is read (MCP_MAX_RESPONSE_BYTES, 4 MiB) and asked for uncompressed, the tools of all pages together too (MCP_MAX_TOOL_LIST_BYTES, 4 MiB), and a call past the bound answers the model with a fixed line. A discovery that stops at a repeated cursor or at the page limit now says so, where it said ExceptionGroup. | `test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so`, `test_tooling.py::test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read`, `test_tooling.py::test_a_tool_list_is_bounded_page_by_page_and_as_a_whole` |
 | GAP-194 | medium | INV-TOL-10 | A page search could stall the whole service | Closed 2026-12-26 (spec 009 T026). A query is at most 400 characters and 32 words, the scan runs on a thread, a segment of 100,000 characters at a time, so that the engine never holds the interpreter for the whole page. | `test_tooling.py::test_a_page_search_is_bounded_and_runs_off_the_loop` |
+| GAP-195 | medium | INV-TOL-12 | A disabled MCP server stranded the Runs of the Assistants that used it | Closed 2026-12-26 (spec 009 T027). The Assistant's configuration that a Run reads leaves out the tools of a disabled registration, and hydration binds no executor for it; the Run goes on without the server, and a call that names one of its tools is refused. | `test_coding_outside.py::test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none` |
 
 ## Required mutants
 
@@ -206,6 +216,8 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL11-05 | INV-TOL-11 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A hundred pages of tools are kept. | `test_a_tool_list_is_bounded_page_by_page_and_as_a_whole` |
 | M-TOL10-07 | INV-TOL-10 | `apps/core/src/api/entities_api/cache/web_cache.py` | A query of any length scans the page. | `test_a_page_search_is_bounded_and_runs_off_the_loop` |
 | M-TOL10-08 | INV-TOL-10 | `apps/core/src/api/entities_api/cache/web_cache.py` | One tenant's search holds the loop that serves every tenant. | `test_a_page_search_is_bounded_and_runs_off_the_loop` |
+| M-TOL12-01 | INV-TOL-12 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A disabled server stops the Run before it starts. | `test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none` |
+| M-TOL12-02 | INV-TOL-12 | `apps/core/src/api/entities_api/cache/assistant_cache.py` | A model is offered a tool that no server answers. | `test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none` |
 | M-TOL06-01 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The log holds the words of every web search. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-02 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The HTTP library writes the whole address of each search, with its words, into the log. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-03 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | A search that fails stands in the log with its words. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |

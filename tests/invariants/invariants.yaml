@@ -1540,6 +1540,19 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpOutboundTransport
       - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::refused_result
       - apps/core/src/api/entities_api/services/mcp_registration_service.py::_discover_all_tools
+  - id: INV-TOL-12
+    kind: aggregate
+    context: tooling
+    aggregate: McpServerRegistration
+    rule: >-
+      Disabling a registration takes its tools from the calls that follow and leaves no Run
+      without an outcome: a model is not offered them, a call that names one is refused like any
+      tool the Assistant does not have, and the Run goes on without the server.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/cache/assistant_cache.py::retrieve
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::build_runtime_executors
+      - apps/core/src/api/entities_api/services/mcp_tool_config.py::disabled_mcp_tool_names
   - id: PI-06
     kind: process
     context: tooling

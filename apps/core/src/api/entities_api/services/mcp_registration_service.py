@@ -968,11 +968,10 @@ class McpRegistrationService:
                         f"{attachment.registration_id} is missing"
                     )
 
+                # Its tools are not offered either (mcp_tool_config.disabled_mcp_tool_names):
+                # a Run of the Assistant goes on without them.
                 if not registration.enabled:
-                    raise RuntimeError(
-                        "Cannot hydrate MCP runtime: registration "
-                        f"{registration.id} is disabled"
-                    )
+                    continue
 
                 function_tool = tool_configs_by_name.get(attachment.provider_name)
 

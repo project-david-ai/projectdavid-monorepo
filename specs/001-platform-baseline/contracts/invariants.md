@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 206 | 1 | 0 | 207 |
+| aggregate | 207 | 1 | 0 | 208 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 235 | 2 | 0 | 237 |
+| **all** | 236 | 2 | 0 | 238 |
 
-1375 test functions prove them, 153 gaps are registered (3 open, 150 closed) and 3297 mutants are required to be killed.
+1376 test functions prove them, 154 gaps are registered (3 open, 151 closed) and 3299 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -929,6 +929,15 @@ What the server of a tenant's registration sends has a bound that the platform s
 - Tests: `test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so`, `test_tooling.py::test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read`, `test_tooling.py::test_a_tool_list_is_bounded_page_by_page_and_as_a_whole`
 - Closed gaps: GAP-193 (high)
 - Mutants: M-TOL11-01 to M-TOL11-05
+
+### INV-TOL-12: aggregate McpServerRegistration, enforced
+
+Disabling a registration takes its tools from the calls that follow and leaves no Run without an outcome: a model is not offered them, a call that names one is refused like any tool the Assistant does not have, and the Run goes on without the server.
+
+- Code: `apps/core/src/api/entities_api/cache/assistant_cache.py::retrieve`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::build_runtime_executors`, `apps/core/src/api/entities_api/services/mcp_tool_config.py::disabled_mcp_tool_names`
+- Tests: `test_coding_outside.py::test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none`
+- Closed gaps: GAP-195 (medium)
+- Mutants: M-TOL12-01, M-TOL12-02
 
 ### PI-06: process across runs, tooling, enforced
 
@@ -2160,4 +2169,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 150 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 151 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

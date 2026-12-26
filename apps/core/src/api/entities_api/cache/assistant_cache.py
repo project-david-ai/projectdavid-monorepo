@@ -5,6 +5,10 @@ from typing import Any, Dict, Union
 
 from redis import Redis as SyncRedis
 
+from src.api.entities_api.services.mcp_tool_config import (
+    disabled_mcp_tool_names,
+    function_tool_name,
+)
 from src.api.entities_api.services.request_activity import run_tracked_sync
 
 try:
@@ -105,6 +109,15 @@ class AssistantCache:
                 clean_tools.append(t.dict())
             else:
                 clean_tools.append(dict(t))
+
+        # A disabled MCP registration takes its tools from later calls: a model is not offered
+        # them, and a call that names one is refused like any tool the Assistant does not have
+        # (specs/009-tool-integration, FR-019; INV-TOL-12).
+        if any(function_tool_name(tool) for tool in clean_tools):
+            disabled = await run_tracked_sync(disabled_mcp_tool_names, assistant_id)
+            clean_tools = [
+                tool for tool in clean_tools if function_tool_name(tool) not in disabled
+            ]
 
         # 4. Metadata
         raw_meta = getattr(assistant, "meta_data", {}) or {}

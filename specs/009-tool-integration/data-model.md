@@ -112,6 +112,9 @@ What the server sends is bounded while the transport reads it (INV-TOL-11): each
 `MCP_MAX_TOOL_LIST_BYTES` (4 MiB) across its pages. A server that answers with events has each event
 bounded at 1 MiB by the HTTP library as well. A call past a bound is answered with a fixed line.
 
+A disabled registration takes its tools from later Runs: the Assistant configuration that a Run reads
+leaves them out, and no executor is bound for them (INV-TOL-12).
+
 ## Web reads (PI-06, enforced)
 
 `UniversalWebReader` renders pages a model chose in a headless browser. At baseline neither the

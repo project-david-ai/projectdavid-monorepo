@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3297 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3299 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -976,6 +976,8 @@ The list has 3297 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-KNW09-02 | INV-KNW-09 | `packages/platform/projectdavid_platform/docker/nginx/nginx.conf` | The proxy writes a download link to its access log. | `test_no_shipped_proxy_writes_a_download_link_to_its_access_log` |
 | M-TOL10-07 | INV-TOL-10 | `apps/core/src/api/entities_api/cache/web_cache.py` | A query of any length scans the page. | `test_a_page_search_is_bounded_and_runs_off_the_loop` |
 | M-TOL10-08 | INV-TOL-10 | `apps/core/src/api/entities_api/cache/web_cache.py` | One tenant's search holds the loop that serves every tenant. | `test_a_page_search_is_bounded_and_runs_off_the_loop` |
+| M-TOL12-01 | INV-TOL-12 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A disabled server stops the Run before it starts. | `test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none` |
+| M-TOL12-02 | INV-TOL-12 | `apps/core/src/api/entities_api/cache/assistant_cache.py` | A model is offered a tool that no server answers. | `test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |

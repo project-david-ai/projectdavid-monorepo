@@ -495,6 +495,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-183 | medium | closed 2026-12-26 | V | INV-KNW-08 | A download link showed HTML, SVG and script files in the browser, on the API's origin |
 | GAP-184 | medium | closed 2026-12-26 | V | INV-KNW-09 | The signature of a download link was written to traces and to the shipped proxy's access log |
 | GAP-194 | medium | closed 2026-12-26 | XII | INV-TOL-10 | A page search with a long query could hold every tenant's requests |
+| GAP-195 | medium | closed 2026-12-26 | II | INV-TOL-12 | Disabling an MCP registration left the Runs of its Assistants queued, and their owner's erasure waiting |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -3842,6 +3843,11 @@ its requests, and the route's own lines are gone. INV-KNW-09.
 A search of a cached page compiled the model's words into a regular expression and ran it over the
 whole page on the event loop. The query is now limited and the scan runs off the loop in segments.
 INV-TOL-10.
+
+### GAP-195: a disabled MCP server stranded Runs (closed)
+
+Disabling a registration made every later Run of an Assistant that used it fail to start, and stay
+queued. Its tools are now left out of the Run, which ends as any other. INV-TOL-12.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

@@ -131,6 +131,8 @@ being erased (GAP-120 was medium; closed 2026-12-23).
 8. **Given** a server that answers a call or lists its tools with more than the platform accepts, **When**
    Core reads it, **Then** it stops at the bound, keeps none of it, and the model or the owner is told so in
    a fixed line (INV-TOL-11).
+9. **Given** a disabled registration with tools on an Assistant, **When** a Run of that Assistant starts,
+   **Then** its model is not offered those tools and the Run ends as any other (INV-TOL-12).
 
 ---
 
@@ -341,7 +343,9 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   update of an Assistant's tools MUST keep the definitions that a registration manages (409 for a change
   to one).
 - **FR-019** (a disabled registration): Disabling a registration MUST NOT leave a Run of an Assistant
-  that uses it without an outcome. Not met at e0e16e4: T027.
+  that uses it without an outcome. Its tools are left out of what a model is offered and no executor
+  is bound for them, so the Run goes on without the server, and a call that names one of them is
+  refused. Invariant: INV-TOL-12 (since 2026-12-26, when GAP-195 was closed).
 - **FR-020** (research budgets, from dev at e0e16e4): In a research tree the platform MUST refuse a tool
   past any of: 300 seconds since the current attempt of the tree's first Run began (with a hard stop 210
   seconds later for the supervisor and 90 for a worker), 80 admitted tool calls in the tree, three failed

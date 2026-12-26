@@ -334,3 +334,23 @@ mutants:
     tests:
       - "test_tooling.py::test_a_page_search_is_bounded_and_runs_off_the_loop"
     rationale: "One tenant's search holds the loop that serves every tenant."
+
+  - id: M-TOL12-01
+    invariant: INV-TOL-12
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "                if not registration.enabled:\n                    continue\n"
+        replace: "                if not registration.enabled:\n                    raise RuntimeError(\"disabled\")\n"
+    tests:
+      - "test_coding_outside.py::test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none"
+    rationale: "A disabled server stops the Run before it starts."
+
+  - id: M-TOL12-02
+    invariant: INV-TOL-12
+    file: apps/core/src/api/entities_api/cache/assistant_cache.py
+    edits:
+      - find: "            disabled = await run_tracked_sync(disabled_mcp_tool_names, assistant_id)\n"
+        replace: "            disabled = set()\n"
+    tests:
+      - "test_coding_outside.py::test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none"
+    rationale: "A model is offered a tool that no server answers."

@@ -27,6 +27,33 @@ def function_tool_name(tool: object) -> str | None:
     return None
 
 
+def disabled_mcp_tool_names(assistant_id: str) -> set[str]:
+    """The Assistant's tools whose MCP registration is disabled: they are offered to no Run
+    (specs/009-tool-integration, FR-019)."""
+    # Imported here: this module is read by code that must not open a database.
+    from projectdavid_orm.projectdavid_orm.models import (
+        AssistantMcpTool,
+        McpServerRegistration,
+    )
+
+    from src.api.entities_api.db.database import SessionLocal
+
+    with SessionLocal() as db:
+        rows = (
+            db.query(AssistantMcpTool.provider_name)
+            .join(
+                McpServerRegistration,
+                McpServerRegistration.id == AssistantMcpTool.registration_id,
+            )
+            .filter(
+                AssistantMcpTool.assistant_id == assistant_id,
+                McpServerRegistration.enabled.is_(False),
+            )
+            .all()
+        )
+    return {name for (name,) in rows}
+
+
 def merge_user_tools_preserving_managed(
     current_tools: list[Any] | None,
     incoming_tools: list[Any] | None,
