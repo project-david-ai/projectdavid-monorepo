@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import functools
 import importlib
+import re
 import secrets
 import time
 from datetime import datetime, timedelta
@@ -1068,3 +1069,62 @@ def test_a_download_runs_nothing_on_the_platforms_origin(db, make, files, signin
     active = ("text/html", "image/svg+xml", "text/javascript", "application/xhtml+xml")
     for mime_type in (*active, "text/xml", "application/xml", "text/markdown", None):
         assert served(mime_type) == ("attachment", None), mime_type
+
+
+@pytest.mark.invariant("INV-KNW-09")
+def test_a_download_link_reaches_no_trace(db, monkeypatch, signing, capsys, caplog):
+    """The signature in a link's address lets anyone who reads it fetch the file."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+    from src.api.entities_api.observability import tracing
+    exporter = InMemorySpanExporter()
+    monkeypatch.setattr(tracing, "OTLPSpanExporter", lambda: exporter)
+    monkeypatch.setattr(tracing, "BatchSpanProcessor", SimpleSpanProcessor)
+    app = FastAPI()
+    tracing.setup_tracing(app)
+    router = importlib.import_module("src.api.entities_api.routers.files_router").router
+    app.include_router(router, prefix="/v1")
+
+    @app.get("/v1/other")
+    def other():
+        return {}
+
+    client = TestClient(app)
+    signature = "5e1f" * 16
+    address = f"/v1/files/download?file_id=file_x&expires=99999999999&signature={signature}"
+    assert client.get(address).status_code == 403
+    assert client.get("/v1/other?page=2").status_code == 200
+
+    spans = exporter.get_finished_spans()
+    told = [f"{span.name} {dict(span.attributes or {})}" for span in spans]
+    assert any("/v1/other" in line for line in told)  # requests are traced
+    assert not any(signature in line for line in told)
+    printed = capsys.readouterr()
+    assert signature not in printed.out + printed.err + caplog.text
+
+
+@pytest.mark.invariant("INV-KNW-09")
+def test_no_shipped_proxy_writes_a_download_link_to_its_access_log(code_root):
+    """nginx logs a request's whole address unless the log is turned off for that request."""
+    configurations = [
+        path
+        for path in sorted(code_root.rglob("nginx.conf"))
+        if "tests" not in path.relative_to(code_root).parts
+    ]
+    assert configurations, "no shipped proxy is found"
+    for path in configurations:
+        text = path.read_text(encoding="utf-8")
+        logs = re.findall(r"^\s*access_log\s+([^;]+);", text, re.MULTILINE)
+        assert logs, f"{path}: the default access log records every address"
+        for log in logs:
+            condition = re.search(r"\bif=(\$\w+)", log)
+            assert log.strip() == "off" or condition, f"{path}: {log}"
+            if condition:
+                named = re.escape(condition.group(1))
+                table = re.search(rf"map \$uri {named} \{{([^}}]*)\}}", text)
+                assert table, path
+                assert re.search(r"/v1/files/download\s+0;", table.group(1)), path

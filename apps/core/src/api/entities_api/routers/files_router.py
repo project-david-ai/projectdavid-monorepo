@@ -82,10 +82,6 @@ def download_file(
     use_real_filename: bool = Query(False),
     db: Session = Depends(get_db),
 ):
-    log_msg = f"!!!!!! Entered /files/download route for file_id: {file_id} !!!!!!"
-    print(log_msg, flush=True)
-    logging_utility.error(log_msg)
-
     if datetime.utcnow().timestamp() > expires:
         logging_utility.warning(f"Download URL expired for file_id: {file_id}")
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Signed URL expired")

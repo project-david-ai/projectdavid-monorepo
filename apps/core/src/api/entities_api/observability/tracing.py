@@ -11,6 +11,10 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 
+# The signature of a download link is a bearer credential in its query string, so the route that
+# takes it gets no span, which would hold the whole address (specs/008-knowledge, FR-011).
+UNTRACED_ROUTES = "files/download"
+
 
 def setup_tracing(app):
     service_name = os.getenv("OTEL_SERVICE_NAME", "entities-api")
@@ -26,8 +30,15 @@ def setup_tracing(app):
     span_processor = BatchSpanProcessor(otlp_exporter)
     provider.add_span_processor(span_processor)
 
-    # Instrument FastAPI
-    FastAPIInstrumentor.instrument_app(app, tracer_provider=provider)
+    # Instrument FastAPI, but for the routes above and the ones that the operator excludes
+    excluded = os.getenv("OTEL_PYTHON_FASTAPI_EXCLUDED_URLS") or os.getenv(
+        "OTEL_PYTHON_EXCLUDED_URLS", ""
+    )
+    FastAPIInstrumentor.instrument_app(
+        app,
+        tracer_provider=provider,
+        excluded_urls=",".join(filter(None, (excluded, UNTRACED_ROUTES))),
+    )
 
     # Instrument Requests
     RequestsInstrumentor().instrument(tracer_provider=provider)

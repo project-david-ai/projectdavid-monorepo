@@ -1383,6 +1383,17 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/files_router.py::download_file
+  - id: INV-KNW-09
+    kind: aggregate
+    context: knowledge
+    aggregate: File
+    rule: >-
+      The signature of a download link is written to no log and no trace: the route that takes it
+      gets no span, and no shipped proxy writes its requests to an access log.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/observability/tracing.py::setup_tracing
+      - packages/platform/projectdavid_platform/docker/nginx/nginx.conf
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate

@@ -4251,3 +4251,29 @@ gaps:
       instead of opening.
     regression_tests:
       - test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin
+
+  - id: GAP-184
+    severity: medium
+    status: closed
+    title: Download links were written to traces and to the proxy's access log
+    invariants: [INV-KNW-09]
+    observed:
+      - apps/core/src/api/entities_api/observability/tracing.py::setup_tracing
+      - packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+      - apps/core/src/api/entities_api/routers/files_router.py::download_file
+    impact: >-
+      A link's signature is a bearer credential. Every traced request of the download route held
+      it in http.url, the shipped collector writes spans to its log and to Jaeger, and the shipped
+      nginx wrote the whole request line, signature included, to its access log.
+    remediation: >-
+      Give the route no span, log none of its requests in the proxy, and drop the route's own
+      lines.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 008 T029). The download route gets no span, the three shipped
+      nginx.conf turn their access log off for it, and the route's print and error-level lines are
+      gone. A runtime that already has its own nginx.conf keeps it: its operator adds the same
+      lines.
+    regression_tests:
+      - test_knowledge.py::test_a_download_link_reaches_no_trace
+      - test_knowledge.py::test_no_shipped_proxy_writes_a_download_link_to_its_access_log

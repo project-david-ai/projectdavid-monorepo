@@ -493,6 +493,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-217 | medium | closed 2026-12-26 | V | INV-DST-03 | The generated `.env` was readable by other users of the host and its secrets were printed |
 | GAP-196 | medium | closed 2026-12-26 | II | INV-TOL-08 | A billing hold was asked for an account that was being erased |
 | GAP-183 | medium | closed 2026-12-26 | V | INV-KNW-08 | A download link showed HTML, SVG and script files in the browser, on the API's origin |
+| GAP-184 | medium | closed 2026-12-26 | V | INV-KNW-09 | The signature of a download link was written to traces and to the shipped proxy's access log |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -3828,6 +3829,12 @@ The signed download sent every `image/` and `text/` type inline, so an uploaded 
 HTML or SVG file ran on the API's origin when its link was opened. It now sends inline only PNG,
 JPEG, GIF, WebP, PDF and plain text, with a sandbox policy on all of them but PDF, and everything
 else as an attachment. INV-KNW-08.
+
+### GAP-184: download links were written to traces and to the proxy's log (closed)
+
+The span of `GET /v1/files/download` held the whole address with its signature, and so did the
+shipped proxy's access log. The route now gets no span, the shipped `nginx.conf` files log none of
+its requests, and the route's own lines are gone. INV-KNW-09.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

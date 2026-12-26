@@ -11,11 +11,11 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 8 | 0 | 0 | 8 |
+| aggregate | 9 | 0 | 0 | 9 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 10 | 0 | 0 | 10 |
+| **all** | 11 | 0 | 0 | 11 |
 
-23 test functions prove them, 0 open gaps touch them (7 closed) and 41 mutants are required to be killed.
+25 test functions prove them, 0 open gaps touch them (8 closed) and 43 mutants are required to be killed.
 
 ## Verify
 
@@ -116,6 +116,15 @@ A download runs nothing on the platform's origin: a signed link shows only PNG, 
 - Closed gaps: GAP-183 (medium)
 - Mutants: M-KNW08-01, M-KNW08-02
 
+### INV-KNW-09: aggregate File, enforced
+
+The signature of a download link is written to no log and no trace: the route that takes it gets no span, and no shipped proxy writes its requests to an access log.
+
+- Code: `apps/core/src/api/entities_api/observability/tracing.py::setup_tracing`, `packages/platform/projectdavid_platform/docker/nginx/nginx.conf`
+- Tests: `test_knowledge.py::test_a_download_link_reaches_no_trace`, `test_knowledge.py::test_no_shipped_proxy_writes_a_download_link_to_its_access_log`
+- Closed gaps: GAP-184 (medium)
+- Mutants: M-KNW09-01, M-KNW09-02
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -133,6 +142,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-182 | high | INV-KNW-07 | The purge dropped a file's row and kept its bytes | Closed 2026-12-26 (spec 008 T026). Bytes that an earlier purge left are not found by this: they have no row. | `test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written` |
 | GAP-185 | high | INV-KNW-03 | Administrators read and changed any owner's vector store | Closed 2026-12-26 (spec 008 T027). Creating a store for a user and listing a user's stores stay with the administrator (FR-015). A tool that used an administrator's key to change another account's store now gets 404 and needs that account's key. | `test_knowledge.py::test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store` |
 | GAP-183 | medium | INV-KNW-08 | A download link ran a tenant's or a model's file on the API's origin | Closed 2026-12-26 (spec 008 T028). Only PNG, JPEG, GIF, WebP, PDF and plain text are sent inline; every other file is an attachment; an inline answer other than a PDF carries Content-Security-Policy default-src 'none'; sandbox. A Markdown or code file now downloads instead of opening. | `test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin` |
+| GAP-184 | medium | INV-KNW-09 | Download links were written to traces and to the proxy's access log | Closed 2026-12-26 (spec 008 T029). The download route gets no span, the three shipped nginx.conf turn their access log off for it, and the route's print and error-level lines are gone. A runtime that already has its own nginx.conf keeps it: its operator adds the same lines. | `test_knowledge.py::test_a_download_link_reaches_no_trace`, `test_knowledge.py::test_no_shipped_proxy_writes_a_download_link_to_its_access_log` |
 
 ## Required mutants
 
@@ -179,5 +189,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW-17 | INV-KNW-03 | `apps/core/src/api/entities_api/routers/vectors_router.py` | An administrator reads another tenant's store. | `test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store` |
 | M-KNW08-01 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | A file that runs is shown in the browser. | `test_a_download_runs_nothing_on_the_platforms_origin` |
 | M-KNW08-02 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | What is shown keeps the rights of the origin. | `test_a_download_runs_nothing_on_the_platforms_origin` |
+| M-KNW09-01 | INV-KNW-09 | `apps/core/src/api/entities_api/observability/tracing.py` | The download route is traced with its whole address. | `test_a_download_link_reaches_no_trace` |
+| M-KNW09-02 | INV-KNW-09 | `packages/platform/projectdavid_platform/docker/nginx/nginx.conf` | The proxy writes a download link to its access log. | `test_no_shipped_proxy_writes_a_download_link_to_its_access_log` |
 | M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |

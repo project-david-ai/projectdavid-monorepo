@@ -20,7 +20,7 @@ that index them and the ingestion pipeline between the two. It takes the owner a
 fence from Identity and access ([002](../002-identity-access/spec.md)), supplies attachments to
 Conversation ([003](../003-conversation/spec.md)) and retrieval to Run execution
 ([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-KNW-01` to
-`INV-KNW-08` and the process invariants `PI-08` and `PI-10` in
+`INV-KNW-09` and the process invariants `PI-08` and `PI-10` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_knowledge.py`. Where the code does not keep a rule, the rule still stands
 and the shortfall is a registered gap. The requirements FR-008 to FR-019 and the gap ids GAP-180
@@ -93,8 +93,8 @@ or signing or link_signer"`.
 5. **Given** an uploaded HTML or SVG file, **When** its link is opened in a browser, **Then** the
    browser saves it and does not run it on Core's origin (FR-010, INV-KNW-08; GAP-183, closed
    2026-12-26).
-6. **Given** any download, **Then** its signature reaches no log and no trace (FR-011). Today the
-   traces carry the whole link (GAP-184).
+6. **Given** any download, **Then** its signature reaches no log and no trace (FR-011, INV-KNW-09;
+   GAP-184, closed 2026-12-26).
 
 ---
 
@@ -283,7 +283,8 @@ funded metering, and account erasure settles the storage account first.
   `Content-Security-Policy: default-src 'none'; sandbox`. Invariant: INV-KNW-08 (since 2026-12-26,
   when GAP-183 was closed).
 - **FR-011** (link secrecy): The signature of a download link MUST NOT be written to logs or
-  traces (constitution V). GAP-184.
+  traces (constitution V). The download route gets no span and the shipped `nginx.conf` files turn
+  their access log off for it. Invariant: INV-KNW-09 (since 2026-12-26, when GAP-184 was closed).
 - **FR-012** (erasure can finish): Erasure MUST wait for ingestion and query work that could still
   write, and MUST be able to finish after any failure: a failed or interrupted source read, the
   owner's own detach, delete or erasure request while work runs, or a worker that died MUST NOT

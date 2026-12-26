@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 205 | 1 | 0 | 206 |
+| aggregate | 206 | 1 | 0 | 207 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 234 | 2 | 0 | 236 |
+| **all** | 235 | 2 | 0 | 237 |
 
-1372 test functions prove them, 151 gaps are registered (3 open, 148 closed) and 3293 mutants are required to be killed.
+1374 test functions prove them, 152 gaps are registered (3 open, 149 closed) and 3295 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -820,6 +820,15 @@ A download runs nothing on the platform's origin: a signed link shows only PNG, 
 - Tests: `test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin`
 - Closed gaps: GAP-183 (medium)
 - Mutants: M-KNW08-01, M-KNW08-02
+
+### INV-KNW-09: aggregate File, enforced
+
+The signature of a download link is written to no log and no trace: the route that takes it gets no span, and no shipped proxy writes its requests to an access log.
+
+- Code: `apps/core/src/api/entities_api/observability/tracing.py::setup_tracing`, `packages/platform/projectdavid_platform/docker/nginx/nginx.conf`
+- Tests: `test_knowledge.py::test_a_download_link_reaches_no_trace`, `test_knowledge.py::test_no_shipped_proxy_writes_a_download_link_to_its_access_log`
+- Closed gaps: GAP-184 (medium)
+- Mutants: M-KNW09-01, M-KNW09-02
 
 ## Tool integration and outbound network (`tooling`)
 
@@ -2151,4 +2160,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 148 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 149 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

@@ -294,3 +294,23 @@ mutants:
     tests:
       - "test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin"
     rationale: "What is shown keeps the rights of the origin."
+
+  - id: M-KNW09-01
+    invariant: INV-KNW-09
+    file: apps/core/src/api/entities_api/observability/tracing.py
+    edits:
+      - find: "        excluded_urls=\",\".join(filter(None, (excluded, UNTRACED_ROUTES))),\n"
+        replace: ""
+    tests:
+      - "test_knowledge.py::test_a_download_link_reaches_no_trace"
+    rationale: "The download route is traced with its whole address."
+
+  - id: M-KNW09-02
+    invariant: INV-KNW-09
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "        /v1/files/download   0;\n"
+        replace: ""
+    tests:
+      - "test_knowledge.py::test_no_shipped_proxy_writes_a_download_link_to_its_access_log"
+    rationale: "The proxy writes a download link to its access log."
