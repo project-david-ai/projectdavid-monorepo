@@ -52,7 +52,7 @@ class BedrockQwenWorker(QwenBaseWorker):
         spec = MODELS.get(model)
         if spec is None or spec.family != "qwen":
             raise ValueError("Unsupported Qwen model")
-        limit = min(2048, spec.completion_cap) if max_tokens is None else max_tokens
+        limit = spec.completion_cap if max_tokens is None else max_tokens
         if (
             not isinstance(limit, int)
             or isinstance(limit, bool)
