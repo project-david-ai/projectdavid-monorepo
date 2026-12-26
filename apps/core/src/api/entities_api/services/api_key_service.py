@@ -249,7 +249,6 @@ class ApiKeyService:
 
         try:
             api_key.is_active = False
-            api_key.last_used_at = None
             self.db.commit()
 
             logging_utility.info(

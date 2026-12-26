@@ -313,7 +313,9 @@ covers provisioning.
 - (from dev at e0e16e4) Provisioning matches an account by the external reference or by the
   email, and takes the caller's word that the email was verified.
 - (from dev at e0e16e4) A key is made for 1 to 36500 days or for good: a longer lifetime
-  answers 422 (task T028). `last_used_at` is published but never written (task T029).
+  answers 422 (task T028). `last_used_at` is the time of
+  the last request a key was admitted for, written at most every five minutes by the admission of
+  either application; a revoked key keeps it (task T029).
 
 ## Requirements *(mandatory)*
 

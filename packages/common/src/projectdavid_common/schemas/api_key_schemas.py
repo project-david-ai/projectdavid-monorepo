@@ -64,7 +64,7 @@ class ApiKeyDetails(BaseModel):
     )
     last_used_at: Optional[dt] = Field(
         default=None,
-        description="The timestamp (UTC) when the key was last successfully used for authentication (if tracked).",
+        description="The timestamp (UTC) of the last request the key was admitted for, written at most every five minutes.",
     )
     is_active: bool = Field(
         ...,
