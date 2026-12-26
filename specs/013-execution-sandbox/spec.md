@@ -8,9 +8,12 @@
 that do not separate tenants (`none`, `firejail`) run generated code only behind an explicit
 acknowledgement meant for local development; every runtime starts from the hardened limits. The
 computer shell runs in the same runtime as generated code, and the sandbox container holds only the
-settings that the sandbox reads and shares a network with the API alone. All eight gaps of this
-context are closed (GAP-20 to GAP-25, GAP-48 and GAP-49). The deployer's upgrade steps and the
-rollback are in [migration-plan.md](migration-plan.md).
+settings that the sandbox reads and shares a network with the API alone. All ten registered gaps of
+this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101 and GAP-131). A second reading of
+the code (2026-12-26, `dev` at e0e16e4) found work that is still open and not yet registered as
+gaps: FR-017, FR-018 and the known shortfalls under Edge Cases, with their tasks in
+[tasks.md](tasks.md), Phase 3. The deployer's upgrade steps and the rollback are in
+[migration-plan.md](migration-plan.md).
 
 **Input**: The draft story "Code Interpreter: hardened multi-tenant execution sandbox", proposed
 by the project's maintainer (gVisor preferred, Kata Containers and Firecracker as alternatives),
@@ -36,7 +39,8 @@ are the invariants `INV-SBX-01` to `INV-SBX-11` and the process invariant `PI-14
 (offline, in every CI run), by the probes against the real runtimes in
 `apps/core/tests/sandbox_isolation` and by the container boundary check on a real Docker engine
 (CI workflow `sandbox-isolation`). Where the code does not
-keep a rule the rule still stands, and the shortfall is a registered gap; none is open.
+keep a rule the rule still stands, and the shortfall is a registered gap or, until it is registered,
+a task; no registered gap is open.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -271,6 +275,39 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
   output in the service and memory and workspace size in the watchdog, and is the only runtime that
   leaves CPU time, file size, open files, processes and `/tmp` size to the operating system.
 
+The cases below were reverse engineered from `dev` at e0e16e4 on 2026-12-26. Each is behaviour as
+built; where it falls short of a requirement or of the constitution, the task that closes it is
+named ([tasks.md](tasks.md), Phase 3).
+
+- **The limits of a computer shell.** The configured wall-time limit is not applied to a shell's
+  command. What bounds one is the idle timer of 300 s, which every command and every harvest request
+  starts again; a command that is still running when it fires is stopped with the session. The output
+  limit counts only while a command is pending: what a background process prints after its command
+  has finished is forwarded without a limit until the session ends (T046).
+- **A client that stops reading** keeps an execution, and the lock of its run's workspace, past the
+  wall-time limit: the limit is looked at between lines, and a send waits for the client (T047).
+- **Silence and long lines.** An execution that prints nothing for 30 s is ended as failed, whatever
+  its wall-time limit, and so is one that writes a line longer than 64 KiB without a line break; both
+  answer `System Error` (T048, T049).
+- **The code that runs is not always the code that was sent.** Before an execution the handler strips
+  Markdown fences, turns typographic quotes, `²`, `×`, `÷` and `⇒` into ASCII forms, turns every
+  `^` into `**` and removes every other character that is not ASCII, inside strings and comments too,
+  and wraps a single line that looks like an expression in `print()` (FR-017, T045).
+- **What a harvest or an upload returns.** Only regular files at the top of the workspace. A computer
+  shell skips a file over 50 MiB and logs a failed upload; neither it nor a file in a subdirectory is
+  reported to the client, and the workspace is removed at the end of the session (T050). The number of
+  files is not limited, and a shell uploads all of them at once (T051).
+- **Erasure and other tenants.** The drain answers 409 while any socket or task of any owner exists,
+  a viewer's idle socket included, or any sandbox process other than another owner's live coding
+  session; Core's erasure of the account then stays pending and has to be retried (FR-018, T044).
+- **How many at once.** Nothing bounds how many executions or computer shells one owner runs at a
+  time, or how much disk the run workspaces of one owner hold together. Only coding sessions and
+  coding workspaces are bounded per owner (016); the threat model leaves the rest to an application
+  policy that no context owns yet (T052).
+- **Released images.** Release builds were configured without gVisor (`INSTALL_GVISOR=false`) from
+  c4ca317 (2026-12-16) until 1f9fd12 (2026-12-17); no proof of the suite reads the release
+  workflows, so the same change could return unseen (FR-014, T054).
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -344,6 +381,28 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
   (016, INV-COD-19), on the operator's git host, which since 016 T072 may also be a GHE.com
   subdomain or a GitHub Enterprise Server (016, INV-COD-26).
   Invariants: INV-SBX-11, INV-SBX-09 (GAP-49 closed).
+- **FR-014** (released images): A released sandbox image MUST hold the pinned gVisor runtime: the
+  image installs it by default, its build fails when the installed `runsc` is not the pinned release,
+  and no release build passes an argument that leaves it out. Invariant: INV-SBX-09 (the default of
+  the Dockerfile; nothing proves the release builds yet, T054). From `dev` at e0e16e4 (1f9fd12,
+  06da249).
+- **FR-015** (computer session and harvest): A computer shell session MUST end, with everything it
+  started and its workspace, when the client leaves, the shell exits, a limit stops it or 300 s pass
+  without a command or a harvest request. A harvest, asked for by the client or made at the end of
+  the session, MUST upload the regular files of at most 50 MiB at the top of the workspace as the
+  owner's files and announce each to the room with a signed link that lives ten minutes. Reverse
+  engineered from `dev` at e0e16e4; what is left behind without a word is T050.
+- **FR-016** (admission and artifacts): The sandbox service MUST admit a socket only on Core's answer
+  for the signed token that it carries, MUST store a generated file only through Core's internal
+  artifact routes and as the owner that Core named, and Core MUST refuse both for an account under
+  erasure. Reverse engineered from `dev` at e0e16e4 ([data-model.md](data-model.md), "Admission and
+  artifacts"); proved by INV-AUT-12 ([015](../015-execution-authority/spec.md)) and the Core unit
+  tests `test_sandbox_account_ownership.py` and `test_generated_artifact_registration.py`.
+- **FR-017** (the program as sent): The program that runs MUST be the program that was sent: apart
+  from a Markdown fence around it, the service MUST NOT rewrite it. Not met (T045).
+- **FR-018** (drain and other owners): The drain of one account MUST wait for that account's own
+  work only, and end or wait out that work before it removes the account's files (constitution,
+  principle II); another owner's sessions MUST NOT postpone it. Not met (T044).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -361,13 +420,14 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All twelve invariants of the context (`INV-SBX-01` to `INV-SBX-11`, `PI-14`) are
-  proved by at least one test (74 test functions, 140 cases, none an expected failure); checked by
-  `test_registry.py`.
-- **SC-002**: All 125 required sandbox mutants are killed, as an unprivileged user as in CI; checked
-  by `python mutation/run_kill_list.py --context sandbox`.
+  proved by at least one test (79 test functions, 146 cases: 76 functions in `test_sandbox.py` and 3
+  in `test_coding_agent.py`; none an expected failure); checked by `test_registry.py`.
+- **SC-002**: All 140 required sandbox mutants are killed, as an unprivileged user as in CI; checked
+  by `python mutation/run_kill_list.py --context sandbox` (CI runs the kill list nightly).
 - **SC-003**: GAP-20 (medium), GAP-21 (critical), GAP-22 (high), GAP-23 (high), GAP-24 (medium),
-  GAP-25 (medium), GAP-48 (critical) and GAP-49 (high) are closed with regression tests and required
-  mutants; no gap of the context is open and none is encoded as a strict expected failure.
+  GAP-25 (medium), GAP-48 (critical), GAP-49 (high), GAP-101 (high) and GAP-131 (high) are closed
+  with regression tests and required mutants; no registered gap of the context is open and none is
+  encoded as a strict expected failure.
 - **SC-004**: The 28 programs of the compatibility set give the same result under the hardened
   runtime as without it (measured here, [benchmarks.md](benchmarks.md)).
 - **SC-005**: The probes against the real runtimes (`apps/core/tests/sandbox_isolation`) agree

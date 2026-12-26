@@ -4,7 +4,8 @@
 
 **Created**: 2026-12-10
 
-**Status**: Baseline (reverse-engineered from the existing code; not a new feature)
+**Status**: Baseline (reverse-engineered from the existing code; not a new feature). Extended on
+2026-12-26 from `dev` at e0e16e4.
 
 **Input**: The Run execution bounded context of the platform baseline
 ([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
@@ -26,6 +27,12 @@ proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_coding_agent.py`, for PI-17 `tests/invariants/test_tool_history.py` and for PI-19
 `tests/invariants/test_coding_condensation.py`, where the open gap `GAP-53` is a strict expected
 failure.
+
+**Updated 2026-12-26**: the passages marked "from dev at e0e16e4" were reverse engineered from `dev`
+at e0e16e4 (the model of a queued run, a run's own settings, a client's tool call, deep research,
+failure codes and the buffered reply, the event stream and the lists: stories 11 and 12, FR-018 to
+FR-026). The same pass found behaviour that breaks these requirements or a rule. The proposed
+GAP-160 to GAP-169 are not in the catalogue yet; the tasks are in [tasks.md](tasks.md), Phase 25.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -66,6 +73,16 @@ does_not_block or resume or admission or server_assigned or effective_model"`.
    nothing (INV-RUN-03).
 5. **Given** an account under erasure, **When** it requests a run, **Then** admission refuses it
    before any other check (PI-01).
+6. (from dev at e0e16e4) **Given** a `queued` run, **When** its first inference request names another
+   model, **Then** the run takes that model, but a research worker's run is never moved into, out of
+   or within the managed routes (409); **Given** a run that has left `queued`, **When** a request
+   names another model, **Then** 409 (FR-018).
+7. (from dev at e0e16e4) **Given** a run that one inference request is executing, or a run that has
+   ended, **When** another inference request asks for it, **Then** it is refused before a model is
+   called (FR-019). Not met at e0e16e4 outside Agent Mode: T067, T074.
+8. (from dev at e0e16e4) **Given** an explicit reasoning effort that the run's model does not
+   support, **When** the run is requested, **Then** admission answers 422; **Given** an Assistant's
+   default that it does not support, **Then** the run records none (FR-020).
 
 ---
 
@@ -115,6 +132,12 @@ failure_that_waited"`.
    transition itself is refused (INV-ARC-03; GAP-18 closed 2026-12-12, proved in
    `test_error_text.py` for each of the three places where the engine fails a run: a failed
    provider stream, the guard around the conversation and the turn limit).
+6. (from dev at e0e16e4) **Given** a run that fails while its client asked for a buffered reply
+   (`stream: false`), **Then** the answer carries the fixed words and the reason code that the
+   stream's error frame would carry (FR-025). Not met at e0e16e4: T070.
+7. (from dev at e0e16e4) **Given** a refused credit admission, **Then** the error frame carries
+   `insufficient_credit`; **Given** a reply cut off at a limit of output tokens, or a request over the
+   context window, **Then** `output_limit_exceeded` or `context_window_exceeded` (FR-025).
 
 ---
 
@@ -145,6 +168,14 @@ or lifecycle_fields or administrator or run_list or run_route"`.
    **When** A or S lists runs (all, by thread, by status or by assistant), **Then** each list
    holds only the caller's own runs, and a pagination cursor taken from another user's run is as
    unknown as a made-up one (INV-RUN-06).
+5. (from dev at e0e16e4) **Given** A's run that waits for a client's tool, **When** A reads
+   `GET /v1/runs/{run_id}/events`, **Then** each pending call is sent as an `action_required` event
+   and the stream ends; **Given** a run that has ended, **Then** the stream says so and ends
+   (FR-026). Not met at e0e16e4: T072.
+6. (from dev at e0e16e4) **Given** A's runs, **When** A lists them (`GET /v1/runs`,
+   `/v1/threads/{thread_id}/runs`, `/v1/assistants/{assistant_id}/runs`), **Then** at most 100 come
+   (20 by default) with `has_more`, oldest first (the assistant's list: newest first). Only the
+   assistant's list takes a cursor (`after`) at e0e16e4: T078.
 
 ---
 
@@ -227,14 +258,14 @@ answers without the result; the run spends turns and gives a wrong answer with n
    dropped by a template that knows no `tool` role (PI-17; GAP-46 closed 2026-12-18).
 2. **Given** a client's tool exchange on the route's local source, **Then** the model sees the call,
    never `null`, and its result (PI-17).
+3. **Given** a model that writes two calls with nothing between them, **When** the engine reads the
+   stream, **Then** each call gets a block of its own and both run (PI-17; GAP-47 closed
+   2026-12-18).
 4. **Given** a history with a tool call and its result, **When** it is sent to a model that Ollama
    serves (the Run path's Ollama worker or the route's local source), **Then** Ollama's chat API
    receives the call with its arguments as the JSON object they encode and the result named after
    its tool, and a call whose arguments encode no object is never sent (PI-17; GAP-51 closed
    2026-12-19).
-3. **Given** a model that writes two calls with nothing between them, **When** the engine reads the
-   stream, **Then** each call gets a block of its own and both run (PI-17; GAP-47 closed
-   2026-12-18).
 
 ### User Story 7 - A long run keeps its task and whole tool exchanges in view (Priority: P2)
 
@@ -359,6 +390,65 @@ conversation, and long after its owner has deleted it.
 4. **Given** a model's server that refuses a request and quotes it, **Then** the log holds the status and the
    beginning of its answer, without the key, and no more (INV-RUN-11; T064).
 
+### User Story 11 - A call of the client's own tool is handed back (Priority: P2)
+
+*From dev at e0e16e4.* A model may call a function that only the client can run: one that the
+Assistant declares and that is not a platform tool. The engine records the call as an Action, hands it
+to the client and ends the stream; the client runs it, stores the result and asks the same run to go
+on.
+
+**Why this priority**: it is how a run reaches the client's own systems. A call handed out twice runs
+its side effect twice, and a call that stays without a result spoils the thread.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_execution_authority.py -k
+consumer_or_mcp` (INV-AUT-09 of [015](../015-execution-authority/spec.md): which calls are handed out
+at all) and `cd apps/core && python -m pytest tests/unit/test_tool_call_authority_gate.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a run whose model calls a declared function of the client's, **When** the engine reads the
+   call, **Then** one Action is recorded, one `tool_call_manifest` frame (run, Action, call, tool,
+   arguments) is sent, the run is `action_required` and the stream ends (FR-021).
+2. **Given** that run, **When** the client submits the result (`POST /v1/messages/tools`) and asks
+   `POST /v1/completions` for the same run again, **Then** the run goes on with the result in view.
+3. **Given** a run that waits for a result, **When** its owner cancels it or the purge removes it,
+   **Then** the thread's next run is sent the call with fixed words for its result, never a call alone
+   (FR-022). Not met at e0e16e4 without the coding tool: T068.
+
+### User Story 12 - A research task is handed to workers and their findings are checked (Priority: P2)
+
+*From dev at e0e16e4.* An Assistant with deep research runs as a supervisor: it plans, hands tasks to
+research workers and writes an answer that cites what the workers read. Core creates the supervisor's
+and the workers' Assistants, threads and runs itself, as the run's owner. What a research tree may
+spend is FR-020 of [009](../009-tool-integration/spec.md).
+
+**Why this priority**: a research tree is the most work that one request can start, and its answer
+presents what it found as read.
+
+**Independent Test**: `cd apps/core && python -m pytest tests/unit -k research`. No catalogued
+invariant of this context covers the story.
+
+**Acceptance Scenarios**:
+
+1. **Given** a run of an Assistant with deep research, **When** it starts, **Then** a temporary
+   supervisor Assistant of the run's owner, recorded in the ledger, executes it with the scratchpad and
+   `delegate_research_task` alone (FR-023).
+2. **Given** the supervisor calls `delegate_research_task`, **Then** a temporary worker Assistant,
+   thread and run of the same owner are created, the delegation is in the ledger before the worker's
+   first model call, the worker's output is relayed on the supervisor's stream and its report, or fixed
+   words of its failure, is the result of the call (FR-023).
+3. **Given** a tool phase that is closed (a budget of 009 FR-020, or 8 research turns of a supervisor
+   or 12 of a worker), **Then** the role makes one synthesis call without tools (FR-024).
+4. **Given** a synthesis, **Then** the run completes only when its report cites pages that were read; a
+   first report that does not gets one correction call, a second fails the run, and so does a run that
+   read no source (FR-024). Not met at e0e16e4 on the workers that do not leave their output to the
+   engine (T073), and the managed GPT-OSS worker cannot run research at all (T076).
+5. **Given** the first run of a tree is cancelled, **Then** its workers stop at their next turn or
+   tool call (FR-023).
+6. **Given** the tool deadline passes while a delegation runs, **Then** the worker's run is cancelled,
+   the delegate call still gets a result and the supervisor goes on to its report (FR-022, FR-024). Not
+   met at e0e16e4: T068, T071.
+
 ### Edge Cases
 
 - Concurrent admissions on one thread: admission locks the user row, the erasure receipt, then
@@ -407,10 +497,21 @@ conversation, and long after its owner has deleted it.
   its run fails. Every worker of the engine flags an empty turn since GAP-93 was closed (2026-12-23);
   before, only those that save what a model said (DeepSeek, Qwen, Ergo and the default worker) did.
   DeepSeek Flash, a model for chats alone, has a path of its own beside the engine and does not flag one
-  yet.
+  yet. At e0e16e4 that path cannot even be built (T066).
 - A chat, like every run without the coding tool, still ends with a reply that its limit of output tokens
   cut off: its reader sees the piece and can ask for the rest. What a coding run does then is INV-COD-39 of
   [016](../016-coding-agent/spec.md).
+
+- (from dev at e0e16e4) Outside Agent Mode the turn count starts again with every inference request: the
+  limit (200; a research worker's: its Assistant's `max_turns`) bounds one request, so a run that is
+  resumed after a client's tool result has a whole budget again (whether that changes is M1 of
+  [014](../014-agent-harness/research.md)).
+- (from dev at e0e16e4) The base workers whose files are named `DEPRECATED_` still serve their models
+  (Llama on Together and Hyperbolic, every Ollama model, ServiceNow's). Every rule here holds for them.
+- (from dev at e0e16e4) The temporary supervisor Assistant of a research run is removed when the run has
+  ended, a worker's Assistant when the worker's run has; the worker's thread stays (T079). All of them
+  belong to the run's owner, so the erasure of the account takes them
+  ([002](../002-identity-access/spec.md); the erasure path was not examined for this pass).
 
 ## Requirements *(mandatory)*
 
@@ -424,7 +525,8 @@ conversation, and long after its owner has deleted it.
   key), and its id, owner, status, clock and deadline MUST be assigned by the server.
   Invariant: INV-RUN-02.
 - **FR-003** (model): The effective model MUST be resolved once at admission (explicit override,
-  else the assistant's model), trimmed, and never blank. Invariant: INV-RUN-03.
+  else the assistant's model), trimmed, and never blank; only FR-018 may replace it. Invariant:
+  INV-RUN-03.
 - **FR-004** (status and timestamps): A run MUST carry exactly the timestamp of its current
   terminal status and none while active; only a status transition writes a terminal timestamp,
   and a field patch that carries one is refused. Writing the status a run already has MUST leave
@@ -500,12 +602,66 @@ conversation, and long after its owner has deleted it.
 - **FR-017** (a stop in order leaves no run behind): When the API is asked to stop, every run whose reply is still being
   written MUST end before the process does, as after its owner's cancel, whether its client watches it or not. The
   time for it MUST be limited, and shorter than what a container is given. Invariant: INV-RUN-12.
+- **FR-018** (the model of a queued run, from dev at e0e16e4): The first inference request of a run that
+  is still `queued` MAY name another model, which the run then takes. A run that has left `queued` MUST
+  keep its model (409), and a research worker's run MUST NOT be moved into, out of or within the managed
+  routes. Usage MUST be recorded for the model that was called. INV-RUN-03 still says "once at
+  admission" and needs restating (proposed). Proof: `apps/core/tests/unit/test_run_model_authority.py`.
+- **FR-019** (one execution, from dev at e0e16e4): A run MUST be executed by one inference request at a
+  time and never after it has ended: a second request, and a request for a completed, failed, cancelled
+  or expired run, MUST be refused (409) before a model is called. Agent Mode has the first half by the
+  harness's lease (INV-HRN-08 of [014](../014-agent-harness/spec.md)). Not met at e0e16e4: T067, T074.
+- **FR-020** (a run's own settings, from dev at e0e16e4): `instructions` that are not blank replace the
+  Assistant's for the run (the research supervisor takes its own). An explicit reasoning effort MUST be
+  one that the run's model supports (422), an inherited one that is not is dropped, and the effort of a
+  call is the request's, else the run's, else the Assistant's, else the model's default
+  ([004](../004-agent-configuration/spec.md), story 4). Every other setting of a run request
+  (`temperature`, `top_p`, `max_completion_tokens`, `max_prompt_tokens`, `tool_choice`,
+  `response_format`, `truncation_strategy`, `parallel_tool_calls`, `tool_resources`) MUST be applied to
+  the run's model calls and tools, or refused. Not met at e0e16e4: T069.
+- **FR-021** (a client's tool call, from dev at e0e16e4): For a call of a client's function that the
+  Assistant declares, the engine MUST record one Action, send one `tool_call_manifest` frame, set the run
+  to `action_required` and end the stream. A call of a function that is not declared is answered with an
+  error result and handed to nobody (INV-AUT-09 of [015](../015-execution-authority/spec.md)). A call
+  that Core executes itself (an MCP server's) MUST NOT be offered as the client's pending action (not
+  met: T077).
+- **FR-022** (every call is answered, from dev at e0e16e4): Every tool call that Core keeps in a thread
+  MUST reach each later model call with a result: what the tool returned, or fixed words that say that
+  none came (the run was cancelled or removed, or its time ran out). Invariant: PI-19 (only whole
+  exchanges). Not met at e0e16e4 for runs without the coding tool: T068.
+- **FR-023** (research delegation, from dev at e0e16e4): A deep research run MUST be executed by a
+  temporary supervisor Assistant of the run's owner, recorded in the ledger before it acts, whose tools
+  are the scratchpad and `delegate_research_task` alone. Each delegation MUST create a temporary worker
+  Assistant, thread and run of the same owner, record the link to the parent run and its Action in the
+  ledger before the worker's first model call, stream the worker through `POST /v1/completions` as the
+  owner with the run's delegated model (a managed model only as the parent's own, and then never with a
+  caller's provider key), relay the worker's output and give its report, or fixed words of its failure,
+  as the result of the call. A cancel of the tree's first run MUST stop its workers at their next turn or
+  tool call. The tree's budgets are FR-020 of [009](../009-tool-integration/spec.md).
+- **FR-024** (research reports, from dev at e0e16e4): A research role MUST end with one synthesis call
+  without tools when its tool phase closes (a budget of 009 FR-020, or 8 research turns of a supervisor,
+  12 of a worker) and MUST complete only with a report that cites pages read successfully (the
+  supervisor's: by any run of the tree; a worker's: by itself). A report without citations or with other
+  addresses gets one correction call and then fails the run, as does a run that read no source. Progress
+  commentary and text-protocol markup are no report. Not met on every worker: T073, T076. Proof:
+  `apps/core/tests/unit/test_research_contract_v2.py`.
+- **FR-025** (failure codes and the buffered reply, from dev at e0e16e4): The error frame of a failed
+  run MUST carry a code when the failure is one of `insufficient_credit`, `output_limit_exceeded`,
+  `context_window_exceeded` or `provider_config_error`, and the code MUST follow from what failed, not
+  from words of a server's message. A client that asked for a buffered reply MUST get the same words and
+  code. The run stores the words alone. Not met at e0e16e4: T070, T075.
+- **FR-026** (events and lists, from dev at e0e16e4): `GET /v1/runs/{run_id}/events` MUST send the pending
+  calls of a run that waits for its client once and end, and MUST end for a run that has ended (not met:
+  T072). The run lists MUST be owner-scoped (FR-006) and limited (1 to 100, 20 by default) with
+  `has_more`, and a list that has more MUST take a cursor (not met by two of the three: T078).
 
 ### Key Entities *(include if feature involves data)*
 
 - **Run** (aggregate root): owner, thread, assistant, effective model, status, terminal
   timestamps, usage (read model), turn counters, metadata.
 - **Action** (entity inside Run): a tool call awaiting its result.
+- **Research tree** (from dev at e0e16e4): the first run of a deep research request and the runs of its
+  workers, linked in the execution ledger ([006](../006-execution-ledger/spec.md)).
 
 Full model: [data-model.md](data-model.md).
 
@@ -513,10 +669,11 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 15 invariants of this context (10 aggregate, 5 process) are proved by at least
-  one test (63 test functions, 2 of them on a MySQL server); checked by `test_registry.py`. PI-19 is partial: its proofs for
-  coding runs pass and its proof for ordinary runs is the strict expected failure of GAP-53.
-- **SC-002**: All 177 required run mutants are killed; checked by
+- **SC-001**: All 17 invariants of this context (12 aggregate, 5 process) are proved by at least
+  one test (77 test functions at e0e16e4, some of them on a MySQL server); checked by
+  `test_registry.py`. PI-19 is partial: its proofs for coding runs pass and its proof for ordinary
+  runs is the strict expected failure of GAP-53.
+- **SC-002**: All 210 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
@@ -554,6 +711,9 @@ Full model: [data-model.md](data-model.md).
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).
+- **SC-005** (from dev at e0e16e4): FR-018 to FR-026 each have a proof that fails when the behaviour is
+  removed. At e0e16e4 parts of FR-018, FR-021, FR-024 and FR-025 have unit tests in `apps/core`; the
+  rest come with the tasks of Phase 25.
 
 ## Assumptions
 
@@ -598,3 +758,6 @@ Full model: [data-model.md](data-model.md).
   too: a field patch that names it is refused whole with a 422 (INV-AUT-14, GAP-39). The rule that
   says which Assistant a caller may use for a Run moved to `services/assistant_access.py`, where
   the message service reads it as well (INV-AUT-15).
+- What is marked "from dev at e0e16e4" describes the code on `dev` at that commit, also where the
+  text before it speaks of 25af2f7. Passages that a task number follows state what must hold, not what
+  the code does yet.

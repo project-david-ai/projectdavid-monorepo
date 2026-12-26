@@ -155,7 +155,7 @@ research E127, D147).
   from the state before the open work (section 2). Where even the change does not fit the call's budget beside what was
   asked for, no reading is made.
 - **The call.** To the Run's own model, where its calls go, with no tools, as an accounted attempt of the Run's owner
-  like a summary's (context-condensation.md, section 4), at most as many output tokens as a summary; what it was sent
+  like a summary's (context-condensation.md, section 4), with the model's default reasoning effort and at most as many output tokens as a summary; what it was sent
   does not correct the estimate of the Run's next call (that correction is from the Run's own previous call). It asks
   for `PASS` or at most three lines that begin with `- `, each naming the file and the fault: what was asked for and the
   change does not handle, code that is wrong or breaks what relies on it, and a file or an edit that the task does not

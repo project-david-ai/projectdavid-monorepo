@@ -215,6 +215,16 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
   not read. *Done on 2026-12-16 in the execution-authority change, on the maintainer's decision (015
   research.md, D25): the instruction files now say how the repository works.*
 
+Added on 2026-12-26, from `dev` at e0e16e4:
+
+- **Heartbeat drain (c8effec, made without a specification).** `close()` used to cancel the heartbeat
+  task, which does not stop the database write that the task had handed to a thread; `release()`
+  could then record the hand-over and a late renewal touch the lease afterwards. It now sets the stop
+  event and waits, shielded, for the task, and `release()` calls it first (FR-013). The wait has no
+  bound of its own: it lasts as long as the database takes to answer or refuse the renewal.
+- **What a takeover does not answer** (T036) and **what the recovery scan can miss** (T037) are in
+  the spec's edge cases.
+
 ## 7. Alternatives considered
 
 | Alternative | Why not |

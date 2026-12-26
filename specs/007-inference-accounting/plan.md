@@ -50,6 +50,13 @@ it, and the operator command `daemons/recover_inference_attempts.py` closes the 
 that died, with proof (PI-18 and GAP-50 belong to identity, [002](../002-identity-access/plan.md);
 this context's part is T010).
 
+On 2026-12-26 the context was read again, from `dev` at `e0e16e4`, with what a second developer had
+added without the spec: managed model families and public names, images, reasoning effort, BYOK
+resolution, output budgets, the billing bridge and its local provisioning. The documents now state it
+(FR-022 to FR-035 and two contracts). Core unit tests prove most of it, the catalogue little: the
+counts stay 21 invariants, 97 test functions and 201 required mutants. The shortfalls found are tasks
+T029 to T040 (Phase 4).
+
 ## Technical Context
 
 **Language/Version**: Python 3.12 for the suite; Core runs on Python 3.11 and 3.12
@@ -57,7 +64,9 @@ this context's part is T010).
 **Primary Dependencies**: SQLAlchemy 2 services `inference_usage_service.py`,
 `inference_usage_query_service.py`, `provider_key_service.py`, `credential_service.py`;
 `cryptography` (Fernet) and `hmac`; routers `usage_router.py` and `provider_keys_router.py`;
-schemas `usage_schema.py` and `provider_keys_schemas.py` from `projectdavid_common`
+schemas `usage_schema.py` and `provider_keys_schemas.py` from `projectdavid_common`; `httpx` for the
+providers and the billing bridge; Pillow for the images of vision models; Redis for the in-flight
+slots of the compatible routes
 
 **Storage**: MySQL tables `inference_usage_attempts` (with check constraints for the usage
 arithmetic, transport status and authority), `provider_keys`, `credentials`; the suite uses one
@@ -67,37 +76,41 @@ SQLite database per test bound to Core's `SessionLocal`, and a MySQL server for 
 `tests/invariants/test_credentials.py`, `tests/invariants/test_openai_compat.py`,
 `tests/invariants/test_managed_bridge_policy.py` and `tests/invariants/test_prompt_cache.py`), the
 required kill list
-(`python mutation/run_kill_list.py --context accounting`)
+(`python mutation/run_kill_list.py --context accounting`); what is not catalogued is proved by Core
+unit tests in `apps/core/tests/unit` (spec, FR-022 to FR-031) and `packages/platform/tests`
 
 **Target Platform**: the Core API container and the run worker that dispatches inference
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in a few seconds; its 16 mutants in well under a
-minute on 4 cores
+**Performance Goals**: at the baseline, the context's tests in a few seconds and its then 16 mutants
+in well under a minute on 4 cores
 
-**Constraints**: no edit under `apps/` or `packages/`; offline; encryption and fingerprint keys
-generated at test time (gitleaks runs on every commit)
+**Constraints**: the baseline edited nothing under `apps/` or `packages/` (since the cutover,
+changes land here); offline; encryption and fingerprint keys generated at test time (gitleaks runs
+on every commit)
 
-**Scale/Scope**: 3 aggregates, 21 invariants (18 aggregate, 3 process), no open gap (GAP-52, GAP-54,
-GAP-70, GAP-88 and GAP-90 closed, and this context's part of GAP-78)
+**Scale/Scope**: 3 aggregates, 21 invariants (18 aggregate, 3 process), no open registered gap
+(GAP-52, GAP-54, GAP-70, GAP-88 and GAP-90 closed, and this context's part of GAP-78); the reading of
+2026-12-26 proposes GAP-170 to GAP-179 (tasks.md, Phase 4)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.8.0 (principle II rechecked on 2026-12-18; the other rows unchanged since v1.0.0), and principle I
-against v6.2.0 on 2026-12-23.*
+v1.8.0 (principle II rechecked on 2026-12-18; the other rows unchanged since v1.0.0), principle I
+against v6.2.0 on 2026-12-23, and the whole table against v8.0.0 on 2026-12-26.*
 
 | Principle | Today | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | INV-INF-02, INV-INF-03, INV-INF-05, INV-INF-06 enforced; foreign provider keys are not found; since 2026-12-19 an Agent Mode Run's calls are verified under the live harness actor of its own attempt (INV-INF-02 restated, GAP-54 closed); since 2026-12-23 no owner is served what another owner's request left in the prompt cache of a managed model (INV-INF-18, GAP-88 closed) |
-| II Erasure fenced and durable | Passes | PI-03 enforced: accounting admission takes the quarantine fence; since 2026-12-18 the end of an admitted attempt is recorded while erasure is pending, and erasure waits for it (PI-18, owned by identity) |
+| II Erasure fenced and durable | Passes, with a note | PI-03 enforced: accounting admission takes the quarantine fence; since 2026-12-18 the end of an admitted attempt is recorded while erasure is pending, and erasure waits for it (PI-18, owned by identity). A provider client keeps the key of an erased account in memory until the process ends (T029) |
 | III Aggregates own their invariants | Passes | usage arithmetic held in the service and the database (INV-INF-01) |
 | IV Evidence append-only and verifiable | Passes | attempt identity is immutable; observations are written once (INV-INF-02, PI-03, PI-04) |
-| V Secrets never leave, errors say nothing | Passes | INV-INF-04, INV-INF-06, INV-INF-07, PI-09 enforced; keyed operations fail closed |
+| V Secrets never leave, errors say nothing | **Partial** | INV-INF-04, INV-INF-06, INV-INF-07, PI-09 enforced; keyed operations fail closed. A request that is refused as invalid is answered with the secret it carried (T033), and a revoked key stays in a provider client (T029) |
 | VI Outbound access policy-gated | Not applicable | provider calls are made by the run worker, outside this context |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 21 of 21 invariants proved, 195 of 195 mutants killed |
+| VIII Invariants are executable | **Partial** | 21 of 21 invariants proved, 201 of 201 mutants required; the rules of FR-022 to FR-035 are proved by Core unit tests or not at all (T034) |
+| X Agent execution is explicit, bounded and durable | Passes, with a note | what a host's cache served and stored is recorded with each call; the summaries show only what it served (T036), and a Kimi Run's history is asked not to be stored (FR-035, T040) |
 
 ## Project Structure
 
@@ -110,10 +123,12 @@ specs/007-inference-accounting/
 ├── data-model.md            # attempts, provider keys, credentials, their lifecycles
 ├── contracts/
 │   ├── invariants.md        # generated: this context's invariants and mutants
-│   └── prompt-caching.md    # what a host's prompt cache serves, which models have one, what Core does for it
+│   ├── prompt-caching.md    # what a host's prompt cache serves, which models have one, what Core does for it
+│   ├── managed-billing.md   # what Core asks of the operator's billing service
+│   └── models-keys-and-usage.md  # model names, provider keys and usage routes
 ├── checklists/
 │   └── requirements.md      # spec quality checklist
-└── tasks.md                 # done baseline tasks
+└── tasks.md                 # the baseline's tasks and what was found since
 ```
 
 Research, the gap report and the quickstart are shared:
@@ -125,18 +140,27 @@ Research, the gap report and the quickstart are shared:
 apps/core/src/api/entities_api/
 ├── services/inference_usage_service.py        # reserve_attempt, _validate_lineage, claim_attempt,
 │                                              # finalize_attempt, recover_abandoned_attempt
-├── services/inference_usage_query_service.py  # run usage summaries
+├── services/inference_usage_query_service.py  # run usage summaries and the owner's usage reads
 ├── services/provider_key_service.py           # _fingerprint, resolve_for_inference, revoke
 ├── services/credential_service.py             # Fernet encryption, owner and kind checks
-├── clients/bedrock_models.py                  # the managed models: prompt_reuse, whether a host may serve a prompt again
+├── services/inflight_limit.py                 # the owner's completions in flight (INV-INF-12)
+├── clients/bedrock_models.py                  # the managed models: names, caps, windows, efforts, prompt_reuse
+├── clients/bedrock_runtime_config.py          # the operator's endpoint and key file
+├── clients/managed_billing_bridge.py          # admit, settle, reject (contracts/managed-billing.md)
+├── clients/managed_vision.py                  # the checks of images and of a vision model's input
+├── clients/inference_accounting_context.py, inference_usage.py, inference_usage_persistence.py  # the meter and the record of a call
 ├── clients/prompt_cache.py                    # owner_mark, mark_request (INV-INF-18)
-├── clients/unified_async_client.py            # the one transport: adds the mark, settles or refuses cached and written tokens
+├── clients/unified_async_client.py            # the one transport: the client cache, admission, the mark, settlement
+├── orchestration/workers/bedrock/             # what a Run sends each managed family, its budget and effort
+├── routers/inference_router.py                # POST /v1/completions: the Run route and the stateless mode, BYOK
 ├── services/openai_compat_service.py, openai_responses_service.py, anthropic_messages_service.py  # what a caller is shown
 ├── routers/usage_router.py
 └── routers/provider_keys_router.py
 packages/orm/src/projectdavid_orm/projectdavid_orm/inference_usage.py   # InferenceUsageAttempt
 packages/orm/src/projectdavid_orm/projectdavid_orm/provider_keys.py     # ProviderKey
 packages/common/src/projectdavid_common/schemas/provider_keys_schemas.py  # write-only secret
+packages/platform/projectdavid_platform/billing_provisioning.py          # pdavid provision-billing (FR-032)
+packages/platform/projectdavid_platform/managed_bridge_policy.dev.json   # the shipped policy (FR-020)
 tests/invariants/test_inference_accounting.py  # the proofs (new)
 tests/invariants/test_credentials.py           # the proofs (new)
 tests/invariants/test_prompt_cache.py          # the proofs of INV-INF-18, beside those of INV-RUN-08 and INV-CNV-10
@@ -144,8 +168,8 @@ tests/invariants/mutation/kill_list_prompt_cache.yaml  # M-INF18-01 to M-INF18-2
 tests/invariants/mutation/kill_list.yaml       # M-INF-01 to M-INF-12, M-PI03-01, M-PI03-02, M-PI04-01, M-PI09-01 (new)
 ```
 
-**Structure Decision**: production code is read, never edited; the context's tests and mutants
-live in the shared suite under `tests/invariants/`.
+**Structure Decision**: the context's tests and mutants live in the shared suite under
+`tests/invariants/`; the baseline read the production code and edited none of it.
 
 ## Complexity Tracking
 

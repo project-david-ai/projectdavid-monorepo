@@ -3,7 +3,8 @@
 Reverse-engineered from `packages/orm` (`inference_usage.py`, `provider_keys.py`,
 `models.py::Credential`), `packages/common` (`usage_schema.py`, `provider_keys_schemas.py`) and
 Core's usage, provider key and credential services. Invariant ids refer to
-[contracts/invariants.md](contracts/invariants.md).
+[contracts/invariants.md](contracts/invariants.md). The managed models, the state that lives in no
+table and what is recorded for which provider were added from `dev` at `e0e16e4` (2026-12-26).
 
 ## Aggregates
 
@@ -40,9 +41,39 @@ mark**, `[cache mark <16 hex digits>: not part of the task]`: the first 64 bits 
 2026-12-23; [contracts/prompt-caching.md](contracts/prompt-caching.md), sections 3 and 5). What the callers of
 the compatible routes are shown of the two cache counts is in its section 6 (GAP-90 closed 2026-12-23).
 
+The registry (from `dev` at `e0e16e4`). A model's internal route is `bedrock/<upstream>`; a public one
+also has a public id, and no rate is kept in Core.
+
+| Public id | Upstream | Completion cap | Context window | Images | Reasoning effort | `prompt_reuse` | `stop` | Region |
+|---|---|---|---|---|---|---|---|---|
+| `projectdavid/ergo-1.0` | `global.amazon.ergo-1.0` | 131,072 | 1,048,568 | no | sent `medium` | yes | no | configured |
+| none (private) | `us.amazon.ergo-1.0` | 131,072 | 1,048,568 | no | sent `medium` | yes | no | configured |
+| `projectdavid/gpt-oss-120b` | `openai.gpt-oss-120b-1:0` | 16,000 | 128,000 | no | sent `medium` | yes | no | configured |
+| `projectdavid/gpt-oss-20b` | `openai.gpt-oss-20b-1:0` | 16,000 | 128,000 | no | sent `medium` | yes | no | configured |
+| `projectdavid/kimi-k3.1` | `global.moonshotai.kimi-k3.1` | 2,048 | 1,000,000 | yes | caller's, six levels, default `low` | yes | no | configured |
+| `projectdavid/kimi-k3` | `global.moonshotai.kimi-k3` | 2,048 | 1,000,000 | yes | caller's, six levels, default `low` | yes | no | configured |
+| `projectdavid/qwen3-next-80b-a3b` | `qwen.qwen3-next-80b-a3b` | 8,192 | 256,000 | no | none | no | yes | configured |
+| `projectdavid/qwen3-coder-next` | `qwen.qwen3-coder-next` | 16,384 | 262,144 | no | none | no | yes | `eu-west-2` |
+| `projectdavid/qwen3-vl-235b-a22b` | `qwen.qwen3-vl-235b-a22b` | 2,048 | 256,000 | yes | none | no | no | `eu-west-1` |
+
+The usage of an Ergo or Kimi call must report input, output, total, cache read, cache write and
+reasoning tokens; of the others input, output and total. A vision model is sent at most 131,072 bytes
+of messages and tools, whatever its window (FR-031).
+
+**Admission receipt** (value object, held by the running call, no table): attempt id, requested model,
+price version (of the form the model's family admits) and reserved amount, as the billing service
+answered the admission ([contracts/managed-billing.md](contracts/managed-billing.md)). The money is
+held by that service; Core keeps no wallet and no price.
+
+**Which calls are recorded.** A managed call always (a call that cannot be recorded is not sent). A
+call to Hyperbolic or Together AI only while `INFERENCE_USAGE_PERSISTENCE=1`; without it one
+`INFERENCE_USAGE` log line carries ids, the model and the counts. Calls to DeepSeek and to a
+deployment's own model servers are not recorded.
+
 Run usage (INV-INF-03): `inference_usage_query_service.py` sums the owner's attempts for a run,
 excluding conflicted ones, and never writes the run row; the run's `usage` column is a read
-model.
+model. The same service answers the owner's usage reads (FR-029): the attempts themselves carry
+`cache_write_input_tokens`, the summaries do not yet (tasks T036).
 
 ### ProviderKey (root, table `provider_keys`)
 
@@ -62,7 +93,22 @@ and no read model or listing carries the secret, the fingerprint or the credenti
 `owner_id`, `kind`, `encryption_version`, `encrypted_payload` (Fernet under
 `PROJECT_DAVID_CREDENTIAL_KEY`). Resolved only for its owner and kind; a wrong or missing key
 fails closed (INV-INF-06). MCP registrations also reference credentials
-([009](../009-tool-integration/data-model.md)).
+([009](../009-tool-integration/data-model.md)). The attempts, provider keys and credentials of a
+deleted account go with its row (`ON DELETE CASCADE`).
+
+## State that lives in no table
+
+From `dev` at `e0e16e4`.
+
+| State | Where | What | Rule |
+|---|---|---|---|
+| In-flight slot | Redis, sorted set `openai_compat:in_flight:{owner}` | a random token per completion of a compatible route, scored by when it was taken | at most `OPENAI_COMPAT_MAX_IN_FLIGHT` (8) per owner; a slot left by a dead process expires after `OPENAI_COMPAT_SLOT_SECONDS` (3600) (INV-INF-12) |
+| Running managed calls | process memory | the tasks of managed calls, also those whose reader left | run to their end (INV-INF-14); their owners count as active for erasure (PI-18) |
+| Provider clients | process memory | one HTTP client per (keyed digest of the API key, base URL), which holds the key in its `Authorization` header | unbounded and never dropped today, not on revocation or erasure either (FR-033, tasks T029) |
+
+The `reasoning_effort` of a Run and of an Assistant are columns of their own
+([005](../005-run-execution/data-model.md), [004](../004-agent-configuration/data-model.md)); which
+effort a call gets is FR-025.
 
 ## Relationships to other contexts
 

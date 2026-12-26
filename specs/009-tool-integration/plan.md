@@ -36,6 +36,13 @@ later call opens a new one. Not taken: closing the session after each answer of 
 waits for its caller would lose what the server keeps for it; and leaving such sessions out of the count that an
 erasure waits for, because a server could then still be asked in the name of an erased account.
 
+Reverse engineering, 2026-12-26 (from dev at e0e16e4): three changes had landed without this spec. The
+platform tool invocation ledger and its billing bridge (33ce675) add a table, an admin route and calls to
+the operator's billing service around `file_search`; the retrieval work of 3b7c271 adds fixed web read
+codes, neutral tool descriptions and budgets for a research tree; and the MCP registration's life was never
+written down. The spec, this plan and the data model now describe them, and
+[tasks.md](tasks.md), Phase 13, holds what the convergence found unkept.
+
 ## Technical Context
 
 **Language/Version**: Python 3.12 for the suite; Core runs on Python 3.11 and 3.12
@@ -46,11 +53,18 @@ erasure waits for, because a server could then still be asked in the name of an 
 owner, Run and server that holds the session), `web_reader.py` (`UniversalWebReader`, a
 headless browser over CDP), `web_egress.py` (`PinnedWebEgress`, the read's only network path,
 with `resolve_public_destination`), `favicon_resolver.py`; router `mcp_router.py`; schemas
-`mcp_schemas.py`
+`mcp_schemas.py`.
+From dev at e0e16e4 also `tool_invocation_service.py`, `clients/platform_tool_billing_bridge.py`,
+`routers/tool_invocations_router.py`, `mixins/file_search_mixin.py`, `mixins/web_search_mixin.py`,
+`cache/web_cache.py` and `native_execution_service.research_control`
 
 **Storage**: MySQL tables `mcp_server_registrations` (unique per owner and identity key) and
 `credentials` for MCP authentication; the policy itself is stateless, configured by
-`PROJECT_DAVID_MCP_PRIVATE_ORIGINS`
+`PROJECT_DAVID_MCP_PRIVATE_ORIGINS`. From dev at e0e16e4: the table `tool_invocation_attempts`, the
+tenant's page cache in Redis and the research events of the execution ledger. Settings:
+`PLATFORM_TOOL_BILLING_TRANSPORT_ENABLED`, `_BRIDGE_URL`, `_BRIDGE_SECRET_FILE`, `_ALLOW_DEV_HTTP`,
+`PROJECTDAVID_SEC_CONTACT`, `SEARXNG_URL`, `SEARXNG_TIMEOUT`, `BROWSER_WS_ENDPOINT`,
+`WEB_FAVICONS_ENABLED`
 
 **Testing**: pytest (`tests/invariants/test_tooling.py`) with stand-ins for DNS, the network and
 the browser (context and page route interception, WebSocket routing, the context's own
@@ -74,18 +88,20 @@ a real socket or resolves a real name
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.0.0.*
+v1.0.0 at the baseline; rechecked on 2026-12-26 against v8.0.0 for the parts added from dev at e0e16e4.*
 
 | Principle | Today | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | INV-TOL-03 enforced |
-| II Erasure fenced and durable | Not owned here | erasure deletes the account's registrations and credentials and refuses to remove another tenant's registration ([002](../002-identity-access/spec.md)); a session with an MCP server counts as active work of its account and ends with its Run, so it holds up no erasure (INV-TOL-07) |
+| II Erasure fenced and durable | Partly | erasure deletes the account's registrations and credentials and refuses to remove another tenant's registration ([002](../002-identity-access/spec.md)); a session with an MCP server counts as active work of its account and ends with its Run, so it holds up no erasure (INV-TOL-07). A billing hold is admitted without the erasure fence (T029); the ledger of tool calls holds ids of billed use and is kept |
 | III Aggregates own their invariants | Passes | identity and destination rules live in the registration service and the policy |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
 | V Secrets never leave, errors say nothing | Passes | credentialed endpoints are rejected (INV-TOL-02); MCP secrets live in encrypted credentials ([007](../007-inference-accounting/spec.md)); the log names a server by its origin, whatever its owner put behind it (INV-TOL-06) |
 | VI Outbound access policy-gated | Passes | MCP traffic, favicons and, since GAP-04 (critical) was closed on 2026-12-11, every request of a web read pass the policy |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 8 of 8 invariants proved, 50 of 50 mutants killed (M-TOL-11 to M-TOL-22 guard the web reader, M-TOL06-01 to M-TOL06-16 the log, M-TOL07-01 to M-TOL07-10 the sessions) |
+| VIII Invariants are executable | Partly | 8 of 8 invariants proved, 50 of 50 mutants killed (M-TOL-11 to M-TOL-22 guard the web reader, M-TOL06-01 to M-TOL06-16 the log, M-TOL07-01 to M-TOL07-10 the sessions); the billing ledger, the web read codes and the research budgets have Core unit tests and no invariant yet |
+| X Agent execution is explicit, bounded and durable | Partly | a research tree's retrieval is budgeted (FR-020); the reading of one page, one page search and one MCP result are not bounded (T024 to T026) |
+| XI Authority | Passes | the gate is [015](../015-execution-authority/spec.md); the billing decision is the operator's service, never the model's |
 
 The baseline may fail principle VI here because it describes existing behaviour; the failure is
 a gap with a task in [tasks.md](tasks.md).
@@ -122,7 +138,13 @@ apps/core/src/api/entities_api/
 ├── orchestration/mcp_outbound_transport.py  # pinned MCP sessions
 ├── orchestration/mcp_run_session_manager.py # INV-TOL-07: a Run's sessions with MCP servers, which end with it (T021)
 ├── orchestration/mixins/consumer_tool_handlers_mixin.py  # _end_mcp_run_sessions, called by engine/orchestrator_core.py (T021)
-└── routers/mcp_router.py
+├── routers/mcp_router.py
+├── services/tool_invocation_service.py      # from dev at e0e16e4: the ledger of metered tool calls
+├── clients/platform_tool_billing_bridge.py  # the operator's billing service
+├── routers/tool_invocations_router.py       # GET /v1/tool-invocations/{attempt_id}, administrators
+├── orchestration/mixins/file_search_mixin.py  # admission, outcome, settlement
+├── orchestration/mixins/web_search_mixin.py   # scroll and search rules, evidence
+└── services/native_execution_service.py       # research_control: the research tree's budgets
 packages/orm/src/projectdavid_orm/projectdavid_orm/models.py   # McpServerRegistration
 tests/invariants/test_tooling.py             # the proofs (new)
 tests/invariants/test_coding_outside.py      # T020, T021 (INV-TOL-06, INV-TOL-07), over the platform's real web tools and MCP client
@@ -130,7 +152,7 @@ tests/invariants/mutation/kill_list.yaml     # M-TOL-01 to M-TOL-10 (new), M-TOL
 tests/invariants/mutation/kill_list_outside.yaml  # M-TOL06-01 to -16, M-TOL07-01 to -10 (T020, T021)
 apps/core/tests/unit/test_web_egress.py      # Core unit tests for PinnedWebEgress (T007)
 apps/core/tests/unit/test_web_reader_egress.py   # Core unit tests for the reader's routing (T007)
-apps/core/src/api/entities_api/cache/web_cache.py  # page cache key web_session:v3: (T007)
+apps/core/src/api/entities_api/cache/web_cache.py  # page cache key web_session:v3: (T007), v4: per tenant since 015
 apps/core/api_unhashed_reqs.txt              # playwright>=1.48.0 (T007)
 ```
 
@@ -161,4 +183,5 @@ tasks in the production code itself.
 ## Complexity Tracking
 
 No violations to justify beyond the shared decisions in
-[001 plan](../001-platform-baseline/plan.md#complexity-tracking).
+[001 plan](../001-platform-baseline/plan.md#complexity-tracking). The rows marked "Partly" above are work
+of [tasks.md](tasks.md), Phase 13, not accepted deviations.

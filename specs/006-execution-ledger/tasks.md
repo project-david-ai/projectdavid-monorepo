@@ -76,3 +76,17 @@ setting changed.
 
 **Checkpoint (2026-12-22, a MySQL server in CI)**: T009 is done. The context's 11 invariants are proved
 by 41 test functions, its 76 mutants are killed, and it has no open gap.
+
+## Phase 5: Convergence (2026-12-26)
+
+From dev at e0e16e4. The GAP id is a proposal: the task registers it (`tests/invariants/gaps.yaml`, the
+gap report) with its test and required mutant. "Probe" means run here against the code on SQLite.
+
+- [ ] T020 MEDIUM [US5] GAP-166: the owner's metadata write of a Run takes no turn. `RunService.update_run`
+  (`apps/core/src/api/entities_api/services/runs_service.py:837-861`, behind
+  `PUT /v1/runs/{run_id}/metadata`) reads `meta_data`, merges and writes the whole object without
+  `read_committed` or the Run's row lock, so a key that the engine wrote in between is lost: the probe lost
+  `delegated_model`, without which a research delegation stops. Done when: the write takes the Run's row
+  as `update_run_fields` does, the scan of `test_run_record_locks.py` includes it, and a test with a write
+  in between keeps both per FR-013, PI-22 (contradicts). Verified: probe (interleaved on SQLite; not run
+  on MySQL).

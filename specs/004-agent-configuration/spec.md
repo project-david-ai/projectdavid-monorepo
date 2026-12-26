@@ -17,8 +17,15 @@ registrations manage on an assistant. It takes the owner from Identity and acces
 ([009](../009-tool-integration/spec.md)), and Run execution
 ([005](../005-run-execution/spec.md)) runs its assistants. Its rules are the invariants
 `INV-AGT-01` to `INV-AGT-05` in [contracts/invariants.md](contracts/invariants.md), proved by
-tests in `tests/invariants/test_assistants.py`. The code keeps all five today (INV-AGT-05 and its
-gap, GAP-26, were found on 2026-12-14 and closed together).
+tests in `tests/invariants/test_assistants.py`. INV-AGT-05 and its gap, GAP-26, were found on
+2026-12-14 and closed together; every catalogued test passes.
+
+**Updated 2026-12-26**: the passages marked "from dev at e0e16e4" were reverse engineered from
+`dev` at e0e16e4 (public model ids, reasoning effort, summaries, soft and permanent deletion, how
+a Run takes the instructions). The same pass found behaviour that breaks a rule: INV-AGT-01 is
+not kept for an assistant whose owner was erased (GAP-151), an update can leave an assistant
+that cannot be read (GAP-152) and accepted fields are dropped (GAP-156). These gaps are not in
+the catalogue yet; their tasks are in [tasks.md](tasks.md), Phase 3.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -41,6 +48,18 @@ them; a stranger who could change them would steer the owner's runs.
    succeeds (INV-AGT-01).
 2. **Given** a soft-deleted assistant, **When** even its owner reads, updates, deletes or shares
    it, **Then** each call answers 404 (INV-AGT-01).
+3. (from dev at e0e16e4) **Given** A's assistant, **When** A deletes it with `permanent=true`,
+   **Then** its row, shares and vector store links are removed, also after a soft deletion;
+   without it the row is kept with `deleted_at` set.
+4. (from dev at e0e16e4) **Given** A's assistants, **When** A calls `GET /v1/assistants`,
+   **Then** it returns every active assistant that A owns, in full and unpaged, without the
+   Playground one; **When** A calls `GET /v1/assistants/summaries`, **Then** it returns a page
+   (`limit` 1 to 100, 50 by default, newest first, with a cursor and filters for the id, a name
+   prefix read literally, the model and the mode) without the ephemeral research and
+   coding-explorer assistants, and with A's Playground assistant only for A's protected key.
+5. (from dev at e0e16e4) **Given** an assistant whose owner's account was erased, **Then** nobody
+   owns it and nobody may read, change, share or delete it. Today every user it was shared with
+   may (GAP-151).
 
 ---
 
@@ -88,14 +107,57 @@ the registration never granted.
 1. **Given** an assistant with MCP-managed tools, **When** a generic update omits or rewrites
    one of them, **Then** the managed tools are preserved exactly (INV-AGT-04).
 
+---
+
+### User Story 4 - What an owner sets is kept as said, or refused (Priority: P2)
+
+(from dev at e0e16e4) The settings of an assistant are its owner's: the model, by the id the
+platform publishes; the reasoning effort, where the model has one; the generation settings; and
+the instructions its Runs take.
+
+**Why this priority**: a setting that is silently changed, dropped or half stored changes what
+every Run of the assistant does.
+
+**Independent Test**: `cd apps/core && python -m pytest tests/unit/test_reasoning_effort_services.py
+tests/unit/test_reasoning_effort_orchestration.py tests/unit/test_managed_model_whitelabel.py
+tests/unit/test_assistant_cache_reasoning_effort.py
+tests/unit/test_run_instructions_on_the_older_routes.py` (they cover scenarios 1 to 3; nothing
+covers 4 and 5, and no invariant test covers this story).
+
+**Acceptance Scenarios**:
+
+1. **Given** a managed model named by its public id (`projectdavid/...`) or its old
+   `bedrock/...` id, **When** an assistant is created, updated or bootstrapped with it, **Then**
+   the internal route id is stored, every API answer gives the public id, and the summaries
+   filter finds it under either; every other model id is stored and returned as sent.
+2. **Given** a model with configurable reasoning effort (Kimi K3 and K3.1: `none`, `low`,
+   `medium`, `high`, `xhigh`, `max`), **When** an owner sets `reasoning_effort`, **Then** it is
+   stored; for any other model it is refused with 422, as is a change of the model that would
+   leave a stored effort without support, unless the same update clears it with null.
+3. **Given** a Run of the assistant, **Then** its effort is the request's, else the Run's (fixed
+   at creation from the Run or the assistant), else the assistant's, else the model's default
+   (`low`); its instructions are the Run's when they are not blank, else the assistant's, and the
+   supervisor that a Deep Research Run puts in its place uses its own.
+4. **Given** an explicit null for a setting in an update, **Then** what may be empty is emptied
+   (`description`, `instructions`, `meta_data`, `tool_resources`, `max_tokens`,
+   `reasoning_effort`) and anything else is refused with 422 and nothing is stored. Today nulls
+   for `temperature`, `top_p`, `response_format` and `max_turns` are stored and the assistant and
+   the owner's list then answer 500, and a null model is stored and breaks its Runs; nulls for
+   `name` and the flags answer 500; a null for `users`, `vector_stores` or `tools` removes all of
+   them (GAP-152).
+5. **Given** a create or update that names `webhook_url` or `webhook_secret`, a `users` list
+   with an id that no user has or a `vector_stores` list with an id that is not the caller's,
+   **Then** it is stored or refused. Today all are dropped and the answer of an update even
+   repeats the webhook (GAP-156).
+
 ### Edge Cases
 
 - Sharing grants use in runs, never management; even a read through the management API answers
   403 for a shared user, who can already see the assistant, and 404 for a stranger (INV-IAM-08;
   GAP-10 in [002](../002-identity-access/spec.md), closed on 2026-12-12).
-- An assistant can reference another tenant's vector store id; retrieval is still authorised
-  against the run owner in Knowledge ([008](../008-knowledge/spec.md)), so nothing leaks, but the
-  reference is accepted silently (an observation, not a gap).
+- An assistant's `tool_resources` can name another tenant's vector store id; retrieval is still
+  authorised against the run owner in Knowledge ([008](../008-knowledge/spec.md)), so nothing
+  leaks, but the reference is accepted silently (an observation, not a gap).
 - Deletion is soft (`deleted_at`); a soft-deleted assistant must not come back through sharing
   or listing.
 - The playground bootstrap is idempotent: an existing playground assistant is returned, not
@@ -103,6 +165,15 @@ the registration never granted.
 - A cap on a model turn counts the hidden reasoning of a thinking model as well. A cap that the
   owner chose is theirs to keep, but one that nobody chose can end a turn before its first word,
   which Run execution then treats as an empty turn (PI-13 in [005](../005-run-execution/spec.md)).
+- (from dev at e0e16e4) The configuration that workers read is cached in Redis as
+  `assistant:<id>:config` for `REDIS_ASSISTANT_TTL_SECONDS` (300) and dropped after an update
+  commits and before a deletion.
+- (from dev at e0e16e4) Two creations with one client-chosen id, or two shares with one user, at
+  the same moment answer 500 for the second (task T013).
+- (from dev at e0e16e4) A client-chosen id that another tenant's assistant has is answered "already
+  exists", which tells that the id is taken; ids that Core assigns are random.
+- (from dev at e0e16e4) An assistant's writes take no erasure fence (GAP-157 of
+  [002](../002-identity-access/spec.md)); only the Playground bootstrap does.
 
 ## Requirements *(mandatory)*
 
@@ -121,6 +192,18 @@ the registration never granted.
   the column's default of 2048: the playground assistant MUST start on Auto, an assistant created
   on Auto explicitly MUST stay on it, and a cap that the owner sets MUST be kept or cleared as
   the owner says. Invariant: INV-AGT-05.
+- **FR-006** (public model ids, from dev at e0e16e4): A managed model MUST be stored by its
+  internal route and given to tenants only by its public id, whichever of the two forms they send.
+- **FR-007** (reasoning effort, from dev at e0e16e4): A reasoning effort MUST be one that the
+  effective model supports, or be refused with 422; a null MUST clear it.
+- **FR-008** (readable after a change, from dev at e0e16e4): An accepted change MUST leave the
+  assistant readable by the API and by the engine; a value that the assistant cannot hold MUST be
+  refused with 422 and change nothing. Not kept: GAP-152 (proposed INV-AGT-06).
+- **FR-009** (kept or refused, from dev at e0e16e4): Every field that an assistant route accepts
+  MUST be stored or refused. Not kept: GAP-156 (proposed INV-AGT-07).
+- **FR-010** (nobody inherits an assistant, from dev at e0e16e4): An assistant whose owner was
+  erased MUST NOT be read, changed, shared or deleted through the management API by anyone.
+  Invariant: INV-AGT-01. Not kept: GAP-151.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -138,7 +221,10 @@ Full model: [data-model.md](data-model.md).
 - **SC-002**: All 7 required agent mutants are killed; checked by
   `python mutation/run_kill_list.py --context agent`.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
-  catalogued with a test.
+  catalogued with a test. Not met since 2026-12-26: GAP-151, GAP-152 and GAP-156 are proposed and
+  open.
+- **SC-004**: After any accepted create or update, the assistant and its owner's list are
+  readable (not met: GAP-152).
 
 ## Assumptions
 

@@ -13,7 +13,8 @@ RunDelegation, and the process invariants PI-05 (conservative reconciliation), P
 guarded by 76 required mutants. Every rule is enforced; GAP-17 (an external anchor and a verifier
 for the hash chain) was closed on 2026-12-12 with a new integrity service, an anchor daemon and a
 verify command, and GAP-73 to GAP-75 and a share of GAP-78 (what the writers of one Run did to each
-other on MySQL) on 2026-12-22. The shared method is recorded in
+other on MySQL) on 2026-12-22. A pass of 2026-12-26 added what deep research writes (from dev at e0e16e4)
+and found that the owner's metadata write of a Run keeps no lock (T020). The shared method is recorded in
 [001 research](../001-platform-baseline/research.md).
 
 ## Technical Context

@@ -6,8 +6,8 @@
 
 **Feature**: [spec.md](../spec.md)
 
-**Note**: Reviewed by the author against the code on `dev` at `cb63f42`. This is a design: nothing
-in it is built, and its rules are proposals ([contracts/proposed-invariants.md](../contracts/proposed-invariants.md)).
+**Note**: Reviewed by the author against the code on `dev` at `cb63f42`. This was a design (as of
+2026-12-17): nothing in it was built then, and its rules were proposals ([contracts/proposed-invariants.md](../contracts/proposed-invariants.md)).
 The items of phase 2c (pushes from sessions, CHK024 to CHK026, and the revisions of CHK006, CHK010,
 CHK018 and CHK019) were reviewed against `dev` at `d06c25e` on 2026-12-19, when phases 1 to 2b were
 built; CHK027 (pull requests from a session's branch) was added when T074 was built, CHK028
@@ -16,7 +16,8 @@ the same day; CHK030 (the Anthropic Messages API) was added when T076 was built,
 mode) when T045 was built, CHK032 (steering) when T079 was built, CHK033 (safe repeats) when
 T082 was built, CHK034 (Runs that keep running) when T080 was built, CHK035 (explorer
 sub-runs) when T081 was built, CHK036 (network credentials) when T047 was built and CHK037 (the
-cache of anonymous downloads) when T083 was built, on 2026-12-20.
+cache of anonymous downloads) when T083 was built, on 2026-12-20. What is built today is in spec.md's
+Status and tasks.md; CHK042 was added on 2026-12-26 for what was reverse engineered then.
 
 **Review Ownership**: A maintainer confirms each item when reviewing the pull request.
 
@@ -34,7 +35,7 @@ or for a later phase.
 ## Requirement completeness
 
 - [x] CHK005 Every functional requirement names the proposed rule that makes it testable, or says why none does (FR-009, FR-021, FR-031, FR-033, FR-036, FR-037, FR-038)
-- [x] CHK006 No `[NEEDS CLARIFICATION]` markers remain; the review of 2026-12-17 approved the design, decided M2, M3, M4, M7, M10 and M14 (M15 and M16 before it) and gave M8's data to the maintainer; what is open is M1, M5, M6, M9, M11 to M13 and, added since, M17 to M19, each with a proposed answer, none of which blocks phase 1
+- [x] CHK006 No `[NEEDS CLARIFICATION]` markers remain; the review of 2026-12-17 approved the design, decided M2, M3, M4, M7, M10 and M14 (M15 and M16 before it) and gave M8's data to the maintainer; what is open is M1, M5, M6, M9, M11 to M13 and, added since, M17 to M19, each with a proposed answer, none of which blocks phase 1 (all decided since; research.md, section 7)
 - [x] CHK007 Each phase is useful on its own, and its dependencies are stated (plan.md, tasks.md)
 - [x] CHK008 Every fact about the code has a command that reproduces it on `dev`; every outside fact names its source and the date it was read (research.md, sections 2 and 3)
 - [x] CHK009 Licences are checked: the OpenHands SDK, OpenCode and SWE-bench are MIT, the OpenHands application is MIT apart from its `enterprise/` directory (nothing taken from it), and the Claude Agent SDK is under commercial terms, so only its patterns are borrowed
@@ -82,9 +83,14 @@ or for a later phase.
 
 ## Proven work and reads together (2026-12-23)
 
-- [x] CHK039 A coding Run that changed its workspace is completed only by the platform's own run of the project's tests, and the model has no word in it: the command is the owner's or the one that the project declares, the call is the engine's, the exit code and the counts are the sandbox's; a test counts against the Run only when it does not fail on the state that the thread began with; the change has a test that fails without it, or a reason that the owner reads; what cannot be proven ends as failed and says so, after a bounded number of tries; Runs that change nothing, plan mode, explorers and every other Agent Mode Run end as before (FR-071 to FR-073, INV-COD-41 to INV-COD-43); and what the check cannot see is listed (contracts/work-check.md, section 7)
+- [x] CHK039 *(withdrawn by T233 on 2026-12-26: the platform runs no tests; FR-071 to FR-073 say what it does instead)* A coding Run that changed its workspace is completed only by the platform's own run of the project's tests, and the model has no word in it: the command is the owner's or the one that the project declares, the call is the engine's, the exit code and the counts are the sandbox's; a test counts against the Run only when it does not fail on the state that the thread began with; the change has a test that fails without it, or a reason that the owner reads; what cannot be proven ends as failed and says so, after a bounded number of tries; Runs that change nothing, plan mode, explorers and every other Agent Mode Run end as before (FR-071 to FR-073, INV-COD-41 to INV-COD-43); and what the check cannot see is listed (contracts/work-check.md, section 7)
 - [x] CHK040 Calls of one reply run at the same time only on Core's proof from the call itself that they read, never on a claim of the model, a client or a text in the repository; what the proof does not know runs alone; a group is admitted as a whole, each of its calls keeps an Action, a record and an answer of its own, everything is told in the order of the calls, and an operator can switch it off (FR-075, INV-COD-44); and what the proof takes for granted is written down (contracts/coding-tools.md, section 11)
 
 ## What a Run asks outside its session (2026-12-23)
 
 - [x] CHK041 A coding Run has the platform's web tools or an MCP server only when its owner switched them on, and each of these calls goes the way of its commands: shown with all that it asks before it leaves, asked about in approve mode (a server's tool in plan mode too), recorded without a word of it, run and answered by the engine alone; what comes back, a failure too, reaches the model between marks that it cannot write itself; a page opens only at an address that the owner, a search or a page that was read named, spelled as it stood there, and what it holds goes to no log; what the marks do not stop is written down for the owner who switches such a tool on, with what a push, a server's credential, the words of a search and the choice of a page can do at worst (FR-081 to FR-083, INV-COD-49 to INV-COD-51, INV-COD-10 and INV-COD-27 restated, INV-TOL-06, research D120 to D124, M24, R24, contracts/coding-tools.md section 13)
+
+## Reverse engineered from dev at e0e16e4 (2026-12-26)
+
+- [ ] CHK042 Reasoning effort on the route and in coding Runs (FR-113, FR-114, SC-033) is stated from the code as it is, with the one part that is not built marked (task T237); a maintainer confirms that this is the rule wanted
+

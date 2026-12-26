@@ -8,7 +8,7 @@ used to plan remediation
 **Feature**: [spec.md](../spec.md)
 
 **Note**: Generated for the reverse-engineered baseline; reviewed by the author against the
-code on `dev` at 25af2f7.
+code on `dev` at 25af2f7, and FR-021 to FR-024 on 2026-12-26 at e0e16e4.
 
 **Review Ownership**: A maintainer confirms each item when reviewing the pull request.
 
@@ -24,7 +24,8 @@ quality. It does not mean implementation work is complete.
 
 ## Requirement completeness
 
-- [x] CHK005 Every functional requirement names the invariants that make it testable
+- [ ] CHK005 Every functional requirement names the invariants that make it testable (FR-021 to
+  FR-024 have none yet; their tasks are T204 to T208)
 - [x] CHK006 Every invariant has an id, a context, a kind, a rule, a status and a code location
 - [x] CHK007 Every registered gap names its invariant, severity, location, impact and remediation
 - [x] CHK008 No `[NEEDS CLARIFICATION]` markers remain (the one judgement call, 404 for foreign ids, is recorded as research decision D5)
@@ -39,8 +40,7 @@ quality. It does not mean implementation work is complete.
 
 ## Notes
 
-- Two invariants are exempt from mutation with a recorded reason: INV-CNV-02 (no read-side
-  authorisation exists to mutate, which is GAP-01) and INV-ARC-01 (a static property of the
-  source tree).
-- Six invariants are fully violated today (INV-IAM-08, INV-IAM-09, INV-CNV-07, INV-DST-02, PI-06,
-  PI-11); they carry no mutants until code enforces them.
+- No invariant is exempt from mutation today (the baseline exempted INV-CNV-02, whose read-side
+  check did not exist, and INV-ARC-01, a static property of the source tree).
+- At the baseline six invariants were fully violated (INV-IAM-08, INV-IAM-09, INV-CNV-07,
+  INV-DST-02, PI-06, PI-11); all are enforced today, and one invariant is partial (PI-19, GAP-53).

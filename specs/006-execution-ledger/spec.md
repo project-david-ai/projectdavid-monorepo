@@ -4,7 +4,8 @@
 
 **Created**: 2026-12-10
 
-**Status**: Baseline (reverse-engineered from the existing code; not a new feature)
+**Status**: Baseline (reverse-engineered from the existing code; not a new feature). Extended on
+2026-12-26 from `dev` at e0e16e4.
 
 **Input**: The Execution ledger bounded context of the platform baseline
 ([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
@@ -20,6 +21,10 @@ run's action to a child run, and evidence retention holds. It conforms to Run ex
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_execution_ledger.py` and, for `PI-22`,
 `tests/invariants/test_run_record_locks.py`.
+
+**Updated 2026-12-26**: passages marked "from dev at e0e16e4" were reverse engineered at that commit
+(what deep research writes into the ledger, what the evidence expiry does). One writer of a Run does
+not keep PI-22 (proposed GAP-166, [tasks.md](tasks.md) Phase 5).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -152,6 +157,9 @@ two workers on one Run spend its owner's money twice and write two answers.
    recorded and the report is refused (PI-22; GAP-74 closed).
 4. **Given** a cancel that waited for the start of a session or of an Action, **When** the Run's row
    is free, **Then** it ends the attempt and the Action that it finds (PI-22).
+5. (from dev at e0e16e4) **Given** an owner who writes a Run's metadata while its engine writes the
+   Run, **When** both have written, **Then** neither has lost what the other wrote (PI-22). Not met at
+   e0e16e4: T020.
 
 ### Edge Cases
 
@@ -176,6 +184,12 @@ two workers on one Run spend its owner's money twice and write two answers.
   worker and itself, at each step of both (T009), which found two more (GAP-78).
 - Evidence retention holds pin a root run against purge (PI-12, owned by
   [005](../005-run-execution/spec.md)).
+- (from dev at e0e16e4) An event's `evidence_expires_at` is a stamp: no job removes an expired event
+  (removing one would break its chain), so an event is kept until its account is erased. No route or
+  program of the product creates a retention hold (`create_retention_hold` has no caller).
+- (from dev at e0e16e4) The budgets of a research tree (FR-020 of
+  [009](../009-tool-integration/spec.md)) are counted from events of the latest attempt of the tree's
+  first Run, appended under that Run's row lock before the work that they admit.
 
 ## Requirements *(mandatory)*
 
@@ -219,7 +233,7 @@ two workers on one Run spend its owner's money twice and write two answers.
 - **FR-013** (turns): Every transaction that writes to a Run's record MUST begin by asking the
   database for what is committed, MUST take its rows in one order (owner, thread, Run, attempt; a
   research worker's Run before its root's) and MUST decide what it writes once the Run's row is its
-  own. Invariant: PI-22.
+  own. Invariant: PI-22. Not met at e0e16e4 by `PUT /v1/runs/{run_id}/metadata`: T020.
 
 ### Key Entities *(include if feature involves data)*
 

@@ -95,7 +95,9 @@ can be made read-only; and each tenant's web pages are cached apart
 
 **Scale/Scope**: 3 aggregates, 12 routed tool names, 6 reserved metadata keys and 1 reserved
 column, 8 open routes, 72 routes that change something and depend on the key dependency, 22
-invariants, 14 gaps (all closed), 107 mutants
+invariants, 14 gaps (all closed), 107 mutants. At e0e16e4 (2026-12-26): 14 names in the registry and
+3 routed on a condition of the Run, 84 routes that change something and depend on the key dependency,
+112 mutants
 
 ## Constitution Check
 
@@ -124,6 +126,10 @@ cross-reference. The amendment is justified in the constitution's Sync Impact Re
 1.5.0 adds to it what the extension to the remaining findings made explicit (the kind of a key, the
 rule that every write naming an Assistant shares the Run admission's rule, and no credential in
 source).
+
+Rechecked on 2026-12-26 against v8.0.0 (from dev at e0e16e4): XI holds in behaviour, every conditional
+name is decided by the Run's own snapshot; VIII is weakened for those three names, which the proof of
+INV-AUT-02 cannot see ([tasks.md](tasks.md), Phase 4).
 
 ## Project Structure
 

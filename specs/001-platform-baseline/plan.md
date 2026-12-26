@@ -1,6 +1,6 @@
 # Implementation Plan: Platform domain invariant baseline
 
-**Branch**: `001-platform-baseline` | **Date**: 2026-12-10 | **Spec**: [spec.md](spec.md)
+**Branch**: `001-platform-baseline` | **Date**: 2026-12-10, updated 2026-12-26 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `/specs/001-platform-baseline/spec.md`
 
@@ -242,7 +242,8 @@ or later)
 **Primary Dependencies**: FastAPI, SQLAlchemy 2, Pydantic 2, passlib/bcrypt, cryptography
 (Fernet, Ed25519), httpx; the suite adds pytest 8 and PyYAML only
 
-**Storage**: MySQL in production (with Redis, Qdrant and Samba); the suite uses one SQLite
+**Storage**: MySQL in production (with Redis, Qdrant and the storage backends of 018: local, S3 or
+Samba); the suite uses one SQLite
 database per test bound to Core's own `SessionLocal`, with two DDL adaptations (BIGINT keys as
 rowid aliases, `messages.sequence_no` assigned on insert) that emulate MySQL behaviour the code
 relies on; the tests with the marker `mysql` use a MySQL server (research.md, D11)
@@ -339,12 +340,18 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 17 contexts, 214 invariants, 3141 invariant test cases (7350 with the registry, harness and kill-list cases), 3169 mutants, 134 gaps (2 open, 132 closed)
+**Scale/Scope**: 17 contexts, 214 invariants, 3145 invariant test cases (7354 with the registry, harness and kill-list cases), 3169 mutants, 134 gaps (2 open, 132 closed)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
 v8.0.0.*
+
+The table speaks of registered gaps. The convergence of 2026-12-26 found defects that are not
+registered yet, against principles I, II, III, V and XI among others: in this spec T204 to T206
+(data stores and compute interfaces published without authentication, and a login baked into an
+image), and in [010](../010-training/tasks.md) T008 to T012; each context lists its own in its
+`tasks.md`.
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -515,10 +522,12 @@ specs/001-platform-baseline/
 │   └── requirements.md          # spec quality checklist
 └── tasks.md                     # done baseline tasks + Convergence remediation tasks
 
-specs/002-identity-access/ ... specs/016-coding-agent/   # one spec per bounded context
+specs/002-identity-access/ ... specs/017-outbound-gateway/   # one spec per bounded context
 ├── spec.md, plan.md, data-model.md, tasks.md
 ├── checklists/requirements.md
 └── contracts/invariants.md      # generated: the context's invariants, gaps and mutants
+
+specs/018-durable-object-storage/ # a spec with no catalogued invariant yet (in implementation)
 ```
 
 ### Source Code (repository root)
@@ -573,6 +582,26 @@ paths and CI tooling). It runs in CI through its own jobs instead (task T042): t
 change (`ci.yml`, job `invariants`, required by `ci-gate`, in three parts since 2026-12-23, T167) and the
 kill list every night (`invariants-nightly.yml`, in five parts, T150 and T167), each beside a job for what
 needs a MySQL server (T043).
+
+### Runtime topology and delivery
+
+Reverse engineered from `dev` at e0e16e4 (2026-12-26).
+
+**The self-hosted stack** (`packages/platform/docker-compose.yml`, which `pdavid` configures and
+runs; `packages/platform/projectdavid_platform/` holds the packaged copy): `db` (MySQL), `redis`,
+`qdrant`, `samba`, `api`, `router`, `sandbox`, `ingestion-worker`, `browser`, `searxng` with its
+relay, the three outbound planes (`agent-egress`, `coding-egress`, `coding-git`), `otel-collector`,
+`jaeger` and `nginx`; the profiles `vllm` and `training` add `inference-worker` (Ray head and Ray
+Serve), `training-api` and `training-worker`. It publishes port 80 (`nginx`), 3307 and 3308 (`db`),
+6379 (`redis`) and, with those profiles, 8002, 8265, 10001 (`inference-worker`) and 9001
+(`training-api`), on every interface of the host (see FR-021).
+
+**Delivery**: every change runs `ci.yml` (with `_core.yml` for Core's own suites and
+`_invariants.yml`); `release.yml` versions and publishes each package and image from `main`, behind
+the repository's switches; `promote.yml` opens the promotion from `dev` to `main`; `deploy-core.yml`
+hands a release's API, router, sandbox and ingestion-worker images, pinned by digest, to a
+production host (`tools/deploy/core-production.py`). Training and local inference are not part of
+that deployment.
 
 ## Complexity Tracking
 

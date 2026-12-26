@@ -6,6 +6,8 @@ published request and response language), `apps/core` (the services that enforce
 [contracts/invariants.md](contracts/invariants.md); the catalogue behind it is
 `tests/invariants/invariants.yaml` (its gaps in `gaps.yaml`). Each context's own spec holds its detailed data model
 (`specs/0NN-<context>/data-model.md`); this file keeps the map and the flows between contexts.
+Brought up to date on 2026-12-26 from `dev` at e0e16e4 (durable object storage, the training
+application's tables, the optional billing bridges).
 
 ## Context map
 
@@ -17,9 +19,10 @@ published request and response language), `apps/core` (the services that enforce
 | Run execution | Run: Action | `runs_service.py`, `routers/runs_router.py`, `daemons/purge_expired_runs.py` | Customer of conversation and agent; publishes the run lifecycle language | [005](../005-run-execution/spec.md) |
 | Execution ledger | ExecutionEpoch; ExecutionActor; ExecutionEvent (hash chain); RunDelegation; evidence retention holds | `execution_ledger_service.py`, `execution_lifecycle_reconciler.py` | Conformist to runs (one epoch per run attempt); feeds accounting lineage | [006](../006-execution-ledger/spec.md) |
 | Inference accounting | InferenceUsageAttempt; ProviderKey; Credential | `inference_usage_service.py`, `inference_usage_query_service.py`, `provider_key_service.py`, `credential_service.py`, and the OpenAI-compatible route (`routers/openai_compat_router.py`, `services/openai_compat_service.py`, `services/openai_responses_service.py` for its Responses API, and `routers/anthropic_compat_router.py` with `services/anthropic_messages_service.py` for its Anthropic Messages API) | Customer of runs and ledger (lineage), of identity (quarantine) | [007](../007-inference-accounting/spec.md) |
-| Knowledge | File; VectorStore: VectorStoreFile associations, ingestion generations | `packages/services` FileService, `routers/files_router.py`, `services/ingestion/*` | Customer of identity; supplier of runs (retrieval) | [008](../008-knowledge/spec.md) |
+| Knowledge | File; VectorStore: VectorStoreFile associations, ingestion generations | `packages/services` FileService, `routers/files_router.py`, `services/ingestion/*` | Customer of identity and of durable object storage (the bytes of a file); supplier of runs (retrieval) and of training (datasets) | [008](../008-knowledge/spec.md) |
+| Durable object storage | StorageBackend (`local`, `s3`, `samba`); the `file_storage` record of where a file's bytes are (no catalogued aggregate) | `packages/services/src/projectdavid_services/storage/*`, the upload, download and purge paths | Supplier of knowledge and training; the backend is the operator's choice, and each record names the one that holds its bytes | [018](../018-durable-object-storage/spec.md) |
 | Tool integration | McpServerRegistration; OutboundOrigin (value object); McpConnection (pinned session) | `outbound_network_policy.py`, `mcp_registration_service.py`, `orchestration/mcp_outbound_transport.py`, `web_reader.py` | Anti-corruption layer between tenants, models and the network | [009](../009-tool-integration/spec.md) |
-| Training | TrainingJob; FineTunedModel | `apps/core/src/api/training/services/training_service.py`, `services/inference_resolver.py` (the owner check on inference) | Customer of identity; supplier of inference (its fine-tuned models, to their owner only) | [010](../010-training/spec.md) |
+| Training | TrainingJob; FineTunedModel | `apps/core/src/api/training/` (the training API, its worker and the inference worker), `services/inference_resolver.py` (the owner check on inference) | Customer of identity and of knowledge (a dataset names an uploaded file); supplier of inference (its fine-tuned models, to their owner only). Runs in self-hosted stacks only | [010](../010-training/spec.md) |
 | Distribution | License | `packages/platform/projectdavid_platform/license_validator.py` | Separate deployment concern (operator CLI) | [011](../011-distribution-licensing/spec.md) |
 | Client SDK | RunMonitor, CommandLineClient | `packages/sdk/src/projectdavid/utils/run_monitor.py`, `packages/sdk/src/projectdavid_code/__init__.py` | Conformist consumer of the published run language | [012](../012-client-sdk/spec.md) |
 | Execution sandbox | ExecutionSandbox; SandboxWorkspace; IsolationPolicy (value object) | `apps/core/src/api/sandbox/services/isolation/*`, `code_execution_service.py`, `shell_session.py`, and the compose files that start the sandbox container | Supplier to runs (the code interpreter tool); anti-corruption layer between tenants and the code a model wrote | [013](../013-execution-sandbox/spec.md) |
@@ -135,10 +138,16 @@ several contexts at once.
 - **ProviderKey** (root): owner, provider, keyed fingerprint, credential reference, revocation.
   INV-INF-04, INV-INF-05, INV-INF-07, PI-09.
 - **Credential** (root): owner, kind, encryption version, encrypted payload. INV-INF-06.
+- Optional bridges to an external billing service (managed model calls, vector storage, platform
+  tools) are off unless the operator turns them on; each takes its secret from a file and refuses
+  plain HTTP unless a development setting allows it. Their rules belong to the contexts whose work
+  is charged ([007](../007-inference-accounting/spec.md), [008](../008-knowledge/spec.md),
+  [009](../009-tool-integration/spec.md)).
 
 ### Knowledge
 
-- **File** (root): owner, storage locator (Samba), purpose, `deleted_at`, `expires_at`.
+- **File** (root): owner, storage record (the backend and locator of its bytes, table
+  `file_storage`; [018](../018-durable-object-storage/spec.md)), purpose, `deleted_at`, `expires_at`.
   INV-KNW-01, INV-KNW-02. Signed download links are a value object (file id, expiry,
   real-name flag, HMAC signature) governed by PI-10.
 - **VectorStore** (root): owner, status, embedding identity, **VectorStoreFile** associations
@@ -285,6 +294,11 @@ several contexts at once.
   Run's snapshot names and hands it to the egress proxy alone, which adds one header for the
   tunnel's own host and forgets it when it is replaced, deleted or erased (INV-COD-30).
 
+Since 2026-12-21 the context also keeps what long outputs and background commands leave, what the
+repository tells agents, reads that run together, what a Run asks outside its session, the reading
+of a Run's change and the stop of a Run that goes in circles (INV-COD-32 to INV-COD-55), modelled in
+[016](../016-coding-agent/data-model.md).
+
 ### Outbound gateway
 
 - **EgressPlane** (root): the agent egress plane, a container of its own on a network of its own,
@@ -311,6 +325,10 @@ several contexts at once.
 - **TrainingJob** (root): owner, status, cancellation (INV-TRN-01, INV-TRN-02).
 - **FineTunedModel** (root): owner, base model, the deployments that serve it; resolved for
   inference only for its owner on every path (INV-TRN-03, GAP-45 closed 2026-12-17).
+- **Dataset**, **BaseModel** and **InferenceDeployment**: the training application's other tables,
+  with no catalogued invariant yet; their rules and the convergence of 2026-12-26 are in
+  [010](../010-training/data-model.md). Erasure refuses to complete while a dataset, job or
+  fine-tuned model row remains, and nothing removes one (010: T012).
 - **License** (value object validated offline): Ed25519-signed payload, expiry, grace marker
   (INV-DST-01, INV-DST-02).
 - **RunMonitor** (SDK): polls a run and must recognise every published status (PI-11).

@@ -18,7 +18,7 @@ id given as "001: Tnnn".
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency)
-- **[Story]**: the user story in spec.md (US1, US2)
+- **[Story]**: the user story in spec.md (US1 to US4)
 
 ## Phase 1: Baseline (done)
 
@@ -59,3 +59,18 @@ period: an offline check cannot prevent that.
 ## Dependencies and execution order
 
 - Both phases are complete; T006 and T007 were independent.
+- Phase 5: its tasks are independent; T016 and T017 first, since every new installation meets them.
+
+## Phase 5: Convergence (2026-12-26)
+
+Found against `dev` at e0e16e4 by the reverse engineering of that day. The gap ids and invariant
+ids marked "proposed" are not registered yet.
+
+- [ ] T016 HIGH [US3] A new installation gets a malformed `ASSISTANTS_BASE_URL`: the default is written with spaces (`http: // nginx_proxy: 80`), and since the packaged compose file reads the variable for the API (8e101e9) it reaches Core, which uses it for calls back to itself (`packages/platform/projectdavid_platform/start_orchestration.py:396`; `packages/platform/docker-compose.yml:224` and its packaged copy; the training services are given `http://api:80`, where the API listens on 9000, `:706`, `:746`). Done when: the default is the API's address inside the stack and parses, the obsolete value is added to `_ENV_DEFAULT_MIGRATIONS` (`:437`) so that existing runtimes are repaired, and a test generates a runtime and parses every URL in it (FR-003, proposed INV-DST-04, proposed GAP-216). Verified: probe (generated `.env` holds the value; `docker compose config` hands it to the API; a client built on it cannot connect).
+- [ ] T017 MEDIUM [US3] The generated `.env` is readable by other users of the host (mode 0644 under umask 022) and the first run prints the database URLs with their passwords (and `API_KEY`, and `ADMIN_API_KEY` where one is set), also for a managed runtime (`start_orchestration.py:1499`, `:1503-1515`, `:511-517`). Done when: the file is created with mode 0600 (and an existing generated one is tightened), no secret is printed unless the operator asks, and a test under umask 022 proves both (FR-004, proposed INV-DST-03, proposed GAP-217). Verified: probe.
+- [ ] T018 MEDIUM [US1] `projectdavid_common` declares the MIT license in its metadata while its `LICENSE` is PolyForm Noncommercial (`packages/common/pyproject.toml:13`). Done when: the metadata names the license of the file, and a check holds every package's metadata against its `LICENSE` (FR-012). Verified: by reading.
+- [ ] T019 MEDIUM [US3] The public platform package carries a file of per-model charging rates named as a development policy, and its `provision-billing` command depends on files outside this repository (`packages/platform/projectdavid_platform/managed_bridge_policy.dev.json`, `billing_provisioning.py`). Done when: the owner has decided what may be public; the package depends on nothing outside this repository; and no rate of the platform's own is shipped (FR-008). Verified: by reading.
+- [ ] T020 LOW [US3] `configure --set` passes the value as a regular-expression replacement, so a value with a backslash (a Windows path) stops with `bad escape` or is changed (`start_orchestration.py:2786-2796`). Done when: the value is written literally, with a test (FR-004). Verified: probe.
+- [ ] T021 LOW [US4] `--nuke` warns about the stack's data and then prunes every unused container, image and volume of the host (`docker system prune -a --volumes --force`), other projects' among them (`start_orchestration.py:2092-2123`). Done when: only the stack's resources are removed, or the warning says exactly what else goes and asks for it separately (FR-010). Verified: by reading.
+- [ ] T022 LOW [US3] `worker --join` runs the inference worker image at `:latest` while the stack pins its release, so a joining host can run another version of Ray and of Core's code, which the command then tells Ray to ignore (`start_orchestration.py:2414`; `docker-compose.yml:625`). Done when: the worker runs the image of the stack's release, with a test (FR-009). Verified: by reading.
+

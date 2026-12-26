@@ -46,13 +46,14 @@ table: the declaration is the Assistant's `tools` array; the registry and the de
 | Part | Meaning | Rule |
 |---|---|---|
 | declaration | `Assistant.tools`: platform tool types (`{"type": "web_search"}`) and function definitions (`{"type": "function", "function": {"name": ...}}`) | written only by the Assistant's owner (INV-AGT-01); the only input of the decision; a Run's own `tools` override is stored and read by nothing that authorises (research.md, row 12) |
-| registry | `ROUTED_TOOL_NAMES`: the names the dispatcher sends to a platform handler (twelve, and fourteen since the coding tool of [016](../016-coding-agent/spec.md) added `terminal` and `file_editor` on 2026-12-19) | the dispatcher's branches, the gate, the MCP alias check and the platform's tool lists are this one set (INV-AUT-02) |
+| registry | `ROUTED_TOOL_NAMES`: the names the dispatcher sends to a platform handler (twelve, and fourteen since the coding tool of [016](../016-coding-agent/spec.md) added `terminal` and `file_editor` on 2026-12-19) | the dispatcher's branches, the gate, the MCP alias check and the platform's tool lists are this one set (INV-AUT-02); three more names are routed on a condition of the Run and are not in it (FR-025, [tasks.md](tasks.md) T048) |
 | decision | `authorised_tool_names(tools)`: the routed names that a declaration authorises | a platform tool type authorises the functions it provides; a function definition authorises only the scratchpad and delegation tools; a malformed or unreadable declaration authorises nothing and raises nothing (INV-AUT-01) |
 | refusal | an error tool message in the thread that names the tool and says it is not available to this assistant | no handler runs, no Action exists, the model is told not to ask again; the text carries no cause (INV-AUT-01, INV-AUT-09) |
 | consumer gate | the names of the Assistant's function definitions | a consumer or MCP function runs only if declared; a refused call creates no Action, looks up no MCP executor, hands nothing to a client and changes no Run status; an unreadable declaration authorises nothing (INV-AUT-09) |
 | reserved function names | `FUNCTION_DECLARABLE_TOOL_NAMES`: the five orchestration names | a tenant that creates or changes an Assistant through the API cannot give a function one of these names (422, naming it, nothing stored); the platform's own ephemeral Assistants are built inside Core, declare them on purpose and still authorise their tools (INV-AUT-13) |
 | what a share carries | a user an Assistant is shared with | may use it; its MCP integrations run for them as the owner of the registration, with that registration's own credential; nothing the sharee can read returns a token, a header or a credential reference (INV-AUT-17) |
 | a removed tool | `delegate_engineer_task` | answered in fixed words that name only the tool; nothing is delegated, no Run is created, the Run goes on (INV-AUT-22) |
+| a research worker | a worker of a research tree | `update_scratchpad` is never authorised for it (FR-026) |
 
 The routed names and who authorises them:
 
@@ -65,6 +66,8 @@ The routed names and who authorises them:
 | `read_scratchpad`, `update_scratchpad`, `append_scratchpad` | the thread's scratchpad | the type `scratchpad`, or a function definition with the name (declared by the platform's own Assistants only, INV-AUT-13) |
 | `delegate_research_task`, `delegate_engineer_task` | delegation to a child Run (the second answers in fixed words, INV-AUT-22) | a function definition with the name (declared by the platform's own Assistants only); no platform type provides them |
 | `terminal`, `file_editor` | the coding session of the Run's attempt ([016](../016-coding-agent/spec.md)) | no declaration of the Assistant: only the Run's own snapshot of an Assistant in Agent Mode that declares the type `coding` (INV-COD-01); an Assistant that declares the coding tool cannot also have a function of either name |
+| `invoke_skill`, `task_tracker` (not in the registry, T048) | the coding tool's skills and task list ([016](../016-coding-agent/spec.md)) | the coding Run's snapshot, where the tool serves them and the Assistant has no function of the name; otherwise the Assistant's own function |
+| `explore` (not in the registry, T048) | explorer sub-runs ([016](../016-coding-agent/spec.md)) | only a Run whose own snapshot declares explorers; the Assistant routes refuse a function named `explore` beside that declaration |
 
 ### RunBookkeeping
 

@@ -35,7 +35,8 @@ records GAP-26, which a later run found and closed.
 ## Dependencies and execution order
 
 - Phase 1 is complete; T007 landed with the GAP-10 fix on 2026-12-12 and T008 with the GAP-26 fix
-  on 2026-12-14. T009 is independent and open.
+  on 2026-12-14. T009 is independent and open. Phase 3 is open; T011 goes with
+  [002 tasks](../002-identity-access/tasks.md) T025.
 
 **Checkpoint (2026-12-12, non-disclosure)**: GAP-10 closed. 4 invariants proved by 8 test
 functions, 5 of 5 mutants killed (M-AGT-01 was rewritten against the moved lines), no gap; the
@@ -43,3 +44,17 @@ identity mutants M-IAM-34 to M-IAM-39 guard the assistant checks.
 
 **Checkpoint (2026-12-14, Auto max tokens)**: GAP-26 closed. 5 invariants proved by 10 test
 functions, 7 of 7 mutants killed (M-AGT-06 and M-AGT-07 are new), no open gap.
+
+## Phase 3: Convergence (2026-12-26)
+
+From dev at e0e16e4. The GAP ids and `INV-AGT-06`, `INV-AGT-07` are proposals: the task that
+names one also registers it (`tests/invariants/gaps.yaml`, `invariants.yaml`, the gap report),
+with its test and required mutant. Each finding was reproduced on a SQLite database through the
+production services or routes unless the task says "by reading". Paths are under
+`apps/core/src/api/entities_api/`. The erasure fence that the assistant writes lack (GAP-157) is
+[002](../002-identity-access/tasks.md)'s T026.
+
+- [ ] T010 HIGH [US4] GAP-152, FR-008: one `PUT /v1/assistants/{id}` with an explicit null breaks an assistant. `{"temperature": null}`, and the same for `top_p`, `response_format` and `max_turns`, answers 500 after the NULL was committed (`services/assistants_service.py:657-665` sets every key that was sent); from then on the assistant's read, the owner's whole list and every Run that reads it fail. `{"model": null}` answers 200 and breaks its Runs; `name` and the five flags answer 500 instead of 422; `users`, `vector_stores` and `tools` null remove every share, store and tool. Done when: a null is refused with 422 for every field that cannot be empty and nothing is stored, what null does for `users`, `vector_stores` and `tools` is stated in the schema (recommended: refused; an empty list empties), rows that already hold such a NULL are repaired or read with the default, and a test over every field of `AssistantUpdate` (proposed INV-AGT-06) with a required mutant holds it.
+- [ ] T011 HIGH [US1] GAP-151, FR-010, INV-AGT-01: when the owner of a shared assistant is erased, every user it was shared with becomes its owner: they read its instructions, which they could not before, rewrite them, change the shares and delete it. The foreign key empties `owner_id` and the back-fill fallback admits any associated user (`services/assistants_service.py:323`, the legacy branches of the summaries `244-262` and of the list `767-775`, `services/assistant_access.py:41-45`). Done when: an assistant without an owner is read, changed, shared and deleted through the management API by nobody (whether it may still run for those it was shared with is decided with 002 T025), rows from before `owner_id` are back-filled by a migration before the fallback goes, and a test that erases the owner of a shared assistant holds it with a required mutant that restores the fallback.
+- [ ] T012 MEDIUM [US4] GAP-156, FR-009: accepted fields are dropped. `webhook_url` and `webhook_secret` are in both schemas and no column; create drops them and update even echoes `webhook_url` in its 200 (`packages/common/src/projectdavid_common/schemas/assistants_schema.py`, `services/assistants_service.py:405-446, 657-665`); a `users` list drops the ids that name no user (`assistants_service.py:690-696`), and a `vector_stores` list the ids that are not the caller's (`assistants_service.py:697-708`, by reading), so a mistyped id removes a share or a store without a word. Done when: the webhook fields are stored or leave the schemas and the SDK, a share or store list with such an id is refused and changes nothing (answering alike for a foreign and a missing id, INV-AUT-06), and a test (proposed INV-AGT-07) with a required mutant holds it.
+- [ ] T013 LOW [US1] two requests at once answer 500: a creation with the same client-chosen id as another, and a second identical share, end in the unique key's error (`services/assistants_service.py:394-447, 858-861`; by reading). Done when: the second creation answers as a creation of a taken id does, the second share succeeds without a change, and a MySQL meeting covers both.

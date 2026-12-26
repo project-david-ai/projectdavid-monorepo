@@ -64,6 +64,12 @@ run behind, GAP-132 records the defect and its closure (T065), and three test fu
 shared method is recorded in
 [001 research](../001-platform-baseline/research.md).
 
+A pass of 2026-12-26 reverse engineered what `dev` at e0e16e4 had gained without a specification (the model of a
+queued run, reasoning effort, a client's tool call, deep research, failure codes and the buffered reply, the
+stream and list routes) into stories 11 and 12 and FR-018 to FR-026, and found the defects that Phase 25 of
+[tasks.md](tasks.md) holds (proposed GAP-160 to GAP-169, not yet catalogued). The catalogue then held 17
+invariants of this context, 77 test functions and 210 required mutants.
+
 ## Technical Context
 
 **Language/Version**: Python 3.12 for the suite; Core runs on Python 3.11 and 3.12
@@ -87,15 +93,15 @@ GAP-46, GAP-47 and GAP-51 are closed, and GAP-53 is open with one strict xfail),
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in about two minutes; its 197 mutants in about eleven
+**Performance Goals**: the context's tests in about two minutes; its 210 mutants in about twelve
 minutes on 4 cores
 
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; convergence tasks
 change `apps/core` on the maintainer's request to close every gap (T008 and T011, 2026-12-12);
 offline; no real inference provider
 
-**Scale/Scope**: 1 aggregate (Run with Action), 16 invariants (11 aggregate, 5 process), 12 gaps
-(closed: GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87, GAP-91, GAP-93, GAP-117 and GAP-122; open: GAP-53) and the run engine's share of
+**Scale/Scope**: 1 aggregate (Run with Action), 17 invariants (12 aggregate, 5 process), 13 gaps
+(closed: GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87, GAP-91, GAP-93, GAP-117, GAP-122 and GAP-132; open: GAP-53) and the run engine's share of
 GAP-18 (closed); the publisher of the run status language
 
 ## Constitution Check
@@ -112,8 +118,11 @@ v1.0.0; the row of principle X was added against v6.2.0 on 2026-12-23.*
 | V Secrets never leave, errors say nothing | Passes | the run engine stores a fixed text, or the words of a failure raised for the caller, in `Run.last_error` and streams the same in its error frame; the exception goes to the server log with the run id, the `failed` transition does not depend on writing the reason, and a refused transition does not stop the frame: GAP-18 (INV-ARC-03) closed 2026-12-12, tasks T011 and T032 to T034; the run list route and the creation of an action, which belong to this aggregate, answer an unexpected failure with a fixed message too (M-ARC03-24 and M-ARC03-25); INV-RUN-11 enforced: the log holds nothing of what is said in a run, on any worker (GAP-122, medium, closed 2026-12-23) |
 | VI Outbound access policy-gated | Passes (not owned here) | runs drive the web reader; PI-06 is enforced since GAP-04 closed on 2026-12-11 in [009](../009-tool-integration/spec.md) |
 | VII One published language | Passes here | the vocabulary is one `StatusEnum` (INV-ARC-02 in [001](../001-platform-baseline/spec.md)); the SDK's mismatch, GAP-09 in [012](../012-client-sdk/spec.md), was closed on 2026-12-12 |
-| VIII Invariants are executable | Passes | 16 of 16 invariants proved (PI-19 partly by its strict expected failure), 197 of 197 mutants killed |
+| VIII Invariants are executable | Passes | 17 of 17 invariants proved (PI-19 partly by its strict expected failure), 210 required mutants (not re-run on 2026-12-26) |
 | X Agent execution explicit, bounded and durable (since v6.2.0 also what any run sends its model) | Passes | INV-RUN-08 enforced for chats and agents alike: one clock for all the calls of a run, cuts far apart where the host may serve a prompt again (GAP-87, medium, closed 2026-12-23) |
+
+At e0e16e4 the rows above are not the whole picture: a run can be executed twice at once and a tool call can stay
+without a result (III, X), and settings that a client sets are dropped (Phase 25 of [tasks.md](tasks.md)).
 
 The baseline was allowed to fail principle III here because it described existing behaviour; the
 failure was a gap with a task in [tasks.md](tasks.md), closed on 2026-12-12.
@@ -177,8 +186,13 @@ apps/core/src/api/entities_api/
 │                                        # complete nothing when a turn is empty (PI-13);
 │                                        # ergo_base.py asks for the managed models' message (INV-RUN-09);
 │                                        # none writes a word of the conversation into the log (INV-RUN-11)
-└── utilities/safe_errors.py             # fail_run, public_text, SafeError and the fixed texts (GAP-18,
-                                         # EMPTY_REPLY for GAP-19)
+├── routers/inference_router.py          # which request may execute a run, the model of a queued run, the
+│                                        # stream and the buffered reply (from dev at e0e16e4)
+├── orchestration/mixins/consumer_tool_handlers_mixin.py  # a client's tool call (FR-021)
+├── orchestration/mixins/delegation_mixin.py  # research delegation (FR-023)
+├── services/native_execution_service.py # assert_execution_active, cancel_execution_tree, research_control
+└── utilities/safe_errors.py             # fail_run, public_text, SafeError, the fixed texts (GAP-18,
+                                         # EMPTY_REPLY for GAP-19) and terminal_error_code
 packages/common/src/projectdavid_common/schemas/enums.py     # StatusEnum
 packages/orm/src/projectdavid_orm/projectdavid_orm/models.py # Run, Action
 tests/invariants/test_runs.py            # the proofs (new)

@@ -20,6 +20,12 @@
    copy of the code. Survivors were treated as evidence of a weak test (six tests were
    tightened) or of a layered guard (six mutants remove both layers).
 
+**The pass of 2026-12-26** read the code of `dev` at e0e16e4 again, much of it written without the
+specs: each context's documents were brought up to date from the code, analysed, and converged, so
+that every gap found became a task in the context's `tasks.md`. Findings were checked by reading
+the whole path or by a throwaway probe against the code on SQLite; they are not registered in the
+catalogue until a fix or a decision registers them.
+
 ## Decisions
 
 ### D1. Test harness: real code, in-process infrastructure
@@ -245,6 +251,7 @@ killed through the error type).
 | Column widths under MySQL strict mode (`Run.last_error` is `VARCHAR(256)`) | Emulated | SQLite does not enforce widths; the proofs check the length of what is stored and that a refused write cannot stop the `failed` transition |
 | Core's Rust extensions, the GPU training worker | Not run | Not built in this environment |
 | Private portal and governance repositories | Not read | AGENTS.md keeps the public and private boundary |
+| Shipped compose files, images and the running stack | Read, and rendered with `docker compose config` (2026-12-26) | No daemon and no GPU: what a published port or an image does when it runs was not observed, and the suite has no check that reads published ports |
 
 Core's own unit tests were run as a baseline in the same environment: 1404 passed, 11 failed, 9
 skipped; the 11 failures are tool-routing tests that need a compiled Rust extension missing

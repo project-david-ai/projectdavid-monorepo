@@ -69,7 +69,7 @@ field below is checked before the attempt is claimed, so a refused request spend
 | `stream` | `true` or `false` (default `false`) |
 | `stream_options.include_usage` | when `true`, a usage chunk precedes `[DONE]` |
 | `max_completion_tokens`, `max_tokens` | either (the same value if both); 1 to the model's completion cap; absent means the cap |
-| `reasoning_effort` | `low`, `medium` or `high`, for a model whose family supports it; otherwise 400 |
+| `reasoning_effort` | `none`, `low`, `medium`, `high`, `xhigh` or `max` (spec.md, FR-113; since commit 421067f); for a model that takes no effort 400 `unsupported_parameter`; where the model list gives `supported_reasoning_efforts`, one of those, else 400 `invalid_value`; a model that takes an effort and lists none is meant to take only `low`, `medium` or `high` (not checked yet: task T237); absent means the model's registry default |
 | `stop` | a string or a list of 1 to 4 non-empty strings, sent to the provider as a list, for Qwen3 Next 80B A3B and Qwen3 Coder Next (decided on 2026-12-18, research M8 and O22); otherwise 400. `null`, `""` and `[]` mean none, for every model |
 
 ### Accepted and not applied
@@ -260,6 +260,9 @@ therefore not retried, and an agent out of credit stops.
   with the input.
 - `max_input_bytes`, only on the managed vision models, is what Core sends the model at most in one request
   (section 7): 131,072, far less than `context_window`, which stays the model's own (tasks T139).
+- `supports_reasoning_effort` says whether a managed model takes a reasoning effort, and
+  `supported_reasoning_efforts`, only where its registry entry lists them (Kimi K3 and K3.1), which
+  values it takes (section 3; spec.md, FR-113).
 - `GET /v1/models/{model}` returns one entry, or 404 `model_not_found` like an unknown model.
 
 ## 9. Logs and records

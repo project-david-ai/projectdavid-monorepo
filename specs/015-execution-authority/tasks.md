@@ -120,3 +120,8 @@ section 8.
   packages (`projectdavid-orm`, the SDK, `projectdavid-common`) and follow their release flow; T039
   and T040 need the production database, which this repository does not hold; T043 changes the
   training image's requirements; T044 only edits documents.
+
+## Phase 4: Convergence (2026-12-26)
+
+- [ ] T048 MEDIUM [US1] Put the conditionally routed names under the registry and the proof, per FR-025 and INV-AUT-02 (partial): `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py` routes `invoke_skill` (:701), `task_tracker` (:714) and `explore` (:728) to platform handlers, and none is in `ROUTED_TOOL_NAMES` (`services/tool_authority.py`); `_dispatcher_names` of `tests/invariants/test_execution_authority.py:335-354` collects only comparisons with a string literal, so the set equality at :357-399 passes without them, and a handler added the same way without a gate would pass too (probe: the three comparisons are invisible to the extractor; the gates hold today). Done when: the decision lists each conditional name with its condition, the dispatcher reads it from there, the proof reads every branch whatever form its comparison takes and fails on a routed name that is in neither list, and a required mutant removes a condition.
+

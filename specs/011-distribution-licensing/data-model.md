@@ -1,7 +1,8 @@
 # Data model: Distribution and licensing
 
-Reverse-engineered from `packages/platform/projectdavid_platform/license_validator.py`. Invariant
-ids refer to [contracts/invariants.md](contracts/invariants.md).
+Reverse-engineered from `packages/platform/projectdavid_platform/license_validator.py` (the license)
+and `start_orchestration.py`, `runtime_reconcile.py` and `credential_handoff.py` (the runtime
+directory). Invariant ids refer to [contracts/invariants.md](contracts/invariants.md).
 
 ## Aggregates
 
@@ -9,7 +10,7 @@ ids refer to [contracts/invariants.md](contracts/invariants.md).
 
 | Part | Meaning | Rule |
 |---|---|---|
-| payload | organisation, expiry and terms | must verify under the trust anchor's Ed25519 key (INV-DST-01) |
+| payload | organisation, expiry and terms | must verify under the trust anchor's Ed25519 key (INV-DST-01). The validator reads the expiry, the customer and the organisation; the issuer also writes `max_nodes` and `features`, which nothing enforces |
 | signature | Ed25519 over the payload | tampered, extended or foreign-signed: `invalid` (INV-DST-01) |
 | expiry | end of validity, with a time zone | past: `expired`, not runnable; without a time zone: `invalid` (INV-DST-01) |
 | trust anchor | the public key | the constant `_PDAVID_PUBLIC_KEY`, read by `_get_public_key`; nothing at run time replaces it (INV-DST-02, GAP-08 closed), so a key rotation is a release. `PDAVID_PUBLIC_KEY_B64` is no longer read |
@@ -28,6 +29,18 @@ than a day ahead of the clock (`GRACE_CLOCK_SKEW`) gives no grace: `missing` (IN
 closed). Inside that tolerance, which covers a clock set to the wrong time zone and corrected
 later, the age counts as zero and is never negative. Deleting the marker starts the period
 again; an offline check cannot prevent that, and the license is the control.
+
+## The runtime directory
+
+Reverse engineered from `dev` at e0e16e4 (2026-12-26). No invariant is catalogued for these.
+
+| File | Holds | Rule |
+|---|---|---|
+| `.env` | the deployment's secrets and settings | made once; upgrades only add to it and migrate obsolete defaults (FR-007); owner-only and printed only on request (T017) |
+| compose files and a generated overlay | the stack | the operator's own files are not edited (FR-007) |
+| the admin credential file (on request) | the admin key | owner-only, written atomically (FR-005) |
+| `.projectdavid-instance-id` | a non-secret identity of the runtime | created once, owner-only |
+| billing bridge secrets and overlay (on request) | the bridge credentials | owner-only (FR-008) |
 
 ## Relationships to other contexts
 

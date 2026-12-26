@@ -2965,6 +2965,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `finish` tool with a report (a model can call it with any words, and one that just replies has to be handled
   anyway); a judge model (it costs a call, can be talked round, and sees no more than the text); a status of its
   own for unproven work (the Run model of the platform has none, and every client would have to learn it).
+  Replaced by D152.
 - **D107 The tests run in the session, in a view of the workspace that is gone with them (T118,
   2026-12-23).** They need what the model's own commands need: the packages that it installed, the variables of its
   shell, its limits. So they run beside its shell, with no right more, each stage in namespaces of its own
@@ -2975,6 +2976,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   installed is there, and it takes a second place of the owner's and the deployment's sessions); the workspace
   itself (caches, databases and reports would land in the diff, and the starting state could not be tested
   without undoing the work); a copy (a large tree is copied for each stage).
+  Replaced by D152.
 - **D108 What counts is the difference to the starting state (T118, T119, 2026-12-23).** A project's suite is
   rarely all green, so "all tests pass" would hold up honest work, and "the tests I looked at pass" would let
   bad work through. A test counts against the Run when it fails now and did not fail on the starting state. That
@@ -3008,6 +3010,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   of files); each failure three times or more on both sides (the slow ones take minutes each); a suite's memory left
   to the service (the model would install everything again, and not learn why); coverage or mutation of the changed lines (a runner of its own for each language, and many times
   the time); no way out for a changed test (tasks that change behaviour on purpose could never end).
+  Replaced by D152.
 - **D109 Work from the code, and a word after twelve steps without a change (T121, 2026-12-23).** In the two
   longest Runs of the records behind E71 the first change of a file came after three quarters of the task: the
   model looked for a finished fix in the history, on the disk and in installed packages. The instruction block now
@@ -3413,7 +3416,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   run again after its outcome was lost is what the constitution forbade: it has that one exception now (7.0.0),
   because the check starts from the same files each time and nothing that it writes stays. Alternatives: to leave a
   command that counts nothing unverified (a project with its own runner could never pass), and to go on sending the
-  model back after a fault that no reply can change. Rules: INV-COD-41 restated.
+  model back after a fault that no reply can change. Rules: INV-COD-41 restated. Replaced by D151, then D152.
 
 - **D137 The default list holds only hosts that serve what was published to them (T169, 2026-12-24).** Go's module
   proxy and checksum database were on it (M4, 2026-12-17) and are left off now: an owner or the operator who works
@@ -3441,12 +3444,14 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   Alternatives: asking with the folder that the command would run in (nobody knows the folder of a shell before it
   is there, and a variable that the command set would be lost unseen); refusing every command that follows one that
   has not ended (a server started by hand would end every command of the Run). Rules: INV-COD-27 and INV-COD-46
-  restated (GAP-140).
+  restated (GAP-140). What it says of the platform's check (none that the check has moved on from; the
+  check's reading of the variables) went with T233 (D152).
 - **D142 Once the task's own tests or tests near its change have run, a long suite is not waited for (T213, 2026-12-25, E123).** One run of
   a whole suite then gets 120 seconds (`AFTER_NEAR_SECONDS`), and the reply says where the rest did not run. A command
   of another runner than pytest and Node's own runs only as a whole: cut short it would show no test, and its Run
   could never be verified, so it keeps the whole time. `CODING_CHECK_SECONDS` stays the time of all of them together.
   The price: where the change broke a test far from it, that test can stand behind the cut.
+  Replaced by D152.
 - **D143 A coding Run may take 500 steps (T214, 2026-12-25).** The engine's 200 stays for other Runs. A
   coding Run gets 500 where its Assistant names no number, and never more; an Assistant that names fewer
   keeps them. Tasks in large repositories use up a hundred steps. The price: a task that goes in circles
@@ -3507,7 +3512,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `index.js` and a `tsconfig.json` would have been named; the reply that the owner's newest message answers is sent, so
   that a "yes" has its question; and what the provider counts for the reading no longer corrects the estimate of the
   Run's next context (INV-COD-12), which a short reading would have set far too low. Rule: INV-COD-55, INV-COD-41
-  restated. Off unless the operator switches it on since D153.
+  restated. Off unless the operator switches it on since D153. Since D152 no test run of the platform's
+  follows it.
 - **D148 A long Run's context is condensed well under a large window (T223, 2026-12-25, E127).** To at most
   `CODING_CONDENSE_WINDOW` tokens, 400,000 by default, as Claude Code does with its models of a million tokens: past 0.8
   of that size old outputs are masked and, where that is not enough, the middle is summarised, towards 0.5 of it. Never
@@ -4071,3 +4077,26 @@ operator can raise `CODING_EGRESS_REQUESTS_PER_MINUTE`.
 How to repeat: the job runs the measurement on every change to the sandbox's paths and prints it on
 the line `measured (not a check)`, with the closing events of the sessions above it. It never fails
 the job.
+
+## 12. What changed without Spec Kit, read on 2026-12-26 (from dev at `e0e16e4`)
+
+Two commits of 2026-12-25 and 2026-12-26 changed what coding Runs run on, outside this feature's
+tasks. What they mean here:
+
+- **E131** (commit 421067f, reasoning effort; read and probed 2026-12-26) The registry lists the values that
+  a model takes only for Kimi K3 and K3.1 (`none`, `low`, `medium`, `high`, `xhigh`, `max`); Ergo and
+  GPT-OSS name a default (`medium`) and no list; the Qwen models take no effort. The route accepts all six
+  values and refuses a value only where a list exists, so it sends `none`, `xhigh` or `max` to Ergo and
+  GPT-OSS when asked (probed with the route's own translation: not refused; how the hosts answer was not
+  tried). The Run route refuses a request's effort for every model without a list, `low`, `medium` and `high`
+  too. The summary call, the reading of a change and the explorers' Runs use the registry's default. The
+  Messages dialect sends `xhigh` and `max` as `high`, also to Kimi, which lists them. FR-113, FR-114; tasks
+  T237.
+- **E132** (commit cb56896, completion budgets and error codes; read 2026-12-26) A managed worker whose call
+  names no budget now asks for the model's completion cap: Ergo 131,072 (before: 8,192), GPT-OSS 16,000
+  (before: 8,192), the Qwen models their caps (before: 2,048), Kimi K3 and K3.1 as before (2,048). A coding
+  Run already asked for the cap (FR-021), so its calls and holds are unchanged. The error frame of a stream
+  that a provider's error ends carries a `code` derived from that error's text
+  (`utilities/safe_errors.terminal_error_code`); the coding endings `reply_cut_off`, `context_exhausted` and
+  `looping` carry none.
+

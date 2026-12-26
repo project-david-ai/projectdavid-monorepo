@@ -19,16 +19,23 @@ by an isolation runtime (`SandboxRuntime.launch`), ended by the handler
 | launched process | the front-end process in its own session and process group | killed with its group on every end while it still runs, reaped, its runtime state cleaned once (PI-14) |
 | limits | the nine limits of the execution | see IsolationPolicy (INV-SBX-05, INV-SBX-06) |
 | specification (gVisor) | an OCI bundle written to a private directory `bundles/sbx-<random>` (0700, `config.json` 0600) | read-only skeleton root, read-only interpreter files, `/proc`, tmpfs `/dev`, `/dev/shm`, `/tmp`, the workspace read-write; no capability, no new privilege, own pid, ipc, uts, mount and network namespaces, `runsc --network=none` (INV-SBX-03) |
-| program | the script (`python3 -u` on it), or for a shell session `bash --noprofile --norc` reading the commands on its standard input (`LaunchRequest.shell`) | the same runtime, environment, specification and limits for both; a shell gets no terminal, no network and no elevated mode, and is refused when the configuration is refused or the runtime failed its check (INV-SBX-10) |
+| program | the script (`python3 -u` on it; the handler rewrites it first, see below, T045), or for a shell session `bash --noprofile --norc` reading the commands on its standard input (`LaunchRequest.shell`) | the same runtime, environment, specification and limits for both; a shell gets no terminal, no network and no elevated mode, and is refused when the configuration is refused or the runtime failed its check (INV-SBX-10) |
 | declared guarantees | `isolating`, `tenant_isolated`, `host_isolated` | never more than the runtime gives: gVisor `T,T,T`, Firejail `T,F,F`, `none` `F,F,F`; a runtime that is not `tenant_isolated` and `host_isolated` is unsafe and says so in the log at start-up and for every execution (INV-SBX-04) |
 
 Lifecycle: `prepared` (script written into the workspace) to `running` (launched, watchdog polling,
 output streamed) to `ended` (killed if still running, reaped, runtime state cleaned, workspace
 disposed of or kept for its run, files uploaded, socket closed). A sandbox that cannot be prepared
 or started goes straight to `ended` with a fixed message (PI-14). A shell session runs from its
-first command until the shell exits, the client leaves, the idle timer fires or a limit stops it;
-then the shell's process group is killed, its pipes are closed and its workspace is removed
-(INV-SBX-10).
+first command until the shell exits, the client leaves, the idle timer fires (300 s after the last
+command or harvest request, also while a command runs) or a limit stops it; then the shell's process
+group is killed, its pipes are closed and its workspace is removed (INV-SBX-10). A second executor
+connection to the same room ends the first session before it starts.
+
+What the handler does to the code before it runs it (from `dev` at e0e16e4; FR-017 asks for less):
+it strips Markdown fences; turns typographic quotes, `²`, `×`, `÷` and `⇒` into ASCII forms and every
+`^` into `**`; removes every other non-ASCII character; dedents; wraps a single line that looks like
+an expression in `print()`; and prepends a fixed list of imports. A syntax error is answered before
+anything runs.
 
 ### SandboxWorkspace
 
@@ -37,7 +44,7 @@ The one host directory an execution may write.
 | Part | Meaning | Rule |
 |---|---|---|
 | path | `<base>/account_executions/<sha256(owner)>/execution-XXXX` for a one-off execution, `<...>/run-<sha256(run)>/files` for a run | derived from server-side identifiers, never from the request; directories 0700; two owners or two runs never share a path (INV-SBX-04) |
-| contents | the script, the files the code writes, files the runtime itself adds (`workspace_noise`, for Firejail's shell skeleton) | only regular files that are not links are uploaded, and as the owner; noise is not uploaded (PI-14) |
+| contents | the script, the files the code writes, files the runtime itself adds (`workspace_noise`, for Firejail's shell skeleton) | only regular files that are not links, at the top of the workspace, are uploaded, and as the owner; noise is not uploaded (PI-14). What a computer shell leaves behind is under "Uploads and harvests" below |
 | size | measured by the watchdog without following links | past the workspace limit the sandbox is killed (INV-SBX-06) |
 | disposal | `remove_tree`: file-descriptor based, no recursion, links unlinked and never followed, directories made accessible first, failure reported and not raised | used by the handler, `sweep_stale_executions`, `sweep_idle_workspaces` and the erasure drain; a removal that fails is found again by the sweepers; erasure is refused while a workspace is left (INV-SBX-07) |
 | retention | one-off workspaces are removed at the end of the request (one that a failed request left behind is swept after 10 minutes), a run's workspace is kept for that run and swept after 24 hours without use | PI-14 |
@@ -61,7 +68,7 @@ Limits, their hardened defaults (gVisor) and what enforces each:
 
 | Limit | Variable | Default (every runtime) | `none` | Firejail | gVisor |
 |---|---|---|---|---|---|
-| Wall time | `SANDBOX_LIMIT_WALL_SECONDS` | 300 s | handler | handler | handler |
+| Wall time (Code Interpreter only, note 1) | `SANDBOX_LIMIT_WALL_SECONDS` | 300 s | handler | handler | handler |
 | CPU time | `SANDBOX_LIMIT_CPU_SECONDS` | 300 s | not enforced | `RLIMIT_CPU` | `RLIMIT_CPU` in the sentry |
 | Memory | `SANDBOX_LIMIT_MEMORY_MB` | 1 GiB | watchdog (soft) | address space plus watchdog | address space plus watchdog |
 | Processes | `SANDBOX_LIMIT_PROCESSES` | 256 | not enforced | `RLIMIT_NPROC` | `RLIMIT_NPROC` in the sentry |
@@ -69,7 +76,17 @@ Limits, their hardened defaults (gVisor) and what enforces each:
 | Open files | `SANDBOX_LIMIT_OPEN_FILES` | 1024 | not enforced | `RLIMIT_NOFILE` | `RLIMIT_NOFILE` in the sentry |
 | Scratch space | `SANDBOX_LIMIT_TMP_MB` | 256 MiB | not enforced | not enforced | tmpfs size |
 | Workspace | `SANDBOX_LIMIT_WORKSPACE_MB` | 1 GiB | watchdog (soft) | watchdog (soft) | watchdog (soft) |
-| Output | `SANDBOX_LIMIT_OUTPUT_MB` | 16 MiB | handler | handler | handler |
+| Output (note 2) | `SANDBOX_LIMIT_OUTPUT_MB` | 16 MiB | handler | handler | handler |
+
+1. A computer shell does not apply the wall-time limit to a command; its idle timer (300 s, fixed)
+   bounds one (T046). In the Code Interpreter the limit is looked at between lines of output, so a
+   client that stops reading delays it (T047).
+2. Counted per execution; in a computer shell per command, while the command is pending, and not at
+   all for what a background process prints afterwards (T046).
+
+Two further bounds of the Code Interpreter are fixed in the code and are no setting: an execution
+that prints nothing for 30 s is ended, and so is one that writes more than 64 KiB without a line
+break (T048, T049).
 
 Every runtime starts from these defaults (GAP-24 closed; the former unlimited defaults of the
 legacy runtimes no longer exist), and an operator can still raise or remove a limit with its
@@ -87,7 +104,7 @@ INV-SBX-09):
 | Part | Rule |
 |---|---|
 | network | `sandbox_network` only: a bridge network that only the API also joins, `internal: true` (no route to another network or the internet) and the isolated gateway mode (its bridge has no gateway address on the host, so no service of the host answers either; Docker Engine 28.0 or later); no published port |
-| settings | the twenty names that the service reads, listed without values (`ADMIN_API_KEY`, `SANDBOX_API_BASE_URL`, `SANDBOX_RUNTIME`, `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE`, seven `SANDBOX_GVISOR_*` and nine `SANDBOX_LIMIT_*`), each taken from the configuration file or left unset; never the whole file. `ADMIN_API_KEY` is the one credential: the service calls the API's internal sandbox routes with it (a narrower credential is T027) |
+| settings | the names that the service reads, listed without values: twenty of this context (`ADMIN_API_KEY`, `SANDBOX_API_BASE_URL`, `SANDBOX_RUNTIME`, `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE`, seven `SANDBOX_GVISOR_*` and nine `SANDBOX_LIMIT_*`) and the `CODING_*` names of [016](../016-coding-agent/spec.md), each taken from the configuration file or left unset; never the whole file. `ADMIN_API_KEY` is the one credential: the service calls the API's internal sandbox routes with it (a narrower credential is T027) |
 | privileges | `seccomp:unconfined` and `apparmor:unconfined`, which gVisor needs, and nothing wider: no added capability, no device, not privileged, no host namespace, no engine socket |
 | image | the service and every shell run as the unprivileged `sandboxuser`; no `sudo` and no sudoers rule (INV-SBX-10) |
 
@@ -108,10 +125,53 @@ failure, a path or a traceback):
 | A computer shell was asked for with elevated rights (INV-SBX-10) | `Elevated computer shells are not available.` |
 | The shell exited or was stopped | `The shell ended.` (a limit that stopped it is named, as for an execution) |
 
+A file that was stored is announced to the client as `uploaded_files` of the `complete` frame (Code
+Interpreter) or as one `computer_file` frame each with the file's id, name, media type and signed
+link (computer shell). `System Error` also answers an execution that was silent for 30 s or wrote a
+line over 64 KiB (T048, T049).
+
+## Uploads and harvests (from `dev` at e0e16e4)
+
+| Part | Code Interpreter | Computer shell |
+|---|---|---|
+| when | after the program ends | on a `harvest_files` request (uploaded files are then removed), when the idle timer fires and when the session ends |
+| what | regular files at the top of the workspace that are not links or noise; in a run's workspace only those whose content changed since their last upload | the same, of at most 50 MiB each |
+| how many at once | one after another, no limit on the number | all at once, no limit on the number (T051) |
+| what the client is told of a failure | `Artifact upload failed: <names>` | nothing: a failed upload, a file over 50 MiB and a file in a subdirectory are logged at most (T050) |
+
+## Admission and artifacts (from `dev` at e0e16e4)
+
+The sandbox service decides nothing about identity: it hands the signed token of a socket to Core
+and takes Core's answer. All tokens are signed with `SANDBOX_AUTH_SECRET` (HS256).
+
+| Route | Caller | What it does |
+|---|---|---|
+| sandbox `WS /ws/execute` | the code interpreter tool; a holder of a standalone token | one frame `{"code": ...}`, one execution, its output and files, then closes |
+| sandbox `WS /ws/computer?room=&role=&elevated=` | the computer tool (`executor`); a user interface (`viewer`) | the executor gets the room's one shell; a viewer receives the room's frames |
+| sandbox `POST /ws/internal/account-drain` | Core's account erasure, with the admin key | checks with Core that the erasure is pending, ends the owner's coding sessions, removes the owner's workspaces; 409 while the sandbox is busy (T044) |
+| Core `POST /v1/tools/sandbox/authorize` | an API key that may write | a standalone token of 60 s that runs code as its owner and does nothing else (INV-AUT-12) |
+| Core `GET /v1/computer/session?room_id=` | an API key | a viewer ticket of 30 s and `SHELL_SERVER_EXTERNAL_URL` (default `ws://localhost:8000/ws/computer`); the room is checked at admission |
+| Core `POST /v1/internal/sandbox/admission` | the sandbox, with the admin key | the answer for one token: the owner, or 403 `Sandbox access denied.` (503 without the secret) |
+| Core `POST /v1/internal/sandbox/artifacts` | the sandbox, with the admin key | stores a file as the owner it names; refused for an account under erasure |
+| Core `POST /v1/internal/sandbox/execution-artifacts` | the sandbox, with the admin key and the upload token | stores a file of one `code_interpreter` Action and records its provenance |
+
+Core admits `execute` for a standalone token, or for a Run's token (subject `run_<Run id>`, scope
+`execution`, no `shell`, no room) while the Run is `in_progress` or `action_required`; a `computer`
+viewer for a ticket with `observation` for a room that is a thread the holder owns or takes part in;
+a `computer` executor for a Run's token with `shell` whose Run belongs to that thread. An account
+under erasure is admitted to nothing. When a Run's token names an Action, the answer carries an
+upload token of one hour, bound to owner, Run and Action: an identical second upload of a file name
+returns the same file, a changed one is refused (409). The `coding` mode is
+[016](../016-coding-agent/data-model.md)'s.
+
 ## Relationships to other contexts
 
 - [005 run execution](../005-run-execution/spec.md): the run's code interpreter tool calls this
   service; PI-14 spans the two contexts.
+- [015 execution authority](../015-execution-authority/spec.md): the tokens that admit a socket, and
+  who may ask for one.
+- [016 coding agent](../016-coding-agent/spec.md): coding sessions use this context's runtime seam
+  and container; their admission, routes and limits are its own.
 - [002 identity access](../002-identity-access/spec.md): account erasure drains the account's
   workspaces through `drain_account` and is refused while one is left (INV-SBX-07).
 - [008 knowledge](../008-knowledge/spec.md): artifacts are uploaded as the owner's files through

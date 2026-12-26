@@ -58,7 +58,9 @@ together (constitution, development workflow)
 v5.0.0 on 2026-12-20, when it was written, and again against v6.0.0 when it joined the coding
 agent's pull request. The design passes as the constitution stands; the build adds a requirement to
 principle VI (a MINOR amendment, below) so that the plane and the placement are principles, not
-only configuration. Rechecked as built against v6.1.0, which the same pull request makes: passes.*
+only configuration. Rechecked as built against v6.1.0, which the same pull request makes: passes.
+Rechecked on 2026-12-26 against v8.0.0 (from dev at e0e16e4): passes; two findings concern what a
+model and an operator read, not where a connection goes ([tasks.md](tasks.md), Phase 2).*
 
 - **I. Tenant isolation**: passes. The plane keeps no state of a tenant; bounds count per owner and
   per Run, and the record names the owner only by pseudonym.

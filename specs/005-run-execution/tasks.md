@@ -294,3 +294,115 @@ required mutants, and one open gap (GAP-53).
 
 **Checkpoint (2026-12-23, what an independent reading found)**: this context has 17 invariants, 72 test functions and
 209 required mutants, and one open gap (GAP-53).
+
+## Phase 25: Convergence (2026-12-26)
+
+From dev at e0e16e4. The GAP ids and `INV-RUN-13` to `INV-RUN-16` are proposals: the task that names
+one also registers it (`tests/invariants/gaps.yaml`, `invariants.yaml`, the gap report), with its test
+and required mutant. "Probe" means run here against the code on SQLite with a scripted provider (the
+research deadline and slow reader: the production handler and wrapper with stand-ins); "read" means the
+path was read. Paths are under `apps/core/src/api/entities_api/` unless they say otherwise. The metadata
+write that loses the engine's keys is T020 of [006](../006-execution-ledger/tasks.md) (PI-22).
+
+- [ ] T066 HIGH [US2] GAP-160: DeepSeek Flash (`deepseek-ai/deepseek-flash`) cannot be served at all.
+  `orchestration/workers/deepseek/deepseek_chat_inference.py:54` leaves `_execute_stream_request` and
+  `_get_client_instance` unimplemented, so the handler fails with "Handler resolution failed": the client
+  gets an error frame, the run stays `queued`, nothing is saved and the thread refuses the next run until
+  the run is cancelled or purged. Behind it: `start_cancellation_listener` (:331) does not exist,
+  `finalize_conversation` (:434) is not awaited, the run's instructions are not passed and completion goes
+  through an HTTP client that the class cannot make (:442). Done when: the model is served by a path of the
+  engine (or refused at admission and before the stream), and a test runs it to `completed` and to `failed`
+  per FR-015, US5/AC6 (contradicts). Verified: probe (route and class).
+- [ ] T067 HIGH [US1] GAP-161: two inference requests for one run both execute. Outside Agent Mode
+  `routers/inference_router.py` checks no status and takes no claim, and the engine claims a lease only for
+  Agent Mode (`orchestration/engine/orchestrator_core.py:1035-1048`): two concurrent requests made two
+  billed model calls and two replies, and with a tool call two `tool_call_manifest` frames and two pending
+  Actions for one call id, so the client (or Core, for an MCP tool) does the side effect twice. Done when:
+  every run is claimed by one worker at a time (the harness's lease or a claim like it, taken under the
+  Run's row), the second request answers 409 before a model call, a killed worker's claim expires, and a
+  test with two requests proves it on SQLite and MySQL per FR-019, proposed INV-RUN-13 (missing). Verified:
+  probe (two requests, with and without a tool call).
+- [ ] T068 HIGH [US11] GAP-162: a tool call can stay in a thread without a result, and every later request
+  sends it alone. (a) The owner cancels, or the purge removes, a run that waits for a client's result: the
+  next run of the thread sent `assistant` with `tool_calls` and no `tool` message. (b) The research tool
+  deadline cancels a delegation: `orchestration/mixins/delegation_mixin.py:1014-1022` cancels the worker
+  and re-raises without a tool output, so the synthesis call holds the unanswered call. Coding runs fill
+  such holes (`services/coding_condensation.py`, `_whole`); the context of every other run does not
+  (`services/message_service.py:326`, legacy truncation). Providers that hold to the OpenAI chat form
+  refuse such a history (their refusal was not tested here). Done when: the context of every run answers
+  every call (fixed words where none came, as `_whole` does), the delegation records its result on a
+  deadline, and tests cover both per FR-022, FR-012 (PI-19) (contradicts). Verified: probe (the cancel and the deadline); read (the purge).
+- [ ] T069 MEDIUM [US1] GAP-163: a run's settings are accepted and have no effect. Admission drops
+  `max_completion_tokens`, `max_prompt_tokens` and `tool_choice` (`services/runs_service.py:360-385`) and
+  stores `temperature`, `top_p`, `response_format`, `truncation_strategy`, `parallel_tool_calls` and
+  `tool_resources`, which no worker reads: the workers take `temperature` and `top_p` from the Assistant
+  (`orchestration/workers/base_workers/qwen_base.py:497-500`) and ask for the model's completion cap, so a
+  caller cannot bound what a run costs; a request that names no temperature records 0.7 and 0.9 whatever
+  the Assistant says. Done when: each setting is applied or refused with 422 (decide per field), the record
+  says what the model was asked with, and the SDK stops sending placeholders (`temperature=1.0`,
+  `top_p=1.0`, `tool_choice="none"`) before any of them is honoured per FR-020, proposed INV-RUN-14
+  (partial). Verified: probe (admission; a managed Qwen call), read (the other fields).
+- [ ] T070 MEDIUM [US2] GAP-164: the buffered reply loses why a run failed. `routers/inference_router.py:733`
+  reads `message` or `error` of an error frame, and the engine's frames carry `content` and `code`, so every
+  failure of `stream: false` answers 500 `Unknown error`, also a refused credit admission. Done when: the
+  buffered answer carries the frame's words and code, with a status that fits (402 for credit), and a test
+  drives a failing provider through it per FR-025, INV-RUN-10 (contradicts). Verified: probe.
+- [ ] T071 MEDIUM [US12] GAP-165: the research tool deadline can cancel the run instead of closing research.
+  `orchestration/engine/orchestrator_core.py:1990-2016` holds an `asyncio.timeout` around a generator that
+  yields; when it expires while the consumer is busy (a slow client), `CancelledError` leaves the engine,
+  whose close handler cancels the run tree. Done when: the deadline is applied to the tool work alone (not
+  across a yield), a test with a slow reader reaches synthesis, and no deadline ends a run as `cancelled`
+  per FR-024, proposed INV-RUN-15 (contradicts). Verified: probe.
+- [ ] T072 MEDIUM [US3] GAP-167: `GET /v1/runs/{run_id}/events` never ends for a run that has ended and reads
+  the database every half second on the event loop for as long as the client stays
+  (`routers/runs_router.py:261-300`): any owner can hold many such streams. Done when: a terminal run gets
+  one last event and the stream ends, the reads leave the event loop, and a test proves both per FR-026,
+  proposed INV-RUN-16 (missing). Verified: probe (still open after 3 s, six reads).
+- [ ] T073 MEDIUM [US12] GAP-168: a research report is not checked on the Default, Hermes and Llama workers
+  (by reading also Ollama, vLLM, NVIDIA, ServiceNow): a supervisor that answered at once, with no
+  delegation and an address that nobody read, `completed`. The check is taken only where the worker sets
+  `_core_owns_research_output` (`orchestration/engine/orchestrator_core.py:1382`). Done when: every worker
+  that can run a research role is judged by the research branch, or such a run is refused in fixed words,
+  with a test over every worker per FR-024, proposed INV-RUN-15 (partial). Verified: probe (default,
+  hermes, llama; qwen and deepseek fail as they should).
+- [ ] T074 LOW [US1] A completed, failed, cancelled or expired run is accepted by `/v1/completions`: the
+  stream answers 200 and then breaks off with no frame and no `[DONE]`, and the buffered form raises
+  `CancelledError` out of the route (`routers/inference_router.py`; the engine refuses at
+  `orchestrator_core.py:822`). Done when: both answer 409 before anything is opened, with a test per FR-019
+  (missing). Verified: probe.
+- [ ] T075 LOW [US2] GAP-169: the failure codes are guesses. `utilities/safe_errors.py:203`
+  (`terminal_error_code`) reads `max_tokens`, `(length)` or "context window" anywhere in an exception's
+  text, so a provider's refusal of a request is reported as `output_limit_exceeded`; `OutputLimitExceeded`,
+  `ContextWindowExceeded` and `ProviderConfigError` are raised nowhere, so `provider_config_error` is never
+  sent. Done when: each code follows from a typed failure that the client raises and a test per code proves
+  it per FR-025 (partial). Verified: probe (substring), read (no raiser).
+- [ ] T076 LOW [US12] The managed GPT-OSS worker cannot run deep research: it demands the caller's provider
+  key (`orchestration/workers/base_workers/gpt_oss_base.py:241`), which a managed route never has, so the
+  run fails before its first model call. Done when: the worker takes the managed credential as the other
+  families do, or an Assistant cannot be saved with both, with a test per FR-023 (partial). Verified:
+  probe (no model call; Ergo, Kimi and Qwen make theirs).
+- [ ] T077 LOW [US11] While Core runs a tool of an MCP server the run is `action_required` with a pending
+  Action (`orchestration/mixins/consumer_tool_handlers_mixin.py:619-655`), which
+  `GET` of the pending actions offers to the client, so a polling client may answer it too. Done when: a
+  call that Core executes is not listed as the client's and its result cannot be submitted over HTTP while
+  Core runs it per FR-021 (partial). Verified: read.
+- [ ] T078 LOW [US3] `GET /v1/runs` and `/v1/threads/{thread_id}/runs` answer `has_more` but take no cursor
+  (`routers/runs_router.py:304` and `:380`), so the rest cannot be read. Done when: both take `after` as
+  the assistant's list does, scoped to the caller, with a test per FR-026 (missing). Verified: read.
+- [ ] T079 LOW [US12] The thread of every research worker stays for good
+  (`orchestration/mixins/delegation_mixin.py:192`), and a supervisor's temporary Assistant stays when its
+  run ends away from its engine (cancel while nothing runs it, a killed process). Done when: a daemon or the
+  cleanup removes both once their runs have ended and no evidence needs them, per FR-023 (missing).
+  Verified: read.
+- [ ] T080 LOW [US9] The NVIDIA and ServiceNow workers take web access from `decision_telemetry`
+  (`orchestration/workers/base_workers/nvidia_base.py:151`,
+  `DEPRECATED_service_now_base.py:153`): web tools are offered in the prompt to an Assistant that did not
+  opt in, and each use is refused. Done when: they read `web_access` as the other workers do, with a test
+  per INV-AUT-09 of 015 (contradicts). Verified: read.
+- [ ] T081 LOW [US5] The Ollama call has no read timeout (`clients/ollama_client.py:244`, `timeout=None`): a
+  server that stops answering holds the run `in_progress` until its owner cancels it. Done when: the call
+  has a read timeout that an operator can set and a silent server fails the run with its reason, per FR-015
+  (missing). Verified: read.
+
+**Checkpoint (2026-12-26)**: nothing of this phase is built. The catalogue has 17 invariants, 77 test
+functions and 210 required mutants for this context, and one open gap (GAP-53).

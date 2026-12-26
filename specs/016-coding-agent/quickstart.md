@@ -1,9 +1,10 @@
 # Quickstart: the coding agent
 
-Phases 1 to 2c are built (sections 1 to 3; the route runs once the operator turns it on, a coding
-Run needs gVisor in the sandbox, as the Code Interpreter does by default, and git needs the
-operator's GitHub App). Each later section says how a phase will be used and checked once it is
-built, so that the design can be judged against real use.
+Every phase is built (as of `dev` at `e0e16e4`, 2026-12-26): the route runs once the operator turns
+it on, a coding Run needs gVisor in the sandbox, as the Code Interpreter does by default, and git
+needs the operator's GitHub App. What is left is for the operator (tasks T013, T016, T030, T043 and
+T071) and what the convergence of 2026-12-26 found (tasks.md, phase 38). Each section says how a
+part is used and checked.
 
 ## 1. What can be checked today
 
@@ -12,6 +13,7 @@ cd tests/invariants
 python -m pytest test_openai_compat.py              # the proofs of phase 1 (INV-IAM-10, INV-INF-08 to 14, INV-TRN-03), T048 (INV-INF-15) and T076 (INV-INF-16)
 python -m pytest test_coding_agent.py               # the proofs of phase 2a (INV-COD-01 to 11, INV-COD-18, PI-16)
 python -m pytest test_coding_egress.py              # the proofs of phase 2b (INV-COD-14 to 17)
+python -m pytest test_coding_*.py                   # every proof of the coding agent (INV-COD-01 to 55)
 python mutation/run_kill_list.py --context accounting --context identity --context training
 python mutation/run_kill_list.py --context coding   # as an ordinary user, not root
 python -m pytest -m "not mutation"                  # the whole suite without the mutants
@@ -54,6 +56,11 @@ OpenHands: in its LLM settings, custom model `openai/projectdavid/ergo-1.0`, bas
 `https://<core-host>/v1`, API key `$PD_KEY`. Every call is billed to the key's owner like a Run's
 call, and shows in `GET /v1/usage` (where the operator has turned usage persistence on) without a
 Run id.
+
+`reasoning_effort` (`reasoning.effort` on Responses) is taken where the model reasons; `GET /v1/models`
+says which models do (`supports_reasoning_effort`) and, where a model lists its values, which
+(`supported_reasoning_efforts`): send one of those. For a model that lists none, send `low`, `medium`
+or `high` (other values are not refused there yet: task T237).
 
 Codex speaks only OpenAI's Responses API (research O36), which the route serves at
 `POST /v1/responses` since T048 ([contracts/responses-api.md](contracts/responses-api.md)). In
@@ -174,6 +181,10 @@ declaration, and the model is told it:
 ```python
 tools=[{"type": "coding", "mode": "build", "test_command": "python -m pytest -q tests"}]
 ```
+
+For a model that lists the reasoning efforts it takes, a coding Run takes one from the call
+(`stream_events(..., reasoning_effort=...)`), else from the Run (`create_run`), else from the Assistant
+(spec.md, FR-114). For any other model, Ergo 1.0 among them, a call that names one is refused.
 
 With `CODING_REVIEW=on` (off by default, T236), once before a Run ends, while at least eight steps are left, the
 platform has the change read by a call of the model that sees only what you asked for and the change (tasks T222 and
@@ -640,7 +651,8 @@ that is still running (INV-COD-34).
 
 ## 7. Change the design
 
-Edit the documents in this folder. When a phase is built, its rules move from
-[contracts/proposed-invariants.md](contracts/proposed-invariants.md) into the catalogue with their
-tests and mutants, the specs of the contexts it touches are updated, and `python render_contracts.py`
+Edit the documents in this folder. Every phase is built, so a new rule goes into the catalogue
+(`tests/invariants/invariants.yaml`) with its tests and mutants in the same change (the first ones were
+drafted in [contracts/proposed-invariants.md](contracts/proposed-invariants.md)), the specs of the
+contexts it touches are updated, and `python render_contracts.py`
 (in `tests/invariants`) regenerates the contracts, as for every catalogued context.

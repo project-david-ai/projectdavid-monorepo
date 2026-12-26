@@ -7,7 +7,8 @@ used to plan remediation
 
 **Feature**: [spec.md](../spec.md)
 
-**Note**: Reviewed by the author against the code on `dev` at 25af2f7.
+**Note**: Reviewed by the author against the code on `dev` at 25af2f7, and FR-003 to FR-012 on
+2026-12-26 at e0e16e4.
 
 **Review Ownership**: A maintainer confirms each item when reviewing the pull request.
 
@@ -23,8 +24,10 @@ quality. It does not mean implementation work is complete.
 
 ## Requirement completeness
 
-- [x] CHK005 Every functional requirement names the invariant that makes it testable
-- [x] CHK006 Every acceptance scenario that fails today names its gap
+- [ ] CHK005 Every functional requirement names the invariant that makes it testable (FR-003 to
+  FR-012 have none yet; their tasks are in [tasks.md](../tasks.md), Phase 5)
+- [ ] CHK006 Every acceptance scenario that fails today names its gap (User Stories 3 and 4 name
+  tasks; their findings are not registered)
 - [x] CHK007 No `[NEEDS CLARIFICATION]` markers remain
 
 ## Testability and traceability

@@ -75,7 +75,9 @@ and never sends a byte of its own into the tunnel after its answer.
 | `504` with `Gateway-Refusal: timeout` | no connection within 10 seconds | the HTTP client's connect timeout, as today |
 
 A tunnel that a bound cuts closes both sides; Core's client sees a closed connection, as from a
-server that hung up.
+server that hung up. At e0e16e4 the bound's text is raised by Core's transports but is not what a
+model reads: a web read answers that the address is not public and an MCP call names the failure's
+class (spec 017, T027).
 
 ## 4. SearxNG's socket (`search.sock`)
 
@@ -121,7 +123,10 @@ One JSON line per tunnel on the plane's standard output, when the tunnel ends or
 
 Never a path, a query, a header value other than the head's own fields, a body or a bearer token.
 The host is the origin's host name that Core sent (for search, the target name), cut to 253
-characters; the plane does not use it to decide anything for Core's tunnels.
+characters; the plane does not use it to decide anything for Core's tunnels. Refusals with the
+outcome `bound` are written at most once a second for each socket, and the line then carries `count`,
+the number it stands for, with the owner, Run and host of the last of them (from dev at e0e16e4;
+spec 017, FR-015 and T028).
 
 ## 7. Core's side (`INV-GWY-01`)
 

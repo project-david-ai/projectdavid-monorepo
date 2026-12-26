@@ -214,7 +214,8 @@ message, and is kept or summarised with it.
   smaller. A managed model that reasons may take 16,384 tokens more, up to its cap: its host counts the
   reasoning as output, and a summary that this has used up is none (tasks T134).
 - A managed model is asked with what the registry says of it, its effort among that, so that no family is
-  forgotten; until T134 Ergo's calls for a summary were refused by Core's own transport (GAP-110).
+  forgotten; until T134 Ergo's calls for a summary were refused by Core's own transport (GAP-110). That effort
+  is the registry's default, never the Run's (spec.md, FR-114).
 - The call is told what the user asked for, the task and the Run's request (at most 12,000 characters of each),
   behind the transcript and marked as data (tasks T227): these head messages stay in the context and are not in what
   is summarised, and a summary that did not see them said that the task was unknown.

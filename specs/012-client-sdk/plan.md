@@ -1,6 +1,6 @@
 # Implementation Plan: Client SDK (published language consumer)
 
-**Branch**: `012-client-sdk` | **Date**: 2026-12-10 | **Spec**: [spec.md](spec.md)
+**Branch**: `012-client-sdk` | **Date**: 2026-12-10, updated 2026-12-26 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `/specs/012-client-sdk/spec.md`
 
@@ -17,7 +17,8 @@ task in `packages/sdk` (2026-12-12), so PI-11 is enforced. The shared method is 
 **Language/Version**: Python 3.12 for the suite; the SDK requires Python 3.10 or later
 
 **Primary Dependencies**: `packages/sdk/src/projectdavid/utils/run_monitor.py` (`HttpRunMonitor`);
-the status vocabulary from `projectdavid_common` (`enums.py::StatusEnum`)
+the status vocabulary from `projectdavid_common` (`enums.py::StatusEnum`); the package requires
+`projectdavid_common>=0.84.1` and imports `ReasoningEffort`, which 0.85.0 added (T024)
 
 **Storage**: none (client side)
 
@@ -37,12 +38,12 @@ strict expected failure
 changes `packages/sdk` on the maintainer's request to close every gap (2026-12-12); offline
 
 **Scale/Scope**: 2 aggregates (RunMonitor, CommandLineClient), 1 process and 1 aggregate invariant,
-2 gaps (closed)
+2 gaps (closed), 1 convergence task of 2026-12-26
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.0.0.*
+v8.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|

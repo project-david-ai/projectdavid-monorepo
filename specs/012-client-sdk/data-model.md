@@ -35,6 +35,12 @@ The server publishes `StatusEnum` values as strings. For runs, which the SDK rea
 same in runs, the ledger, the reconciler and erasure (INV-ARC-02 in
 [001](../001-platform-baseline/spec.md)).
 
+## Request values of the published language
+
+`reasoning_effort` on an assistant and on a run is one of `none`, `low`, `medium`, `high`, `xhigh`
+or `max` (`projectdavid_common`, `ReasoningEffort`); a client sends it only when its caller gives
+it (from `dev` at e0e16e4).
+
 ## Relationships to other contexts
 
 Conformist downstream of Run execution ([005](../005-run-execution/spec.md)): it adopts the

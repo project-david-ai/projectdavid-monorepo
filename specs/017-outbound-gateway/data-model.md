@@ -67,7 +67,8 @@ SearxNG keeps no state in the platform's stores (no Redis), and reads its secret
   the search socket (tunnels at once, per minute, bytes, lifetime, idle time).
 - **RecordLine** `agent_egress_tunnel`: `plane`, `purpose`, `owner`, `run`, `host` (the origin's
   host name for Core's tunnels, the target name for search; at most 253 characters), `address_class`,
-  `port`, `outcome`, `bytes_in`, `bytes_out`, `seconds`.
+  `port`, `outcome`, `bytes_in`, `bytes_out`, `seconds`, and on a line for refusals over a bound that
+  stands for more than one, `count` (from dev at e0e16e4; its attribution: spec FR-015).
 - **Mode** (Core): `gateway` (nothing set) or `direct` (`AGENT_EGRESS_UNSAFE_DIRECT=true`).
 
 ## Settings

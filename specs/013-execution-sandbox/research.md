@@ -314,6 +314,20 @@ a product that was not run here is marked "documentation".
 - **Cost**: until T031 or that end state, each such control needs one hand step in every deployment
   that keeps a compose file of its own.
 
+### D17. A release image carries gVisor, and the build says which one
+
+Recorded on 2026-12-26 from `dev` at e0e16e4; the changes were made without a specification.
+
+- **Decision**: release builds pass no build argument to the sandbox image, so the Dockerfile's
+  default (`INSTALL_GVISOR=true`) applies; the build fails unless `runsc --version` names the pinned
+  release (06da249). (FR-014)
+- **History**: c4ca317 (2026-12-16) made release builds pass `INSTALL_GVISOR=false` for a
+  direct-Python baseline; 1f9fd12 (2026-12-17) removed the argument. The suite did not notice either
+  change, because INV-SBX-09 reads the Dockerfile and the compose files, not the release workflows
+  (T054). The build-time smoke test of that baseline (`docker/sandbox/smoke_legacy.py`, which runs
+  one script under `none` with the acknowledgement, in the build only) remains.
+- **Not inspected**: the published images themselves.
+
 ## Open questions
 
 - What does production run today (`DISABLE_FIREJAIL`, `SANDBOX_RUNTIME`), and can its host run
@@ -328,3 +342,5 @@ a product that was not run here is marked "documentation".
   to the boundary of D15 (T029)?
 - Which network should the computer shell get once the coding agent's egress proxy exists (T028), and
   which credential should the sandbox hold in place of the admin key (T027)?
+- How many executions and shells may one owner run at a time, how much disk may their run workspaces
+  hold together, and which context owns that rule (threat model R10, T052)?

@@ -356,7 +356,9 @@ the rows. Rules: INV-COD-29; the proxy's side is INV-COD-30.
   stop sequences, and the names of the parameters accepted and not applied.
 - **ManagedModelCard** (in `accounting`): an entry of the managed registry: family, completion cap,
   context window (from the maintainer's data or, until it gives one, the provider's documentation
-  or a live check), public, vision, tools, reasoning-effort and `stop` support.
+  or a live check), public, vision, tools, reasoning effort (the default, and since commit 421067f
+  `supported_reasoning_efforts`, the values it takes, listed for Kimi K3 and K3.1 alone; spec.md, FR-113)
+  and `stop` support.
 - **ModelLimits** (in `accounting`): the context window and the completion cap of a model outside the
   managed registry: the window from its deployment's record (`max_model_len`) when it has one, else
   from the operator's map (`MODEL_LIMITS`); the cap from that map, else 4,096. The route lists and
@@ -411,7 +413,9 @@ the platform's: since T222 the one reading of a change, which runs nothing and h
 releases before T233 also the run of the project's tests, whose exit code is 0 when the check passed and 1 when
 it did not), and
 since T141, for what a Run asks outside its session, `web_search`, `web_read`, `web_scroll`, `web_find` and
-`mcp_call`, which have no exit code. No event holds a command, a path, file
+`mcp_call`, which have no exit code; and since T216 and T217 `skill` and `tasks`, for `invoke_skill` and
+`task_tracker` (`harness/vocabulary.py`, `CODING_ENGINE_OPERATIONS`), which change nothing in the workspace and
+wait for no yes. No event holds a command, a path, file
 content, output, a summary's text, an error text, a host name or the name of a repository or a
 branch; the proxy's log lines (phase 2b) hold the host but never a path, a query, a header value or
 a body, and the git proxy's (phase 2c) the repository's id and the commit ids but never a token, a
@@ -454,11 +458,14 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 - Through the workspace routes: sizes and times only; the content leaves only as an exported file of
   the owner.
 
-## Settings (proposed names and defaults; measured before they are fixed)
+## Settings (names and defaults as built)
+
+Not every name stands in the env examples yet (tasks T240).
 
 | Setting | Default | Contract |
 |---|---|---|
 | `OPENAI_COMPAT_ENABLED` | `false` | chat-completions |
+| `ANTHROPIC_COMPAT_ENABLED` (T076) | `false` | anthropic-messages |
 | `OPENAI_COMPAT_MAX_BODY_BYTES` | 4 MiB | chat-completions |
 | `OPENAI_COMPAT_MAX_MESSAGES` | 4,096 | chat-completions |
 | `OPENAI_COMPAT_MAX_TOOLS` | 128 | chat-completions |

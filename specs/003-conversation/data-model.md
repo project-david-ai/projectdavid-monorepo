@@ -14,7 +14,7 @@ against the thread's owner, so messages live inside this boundary.
 | Field | Meaning | Rule |
 |---|---|---|
 | `id` | server-assigned id | |
-| `owner_id` | the creator | fixed at creation, never reassigned (INV-CNV-01) |
+| `owner_id` | the creator | fixed at creation, never reassigned (INV-CNV-01); emptied by the foreign key when the owner's account is erased (from dev at e0e16e4: every participant then passes the owner check, GAP-151) |
 | participants (`thread_participants`) | users the owner added; includes the owner | read access only (INV-CNV-02); the owner's `participant_ids` replaces the list on update and the owner always stays in it (INV-CNV-01) |
 | `meta_data` | owner-editable JSON | stored as sent at creation; every accepted change persists, and every detailed read reports the owner (INV-CNV-01; GAP-11 and GAP-12, closed) |
 | `tool_resources`, `created_at`, `object` | descriptive | |
@@ -31,6 +31,10 @@ against the thread's owner, so messages live inside this boundary.
   the authenticated principal, whatever the body names; only the run engine records an assistant
   as the sender of its replies (INV-CNV-07; GAP-03, closed).
 - Lists are ordered by `sequence_no` (INV-CNV-08).
+- (from dev at e0e16e4) `thread_id` has no foreign key and no index, in the ORM and in the
+  migrations, so every history statement reads the whole table (GAP-155). A reply that the engine
+  writes carries its Run's id; a tool message that it writes carries neither a sender nor a Run
+  (GAP-159 of [002](../002-identity-access/spec.md)).
 
 **History in Redis** (a copy, no entity of its own; `thread:<thread id>:history`, written by
 `cache/message_cache.py` and `routers/messages_router.py`): the thread's messages as the model path
@@ -40,6 +44,8 @@ It expires an hour after a Run last wrote to it (`REDIS_HISTORY_TTL_SECONDS`). A
 copy that is there; a read that finds none loads the thread from `messages`, which stays the record, and
 writes the copy (INV-CNV-10; GAP-89 closed 2026-12-23). A Run's later calls, every call of a coding Run
 or to a managed vision model, and a call whose copy holds a message with an attachment read the database.
+Deleting a thread removes the copy; deleting one message does not change it (from dev at e0e16e4,
+GAP-153).
 
 ### Scratchpad (root)
 
@@ -53,11 +59,28 @@ or to a managed vision model, and a call whose copy holds a message with an atta
 The one-per-thread rule is held twice: a service check in `scratchpad_resource_service.py` and a
 unique constraint on `scratchpads`. Mutant M-CNV-11 removes both.
 
+**Working data** (from dev at e0e16e4, no entity of its own; `cache/scratchpad_cache.py`): the
+`content` string and the ledger of `entries` live in Redis as `scratchpad:<owner>:<id>:content` and
+`:entries`, for `REDIS_SCRATCHPAD_TTL_SECONDS` (86400) after the last write; no size limit. Deep
+Research still writes a notebook under `scratchpad:<thread id>:notebook`. Deleting the scratchpad
+purges the first two; deleting the thread cascades to the row and leaves the keys to their TTL.
+
+## Routes (from dev at e0e16e4)
+
+| Route | Who |
+|---|---|
+| `POST /v1/threads`, `GET`, `PUT`, `DELETE /v1/threads/{id}`, `PUT .../metadata` | owner; participants read (403 on a change) |
+| `GET /v1/threads/user/{own id}`, `.../records` | the key's own user (404 for any other) |
+| `POST /v1/messages`, `/messages/tools`, `/messages/assistant`; `GET`, `DELETE /v1/messages/{id}`; `GET /v1/threads/{id}/messages`, `.../formatted_messages` | the thread's owner |
+| `POST`, `GET /v1/scratchpads`; `GET`, `PATCH`, `DELETE /v1/scratchpads/{id}`; `.../content`, `.../entries`, `.../clear`; `GET /v1/threads/{id}/scratchpad` | the owner |
+
+No message is updated through the API (there is no update route).
+
 ## Relationships to other contexts
 
 | Context | Relationship |
 |---|---|
-| Identity and access ([002](../002-identity-access/spec.md)) | Upstream: supplies the authenticated owner; erasure deletes the user's messages by `sender_id` |
+| Identity and access ([002](../002-identity-access/spec.md)) | Upstream: supplies the authenticated owner; erasure deletes the user's messages by `sender_id`, by Run and by the threads that are the owner's alone |
 | Knowledge ([008](../008-knowledge/spec.md)) | Upstream: attachments must be live files of the author |
 | Run execution ([005](../005-run-execution/spec.md)) | Downstream: runs execute on a thread and write assistant and tool messages |
 | Agent configuration ([004](../004-agent-configuration/spec.md)) | Messages reference the assistant that wrote them |
@@ -67,9 +90,13 @@ unique constraint on `scratchpads`. Mutant M-CNV-11 removes both.
 - Thread: created (owner + participants + metadata) -> updated by the owner (metadata, tool
   resources, participants; nothing else is applied) -> deleted by the owner. No
   status field; deletion removes the thread and, through foreign keys, its scratchpad.
-- Message: written once by the owner or by a run; tool and assistant messages carry run linkage.
+- Message: written once by the owner or by a run, never updated; an assistant reply of the engine
+  carries its Run; a tool message of the engine carries none. Deleted by the owner, with its
+  thread, or by erasure.
 - History in Redis: made by the first read -> appended to by every message while it lasts -> gone an hour
   after a Run last wrote to it -> made again by the next read.
+- Retention (from dev at e0e16e4): the thread purge removes a never-used thread after seven days
+  and a thread without an owner, with its messages, after thirty, both counted from creation.
 
 ## Locks (proved on MySQL)
 

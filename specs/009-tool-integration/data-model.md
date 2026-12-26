@@ -3,7 +3,9 @@
 Reverse-engineered from `packages/orm` (`models.py`), `packages/common` (`mcp_schemas.py`) and
 Core's `outbound_network_policy.py`, `mcp_registration_service.py`,
 `orchestration/mcp_outbound_transport.py` and `web_reader.py`. Invariant ids refer to
-[contracts/invariants.md](contracts/invariants.md).
+[contracts/invariants.md](contracts/invariants.md). Extended on 2026-12-26 from `dev` at e0e16e4 with
+`tool_invocation_service.py`, `clients/platform_tool_billing_bridge.py`, `mixins/file_search_mixin.py`,
+`mixins/web_search_mixin.py` and `native_execution_service.research_control`.
 
 ## Aggregates
 
@@ -24,9 +26,9 @@ server `168.63.129.16`, and anything that is not an address (INV-TOL-01).
 | Field | Meaning | Rule |
 |---|---|---|
 | `owner_id` | owner | owner-scoped (INV-TOL-03) |
-| `url`, `normalized_url` | as given and canonical | case, default port and fragment do not create a new endpoint (INV-TOL-02) |
-| `identity_key` | SHA-256 of transport and normalised URL | unique with `owner_id` (`uq_mcp_registration_owner_identity`): registration is idempotent; other authentication on the same endpoint conflicts |
-| `transport`, `auth_type`, `credential_id`, `timeout_seconds`, `enabled` | how to connect | the secret lives in an encrypted Credential |
+| `url`, `normalized_url` | the canonical URL (both columns hold it; what was typed is not kept) | case, default port and fragment do not create a new endpoint (INV-TOL-02) |
+| `identity_key` | SHA-256 of transport and normalised URL | unique with `owner_id` (`uq_mcp_registration_owner_identity`): registration is idempotent; another authentication type on the same endpoint conflicts |
+| `transport`, `auth_type`, `credential_id`, `timeout_seconds`, `enabled` | how to connect | the secret lives in an encrypted Credential; `streamable_http` only; a timeout above 0 and at most 300 seconds (30 by default) |
 | `name`, timestamps | description | |
 
 Destination rule (`resolve_mcp_destination`, INV-TOL-04): HTTPS only for public endpoints; every
@@ -35,7 +37,49 @@ exact origin and the networks it may resolve to.
 
 **AssistantMcpTool** rows (owned by the Assistant aggregate,
 [004](../004-agent-configuration/data-model.md)) point back to the registration that manages
-them.
+them. Each holds the remote name, a canonical id and the name the model sees (`server__tool`, at most 64
+characters, hashed where two would collide). The registration's life (from dev at e0e16e4):
+
+| Act | Rule |
+|---|---|
+| register (`POST /v1/mcp/servers`) | one per owner and identity key; the form of the URL only, no network; the same authentication type returns the existing row, another type conflicts |
+| look up tools (`GET .../tools`, one page a call), attach (every page) | Core connects under the destination rule; 502 names a failure by its class; attaching reads at most 100 pages and refuses a repeated cursor |
+| update (`PATCH`) | name, timeout, enabled only; a disabled one cannot be looked up or attached, and a Run of an Assistant that uses it fails before it starts (T027) |
+| replace the token (`PUT .../credential`) | bearer only, 409 otherwise and where the credential is shared |
+| delete | attachments, their tool definitions and the unreferenced credential go with it |
+
+## ToolInvocationAttempt (table `tool_invocation_attempts`, from dev at e0e16e4)
+
+One metered call of a platform tool (only `file_search` today). Created by migration `a7c9e2f14b83`, whose
+downgrade refuses while the table holds rows. It is described as a SQLAlchemy `Table` in
+`services/tool_invocation_service.py` and is not part of the ORM package.
+
+| Field | Meaning |
+|---|---|
+| `attempt_id` (primary key) | 32 hex characters made by Core for the call |
+| `owner_user_id`, `run_id`, `thread_id`, `assistant_id`, `action_id` (unique), `tool_call_id` | whose call it was |
+| `tool_name` | `file_search` |
+| `price_version` | the version that the billing service admitted it under, null before admission |
+| `stores_requested`, `stores_succeeded`, `stores_failed`, `result_count` | what happened; never a query or a result |
+| `terminal_status`, `billing_outcome` | `pending`/`pending`, then exactly one of `completed`/`billable`, `failed`/`non_billable_failure`, `cancelled`/`cancelled` (check constraint) |
+| `started_at_us`, `finished_at_us` | microseconds |
+
+```text
+pending ──(≥1 store answered)──> completed/billable ──> settle
+   │──(every store failed, admission failed, hard failure)──> failed/non_billable_failure ──> release
+   │──(402 at admission)──> failed/non_billable_failure (nothing held)
+   └──(cancelled during retrieval)──> cancelled/cancelled ──> release
+```
+
+Writes are short transactions of their own; `finalize` locks the row, is idempotent for the same outcome
+and refuses another. A cancellation during admission and a closed stream leave the row `pending` (T022),
+nothing retries a settle or a release that failed or finishes a dead worker's row (T023), and the row is
+not tied to the erasure fence (T029). Account erasure does not remove these rows: they are the evidence
+of billed use and hold ids only; how long they are kept is the operator's.
+
+**The bridge to the billing service** (`/internal/platform-tools/v1/`): `admit` (user, attempt, tool,
+Run, Action) answers the price version and the amount it holds; `settle` answers the amount charged;
+`reject` answers `released`. Core checks each answer's exact fields and never computes an amount.
 
 ### McpConnection (session)
 
@@ -78,6 +122,28 @@ The first navigation is fetched before the browser opens it, so the browser open
 of its redirects and the page keeps the right base URL. Cookies of a read live in the egress,
 judged against the URL the page asked for, never against the pinned address.
 
+## Outcomes and limits of a web read (from dev at e0e16e4)
+
+A failed read is one of the fixed codes of FR-015, never the remote page. A title that says "not found",
+"access denied" or "just a moment" under status 200 is an error document; fewer than 50 characters are
+empty content. A `sec.gov` host is read only with the operator's contact in the `User-Agent`
+(`PROJECTDAVID_SEC_CONTACT`). The text is cached in chunks of 4,000 characters per tenant
+(`web_session:v4:`, [015](../015-execution-authority/data-model.md)); a page search returns at most 15
+snippets; three scrolls of one address are allowed within one call of the engine. What is not bounded: the
+size of the document that a page's scripts build, its conversion to text, and the length of a page search
+(T024, T026). The browser of the shipped compose files takes 10 sessions for the whole deployment, with no
+share per tenant (T028).
+
+## ResearchBudget (from dev at e0e16e4)
+
+Counted from the execution ledger's events of the current attempt of a research tree's first Run, under a
+lock of that Run: `research_tool_admitted` (the digest of the tool and its arguments),
+`research_retrieval` (success or failed, by the digest of the address), `research_search_blocked`,
+`research_excerpt` (the message that holds the text, and a digest of address and text) and
+`research_synthesis`. The limits are those of FR-020. A quarantined account is refused; a terminal Run
+or tree ends the call as cancelled. The evidence that a report may use is read back from the stored
+messages, checked against the digest, at most 6,000 characters a source and 24,000 in all.
+
 ## The log of a search or a web read (INV-TOL-06)
 
 What a Run searched for and read is in its thread. Core's log has none of it:
@@ -101,3 +167,5 @@ it, which can quote an answer that it cannot read (INV-COD-10 of [016](../016-co
 | Agent configuration ([004](../004-agent-configuration/spec.md)) | Downstream: MCP registrations manage assistants' MCP tools |
 | Run execution ([005](../005-run-execution/spec.md)) | Customer: runs call MCP tools and the web reader |
 | Inference accounting and credentials ([007](../007-inference-accounting/spec.md)) | Shares the Credential aggregate for MCP authentication |
+| Execution ledger ([006](../006-execution-ledger/spec.md)) | Holds the events that research budgets are counted from |
+| The operator's billing service | Outside the platform: prices, balances and holds of metered tools |

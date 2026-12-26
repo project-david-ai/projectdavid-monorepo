@@ -81,3 +81,9 @@ their proposed answers. What the build changed from the design is in research.md
 - M5 the search host list (proposed) or any public host at port 443
 - M6 the later steps stay design only (proposed)
 - M7 web reads to any port, as today (proposed), or a refused list
+
+## Phase 2: Convergence (2026-12-26)
+
+- [ ] T027 MEDIUM [US4] Tell the model and the caller that a bound was reached, per FR-012 and US4 acceptance 1 (contradicts): `apps/core/src/api/entities_api/services/web_reader.py:331-333` answers every `OutboundPolicyError`, the plane's "limits were reached" included, with "The web reader only fetches public internet addresses; this URL is not permitted", and `orchestration/mcp_tool_executor.py:165-200` answers an MCP call with the class name only (probe: a plane double that refuses with `429 bound` made a web read answer with the public-address refusal; the MCP path read). Done when: a web read that fails on a bound and an MCP call that fails on a bound each give the model one fixed text for a bound, which says nothing of the address or the owner, and a test drives each path through a plane that refuses with `bound`.
+- [ ] T028 LOW [US4] Count refusals over a bound under their own owner, per FR-015 and INV-GWY-04 (partial): `apps/core/src/api/entities_api/agentegress/plane.py:605-616` keeps one counter per socket and `:623-651` writes it on the next line with that refusal's owner, Run and host, and the last refusals of a burst are never written (probe: owner B's one line carried `count` 100, 99 of them owner A's; 50 refusals at the end of a burst were written nowhere). Done when: counters are kept per owner (and Run where the line names one), a pending count is written when the second ends and at stop, the contract's field list names `count`, and a test shows two owners' bursts counted apart.
+

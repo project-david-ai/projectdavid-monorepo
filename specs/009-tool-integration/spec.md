@@ -4,7 +4,10 @@
 
 **Created**: 2026-12-10
 
-**Status**: Baseline (reverse-engineered from the existing code; not a new feature)
+**Status**: Baseline (reverse-engineered from the existing code; not a new feature). Extended on
+2026-12-26 from `dev` at e0e16e4: the platform tool invocation ledger and its billing hooks, the
+outcomes and limits of a web read, the retrieval budgets of a research tree and the life of an MCP
+registration. Requirements that the code does not yet keep say so and name their task.
 
 **Input**: The Tool integration bounded context of the platform baseline
 ([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
@@ -18,6 +21,13 @@ the invariants `INV-TOL-01` to `INV-TOL-07` and the process invariant `PI-06` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_tooling.py`, and INV-TOL-06 and INV-TOL-07 in `test_coding_outside.py`. Where the code
 does not keep a rule, the rule still stands and the shortfall is a registered gap.
+
+Three parts were added after the baseline without a specification and are described here from the code
+(from dev at e0e16e4): where the operator charges for platform tools, Core admits, records and reports
+each `file_search` call ([User Story 5](#user-story-5---a-platform-tool-call-is-admitted-recorded-and-charged-once-priority-p1));
+a web read answers each failure with a fixed code, and the retrieval of a research tree is budgeted
+([User Story 6](#user-story-6---the-web-reader-says-what-happened-and-research-stays-within-its-budgets-priority-p2)).
+Their proofs are Core's own unit tests; no invariant of the catalogue covers them yet.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -91,13 +101,15 @@ being erased (GAP-120 was medium; closed 2026-12-23).
 
 1. **Given** two spellings of one endpoint (case, default port, fragment), **When** the same
    owner registers both, **Then** they are one registration; another port, path or owner makes
-   another registration, and the same endpoint with other authentication conflicts
-   (INV-TOL-02).
+   another registration, and the same endpoint with another authentication type conflicts
+   (INV-TOL-02). With the same type the existing registration is returned as it is: another
+   token is taken only by the credential route.
 2. **Given** A's registration, **When** B reads, changes or deletes it, **Then** B is refused
    (INV-TOL-03).
 3. **Given** a plain-HTTP public endpoint, or a DNS answer with any non-public address among
-   public ones, **When** it is registered or connected, **Then** it is refused unless the
-   operator allow-list names its exact origin and networks (INV-TOL-04).
+   public ones, **When** Core connects to it (to look up its tools, to attach them or to call one),
+   **Then** it is refused unless the operator allow-list names its exact origin and networks
+   (INV-TOL-04). Registration itself checks only the form of the URL and resolves nothing.
 4. **Given** an open MCP session, **When** a request goes to another origin or would resolve DNS
    again, **Then** it is blocked; the original Host and SNI are kept on the pinned address
    (INV-TOL-05).
@@ -108,6 +120,11 @@ being erased (GAP-120 was medium; closed 2026-12-23).
 6. **Given** a Run that waits for a tool of its caller's, **When** its answer comes within an hour, **Then** the
    Run goes on in the session that it had; an hour without a call ends the session, and a call that comes
    later opens a new one (INV-TOL-07).
+7. **Given** a registration, **When** its owner changes it, **Then** an update takes a name, a timeout and the
+   enabled flag and nothing else; a bearer token is replaced only by `PUT /v1/mcp/servers/{id}/credential`;
+   deleting it removes its attachments, their tool definitions and its credential if nothing else uses it;
+   and only the owner of an Assistant attaches or detaches tools (for a protected Assistant, the protected
+   key's rule) (from dev at e0e16e4).
 
 ---
 
@@ -136,6 +153,72 @@ closed 2026-12-23).
    back, **Then** Core's log says that it did and how long the text is, and holds nothing of the text
    (INV-TOL-06; GAP-118, closed).
 
+---
+
+### User Story 5 - A platform tool call is admitted, recorded and charged once (Priority: P1)
+
+*From dev at e0e16e4.* An operator can charge for platform tools through a service of its own. Core
+holds no price and no balance: it records each `file_search` call in a ledger of its own, asks the
+operator's billing service for admission before it retrieves anything, records the outcome and then
+asks the service to settle the hold or to release it. With the switch off, which is the default,
+nothing of this happens.
+
+**Why this priority**: it is money. A hold that is never released takes from what a tenant can spend,
+and a retrieval without an admission is work that nobody pays for.
+
+**Independent Test**: `cd apps/core && python -m pytest tests/unit/test_platform_tool_billing.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** the transport is off, **When** a Run calls `file_search`, **Then** it searches as before, with
+   no ledger row and no request to a billing service.
+2. **Given** the transport is on and the service admits, **When** at least one store answers, also with no
+   hit, **Then** the attempt is recorded as completed and billable before Core asks to settle it; **When**
+   every store fails, **Then** it is recorded as failed and not billable and Core asks to release it.
+3. **Given** the service refuses for want of credit (402), **Then** nothing is retrieved, the model is told
+   that the credit is not enough, and the attempt is recorded as failed and not billable.
+4. **Given** the service cannot be reached, answers anything but 200 or answers a malformed body, **Then**
+   nothing is retrieved, the model is told that billing authorisation failed, and Core asks to release what
+   may have been held.
+5. **Given** an administrator, **When** they ask for `GET /v1/tool-invocations/{attempt_id}`, **Then** they
+   get the record; any other key gets 403.
+6. **Given** a call whose client goes away, whose deadline passes or whose process stops, **When** the hold
+   was asked for, **Then** the attempt reaches one outcome and the hold is settled or released (not met at
+   e0e16e4: T022, T023).
+
+---
+
+### User Story 6 - The web reader says what happened, and research stays within its budgets (Priority: P2)
+
+*From dev at e0e16e4.* A model that reads a page learns why a read failed, in words that the platform
+wrote, so that it looks elsewhere instead of repeating itself. In a research tree (the supervisor of a Deep
+Research Run and its workers) the platform bounds the retrieval itself and accepts as evidence only what
+was read and stored.
+
+**Why this priority**: a failing page that a model retries, and a research tree that never stops, spend the
+tenant's money and the platform's shared browser and search service.
+
+**Independent Test**: `cd apps/core && python -m pytest tests/unit/test_web_acquisition.py
+tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a page that answers with a challenge, 401, 403, 451, 404, 410, 429, 408, 504 or another error
+   status, an error document under status 200, too little text, a time-out or a failed render, **When** it
+   is read, **Then** the model gets the fixed code of that case and no word of the remote page.
+2. **Given** a `sec.gov` address and no contact of the operator (`PROJECTDAVID_SEC_CONTACT`), **When** it is
+   read, **Then** no request is sent and the model is told that the source needs that contact.
+3. **Given** a research worker that has searched three times since its last read, **When** it searches
+   again, **Then** the search is refused and it is told to read a page first; a second search that it is
+   refused closes its retrieval.
+4. **Given** a research tree past a budget (FR-020), **When** it asks for another tool, **Then** the tool is
+   refused with the reason; once the tree's deadline, its call budget or a Run's retrieval is closed, that
+   Run goes on to its report.
+5. **Given** a research Run, **When** it scrolls past the first page of an address that it has not
+   searched, **Then** the scroll is refused.
+
+---
+
 ### Edge Cases
 
 - DNS rebinding: a name that resolves public at registration and private later is defeated by
@@ -161,6 +244,14 @@ closed 2026-12-23).
 - A Run whose state cannot be read at its end keeps its sessions until their hour is over: ending the session
   of a Run that only waits for its caller would lose what the server keeps for it.
 - Real network traffic, the headless browser and DNS are replaced by stand-ins in the suite.
+- A page's scripts can grow its document far beyond what was fetched. The conversion to text, the search
+  in the cached text and the read of an MCP result run in the one process and event loop that serve every
+  tenant, and are not bounded (from dev at e0e16e4: T024 to T026).
+- An owner who disables a registration that an Assistant uses: the Assistant's Runs fail before they
+  start and stay `queued` until the purge of stuck Runs removes them (from dev at e0e16e4: T027).
+- A scroll or a page search outside research has no search-first rule; three scrolls of one address are
+  the limit within one call of the engine (the counts are kept in memory).
+- Only `file_search` is metered. The HTTP search route of a vector store is a different path and is not.
 
 ## Requirements *(mandatory)*
 
@@ -188,6 +279,55 @@ closed 2026-12-23).
   however the Run ended, and MUST hold up neither the Run nor the erasure of its account. A Run that waits for
   its caller MUST keep it, for an hour without a call at most. Invariant: INV-TOL-07 (since 2026-12-23, when
   GAP-120 was closed).
+- **FR-009** (billing is the operator's and off by default, from dev at e0e16e4): Core MUST meter a
+  platform tool only when `PLATFORM_TOOL_BILLING_TRANSPORT_ENABLED=true`. The billing service's URL MUST
+  be HTTPS (HTTP only with `PLATFORM_TOOL_BILLING_ALLOW_DEV_HTTP=true`), its secret a file of 64 hex
+  characters that differs from the other bridges' secrets; a request follows no redirect, takes no proxy
+  from the environment, times out (5 seconds to connect, 15 for a read or a write) and is not repeated
+  within the call. Core MUST hold no price and no balance.
+- **FR-010** (admission first): With billing on, Core MUST record a pending attempt and obtain the
+  service's admission before it retrieves anything, and any failure of either MUST stop the retrieval. A
+  402 MUST be told apart from every other failure.
+- **FR-011** (one outcome): Every attempt MUST reach exactly one of completed and billable, failed and
+  not billable, or cancelled, however its call ends, and MUST be recorded before Core asks the service to
+  settle or release; it is billable exactly when at least one store answered. A recorded outcome MUST NOT
+  change. At e0e16e4 not met for a call that is cancelled during admission or whose stream is closed
+  (T022), nor for a process that dies (T023).
+- **FR-012** (the hold ends): A settlement or release that the service did not acknowledge MUST be asked
+  again until it does. An attempt MUST be closed in a worker's place only on proof that its work cannot
+  continue, never on its age alone (constitution II). Not met at e0e16e4: T023.
+- **FR-013** (erasure): A quarantined account MUST NOT get a new hold, checked in the transaction that
+  records the attempt (constitution II). Not met at e0e16e4: T029.
+- **FR-014** (the evidence): `GET /v1/tool-invocations/{attempt_id}` MUST return the record to an
+  administrator only (403 for any other key, 422 for a malformed id, 404 for an unknown one). The record
+  MUST hold ids, counts, the price version and times, and no query and no content.
+- **FR-015** (web outcomes): A web read that fails MUST answer with one of the platform's fixed codes
+  (`WEB_ACCESS_CHALLENGE`, `WEB_ACCESS_DENIED`, `WEB_NOT_FOUND`, `WEB_RATE_LIMITED`, `WEB_TIMEOUT`,
+  `WEB_HTTP_FAILURE`, `WEB_ERROR_DOCUMENT`, `WEB_EMPTY_CONTENT`, `WEB_FETCH_FAILURE`,
+  `WEB_RENDER_TIMEOUT`, `WEB_RENDER_FAILURE`, `WEB_CLIENT_IDENTITY_REQUIRED`) or, where the outbound
+  policy refuses the address, with its refusal; no text of a remote error page. The operator's contact for
+  `sec.gov` MUST be sent to `sec.gov` hosts and to no other (not met across a redirect at e0e16e4: T033).
+- **FR-016** (bounded reading): Converting, storing and searching a page MUST be bounded in size and in
+  time, so that no Run holds up the process that serves every tenant, and the reader's browser sessions
+  MUST NOT all be one tenant's. Not met at e0e16e4: T024, T026, T028.
+- **FR-017** (bounded MCP results): What a tenant's MCP server sends, a tool's result and a list of
+  tools, MUST be bounded before it is held in memory, stored or given to a model. Discovery already stops
+  after 100 pages and at a repeated cursor; sizes are not bounded at e0e16e4: T025.
+- **FR-018** (a registration's life): An update MUST take only a name, a timeout and the enabled flag; a
+  bearer token MUST be replaced only by its own route (409 for another authentication type or a shared
+  credential); deletion MUST remove the attachments, their tool definitions and the credential that
+  nothing else uses; attaching and detaching MUST need the Assistant's owner and the registration's; and an
+  update of an Assistant's tools MUST keep the definitions that a registration manages (409 for a change
+  to one).
+- **FR-019** (a disabled registration): Disabling a registration MUST NOT leave a Run of an Assistant
+  that uses it without an outcome. Not met at e0e16e4: T027.
+- **FR-020** (research budgets, from dev at e0e16e4): In a research tree the platform MUST refuse a tool
+  past any of: 300 seconds since the current attempt of the tree's first Run began (with a hard stop 210
+  seconds later for the supervisor and 90 for a worker), 80 admitted tool calls in the tree, three failed
+  reads in a row of one Run, five delegations, the same call with the same arguments a fourth time, and a
+  read of an address that already failed; and a search by a worker after three searches without a read.
+  Evidence MUST be counted only after the tool's message was stored and its Action completed, and the
+  execution ledger MUST hold only digests and facts, never an address or a text.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -195,6 +335,11 @@ closed 2026-12-23).
   transport, authentication and credential, timeout, enabled flag.
 - **OutboundOrigin** (value object): scheme, lower-cased host, port.
 - **McpConnection** (session): one authorised origin and one pinned address, of one Run, with which it ends.
+- **ToolInvocationAttempt** (aggregate, from dev at e0e16e4): one metered call of a platform tool, bound
+  to one Action, with its owner, its Run, the price version that admitted it, its store counts and its one
+  outcome.
+- **ResearchBudget** (value object, from dev at e0e16e4): what a research tree has spent, counted from the
+  execution ledger's events of the tree's first Run.
 
 Full model: [data-model.md](data-model.md).
 
@@ -212,6 +357,11 @@ Full model: [data-model.md](data-model.md).
   Met on 2026-12-11 (M-TOL-11 to M-TOL-22).
 - **SC-004**: Every outbound path that a tenant or a model can influence goes through
   `outbound_network_policy` (constitution principle VI).
+- **SC-005** (from dev at e0e16e4): With billing on, the billing matrix, the refusal for want of credit,
+  the administrator-only read and the default-off behaviour pass in Core's unit tests, and no attempt
+  stays pending longer than the reconciliation interval (the second part not met: T022, T023).
+- **SC-006**: No single page read, page search or MCP result can hold the event loop of the API for longer
+  than a stated bound (not met: T024 to T026).
 
 ## Assumptions
 
@@ -220,6 +370,8 @@ Full model: [data-model.md](data-model.md).
   cutover); at the maintainer's request the critical fix (GAP-04) landed in `apps/core` here, on
   2026-12-11, because Core fixes and releases now happen in this repository.
 - The operator allow-list is trusted configuration; tenants cannot change it.
+- The billing service that meters platform tools is the operator's. It owns prices, balances and holds;
+  Core only reports what happened (from dev at e0e16e4).
 - Search providers and other outbound integrations that take no tenant- or model-chosen URL are
   out of scope.
 - The code interpreter is not an outbound fetch of the platform: code that a model wrote has no

@@ -19,22 +19,42 @@ ids refer to [contracts/invariants.md](contracts/invariants.md).
 | `created_at`, `updated_at` | clocks | |
 
 Mutation fence (INV-IAM-04): `require_mutable_user` answers 404 for an unknown user and 409 for
-a user with an erasure receipt, inside the caller's transaction. Today it is called by the API
-key, user, assistant, run, execution ledger, usage accounting, vector store and ingestion paths.
+a user with an erasure receipt, inside the caller's transaction. From dev at e0e16e4, it is called
+by the API key service (create, protect, revoke), the user service, the Playground bootstrap, the
+run service, the execution ledger, the native execution service, usage accounting, the coding
+steering, approval and credential services, the vector store routes, the ingestion services and
+the expired-file purge. The thread,
+message and scratchpad services and the other writes of the assistant service (create, update,
+delete, share, unshare) do not call it (GAP-157). Provisioning reads the receipt itself.
 
 ### ApiKey (root)
 
 | Field | Meaning | Rule |
 |---|---|---|
-| `prefix` | 8-character lookup prefix | lookup only; never proof of possession |
+| `prefix` | 8-character lookup prefix | lookup only; never proof of possession; a key begins `ea_`, a read-only one `ro_` |
 | `hashed_key` | bcrypt hash of the full secret | the only stored form of the secret (INV-IAM-01) |
 | `user_id` | owner | resolved by authentication (INV-IAM-02) |
-| `is_active`, `expires_at` | revocation and expiry | admission requires active and unexpired (INV-IAM-02) |
-| `is_protected` | platform service key | outside self-service management (INV-IAM-03) |
-| `key_name`, `created_at`, `last_used_at` | descriptive | |
+| `is_active`, `expires_at` | revocation and expiry | admission requires active and unexpired (INV-IAM-02); `expires_at` is now plus the lifetime in days that the request names (at least 1; no upper bound, task T028), or empty for a key that never expires |
+| `is_protected` | platform service key | outside self-service management (INV-IAM-03); set only by the administrator route |
+| `key_name` (at most 100 characters), `created_at` | descriptive | |
+| `last_used_at` | published by the key routes | never written (task T029); revoking sets it empty |
 
 Admission (`get_api_key`): find by prefix, verify the full secret against the hash, require
 active and unexpired, require no erasure receipt for the owner, resolve the owner.
+
+### Routes that manage users and keys (from dev at e0e16e4)
+
+| Route | Who | Does |
+|---|---|---|
+| `POST /v1/users` | administrator | creates a user (409 for a taken email) |
+| `GET /v1/users/{id}`, `PUT /v1/users/{id}` | the user or an administrator | reads or updates the profile (403 otherwise) |
+| `DELETE /v1/users/{id}` | administrator, not for itself | erases the account (204, 409 pending, 503, 404) |
+| `POST`, `GET /v1/users/{id}/apikeys`; `GET`, `DELETE .../{prefix}` | the user or an administrator | ordinary keys; protected keys behave as missing |
+| `GET /v1/auth/validate-key` | any key | the key's owner |
+| `POST /v1/admin/users/provision` | administrator | one user and one fresh key of a named kind for an external account (`full_name`, `email`, `external_reference`, `key_name`); the provider value of such a user is a constant of the service |
+| `POST /v1/admin/users/{id}/keys` | administrator | an ordinary key for that user (name and lifetime; never read-only) |
+| `PUT /v1/admin/users/{id}/keys/{prefix}/protection` | administrator | protects an active key |
+| `GET /v1/admin/users/{id}/protected-resources` | administrator | state of a named key and of the Playground assistant |
 
 ### AccountErasure (root, the receipt)
 
@@ -64,6 +84,21 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
    closes it with proof that its call cannot run
    (`python -m src.api.entities_api.daemons.recover_inference_attempts`, PI-04). Only an owner that
    is gone refuses it (INV-IAM-04).
+
+### What the completion removes, keeps and refuses (from dev at e0e16e4)
+
+| | |
+|---|---|
+| Removed | the account's Runs, Actions and ledger records; messages by thread (of the threads below), by sender and by Run; scratchpads; git link and workspace bindings; threads with no participant but the owner; assistants with no user but the owner (soft-deleted ones included); credentials; keys; the user row |
+| Removed from Redis | the cached configurations of the removed assistants, the histories of affected threads, scratchpad keys, inventory, coding steering and frame keys; a Redis that cannot be reached answers 503 |
+| Minimised | audit rows of the account and of the removed ids lose user, entity, address and details |
+| Kept | threads with another participant and assistants shared with another user, with `owner_id` empty; their participants and shares; what in them carries neither the account's sender nor one of its Runs (GAP-151, GAP-159) |
+| Refused (409, stays pending) | requests still counted; a Run not ended; ingestion not drained; a model call not ended; sandboxes, datasets, training jobs or fine-tuned models left; an execution actor not retired; a delegation across accounts; a retention hold not released; **a Run of another user on a thread or assistant that would be removed** (GAP-150) |
+
+A thread that is kept has no owner, so the thread purge (`daemons/purge_orphaned_threads.py`)
+deletes it, with its messages, 30 days after the thread was **created**
+(`ORPHAN_THREAD_RETENTION_DAYS`), not after the erasure (GAP-159); an assistant that is kept is
+never deleted.
 
 ## Relationships to other contexts
 
