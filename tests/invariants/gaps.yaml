@@ -4203,3 +4203,29 @@ gaps:
       - test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole
       - test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written
       - test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes
+
+  - id: GAP-193
+    severity: high
+    status: closed
+    title: A server that one tenant registered could take the memory of the process
+    invariants: [INV-TOL-11]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::_legacy_content
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_discover_all_tools
+    impact: >-
+      A response of a tenant's MCP server was read whole into memory whatever its size, its result
+      stored and read back whole for each later model call, and up to 100 pages of tools kept, so
+      one tenant's server could exhaust the memory of the process that serves every tenant.
+    remediation: >-
+      Bound each response and each tool list in bytes while it is read.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 009 T025). Each response is bounded while it is read
+      (MCP_MAX_RESPONSE_BYTES, 4 MiB) and asked for uncompressed, the tools of all pages together
+      too (MCP_MAX_TOOL_LIST_BYTES, 4 MiB), and a call past the bound answers the model with a
+      fixed line. A discovery that stops at a repeated cursor or at the page limit now says so,
+      where it said ExceptionGroup.
+    regression_tests:
+      - test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so
+      - test_tooling.py::test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read
+      - test_tooling.py::test_a_tool_list_is_bounded_page_by_page_and_as_a_whole

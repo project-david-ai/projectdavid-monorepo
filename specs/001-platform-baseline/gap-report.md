@@ -464,6 +464,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-182 | high | closed 2026-12-26 | II | INV-KNW-07 | The purge dropped a file's row and kept its bytes |
 | GAP-185 | high | closed 2026-12-26 | I | INV-KNW-03 | An administrator read, changed and deleted any owner's vector store |
 | GAP-192 | high | closed 2026-12-26 | XII | INV-TOL-10 | A page that a Run opened could hold every tenant's requests, or take the process's memory |
+| GAP-193 | high | closed 2026-12-26 | XII | INV-TOL-11 | A tenant's MCP server could send results and tool lists of any size into the process that serves every tenant |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
@@ -3813,6 +3814,12 @@ else, an administrator too, like a missing store (404). INV-KNW-03.
 `web_reader.py` converted the whole document that a page's scripts had built on the event loop, and
 its output was not bounded. The document is now cut at a stated size before it is converted on
 threads of its own, what is written is bounded, and the page's own words are cut. INV-TOL-10.
+
+### GAP-193: a tenant's MCP server could send any amount (closed)
+
+An MCP response was read whole whatever its size, and the result stored. The transport now bounds
+each response while it reads it and asks for it uncompressed, a tool list is bounded across its
+pages, and a response past the bound is a fixed error to the model. INV-TOL-11.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

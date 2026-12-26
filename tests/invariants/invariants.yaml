@@ -1502,6 +1502,21 @@ invariants:
     code:
       - apps/core/src/api/entities_api/services/web_reader.py::_page_markdown
       - apps/core/src/api/entities_api/services/web_reader.py::_PageMarkdown
+  - id: INV-TOL-11
+    kind: aggregate
+    context: tooling
+    aggregate: McpConnection
+    rule: >-
+      What the server of a tenant's registration sends has a bound that the platform sets: each
+      response is bounded in bytes while it is read and is not decompressed, the tools that a
+      server lists are bounded together, and what is past a bound is neither kept nor given to a
+      model, which is told in a fixed line.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::_BoundedStream
+      - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpOutboundTransport
+      - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::refused_result
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_discover_all_tools
   - id: PI-06
     kind: process
     context: tooling

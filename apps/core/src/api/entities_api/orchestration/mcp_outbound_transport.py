@@ -1,11 +1,16 @@
 """Origin-bound HTTP transport for tenant-managed remote MCP connections.
 
 Every connection is a tunnel of the agent egress plane (spec 017): the plane checks the pinned
-address again for the origin, bounds the connections per owner and per Run, and records each."""
+address again for the origin, bounds the connections per owner and per Run, and records each.
+What the server sends is bounded while it is read (specs/009-tool-integration, FR-017)."""
 
 from __future__ import annotations
 
 import asyncio
+import os
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 import httpx2
 
@@ -15,6 +20,68 @@ from src.api.entities_api.services.outbound_network_policy import (
     origin,
     resolve_mcp_destination,
 )
+
+# The most that one response of a server may hold, and the most that the tools it lists may hold
+# together. A server that sends events has each of them bounded at 1 MiB by the HTTP library too.
+DEFAULT_MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+DEFAULT_MAX_TOOL_LIST_BYTES = 4 * 1024 * 1024
+TOO_LARGE = "The MCP server sent more than the platform accepts"
+
+
+def _limit(name: str, default: int) -> int:
+    value = os.getenv(name, "").strip()
+    return int(value) if value.isdigit() and int(value) > 0 else default
+
+
+def max_response_bytes() -> int:
+    return _limit("MCP_MAX_RESPONSE_BYTES", DEFAULT_MAX_RESPONSE_BYTES)
+
+
+def max_tool_list_bytes() -> int:
+    return _limit("MCP_MAX_TOOL_LIST_BYTES", DEFAULT_MAX_TOOL_LIST_BYTES)
+
+
+class McpResponseRefused(httpx2.StreamError):
+    """A response that the platform does not read to its end."""
+
+
+# The reader of a response runs in the context of the call that asked for it, not in its frames:
+# this is how the call learns why it got nothing.
+_REFUSED: ContextVar[list | None] = ContextVar("mcp_refused_responses", default=None)
+
+
+@contextmanager
+def refused_responses() -> Iterator[list]:
+    """The reasons for which responses to the calls made inside were not read."""
+    reasons: list[str] = []
+    token = _REFUSED.set(reasons)
+    try:
+        yield reasons
+    finally:
+        _REFUSED.reset(token)
+
+
+class _BoundedStream(httpx2.AsyncByteStream):
+    """A response body that ends in ``McpResponseRefused`` when it is past its bound."""
+
+    def __init__(self, stream, limit: int, refusal: str = TOO_LARGE) -> None:
+        self._stream = stream
+        self._limit = limit
+        self._refusal = refusal
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        read = 0
+        async for chunk in self._stream:
+            read += len(chunk)
+            if read > self._limit:
+                reasons = _REFUSED.get()
+                if reasons is not None:
+                    reasons.append(self._refusal)
+                raise McpResponseRefused(self._refusal)
+            yield chunk
+
+    async def aclose(self) -> None:
+        await self._stream.aclose()
 
 
 class McpOutboundTransport(httpx2.AsyncHTTPTransport):
@@ -36,6 +103,7 @@ class McpOutboundTransport(httpx2.AsyncHTTPTransport):
         self._resolution_timeout = resolution_timeout
         self._pinned_address: str | None = None
         self._pin_lock = asyncio.Lock()
+        self._max_response_bytes = max_response_bytes()
         super().__init__(verify=True, trust_env=False, retries=0)
         # The Run is the one whose tool call opens this connection context, if any.
         route(self, purpose="mcp", target=self._allowed_origin, owner_id=owner_id)
@@ -56,6 +124,8 @@ class McpOutboundTransport(httpx2.AsyncHTTPTransport):
             authority = f"{authority}:{port}"
         headers = httpx2.Headers(request.headers)
         headers["Host"] = authority
+        # The bytes that are bounded are the bytes that are kept: nothing is decompressed.
+        headers["Accept-Encoding"] = "identity"
         pinned = httpx2.Request(
             method=request.method,
             url=request.url.copy_with(host=address),
@@ -63,4 +133,15 @@ class McpOutboundTransport(httpx2.AsyncHTTPTransport):
             stream=request.stream,
             extensions={**request.extensions, "sni_hostname": host},
         )
-        return await super().handle_async_request(pinned)
+        response = await super().handle_async_request(pinned)
+        encoding = response.headers.get("content-encoding", "").strip().lower()
+        if encoding in ("", "identity"):
+            response.stream = _BoundedStream(response.stream, self._max_response_bytes)
+        else:
+            del response.headers["content-encoding"]
+            response.stream = _BoundedStream(
+                response.stream,
+                0,
+                "The MCP server compressed a response that it was asked not to",
+            )
+        return response

@@ -11,11 +11,11 @@ Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocation
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 10 | 0 | 0 | 10 |
+| aggregate | 11 | 0 | 0 | 11 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 11 | 0 | 0 | 11 |
+| **all** | 12 | 0 | 0 | 12 |
 
-34 test functions prove them, 0 open gaps touch them (9 closed) and 64 mutants are required to be killed.
+37 test functions prove them, 0 open gaps touch them (10 closed) and 69 mutants are required to be killed.
 
 ## Verify
 
@@ -115,6 +115,15 @@ What a page that a Run opens may cost has a bound that the platform sets: the do
 - Closed gaps: GAP-192 (high)
 - Mutants: M-TOL10-01 to M-TOL10-06
 
+### INV-TOL-11: aggregate McpConnection, enforced
+
+What the server of a tenant's registration sends has a bound that the platform sets: each response is bounded in bytes while it is read and is not decompressed, the tools that a server lists are bounded together, and what is past a bound is neither kept nor given to a model, which is told in a fixed line.
+
+- Code: `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::_BoundedStream`, `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpOutboundTransport`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::refused_result`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_discover_all_tools`
+- Tests: `test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so`, `test_tooling.py::test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read`, `test_tooling.py::test_a_tool_list_is_bounded_page_by_page_and_as_a_whole`
+- Closed gaps: GAP-193 (high)
+- Mutants: M-TOL11-01 to M-TOL11-05
+
 ### PI-06: process across runs, tooling, enforced
 
 A model-directed web read passes the outbound policy on every request it makes, the first navigation, its redirects and the page's own requests included: it reaches only public addresses, each origin over connections pinned for the whole read to the address that was checked, and never internal, loopback or metadata addresses. The browser that renders the page has no network of its own and no UDP of its own either: the page gets neither WebRTC nor a window in which to find it, and no other page gets anything. In gateway mode each of those requests leaves through the agent egress plane (INV-GWY-01), and the browser shares a network only with Core's API (INV-GWY-06).
@@ -143,6 +152,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-191 | high | INV-TOL-09 | Nothing finished a metered call that did not finish itself | Closed 2026-12-26 (spec 009 T023; migration 7c49b44fd8b6 and daemons/reconcile_tool_invocations.py, which the operator schedules). | `test_tooling.py::test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed`, `test_tooling.py::test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue` |
 | GAP-196 | medium | INV-TOL-08 | A billing hold was asked for an account that is being erased | Closed 2026-12-26 (spec 009 T029). | `test_tooling.py::test_a_quarantined_account_gets_no_admission` |
 | GAP-192 | high | INV-TOL-10 | A page that a Run opened could stall the whole service | Closed 2026-12-26 (spec 009 T024). The document is cut at 4,000,000 characters in the browser and again in Core, converted on threads of its own, and at most 1,000,000 characters are kept; lists and quotes are followed 8 deep, and the page's title, description and declared addresses are cut too. A page past the bound ends in a line that says that it was cut. | `test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole`, `test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written`, `test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes` |
+| GAP-193 | high | INV-TOL-11 | A server that one tenant registered could take the memory of the process | Closed 2026-12-26 (spec 009 T025). Each response is bounded while it is read (MCP_MAX_RESPONSE_BYTES, 4 MiB) and asked for uncompressed, the tools of all pages together too (MCP_MAX_TOOL_LIST_BYTES, 4 MiB), and a call past the bound answers the model with a fixed line. A discovery that stops at a repeated cursor or at the page limit now says so, where it said ExceptionGroup. | `test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so`, `test_tooling.py::test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read`, `test_tooling.py::test_a_tool_list_is_bounded_page_by_page_and_as_a_whole` |
 
 ## Required mutants
 
@@ -188,6 +198,11 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL10-04 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | Nesting multiplies the prefix that is written before every line. | `test_what_is_kept_of_a_page_is_bounded_however_it_is_written` |
 | M-TOL10-05 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | A page whose scripts build a larger document than is converted reaches Core whole. | `test_the_document_is_cut_in_the_browser_whatever_its_page_changes` |
 | M-TOL10-06 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | A page chooses how much of itself its title is. | `test_what_is_kept_of_a_page_is_bounded_however_it_is_written` |
+| M-TOL11-01 | INV-TOL-11 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | A response of any size is read. | `test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so`, `test_a_tool_list_is_bounded_page_by_page_and_as_a_whole` |
+| M-TOL11-02 | INV-TOL-11 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | A server is invited to compress, and the bound counts what is sent, not what is kept. | `test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so` |
+| M-TOL11-03 | INV-TOL-11 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | A compressed response is decompressed after its bound. | `test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read` |
+| M-TOL11-04 | INV-TOL-11 | `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py` | The model is not told in the fixed line. | `test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so` |
+| M-TOL11-05 | INV-TOL-11 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A hundred pages of tools are kept. | `test_a_tool_list_is_bounded_page_by_page_and_as_a_whole` |
 | M-TOL06-01 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The log holds the words of every web search. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-02 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The HTTP library writes the whole address of each search, with its words, into the log. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-03 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | A search that fails stands in the log with its words. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |

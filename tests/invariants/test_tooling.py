@@ -1388,3 +1388,160 @@ def test_the_document_is_cut_in_the_browser_whatever_its_page_changes():
     """
     sent = _run_in_window([browser_objects, web_reader.DOCUMENT_SCRIPT], page_program)
     assert sent == ["x" * 10]
+
+
+# ------------------------------------------------------- what an MCP server sends (INV-TOL-11)
+class _Chunked(httpx2.AsyncByteStream):
+    """A body as it comes from the network; ``served`` counts what was read of it."""
+
+    def __init__(self, data: bytes, served: list):
+        self.data, self.served = data, served
+
+    async def __aiter__(self):
+        for start in range(0, len(self.data), 512):
+            self.served.append(len(self.data[start : start + 512]))
+            yield self.data[start : start + 512]
+
+
+def _mcp_server(monkeypatch, *, result="done", pages=None, events=False, encoding=None):
+    """The platform's own MCP client and transport talk to a server made of these answers.
+
+    ``pages`` are the pages of its tool list, ``result`` the text of its one tool, ``events``
+    whether it answers a call with server-sent events.
+    """
+    from src.api.entities_api.services import mcp_registration_service as service
+
+    served: list = []
+    asked: list = []
+    tool = {"name": "tool", "inputSchema": {"type": "object"}}
+
+    async def send(self, request):
+        asked.append(request.headers.get("accept-encoding"))
+        if request.method != "POST":
+            return httpx2.Response(405 if request.method == "GET" else 200, request=request)
+        message = json.loads(await request.aread())
+        if "id" not in message:
+            return httpx2.Response(202, request=request)
+        method, params = message["method"], message.get("params") or {}
+        if method == "initialize":
+            answer = {
+                "result": {
+                    "protocolVersion": params["protocolVersion"],
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "server", "version": "1"},
+                }
+            }
+        elif method == "tools/list":
+            listed = pages or [[tool]]
+            page = int(params.get("cursor") or 0)
+            answer = {"result": {"tools": listed[page]}}
+            if page + 1 < len(listed):
+                answer["result"]["nextCursor"] = str(page + 1)
+        elif method == "tools/call":
+            answer = {"result": {"content": [{"type": "text", "text": result}]}}
+        else:
+            answer = {"error": {"code": -32601, "message": "unknown method"}}
+        body = json.dumps({"jsonrpc": "2.0", "id": message["id"], **answer}).encode()
+        headers = {"content-type": "application/json"}
+        if events and method == "tools/call":
+            body = b"event: message\ndata: " + body + b"\n\n"
+            headers["content-type"] = "text/event-stream"
+        if encoding and method == "tools/call":
+            headers["content-encoding"] = encoding
+        return httpx2.Response(
+            200, headers=headers, stream=_Chunked(body, served), request=request
+        )
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
+    registration = {"url": "https://mcp.example/mcp", "timeout_seconds": 5.0}
+    registration |= {"owner_id": "user_a", "auth_type": "none", "credential_id": None}
+    return SimpleNamespace(
+        served=served,
+        asked=asked,
+        registration=registration,
+        service=service.McpRegistrationService(),
+    )
+
+
+def _call_tool(server):
+    from src.api.entities_api.orchestration.mcp_tool_executor import McpToolExecutor
+    from src.api.entities_api.orchestration.tool_abi import ToolCallEnvelope
+
+    executor = McpToolExecutor(
+        SimpleNamespace(provider_name="remote_tool", remote_name="tool", server_id="mcpreg_a"),
+        lambda: server.service._remote_client_context(**server.registration),
+    )
+    call = ToolCallEnvelope("remote_tool", {}, "run_a", "thread_a", "asst_a", "call_a")
+    return asyncio.run(executor.execute(call))
+
+
+@pytest.mark.invariant("INV-TOL-11")
+@pytest.mark.parametrize("events", [False, True], ids=["json", "events"])
+def test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so(
+    dns, monkeypatch, events
+):
+    dns.table["mcp.example"] = ["93.184.215.14"]
+    monkeypatch.setenv("MCP_MAX_RESPONSE_BYTES", "20000")
+
+    small = _call_tool(_mcp_server(monkeypatch, result="kept " * 100, events=events))
+    assert not small.is_error and small.content == "kept " * 100
+
+    server = _mcp_server(monkeypatch, result="x" * 500_000, events=events)
+    large = _call_tool(server)
+    assert large.is_error
+    assert large.content == (
+        "ERROR: MCP tool 'remote_tool' failed: "
+        "The MCP server sent more than the platform accepts."
+    )
+    assert large.structured_content is None and not large.content_blocks
+    assert sum(server.served) < 30_000  # read no further than its bound
+    assert set(server.asked) == {"identity"}
+
+
+@pytest.mark.invariant("INV-TOL-11")
+def test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read(dns, monkeypatch):
+    dns.table["mcp.example"] = ["93.184.215.14"]
+    server = _mcp_server(monkeypatch, result="kept", encoding="gzip")
+    told = _call_tool(server)
+    assert told.is_error and "compressed a response" in told.content
+
+
+@pytest.mark.invariant("INV-TOL-11")
+def test_a_tool_list_is_bounded_page_by_page_and_as_a_whole(dns, monkeypatch):
+    dns.table["mcp.example"] = ["93.184.215.14"]
+    monkeypatch.setenv("MCP_MAX_RESPONSE_BYTES", "20000")
+    monkeypatch.setenv("MCP_MAX_TOOL_LIST_BYTES", "50000")
+
+    def tool(n, described=100):
+        return {
+            "name": f"tool_{n}",
+            "description": "d" * described,
+            "inputSchema": {"type": "object"},
+        }
+
+    def discover(server):
+        return asyncio.run(
+            server.service._discover_all_tools(
+                **server.registration,
+                server_id="mcpreg_a",
+                provider_namespace="srv",
+                reserved_provider_names=(),
+            )
+        )
+
+    kept = discover(_mcp_server(monkeypatch, pages=[[tool(1)], [tool(2)]]))
+    assert [found.remote_name for found in kept] == ["tool_1", "tool_2"]
+
+    with pytest.raises(HTTPException) as refused:  # one page past the bound of a response
+        discover(_mcp_server(monkeypatch, pages=[[tool(1, described=40_000)]]))
+    assert refused.value.status_code == 502
+    assert "sent more than the platform accepts" in refused.value.detail
+
+    # every page within its bound, the list not
+    pages = [[tool(n, described=12_000)] for n in range(20)]
+    server = _mcp_server(monkeypatch, pages=pages)
+    with pytest.raises(HTTPException) as refused:
+        discover(server)
+    assert refused.value.status_code == 502
+    assert "more tools than" in refused.value.detail
+    assert sum(server.served) < 80_000  # no page after the one that did not fit

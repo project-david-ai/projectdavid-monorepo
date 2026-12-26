@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3286 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3291 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -965,6 +965,11 @@ The list has 3286 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-TOL10-04 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | Nesting multiplies the prefix that is written before every line. | `test_what_is_kept_of_a_page_is_bounded_however_it_is_written` |
 | M-TOL10-05 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | A page whose scripts build a larger document than is converted reaches Core whole. | `test_the_document_is_cut_in_the_browser_whatever_its_page_changes` |
 | M-TOL10-06 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | A page chooses how much of itself its title is. | `test_what_is_kept_of_a_page_is_bounded_however_it_is_written` |
+| M-TOL11-01 | INV-TOL-11 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | A response of any size is read. | `test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so`, `test_a_tool_list_is_bounded_page_by_page_and_as_a_whole` |
+| M-TOL11-02 | INV-TOL-11 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | A server is invited to compress, and the bound counts what is sent, not what is kept. | `test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so` |
+| M-TOL11-03 | INV-TOL-11 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | A compressed response is decompressed after its bound. | `test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read` |
+| M-TOL11-04 | INV-TOL-11 | `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py` | The model is not told in the fixed line. | `test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so` |
+| M-TOL11-05 | INV-TOL-11 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A hundred pages of tools are kept. | `test_a_tool_list_is_bounded_page_by_page_and_as_a_whole` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |

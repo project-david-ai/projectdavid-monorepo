@@ -22,6 +22,7 @@ from src.api.entities_api.utilities.content_free_log import (
     name_origins,
 )
 
+from .mcp_outbound_transport import refused_responses
 from .mcp_remote_client import RemoteMcpClient
 from .mcp_tool_discovery import McpDiscoveredTool
 from .tool_abi import ToolCallEnvelope, ToolResultEnvelope
@@ -214,16 +215,27 @@ class McpToolExecutor:
                 "MCP executor received a call for a different provider alias"
             )
 
-        try:
-            result = await client.call_tool(
-                self._tool.remote_name,
-                dict(call.arguments),
-                progress_callback=progress_callback,
-            )
-        except Exception as exc:  # noqa: BLE001
-            return self.failure_result(exc)
+        with refused_responses() as refused:
+            try:
+                result = await client.call_tool(
+                    self._tool.remote_name,
+                    dict(call.arguments),
+                    progress_callback=progress_callback,
+                )
+            except Exception as exc:  # noqa: BLE001
+                if refused:
+                    return self.refused_result(refused[0])
+                return self.failure_result(exc)
 
         return self._adapt_result(result)
+
+    def refused_result(self, reason: str) -> ToolResultEnvelope:
+        """What the model is told of a response that was not read to its end: none of it."""
+        LOG.warning("MCP tool '%s': %s", self.provider_name, reason)
+        return ToolResultEnvelope(
+            content=f"ERROR: MCP tool '{self.provider_name}' failed: {reason}.",
+            is_error=True,
+        )
 
     async def execute(
         self,

@@ -28,8 +28,9 @@ each `file_search` call ([User Story 5](#user-story-5---a-platform-tool-call-is-
 a web read answers each failure with a fixed code, and the retrieval of a research tree is budgeted
 ([User Story 6](#user-story-6---the-web-reader-says-what-happened-and-research-stays-within-its-budgets-priority-p2)).
 Since 2026-12-26 the ledger's rules are invariants (INV-TOL-08 and INV-TOL-09, proved in
-`test_tooling.py`), and so is the bound on what is kept of a page (INV-TOL-10); the web read's outcomes and
-the research budgets are proved by Core's own unit tests, and no invariant of the catalogue covers them yet.
+`test_tooling.py`), and so are the bounds on what is kept of a page (INV-TOL-10) and on what an MCP server
+sends (INV-TOL-11); the web read's outcomes and the research budgets are proved by Core's own unit tests,
+and no invariant of the catalogue covers them yet.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -127,6 +128,9 @@ being erased (GAP-120 was medium; closed 2026-12-23).
    deleting it removes its attachments, their tool definitions and its credential if nothing else uses it;
    and only the owner of an Assistant attaches or detaches tools (for a protected Assistant, the protected
    key's rule) (from dev at e0e16e4).
+8. **Given** a server that answers a call or lists its tools with more than the platform accepts, **When**
+   Core reads it, **Then** it stops at the bound, keeps none of it, and the model or the owner is told so in
+   a fixed line (INV-TOL-11).
 
 ---
 
@@ -324,8 +328,11 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   kept; lists and quotes are followed 8 deep, and the page's title, description and declared addresses
   are cut. Invariant: INV-TOL-10. Not met at e0e16e4: T026 (the search), T028 (the sessions).
 - **FR-017** (bounded MCP results): What a tenant's MCP server sends, a tool's result and a list of
-  tools, MUST be bounded before it is held in memory, stored or given to a model. Discovery already stops
-  after 100 pages and at a repeated cursor; sizes are not bounded at e0e16e4: T025.
+  tools, MUST be bounded before it is held in memory, stored or given to a model. Each response is bounded
+  at 4 MiB while it is read (`MCP_MAX_RESPONSE_BYTES`) and is asked for uncompressed, a compressed one is
+  not read, and the tools of all pages are bounded at 4 MiB together (`MCP_MAX_TOOL_LIST_BYTES`);
+  discovery also stops after 100 pages and at a repeated cursor. A call past the bound answers the model
+  with a fixed line and stores nothing of the response. Invariant: INV-TOL-11.
 - **FR-018** (a registration's life): An update MUST take only a name, a timeout and the enabled flag; a
   bearer token MUST be replaced only by its own route (409 for another authentication type or a shared
   credential); deletion MUST remove the attachments, their tool definitions and the credential that

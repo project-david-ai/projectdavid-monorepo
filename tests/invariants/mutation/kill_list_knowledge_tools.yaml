@@ -223,3 +223,54 @@ mutants:
     tests:
       - "test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written"
     rationale: "A page chooses how much of itself its title is."
+
+  - id: M-TOL11-01
+    invariant: INV-TOL-11
+    file: apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py
+    edits:
+      - find: "            response.stream = _BoundedStream(response.stream, self._max_response_bytes)\n"
+        replace: "            pass\n"
+    tests:
+      - "test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so"
+      - "test_tooling.py::test_a_tool_list_is_bounded_page_by_page_and_as_a_whole"
+    rationale: "A response of any size is read."
+
+  - id: M-TOL11-02
+    invariant: INV-TOL-11
+    file: apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py
+    edits:
+      - find: "        headers[\"Accept-Encoding\"] = \"identity\"\n"
+        replace: "        pass\n"
+    tests:
+      - "test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so"
+    rationale: "A server is invited to compress, and the bound counts what is sent, not what is kept."
+
+  - id: M-TOL11-03
+    invariant: INV-TOL-11
+    file: apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py
+    edits:
+      - find: "        if encoding in (\"\", \"identity\"):\n"
+        replace: "        if True:\n"
+    tests:
+      - "test_tooling.py::test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read"
+    rationale: "A compressed response is decompressed after its bound."
+
+  - id: M-TOL11-04
+    invariant: INV-TOL-11
+    file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
+    edits:
+      - find: "                if refused:\n                    return self.refused_result(refused[0])\n"
+        replace: ""
+    tests:
+      - "test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so"
+    rationale: "The model is not told in the fixed line."
+
+  - id: M-TOL11-05
+    invariant: INV-TOL-11
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "                        if room < 0:\n"
+        replace: "                        if room < -(10**12):\n"
+    tests:
+      - "test_tooling.py::test_a_tool_list_is_bounded_page_by_page_and_as_a_whole"
+    rationale: "A hundred pages of tools are kept."

@@ -107,6 +107,11 @@ the Run (INV-TOL-07):
 
 Once it has ended, nothing of it is kept.
 
+What the server sends is bounded while the transport reads it (INV-TOL-11): each response at
+`MCP_MAX_RESPONSE_BYTES` (4 MiB), asked for uncompressed, and the tools of a discovery at
+`MCP_MAX_TOOL_LIST_BYTES` (4 MiB) across its pages. A server that answers with events has each event
+bounded at 1 MiB by the HTTP library as well. A call past a bound is answered with a fixed line.
+
 ## Web reads (PI-06, enforced)
 
 `UniversalWebReader` renders pages a model chose in a headless browser. At baseline neither the

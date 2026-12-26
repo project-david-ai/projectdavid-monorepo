@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 203 | 1 | 0 | 204 |
+| aggregate | 204 | 1 | 0 | 205 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 232 | 2 | 0 | 234 |
+| **all** | 233 | 2 | 0 | 235 |
 
-1368 test functions prove them, 149 gaps are registered (3 open, 146 closed) and 3286 mutants are required to be killed.
+1371 test functions prove them, 150 gaps are registered (3 open, 147 closed) and 3291 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -902,6 +902,15 @@ What a page that a Run opens may cost has a bound that the platform sets: the do
 - Tests: `test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole`, `test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes`, `test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written`
 - Closed gaps: GAP-192 (high)
 - Mutants: M-TOL10-01 to M-TOL10-06
+
+### INV-TOL-11: aggregate McpConnection, enforced
+
+What the server of a tenant's registration sends has a bound that the platform sets: each response is bounded in bytes while it is read and is not decompressed, the tools that a server lists are bounded together, and what is past a bound is neither kept nor given to a model, which is told in a fixed line.
+
+- Code: `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::_BoundedStream`, `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpOutboundTransport`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::refused_result`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_discover_all_tools`
+- Tests: `test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so`, `test_tooling.py::test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read`, `test_tooling.py::test_a_tool_list_is_bounded_page_by_page_and_as_a_whole`
+- Closed gaps: GAP-193 (high)
+- Mutants: M-TOL11-01 to M-TOL11-05
 
 ### PI-06: process across runs, tooling, enforced
 
@@ -2133,4 +2142,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 146 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 147 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
