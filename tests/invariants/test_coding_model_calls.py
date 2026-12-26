@@ -1669,7 +1669,8 @@ SUMMED = "Every total was one too high. cart.py was read, and nothing is changed
 SUMMARIES = {
     "ergo": (240, 4_096 + 16_384, "medium", "1,500"),
     "gpt_oss": (30, 16_000, "medium", "1,500"),
-    # its window holds a million tokens, but Core sends it no more than 131,072 bytes
+    # its window holds a million tokens; the test pins the vision bound to 131,072 bytes so 12
+    # stored exchanges trigger condensation without storing a megabyte of fixture text
     "kimi": (12, 4_096 + 16_384, "low", "1,500"),
     "qwen": (60, 4_096, None, "1,500"),
 }
@@ -1695,6 +1696,18 @@ def test_each_family_is_asked_for_a_summary_as_for_its_other_replies(
     the managed transport refuses, so the oldest part of a long task was left out and nothing
     stood for it. In GPT-OSS's summary stood what the model had thought before it wrote."""
     exchanges, limit, effort, words = SUMMARIES[family]
+    if family == "kimi":
+        from src.api.entities_api.clients import managed_vision as mv
+
+        monkeypatch.setattr(mv, "MAX_ESTIMATED_INPUT_TOKENS", 131_072)
+        monkeypatch.setattr(
+            condensation,
+            "VISION",
+            condensation.Measure(
+                condensation.vision_estimate,
+                131_072 // condensation.CHARS_PER_TOKEN - condensation.MIN_MARGIN,
+            ),
+        )
     thought = {"reasoning_content": FOUND}
     if family == "gpt_oss":
         thought = {"content": f"<reasoning>{FOUND}</reasoning>"}
