@@ -464,6 +464,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-154 | high | closed 2026-12-26 | I | INV-IAM-14 | Naming a user in a thread told their email address and full name |
 | GAP-155 | high | closed 2026-12-26 | I | INV-CNV-12 | A thread's history was read and deleted by scanning every account's messages |
 | GAP-159 | high | closed 2026-12-26 | II | INV-IAM-16 | Erasure left what only the erased account wrote in what it had shared |
+| GAP-158 | medium | closed 2026-12-26 | V | INV-IAM-15 | Provisioning with an administrator's email address returned an administrator's key |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
@@ -3826,6 +3827,12 @@ removed, its assistants included; a thread that another account takes part in, w
 account, managed by nobody, and purged a stated time after the erasure (INV-IAM-16). Guard: M-IAM16-01 to
 M-IAM16-09. Not covered: a reply or tool output from before these records named a Run or an Action, in a thread of
 another account.
+
+### GAP-158: provisioning gave an administrator's key to whoever named the email (medium, closed)
+
+The provisioning route looked at no `is_admin`: an external account with an administrator's verified email received a
+key with the administrator's rights, and the administrator's name was replaced. It answers 409 now and writes nothing
+(INV-IAM-15). Proof: `test_iam.py` and a Core unit test. Guard: M-IAM15-01.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

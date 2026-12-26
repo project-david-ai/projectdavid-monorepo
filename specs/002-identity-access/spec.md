@@ -25,8 +25,8 @@ does not keep a rule, the rule still stands and the shortfall is a registered ga
 `dev` at e0e16e4 (self-service and administrator routes, provisioning, the scope of erasure). The
 same pass found behaviour that breaks a rule of this context, with a task for each in
 [tasks.md](tasks.md), Phase 13. GAP-150 (INV-IAM-13), GAP-154 (INV-IAM-14) and GAP-159
-(INV-IAM-16) are closed; a passage that names GAP-157 or GAP-158 says what is not kept yet, and
-those gaps and the invariant proposed for the second are not in the catalogue.
+(INV-IAM-16) are closed, and so is GAP-158 (INV-IAM-15); a passage that names GAP-157 says what
+is not kept yet, and that gap is not in the catalogue.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -206,9 +206,8 @@ covers provisioning.
 3. **Given** an administrator, **When** `POST /v1/admin/users/provision` names a verified email,
    a full name, an external reference and a key name, **Then** one user holds that reference or
    email, verified; its ordinary keys of that name are revoked, one new one is returned and
-   protected keys stay. A reference and an email that match two users answer 409, as does an
-   account under erasure. The account of an administrator is matched like any other and gets a
-   key (GAP-158).
+   protected keys stay. A reference and an email that match two users answer 409, as do an
+   account under erasure and a match on an administrator, and nothing is changed (INV-IAM-15).
 4. **Given** an administrator, **When** `POST /v1/admin/users/{id}/keys` is called, **Then** an
    ordinary key is made for that user; `PUT .../keys/{prefix}/protection` turns an active key
    into a protected one (204; 404 when there is none), which self-service no longer sees; and
@@ -378,8 +377,8 @@ covers provisioning.
 - **FR-017** (provisioning, from dev at e0e16e4): Provisioning MUST converge one verified
   external account to one user and one active ordinary key of the given name, revoke the earlier
   ordinary keys of that name and leave protected keys; it MUST refuse an account under erasure
-  and MUST NOT return a credential of an administrator account. The last part is not kept:
-  GAP-158, proposed INV-IAM-15.
+  and MUST NOT return a credential of an administrator account or change that account. Invariant:
+  INV-IAM-15.
 - **FR-018** (what erasure keeps, from dev at e0e16e4): Erasure MUST delete what only the account
   holds, and a resource that it keeps for others MUST NOT hold content that only the account
   wrote, MUST NOT pass to anyone else's management and MUST NOT be deleted by housekeeping before

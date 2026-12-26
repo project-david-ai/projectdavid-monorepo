@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 203 | 1 | 0 | 204 |
+| aggregate | 204 | 1 | 0 | 205 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 232 | 2 | 0 | 234 |
+| **all** | 233 | 2 | 0 | 235 |
 
-1370 test functions prove them, 148 gaps are registered (3 open, 145 closed) and 3284 mutants are required to be killed.
+1371 test functions prove them, 149 gaps are registered (3 open, 146 closed) and 3285 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -153,6 +153,15 @@ A read of a thread tells a caller no profile but their own: every other particip
 - Tests: `test_erasure_content.py::test_naming_a_user_in_a_thread_tells_nobody_their_email_or_name`
 - Closed gaps: GAP-154 (high)
 - Mutants: M-IAM14-01
+
+### INV-IAM-15: aggregate User, enforced
+
+No flow that takes an external identity, a verified email address included, returns a credential of an administrator or changes an administrator's account: provisioning answers 409.
+
+- Code: `apps/core/src/api/entities_api/services/admin_provisioning_service.py::ensure_user_api_key`
+- Tests: `test_iam.py::test_provisioning_never_gives_the_credential_of_an_administrator`
+- Closed gaps: GAP-158 (medium)
+- Mutants: M-IAM15-01
 
 ### INV-IAM-16: aggregate AccountErasure, enforced
 
@@ -2133,4 +2142,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 145 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 146 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

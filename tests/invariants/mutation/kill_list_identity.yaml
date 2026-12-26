@@ -209,3 +209,12 @@ mutants:
         replace: "Index(\"ix_messages_thread_sequence\", \"sequence_no\")"
     tests: [test_conversation.py::test_a_threads_history_is_read_and_deleted_through_an_index]
     rationale: "A thread's history is read and deleted by scanning every account's messages."
+
+  - id: M-IAM15-01
+    invariant: INV-IAM-15
+    file: apps/core/src/api/entities_api/services/admin_provisioning_service.py
+    edits:
+      - find: "            if user is not None and user.is_admin:\n"
+        replace: "            if False:\n"
+    tests: [test_iam.py::test_provisioning_never_gives_the_credential_of_an_administrator]
+    rationale: "An external account with an administrator's email receives an administrator's key."

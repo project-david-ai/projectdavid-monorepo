@@ -287,6 +287,17 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed
+  - id: INV-IAM-15
+    kind: aggregate
+    context: identity
+    aggregate: User
+    rule: >-
+      No flow that takes an external identity, a verified email address included, returns a
+      credential of an administrator or changes an administrator's account: provisioning answers
+      409.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/admin_provisioning_service.py::ensure_user_api_key
   - id: INV-IAM-16
     kind: aggregate
     context: identity

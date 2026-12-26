@@ -22,6 +22,9 @@ from redis import Redis
 from sqlalchemy import event, select
 from sqlalchemy.exc import IntegrityError
 from src.api.entities_api.dependencies import get_api_key
+from src.api.entities_api.services.admin_provisioning_service import (
+    AdminProvisioningService,
+)
 from src.api.entities_api.services.api_key_service import ApiKeyService
 from src.api.entities_api.services.erasure_state import (
     require_mutable_user,
@@ -993,3 +996,36 @@ def test_no_coroutine_of_core_computes_the_hash_of_a_key(code_root):
         "training/dependencies.py::get_current_user_id",
         "entities_api/routers/api_key_router.py::create_api_key",
     } <= set(reached)
+
+
+# --- INV-IAM-15: no external account yields an administrator's credential ----------------------
+
+
+@pytest.mark.invariant("INV-IAM-15")
+@pytest.mark.parametrize("found_by", ["email", "reference"])
+def test_provisioning_never_gives_the_credential_of_an_administrator(db, make, found_by):
+    """GAP-158: provisioning an external account with an administrator's email address returned a
+    full administrator key and renamed the account."""
+    admin = make.user(is_admin=True, email="root@example.invalid")
+    admin.full_name = "Root"
+    if found_by == "reference":
+        admin.oauth_provider = AdminProvisioningService.PROVIDER
+        admin.provider_user_id = "usr_root"
+    db.commit()
+    admin_id = admin.id
+    email = "root" if found_by == "email" else "else"
+    reference = "usr_root" if found_by == "reference" else "usr_new"
+
+    status = http_status(
+        AdminProvisioningService(db).ensure_user_api_key,
+        email=f"{email}@example.invalid",
+        full_name="Someone Else",
+        external_reference=reference,
+        key_name="portal",
+    )
+
+    assert status == 409
+    db.expire_all()
+    kept = db.get(User, admin_id)
+    assert (kept.full_name, kept.email) == ("Root", "root@example.invalid")
+    assert db.scalars(select(ApiKey).where(ApiKey.user_id == admin_id)).all() == []

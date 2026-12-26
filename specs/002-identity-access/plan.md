@@ -116,7 +116,7 @@ apps/core/src/api/entities_api/
 ├── routers/inference_router.py          # completions: authenticate, then look the run up (INV-IAM-08)
 ├── daemons/purge_orphaned_threads.py    # deletes threads without an owner, after the erasure (INV-IAM-16)
 └── services/
-    ├── admin_provisioning_service.py    # ensure_user_api_key (GAP-158)
+    ├── admin_provisioning_service.py    # ensure_user_api_key (INV-IAM-15)
     ├── api_key_policy.py                # read-only keys (015)
     ├── api_key_service.py               # create_key, protected-key guards
     ├── erasure_state.py                 # subject_hash, require_mutable_user

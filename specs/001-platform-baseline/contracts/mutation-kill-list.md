@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3284 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3285 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -964,6 +964,7 @@ The list has 3284 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-CNV10-07 | INV-CNV-10 | `apps/core/src/api/entities_api/services/message_service.py` | A deleted message stays in the history that the next Run sends to a model. | `test_a_deleted_message_leaves_the_history_that_a_model_is_sent`, `test_nothing_is_deleted_while_the_history_cannot_be_dropped` |
 | M-CNV10-08 | INV-CNV-10 | `apps/core/src/api/entities_api/cache/message_cache.py` | A load that began before a deletion puts the deleted text back. | `test_a_history_loaded_while_a_message_is_deleted_is_not_kept` |
 | M-CNV12-01 | INV-CNV-12 | `packages/orm/src/projectdavid_orm/projectdavid_orm/models.py` | A thread's history is read and deleted by scanning every account's messages. | `test_a_threads_history_is_read_and_deleted_through_an_index` |
+| M-IAM15-01 | INV-IAM-15 | `apps/core/src/api/entities_api/services/admin_provisioning_service.py` | An external account with an administrator's email receives an administrator's key. | `test_provisioning_never_gives_the_credential_of_an_administrator` |
 | M-IAM-58 | INV-IAM-17 | `apps/core/src/api/entities_api/services/user_service.py` | An erased account's files stay in the bucket as old versions. | `test_erasure_removes_every_version_where_the_deployment_deletes_versions` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |

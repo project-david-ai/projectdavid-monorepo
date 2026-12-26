@@ -4196,3 +4196,21 @@ gaps:
       - test_erasure_content.py::test_the_purge_passes_over_batches_of_threads_that_are_not_due
       - test_prompt_cache.py::test_a_tool_message_of_a_chat_records_its_run
       - test_prompt_cache.py::test_an_erasure_fences_the_histories_that_it_takes_from
+  - id: GAP-158
+    severity: medium
+    status: closed
+    title: Provisioning gave the key of an administrator to whoever named the email address
+    invariants: [INV-IAM-15]
+    observed:
+      - apps/core/src/api/entities_api/services/admin_provisioning_service.py::ensure_user_api_key
+    impact: >-
+      Provisioning an external account with an administrator's email address or external reference
+      returned a key that carries the administrator's rights and replaced the account's name.
+    remediation: >-
+      Refuse a match on an administrator before anything changes.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 002 T027): a match on an administrator answers 409 and nothing is
+      written.
+    regression_tests:
+      - test_iam.py::test_provisioning_never_gives_the_credential_of_an_administrator
