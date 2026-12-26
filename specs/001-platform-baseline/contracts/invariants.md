@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 228 | 2 | 0 | 230 |
 
-1360 test functions prove them, 143 gaps are registered (3 open, 140 closed) and 3273 mutants are required to be killed.
+1363 test functions prove them, 144 gaps are registered (3 open, 141 closed) and 3276 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -453,12 +453,13 @@ A prompt that Core writes as text itself (the vLLM worker of the Run path and th
 
 ### PI-19: process across runs, conversation, coding, partial
 
-Every context that a Run sends its model keeps the thread's first user message (the task) and the Run's own request in full and holds only whole tool exchanges, the newest one among them, within the model's window. A coding Run's context is condensed (INV-COD-12); an ordinary Run's is still cut by the legacy truncation, which leaves out the oldest messages first and may cut through an exchange (GAP-53).
+Every context that a Run sends its model keeps the thread's first user message (the task) and the Run's own request in full and holds only whole tool exchanges, the newest one among them, within the model's window. Each call in a context has its result, directly after the message that made it: where a Run was cancelled or a tool was stopped before it wrote one, fixed words say that none came. A coding Run's context is condensed (INV-COD-12); an ordinary Run's is still cut by the legacy truncation, which leaves out the oldest messages first and may cut through an exchange (GAP-53).
 
-- Code: `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::CondensationMixin`, `apps/core/src/api/entities_api/utilities/conversation_truncator.py::ConversationTruncator`
-- Tests: `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges`, `test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges`
+- Code: `apps/core/src/api/entities_api/services/tool_exchanges.py::complete_tool_exchanges`, `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::handle_delegate_research_task`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::CondensationMixin`, `apps/core/src/api/entities_api/utilities/conversation_truncator.py::ConversationTruncator`
+- Tests: `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges`, `test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges`, `test_run_execution.py::test_a_delegation_that_the_research_deadline_stops_records_its_result`, `test_run_execution.py::test_each_call_is_answered_once_and_directly_after_the_message_that_made_it`, `test_run_execution.py::test_the_context_answers_the_call_that_a_cancelled_run_left_in_its_thread`
 - Gaps: GAP-53 (medium)
-- Mutants: M-PI19-01
+- Closed gaps: GAP-162 (high)
+- Mutants: M-PI19-01, M-PI19-60 to M-PI19-62
 
 ## Execution ledger (`ledger`)
 
@@ -2096,4 +2097,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 140 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 141 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

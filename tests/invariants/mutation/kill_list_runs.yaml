@@ -94,3 +94,31 @@ mutants:
         replace: "    if False:\n"
     tests: [test_run_execution.py::test_a_model_that_is_not_served_is_refused_before_anything_runs]
     rationale: A run of a model that cannot be served is admitted, stays queued and blocks its thread.
+
+  # ---------------------------------------------------------------- PI-19: every call has its result
+  - id: M-PI19-60
+    invariant: PI-19
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        normalized = complete_tool_exchanges(self._normalize_roles(full_context))\n"
+        replace: "        normalized = self._normalize_roles(full_context)\n"
+    tests: [test_run_execution.py::test_the_context_answers_the_call_that_a_cancelled_run_left_in_its_thread]
+    rationale: A call that a cancelled Run left without a result is sent to every later model call alone.
+
+  - id: M-PI19-61
+    invariant: PI-19
+    file: apps/core/src/api/entities_api/services/tool_exchanges.py
+    edits:
+      - find: "        if position in placed:\n            continue\n"
+        replace: ""
+    tests: [test_run_execution.py::test_each_call_is_answered_once_and_directly_after_the_message_that_made_it]
+    rationale: A result that was stored late is sent twice, the second time away from its call.
+
+  - id: M-PI19-62
+    invariant: PI-19
+    file: apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py
+    edits:
+      - find: "                if action is not None:\n                    try:\n                        await self.submit_tool_output(\n                            thread_id=thread_id,\n                            assistant_id=assistant_id,\n                            tool_call_id=tool_call_id,\n                            content=TEXT_DELEGATION_STOPPED,\n"
+        replace: "                if False:\n                    try:\n                        await self.submit_tool_output(\n                            thread_id=thread_id,\n                            assistant_id=assistant_id,\n                            tool_call_id=tool_call_id,\n                            content=TEXT_DELEGATION_STOPPED,\n"
+    tests: [test_run_execution.py::test_a_delegation_that_the_research_deadline_stops_records_its_result]
+    rationale: A delegation that the research deadline stops leaves its call without a result.

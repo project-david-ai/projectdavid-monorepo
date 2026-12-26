@@ -2,6 +2,9 @@
 
 INV-RUN-13: a Run is executed by one inference request at a time, and never after it has ended.
 
+PI-19 (its "only whole tool exchanges" part): every call in a context has its result, also where
+a Run was cancelled or a tool was stopped before it wrote one.
+
 The completions route is the real one and so is the database. Only its provider edge is replaced:
 the worker that would call a model is a double that says what it is told to say.
 """
@@ -17,18 +20,34 @@ from unittest.mock import MagicMock
 
 import pytest
 from fastapi import HTTPException
-from projectdavid_orm import Run, User
+from projectdavid_orm import Message, Run, User
 from projectdavid_orm.enums import StatusEnum
 from redis import Redis
 
 from src.api.entities_api.harness import lease
+from src.api.entities_api.orchestration.mixins.delegation_mixin import (
+    TEXT_DELEGATION_STOPPED,
+    DelegationMixin,
+)
 from src.api.entities_api.services import run_claim
 from src.api.entities_api.services.api_key_service import ApiKeyService
 from src.api.entities_api.services.run_metadata_policy import EXECUTION_CLAIM_KEY
 from src.api.entities_api.services.runs_service import RunService
-from src.api.entities_api.utilities.safe_errors import RUN_ALREADY_EXECUTING
+from src.api.entities_api.services.tool_exchanges import complete_tool_exchanges
+from src.api.entities_api.utilities.safe_errors import (
+    ACTION_OUTCOME_UNKNOWN,
+    RUN_ALREADY_EXECUTING,
+)
 
 from invariant_support import answer
+from test_coding_condensation import (
+    LOCAL,
+    _bundle,
+    _context,
+    _new_engine,
+    _store,
+    _whole_exchanges,
+)
 
 ROUTER = "src.api.entities_api.routers.inference_router"
 
@@ -335,3 +354,134 @@ def test_a_model_that_is_not_served_is_refused_before_anything_runs(
         before.model,
         None,
     )
+
+
+# --- PI-19: every call that a context holds has its result --------------------------------------
+
+
+def _call(*ids):
+    calls = [
+        {"id": i, "type": "function", "function": {"name": "f", "arguments": "{}"}}
+        for i in ids
+    ]
+    return {"role": "assistant", "content": "", "tool_calls": calls}
+
+
+def _result(call_id, content):
+    return {"role": "tool", "tool_call_id": call_id, "content": content}
+
+
+@pytest.mark.invariant("PI-19")
+def test_each_call_is_answered_once_and_directly_after_the_message_that_made_it():
+    user = {"role": "user", "content": "and now?"}
+    none = ACTION_OUTCOME_UNKNOWN
+
+    # one of two calls has no result
+    assert complete_tool_exchanges([_call("a", "b"), _result("b", "B"), user]) == [
+        _call("a", "b"),
+        _result("a", none),
+        _result("b", "B"),
+        user,
+    ]
+    # a result stored after a later message moves to its call, and only the first counts
+    late = [_call("a"), user, _result("a", "A"), _result("a", "again")]
+    assert complete_tool_exchanges(late) == [_call("a"), _result("a", "A"), user]
+    # a result that names no call answers the open call right before it
+    nameless = [_call("a"), {"role": "tool", "content": "A"}]
+    assert complete_tool_exchanges(nameless) == [_call("a"), _result("a", "A")]
+    # an id that a later reply uses again belongs to that reply
+    again = [_call("a"), _result("a", "1"), _call("a"), user]
+    assert complete_tool_exchanges(again) == [
+        _call("a"),
+        _result("a", "1"),
+        _call("a"),
+        _result("a", none),
+        user,
+    ]
+    # a result that answers no call that Core knows is left where it is
+    stray = [_result("zz", "?"), user]
+    assert complete_tool_exchanges(stray) == stray
+
+
+@pytest.mark.invariant("PI-19")
+def test_the_context_answers_the_call_that_a_cancelled_run_left_in_its_thread(db, make):
+    """A Run that waits for its client stores the call; cancelled, or removed by the purge, it
+    never gets a result, and the next Run of the thread reads the same history."""
+    bundle = _bundle(db, make, model=LOCAL, declared=False)
+    _store(db, bundle, "user", "book a flight")
+    _store(db, bundle, "assistant", json.dumps(_call("call_w")["tool_calls"]))
+    _store(db, bundle, "user", "never mind: what is the weather?")
+    db.commit()
+    engine = _new_engine(bundle)
+    engine.model_name = "qwen/Qwen1_5-32B-Chat"
+    engine.max_context_window = 16_384
+    engine.threshold_percentage = 0.8
+    history = asyncio.run(engine._native_exec.get_formatted_messages(bundle.thread.id))
+    engine._message_cache = SimpleNamespace(
+        get_history_sync=lambda thread_id: list(history),
+        set_history_sync=lambda thread_id, messages: None,
+    )
+
+    context = _context(engine, bundle)
+
+    _whole_exchanges(context)
+    at = next(i for i, message in enumerate(context) if message.get("tool_calls"))
+    assert context[at + 1] == _result("call_w", ACTION_OUTCOME_UNKNOWN)
+    # what is stored is not changed: the thread holds the call as it was made
+    stored = db.query(Message).filter(Message.thread_id == bundle.thread.id)
+    assert [message.role for message in stored if message.role == "tool"] == []
+
+
+@pytest.mark.invariant("PI-19")
+def test_a_delegation_that_the_research_deadline_stops_records_its_result():
+    results = []
+    statuses = []
+
+    class Native:
+        async def create_action(self, **kwargs):
+            return SimpleNamespace(id="act_delegation")
+
+        async def retrieve_run(self, run_id):
+            return SimpleNamespace(
+                id=run_id,
+                user_id="user_owner",
+                model="openai/gpt-oss-120b",
+                thread_id="thread_super",
+                assistant_id="asst_super",
+                meta_data={"delegated_model": "openai/gpt-oss-120b"},
+            )
+
+        async def update_action_status(self, action_id, status):
+            statuses.append(status)
+
+    class Supervisor(DelegationMixin):
+        _native_exec = Native()
+
+        async def create_ephemeral_worker_assistant(self):
+            await asyncio.Event().wait()  # the worker never gets as far as a reply
+
+        async def submit_tool_output(self, **kwargs):
+            results.append(kwargs)
+
+    async def go():
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(0.2):  # as the research tool deadline does
+                async for _ in Supervisor().handle_delegate_research_task(
+                    "thread_super",
+                    "run_super",
+                    "asst_super",
+                    {"task": "find out"},
+                    "call_delegate",
+                    None,
+                    inference_api_key="key",
+                    project_david_api_key="key",
+                ):
+                    pass
+
+    asyncio.run(go())
+
+    assert [(r["tool_call_id"], r["content"], r["is_error"]) for r in results] == [
+        ("call_delegate", TEXT_DELEGATION_STOPPED, True)
+    ]
+    assert results[0]["thread_id"] == "thread_super"
+    assert statuses == ["failed"]

@@ -632,7 +632,8 @@ invariant of this context covers the story.
 - **FR-022** (every call is answered, from dev at e0e16e4): Every tool call that Core keeps in a thread
   MUST reach each later model call with a result: what the tool returned, or fixed words that say that
   none came (the run was cancelled or removed, or its time ran out). Invariant: PI-19 (only whole
-  exchanges). Not met at e0e16e4 for runs without the coding tool: T068.
+  exchanges). Met since 2026-12-26 (GAP-162): the context builder answers each call directly after it,
+  and a delegation that is stopped writes its result.
 - **FR-023** (research delegation, from dev at e0e16e4): A deep research run MUST be executed by a
   temporary supervisor Assistant of the run's owner, recorded in the ledger before it acts, whose tools
   are the scratchpad and `delegate_research_task` alone. Each delegation MUST create a temporary worker

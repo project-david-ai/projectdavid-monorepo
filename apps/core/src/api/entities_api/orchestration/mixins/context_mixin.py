@@ -26,6 +26,7 @@ from src.api.entities_api.platform_tools.definitions.record_tool_decision import
 )
 from src.api.entities_api.services import coding_tool
 from src.api.entities_api.services.logging_service import LoggingUtility
+from src.api.entities_api.services.tool_exchanges import complete_tool_exchanges
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 LOG = LoggingUtility()
@@ -1023,7 +1024,9 @@ class ContextMixin:
                     ),
                 }
             )
-        normalized = self._normalize_roles(full_context)
+        # A call whose Run was cancelled or whose tool was stopped has no result in the thread,
+        # and providers refuse a history with such a call: each gets one (PI-19).
+        normalized = complete_tool_exchanges(self._normalize_roles(full_context))
 
         LOG.info(f"=== OUTBOUND CONTEXT (Size: {len(normalized)}) ===")
 

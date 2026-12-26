@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3273 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3276 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1225,6 +1225,9 @@ The list has 3273 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-RUN13-08 | INV-RUN-13 | `apps/core/src/api/entities_api/routers/inference_router.py` | A client that left before the execution began holds the Run until its claim expires. | `test_a_client_that_left_before_the_execution_began_holds_nothing` |
 | M-RUN13-09 | INV-RUN-13 | `apps/core/src/api/entities_api/services/run_metadata_policy.py` | A client writes the claim, and so takes it from the request that executes the Run. | `test_the_claim_is_the_engines_alone` |
 | M-RUN10-60 | INV-RUN-10 | `apps/core/src/api/entities_api/services/unserved_models.py` | A run of a model that cannot be served is admitted, stays queued and blocks its thread. | `test_a_model_that_is_not_served_is_refused_before_anything_runs` |
+| M-PI19-60 | PI-19 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | A call that a cancelled Run left without a result is sent to every later model call alone. | `test_the_context_answers_the_call_that_a_cancelled_run_left_in_its_thread` |
+| M-PI19-61 | PI-19 | `apps/core/src/api/entities_api/services/tool_exchanges.py` | A result that was stored late is sent twice, the second time away from its call. | `test_each_call_is_answered_once_and_directly_after_the_message_that_made_it` |
+| M-PI19-62 | PI-19 | `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py` | A delegation that the research deadline stops leaves its call without a result. | `test_a_delegation_that_the_research_deadline_stops_records_its_result` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

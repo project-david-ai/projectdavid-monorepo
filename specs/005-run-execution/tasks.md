@@ -322,7 +322,7 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   Run's row), the second request answers 409 before a model call, a killed worker's claim expires, and a
   test with two requests proves it on SQLite and MySQL per FR-019, proposed INV-RUN-13 (missing). Verified:
   probe (two requests, with and without a tool call). [done 2026-12-26: `services/run_claim.py`, the completions route; `test_run_execution.py`, `test_mysql_run_claim.py`; M-RUN13-01 to M-RUN13-10; GAP-161 closed]
-- [ ] T068 HIGH [US11] GAP-162: a tool call can stay in a thread without a result, and every later request
+- [x] T068 HIGH [US11] GAP-162: a tool call can stay in a thread without a result, and every later request
   sends it alone. (a) The owner cancels, or the purge removes, a run that waits for a client's result: the
   next run of the thread sent `assistant` with `tool_calls` and no `tool` message. (b) The research tool
   deadline cancels a delegation: `orchestration/mixins/delegation_mixin.py:1014-1022` cancels the worker
@@ -331,7 +331,9 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   (`services/message_service.py:326`, legacy truncation). Providers that hold to the OpenAI chat form
   refuse such a history (their refusal was not tested here). Done when: the context of every run answers
   every call (fixed words where none came, as `_whole` does), the delegation records its result on a
-  deadline, and tests cover both per FR-022, FR-012 (PI-19) (contradicts). Verified: probe (the cancel and the deadline); read (the purge).
+  deadline, and tests cover both per FR-022, FR-012 (PI-19) (contradicts). Verified: probe (the cancel and the deadline); read (the purge). [done 2026-12-26: `services/tool_exchanges.py` in the context builder, the stopped
+  delegation's result in `delegation_mixin.py`; `test_run_execution.py`; M-PI19-60 to M-PI19-62; GAP-162
+  closed. That the legacy truncation may cut an exchange stays GAP-53]
 - [ ] T069 MEDIUM [US1] GAP-163: a run's settings are accepted and have no effect. Admission drops
   `max_completion_tokens`, `max_prompt_tokens` and `tool_choice` (`services/runs_service.py:360-385`) and
   stores `temperature`, `top_p`, `response_format`, `truncation_strategy`, `parallel_tool_calls` and

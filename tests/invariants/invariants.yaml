@@ -789,12 +789,16 @@ invariants:
     rule: >-
       Every context that a Run sends its model keeps the thread's first user message (the task)
       and the Run's own request in full and holds only whole tool exchanges, the newest one among
-      them, within the model's window. A coding Run's context is condensed (INV-COD-12); an
+      them, within the model's window. Each call in a context has its result, directly after the
+      message that made it: where a Run was cancelled or a tool was stopped before it wrote one,
+      fixed words say that none came. A coding Run's context is condensed (INV-COD-12); an
       ordinary Run's is still cut by the legacy truncation, which leaves out the oldest messages
       first and may cut through an exchange (GAP-53).
     status: partial
     gaps: [GAP-53]
     code:
+      - apps/core/src/api/entities_api/services/tool_exchanges.py::complete_tool_exchanges
+      - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::handle_delegate_research_task
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::CondensationMixin
       - apps/core/src/api/entities_api/utilities/conversation_truncator.py::ConversationTruncator

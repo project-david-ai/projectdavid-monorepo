@@ -15,7 +15,7 @@ Aggregates: Run.
 | process | 4 | 1 | 0 | 5 |
 | **all** | 17 | 1 | 0 | 18 |
 
-87 test functions prove them, 1 open gap touches them (14 closed) and 221 mutants are required to be killed.
+90 test functions prove them, 1 open gap touches them (15 closed) and 224 mutants are required to be killed.
 
 ## Verify
 
@@ -177,12 +177,13 @@ A prompt that Core writes as text itself (the vLLM worker of the Run path and th
 
 ### PI-19: process across runs, conversation, coding, partial
 
-Every context that a Run sends its model keeps the thread's first user message (the task) and the Run's own request in full and holds only whole tool exchanges, the newest one among them, within the model's window. A coding Run's context is condensed (INV-COD-12); an ordinary Run's is still cut by the legacy truncation, which leaves out the oldest messages first and may cut through an exchange (GAP-53).
+Every context that a Run sends its model keeps the thread's first user message (the task) and the Run's own request in full and holds only whole tool exchanges, the newest one among them, within the model's window. Each call in a context has its result, directly after the message that made it: where a Run was cancelled or a tool was stopped before it wrote one, fixed words say that none came. A coding Run's context is condensed (INV-COD-12); an ordinary Run's is still cut by the legacy truncation, which leaves out the oldest messages first and may cut through an exchange (GAP-53).
 
-- Code: `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::CondensationMixin`, `apps/core/src/api/entities_api/utilities/conversation_truncator.py::ConversationTruncator`
-- Tests: `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges`, `test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges`
+- Code: `apps/core/src/api/entities_api/services/tool_exchanges.py::complete_tool_exchanges`, `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::handle_delegate_research_task`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::CondensationMixin`, `apps/core/src/api/entities_api/utilities/conversation_truncator.py::ConversationTruncator`
+- Tests: `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges`, `test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges`, `test_run_execution.py::test_a_delegation_that_the_research_deadline_stops_records_its_result`, `test_run_execution.py::test_each_call_is_answered_once_and_directly_after_the_message_that_made_it`, `test_run_execution.py::test_the_context_answers_the_call_that_a_cancelled_run_left_in_its_thread`
 - Gaps: GAP-53 (medium)
-- Mutants: M-PI19-01
+- Closed gaps: GAP-162 (high)
+- Mutants: M-PI19-01, M-PI19-60 to M-PI19-62
 
 ## Process invariants owned by other contexts
 
@@ -229,6 +230,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-132 | high | INV-RUN-12 | A stop of Core left every reply that was being written in progress, and its thread took no further Run | Closed 2026-12-23 (spec 005 T065). Open replies have four seconds to end, the server cancels the rest, and Core waits up to four more until each has ended its Run as cancelled. Seen on the whole stack before and after, for a chat, coding Runs with and without a watcher, and one in the middle of a command. A process that is killed or lost still leaves its Runs; a Run that an older version left is freed by its owner's cancel. | `test_coding_agent.py::test_a_stop_of_core_lets_every_open_reply_end_its_run`, `test_coding_agent.py::test_a_stop_of_core_does_not_wait_for_ever`, `test_coding_agent.py::test_the_api_stops_within_the_time_that_a_container_is_given` |
 | GAP-160 | high | INV-RUN-10 | A Run of DeepSeek Flash could never be served and blocked its thread | Closed 2026-12-26 (spec 005 T066): Run admission, the completions route and the selector refuse deepseek-ai/ models with fixed words before anything is written; the DeepSeek handler is no longer routed. 014 T019: no model route leaves the engine's loop. | `test_run_execution.py::test_a_model_that_is_not_served_is_refused_before_anything_runs` |
 | GAP-161 | high | INV-RUN-13 | Two inference requests for one Run both executed it | Closed 2026-12-26 (spec 005 T067 and T074): the route takes a claim of the Run under its row lock, renews it while the request executes and drops it at the end; a second request, and one for an ended Run, is refused with 409 before any model call. | `test_run_execution.py::test_a_second_request_for_a_run_is_refused_before_it_calls_a_model`, `test_run_execution.py::test_a_run_that_has_ended_is_not_executed_again` |
+| GAP-162 | high | PI-19 | A call without a result stayed alone in every later context of its thread | Closed 2026-12-26 (spec 005 T068): the context builder answers every call directly after it, in the fixed words that recovery stores where no result was written, and a delegation that is stopped writes its result. Nothing stored is rewritten. That the legacy truncation may cut through an exchange stays open (GAP-53). | `test_run_execution.py::test_the_context_answers_the_call_that_a_cancelled_run_left_in_its_thread`, `test_run_execution.py::test_each_call_is_answered_once_and_directly_after_the_message_that_made_it`, `test_run_execution.py::test_a_delegation_that_the_research_deadline_stops_records_its_result` |
 
 ## Required mutants
 
@@ -439,6 +441,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN13-08 | INV-RUN-13 | `apps/core/src/api/entities_api/routers/inference_router.py` | A client that left before the execution began holds the Run until its claim expires. | `test_a_client_that_left_before_the_execution_began_holds_nothing` |
 | M-RUN13-09 | INV-RUN-13 | `apps/core/src/api/entities_api/services/run_metadata_policy.py` | A client writes the claim, and so takes it from the request that executes the Run. | `test_the_claim_is_the_engines_alone` |
 | M-RUN10-60 | INV-RUN-10 | `apps/core/src/api/entities_api/services/unserved_models.py` | A run of a model that cannot be served is admitted, stays queued and blocks its thread. | `test_a_model_that_is_not_served_is_refused_before_anything_runs` |
+| M-PI19-60 | PI-19 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | A call that a cancelled Run left without a result is sent to every later model call alone. | `test_the_context_answers_the_call_that_a_cancelled_run_left_in_its_thread` |
+| M-PI19-61 | PI-19 | `apps/core/src/api/entities_api/services/tool_exchanges.py` | A result that was stored late is sent twice, the second time away from its call. | `test_each_call_is_answered_once_and_directly_after_the_message_that_made_it` |
+| M-PI19-62 | PI-19 | `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py` | A delegation that the research deadline stops leaves its call without a result. | `test_a_delegation_that_the_research_deadline_stops_records_its_result` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |
