@@ -39,7 +39,7 @@ Include:
 
 The `pdavid` CLI manages Docker Compose stack lifecycle from the host machine. A container guard exits immediately if the orchestrator detects it is running inside a Docker container, preventing Docker-in-Docker execution paths.
 
-**Secret generation** — all platform secrets (database passwords, API keys, signing keys, sandbox tokens) are generated locally at first run using Python's `secrets` module with cryptographically secure entropy. No secrets are hardcoded in source or images. Secrets are written to a `.env` file on the operator's machine and excluded from Docker build contexts via `.dockerignore`.
+**Secret generation** — all platform secrets (database passwords, API keys, signing keys, sandbox tokens) are generated locally at first run using Python's `secrets` module with cryptographically secure entropy. No secrets are hardcoded in source or images. Secrets are written to a `.env` file on the operator's machine that only its owner reads (mode 0600; one that an earlier release generated is tightened at the next start), excluded from Docker build contexts via `.dockerignore`, and never printed: the first run says only which values are set.
 
 **Docker socket** — the orchestrator (`pdavid` on the host) requires access to the Docker socket (`/var/run/docker.sock`); no container of the shipped stacks mounts it. Any process with Docker socket access has effective root on the host. Operators should restrict access to the socket to trusted users only.
 

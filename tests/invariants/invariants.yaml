@@ -1502,6 +1502,19 @@ invariants:
       - packages/platform/projectdavid_platform/license_validator.py::_get_public_key
       - packages/platform/projectdavid_platform/license_validator.py::_read_grace_start
       - packages/platform/projectdavid_platform/license_validator.py::validate_license
+  - id: INV-DST-03
+    kind: aggregate
+    context: distribution
+    aggregate: Runtime
+    rule: >-
+      The runtime's .env, which holds the deployment's secrets, is readable by its owner alone:
+      it is written so, and one that an earlier release generated is made so. The CLI prints no
+      secret that the operator did not ask to see; an operator's own .env is left as it is.
+    status: enforced
+    code:
+      - packages/platform/projectdavid_platform/start_orchestration.py::write_env_file
+      - packages/platform/projectdavid_platform/start_orchestration.py::restrict_env_file
+      - packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator
   - id: INV-DST-04
     kind: aggregate
     context: distribution

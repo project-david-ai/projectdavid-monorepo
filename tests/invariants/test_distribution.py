@@ -10,7 +10,9 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import os
 import re
+import stat
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
@@ -20,6 +22,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from dotenv import dotenv_values
 from projectdavid_platform import license_validator as licensing
+from projectdavid_platform import start_orchestration
 from projectdavid_platform.license_validator import LicenseStatus, validate_license
 from projectdavid_platform.start_orchestration import Orchestrator
 
@@ -335,3 +338,85 @@ def test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote(tmp_path):
     assert_address_works(
         "ASSISTANTS_BASE_URL", dotenv_values(env)["ASSISTANTS_BASE_URL"], ".env"
     )
+
+
+@pytest.fixture
+def common_umask():
+    """The umask of most hosts: a file that asks for no mode is readable by everyone."""
+    before = os.umask(0o022)
+    yield
+    os.umask(before)
+
+
+def _mode(path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def _orchestrator():
+    instance = Orchestrator.__new__(Orchestrator)
+    instance.log = logging.getLogger(__name__)
+    instance.managed_runtime = True  # asks the operator nothing
+    instance.compose_config = None
+    return instance
+
+
+def _secrets(generated: dict) -> list[str]:
+    """Every value of a generated ``.env`` that lets its holder in: each generated secret and
+    every password that stands inside a URL."""
+    values = [generated[name] for name in Orchestrator._GENERATED_SECRETS if generated.get(name)]
+    values += [urlsplit(v).password for v in generated.values() if v and "://" in v]
+    return [value for value in values if value]
+
+
+@pytest.mark.invariant("INV-DST-03")
+def test_the_first_run_writes_env_for_its_owner_and_prints_no_secret(
+    tmp_path, common_umask, capsys, caplog
+):
+    caplog.set_level(logging.DEBUG)
+
+    _orchestrator()._generate_dot_env_file()
+
+    env = tmp_path / ".env"
+    assert _mode(env) == 0o600
+    secrets = _secrets(dict(dotenv_values(env)))
+    assert len(secrets) >= 8, secrets
+    said = "".join(capsys.readouterr()) + caplog.text
+    assert "DATABASE_URL" in said, "the summary is gone"
+    assert [value for value in secrets if value in said] == []
+
+
+@pytest.mark.invariant("INV-DST-03")
+def test_an_env_that_an_earlier_release_wrote_is_made_its_owners(
+    tmp_path, common_umask, monkeypatch, caplog
+):
+    monkeypatch.setattr(start_orchestration, "load_dotenv", lambda **kwargs: None)
+    generated = tmp_path / ".env"
+    _orchestrator()._generate_dot_env_file()
+    generated.chmod(0o644)  # as an earlier release left it: nothing else needs a change
+    before = generated.read_text(encoding="utf-8")
+
+    _orchestrator()._check_for_required_env_file()
+
+    assert _mode(generated) == 0o600
+    assert generated.read_text(encoding="utf-8") == before
+    # An operator's own file is not touched; it is named.
+    own = tmp_path / ".env"
+    own.write_text("HF_TOKEN=hf_x\n", encoding="utf-8")
+    own.chmod(0o640)
+    caplog.clear()
+    start_orchestration.restrict_env_file(own)
+    assert _mode(own) == 0o640 and "chmod 600" in caplog.text
+
+
+@pytest.mark.invariant("INV-DST-03")
+def test_configure_leaves_env_for_its_owner(tmp_path, common_umask, monkeypatch):
+    monkeypatch.setattr(start_orchestration, "load_dotenv", lambda **kwargs: None)
+    env = tmp_path / ".env"
+    env.write_text(
+        f"{start_orchestration._GENERATED_ENV_HEADER} — test\nHF_TOKEN=\n",
+        encoding="utf-8",
+    )
+
+    start_orchestration.configure(set_var=["HF_TOKEN=hf_y"], interactive=False)
+
+    assert _mode(env) == 0o600 and dotenv_values(env)["HF_TOKEN"] == "hf_y"

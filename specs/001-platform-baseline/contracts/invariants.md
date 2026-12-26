@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 197 | 0 | 0 | 197 |
+| aggregate | 198 | 0 | 0 | 198 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 7 | 0 | 0 | 7 |
-| **all** | 225 | 1 | 0 | 226 |
+| **all** | 226 | 1 | 0 | 227 |
 
-1342 test functions prove them, 138 gaps are registered (2 open, 136 closed) and 3245 mutants are required to be killed.
+1345 test functions prove them, 139 gaps are registered (2 open, 137 closed) and 3249 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -910,6 +910,15 @@ Runtime configuration cannot replace the trust anchor, and the grace marker cann
 - Tests: `test_distribution.py::test_a_clock_corrected_by_hours_does_not_end_the_grace_period`, `test_distribution.py::test_a_grace_marker_dated_in_the_future_is_no_grace`, `test_distribution.py::test_a_grace_marker_in_the_past_counts_the_period_from_its_date`, `test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace`, `test_distribution.py::test_a_grace_marker_that_is_not_a_file_is_no_grace`, `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`
 - Closed gaps: GAP-08 (medium)
 - Mutants: M-DST-04 to M-DST-12
+
+### INV-DST-03: aggregate Runtime, enforced
+
+The runtime's .env, which holds the deployment's secrets, is readable by its owner alone: it is written so, and one that an earlier release generated is made so. The CLI prints no secret that the operator did not ask to see; an operator's own .env is left as it is.
+
+- Code: `packages/platform/projectdavid_platform/start_orchestration.py::write_env_file`, `packages/platform/projectdavid_platform/start_orchestration.py::restrict_env_file`, `packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator`
+- Tests: `test_distribution.py::test_an_env_that_an_earlier_release_wrote_is_made_its_owners`, `test_distribution.py::test_configure_leaves_env_for_its_owner`, `test_distribution.py::test_the_first_run_writes_env_for_its_owner_and_prints_no_secret`
+- Closed gaps: GAP-217 (medium)
+- Mutants: M-DST03-01 to M-DST03-04
 
 ### INV-DST-04: aggregate Runtime, enforced
 
@@ -2060,4 +2069,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-53 | medium | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange | `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges` |
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 
-The 136 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 137 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

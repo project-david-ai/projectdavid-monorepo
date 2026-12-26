@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3245 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3249 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1017,6 +1017,10 @@ The list has 3245 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-ARC07-03 | INV-ARC-07 | `packages/platform/projectdavid_platform/docker-compose.training.yml` | The training API holds every secret of the deployment. | `test_no_shipped_service_takes_more_of_the_host_than_its_job_needs` |
 | M-ARC07-04 | INV-ARC-07 | `packages/platform/projectdavid_platform/docker-compose.yml` | A service is handed a secret that nothing in it reads. | `test_a_training_or_inference_service_receives_only_settings_that_it_reads` |
 | M-ARC07-05 | INV-ARC-07 | `packages/platform/projectdavid_platform/docker-compose.yml` | The inference worker is handed the password of a store that it never calls. | `test_a_training_or_inference_service_receives_only_settings_that_it_reads` |
+| M-DST03-01 | INV-DST-03 | `packages/platform/projectdavid_platform/start_orchestration.py` | Every user of the host reads the deployment's credentials. | `test_the_first_run_writes_env_for_its_owner_and_prints_no_secret` |
+| M-DST03-02 | INV-DST-03 | `packages/platform/projectdavid_platform/start_orchestration.py` | An installation that an earlier release made stays readable by others. | `test_an_env_that_an_earlier_release_wrote_is_made_its_owners` |
+| M-DST03-03 | INV-DST-03 | `packages/platform/projectdavid_platform/start_orchestration.py` | The first run prints the database password and the API keys into the terminal and the logs. | `test_the_first_run_writes_env_for_its_owner_and_prints_no_secret` |
+| M-DST03-04 | INV-DST-03 | `packages/platform/projectdavid_platform/start_orchestration.py` | Configuring a runtime leaves its secrets readable by others. | `test_configure_leaves_env_for_its_owner` |
 | M-RUN08-01 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Each Run of a chat is told its own second, so none begins like the one before it (GAP-87). | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]`, `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-02 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Every model is told the hour alone, also where no host could serve anything again for it. | `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-03 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Ergo's worker, which has no such flag, goes on telling every Run its own second. | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]` |

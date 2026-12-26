@@ -3938,6 +3938,31 @@ gaps:
       - test_distribution.py::test_every_address_in_a_generated_runtime_works
       - test_distribution.py::test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote
 
+  - id: GAP-217
+    severity: medium
+    status: closed
+    title: The generated .env was readable by other users and its secrets were printed
+    invariants: [INV-DST-03]
+    observed:
+      - packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator
+    impact: >-
+      Under the common umask the file, which holds every credential of the deployment, was
+      readable by every user of the host, and the first run printed the database URLs with their
+      passwords and the API keys, into the logs of a managed runtime too.
+    remediation: >-
+      Write the file for its owner alone, tighten one that was generated before, and print no
+      secret.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 011 T017): pdavid writes .env with mode 0600, makes a generated one
+      that others could read so at the next start or configure, names an operator's own, and its
+      summary says only whether a value is set. It reaches a deployment with the next release of
+      the platform package.
+    regression_tests:
+      - test_distribution.py::test_the_first_run_writes_env_for_its_owner_and_prints_no_secret
+      - test_distribution.py::test_an_env_that_an_earlier_release_wrote_is_made_its_owners
+      - test_distribution.py::test_configure_leaves_env_for_its_owner
+
   - id: GAP-218
     severity: high
     status: closed

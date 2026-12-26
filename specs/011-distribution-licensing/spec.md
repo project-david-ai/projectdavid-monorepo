@@ -18,7 +18,7 @@ does not keep a requirement, it stands and a task of that day's convergence name
 Distribution and licensing covers the operator's side of the platform: the `projectdavid_platform`
 CLI that installs and runs a deployment validates an offline license signed by Project David,
 and allows a finite grace period without one. It is a separate deployment concern with no tenant
-data. Its rules are the invariants `INV-DST-01`, `INV-DST-02` and `INV-DST-04` in
+data. Its rules are the invariants `INV-DST-01`, `INV-DST-02`, `INV-DST-03` and `INV-DST-04` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_distribution.py`. Where the code does not keep a rule, the rule still
 stands and the shortfall is a registered gap.
@@ -86,7 +86,7 @@ this installation, readable by the operator alone.
 address its services use.
 
 **Independent Test**: generate a runtime in an empty directory under umask 022 and read the file's
-mode, its values and the command's output (no test yet: [tasks.md](tasks.md) T016, T017).
+mode, its values and the command's output (`tests/invariants/test_distribution.py`).
 
 **Acceptance Scenarios**:
 
@@ -94,7 +94,7 @@ mode, its values and the command's output (no test yet: [tasks.md](tasks.md) T01
    secrets of this installation and every address in it is well formed (the second is not kept:
    T016).
 2. **Given** the same, **Then** `.env` is readable by its owner only and no secret is printed unless
-   the operator asks for it (not kept: T017).
+   the operator asks for it (INV-DST-03; GAP-217, closed).
 3. **Given** a caller that asks `bootstrap-admin` to write the admin key to a file, **When** it
    succeeds, **Then** the key is in a file that only its owner reads, written atomically, and the
    answer does not contain it.
@@ -148,8 +148,10 @@ provisioning, none of them the file mode, the URL's form or a value with a backs
   every value that a service reads from it MUST be usable as written, addresses included.
   Invariant: INV-DST-04 (GAP-216, closed).
 - **FR-004** (the operator's secrets): `.env` MUST be readable by its owner only, and the CLI MUST
-  NOT print a secret that the operator did not ask to see (not kept: T017). `configure` MUST store
-  a value exactly as given (not kept: T020).
+  NOT print a secret that the operator did not ask to see. Invariant: INV-DST-03 (GAP-217, closed);
+  an `.env` that pdavid generated is tightened, an operator's own is named in a warning, and on
+  Windows the folder's permissions decide. `configure` MUST store a value exactly as given (not
+  kept: T020).
 - **FR-005** (admin credential): `bootstrap-admin` can hand the admin key to a file that only its
   owner reads, written atomically, with the answer carrying no key; it also gives the runtime a
   stable, non-secret instance id.

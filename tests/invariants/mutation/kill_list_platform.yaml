@@ -269,3 +269,40 @@ mutants:
         replace: "      - DATABASE_URL=${DATABASE_URL}\n      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0\n      - SHARED_PATH=/mnt/training_data\n      - MODEL_HUB_RUNTIME_ROOT"
     tests: [test_platform_exposure.py::test_a_training_or_inference_service_receives_only_settings_that_it_reads]
     rationale: "The inference worker is handed the password of a store that it never calls."
+
+  # ---------------------------------------------------------------- INV-DST-03
+  - id: M-DST03-01
+    invariant: INV-DST-03
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "        write_env_file(Path(self._ENV_FILE), \"\\n\".join(env_lines))\n"
+        replace: "        Path(self._ENV_FILE).write_text(\"\\n\".join(env_lines), encoding=\"utf-8\")\n"
+    tests: [test_distribution.py::test_the_first_run_writes_env_for_its_owner_and_prints_no_secret]
+    rationale: "Every user of the host reads the deployment's credentials."
+
+  - id: M-DST03-02
+    invariant: INV-DST-03
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "            restrict_env_file(env_path)\n\n        load_dotenv("
+        replace: "\n        load_dotenv("
+    tests: [test_distribution.py::test_an_env_that_an_earlier_release_wrote_is_made_its_owners]
+    rationale: "An installation that an earlier release made stays readable by others."
+
+  - id: M-DST03-03
+    invariant: INV-DST-03
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "                value = \"set\" if env_values.get(key) else \"<not set>\"\n"
+        replace: "                value = env_values.get(key, \"<not set>\")\n"
+    tests: [test_distribution.py::test_the_first_run_writes_env_for_its_owner_and_prints_no_secret]
+    rationale: "The first run prints the database password and the API keys into the terminal and the logs."
+
+  - id: M-DST03-04
+    invariant: INV-DST-03
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "    restrict_env_file(env_path)\n    typer.echo(f\"Updated"
+        replace: "    typer.echo(f\"Updated"
+    tests: [test_distribution.py::test_configure_leaves_env_for_its_owner]
+    rationale: "Configuring a runtime leaves its secrets readable by others."
