@@ -173,7 +173,7 @@ def test_bedrock_dispatch(synthetic_registry):
     assert bedrock_kimi.BedrockKimiWorker.NATIVE_STREAM_ONLY is True
 
 
-@pytest.mark.parametrize("limit,expected", [(None, 2048), (1, 1), (4096, 4096)])
+@pytest.mark.parametrize("limit,expected", [(None, 4096), (1, 1), (4096, 4096)])
 def test_managed_options(synthetic_registry, limit, expected):
     assert bedrock_kimi.BedrockKimiWorker._managed_request_options(
         None, MODEL, limit

@@ -33,7 +33,7 @@ An Assistant declares the coding tool in its `tools`:
 | `credentials` | optional, tasks T047, only with `allowlist`: at most 8 exact host names, each on the session's list and none denied, whose requests carry the owner's stored credential (network-credentials.md, section 3) |
 | `git` | optional, phase 2c: `none` (default), `fetch` or `push`, the session's access to its workspace's own repository through the git proxy; anything but `none` needs `build` or `approve` (git-push.md, section 3) |
 | `explore` | optional, tasks T081: `true` or `false` (default), whether a Run is also offered `explore`, which sends read-only explorers (section 10); any mode |
-| `test_command` | optional, tasks T119: the command that runs the project's tests in the check of the work ([work-check.md](work-check.md)), one line of at most 1,000 characters; without it the platform reads what the project declares; any mode |
+| `test_command` | optional, tasks T119 and T234: the command that runs the project's tests, one line of at most 1,000 characters, which a Run that may change files is told ([work-check.md](work-check.md), section 3); any mode |
 
 Refused with 422 and a fixed text when the Assistant is created or updated (as built in phases 2a
 and 2b, `services/coding_tool.py` and `egress/policy.py`, checked in this order):
@@ -103,11 +103,11 @@ them in a coding Run too, in every mode. They work outside the session, whatever
 And a short instruction block (the include list of the `coding` type): the folder where the Run's
 environment has its workspace (`/workspace` unless its `workspace_path` names another, tasks T110),
 whether there is network and, if there is, the hosts it can download from, the mode, what the
-environment contains, how to work, how the work is checked, how calls run at the same time, how
+environment contains, how to work, how to test the work, how calls run at the same time, how
 many steps the task has, and, for a Run with tools that work outside its session, what comes from there
 (section 13). The texts:
 
-In `build` and `approve` mode, how to work (tasks T121) and the rule of the check (tasks T119, INV-COD-43):
+In `build` and `approve` mode, how to work (tasks T121) and how to test the work (tasks T119, T234, INV-COD-43):
 
 > How to work:
 > - Work from the code in front of you: read what the task is about, make a small change early and let a test
@@ -128,13 +128,12 @@ A Run that is offered `task_tracker` gets one more line between these habits and
 >   step in_progress while you work on it and done once it is checked, and send each update in the same reply as
 >   your next call.
 
-> Tests: a task that changes code is done only when tests show it, and the platform checks that itself. Add or
-> extend a test in the project's own suite that fails without your change and passes with it. When you reply
-> without a tool call, the platform runs all tests of the project {with `test_command`} and compares them with
-> the state before the task: what passed there must still pass, what failed there does not count. So do not run
-> all of them yourself. You read what it finds and go on until it passes. Where no test can show a change, say why in your last reply, in a line
-> `No new test: <why>`; where the task itself asks for something that an existing test forbids, change that test,
-> or what it runs with, and say why, in a line `Changed tests: <why>`.
+> Tests: where a test can show your change, add or extend one in the project's own suite that fails without the
+> change and passes with it. Before you are done, run the tests near your change yourself, not the whole suite,
+> and repair what your change broke. {The project's tests run with `test_command`.} Nobody else runs them for
+> you, so say in your last reply what you ran and how it ended. Where you add no test for a change, say why.
+> Change an existing test, or what it runs with, only where the task itself asks for something that it forbids,
+> and say why.
 
 In `plan` mode the four habits of before stay: view before editing, keep each edit small, run the tests, search
 with `rg`. When more than one call may run at the same time (section 11; in `approve` mode the views only):
@@ -276,10 +275,8 @@ model's own word: an owner who decides about a call decides about what the call 
   out does; any other value that is no positive whole number is refused before a session opens. A call with
   a number, or with `reset`, may leave `command` out: it counts as an empty one.
 
-  A session runs at most four at once (`background_commands`; fixed); the platform's own check alone may set
-  one more aside, the one that it finds in the terminal, and never a second one (T184): when five run already, it
-  leaves the command where it is and takes the variables for the tests from a shell like the terminal's. The answer
-  that gives a command its
+  A session runs at most four at once (`background_commands`; fixed). The platform's own look at the changes
+  (INV-COD-41) leaves a command that runs where it is (T233). The answer that gives a command its
   number says how to wait for its end in one call and how to stop it. The end of each is told once, with
   the next answer of either tool, and each answer of the terminal names those that still run, both by their
   numbers and by their commands (tasks T153, T159): on one line, without characters that have no shape, and past
@@ -396,7 +393,7 @@ the session's own `/tmp`, where long outputs are kept (section 3); nothing else 
 | a call at the last step of a Run (section 6) | `Not run: the steps of this task are used up.` |
 | a call that would wait for its owner's yes and holds a text of more than 30,000 characters (section 7) | `This call was not run, and the user was not asked about it: before they say yes they are shown all of a call, and one with a text of more than 30,000 characters is too long for that. Do it in smaller calls, for example create a long file with its first part and insert the rest.` |
 | a command or an input that its owner approved for a shell that is gone, and those behind it in the same reply (section 7) | `This command was not run: it was written for the session before, and the shell has started again since. It stands in the workspace's top folder now, without the variables that were set. Make the call again if it still fits, from the folder that it needs.` |
-| a command that its owner approved for a shell that another command still holds, or has held until the check of the work moved it aside (section 7) | `This command was not run: the command before it kept its shell, so this one would run in a new one, with the directory and the variables from before that command. Make the call again if it still fits, from the folder that it needs.` and behind it the line that names the command in the background (section 3) |
+| a command that its owner approved for a shell that another command still holds, or held until it was moved to the background (section 7) | `This command was not run: the command before it kept its shell, so this one would run in a new one, with the directory and the variables from before that command. Make the call again if it still fits, from the folder that it needs.` and behind it the line that names the command in the background (section 3) |
 | a command that its owner approved for a shell that has exited since, which no answer has said yet (section 7) | `This command was not run: the shell that it was written for has exited. The new one stands in the workspace's top folder, without the variables that were set. Make the call again if it still fits, from the folder that it needs.` and behind it the answer of the shell that exited |
 | a command behind a call of the same reply whose answer told of a new shell (section 7) | `This command was not run: it was written before the shell was replaced by a new one, as the answer before it says. Make the call again if it still fits, from the folder that it needs.` |
 | a call to the web without the words, the address or the part of the page that its tool needs, or with an address of more than 2,048 characters (section 13) | `A parameter that this tool needs is missing or not valid.` |
@@ -472,8 +469,8 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   one of them the Run asks for one more, and when that one is of no use either, whatever is wrong with each,
   it fails with the words and the reason code of the last one: `reply_broken`, `reply_withheld`,
   `reply_cut_off` or `empty_reply`. A call that failed in between, before anything of an answer had come, changes nothing in
-  this count. A reply that is of use begins it anew, one that the check before the end sends back
-  (INV-COD-41) as well. At its last step a Run has no try left: it asks for nothing more, and it fails with the
+  this count. A reply that is of use begins it anew, one that the reading of the change sends back
+  (INV-COD-55) as well. At its last step a Run has no try left: it asks for nothing more, and it fails with the
   words for what happened there.
 - **A call to the model that fails (INV-COD-36, tasks T109, T116 and T149, research D98).** A coding Run asks
   its model again when the reason may be gone at the next call: a connection that failed or broke off,
@@ -561,7 +558,7 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   that differ only in the note beside them, their timeout or a `sleep` before them. A change of the task list
   counts neither way. A change of a file
   that was not made before, the owner's new message and a result that was masked, summarised or left out make a
-  call new again; an explorer's report never counts, and the platform's own check is no turn of the Run's. After
+  call new again; an explorer's report never counts, and what the platform does before the end is no turn of the Run's. After
   five turns in a row with nothing new, and after every five further ones, the newest result ends with:
 
   > `[the last {turns} steps made only calls that had been made before, with the same results: do not make them again. Try another way, or reply without a tool call and say what is in the way. After 15 such steps in a row the task is stopped.]`
@@ -575,8 +572,8 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
 
   After fifteen turns with nothing new, or forty waits, no further call is sent. The Run fails with `The task kept
   repeating the same steps without new results.` and the reason code `looping`. Below its last reply its owner
-  reads why, with the call that was repeated, and for a Run that may change files what of its work was not shown
-  to hold (INV-COD-42). The files stay, and a later message of the thread starts a new Run that counts afresh.
+  reads why, with the call that was repeated. The files stay, and a later message of the thread starts a new Run
+  that counts afresh.
 - **Completion budget.** A coding Run whose Assistant leaves its maximum completion tokens on Auto
   asks for the model's completion cap (16,384 for Qwen3 Coder Next), not the worker's 2,048
   (research E8, D21); for the deployment's own models (`vllm/`, `ollama/`), the cap in the
@@ -585,10 +582,10 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
 - **Unknown outcomes (INV-COD-07).** A call whose worker was lost is closed by the harness as an
   unknown outcome and told to the model once (INV-HRN-09); it is never executed again, and the
   session it ran in is closed with its attempt.
-- **The check before the end (INV-COD-41 to INV-COD-43, tasks T118 to T120).** In `build` and `approve` mode a
-  reply without a tool call ends the Run only after the platform has run the project's tests on what the Run
-  changed. It runs them once of its own accord, too, when the last quarter of the steps begins:
-  [work-check.md](work-check.md).
+- **Before the end (INV-COD-41 to INV-COD-43 and INV-COD-55, tasks T118 to T120, T222 and T228 to T235).** In
+  `build` and `approve` mode, before a reply without a tool call ends the Run, the platform looks at what the Run
+  changed, has the change read once and names below the reply the new files that a download would leave out. It runs
+  nothing of the project: [work-check.md](work-check.md).
 - **Names (research D12, M3).** `terminal` and `file_editor` join the routed names of spec 015
   (`services/tool_authority.py`), and `coding` joins Core's platform tool types (research E41). A
   Run that does not declare the coding tool and calls either name is refused by the gate that
@@ -640,8 +637,8 @@ server, the last in plan mode too (INV-COD-50, section 13):
    Both frames hold each text whole, at any setting of `CODING_MAX_OUTPUT_CHARS`, because a yes runs the
    whole call (T157, research E106). A call with a text of more than 30,000 characters is more than a client
    can be asked to show: nobody is asked about it, it is not run (`refused`), and the model is told to do it
-   in smaller calls (section 5). The platform's own run of the project's tests (`operation` `check`) is asked
-   about at any length, since no model could make its command shorter.
+   in smaller calls (section 5). The platform's look at what was changed (`operation` `plan`, INV-COD-41) is asked
+   about never: it reads the project's files, as a view does.
 2. The owner decides, once, while the call waits:
 
    ```http
@@ -684,8 +681,8 @@ server, the last in plan mode too (INV-COD-50, section 13):
 
    Within the session the guest holds the same line (T183, research E118): it types no approved command in a
    shell that is not the one that the model knew. So it does while a command still runs there, which goes on in the
-   background first, so that the answer can say how the new shell stands; after the platform's check of the work
-   has moved a running command aside; and after the shell has exited while no call waited for it. Each of these
+   background first, so that the answer can say how the new shell stands; after a command that still held the shell
+   has been moved to the background; and after the shell has exited while no call waited for it. Each of these
    answers is told of the new shell once, and the command that comes next runs in it. An Action whose answer told
    the model of a new shell keeps `new_shell`, and Core refuses without a question what stands behind it in the
    same reply.
@@ -1072,7 +1069,8 @@ is `ok`, `failed` or, for a call that was never made, `refused`, with the reason
 it has no exit code. The Action and the ledger's `coding_call_finished` hold the tool, the operation and
 the facts, and nothing that was asked or told (INV-COD-10). A web tool's own `web_status` frames stand
 between, as in every Run. Such a call runs alone, in its place among the calls of a reply (section 11),
-and it is no change of the workspace: the check of the work does not count it ([work-check.md](work-check.md)).
+and it is no change of the workspace: a Run that made only such calls is not looked at before it ends
+([work-check.md](work-check.md)).
 No client is handed one to run, not in the list of pending actions either, and none writes how it ended.
 The owner's cancel ends the wait for a server that does not answer.
 
@@ -1221,8 +1219,8 @@ The model keeps the steps of its task with `task_tracker`, and whoever follows t
    `completed` are read as the first and the last) and `notes` when there are any (at most 500). `plan` replaces
    the whole list, and an empty one empties it; `view` answers with the list. A list that is not valid changes
    nothing, and the answer says what is wrong.
-2. **Core's own.** No session is opened, nothing reaches the workspace, no mode asks for a yes, and the check of
-   the work (INV-COD-41) does not count the call as work. The answer of a `plan` is `The task list is updated:
+2. **Core's own.** No session is opened, nothing reaches the workspace, no mode asks for a yes, and the look before
+   the end (INV-COD-41) does not count the call as work. The answer of a `plan` is `The task list is updated:
    {done} of {all} done, {n} in progress.` (the last part where a task is in progress). The list is kept with
    the call's result in the message's metadata (`coding_tasks`; only the engine writes it, 422 for a client), where
    a worker that takes the Run over and a later Run of the thread find the newest one.

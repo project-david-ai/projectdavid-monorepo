@@ -40,7 +40,7 @@ from src.api.entities_api.clients import call_faults
 from src.api.entities_api.harness import vocabulary
 from src.api.entities_api.orchestration.engine import orchestrator_core
 from src.api.entities_api.services import coding_condensation as condensation
-from src.api.entities_api.services import coding_check, coding_tool
+from src.api.entities_api.services import coding_tool
 from src.api.entities_api.utilities import safe_errors
 
 from invariant_support import SharedRedis
@@ -1526,11 +1526,14 @@ def test_work_that_no_reply_calls_done_ends_for_its_steps(
     script = [whole(LOOK, LS), whole(FOUND, CAT), NO_WORD[does]]
     seen = _play(db, make, monkeypatch, managed, script, steps=3)
 
-    seen.go()
+    said = seen.go()
 
     run = _run(db, seen)
     assert (run.status, run.error) == ("failed", "Maximum conversation turns exceeded")
     assert len(seen.calls) == 3 and _ran(seen) == ["ls", "cat cart.py"]
+    # nor was the client told on the way that the Run was done
+    frames = [json.loads(f[6:]) for f in said.split("\n") if f.startswith("data: {")]
+    assert not [f for f in frames if f.get("status") == "complete"]
 
 
 @pytest.mark.invariant("INV-COD-36", "INV-COD-38", "INV-COD-39", "PI-13")
@@ -1551,47 +1554,6 @@ def test_a_last_step_without_a_reply_says_what_went_wrong(
     assert _ran(seen) == ["ls", "cat cart.py"]
 
 
-@pytest.mark.invariant("INV-COD-41", "INV-COD-37")
-@pytest.mark.parametrize("family", sorted(condensing.FAMILIES))
-def test_a_check_ahead_stands_behind_the_results_of_its_turn(
-    db, make, managed, monkeypatch, family
-):
-    """The model reads it at once, and the context grows only at its end, as after any call."""
-    checks = importlib.import_module("test_coding_check")
-    edit = ("terminal", checks.EDIT[2])
-    script = [whole(LOOK, LS), *[whole(None, edit)] * 6]
-    seen = _play(db, make, monkeypatch, managed, script, family=family, steps=8)
-    seen.sandbox.check = checks._checks(checks.BROKEN_WORK, checks.GOOD_WORK)
-
-    said = seen.go()
-
-    assert _run(db, seen).status == "completed", said
-    sent = [call["messages"] for call in seen.calls]
-    for earlier, later in zip(sent, sent[1:]):
-        assert later[: len(earlier)] == earlier
-    assert [len(later) - len(earlier) for earlier, later in zip(sent, sent[1:])] == [
-        2,
-        2,
-        2,
-        2,
-        2,
-        3,
-        2,
-    ]
-    result, found = sent[6][-2:]
-    assert result["role"] == "tool" and found["role"] == "user"
-    said_first = condensation.PLATFORM_CHECK + "\n\nThe steps of this task run out soon"
-    assert found["content"].startswith(said_first)
-    # it is the newest, so it says how many steps are left; it was none of them itself
-    assert _of_steps(result["content"]) == []
-    assert _of_steps(found["content"]) == [_close(2, 8)]
-    assert _of_steps(sent[7][-1]["content"]) == [LAST]
-    # the call that the platform made is not sent: a model writes its next calls the way the ones
-    # before them stand, and would run all tests again
-    calls = [json.dumps(m["tool_calls"]) for m in sent[7] if m.get("tool_calls")]
-    assert calls and not [c for c in calls if coding_check.COMMENT.strip() in c]
-
-
 @pytest.mark.invariant("INV-COD-41")
 @pytest.mark.parametrize("checked", [False, True], ids=["nothing to check", "checked"])
 @pytest.mark.parametrize("family", sorted(condensing.FAMILIES))
@@ -1599,19 +1561,21 @@ def test_the_reply_that_ends_a_coding_run_is_read_by_its_client_once(
     db, make, managed, monkeypatch, family, checked
 ):
     """A managed worker may hold a reply's words back until its turn ends, and the turn of a reply
-    that is kept for the check ends in the engine."""
+    that is kept for the look at the change ends in the engine."""
     checks = importlib.import_module("test_coding_check")
     call = ("terminal", checks.EDIT[2]) if checked else LS
     script = [whole(None, call), whole("All is done.")]
     seen = _play(db, make, monkeypatch, managed, script, family=family)
     if checked:
-        seen.sandbox.check = checks._checks(checks.GOOD_WORK)
+        # with a line of the platform below the reply, which the client reads once too
+        seen.sandbox.check = checks._checks(checks._found(ignored=["repro/data.py"]))
 
     said = seen.go()
 
     assert _run(db, seen).status == "completed", said
     last = _thread(db, seen)[-1].content
-    assert last.startswith("All is done.") and ("Checked by" in last) == checked
+    assert last.startswith("All is done.")
+    assert ("A download of this work" in last) == checked
     assert _words(said) == last
 
 

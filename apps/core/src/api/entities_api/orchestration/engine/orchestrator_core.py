@@ -126,6 +126,7 @@ from src.api.entities_api.utilities.safe_errors import (
     SafeError,
     fail_run,
     public_text,
+    terminal_error_code,
 )
 
 LOG = LoggingUtility()
@@ -756,7 +757,7 @@ class OrchestratorCore(
           seems to call no tool would end the Run. Nothing of it is kept or run (INV-COD-39).
 
         A whole reply without a call would end the Run. When the Run may have changed its workspace,
-        the engine keeps the reply and checks the work first (``_check_work``, INV-COD-41).
+        the engine keeps the reply and looks at the change first (``_check_work``, INV-COD-41).
         """
         if getattr(self, "_coding", None):
             reason = getattr(self, "_provider_finish_reason", None)
@@ -1293,6 +1294,7 @@ class OrchestratorCore(
 
                     stream_failed = True
 
+                    err_code = terminal_error_code(stream_exc)
                     yield json.dumps(
                         {
                             "type": "error",
@@ -1305,11 +1307,7 @@ class OrchestratorCore(
                                     else STREAM_FAILED
                                 )
                             ),
-                            **(
-                                {"code": stream_exc.code}
-                                if isinstance(stream_exc, InsufficientManagedCredit)
-                                else {}
-                            ),
+                            **({"code": err_code} if err_code is not None else {}),
                             "run_id": run_id,
                         }
                     )
@@ -1496,8 +1494,8 @@ class OrchestratorCore(
                     continue
 
                 if self._reply_to_check is not None and not batch:
-                    # A coding Run that may have changed its workspace ends here once the
-                    # project's own tests bear its work out, and not before (INV-COD-41).
+                    # A coding Run that may have changed its workspace ends here, unless the one
+                    # reading of its change sends it back to its work (INV-COD-41, INV-COD-55).
                     async with aclosing(
                         self._check_work(
                             thread_id=thread_id,
@@ -1673,20 +1671,6 @@ class OrchestratorCore(
                     turn_count,
                 )
 
-                if self._coding and harness is not None:
-                    # Not every model says that it is done before its steps are used up: the work
-                    # is checked while some are left to put it right (INV-COD-41).
-                    async with aclosing(
-                        self._check_ahead(
-                            thread_id=thread_id,
-                            run_id=run_id,
-                            turn=turn_count,
-                            calls=batch,
-                        )
-                    ) as check:
-                        async for frame in check:
-                            yield frame
-
                 if harness is not None:
                     await harness.checkpoint(turn_count, "continue")
 
@@ -1716,20 +1700,6 @@ class OrchestratorCore(
 
             if turn_count >= max_turns and not clean_exit and not stream_failed:
                 LOG.error("ORCHESTRATOR ▸ Max turns reached.")
-
-                if self._coding and harness is not None:
-                    try:
-                        line = await self._tell_unproven(
-                            thread_id=thread_id, run_id=run_id
-                        )
-                    except Exception as exc:  # the Run ends all the same
-                        LOG.warning("CODING ▸ Could not say what is unproven: %s", exc)
-                        line = ""
-                    if line:
-                        content = f"\n\n{line}"
-                        yield json.dumps(
-                            {"type": "content", "content": content, "run_id": run_id}
-                        )
 
                 try:
                     details = (

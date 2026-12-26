@@ -563,6 +563,31 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
   (research D147 to D150; FR-107 to FR-111; INV-COD-55, INV-COD-12, INV-COD-13, INV-COD-06, INV-COD-38, INV-COD-41)
   [done 2026-12-25]
 
+## Phase 35: the check of a coding Run's work informs (built on 2026-12-25)
+
+- [X] T228 HIGH [US4] End a coding Run with what its check showed below its reply, and fail none for it (research
+  E128, D151; FR-112, FR-071, FR-073; INV-COD-41, INV-COD-43) [done 2026-12-25]
+- [X] T229 HIGH [US4] Ask for the tests near the change only, and check nothing before a reply says that the Run is
+  done (FR-112, FR-072; INV-COD-41, INV-COD-42) [done 2026-12-25]
+- [X] T230 HIGH [US4] Send a model back once, for a test that passed before and fails now, where the Run changed
+  something itself and has a step left (FR-112, FR-096; INV-COD-41) [done 2026-12-25]
+- [X] T231 MEDIUM [US4] Tell the model the rule as it now is, and word the platform's messages to match (FR-112;
+  INV-COD-43, INV-COD-41) [done 2026-12-25]
+- [X] T232 MEDIUM [US4] Amend principle X (constitution 8.0.0) and restate INV-COD-41 to INV-COD-43 and INV-COD-55,
+  the requirements, the contracts and the records (FR-112) [done 2026-12-25]
+
+## Phase 36: the platform's test run is withdrawn (built on 2026-12-26)
+
+- [X] T233 HIGH [US4] Run nothing of the project before a coding Run ends: look at what was changed, have it read once
+  and name the new files that a download would leave out; take the test run, its lines below the reply, its sending
+  back and its settings out of Core and the sandbox service (research E129, D152; FR-112, FR-071 to FR-073, FR-091;
+  INV-COD-41, INV-COD-42, INV-COD-46, INV-COD-55; GAP-97 reopened as an accepted gap) [done 2026-12-26]
+- [X] T234 MEDIUM [US4] Tell the model to run the tests near its change itself, to repair what it broke and to say what
+  it ran (FR-112; INV-COD-43) [done 2026-12-26]
+- [X] T235 MEDIUM [US4] Amend principle X of the constitution before its release and restate INV-COD-27, INV-COD-41 to
+  INV-COD-43, INV-COD-46 and INV-COD-55, the requirements, the contracts, the planted faults and the records (FR-112)
+  [done 2026-12-26]
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec
@@ -581,6 +606,8 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
 - Inside phase 3: T039, then T040; T041 closes the pull request (phase 2c's, which it joined).
 - Inside phase 34: T222 to T226 stand alone; T222 needs the check of phase 2a's later tasks T118 to T120, T223 and
   T224 need phase 3, and T227 needs all five.
+- Inside phase 35: T228 to T230 are one change of the engine; T231 and T232 follow them.
+- Inside phase 36: T233 first; T234 and T235 follow it.
 
 ## Follow-ups for the maintainer (research.md, section 7)
 

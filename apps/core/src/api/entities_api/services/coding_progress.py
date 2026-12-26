@@ -254,7 +254,8 @@ def _answers(items: List[condensation.Item], position: int) -> List[condensation
 
 
 def _platforms(payload: Mapping[str, Any], answers: List[condensation.Item]) -> bool:
-    """Whether the call is one that the platform made itself: its check before "done"."""
+    """Whether the call is one that the platform made itself: its reading of the change before
+    "done" or, in a thread of an earlier release, its run of the tests."""
     ids = _call_ids(payload) + [a.payload.get("tool_call_id") for a in answers]
     return any(str(i or "").startswith(condensation.PLATFORM_CALL) for i in ids)
 

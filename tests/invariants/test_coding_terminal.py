@@ -792,16 +792,15 @@ def test_an_approved_command_does_not_run_in_a_shell_that_came_after_an_exit(
 
 @pytest.mark.invariant("INV-COD-27", "INV-COD-46")
 @pytest.mark.parametrize("ended", [False, True])
-def test_an_approved_command_does_not_run_after_the_check_moved_a_command_aside(
+def test_an_approved_command_does_not_run_after_a_move_that_no_answer_has_told(
     terminal, tmp_path, ended  # noqa: F811
 ):
-    """The platform's check moves a running command aside too, and no answer says so yet."""
+    """A move is told with the next answer, and one that has ended by then only as an end."""
     (tmp_path / "build").mkdir()
     (tmp_path / "kept").write_text("x", "utf-8")
     held = terminal(f"cd build; {terminal.held}", silence=0.3)
     assert held["still_running"]
-    terminal.shell.config["check"] = "pass"
-    helper.run_check(terminal.shell.config, terminal.shell, {"seconds": 5}, [].append)
+    terminal.shell._set_aside()
     if ended:  # it was over before the model said anything more
         (moved,) = terminal.shell.beside.values()
         terminal.go()
@@ -820,8 +819,7 @@ def test_an_answer_that_tells_of_a_new_shell_says_so(terminal, tmp_path):  # noq
     assert "new_shell" not in terminal("true")
     # a call about another command tells of the move too
     assert terminal(terminal.held, silence=0.3)["still_running"]
-    terminal.shell.config["check"] = "pass"
-    helper.run_check(terminal.shell.config, terminal.shell, {"seconds": 5}, [].append)
+    terminal.shell._set_aside()
     said = terminal(background_id=1, silence=0.3)
     assert said["new_shell"] is True and "goes on as background command 1" in said["text"]
     assert _approved(terminal, "pwd")["outcome"] == "ok"
@@ -833,8 +831,7 @@ def test_an_approved_command_runs_after_a_reset_and_after_a_command_was_told(
 ):
     """The model asked for the new shell, or has read of it."""
     assert terminal(terminal.held, silence=0.3)["still_running"]
-    terminal.shell.config["check"] = "pass"
-    helper.run_check(terminal.shell.config, terminal.shell, {"seconds": 5}, [].append)
+    terminal.shell._set_aside()
     assert terminal(reset=True)["still_running"] is False
     assert _approved(terminal, "pwd")["outcome"] == "ok"
     # and a command that ended by itself, told in the answer that the model has read
@@ -843,29 +840,17 @@ def test_an_approved_command_runs_after_a_reset_and_after_a_command_was_told(
 
 
 @pytest.mark.invariant("INV-COD-46")
-def test_the_check_of_the_work_sets_one_command_more_aside_and_no_further(
+def test_the_look_at_the_change_moves_no_command_aside(
     terminal, tmp_path  # noqa: F811
 ):
-    """Four may run in the background, and the check may make them five, never six; it has the
-    variables for the tests all the same."""
-    assert terminal("export MARK=kept")["outcome"] == "ok"
+    """Four may run in the background and one more in the terminal: the look leaves them there."""
     for _number in range(4):
         assert terminal("sleep 30", background=True)["outcome"] == "ok"
     terminal.shell.config["check"] = "pass"
-
-    def check():
-        helper.run_check(
-            terminal.shell.config, terminal.shell, {"seconds": 5}, [].append
-        )
-        return len([c for c in terminal.shell.beside.values() if c.shell.running])
-
-    assert terminal("sleep 30", silence=0.3)["still_running"]
-    assert check() == 5 and not terminal.shell.running
-    held = terminal(terminal.held, silence=0.3)
-    assert held["still_running"]
-    assert check() == 5 and terminal.shell.running
-    assert terminal.shell.environment()["MARK"] == "kept"
-    assert terminal.shell.running
+    assert terminal(terminal.held, silence=0.3)["still_running"]
+    helper.run_check(terminal.shell.config, terminal.shell, {"seconds": 5})
+    running = [c for c in terminal.shell.beside.values() if c.shell.running]
+    assert len(running) == 4 and terminal.shell.running
     terminal.go()
     assert terminal(silence=5)["exit_code"] == 0
 

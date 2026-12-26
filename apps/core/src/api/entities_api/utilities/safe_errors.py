@@ -76,29 +76,10 @@ BILLING_AWAY = (
     "The platform's billing service did not answer, and no further try was left. The cause is neither "
     "the model nor the task. Try the task again later."
 )
-# How a coding Run ends that changed its workspace and could not show with the project's own tests
-# that the change holds (INV-COD-42): as failed, and with one of these texts, never as completed.
+# The errors of coding Runs that earlier releases failed because the project's tests did not bear
+# the change out, or could not be run (spec 016, INV-COD-42). No Run fails for its tests now; the
+# stored texts are still read for the reason of those Runs.
 UNVERIFIED = "Not verified: "
-UNVERIFIED_FAILURES = (
-    UNVERIFIED + "tests of the project fail that did not fail before this task."
-)
-UNVERIFIED_NO_NEW_TEST = (
-    UNVERIFIED + "no test shows the change, and the reply does not say why."
-)
-UNVERIFIED_CHANGED_TESTS = (
-    UNVERIFIED
-    + "tests that this task changed fail in their earlier version, and the reply does "
-    "not say why."
-)
-UNVERIFIED_NO_TESTS = UNVERIFIED + "no way to run tests was found in this project."
-UNVERIFIED_NOT_RUN = UNVERIFIED + "the project's tests could not be run."
-UNVERIFIED_MOVED = UNVERIFIED + "files changed while the project's tests ran."
-UNVERIFIED_ENDED = (
-    UNVERIFIED + "the coding session ended while the project's tests ran."
-)
-UNVERIFIED_NOT_APPROVED = (
-    UNVERIFIED + "the run of the project's tests was not approved."
-)
 UNVERIFIED_UNAVAILABLE = (
     UNVERIFIED + "the platform could not run the project's tests in this session."
 )
@@ -176,6 +157,60 @@ class InsufficientManagedCredit(SafeError):
         super().__init__(
             "Insufficient available credit for this request. Reduce maximum tokens or add credit."
         )
+
+
+class OutputLimitExceeded(SafeError):
+    """The model reached an output token limit before completing its response."""
+
+    code = "output_limit_exceeded"
+
+    def __init__(self):
+        super().__init__(
+            "The model reached its output token limit before completing the answer."
+        )
+
+
+class ContextWindowExceeded(SafeError):
+    """The request exceeded the model's supported context window."""
+
+    code = "context_window_exceeded"
+
+    def __init__(self):
+        super().__init__("This conversation exceeds the model's context window.")
+
+
+class ProviderConfigError(SafeError):
+    """Confirmed provider credential or configuration error."""
+
+    code = "provider_config_error"
+
+    def __init__(self):
+        super().__init__(
+            "Provider configuration error. Check your provider credential and model settings."
+        )
+
+
+TERMINAL_ERROR_CODES = frozenset(
+    {
+        "insufficient_credit",
+        "output_limit_exceeded",
+        "context_window_exceeded",
+        "provider_config_error",
+    }
+)
+
+
+def terminal_error_code(exc: BaseException) -> Optional[str]:
+    """Return an allowlisted terminal error code without exposing raw exception text."""
+    code = getattr(exc, "code", None)
+    if isinstance(exc, SafeError) and code in TERMINAL_ERROR_CODES:
+        return code
+    text = str(exc).lower()
+    if "(length)" in text or "max_output_tokens" in text or "max_tokens" in text:
+        return "output_limit_exceeded"
+    if "context_window" in text or "context window" in text or "model_length" in text:
+        return "context_window_exceeded"
+    return None
 
 
 def public_text(exc: BaseException, fixed: str) -> str:

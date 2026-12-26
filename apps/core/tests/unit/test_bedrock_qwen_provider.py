@@ -52,7 +52,7 @@ def test_worker_is_concrete_and_implements_stream_contract(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "limit,expected", [(None, 2048), (1, 1), (2048, 2048), (2049, 2049), (8192, 8192)]
+    "limit,expected", [(None, 8192), (1, 1), (2048, 2048), (2049, 2049), (8192, 8192)]
 )
 def test_request_options(limit, expected):
     assert WORKER._managed_request_options(None, MODEL, limit) == {

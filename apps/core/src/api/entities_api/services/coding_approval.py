@@ -190,9 +190,9 @@ def refused_at_admission(coding: Mapping[str, Any], action: Any) -> bool:
         return False
     stored = getattr(action, "function_args", None)
     operation = stored.get("operation") if isinstance(stored, dict) else None
-    # The plan of the platform's check reads the project's files, as a view does, and runs nothing
-    # of the project; the run of its tests needs the yes like any command (INV-COD-41). A skill
-    # is read from the workspace, as a view is (INV-COD-52).
+    # The platform's look at what was changed reads the project's files, as a view does, and runs
+    # nothing of the project (INV-COD-41). A skill is read from the workspace, as a view is
+    # (INV-COD-52).
     reads = operation in ("view", "skill", coding_tool.PLAN_CHECK)
     return not reads and state(action) != APPROVED
 

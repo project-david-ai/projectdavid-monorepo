@@ -3005,7 +3005,8 @@ mutants:
     edits:
       - find: "            return {\"command\": command if isinstance(command, str) else \"\"}\n"
         replace: "            command = command if isinstance(command, str) else \"\"\n            return {\"command\": _capped(command, coding_tool.max_output_chars())}\n"
-    tests: [test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs, test_coding_check.py::test_the_owner_who_approves_the_tests_is_shown_every_command_of_them]
+    tests:
+      - test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs
     rationale: "The question holds the head and the tail of a command, and a yes runs its middle too."
 
   - id: M-COD27-42
@@ -3023,7 +3024,8 @@ mutants:
     edits:
       - find: "            return value if whole else _capped(value, limit)\n"
         replace: "            return _capped(value, limit)\n"
-    tests: [test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs, test_coding_check.py::test_the_owner_who_approves_the_tests_is_shown_every_command_of_them]
+    tests:
+      - test_coding_agent.py::test_an_owner_is_shown_all_of_a_call_or_is_not_asked_and_nothing_runs
     rationale: "The line that names a call beside its question holds a part of the command only."
 
   - id: M-COD27-44
@@ -7607,7 +7609,7 @@ mutants:
     edits:
       - find: "            if request.get(\"approved\"):  # for the shell that its owner knew\n                refused = self._not_where_written(operation, began)\n                if refused:\n                    return refused\n"
         replace: ""
-    tests: [test_coding_terminal.py::test_an_approved_command_does_not_run_while_another_holds_its_shell, test_coding_terminal.py::test_an_approved_command_does_not_run_in_a_shell_that_came_after_an_exit, test_coding_terminal.py::test_an_approved_command_does_not_run_after_the_check_moved_a_command_aside]
+    tests: [test_coding_terminal.py::test_an_approved_command_does_not_run_while_another_holds_its_shell, test_coding_terminal.py::test_an_approved_command_does_not_run_in_a_shell_that_came_after_an_exit, test_coding_terminal.py::test_an_approved_command_does_not_run_after_a_move_that_no_answer_has_told]
     rationale: "An approved command moves the running one aside and runs in another folder than its owner saw."
 
   - id: M-COD27-81
@@ -7625,8 +7627,8 @@ mutants:
     edits:
       - find: "        unsaid = [c for c in self.beside.values() if c.news == TEXT_MOVED]\n"
         replace: "        unsaid = []\n"
-    tests: [test_coding_terminal.py::test_an_approved_command_does_not_run_while_another_holds_its_shell, test_coding_terminal.py::test_an_approved_command_does_not_run_after_the_check_moved_a_command_aside]
-    rationale: "A shell that was replaced by a move, in this call or by the check of the work, goes unnoticed."
+    tests: [test_coding_terminal.py::test_an_approved_command_does_not_run_while_another_holds_its_shell, test_coding_terminal.py::test_an_approved_command_does_not_run_after_a_move_that_no_answer_has_told]
+    rationale: "A shell that was replaced by a move goes unnoticed, and an approved command runs in the new one."
 
   - id: M-COD27-83
     invariant: INV-COD-27
@@ -7634,7 +7636,7 @@ mutants:
     edits:
       - find: "        for command in unsaid:\n            command.news = None  # said, though ``tell`` names only what still runs\n"
         replace: ""
-    tests: [test_coding_terminal.py::test_an_approved_command_does_not_run_after_the_check_moved_a_command_aside]
+    tests: [test_coding_terminal.py::test_an_approved_command_does_not_run_after_a_move_that_no_answer_has_told]
     rationale: "A command that ended before the model was told of its move refuses every later approved command."
 
   - id: M-COD27-84
@@ -7690,30 +7692,3 @@ mutants:
         replace: ""
     tests: [test_coding_agent.py::test_which_shell_a_command_was_written_for, test_coding_agent.py::test_nothing_behind_a_command_that_ends_the_shell_is_asked_about]
     rationale: "The owner is asked about the rest of a reply whose shell has been replaced."
-
-  - id: M-COD46-60
-    invariant: INV-COD-46
-    file: apps/core/src/api/sandbox/services/coding/helper.py
-    edits:
-      - find: "        if shell.running and not shell.full(more=1):  # one more at most (INV-COD-46)\n"
-        replace: "        if shell.running:\n"
-    tests: [test_coding_terminal.py::test_the_check_of_the_work_sets_one_command_more_aside_and_no_further]
-    rationale: "The check of the work moves one command after another aside: the limit of the background is none."
-
-  - id: M-COD46-61
-    invariant: INV-COD-46
-    file: apps/core/src/api/sandbox/services/coding/helper.py
-    edits:
-      - find: "        if shell.running and not shell.full(more=1):  # one more at most (INV-COD-46)\n"
-        replace: "        if shell.running and not shell.full(more=2):\n"
-    tests: [test_coding_terminal.py::test_the_check_of_the_work_sets_one_command_more_aside_and_no_further]
-    rationale: "The check of the work may make six commands run beside the shell."
-
-  - id: M-COD46-62
-    invariant: INV-COD-46
-    file: apps/core/src/api/sandbox/services/coding/helper.py
-    edits:
-      - find: "        if self.running:  # no room in the background: a copy of this shell says them\n"
-        replace: "        if False:\n"
-    tests: [test_coding_terminal.py::test_the_check_of_the_work_sets_one_command_more_aside_and_no_further]
-    rationale: "The variables of a shell that a command still holds are asked of it by typing into the command."

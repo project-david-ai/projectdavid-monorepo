@@ -482,8 +482,9 @@ class CodingApprovalEvent(StreamEvent):
     nobody decided in time, is not run: its ``CodingResultEvent`` says ``declined`` or
     ``expired``. ``note``, ``background`` and ``background_id`` are those of the call. A Run in
     plan mode asks too before a call to an MCP server, whose tools can change things there.
-    ``check`` marks the platform's own run of the tests: ``early``, while the Run has steps left,
-    where a no changes nothing, or ``final``, without whose yes the Run cannot end as checked.
+    ``check`` marks a run of the tests that the platform itself makes, which only earlier releases
+    of it do: ``early``, while the Run has steps left, where a no changes nothing, or ``final``,
+    without whose yes such a Run cannot end as checked.
     """
 
     action_id: Optional[str] = None

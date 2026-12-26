@@ -276,6 +276,21 @@ route is added (VII); the two settings, `CODING_REVIEW` and `CODING_CONDENSE_WIN
 is catalogued with its tests and required mutants, and INV-COD-12, INV-COD-13 and INV-COD-41 are restated
 (VIII).*
 
+*Re-checked on 2026-12-25 for a check that informs and decides nothing (tasks T228 to T232) against v8.0.0, which
+the same pull request carries: principle X no longer holds a coding Run to its tests. The platform still runs them,
+only those near the change, before a Run may end, and says below the reply what they showed (X); a test that passed
+before and fails now sends the model back once. Nothing is added to what a Run may do (XI), and nothing new is
+recorded or shown (IV, V, VII): the line below the reply, the frame's `checked` and the check's records keep their
+form. INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 are restated with their tests and required mutants (VIII).*
+
+*Re-checked on 2026-12-26 for a platform that runs no test before a coding Run ends (tasks T233 to T235) against
+v8.0.0, amended before its release in the same pull request: principle X no longer says that the platform runs the
+tests, and its one exception to "never run again" goes with that run (X). Less runs and less is recorded: the look at
+what was changed is a read, its Action keeps the operation and the outcome, and no line below a reply says anything
+of tests (IV, V, VII). Nothing is added to what a Run may do (XI). INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43,
+INV-COD-46 and INV-COD-55 are restated with their tests and required mutants, and GAP-97 is open as an accepted gap
+(VIII).*
+
 | Principle | Status of the design | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | the route bills and admits the key's owner only and keeps no state; with the `local` source it serves a fine-tuned model only to its owner, an owner check that the Run path gains too (PG-02, INV-TRN-03); a workspace belongs to its thread's owner and its routes answer a foreign thread like a missing one; a session mounts one workspace and, with network on, one socket of its own; coding frames go only to the stream of the request that drives the Run; in 2c, a link and a binding answer another owner like missing ones, and a binding needs the owner's own linked account to read the repository (INV-IAM-10, INV-INF-08, INV-INF-13, INV-TRN-03, INV-COD-03, INV-COD-04, INV-COD-14, INV-COD-18, INV-COD-22) |
@@ -461,6 +476,8 @@ green, never merged by its author.
 | Later | `feat(core)`: proven work, reads that run together (built on 2026-12-23, in the pull request of the platform's own time and prompt caching; tasks T118 to T122) | the platform's run of the project's tests before a coding Run may end, held against the state that the thread began with, with the owner's `test_command`, the reasons that a reply may give and the end as not verified; Node.js and pytest in the `standard` environment; how to work and the word after many steps without a change; neighbouring reads of one reply at the same time, with one admission; two settings with defaults, no table and no status | INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-44, INV-COD-38 restated, GAP-97 and GAP-98 closed; principle X gains a requirement (v6.3.0) | phase 2a, T112, T117 |
 | Later | `feat(core)`: what a Run asks outside its session (built on 2026-12-23; tasks T141 to T146) | the platform's web tools and the tools of an MCP server, where the owner switched them on for a coding Assistant: shown, asked about and recorded like the Run's commands; what comes back marked as others' words; a page opened only at an address that the model did not make up; the SDK's events, the command line client and the editor mode; no word of a search and no address of a page in the log of any Run, and of an MCP server its origin; sessions with MCP servers that end with their Run; no switch, setting, table or status | INV-COD-49, INV-COD-50 and INV-COD-51, INV-TOL-06 and INV-TOL-07 of 009, INV-COD-10 and INV-COD-27 restated, GAP-118 to GAP-120 closed | phase 2a, T045 |
 | Later | `feat(core)`: a coding Run over long work (built on 2026-12-25; tasks T222 to T227) | the change read once by a call of the Run's model that saw only the task and the change, with the new files that look like leftovers, before the tests of the check; a working size that the context is condensed to; a summary that keeps each requirement and the failing tests, with the edited files behind it; pytest's progress padding left out of command output; two habits in the instructions; two settings with defaults | INV-COD-55, INV-COD-12, INV-COD-13 and INV-COD-41 restated; principle X gains a requirement (v7.1.0) | phase 3, T118 to T120 |
+| Later | `feat(core)`: the check of a coding Run's work informs (built on 2026-12-25; tasks T228 to T232) | only the tests near the change, told below the reply; one return for a test that fails now; no check before a reply says that the Run is done, and no Run fails for one | INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 restated; principle X is weakened (v8.0.0) | T118 to T120, T222 |
+| Later | `feat(core)`: the platform runs no test before a coding Run ends (built on 2026-12-26; tasks T233 to T235) | the look at what was changed, which runs nothing of the project; the one reading of the change; the line that names files a download leaves out; the model told to run the tests near its change itself and to say what it ran | INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and INV-COD-55 restated; GAP-97 accepted as open; principle X is weakened (v8.0.0) | T228 to T232 |
 
 ## Project Structure
 
@@ -596,7 +613,7 @@ packages/platform/
 └── projectdavid_platform/.env.example       # 2a: the coding settings, network off (the API and the sandbox read .env); 2b: the network's settings, off
 tests/invariants/test_openai_compat.py       # phase 1; T048: INV-INF-15, the Responses API; T076: INV-INF-16, the Anthropic Messages API
 tests/invariants/test_coding_agent.py        # 2a (INV-COD-01 to 11, INV-COD-18, PI-16); T045: INV-COD-27; T079: PI-20; T080: PI-21; T081: INV-COD-28
-tests/invariants/test_coding_check.py        # T118, T119 (INV-COD-41 to INV-COD-43)
+tests/invariants/test_coding_check.py        # T118, T119, T233 (INV-COD-41 to INV-COD-43)
 tests/invariants/test_coding_together.py     # T122 (INV-COD-44)
 tests/invariants/test_coding_terminal.py     # T125 to T127 (INV-COD-45 to INV-COD-47), with a real helper and a real bash
 tests/invariants/test_coding_guide.py        # T128 (INV-COD-48)
@@ -610,7 +627,7 @@ tests/invariants/test_coding_egress.py       # phase 2b
 tests/invariants/test_coding_credentials.py  # T047 (INV-COD-29, INV-COD-30 and the restated rules)
 tests/invariants/test_coding_egress_cache.py # T083 (INV-COD-31 and the restated rules)
 apps/core/tests/sandbox_isolation/test_coding_sessions.py  # 2a: hostile probes inside a real coding session; 2b: network probes; 2c: git probes over a stand-in host
-apps/core/tests/sandbox_isolation/test_coding_check.py, test_coding_together.py  # T118, T120, T122: the check and the groups inside a real coding session
+apps/core/tests/sandbox_isolation/test_coding_check.py, test_coding_together.py  # T118, T120, T122, T233: the look and the groups inside a real coding session
 apps/core/tests/sandbox_isolation/coding_network.py       # 2b: the CI job `image`'s check with the real internet, and the measurement
 apps/core/tests/unit/test_coding_tool.py, test_sandbox_coding_route.py  # 2a: unit tests of Core's coding tool and the sandbox's route
 tools/eval/swebench/                         # phase 4: instance lists, both arms, environment roots, outcomes, report

@@ -34,6 +34,7 @@ from src.api.entities_api.utilities.safe_errors import (  # noqa: F401
     SafeError,
     fail_run,
     public_text,
+    terminal_error_code,
 )
 
 ROOT = Path(__file__).resolve().parents[2]

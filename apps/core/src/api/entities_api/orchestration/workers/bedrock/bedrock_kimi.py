@@ -49,7 +49,7 @@ class BedrockKimiWorker(KimiBaseWorker):
         spec = MODELS.get(model)
         if spec is None or spec.family != "kimi":
             raise ValueError("Unsupported Kimi model")
-        limit = min(2048, spec.completion_cap) if max_tokens is None else max_tokens
+        limit = spec.completion_cap if max_tokens is None else max_tokens
         # Both research actors inherit the shared generation allowance. Bound
         # that default before admission without clipping explicit chat limits.
         if (

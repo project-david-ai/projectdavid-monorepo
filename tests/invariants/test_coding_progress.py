@@ -62,10 +62,9 @@ def test_a_run_that_only_repeats_itself_is_told_and_then_stopped(
     assert told == [(turns + 1, turns) for turns in notes]
     # its owner reads why, with the call that was repeated, and the files stay
     line = coding_progress.Looping(stop, "`terminal ls`").line()
-    # and that its work was not checked, without saying that its steps ran out
-    unchecked = "the task was stopped before the finished work was checked."
-    line += f"\n\nNot verified by the platform: {unchecked}"
+    # and nothing is said below it of tests, which the platform runs none of
     assert line in calls._words(said)
+    assert "by the platform" not in calls._words(said)
     stored = [str(m.content) for m in calls._thread(db, seen) if m.role == "assistant"]
     assert line in stored
     errors = [
@@ -100,6 +99,18 @@ def test_a_run_that_moves_on_is_never_stopped(db, make, managed, monkeypatch):
     assert len(seen.calls) == len(turns) + 1
     assert calls._run(db, seen).status == "completed"
     assert not any("made only calls" in _sent(body) for body in seen.calls)
+
+
+@pytest.mark.invariant("INV-COD-54", "INV-COD-41")
+def test_the_sdks_reader_tells_why_a_run_was_stopped():
+    """A frame of an error says why in ``content``, and a client of the SDK reads it there."""
+    from projectdavid.clients.synchronous_inference_wrapper import (
+        SynchronousInferenceStream,
+    )
+
+    frame = {"type": "error", "content": safe_errors.TASK_LOOPING, "run_id": "run_a"}
+    event = SynchronousInferenceStream(None)._map_chunk_to_event(frame)
+    assert (event.status, event.message) == ("failed", safe_errors.TASK_LOOPING)
 
 
 # --- what counts as something new ---------------------------------------------------------------

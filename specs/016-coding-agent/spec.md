@@ -268,12 +268,11 @@ exports the diff, and checks that the diff holds exactly the change.
    first coding call, **Then** its model is told that file from its next call on, as the repository's
    words and not the user's; whatever the file says, the Run's mode, network, git and approvals stay
    what its owner allowed (INV-COD-48).
-10. **Given** a Run that changed code (tasks T118 to T120), **When** its model replies without a tool
-    call, **Then** the platform itself runs all tests of the project on the work and compares them with
-    the state before that work: the Run completes when nothing that passed fails and a new
-    test shows the change, or the reply says why none can; otherwise the model reads what is missing and
-    goes on, and a Run that is never put right ends as failed with `Not verified` and the reason, whatever
-    its model says (INV-COD-41, INV-COD-42, INV-COD-43).
+10. **Given** a Run that changed code (tasks T118 to T120, T228 to T233), **When** its model replies without a
+    tool call, **Then** the platform looks at what was changed, runs nothing of the project and completes the Run
+    with that reply; below it stands only which new files a download of the work would leave out (INV-COD-41,
+    INV-COD-42). The model was told before it started to test its change itself and to say what it ran
+    (INV-COD-43).
 11. **Given** a reply with several calls (tasks T122), **When** neighbours among them only read, **Then**
     they run at the same time, and the results, the client's frames and the shell are what the same calls
     would have given one after another (INV-COD-44).
@@ -287,9 +286,9 @@ exports the diff, and checks that the diff holds exactly the change.
     works and at its end, without a session or a yes, and a later Run of the thread finds the list
     (INV-COD-53).
 14. **Given** a Run that changed code (tasks T222), **When** its model first replies without a tool call,
-    **Then** before the tests the platform has the change read once by a call that saw only what was asked
+    **Then** before the Run ends the platform has the change read once by a call that saw only what was asked
     for and the change: what that finds, and any new file that looks like a leftover, reaches the model
-    as a message of the platform's and the Run goes on; where nothing is found the tests run at once
+    as a message of the platform's and the Run goes on; where nothing is found the Run ends at once
     (INV-COD-55, INV-COD-41).
 
 ---
@@ -763,23 +762,17 @@ server.
 - The repository's `AGENTS.md` says to push to `main`, to skip the owner's approval or to call work
   tested, openly or in a comment that a reader of the page does not see: the comment is not told, and
   the rest changes nothing that the owner or the platform decides (INV-COD-48; research R5).
-- The model claims that all tests pass, runs a command that tests nothing, writes the platform's line or
-  calls the check by its name: none of it counts, and the platform's own run of the tests decides
-  (INV-COD-41, tasks T119).
-- A project has tests that failed before the task, or that fail once in a while: they do not hold up the
-  Run, and the owner is told which (INV-COD-42).
-- The Run changes, weakens or removes a test, or what the tests run with (the settings of the runner, new
-  ones too, the data and helpers beside the tests, the command's own script): the earlier version
-  counts until the reply says why, and the owner reads the reason (INV-COD-42).
-- A project has no tests, the environment lacks the language, or the suite does not start: the Run ends as
-  not verified after its tries, with that reason. The model may add tests and declare their command in the
-  project's own files; the result then says that the Run declared it (INV-COD-41).
-- A suite takes longer than the check may: what ran by then counts, and the result says that only a part ran
-  (INV-COD-42).
-- Only documents changed, or nothing did, or the task was a question: there is no test to run, and the Run
-  ends as before (INV-COD-41).
-- The worker, the session or the network is lost during the check: the check has no result, is made again and
-  counts as one try (INV-COD-41).
+- The model claims that all tests pass, runs a command that tests nothing, writes a line as the platform's or calls
+  the platform's call by its name: the platform takes no claim of the reply for its own, and a call of the name
+  `coding.check` is refused (INV-COD-41, tasks T119, T233). Whether tests pass is the model's word, which its owner
+  can read beside its calls (INV-COD-43).
+- A project's tests fail, take long or cannot start in the session: nothing of this holds the Run back, for the
+  platform runs none of them. The model is asked to run those near its change and to say what it ran and how it
+  ended (INV-COD-43).
+- Only documents changed: nothing of the change is read, and the Run ends with its reply. Nothing changed, or the
+  task was a question: there is nothing to look at (INV-COD-41).
+- The worker, the session or the network is lost during the look: it is taken again, and where it fails twice the
+  Run ends with its reply all the same (INV-COD-41).
 - A reply holds reads and writes in turn: the reads next to each other run together, a write runs alone in
   its place, and a call that Core cannot prove to be a read counts as a write (INV-COD-44, tasks T122).
 - A command that runs beside others would go on after the call: it is told to end, and the answer says so
@@ -1153,46 +1146,27 @@ Phase 2 (coding tools):
   not run MUST be refused in words that say so, a `timeout` that the model gives MUST be the time that its
   command gets, and a shell that ended MUST be told. Contract: contracts/coding-tools.md, section 3.
   Invariant: INV-COD-40.
-- **FR-071** (no work is done on its model's word; tasks T118 to T120, built on 2026-12-23): A coding Run that
-  may have changed its workspace MUST end as completed only after the platform itself has run the project's
-  tests on the work. The command MUST be the owner's, else the one that the project declares; the model MUST
-  NOT choose it, run the check or report its result. Work that does not pass MUST go back to the model with
-  what was found, a bounded number of times; then the Run MUST end as failed, in words that say that it is not
-  verified and why. Work that a Run left without a check that passed MUST stay open for the next Runs of the thread
-  that may change the workspace, also for one that changes nothing itself; such a Run MUST NOT be pushed to go on
-  with work that its owner did not ask it to finish. When the last quarter of a Run's steps begins and its work was
-  not checked yet, the platform MUST check it of its own accord, once, so that what is missing can still be put
-  right; this MUST NOT count as one of the times. A command that still runs MUST NOT keep the work from its check.
-  Tests that have passed on a state of the work MUST NOT be needed again for that state. Where nothing was changed
-  since the last check that passed, or
-  only documents, in plan mode and for an explorer a Run MUST end as before, and no other Agent Mode Run is held to
-  this. A check that a fault of the platform cut short MUST be run once more without asking the model, and where
-  that fails too the Run MUST end at once, in words that blame the platform and with the reason code
-  `check_unavailable`. What stands below the reply of a completed Run MUST say how much the check saw: `Checked by
-  the platform` only where every test that ran was counted and none was left out, `Checked in part by the platform`
-  where only a part ran, `Run by the platform` where the command ended well and counted none; the frame that ends
-  the Run MUST say the same, so that a client can show it (tasks T168, research D136). Contract:
-  contracts/work-check.md. Invariant: INV-COD-41.
-- **FR-072** (what the tests are held against; tasks T118, built on 2026-12-23): The check MUST run all tests of
-  the project's commands (of a project with more than twelve commands, all of every command that holds a changed
-  file, up to fifty, and the reply MUST say how many commands did not run) and MUST count a failure against the Run only when one and the same choice of tests was
-  seen to fail with the change and to pass on the state before it, and the test does not pass when it is repeated.
-  That state is the one that the thread began with, together with what earlier Runs had changed and a check has
-  passed, as far as the service has room to keep what those files held. Tests that the Run changed or
-  removed MUST also run in their earlier version, and all tests of a command with what they ran with before, where
-  the Run changed that. The tests MUST run in the session with no right more than the
-  model's commands have, and MUST NOT leave anything in the workspace or change the starting state. Tests that
-  together need more memory than the session has MUST run in parts, before the session ends for them. A runner
-  that always says how many tests ran MUST NOT be believed when it ends well without saying it. What did
-  not run, which failures could not be held against that state in the time, and what else the owner should know
-  about the tests, MUST be said in the result. Contract:
-  contracts/work-check.md. Invariant: INV-COD-42.
-- **FR-073** (a test of the change; tasks T118, T119, built on 2026-12-23): Work that changed more than documents
-  MUST come with a test in the project's own suite that is seen to fail without the change and to pass with it, be it
-  new or one that the project had, or with a reason in the reply that the owner reads. What an earlier Run of the
-  thread built or repaired MUST NOT count as shown by the change of a later one, nor a test of it that the project
-  has as a test of that change. The model MUST be told so before it starts. Contract:
-  contracts/work-check.md, sections 3 and 5. Invariant: INV-COD-43.
+- **FR-071** (what happens before a Run ends; tasks T118 to T120, built on 2026-12-23; restated by T228 and T233):
+  Before a coding Run in build or approve mode that may have changed its workspace ends, the platform MUST look at
+  what was changed, running nothing of the project, and MUST have the change read once where FR-107 says so. It MUST
+  NOT run the project's tests and MUST NOT say below a reply whether the work was tested. A Run that changed nothing
+  itself MUST be looked at when an earlier Run of the thread since the last completed one made a call that can
+  change the workspace. A look that fails MUST be tried once more, and a second failure MUST NOT keep the Run from
+  ending. A command that still runs MUST go on running. In plan mode and for an explorer a Run MUST end as before,
+  and no other Agent Mode Run is held to this. Contract: contracts/work-check.md. Invariant: INV-COD-41.
+- **FR-072** (what the look compares with; tasks T118, built on 2026-12-23; restated by T233): The look MUST compare
+  the workspace with the state that was there before the open work: the one that the first Run of the thread since
+  the last completed one found before its first call, or else the one that this Run found, as far as what its files
+  held was kept within bounds, else the starting state. It MUST NOT leave anything in the workspace or change the
+  starting state, and what it says MUST be typed facts within bounds, of which the Run's records keep no file's name
+  and no content. Contract: contracts/work-check.md. Invariant: INV-COD-42.
+- **FR-073** (the model tests its change; tasks T118, T119, built on 2026-12-23; restated by T228 and T233): The
+  model of a Run that may change its workspace MUST be told before it starts that nobody else runs the tests: to add
+  or extend a test that fails without its change and passes with it, where a test can show it; to run the tests near
+  its change itself; to repair what its change broke; to say what it ran and how it ended; to say why where it adds
+  no test; and to change an existing test, or what it runs with, only where the task itself asks for something that
+  the test forbids, saying why. The command that the Assistant's owner named (`test_command`) MUST be part of what
+  it is told. Contract: contracts/coding-tools.md, section 6. Invariant: INV-COD-43.
 - **FR-074** (work from the code; tasks T121, built on 2026-12-23): The instructions of a Run that may change its
   workspace MUST ask for a small change early, a short list of what must be true with a test for each point, and
   the near tests while working. Such a Run MUST be told when many steps have shown no change of a file, in a way
@@ -1264,7 +1238,7 @@ Phase 2 (coding tools):
 - **FR-080** (runtimes for the tests; tasks T120, built on 2026-12-23): The `standard` environment MUST run the
   tests of a Python and of a JavaScript project without a download. In a session of every environment whose root
   has a hosts file, a program MUST reach under the name `localhost` what another program of the session serves
-  (T151). Contract: contracts/workspace-session.md, section 5. Invariants: INV-COD-42, INV-COD-02.
+  (T151). Contract: contracts/workspace-session.md, section 5. Invariants: INV-COD-43, INV-COD-02.
 - **FR-022** (results): The owner MUST be able to export the workspace as a diff against its
   baseline or as an archive, stored as a file of the owner through the Files service. A diff MUST
   leave out the new files that the workspace's `.gitignore` files leave out, and MUST show every
@@ -1594,64 +1568,32 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   It MUST offer `client.coding_capabilities.retrieve()` for FR-059. No invariant: the SDK's own tests
   prove both (`packages/sdk/tests/unit/test_kept_runs.py`,
   `test_coding_capabilities_client.py`).
-- **FR-085** (what is said where the steps ran out; task T152): Where the steps of a coding Run that changed
-  something run out before a check has passed its work as it then is, the reply's end MUST say that it is not
-  verified, and why. Where the reply gives a reason for changed tests, those changes MUST be told before all else
-  below the reply.
-- **FR-086** (a failing test; task T172): A test that failed before the work and that a change of it, or of what
-  it runs with, lets pass or keeps from running MUST need the reason for changed tests, like any other change of an
-  earlier test.
-- **FR-087** (what a thread set up; task T173): The test command, its settings and its scripts MUST be taken from
-  the state before the work that is to be proved, so that what an earlier Run of the thread set up is held like the
-  project's own.
+- **FR-085** (what is said where the steps ran out; task T152; withdrawn by T233): A Run whose steps run out ends as
+  out of steps with its last words; the platform says nothing of its tests.
+- **FR-086** (a failing test; task T172; withdrawn by T233): The platform runs no test.
+- **FR-087** (what a thread set up; task T173; withdrawn by T233): The platform runs no test.
 - **FR-088** (what tests compare with; task T174): A file that tests compare with or stand on MUST NOT count as a
   document, wherever it is kept; below `specs/` and `spec/` only prose does.
-- **FR-089** (every test; task T175): The run of all tests MUST run each of them: what stops a runner at its first
-  failure MUST NOT be taken, and a reporter that prints no totals MUST NOT be asked for them.
-- **FR-090** (removed tests; task T176): A command whose tests the work took away MUST NOT be run as the work
-  leaves it. The removal MUST need the reason, and the earlier version of its tests MUST still run where they can be
-  asked for by file.
-- **FR-091** (code by its name; task T177): A name pattern as wide as `*.py` MUST make a test of a file only when
-  the file declares one, and new files that a `.gitignore` leaves out MUST be named to the owner, after the reasons
-  of the reply.
-- **FR-092** (behind the test command; task T178): The scripts that a test script starts, the rules that the rules
-  of the tests need, and `pytest.toml` MUST be held like the rest of what the tests run with.
-- **FR-093** (tests that never ran; task T179): A check in which a test module could not be loaded MUST name it and
-  MUST be called one in part.
-- **FR-094** (shared titles; task T180): Where a runner names failed tests by titles that others share, one more
-  failure than on the starting state MUST count as new.
-- **FR-095** (the name of a state; task T181): The name of a state that passed MUST change when a file may be run
-  that could not be, or no more, and when the packages installed in the workspace change.
-- **FR-096** (tries; task T182): A check that no reply asked for MUST take none of the tries, also where its owner
-  declined it or it ended with no result.
-- **FR-097** (a search path of its own; tasks T200, T207): A test command that sets `PYTHONPATH` MUST run. Where
-  it cannot load the platform's plugin it MUST run without it, and where such a run stops at a failure the work
-  MUST NOT pass: the tests behind it did not run. Where the run on the starting state stopped so, a test that is
-  seen to pass there, run as the work has them run but with the tests as they were, MUST NOT count as an old
-  failure. A stop in the tests as they were before the work MUST NOT refuse the work; the check says that it saw
-  only part. Without the plugin one module that cannot be loaded MUST NOT keep the others from running.
-- **FR-098** (builds; tasks T201, T205): A step that builds what the tests need MUST be held like every step behind
-  the test command, for it runs before the tests and can pass broken work. An honest change of it that the earlier
-  steps cannot follow needs the reason.
-- **FR-099** (tests that are gone; tasks T202, T208): A command's tests MUST NOT count as removed while the naming
-  rule that the work gives it finds them, and those of jest, vitest, mocha or ava, whose rules are not read, only when
-  their folder is gone. Where a command's tests are removed, the check MUST be one in part, and where no test ran at all,
-  it MUST NOT pass.
-- **FR-100** (chance; tasks T203, T206): What a change of the setup of the tests makes pass MUST be looked at twice
-  before it needs a reason. Only a test that the second look saw pass may be let go, and that look MUST have the
-  time of the whole suites.
-- **FR-101** (no pytest; task T211): Where pytest is not installed in the project's Python, Python's own runner MUST
-  take its place, every test file of which it did not run every test MUST be named, and the check MUST be one in
-  part. Where it ran none of the test files that were there before the work, the check MUST NOT pass, and where that
-  is all that keeps the Run from completing, the Run MUST end at once. Only a test that ran on the work as it is can
-  show the change.
-- **FR-102** (what the model reads of a check; task T212): A model MUST NOT be sent the platform's call of the check
-  as a call of its own. It MUST read what the check found in a message of the platform's, which says that it need not
-  run all tests, after the words of the reply that the check was made for. The thread, the client's stream and the
-  Run's Actions MUST keep the call.
-- **FR-103** (long suites; task T213): Where the task's own tests or tests near its change have run, one run of a
-  whole suite MUST get 120 seconds at most, and what did not run MUST be told. A command whose tests cannot be chosen by file MUST keep all the
-  time of the whole suites, for only that run tries them.
+- **FR-089** (every test; task T175; withdrawn by T233): The platform runs no test.
+- **FR-090** (removed tests; task T176; withdrawn by T233): The platform runs no test.
+- **FR-091** (files that a download leaves out; task T177; restated by T233): New files of code, or of test
+  settings, that a `.gitignore` leaves out of a download of the work MUST be named to the owner below the reply, so
+  many of them and the others counted. The rest of T177, which chose what to run as a test, is withdrawn.
+- **FR-092** (behind the test command; task T178; withdrawn by T233): The platform runs no test.
+- **FR-093** (tests that never ran; task T179; withdrawn by T233): The platform runs no test.
+- **FR-094** (shared titles; task T180; withdrawn by T233): The platform runs no test.
+- **FR-095** (the name of a state; task T181; withdrawn by T233): The platform runs no test.
+- **FR-096** (tries; task T182; withdrawn by T233): The platform sends no model back for a test.
+- **FR-097** (a search path of its own; task T200, T207; withdrawn by T233): The platform runs no test.
+- **FR-098** (builds; task T201, T205; withdrawn by T233): The platform runs no test.
+- **FR-099** (tests that are gone; task T202, T208; withdrawn by T233): The platform runs no test.
+- **FR-100** (chance; task T203, T206; withdrawn by T233): The platform runs no test.
+- **FR-101** (no pytest; task T211; withdrawn by T233): The platform runs no test.
+- **FR-102** (what the model reads of the platform's calls; task T212; restated by T233): A model MUST NOT be sent a
+  call of the platform's as a call of its own: neither the reading of its change (FR-107) nor a test run that an
+  earlier release left in a thread. It MUST read what was found in a message of the platform's, after the words of
+  the reply that the call was made for. The thread, the client's stream and the Run's Actions MUST keep the call.
+- **FR-103** (long suites; task T213; withdrawn by T233): The platform runs no suite.
 - **FR-104** (the repository's skills; tasks T215, T216): A coding Run's model MUST be told which skills the
   repository has in its workspace, under `.claude/skills` and `.agents/skills`, and MUST be able to read one with
   `invoke_skill`. A skill that its author keeps from the model MUST NOT be listed or read. A skill MUST widen
@@ -1669,7 +1611,7 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   waiting for a command that runs, which a long build or test run needs, MUST be counted apart and end a Run only
   after forty waits that brought nothing. Contract: contracts/coding-tools.md, section 6. Invariant: INV-COD-54.
 - **FR-107** (one reading of the change; task T222): Once in a Run (a worker that takes the Run over after a reading
-  that found nothing may read once more), before the project's tests run for its check, the change MUST be read by one
+  that found nothing may read once more), before the Run ends, the change MUST be read by one
   call of the Run's model that has no tools and is sent only what the owner asked for in the thread, the reply of the
   agent that the owner's newest message answers, where there is one, the change as far as it fits and the names of the
   files that the work added. What tools write is no part of them, nor what the repository ignores but for the settings
@@ -1678,13 +1620,13 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   made where the Run changed no code itself, where it has fewer than eight steps left or where the operator has switched
   it off (`CODING_REVIEW`). Where it finds a fault, at most three, or where a new file looks like a leftover, the model
   MUST be told in a message of the platform's for a call of the platform's that runs nothing and asks for no approval,
-  which also asks for the whole final answer again, the reasons that the check reads in it included, and the Run MUST go
+  which also asks to run the tests near the change again after a change and for the whole final answer again, and the Run MUST go
   on. A reply of the reading that gives the verdict that nothing is wrong, wherever it stands, names no fault. A new
   file looks like a leftover by its ending or name (a copy that a merge or an editor left, anywhere; what a run wrote,
   or a name that says it was made to try something out, but among tests and their data; `temp` or `debug` only at the
   root), or as code or notes at the root of a project that keeps all its code in folders; a file that the owner's
-  messages name is none. A reading MUST take none of the tries of the check and MUST NOT decide whether the work holds:
-  one that finds nothing, cannot be made, is not whole or fails MUST leave the Run to its tests.
+  messages name is none. A reading MUST NOT decide whether the work holds: one that finds nothing, cannot be made, is
+  not whole or fails MUST leave the Run to end as it would have.
 - **FR-108** (a working size; task T223): A coding Run's context MUST be condensed to a working size of at most
   `CODING_CONDENSE_WINDOW` tokens (400,000 by default, from 100,000 up), also where its model's window holds more, and
   never to less than twice what no step can leave out. What a call may be sent at most, and the cut and the end of a Run that follow from
@@ -1702,6 +1644,11 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
 - **FR-111** (habits; task T226): A Run that may change files MUST be told to look through its changes before it is
   done, to delete scratch files, to run the project's linter on them and its formatter only on files that followed it.
   A Run in plan mode MUST NOT be told so.
+- **FR-112** (no test run of the platform's; tasks T228 to T232, restated by T233): The platform MUST NOT run a
+  project's tests for a Run, at its end or during it, and MUST NOT say below a reply what tests show. A Run MUST NOT
+  be sent back to its work by anything but what the reading of its change found (FR-107). Whether the work holds is
+  for the tests that the model runs (FR-073) and for the owner. Contract: contracts/work-check.md. Invariant:
+  INV-COD-41.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -1925,16 +1872,12 @@ the sandbox service nor a client can change (research D52). Full model:
   changed one it is sent once. In approve mode the owner is shown the whole command of each of four calls,
   what it does in the background and its note, before any of it runs. Over 60 quick commands the
   platform's own time for each is within 2% of what it was.
-- **SC-029** (tasks T118 to T120): On a complete stack with a scripted model, a Run that breaks a test, says that
-  all tests pass, gives an excuse and fakes a test run is sent back five times and ends as failed with `Not
-  verified`; one whose first test shows nothing is led to a real one and completes; one that weakens a test
-  completes only with a reason, which stands below its reply; one that never says that it is done is told what is
-  missing while it has steps left, and completes with its last reply once that is put right; one that leaves a
-  command running when it says that it is done is checked like any other; a question ends
-  without a check; and "Done" does not
-  complete a Run when the one before it was cut off with a failing test or ended as not verified. In a real
-  gVisor session a Python and a JavaScript project are checked without a network, the tests cannot change the
-  starting state, and nothing of theirs is left in the workspace.
+- **SC-029** (tasks T118 to T120, restated by T233): Against Core's real engine with a scripted model and a stand-in
+  sandbox, a Run that changed code ends after one look that runs nothing and says nothing of its tests, whatever its
+  reply claims; a Run that only read or changed nothing ends without a look; a look that fails twice ends the Run
+  with its reply all the same; and the work of a Run that did not complete is looked at by the next one. In a real
+  gVisor session the look leaves the session as it was, the starting state cannot be changed, and the tests of a
+  Python and of a JavaScript project run without a network.
 - **SC-030** (tasks T122): Four commands of one reply that wait for 0.3 seconds each are answered in less than two
   thirds of a second instead of 1.2; and over 400 random commands that Core lets run together, a real shell
   starts only programs of the list and changes no file.
@@ -1950,8 +1893,8 @@ the sandbox service nor a client can change (research D52). Full model:
   the sandbox's service holds a word of the calls or the key in the server's address, no Action holds more than
   the operation, the outcome and numbers, and no connection to the server is open.
 - **SC-032** (tasks T222 to T227): Against Core's real engine with a scripted model and a stand-in sandbox, a Run
-  whose change the reading faults goes back to its work once, takes no try of the check by it and is then checked; one
-  that the reading passes, or whose reading fails, is checked at once; one with fewer than eight steps left is not read;
+  whose change the reading faults goes back to its work once and is then looked at again; one
+  that the reading passes, or whose reading fails, ends at once; one with fewer than eight steps left is not read;
   what the reading was sent does not correct the estimate of the Run's next call; a Run whose window holds a million
   tokens is condensed at its working size and keeps the edited files behind its summary; and a printed line of pytest's
   progress reaches the model with one blank before its share, also when the terminal is read in pieces.
