@@ -458,6 +458,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-216 | high | closed 2026-12-26 | III | INV-DST-04 | A new installation was given an address of its API that no client could parse |
 | GAP-218 | high | closed 2026-12-26 | VII, VIII | INV-SDK-02 | The SDK asked for a release of the shared package that lacked a name it imports |
 | GAP-161 | high | closed 2026-12-26 | III, X | INV-RUN-13 | Two inference requests for one Run both executed it |
+| GAP-160 | high | closed 2026-12-26 | III | INV-RUN-10 | A Run of DeepSeek Flash could never be served and blocked its thread |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |

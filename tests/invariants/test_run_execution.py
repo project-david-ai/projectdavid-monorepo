@@ -17,7 +17,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from fastapi import HTTPException
-from projectdavid_orm import Run
+from projectdavid_orm import Run, User
 from projectdavid_orm.enums import StatusEnum
 from redis import Redis
 
@@ -79,7 +79,7 @@ def route(db, make, monkeypatch):
         "run_id": run.id,
         "assistant_id": assistant.id,
     }
-    ids = SimpleNamespace(run=fields["run_id"], owner=owner.id)
+    ids = SimpleNamespace(run=fields["run_id"], owner=owner.id, key=key, router=router)
 
     def ask(*, stream=True):
         body = router.StatefulCompletionRequest(stream=stream, **fields)
@@ -280,3 +280,58 @@ def test_the_claim_is_the_engines_alone(route):
     assert _claim(route)["holder"] == "another-request"
     read = RunService().retrieve_run(route.run, user_id=route.owner)
     assert EXECUTION_CLAIM_KEY not in read.meta_data
+
+
+# --- a model that Core does not serve (GAP-160) ------------------------------------------------
+
+UNSERVED = ["deepseek-ai/deepseek-flash", "DeepSeek-AI/DeepSeek-V3"]
+
+
+@pytest.mark.invariant("INV-RUN-10")
+@pytest.mark.parametrize("model", UNSERVED)
+def test_a_model_that_is_not_served_is_refused_before_anything_runs(
+    route, make, db, model
+):
+    from projectdavid_common import ValidationInterface
+
+    from src.api.entities_api.services.unserved_models import TEXT_UNSERVED
+
+    before = _run(route)
+    other = make.thread(make.db.get(User, route.owner))
+    create = ValidationInterface.RunCreate(
+        id="run_client_chosen",
+        assistant_id=before.assistant_id,
+        thread_id=other.id,
+        created_at=0,
+        expires_at=0,
+        instructions="",
+        model=model,
+    )
+    created = answer(RunService().create_run, create, user_id=route.owner)
+    assert created == (422, TEXT_UNSERVED)
+    assert db.query(Run).filter(Run.thread_id == other.id).count() == 0
+
+    async def asks():
+        body = route.router.StatefulCompletionRequest(
+            model=model,
+            thread_id=before.thread_id,
+            message_id="message_any",
+            run_id=route.run,
+            assistant_id=before.assistant_id,
+        )
+        try:
+            await route.router.completions(
+                body, redis=MagicMock(spec=Redis), project_api_key=route.key
+            )
+        except HTTPException as refused:
+            return refused.status_code, refused.detail
+        return None
+
+    assert asyncio.run(asks()) == (422, TEXT_UNSERVED)
+    assert route.worker.calls == []
+    row = _run(route)
+    assert (row.status, row.model, _claim(route)) == (
+        StatusEnum.queued,
+        before.model,
+        None,
+    )

@@ -183,7 +183,8 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
   engine's `max_turns`. Since 2026-12-23 the field is the budget of a Run that declares the coding
   tool, when it is more than one (016 D102, INV-COD-38); the question stays open for every other Run.
 - **M2.** The route `deepseek-ai/deepseek-flash` calls `stream_flash` outside the loop with tools
-  disabled; Agent Mode does not apply to it. Decide whether it should enter the loop.
+  disabled; Agent Mode does not apply to it. Decide whether it should enter the loop. Settled on
+  2026-12-26 (T019): the route could not be built and is refused now, so nothing leaves the loop.
 - **M3.** Hooking the existing toggle changes behaviour for Assistants that already have it on:
   a lease and a refusal of a second concurrent stream of the same Run, ledger rows, and the purge
   daemon no longer deletes such a Run (it skips Runs that have ledger events; their structured

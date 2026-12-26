@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3272 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3273 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1224,6 +1224,7 @@ The list has 3272 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-RUN13-07 | INV-RUN-13 | `apps/core/src/api/entities_api/routers/inference_router.py` | A request that has ended keeps the Run. | `test_a_second_request_for_a_run_is_refused_before_it_calls_a_model` |
 | M-RUN13-08 | INV-RUN-13 | `apps/core/src/api/entities_api/routers/inference_router.py` | A client that left before the execution began holds the Run until its claim expires. | `test_a_client_that_left_before_the_execution_began_holds_nothing` |
 | M-RUN13-09 | INV-RUN-13 | `apps/core/src/api/entities_api/services/run_metadata_policy.py` | A client writes the claim, and so takes it from the request that executes the Run. | `test_the_claim_is_the_engines_alone` |
+| M-RUN10-60 | INV-RUN-10 | `apps/core/src/api/entities_api/services/unserved_models.py` | A run of a model that cannot be served is admitted, stays queued and blocks its thread. | `test_a_model_that_is_not_served_is_refused_before_anything_runs` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

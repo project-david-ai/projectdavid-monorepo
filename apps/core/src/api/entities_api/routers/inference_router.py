@@ -48,6 +48,7 @@ from src.api.entities_api.services.provider_key_service import (
 from src.api.entities_api.services.stateless_inference_service import (
     StatelessInferenceService,
 )
+from src.api.entities_api.services.unserved_models import unserved_reason
 from src.api.entities_api.services.web_media_selection import (
     WebMediaFrame,
     is_untrusted_media_frame,
@@ -351,6 +352,8 @@ async def completions(
 ):
     if isinstance(stream_request, StatelessCompletionRequest):
         authenticated_user_id = await _authenticate_stateless_request(project_api_key)
+        if refused := unserved_reason(stream_request.model):
+            raise HTTPException(status_code=422, detail=refused)
         provider_api_key = await _resolve_provider_api_key(
             model=stream_request.model,
             user_id=authenticated_user_id,
@@ -522,6 +525,9 @@ async def completions(
             coding_tool.load_run_declaration(run.id) is not None
         ):
             raise HTTPException(status_code=422, detail=coding_tool.TEXT_CHAT_ONLY)
+        # A model that Core does not serve is refused before anything is opened or written.
+        if refused := unserved_reason(effective_model):
+            raise HTTPException(status_code=422, detail=refused)
 
         # Only a coding Run that streams may keep running when its stream closes (spec 016
         # T080, PI-21): any other Run is cancelled when its stream closes (INV-HRN-06).

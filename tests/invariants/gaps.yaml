@@ -3855,6 +3855,28 @@ gaps:
       tests of its own accord has not been measured with a real model since.
     regression_tests:
       - test_coding_check.py::test_the_model_is_sent_what_an_earlier_releases_test_run_found_and_never_its_call
+  - id: GAP-160
+    severity: high
+    status: closed
+    title: A Run of DeepSeek Flash could never be served and blocked its thread
+    invariants: [INV-RUN-10]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/workers/deepseek/deepseek_chat_inference.py
+      - apps/core/src/api/entities_api/orchestration/engine/inference_provider_selector.py::select_provider
+    impact: >-
+      deepseek-ai/deepseek-flash was offered and could not be built: every request failed with an error
+      frame, the Run stayed queued, nothing was saved and its thread refused the next Run until the Run
+      was cancelled or purged.
+    remediation: >-
+      Serve the model through the engine, or refuse it at admission and before the stream.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 005 T066): Run admission, the completions route and the selector refuse
+      deepseek-ai/ models with fixed words before anything is written; the DeepSeek handler is no longer
+      routed. 014 T019: no model route leaves the engine's loop.
+    regression_tests:
+      - test_run_execution.py::test_a_model_that_is_not_served_is_refused_before_anything_runs
+
   - id: GAP-161
     severity: high
     status: closed

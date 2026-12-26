@@ -304,7 +304,7 @@ research deadline and slow reader: the production handler and wrapper with stand
 path was read. Paths are under `apps/core/src/api/entities_api/` unless they say otherwise. The metadata
 write that loses the engine's keys is T020 of [006](../006-execution-ledger/tasks.md) (PI-22).
 
-- [ ] T066 HIGH [US2] GAP-160: DeepSeek Flash (`deepseek-ai/deepseek-flash`) cannot be served at all.
+- [X] T066 HIGH [US2] GAP-160: DeepSeek Flash (`deepseek-ai/deepseek-flash`) cannot be served at all.
   `orchestration/workers/deepseek/deepseek_chat_inference.py:54` leaves `_execute_stream_request` and
   `_get_client_instance` unimplemented, so the handler fails with "Handler resolution failed": the client
   gets an error frame, the run stays `queued`, nothing is saved and the thread refuses the next run until
@@ -312,7 +312,7 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   `finalize_conversation` (:434) is not awaited, the run's instructions are not passed and completion goes
   through an HTTP client that the class cannot make (:442). Done when: the model is served by a path of the
   engine (or refused at admission and before the stream), and a test runs it to `completed` and to `failed`
-  per FR-015, US5/AC6 (contradicts). Verified: probe (route and class).
+  per FR-015, US5/AC6 (contradicts). Verified: probe (route and class). [done 2026-12-26: refused (the maintainer allowed it) at admission, at the completions route and by the selector; the DeepSeek handler is no longer routed and its worker is left unused; M-RUN10-60; GAP-160 closed]
 - [X] T067 HIGH [US1] GAP-161: two inference requests for one run both execute. Outside Agent Mode
   `routers/inference_router.py` checks no status and takes no claim, and the engine claims a lease only for
   Agent Mode (`orchestration/engine/orchestrator_core.py:1035-1048`): two concurrent requests made two

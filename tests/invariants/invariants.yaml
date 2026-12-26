@@ -623,7 +623,9 @@ invariants:
       is told: the Run fails in fixed words and with a reason code, after a coding Run has asked again
       where that may help (INV-COD-36). Nothing that a server or a connection said of the failure is
       stored as the model's reply or sent to a client. And before a worker saves anything of a turn
-      whose stream has ended, it asks the engine what that turn was (PI-13, INV-COD-39).
+      whose stream has ended, it asks the engine what that turn was (PI-13, INV-COD-39). A model that
+      Core does not serve is refused at Run admission and at the completions route, before anything is
+      written, so that no Run of it waits for a call that cannot be made.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn
@@ -639,6 +641,7 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::OllamaDefaultBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py::ServiceNowBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
+      - apps/core/src/api/entities_api/services/unserved_models.py::unserved_reason
   - id: INV-RUN-11
     kind: aggregate
     context: runs
@@ -735,8 +738,8 @@ invariants:
       and a turn that gave something earns the next empty one its own second try. In a coding Run an
       empty turn shares that second try with a reply that broke off or was cut off (INV-COD-36). A reply is text that
       a reader can read: reasoning, a plan and white space are not one. The output of a research role
-      is judged by the research branch of the engine. DeepSeek Flash, a model for chats alone, has a
-      path of its own beside the engine and does not ask yet.
+      is judged by the research branch of the engine. DeepSeek's own API, whose chat-only path beside
+      the engine could not be built, is not served (GAP-160).
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_flag_empty_turn

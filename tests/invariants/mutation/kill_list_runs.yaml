@@ -84,3 +84,13 @@ mutants:
         replace: "        \"batfish_owner_user_id\",\n"
     tests: [test_run_execution.py::test_the_claim_is_the_engines_alone]
     rationale: A client writes the claim, and so takes it from the request that executes the Run.
+
+  # ---------------------------------------------------------------- INV-RUN-10: a model not served
+  - id: M-RUN10-60
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/services/unserved_models.py
+    edits:
+      - find: "    if isinstance(model, str) and model.strip().lower().startswith(\"deepseek-ai/\"):\n"
+        replace: "    if False:\n"
+    tests: [test_run_execution.py::test_a_model_that_is_not_served_is_refused_before_anything_runs]
+    rationale: A run of a model that cannot be served is admitted, stays queued and blocks its thread.

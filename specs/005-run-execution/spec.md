@@ -496,8 +496,8 @@ invariant of this context covers the story.
   against the turn limit, and a model that ends every turn empty costs two provider calls before
   its run fails. Every worker of the engine flags an empty turn since GAP-93 was closed (2026-12-23);
   before, only those that save what a model said (DeepSeek, Qwen, Ergo and the default worker) did.
-  DeepSeek Flash, a model for chats alone, has a path of its own beside the engine and does not flag one
-  yet. At e0e16e4 that path cannot even be built (T066).
+  DeepSeek's own API (`deepseek-ai/`), whose chat-only path beside the engine could not be built, is not
+  served since 2026-12-26: run admission and the completions route refuse it with 422 (T066, GAP-160).
 - A chat, like every run without the coding tool, still ends with a reply that its limit of output tokens
   cut off: its reader sees the piece and can ask for the rest. What a coding run does then is INV-COD-39 of
   [016](../016-coding-agent/spec.md).

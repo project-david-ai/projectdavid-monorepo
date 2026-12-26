@@ -29,6 +29,7 @@ from src.api.entities_api.services.run_metadata_policy import (
     reject_engine_owned_metadata,
 )
 from src.api.entities_api.services.threads_service import ThreadService
+from src.api.entities_api.services.unserved_models import unserved_reason
 
 validator = ValidationInterface()
 
@@ -342,6 +343,8 @@ class RunService:
             effective_model = (
                 resolve_managed_model_id(effective_model) or effective_model
             )
+            if refused := unserved_reason(effective_model):
+                raise HTTPException(status_code=422, detail=refused)
 
             # Resolve reasoning_effort: explicit Run override must be valid for
             # the effective model; inherited Assistant defaults clear gracefully
