@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3307 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3309 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1252,6 +1252,8 @@ The list has 3307 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-SBX16-04 | INV-SBX-16 | `apps/core/src/api/sandbox/services/owner_limits.py` | A program that ended keeps its place, so an account is shut out for as long as the service runs. | `test_an_account_runs_a_bounded_number_of_programs_and_another_is_served` |
 | M-SBX16-05 | INV-SBX-16 | `apps/core/src/api/sandbox/services/owner_limits.py` | The bound counts the whole service, so one account keeps every other out. | `test_an_account_runs_a_bounded_number_of_programs_and_another_is_served`, `test_an_account_opens_a_bounded_number_of_shells_and_another_is_served` |
 | M-SBX16-06 | INV-SBX-16 | `apps/core/src/api/sandbox/services/owner_limits.py` | A mistyped setting removes the bound. | `test_a_setting_that_is_no_bound_leaves_the_default_bound` |
+| M-HRN05-14 | INV-HRN-05 | `apps/core/docker/api/supervisord.conf` | The program that runs with the API only lists the lost Runs, so they never end. | `test_the_recovery_program_starts_with_the_api_and_a_failed_pass_does_not_stop_it` |
+| M-HRN05-15 | INV-HRN-05 | `apps/core/src/api/entities_api/daemons/agent_run_recovery.py` | One pass that fails ends the program's loop, and no lost Run is failed after it. | `test_the_recovery_program_starts_with_the_api_and_a_failed_pass_does_not_stop_it` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

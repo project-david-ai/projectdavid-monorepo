@@ -387,9 +387,9 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All eleven invariants of the context (`INV-HRN-01` to `INV-HRN-10`, `PI-15`) are proved
-  by at least one test (84 test functions, 192 cases, 73 of them on a MySQL server, none an expected
+  by at least one test (85 test functions, 193 cases, 73 of them on a MySQL server, none an expected
   failure); checked by `test_registry.py`.
-- **SC-002**: All 117 required harness mutants are killed, as an unprivileged user as in CI; checked
+- **SC-002**: All 119 required harness mutants are killed, as an unprivileged user as in CI; checked
   by `python mutation/run_kill_list.py --context harness` (CI runs the kill list nightly).
 - **SC-003**: GAP-27 (high), GAP-28 (high), GAP-29 (medium) and GAP-30 (medium), and what was found
   later (GAP-65, GAP-73 and GAP-74, high, and GAP-71 and GAP-121, medium), and GAP-208 and GAP-209 (medium), are closed with regression tests and

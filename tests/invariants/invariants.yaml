@@ -2036,6 +2036,8 @@ invariants:
       - apps/core/src/api/entities_api/harness/session.py::_open
       - apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close
       - apps/core/src/api/entities_api/daemons/agent_run_recovery.py::scan
+      - apps/core/src/api/entities_api/daemons/agent_run_recovery.py::serve
+      - apps/core/docker/api/supervisord.conf
       - apps/core/src/api/entities_api/utilities/safe_errors.py
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
   - id: INV-HRN-06

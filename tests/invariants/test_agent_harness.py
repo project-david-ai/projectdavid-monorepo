@@ -2310,6 +2310,65 @@ def test_runs_that_wait_for_their_clients_do_not_hide_a_lost_worker(db, make):
     assert recovery.close(lost[0], older_than_seconds=3600) is True
 
 
+@pytest.mark.invariant("INV-HRN-05")
+def test_the_recovery_program_starts_with_the_api_and_a_failed_pass_does_not_stop_it(
+    db, make, code_root, monkeypatch
+):
+    import configparser
+
+    from src.api.entities_api.daemons import agent_run_recovery as recovery
+
+    config = configparser.RawConfigParser()
+    config.read_string(
+        (code_root / "apps/core/docker/api/supervisord.conf").read_text(
+            encoding="utf-8"
+        )
+    )
+    program = config["program:agent_run_recovery"]
+    assert program["autostart"] == "true" and program["autorestart"] == "true"
+    words = program["command"].split()
+    assert (code_root / "apps/core" / words[1].removeprefix("/app/")).is_file()
+
+    bundle = _bundle(make)
+    lost = asyncio.run(open_session(bundle.run.id, budget=200)).session
+    _age_lease(db, lost.epoch_id, 7200)
+
+    class Stopped(Exception):
+        pass
+
+    passes: list = []
+    scan = recovery.scan
+
+    def flaky(*args, **kwargs):
+        passes.append(1)
+        if len(passes) == 1:
+            raise RuntimeError("the database is away")
+        return scan(*args, **kwargs)
+
+    def sleep(seconds):
+        assert seconds == 300
+        if len(passes) == 2:
+            raise Stopped
+
+    monkeypatch.setattr(recovery, "scan", flaky)
+    monkeypatch.setattr(recovery, "_sleep", sleep)
+    monkeypatch.delenv("AGENT_RUN_RECOVERY_INTERVAL_SECONDS", raising=False)
+    with pytest.raises(Stopped):
+        recovery.main(words[2:])  # as the program is started
+    db.expire_all()
+    assert _status(db.get(Run, bundle.run.id)) == "failed"
+
+    # 0 switches it off: no pass is made
+    def stop(seconds):
+        raise Stopped
+
+    monkeypatch.setattr(recovery, "_sleep", stop)
+    monkeypatch.setenv("AGENT_RUN_RECOVERY_INTERVAL_SECONDS", "0")
+    with pytest.raises(Stopped):
+        recovery.main(words[2:])
+    assert len(passes) == 2
+
+
 # =================================================================================================
 # INV-HRN-09  After a takeover every call of the Run has its answer
 # =================================================================================================

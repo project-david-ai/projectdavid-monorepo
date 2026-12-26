@@ -421,3 +421,21 @@ mutants:
         replace: "        raise\n"
     tests: ["test_coding_agent.py::test_a_thread_deleted_while_its_workspace_is_made_keeps_none[cloned]"]
     rationale: A clone that ends after its thread was deleted keeps the repository's files and fails on the binding.
+
+  - id: M-HRN05-14
+    invariant: INV-HRN-05
+    file: apps/core/docker/api/supervisord.conf
+    edits:
+      - find: "agent_run_recovery.py --apply --serve"
+        replace: "agent_run_recovery.py --serve"
+    tests: [test_agent_harness.py::test_the_recovery_program_starts_with_the_api_and_a_failed_pass_does_not_stop_it]
+    rationale: The program that runs with the API only lists the lost Runs, so they never end.
+
+  - id: M-HRN05-15
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/daemons/agent_run_recovery.py
+    edits:
+      - find: "            except Exception as exc:\n"
+        replace: "            except ZeroDivisionError as exc:\n"
+    tests: [test_agent_harness.py::test_the_recovery_program_starts_with_the_api_and_a_failed_pass_does_not_stop_it]
+    rationale: One pass that fails ends the program's loop, and no lost Run is failed after it.

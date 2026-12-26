@@ -134,9 +134,10 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
   `reply_cut_off`, `reply_broken`, `reply_withheld`, `model_away`, `billing_away` and `unverified`). The ledger refuses a detail that is not on its
   allow-list, so a harness event cannot carry a prompt, an argument, an output or an error text
   (INV-HRN-10; INV-ARC-03's scan covers the new code).
-- **D11. Nothing schedules the recovery program.** `daemons/agent_run_recovery.py` lists by
-  default and fails stalled Runs with `--apply`; like the other daemons it is started by the
-  operator's scheduler. A Run that its owner continues is taken over without it.
+- **D11. Who schedules the recovery program.** `daemons/agent_run_recovery.py` lists by default
+  and fails stalled Runs with `--apply`. Since 2026-12-26 (T020) the API's container runs it under
+  supervisord beside the other daemons, with `--apply --serve`; an operator switches it off with
+  `AGENT_RUN_RECOVERY_INTERVAL_SECONDS=0`. A Run that its owner continues is taken over without it.
 - **D12. The writers of one Run take turns at its row, and read what is committed (2026-12-22).**
   Every transaction that writes to a Run's record asks MySQL for READ COMMITTED before its first
   statement (`db/isolation.py`) and takes the Run's row before the attempt's (PI-22). Rejected: a
@@ -206,7 +207,7 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
   (GAP-78), because `hooks.assert_current` came to the attempt's row from another side.*
 - **M7.** Exactly-once recovery of a tool with an external effect needs a contract with the tool
   (an idempotency key that the tool honours). MCP defines none.
-- **M8.** A scheduler for `agent_run_recovery` (cron, a Kubernetes CronJob or a supervisord program).
+- **M8.** Settled on 2026-12-26 (T020): a supervisord program in the API's container (D11).
 - **M9.** A `completed` Run keeps the Actions that still wait for a client (the lifecycle does
   today); an operator may prefer that completion closes them.
 - **M10.** Repository rules: the root `AGENTS.md` still says that `packages/` and `apps/` are not

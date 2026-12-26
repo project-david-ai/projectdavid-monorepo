@@ -94,8 +94,10 @@ Action took the attempt first, and came to the Run's row only with their event, 
 locks it (GAP-73, GAP-74).
 
 The recovery program (`daemons/agent_run_recovery.py`) is the only process that ends a Run for a
-worker that no longer exists. It reads at most `--limit` (500) running attempts, oldest heartbeat
-first, and keeps the stalled ones of those (T037). It is a dry run by default; `--apply` closes the Runs whose
+worker that no longer exists. The API's container runs it under supervisord every
+`AGENT_RUN_RECOVERY_INTERVAL_SECONDS` (300; 0 makes no pass). Each pass lists at most `--limit`
+(500) stalled Runs, the longest silent first; an attempt that was handed back to a client is left
+out before the limit is counted. It is a dry run by default; `--apply` closes the Runs whose
 attempt is `stalled`, rereads the lease under the Run's lock first, never touches one that is
 `held`, `released` or younger than `--older-than-seconds` (default 3600, never below the stall
 window), and ends the Run as `failed` with the reason code `worker_lost` through
