@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3280 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3290 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1305,6 +1305,16 @@ The list has 3280 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-TRN06-03 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | A preparation whose process died stays processing, and its dataset cannot be deleted. | `test_a_preparation_that_stops_fails_and_can_be_started_again` |
 | M-TRN06-04 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | A job whose message was lost with its worker stays queued for ever. | `test_a_queued_job_whose_message_was_lost_is_queued_again` |
 | M-TRN06-05 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | What a stopped job had written stays on the shared volume. | `test_a_job_whose_worker_stops_fails_and_leaves_nothing` |
+| M-TRN07-01 | INV-TRN-07 | `apps/core/src/api/entities_api/services/account_erasure.py` | An account that ever trained cannot be erased. | `test_erasure_removes_every_trace_of_an_accounts_training` |
+| M-TRN07-02 | INV-TRN-07 | `apps/core/src/api/entities_api/services/account_erasure.py` | Training goes on for an account under erasure and the erasure never completes. | `test_the_quarantine_stops_training_and_erasure_waits_for_its_end` |
+| M-TRN07-03 | INV-TRN-07 | `apps/core/src/api/entities_api/services/account_erasure.py` | Rows and adapters are removed under a worker that still writes them. | `test_the_quarantine_stops_training_and_erasure_waits_for_its_end` |
+| M-TRN07-04 | INV-TRN-07 | `apps/core/src/api/entities_api/services/training_erasure.py` | The adapters trained on the account's data stay on the shared volume. | `test_erasure_removes_every_trace_of_an_accounts_training` |
+| M-TRN07-05 | INV-TRN-07 | `apps/core/src/api/entities_api/services/training_erasure.py` | Without the mount the adapters are kept and their only record is deleted. | `test_erasure_refuses_while_the_adapter_directory_cannot_be_reached` |
+| M-TRN07-06 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | A queued job of an account under erasure is trained. | `test_no_training_starts_or_yields_a_model_for_an_account_being_erased` |
+| M-TRN07-07 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | A job that runs into the erasure records a model for the account. | `test_no_training_starts_or_yields_a_model_for_an_account_being_erased` |
+| M-TRN07-08 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | The trainer's cache of the dataset stays in the worker. | `test_the_worker_leaves_no_copy_of_a_dataset_behind` |
+| M-TRN07-09 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | Copies left by a worker that stopped are never removed. | `test_the_worker_leaves_no_copy_of_a_dataset_behind` |
+| M-TRN07-10 | INV-TRN-07 | `apps/core/src/api/training/unsloth_train.py` | The dataset is cached in the Hugging Face cache that every run and service shares. | `test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch` |
 | M-WLD01-01 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | Any service of the project, the sandbox too, is handed the API's credentials. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-02 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A privileged container, which can become any other, is served. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-03 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A process of a container nested inside another is taken for the outer one. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |

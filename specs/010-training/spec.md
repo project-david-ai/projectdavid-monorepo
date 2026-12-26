@@ -141,22 +141,20 @@ A job or a dataset preparation always reaches an end, and an account that traine
 obligation.
 
 **Independent Test**: stop the worker while a job runs (`test_training.py`, INV-TRN-06); erase an
-account with a finished job (no test yet: [tasks.md](tasks.md) T012).
+account with a finished job (`test_training.py`, INV-TRN-07).
 
 **Acceptance Scenarios**:
 
 1. **Given** a job whose worker died, **When** a bounded time has passed, **Then** the job is in a
    final state (INV-TRN-06; GAP-219, closed 2026-12-26).
 2. **Given** an account with finished jobs, datasets and models, **When** it is erased, **Then**
-   the erasure completes and nothing of them stays (not kept: T012).
+   the erasure completes and nothing of them stays (INV-TRN-07; GAP-213, closed 2026-12-26).
 
 ### Edge Cases
 
-- Erasure refuses to complete while the account still has datasets, training jobs or fine-tuned
-  models whose external artifacts have no verified erasure acknowledgement
-  ([002](../002-identity-access/data-model.md)). Soft-deleted datasets and models count too, and no
-  route removes a training job or a fine-tuned model's record, so at e0e16e4 an account that ever
-  trained cannot be erased (T012).
+- An erasure answers 409 while a job or a preparation of the account is still at work (one that
+  has been silent for five minutes is over), and while the API cannot reach the adapter directory
+  (`SHARED_PATH`); the operator retries it. Soft-deleted datasets and models are erased too.
 - A preparation runs as a task of the API process; if that process ends first, the sweeper of the
   next one fails the dataset after five minutes, and its owner prepares it again (INV-TRN-06).
 - A cancel that arrives between the worker's check and its claim, or between the cancel's read and
@@ -215,8 +213,8 @@ yet; "not kept" names the task.
   deployment MUST authenticate and require an administrator, the legacy `/v1/fine-tuned-models`
   routes included. Invariant: INV-TRN-05 (since 2026-12-26; was GAP-211).
 - **FR-010** (erasure): An owner's erasure MUST stop their training and remove their jobs,
-  datasets, fine-tuned models, deployments and adapter files, so that it can complete (not kept:
-  T012).
+  datasets, fine-tuned models, deployments and adapter files, so that it can complete. Invariant:
+  INV-TRN-07 (since 2026-12-26; was GAP-213).
 - **FR-011** (bounds): What one tenant's training costs the shared service MUST be bounded: the size
   of a dataset, the work that its preparation does beside other requests, the number of queued jobs
   and the size of a page (not kept: T013); a list's `total` counts the matching rows (not kept:

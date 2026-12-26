@@ -1543,6 +1543,26 @@ invariants:
       - apps/core/src/api/training/services/liveness.py::Heartbeat
       - apps/core/src/api/training/app.py::sweeper_loop
       - apps/core/src/api/training/worker.py::process_job
+  - id: INV-TRN-07
+    kind: aggregate
+    context: training
+    aggregate: TrainingJob
+    rule: >-
+      Erasing an account leaves nothing of its training. The quarantine cancels its queued jobs,
+      asks running ones to stop and takes down the deployments of its fine-tuned models; no job
+      starts and no model is recorded for an account being erased. Erasure waits until no worker
+      or preparation is working for it, refuses while the adapter directory cannot be reached,
+      then removes adapters, deployments, models, jobs and datasets. The worker and the trainer
+      keep no copy of a dataset after its run.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/training_erasure.py::stop_training
+      - apps/core/src/api/entities_api/services/training_erasure.py::require_training_drain
+      - apps/core/src/api/entities_api/services/training_erasure.py::erase_training
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+      - apps/core/src/api/training/worker.py::process_job
+      - apps/core/src/api/training/worker.py::remove_left_copies
+      - apps/core/src/api/training/unsloth_train.py::main
   # ------------------------------------------------------------------ distribution
   - id: INV-DST-01
     kind: aggregate

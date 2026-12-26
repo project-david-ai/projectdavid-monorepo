@@ -3984,6 +3984,37 @@ gaps:
       - test_training.py::test_a_preparation_that_stops_fails_and_can_be_started_again
       - test_training.py::test_a_queued_job_whose_message_was_lost_is_queued_again
 
+  - id: GAP-213
+    severity: high
+    status: closed
+    title: An account that had ever trained could not be erased, and training copies of its data stayed
+    invariants: [INV-TRN-07]
+    observed:
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+      - apps/core/src/api/training/unsloth_train.py::main
+    impact: >-
+      Erasure refused while a dataset, training job or fine-tuned model row existed and nothing
+      removed them, not even the owner's own deletes, so the account could never be erased. Its
+      jobs went on running under the quarantine, the trainer cached a copy of the dataset in the
+      shared Hugging Face cache and wrote checkpoints to /tmp/outputs, and neither was removed.
+    remediation: >-
+      A training step in the erasure: stop at the quarantine, wait for the work to end, remove
+      the adapters and the rows; keep the trainer's copies in a per-run scratch directory.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 010 T012): training_erasure stops the account's jobs and
+      deployments at the quarantine and erase_user waits for them, removes the adapter
+      directories and the four kinds of row, and refuses while the shared directory is missing.
+      The worker starts no job and records no model for an account being erased, and the
+      trainer's dataset cache and output live in a per-run directory that is removed.
+    regression_tests:
+      - test_training.py::test_erasure_removes_every_trace_of_an_accounts_training
+      - test_training.py::test_the_quarantine_stops_training_and_erasure_waits_for_its_end
+      - test_training.py::test_erasure_refuses_while_the_adapter_directory_cannot_be_reached
+      - test_training.py::test_no_training_starts_or_yields_a_model_for_an_account_being_erased
+      - test_training.py::test_the_worker_leaves_no_copy_of_a_dataset_behind
+      - test_training.py::test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch
+
   - id: GAP-214
     severity: critical
     status: closed

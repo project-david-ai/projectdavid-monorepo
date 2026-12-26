@@ -460,6 +460,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-218 | high | closed 2026-12-26 | VII, VIII | INV-SDK-02 | The SDK asked for a release of the shared package that lacked a name it imports |
 | GAP-219 | high | closed 2026-12-26 | III | INV-TRN-06 | A training job or preparation whose process died stayed unfinished for ever |
 | GAP-212 | high | closed 2026-12-26 | III | INV-TRN-02 | A cancelled training job could complete with a model, and a finished one stay cancelling |
+| GAP-213 | high | closed 2026-12-26 | III | INV-TRN-07 | An account that had ever trained could not be erased, and training copies of its data stayed |
 | GAP-211 | high | closed 2026-12-26 | I, XI | INV-TRN-05 | Anyone could take down or replace what was served through the legacy model routes |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
@@ -3846,6 +3847,25 @@ destroy versions that an operator keeps on purpose.
 - **Guard**: M-TRN06-01 to M-TRN06-05.
 - **What it does not do**: a worker of an earlier release keeps no heartbeat, so the worker and
   the API are upgraded together.
+
+### GAP-213: a trained account could not be erased (high, closed)
+
+- **Where it was**: `services/account_erasure.py::erase_user` and `training/unsloth_train.py`.
+- **Impact**: erasure answered 409 for ever once a dataset, job or fine-tuned model row existed;
+  the account's jobs ran on under the quarantine; copies of the dataset stayed in the shared
+  Hugging Face cache and `/tmp/outputs`.
+- **Resolution**: `services/training_erasure.py` stops jobs and deployments at the quarantine,
+  erasure waits for the work to end and removes adapters and rows, and the trainer works in a
+  per-run directory that the worker removes (spec 010, task T012).
+- **Regression tests**: `test_training.py::test_erasure_removes_every_trace_of_an_accounts_training`,
+  `::test_the_quarantine_stops_training_and_erasure_waits_for_its_end`,
+  `::test_erasure_refuses_while_the_adapter_directory_cannot_be_reached`,
+  `::test_no_training_starts_or_yields_a_model_for_an_account_being_erased`,
+  `::test_the_worker_leaves_no_copy_of_a_dataset_behind` and
+  `::test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch`.
+- **Guard**: M-TRN07-01 to M-TRN07-10.
+- **What it does not do**: copies made by earlier releases (the `datasets` directory of the
+  Hugging Face cache, `/tmp/outputs` in the worker) are removed by the operator.
 
 ## Other observations (not invariant violations)
 

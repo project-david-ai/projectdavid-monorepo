@@ -10,6 +10,7 @@ os.environ["HF_HUB_OFFLINE"] = "1"
 
 # 1. CRITICAL: Unsloth MUST be imported before everything else
 import argparse
+import tempfile
 from pathlib import Path
 
 import unsloth  # noqa: F401 — must precede trl/transformers/peft
@@ -95,7 +96,12 @@ def main():
         help="Path to JSON file containing the fully-resolved training config "
         "(written by the training worker at job start).",
     )
+    parser.add_argument(
+        "--scratch",
+        help="Directory for the run's dataset cache and trainer output; the worker removes it.",
+    )
     args = parser.parse_args()
+    scratch = args.scratch or tempfile.mkdtemp(prefix="training-")
 
     cfg = load_config(args.config_path)
 
@@ -151,7 +157,13 @@ def main():
     )
 
     # 4. Process Dataset
-    dataset = load_dataset("json", data_files=args.data, split="train")  # nosec B615
+    # The cache holds a copy of the owner's data: in the run's scratch, not the shared HF cache.
+    dataset = load_dataset(  # nosec B615
+        "json",
+        data_files=args.data,
+        split="train",
+        cache_dir=os.path.join(scratch, "datasets"),
+    )
 
     def format_prompts(examples):
         texts = []
@@ -198,7 +210,8 @@ def main():
         weight_decay=cfg["weight_decay"],
         lr_scheduler_type=cfg["lr_scheduler_type"],
         seed=cfg["seed"],
-        output_dir="/tmp/outputs",  # nosec B108
+        output_dir=os.path.join(scratch, "outputs"),
+        save_strategy="no",  # no run resumes from a checkpoint; only the adapter is kept
         report_to="none",
         packing=False,
         dataset_kwargs={

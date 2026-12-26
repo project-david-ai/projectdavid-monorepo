@@ -252,6 +252,8 @@ def process_job(job_id: str, user_id: str):
     local_data_path = None
     full_output_path = None
     config_path = None
+    # The trainer's checkpoints and dataset cache: copies of the owner's data, removed after.
+    scratch_path = _os.path.join(_LOCAL_SCRATCH, f"{job_id}_scratch")
     claimed = False
     heartbeat = None
 
@@ -357,6 +359,8 @@ def process_job(job_id: str, user_id: str):
             full_output_path,
             "--config-path",
             config_path,
+            "--scratch",
+            scratch_path,
         ]
 
         process = _subprocess.Popen(  # nosec B603
@@ -568,6 +572,7 @@ def process_job(job_id: str, user_id: str):
             heartbeat.stop()
         if local_data_path and _os.path.exists(local_data_path):
             _os.remove(local_data_path)
+        shutil.rmtree(scratch_path, ignore_errors=True)
         # Config file retained for post-mortem inspection — it's a tiny JSON
         # per job and a valuable audit artefact. LOCAL_SCRATCH is ephemeral
         # container storage, so it naturally clears on container restart.
@@ -581,7 +586,19 @@ def process_job(job_id: str, user_id: str):
 # ─── MAIN ───────────────────────────────────────────────────────────────────
 
 
+def remove_left_copies() -> None:
+    """Remove the copies of datasets that a worker which stopped mid-job left in its scratch
+    space. One worker runs in a container, so none of them is in use when it starts."""
+    for name in os.listdir(LOCAL_SCRATCH):
+        path = os.path.join(LOCAL_SCRATCH, name)
+        if name.endswith("_scratch"):
+            shutil.rmtree(path, ignore_errors=True)
+        elif name.endswith(".jsonl"):
+            os.remove(path)
+
+
 def main():
+    remove_left_copies()
     r = get_redis()
     logging_utility.info(
         f"👷 Training Worker {NODE_ID} listening for jobs on queue: {QUEUE_NAME}"

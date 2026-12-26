@@ -169,3 +169,93 @@ mutants:
         replace: "            pass\n"
     tests: [test_training.py::test_a_job_whose_worker_stops_fails_and_leaves_nothing]
     rationale: What a stopped job had written stays on the shared volume.
+
+  - id: M-TRN07-01
+    invariant: INV-TRN-07
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        erase_training(db, user_id)\n"
+        replace: "        pass\n"
+    tests: [test_training.py::test_erasure_removes_every_trace_of_an_accounts_training]
+    rationale: An account that ever trained cannot be erased.
+
+  - id: M-TRN07-02
+    invariant: INV-TRN-07
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "    stop_training(user_id)\n"
+        replace: "    pass\n"
+    tests: [test_training.py::test_the_quarantine_stops_training_and_erasure_waits_for_its_end]
+    rationale: Training goes on for an account under erasure and the erasure never completes.
+
+  - id: M-TRN07-03
+    invariant: INV-TRN-07
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        require_training_drain(db, user_id)\n"
+        replace: "        pass\n"
+    tests: [test_training.py::test_the_quarantine_stops_training_and_erasure_waits_for_its_end]
+    rationale: Rows and adapters are removed under a worker that still writes them.
+
+  - id: M-TRN07-04
+    invariant: INV-TRN-07
+    file: apps/core/src/api/entities_api/services/training_erasure.py
+    edits:
+      - find: "                remove_adapter(shared, path)\n"
+        replace: "                pass\n"
+    tests: [test_training.py::test_erasure_removes_every_trace_of_an_accounts_training]
+    rationale: The adapters trained on the account's data stay on the shared volume.
+
+  - id: M-TRN07-05
+    invariant: INV-TRN-07
+    file: apps/core/src/api/entities_api/services/training_erasure.py
+    edits:
+      - find: "        if not os.path.isdir(shared):\n"
+        replace: "        if False:\n"
+    tests: [test_training.py::test_erasure_refuses_while_the_adapter_directory_cannot_be_reached]
+    rationale: Without the mount the adapters are kept and their only record is deleted.
+
+  - id: M-TRN07-06
+    invariant: INV-TRN-07
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "        if _owner_is_being_erased(db, owner_id):\n"
+        replace: "        if False:\n"
+    tests: [test_training.py::test_no_training_starts_or_yields_a_model_for_an_account_being_erased]
+    rationale: A queued job of an account under erasure is trained.
+
+  - id: M-TRN07-07
+    invariant: INV-TRN-07
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "        erased = _owner_is_being_erased(db, owner_id)\n"
+        replace: "        erased = False\n"
+    tests: [test_training.py::test_no_training_starts_or_yields_a_model_for_an_account_being_erased]
+    rationale: A job that runs into the erasure records a model for the account.
+
+  - id: M-TRN07-08
+    invariant: INV-TRN-07
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "        shutil.rmtree(scratch_path, ignore_errors=True)\n"
+        replace: "        pass\n"
+    tests: [test_training.py::test_the_worker_leaves_no_copy_of_a_dataset_behind]
+    rationale: The trainer's cache of the dataset stays in the worker.
+
+  - id: M-TRN07-09
+    invariant: INV-TRN-07
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "            shutil.rmtree(path, ignore_errors=True)\n"
+        replace: "            pass\n"
+    tests: [test_training.py::test_the_worker_leaves_no_copy_of_a_dataset_behind]
+    rationale: Copies left by a worker that stopped are never removed.
+
+  - id: M-TRN07-10
+    invariant: INV-TRN-07
+    file: apps/core/src/api/training/unsloth_train.py
+    edits:
+      - find: "        cache_dir=os.path.join(scratch, \"datasets\"),\n"
+        replace: ""
+    tests: [test_training.py::test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch]
+    rationale: The dataset is cached in the Hugging Face cache that every run and service shares.

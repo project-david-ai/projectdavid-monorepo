@@ -64,7 +64,8 @@ or `failed`): a message delivered again finds a job that is not `queued` and doe
 The worker and the preparation touch `updated_at` every 30 seconds; the training API's sweeper
 moves a job in progress silent for five minutes to `failed`, a cancelling one to `cancelled` and a
 preparation to `failed`, and queues a queued job again whose message is not in the queue
-(INV-TRN-06). No route deletes a job (T012).
+(INV-TRN-06). No route deletes a job; the account's erasure removes its jobs, models, datasets
+and deployments once nothing works for it (INV-TRN-07).
 
 ## Other tables of the training application
 
@@ -111,13 +112,13 @@ most one row may be `pending`, `active` or `cancelling` at an activation; the ch
 | `cancel:job:{id}` | a cancel request | expires after an hour |
 | `cluster:active_training_api` | the master lease of the training API | 30 seconds, renewed every 20 (FR-013) |
 | storage backend (`FileStorage` rows) | dataset files | read through the backend that the file's record names |
-| `SHARED_PATH/models/…` | adapter weights | written by the training worker, read by the inference worker (T012) |
+| `SHARED_PATH/models/…` | adapter weights | written by the training worker, read by the inference worker, removed by the account's erasure (INV-TRN-07) |
 
 ## Relationships to other contexts
 
 | Context | Relationship |
 |---|---|
-| Identity and access ([002](../002-identity-access/spec.md)) | Upstream: owner; erasure refuses to complete while datasets, jobs or fine-tuned models remain, and nothing removes them (T012) |
+| Identity and access ([002](../002-identity-access/spec.md)) | Upstream: owner; its quarantine stops the account's jobs and deployments, and its erasure waits for them and removes the training rows and adapters (INV-TRN-07) |
 | Knowledge ([008](../008-knowledge/spec.md)) | A dataset names a file that its owner uploaded through the Files API (INV-TRN-04) |
 | Inference accounting ([007](../007-inference-accounting/spec.md)) | Downstream: the OpenAI-compatible route serves a fine-tuned model to its owner only, through the shared resolver (INV-INF-13, INV-TRN-03) |
 

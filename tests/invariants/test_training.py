@@ -75,6 +75,7 @@ class _Training:
 
         self.db, self.worker, self.redis = db, worker, _Redis()
         self.shared = tmp_path / "shared"
+        self.shared.mkdir()  # the directory Core and the training services mount
         self.read, self.trainers = [], []
         self.during = None  # what happens while a trainer runs
         self.exit_code = 0
@@ -694,3 +695,229 @@ def test_a_queued_job_whose_message_was_lost_is_queued_again(db, make, training)
     training.run(lost)
     training.run(lost)  # the message, had it not been lost after all
     assert lost.status == StatusEnum.completed and len(training.trainers) == 1
+
+
+# --- INV-TRN-07: an account's erasure leaves nothing of its training ---------------------------
+
+
+def _trained(db, make, training, owner, base):
+    """An owner's dataset, a job that completed with a model and its adapter, and a deployment."""
+    job = _queued_job(make, _dataset(make, owner, _file(make, owner)))
+    training.run(job)
+    model = db.query(FineTunedModel).filter_by(training_job_id=job.id).one()
+    _served(make, owner, fine_tuned=model, base=base)
+    return model
+
+
+def _rows(db, user_id):
+    db.expire_all()
+    return [
+        db.query(table).filter(table.user_id == user_id).count()
+        for table in (Dataset, TrainingJob, FineTunedModel)
+    ]
+
+
+@pytest.mark.invariant("INV-TRN-07")
+def test_erasure_removes_every_trace_of_an_accounts_training(db, make, training, erase):
+    owner, other = make.user(), make.user()
+    base = _base(make)
+    model = _trained(db, make, training, owner, base)
+    theirs = _trained(db, make, training, other, base)
+    _served(make, owner, base=base)  # a base model is nobody's
+    # A soft-deleted model and dataset, a job that failed and one that waits.
+    deleted = _model(make, owner, base, deleted=True)
+    (training.shared / deleted.storage_path).mkdir(parents=True)
+    binned = _dataset(make, owner, _file(make, owner))
+    db.query(Dataset).filter_by(id=binned.id).update({"deleted_at": 1})
+    db.commit()
+    training.exit_code = 1
+    training.run(_queued_job(make, binned))
+    waiting = _queued_job(make, binned)
+    kept = [training.shared / theirs.storage_path]
+    gone = [training.shared / model.storage_path, training.shared / deleted.storage_path]
+    assert all(path.exists() for path in kept + gone)
+
+    owner_id, other_id, theirs_id = owner.id, other.id, theirs.id
+    assert erase(owner_id) == (204, None)
+
+    assert _rows(db, owner_id) == [0, 0, 0] and _rows(db, other_id) == [1, 1, 1]
+    assert not any(path.exists() for path in gone)
+    assert all(path.exists() for path in kept)
+    served = [d.fine_tuned_model_id for d in db.query(InferenceDeployment)]
+    assert sorted(served, key=str) == sorted([None, theirs_id], key=str)
+
+
+@pytest.mark.invariant("INV-TRN-07")
+def test_the_quarantine_stops_training_and_erasure_waits_for_its_end(
+    db, make, training, erase
+):
+    owner = make.user()
+    base = _base(make)
+    model = _model(make, owner, base)
+    deployment = _served(make, owner, fine_tuned=model, base=base)
+    dataset = _dataset(make, owner, _file(make, owner))
+    running, waiting = _queued_job(make, dataset), _queued_job(make, dataset)
+    _elsewhere(db, running.id, status=StatusEnum.in_progress)
+    preparing = _dataset(make, owner, _file(make, owner), status="processing")
+
+    assert erase(owner.id)[0] == 409
+    db.expire_all()
+    assert running.status == StatusEnum.cancelling
+    assert waiting.status == StatusEnum.cancelled
+    assert deployment.status == StatusEnum.cancelling
+
+    # The worker ends the job it was asked to stop; a preparation still runs.
+    _elsewhere(db, running.id, status=StatusEnum.cancelled)
+    assert erase(owner.id)[0] == 409
+    # One that stopped beating is over, so it cannot hold the erasure.
+    db.query(Dataset).filter_by(id=preparing.id).update({"updated_at": 1})
+    db.commit()
+    owner_id = owner.id
+    assert erase(owner_id) == (204, None)
+    assert _rows(db, owner_id) == [0, 0, 0]
+
+
+@pytest.mark.invariant("INV-TRN-07")
+def test_erasure_refuses_while_the_adapter_directory_cannot_be_reached(
+    db, make, training, erase, monkeypatch, tmp_path
+):
+    owner = make.user()
+    _model(make, owner, _base(make))
+    owner_id = owner.id
+    monkeypatch.setenv("SHARED_PATH", str(tmp_path / "not-mounted"))
+
+    assert erase(owner_id)[0] == 409
+    assert _rows(db, owner_id) == [0, 0, 1]
+
+    monkeypatch.setenv("SHARED_PATH", str(training.shared))
+    assert erase(owner_id) == (204, None)
+
+
+@pytest.mark.invariant("INV-TRN-07")
+def test_no_training_starts_or_yields_a_model_for_an_account_being_erased(
+    db, make, training
+):
+    owner, late = make.user(), make.user()
+    waiting = _queued_job(make, _dataset(make, owner, _file(make, owner)))
+    make.receipt(owner)
+    training.run(waiting)
+    assert waiting.status == StatusEnum.cancelled and training.trainers == []
+
+    running = _queued_job(make, _dataset(make, late, _file(make, late)))
+
+    def quarantine():
+        with sessionmaker(bind=db.get_bind())() as other:
+            from src.api.entities_api.services.erasure_state import (
+                erasures,
+                subject_hash,
+            )
+
+            other.execute(
+                erasures.insert().values(
+                    subject_hash=subject_hash(late.id),
+                    state="pending",
+                    created_at=1,
+                )
+            )
+            other.commit()
+
+    training.during = quarantine
+    training.run(running)
+    assert running.status == StatusEnum.cancelled
+    assert db.query(FineTunedModel).count() == 0
+    assert list(training.shared.glob("models/*")) == []
+
+
+@pytest.mark.invariant("INV-TRN-07")
+def test_the_worker_leaves_no_copy_of_a_dataset_behind(db, make, training, tmp_path):
+    owner = make.user()
+    scratch = tmp_path / "scratch"
+
+    def cache():
+        run = Path(training.trainers[-1].args["--scratch"])
+        (run / "datasets").mkdir(parents=True)
+        (run / "datasets" / "cache.arrow").write_bytes(training.content)
+
+    for exit_code in (0, 1):
+        training.exit_code, training.during = exit_code, cache
+        training.run(_queued_job(make, _dataset(make, owner, _file(make, owner))))
+        assert Path(training.trainers[-1].args["--scratch"]).parent == scratch
+        assert list(scratch.glob("*.jsonl")) + list(scratch.glob("*_scratch")) == []
+
+    # A worker that stopped mid-job leaves them; the next one removes them when it starts.
+    (scratch / "job_gone.jsonl").write_bytes(training.content)
+    (scratch / "job_gone_scratch").mkdir()
+    training.worker.remove_left_copies()
+    assert list(scratch.glob("job_gone*")) == []
+
+
+@pytest.mark.invariant("INV-TRN-07")
+def test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch(
+    monkeypatch, tmp_path
+):
+    import importlib.util
+    import sys
+    import types
+
+    from src.api import training as training_package
+
+    seen = {}
+
+    class _Any:
+        def __init__(self, *args, **kwargs):
+            seen.setdefault("args", kwargs)
+            self.state = types.SimpleNamespace(
+                log_history=[], global_step=1, max_steps=1, epoch=1
+            )
+            self.column_names = []
+
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: _Any.__new__(_Any)
+
+        def train(self):
+            return types.SimpleNamespace(training_loss=0.0)
+
+        def map(self, *args, **kwargs):
+            return self
+
+    def load_dataset(kind, **options):
+        seen["load"] = options
+        return _Any.__new__(_Any)
+
+    model = types.SimpleNamespace(save_pretrained=lambda path: None)
+    tokenizer = types.SimpleNamespace(
+        eos_token="e", eos_token_id=1, save_pretrained=lambda path: None
+    )
+    stubs = {
+        "unsloth": {
+            "FastLanguageModel": types.SimpleNamespace(
+                from_pretrained=lambda **kw: (model, tokenizer),
+                get_peft_model=lambda m, **kw: m,
+            ),
+            "is_bfloat16_supported": lambda: True,
+        },
+        "datasets": {"load_dataset": load_dataset},
+        "transformers": {"TrainerCallback": object},
+        "trl": {"SFTConfig": lambda **kw: seen.update(config=kw), "SFTTrainer": _Any},
+    }
+    for name, members in stubs.items():
+        module = types.ModuleType(name)
+        vars(module).update(members)
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    path = Path(training_package.__file__).parent / "unsloth_train.py"
+    spec = importlib.util.spec_from_file_location("unsloth_train_under_test", path)
+    trainer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(trainer)
+    config, scratch = tmp_path / "config.json", tmp_path / "run_scratch"
+    config.write_text("{}")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["t", "--model", "m", "--data", "d", "--out", str(tmp_path / "out")]
+        + ["--config-path", str(config), "--scratch", str(scratch)],
+    )
+    trainer.main()
+    assert Path(seen["load"]["cache_dir"]).parent == scratch
+    assert Path(seen["config"]["output_dir"]).parent == scratch
+    assert seen["config"]["save_strategy"] == "no"

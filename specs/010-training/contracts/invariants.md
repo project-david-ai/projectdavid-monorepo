@@ -11,10 +11,10 @@ Aggregates: TrainingJob, FineTunedModel, Dataset, BaseModel, InferenceDeployment
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 6 | 0 | 0 | 6 |
-| **all** | 6 | 0 | 0 | 6 |
+| aggregate | 7 | 0 | 0 | 7 |
+| **all** | 7 | 0 | 0 | 7 |
 
-15 test functions prove them, 0 open gaps touch them (5 closed) and 24 mutants are required to be killed.
+21 test functions prove them, 0 open gaps touch them (6 closed) and 34 mutants are required to be killed.
 
 ## Verify
 
@@ -82,6 +82,15 @@ Every training job and dataset preparation reaches a final state, also when its 
 - Closed gaps: GAP-219 (high)
 - Mutants: M-TRN06-01 to M-TRN06-05
 
+### INV-TRN-07: aggregate TrainingJob, enforced
+
+Erasing an account leaves nothing of its training. The quarantine cancels its queued jobs, asks running ones to stop and takes down the deployments of its fine-tuned models; no job starts and no model is recorded for an account being erased. Erasure waits until no worker or preparation is working for it, refuses while the adapter directory cannot be reached, then removes adapters, deployments, models, jobs and datasets. The worker and the trainer keep no copy of a dataset after its run.
+
+- Code: `apps/core/src/api/entities_api/services/training_erasure.py::stop_training`, `apps/core/src/api/entities_api/services/training_erasure.py::require_training_drain`, `apps/core/src/api/entities_api/services/training_erasure.py::erase_training`, `apps/core/src/api/entities_api/services/account_erasure.py::erase_user`, `apps/core/src/api/training/worker.py::process_job`, `apps/core/src/api/training/worker.py::remove_left_copies`, `apps/core/src/api/training/unsloth_train.py::main`
+- Tests: `test_training.py::test_erasure_refuses_while_the_adapter_directory_cannot_be_reached`, `test_training.py::test_erasure_removes_every_trace_of_an_accounts_training`, `test_training.py::test_no_training_starts_or_yields_a_model_for_an_account_being_erased`, `test_training.py::test_the_quarantine_stops_training_and_erasure_waits_for_its_end`, `test_training.py::test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch`, `test_training.py::test_the_worker_leaves_no_copy_of_a_dataset_behind`
+- Closed gaps: GAP-213 (high)
+- Mutants: M-TRN07-01 to M-TRN07-10
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -97,6 +106,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-211 | high | INV-TRN-05 | Anyone could take down or replace what the deployment served through the legacy model routes | Closed 2026-12-26 (spec 010 T009): the five lifecycle routes of /v1/fine-tuned-models require an administrator; they are kept for the SDK's deprecated client.models calls. The unused services/fine_tuned_models_router.py is removed. | `test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving`, `test_training.py::test_the_legacy_activation_and_teardown_still_serve_an_administrator` |
 | GAP-212 | high | INV-TRN-02 | A cancelled training job could complete with a model, and a finished one stay cancelling | Closed 2026-12-26 (spec 010 T010): every change of a job's and a preparation's status is one conditional update (`job_state.move`), the claim takes only a queued job, completion and failure only one in progress, the cancel reads again when it lost, and the owner is the job row's. | `test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored`, `test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed`, `test_training.py::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs` |
 | GAP-219 | high | INV-TRN-06 | A training job or preparation whose process died stayed unfinished for ever | Closed 2026-12-26 (spec 010 T011): the worker and the preparation touch their row every 30 seconds, the training API sweeps every minute and ends what has been silent for five (conditional on that age), removes a stopped job's partial adapter, and queues a queued job again whose message is not in the queue. It reaches a deployment with the next release of the training images. | `test_training.py::test_a_job_whose_worker_stops_fails_and_leaves_nothing`, `test_training.py::test_a_job_that_is_worked_on_keeps_its_heartbeat`, `test_training.py::test_a_preparation_that_stops_fails_and_can_be_started_again`, `test_training.py::test_a_queued_job_whose_message_was_lost_is_queued_again` |
+| GAP-213 | high | INV-TRN-07 | An account that had ever trained could not be erased, and training copies of its data stayed | Closed 2026-12-26 (spec 010 T012): training_erasure stops the account's jobs and deployments at the quarantine and erase_user waits for them, removes the adapter directories and the four kinds of row, and refuses while the shared directory is missing. The worker starts no job and records no model for an account being erased, and the trainer's dataset cache and output live in a per-run directory that is removed. | `test_training.py::test_erasure_removes_every_trace_of_an_accounts_training`, `test_training.py::test_the_quarantine_stops_training_and_erasure_waits_for_its_end`, `test_training.py::test_erasure_refuses_while_the_adapter_directory_cannot_be_reached`, `test_training.py::test_no_training_starts_or_yields_a_model_for_an_account_being_erased`, `test_training.py::test_the_worker_leaves_no_copy_of_a_dataset_behind`, `test_training.py::test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch` |
 
 ## Required mutants
 
@@ -128,3 +138,13 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TRN06-03 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | A preparation whose process died stays processing, and its dataset cannot be deleted. | `test_a_preparation_that_stops_fails_and_can_be_started_again` |
 | M-TRN06-04 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | A job whose message was lost with its worker stays queued for ever. | `test_a_queued_job_whose_message_was_lost_is_queued_again` |
 | M-TRN06-05 | INV-TRN-06 | `apps/core/src/api/training/services/liveness.py` | What a stopped job had written stays on the shared volume. | `test_a_job_whose_worker_stops_fails_and_leaves_nothing` |
+| M-TRN07-01 | INV-TRN-07 | `apps/core/src/api/entities_api/services/account_erasure.py` | An account that ever trained cannot be erased. | `test_erasure_removes_every_trace_of_an_accounts_training` |
+| M-TRN07-02 | INV-TRN-07 | `apps/core/src/api/entities_api/services/account_erasure.py` | Training goes on for an account under erasure and the erasure never completes. | `test_the_quarantine_stops_training_and_erasure_waits_for_its_end` |
+| M-TRN07-03 | INV-TRN-07 | `apps/core/src/api/entities_api/services/account_erasure.py` | Rows and adapters are removed under a worker that still writes them. | `test_the_quarantine_stops_training_and_erasure_waits_for_its_end` |
+| M-TRN07-04 | INV-TRN-07 | `apps/core/src/api/entities_api/services/training_erasure.py` | The adapters trained on the account's data stay on the shared volume. | `test_erasure_removes_every_trace_of_an_accounts_training` |
+| M-TRN07-05 | INV-TRN-07 | `apps/core/src/api/entities_api/services/training_erasure.py` | Without the mount the adapters are kept and their only record is deleted. | `test_erasure_refuses_while_the_adapter_directory_cannot_be_reached` |
+| M-TRN07-06 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | A queued job of an account under erasure is trained. | `test_no_training_starts_or_yields_a_model_for_an_account_being_erased` |
+| M-TRN07-07 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | A job that runs into the erasure records a model for the account. | `test_no_training_starts_or_yields_a_model_for_an_account_being_erased` |
+| M-TRN07-08 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | The trainer's cache of the dataset stays in the worker. | `test_the_worker_leaves_no_copy_of_a_dataset_behind` |
+| M-TRN07-09 | INV-TRN-07 | `apps/core/src/api/training/worker.py` | Copies left by a worker that stopped are never removed. | `test_the_worker_leaves_no_copy_of_a_dataset_behind` |
+| M-TRN07-10 | INV-TRN-07 | `apps/core/src/api/training/unsloth_train.py` | The dataset is cached in the Hugging Face cache that every run and service shares. | `test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch` |
