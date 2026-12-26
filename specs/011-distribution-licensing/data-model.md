@@ -30,9 +30,10 @@ closed). Inside that tolerance, which covers a clock set to the wrong time zone 
 later, the age counts as zero and is never negative. Deleting the marker starts the period
 again; an offline check cannot prevent that, and the license is the control.
 
-## The runtime directory
+## Runtime (the runtime directory)
 
-Reverse engineered from `dev` at e0e16e4 (2026-12-26). No invariant is catalogued for these.
+Reverse engineered from `dev` at e0e16e4 (2026-12-26). Every address in it parses and names a port
+that the stack's service listens on (INV-DST-04, GAP-216 closed).
 
 | File | Holds | Rule |
 |---|---|---|

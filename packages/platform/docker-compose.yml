@@ -228,7 +228,7 @@ services:
       - STORAGE_S3_MAX_ATTEMPTS=${STORAGE_S3_MAX_ATTEMPTS-}
       - STORAGE_S3_CONNECT_TIMEOUT=${STORAGE_S3_CONNECT_TIMEOUT-}
       - STORAGE_S3_READ_TIMEOUT=${STORAGE_S3_READ_TIMEOUT-}
-      - ASSISTANTS_BASE_URL=${ASSISTANTS_BASE_URL:-http://localhost:80}
+      - ASSISTANTS_BASE_URL=${ASSISTANTS_BASE_URL:-http://api:9000}
       - DOWNLOAD_BASE_URL=${DOWNLOAD_BASE_URL:-http://localhost:80/v1/files/download}
     # API entrypoint runs Alembic before the listener is available.
     healthcheck:
@@ -717,7 +717,7 @@ services:
       - NODE_ID=${NODE_ID:-}
       - DATABASE_URL=${DATABASE_URL}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
-      - ASSISTANTS_BASE_URL=http://api:80
+      - ASSISTANTS_BASE_URL=http://api:9000
       - WORKER_API_KEY=${ADMIN_API_KEY}
       - SHARED_PATH=/mnt/training_data
       - HF_TOKEN=${HF_TOKEN:-}
@@ -757,7 +757,7 @@ services:
       - SECRET_KEY=${SECRET_KEY}
       - DEFAULT_SECRET_KEY=${DEFAULT_SECRET_KEY}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
-      - ASSISTANTS_BASE_URL=http://api:80
+      - ASSISTANTS_BASE_URL=http://api:9000
       - WORKER_API_KEY=${ADMIN_API_KEY}
       - SANDBOX_AUTH_SECRET=${SANDBOX_AUTH_SECRET}
       - SHARED_PATH=/mnt/training_data

@@ -407,7 +407,7 @@ class Orchestrator:
         "TRAINING_PROFILE": "laptop",
         "VLLM_BASE_URL": "http://inference_worker:8000",
         "OLLAMA_BASE_URL": "http://ollama:11434/v1",
-        "ASSISTANTS_BASE_URL": "http: // nginx_proxy: 80",
+        "ASSISTANTS_BASE_URL": "http://api:9000",
         "SANDBOX_SERVER_URL": "http://sandbox:8000",
         "DOWNLOAD_BASE_URL": "http://localhost:80/v1/files/download",
         "HF_TOKEN": "",  # nosec B105
@@ -449,6 +449,10 @@ class Orchestrator:
     # customized endpoints and all generated credentials are preserved.
     # Extend this mapping when future provider defaults change.
     _ENV_DEFAULT_MIGRATIONS = {
+        "ASSISTANTS_BASE_URL": {
+            # Written with spaces, so that no client could parse it.
+            "http: // nginx_proxy: 80": "http://api:9000",
+        },
         "HYPERBOLIC_BASE_URL": {
             "https://api.hyperbolic.xyz/v1": "https://api.hyperbolic.ai/inference/v1",
         },

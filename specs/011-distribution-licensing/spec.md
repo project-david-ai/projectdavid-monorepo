@@ -13,12 +13,12 @@
 **Updated**: 2026-12-26, reverse engineered again from `dev` at e0e16e4: what the platform CLI does
 on the operator's machine is now described (FR-003 to FR-012, User Stories 3 and 4). Where the code
 does not keep a requirement, it stands and a task of that day's convergence names it
-([tasks.md](tasks.md), Phase 5); none of those findings is a registered gap yet.
+([tasks.md](tasks.md), Phase 5); those registered as gaps name them.
 
 Distribution and licensing covers the operator's side of the platform: the `projectdavid_platform`
 CLI that installs and runs a deployment validates an offline license signed by Project David,
 and allows a finite grace period without one. It is a separate deployment concern with no tenant
-data. Its rules are the invariants `INV-DST-01` and `INV-DST-02` in
+data. Its rules are the invariants `INV-DST-01`, `INV-DST-02` and `INV-DST-04` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_distribution.py`. Where the code does not keep a rule, the rule still
 stands and the shortfall is a registered gap.
@@ -145,7 +145,8 @@ credential handoff, the reconciliation, the storage checks, the env defaults and
 provisioning, none of them the file mode, the URL's form or a value with a backslash.
 
 - **FR-003** (first run): The first `up` writes `.env` with secrets made for the installation, and
-  every value that a service reads from it MUST be usable as written (not kept: T016).
+  every value that a service reads from it MUST be usable as written, addresses included.
+  Invariant: INV-DST-04 (GAP-216, closed).
 - **FR-004** (the operator's secrets): `.env` MUST be readable by its owner only, and the CLI MUST
   NOT print a secret that the operator did not ask to see (not kept: T017). `configure` MUST store
   a value exactly as given (not kept: T020).

@@ -60,7 +60,7 @@ contexts:
     spec: specs/010-training
   distribution:
     name: Distribution and licensing
-    aggregates: [License]
+    aggregates: [License, Runtime]
     spec: specs/011-distribution-licensing
   sdk:
     name: Client SDK (published language consumer)
@@ -1502,6 +1502,18 @@ invariants:
       - packages/platform/projectdavid_platform/license_validator.py::_get_public_key
       - packages/platform/projectdavid_platform/license_validator.py::_read_grace_start
       - packages/platform/projectdavid_platform/license_validator.py::validate_license
+  - id: INV-DST-04
+    kind: aggregate
+    context: distribution
+    aggregate: Runtime
+    rule: >-
+      Every address in a runtime that the platform package generates or upgrades parses, names a
+      port that the stack's service listens on, and gives Core the address of its own API inside
+      the stack.
+    status: enforced
+    code:
+      - packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator
+      - packages/platform/projectdavid_platform/docker-compose.yml
   # ------------------------------------------------------------------ sdk
   - id: PI-11
     kind: process

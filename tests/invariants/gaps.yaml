@@ -3914,3 +3914,26 @@ gaps:
       and opens no port 22. It reaches a deployment with the next release of the inference image.
     regression_tests:
       - test_platform_images.py::test_no_image_that_the_repository_builds_accepts_a_login
+  - id: GAP-216
+    severity: high
+    status: closed
+    title: A new installation was given an address of its API that no client could parse
+    invariants: [INV-DST-04]
+    observed:
+      - packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator
+      - packages/platform/projectdavid_platform/docker-compose.yml
+    impact: >-
+      The generated .env held the API's address with spaces in it, which the packaged compose file
+      handed to Core, so Core could not call its own API back: tool loops and delegation failed.
+      The training services were given port 80, where the API does not listen.
+    remediation: >-
+      Generate the API's address inside the stack, migrate the obsolete value of an existing
+      runtime, and check every generated address.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 011 T016): the default and the compose files name http://api:9000,
+      and pdavid replaces the spaced value in a .env it generated. It reaches a deployment with
+      the next release of the platform package.
+    regression_tests:
+      - test_distribution.py::test_every_address_in_a_generated_runtime_works
+      - test_distribution.py::test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote

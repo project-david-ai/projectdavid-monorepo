@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 195 | 0 | 0 | 195 |
+| aggregate | 196 | 0 | 0 | 196 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 6 | 0 | 0 | 6 |
-| **all** | 222 | 1 | 0 | 223 |
+| **all** | 223 | 1 | 0 | 224 |
 
-1333 test functions prove them, 136 gaps are registered (2 open, 134 closed) and 3233 mutants are required to be killed.
+1335 test functions prove them, 137 gaps are registered (2 open, 135 closed) and 3236 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -892,7 +892,7 @@ A fine-tuned model is resolved for inference only for its owner, on the Run path
 
 Spec: [`011-distribution-licensing`](../../../specs/011-distribution-licensing/spec.md).
 
-Aggregates: License.
+Aggregates: License, Runtime.
 
 ### INV-DST-01: aggregate License, enforced
 
@@ -910,6 +910,15 @@ Runtime configuration cannot replace the trust anchor, and the grace marker cann
 - Tests: `test_distribution.py::test_a_clock_corrected_by_hours_does_not_end_the_grace_period`, `test_distribution.py::test_a_grace_marker_dated_in_the_future_is_no_grace`, `test_distribution.py::test_a_grace_marker_in_the_past_counts_the_period_from_its_date`, `test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace`, `test_distribution.py::test_a_grace_marker_that_is_not_a_file_is_no_grace`, `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`
 - Closed gaps: GAP-08 (medium)
 - Mutants: M-DST-04 to M-DST-12
+
+### INV-DST-04: aggregate Runtime, enforced
+
+Every address in a runtime that the platform package generates or upgrades parses, names a port that the stack's service listens on, and gives Core the address of its own API inside the stack.
+
+- Code: `packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator`, `packages/platform/projectdavid_platform/docker-compose.yml`
+- Tests: `test_distribution.py::test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote`, `test_distribution.py::test_every_address_in_a_generated_runtime_works`
+- Closed gaps: GAP-216 (high)
+- Mutants: M-DST04-01 to M-DST04-03
 
 ## Client SDK (published language consumer) (`sdk`)
 
@@ -2034,4 +2043,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-53 | medium | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange | `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges` |
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 
-The 134 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 135 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

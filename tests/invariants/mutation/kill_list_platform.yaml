@@ -158,3 +158,31 @@ mutants:
         replace: "ENV PYTHONPATH=/app\nRUN echo \"ssh-ed25519 AAAAC3Nza key\" >> /root/.ssh/authorized_keys\n"
     tests: [test_platform_images.py::test_no_image_that_the_repository_builds_accepts_a_login]
     rationale: "Whoever holds one key of the repository's can log in to every deployment's container."
+
+  # ---------------------------------------------------------------- INV-DST-04
+  - id: M-DST04-01
+    invariant: INV-DST-04
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "        \"ASSISTANTS_BASE_URL\": \"http://api:9000\",\n"
+        replace: "        \"ASSISTANTS_BASE_URL\": \"http: // nginx_proxy: 80\",\n"
+    tests: [test_distribution.py::test_every_address_in_a_generated_runtime_works]
+    rationale: "A new installation's Core cannot call its own API."
+
+  - id: M-DST04-02
+    invariant: INV-DST-04
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "- ASSISTANTS_BASE_URL=${ASSISTANTS_BASE_URL:-http://api:9000}\n"
+        replace: "- ASSISTANTS_BASE_URL=${ASSISTANTS_BASE_URL:-http://localhost:80}\n"
+    tests: [test_distribution.py::test_every_address_in_a_generated_runtime_works]
+    rationale: "Without a .env value, Core calls a port of its own container where nothing listens."
+
+  - id: M-DST04-03
+    invariant: INV-DST-04
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "            \"http: // nginx_proxy: 80\": \"http://api:9000\",\n"
+        replace: ""
+    tests: [test_distribution.py::test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote]
+    rationale: "An existing installation keeps the address that no client can parse."
