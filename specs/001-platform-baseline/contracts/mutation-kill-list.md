@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3288 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3290 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1240,6 +1240,8 @@ The list has 3288 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-RUN10-61 | INV-RUN-10 | `apps/core/src/api/entities_api/routers/inference_router.py` | A buffered reply loses the words of the failure and answers Unknown error. | `test_a_buffered_reply_says_why_the_run_failed` |
 | M-PI22-61 | PI-22 | `apps/core/src/api/entities_api/services/runs_service.py` | The owner's metadata write takes no turn with the engine's writes of the Run. | `test_the_owners_metadata_write_takes_the_runs_row_first` |
 | M-INF11-60 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | Ergo and GPT-OSS are sent efforts that they do not take. | `test_a_model_that_lists_no_efforts_takes_the_plain_three` |
+| M-RUN16-01 | INV-RUN-16 | `apps/core/src/api/entities_api/routers/runs_router.py` | The stream of an ended Run stays open for as long as its client does. | `test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop[completed]` |
+| M-RUN16-02 | INV-RUN-16 | `apps/core/src/api/entities_api/routers/runs_router.py` | Every held stream reads the database twice a second on the event loop. | `test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop[completed]` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

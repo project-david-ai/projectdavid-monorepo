@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import json
+import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -513,3 +514,46 @@ def test_a_buffered_reply_says_why_the_run_failed(route):
         500,
         {"detail": "The reply was cut off.", "code": "output_limit"},
     )
+
+
+# --- INV-RUN-16: the events of a Run end --------------------------------------------------------
+
+
+@pytest.mark.invariant("INV-RUN-16")
+@pytest.mark.parametrize("ended", ["completed", "failed", "cancelled", "expired"])
+def test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop(
+    route, monkeypatch, ended
+):
+    """The stream never ended for a Run that had ended, and read the database on the loop."""
+    runs_router = importlib.import_module("src.api.entities_api.routers.runs_router")
+    row = _run(route)
+    row.status = StatusEnum[ended]
+    route.db.commit()
+    threads = []
+    read = RunService.retrieve_run
+
+    def seen(self, run_id, **kwargs):
+        threads.append(threading.current_thread())
+        return read(self, run_id, **kwargs)
+
+    monkeypatch.setattr(RunService, "retrieve_run", seen)
+
+    async def still_there():
+        return False
+
+    async def go():
+        response = await runs_router.stream_run_events(
+            SimpleNamespace(is_disconnected=still_there),
+            route.run,
+            SimpleNamespace(user_id=route.owner),
+        )
+        return [event async for event in response.body_iterator]
+
+    async def bounded():
+        return await asyncio.wait_for(go(), 5)
+
+    events = asyncio.run(bounded())
+
+    assert [event["event"] for event in events] == [ended]
+    assert json.loads(events[0]["data"]) == {"run_id": route.run, "status": ended}
+    assert threads and all(t is not threading.main_thread() for t in threads)

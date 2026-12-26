@@ -11,11 +11,11 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 13 | 0 | 0 | 13 |
+| aggregate | 14 | 0 | 0 | 14 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 17 | 1 | 0 | 18 |
+| **all** | 18 | 1 | 0 | 19 |
 
-91 test functions prove them, 1 open gap touches them (16 closed) and 225 mutants are required to be killed.
+92 test functions prove them, 1 open gap touches them (17 closed) and 227 mutants are required to be killed.
 
 ## Verify
 
@@ -141,6 +141,15 @@ A Run is executed by one inference request at a time, and never after it has end
 - Closed gaps: GAP-161 (high)
 - Mutants: M-RUN13-01 to M-RUN13-10
 
+### INV-RUN-16: aggregate Run, enforced
+
+The events stream of a Run ends: with one last event that names its status once the Run has ended, or with its pending calls once it waits for its client. It reads the database off the event loop, so the streams that clients hold open do not hold up other requests.
+
+- Code: `apps/core/src/api/entities_api/routers/runs_router.py::stream_run_events`
+- Tests: `test_run_execution.py::test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop`
+- Closed gaps: GAP-167 (medium)
+- Mutants: M-RUN16-01, M-RUN16-02
+
 ### PI-01: process across identity, runs, enforced
 
 Run admission takes the account quarantine fence before any other check (lock order user, receipt, thread), so an account under erasure cannot start work.
@@ -232,6 +241,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-161 | high | INV-RUN-13 | Two inference requests for one Run both executed it | Closed 2026-12-26 (spec 005 T067 and T074): the route takes a claim of the Run under its row lock, renews it while the request executes and drops it at the end; a second request, and one for an ended Run, is refused with 409 before any model call. | `test_run_execution.py::test_a_second_request_for_a_run_is_refused_before_it_calls_a_model`, `test_run_execution.py::test_a_run_that_has_ended_is_not_executed_again` |
 | GAP-162 | high | PI-19 | A call without a result stayed alone in every later context of its thread | Closed 2026-12-26 (spec 005 T068): the context builder answers every call directly after it, in the fixed words that recovery stores where no result was written, and a delegation that is stopped writes its result. Nothing stored is rewritten. That the legacy truncation may cut through an exchange stays open (GAP-53). | `test_run_execution.py::test_the_context_answers_the_call_that_a_cancelled_run_left_in_its_thread`, `test_run_execution.py::test_each_call_is_answered_once_and_directly_after_the_message_that_made_it`, `test_run_execution.py::test_a_delegation_that_the_research_deadline_stops_records_its_result` |
 | GAP-164 | medium | INV-RUN-10 | A buffered reply lost why its Run failed | Closed 2026-12-26 (spec 005 T070 and spec 007 T031): the buffered reply reads content and code, answers 402 with the fixed words for insufficient_credit, else 500 with the words and the code. | `test_run_execution.py::test_a_buffered_reply_says_why_the_run_failed` |
+| GAP-167 | medium | INV-RUN-16 | The events stream of an ended Run never ended and read on the event loop | Closed 2026-12-26 (spec 005 T072): a Run that has ended gets one last event named after its status and the stream ends, and every read runs in a worker thread. | `test_run_execution.py::test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop` |
 
 ## Required mutants
 
@@ -446,6 +456,8 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI19-61 | PI-19 | `apps/core/src/api/entities_api/services/tool_exchanges.py` | A result that was stored late is sent twice, the second time away from its call. | `test_each_call_is_answered_once_and_directly_after_the_message_that_made_it` |
 | M-PI19-62 | PI-19 | `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py` | A delegation that the research deadline stops leaves its call without a result. | `test_a_delegation_that_the_research_deadline_stops_records_its_result` |
 | M-RUN10-61 | INV-RUN-10 | `apps/core/src/api/entities_api/routers/inference_router.py` | A buffered reply loses the words of the failure and answers Unknown error. | `test_a_buffered_reply_says_why_the_run_failed` |
+| M-RUN16-01 | INV-RUN-16 | `apps/core/src/api/entities_api/routers/runs_router.py` | The stream of an ended Run stays open for as long as its client does. | `test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop[completed]` |
+| M-RUN16-02 | INV-RUN-16 | `apps/core/src/api/entities_api/routers/runs_router.py` | Every held stream reads the database twice a second on the event loop. | `test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop[completed]` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

@@ -357,11 +357,12 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   whose close handler cancels the run tree. Done when: the deadline is applied to the tool work alone (not
   across a yield), a test with a slow reader reaches synthesis, and no deadline ends a run as `cancelled`
   per FR-024, proposed INV-RUN-15 (contradicts). Verified: probe.
-- [ ] T072 MEDIUM [US3] GAP-167: `GET /v1/runs/{run_id}/events` never ends for a run that has ended and reads
+- [x] T072 MEDIUM [US3] GAP-167: `GET /v1/runs/{run_id}/events` never ends for a run that has ended and reads
   the database every half second on the event loop for as long as the client stays
   (`routers/runs_router.py:261-300`): any owner can hold many such streams. Done when: a terminal run gets
   one last event and the stream ends, the reads leave the event loop, and a test proves both per FR-026,
-  proposed INV-RUN-16 (missing). Verified: probe (still open after 3 s, six reads).
+  proposed INV-RUN-16 (missing). Verified: probe (still open after 3 s, six reads). [done 2026-12-26: `routers/runs_router.py::stream_run_events`;
+  `test_run_execution.py`; INV-RUN-16 with M-RUN16-01 and M-RUN16-02; GAP-167 closed]
 - [ ] T073 MEDIUM [US12] GAP-168: a research report is not checked on the Default, Hermes and Llama workers
   (by reading also Ollama, vLLM, NVIDIA, ServiceNow): a supervisor that answered at once, with no
   delegation and an address that nobody read, `completed`. The check is taken only where the worker sets

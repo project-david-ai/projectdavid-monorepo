@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 200 | 1 | 0 | 201 |
+| aggregate | 201 | 1 | 0 | 202 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 229 | 2 | 0 | 231 |
+| **all** | 230 | 2 | 0 | 232 |
 
-1372 test functions prove them, 150 gaps are registered (3 open, 147 closed) and 3288 mutants are required to be killed.
+1373 test functions prove them, 151 gaps are registered (3 open, 148 closed) and 3290 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -416,6 +416,15 @@ A Run is executed by one inference request at a time, and never after it has end
 - Tests: `test_mysql_run_claim.py::test_two_requests_that_claim_one_run_at_once_get_it_once`, `test_run_execution.py::test_a_client_that_left_before_the_execution_began_holds_nothing`, `test_run_execution.py::test_a_request_renews_its_claim_while_it_executes`, `test_run_execution.py::test_a_run_that_has_ended_is_not_executed_again`, `test_run_execution.py::test_a_run_that_is_held_while_it_executes_is_refused_at_once`, `test_run_execution.py::test_a_run_that_waits_for_its_client_is_handed_on_once_its_request_has_ended`, `test_run_execution.py::test_a_second_request_for_a_run_is_refused_before_it_calls_a_model`, `test_run_execution.py::test_the_claim_is_the_engines_alone`, `test_run_execution.py::test_the_claim_of_a_worker_that_was_lost_runs_out`
 - Closed gaps: GAP-161 (high)
 - Mutants: M-RUN13-01 to M-RUN13-10
+
+### INV-RUN-16: aggregate Run, enforced
+
+The events stream of a Run ends: with one last event that names its status once the Run has ended, or with its pending calls once it waits for its client. It reads the database off the event loop, so the streams that clients hold open do not hold up other requests.
+
+- Code: `apps/core/src/api/entities_api/routers/runs_router.py::stream_run_events`
+- Tests: `test_run_execution.py::test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop`
+- Closed gaps: GAP-167 (medium)
+- Mutants: M-RUN16-01, M-RUN16-02
 
 ### PI-01: process across identity, runs, enforced
 
@@ -2107,4 +2116,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 147 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 148 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

@@ -18,7 +18,7 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-13` and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-13` and `INV-RUN-16`, and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
@@ -171,7 +171,7 @@ or lifecycle_fields or administrator or run_list or run_route"`.
 5. (from dev at e0e16e4) **Given** A's run that waits for a client's tool, **When** A reads
    `GET /v1/runs/{run_id}/events`, **Then** each pending call is sent as an `action_required` event
    and the stream ends; **Given** a run that has ended, **Then** the stream says so and ends
-   (FR-026). Not met at e0e16e4: T072.
+   (FR-026). Met since 2026-12-26 (INV-RUN-16).
 6. (from dev at e0e16e4) **Given** A's runs, **When** A lists them (`GET /v1/runs`,
    `/v1/threads/{thread_id}/runs`, `/v1/assistants/{assistant_id}/runs`), **Then** at most 100 come
    (20 by default) with `has_more`, oldest first (the assistant's list: newest first). Only the
@@ -657,8 +657,8 @@ invariant of this context covers the story.
   code. The run stores the words alone. The buffered reply meets it since 2026-12-26 (GAP-164); codes
   from typed causes only do not yet (T075).
 - **FR-026** (events and lists, from dev at e0e16e4): `GET /v1/runs/{run_id}/events` MUST send the pending
-  calls of a run that waits for its client once and end, and MUST end for a run that has ended (not met:
-  T072). The run lists MUST be owner-scoped (FR-006) and limited (1 to 100, 20 by default) with
+  calls of a run that waits for its client once and end, and MUST end for a run that has ended
+  (INV-RUN-16, met since 2026-12-26). The run lists MUST be owner-scoped (FR-006) and limited (1 to 100, 20 by default) with
   `has_more`, and a list that has more MUST take a cursor (not met by two of the three: T078).
 
 ### Key Entities *(include if feature involves data)*

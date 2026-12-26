@@ -3968,6 +3968,26 @@ gaps:
       - test_run_record_locks.py::test_the_owners_metadata_write_takes_the_runs_row_first
       - test_mysql_run_claim.py::test_the_owners_metadata_write_keeps_what_the_engine_writes_meanwhile
 
+  - id: GAP-167
+    severity: medium
+    status: closed
+    title: The events stream of an ended Run never ended and read on the event loop
+    invariants: [INV-RUN-16]
+    observed:
+      - apps/core/src/api/entities_api/routers/runs_router.py::stream_run_events
+    impact: >-
+      GET /v1/runs/{run_id}/events stayed open for a Run that had ended and read the database twice a
+      second on the event loop for as long as its client stayed: any owner could hold many such streams
+      and slow every other request.
+    remediation: >-
+      End the stream once the Run has ended and read off the event loop.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 005 T072): a Run that has ended gets one last event named after its status
+      and the stream ends, and every read runs in a worker thread.
+    regression_tests:
+      - test_run_execution.py::test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop
+
   - id: GAP-170
     severity: high
     status: closed
