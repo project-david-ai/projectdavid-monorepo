@@ -44,6 +44,7 @@ import threading
 import time
 import zipfile
 from datetime import datetime
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -2684,6 +2685,7 @@ def frame_store(monkeypatch):
     store = _Streams()
     monkeypatch.setattr(coding_frames, "redis_client", lambda: store)
     monkeypatch.setattr(coding_frames, "_KEPT", set())
+    monkeypatch.setattr(coding_frames, "_HELD", Counter())
     monkeypatch.setattr(coding_frames, "BLOCK_MILLISECONDS", 100)
     monkeypatch.setattr(coding_frames, "IDLE_SECONDS", 0.2)
     return store
@@ -8285,3 +8287,66 @@ def test_the_sandbox_takes_an_explorers_admission_as_reading_with_no_network_and
     del plain["explorer"]
     answered.append(plain)
     assert "parent_run_id" not in asyncio.run(core_artifacts.admit_coding_call("token"))
+
+
+@pytest.mark.invariant("PI-21")
+def test_an_owner_keeps_a_bounded_number_of_runs_running(frame_store, monkeypatch):
+    from fastapi import HTTPException
+
+    from src.api.entities_api.services import coding_frames
+
+    monkeypatch.setenv("CODING_KEPT_RUNS_PER_OWNER", "1")
+    monkeypatch.setattr(coding_frames, "_lease_state", lambda run_id: None)
+    ran: list = []
+
+    async def go():
+        gate = asyncio.Event()
+
+        async def stream(run_id):
+            ran.append(run_id)
+            await gate.wait()
+            yield "data: end\n\n"
+
+        await coding_frames.start("owner-a", "run-1", stream("run-1"))
+        with pytest.raises(HTTPException) as refused:
+            await coding_frames.start("owner-a", "run-2", stream("run-2"))
+        assert (refused.value.status_code, refused.value.detail) == (
+            429,
+            coding_frames.TEXT_TOO_MANY,
+        )
+        # another owner's Runs do not count against this one's
+        await coding_frames.start("owner-b", "run-3", stream("run-3"))
+        gate.set()
+        await asyncio.wait_for(coding_frames.kept_runs(), 10)
+        assert ran == ["run-1", "run-3"], "nothing of the refused Run ran"
+        # a Run that ended gives its place back
+        await coding_frames.start("owner-a", "run-4", stream("run-4"))
+        await asyncio.wait_for(coding_frames.kept_runs(), 10)
+        assert not coding_frames._HELD
+
+    asyncio.run(go())
+
+
+@pytest.mark.invariant("PI-21")
+def test_a_kept_run_that_cannot_start_gives_its_place_back(frame_store, monkeypatch):
+    from fastapi import HTTPException
+
+    from src.api.entities_api.harness import lease
+    from src.api.entities_api.services import coding_frames
+
+    monkeypatch.setenv("CODING_KEPT_RUNS_PER_OWNER", "1")
+    monkeypatch.setattr(
+        coding_frames, "_lease_state", lambda run_id: lease.HELD
+    )
+
+    async def stream():
+        yield "data: never\n\n"
+
+    async def go():
+        for _ in range(2):
+            with pytest.raises(HTTPException) as refused:
+                await coding_frames.start("owner-a", "run-1", stream())
+            assert refused.value.status_code == 409
+        assert not coding_frames._HELD
+
+    asyncio.run(go())

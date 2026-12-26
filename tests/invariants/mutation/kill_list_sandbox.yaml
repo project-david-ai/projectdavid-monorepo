@@ -358,3 +358,39 @@ mutants:
         replace: "        return 10**18\n    return int(value)\n"
     tests: [test_sandbox.py::test_a_setting_that_is_no_bound_leaves_the_default_bound]
     rationale: A mistyped setting removes the bound.
+
+  - id: M-PI21-46
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    if _HELD[owner_id] >= kept_runs_per_owner():\n"
+        replace: "    if False:\n"
+    tests: [test_coding_agent.py::test_an_owner_keeps_a_bounded_number_of_runs_running]
+    rationale: An owner starts as many Runs that nobody waits for as they ask for.
+
+  - id: M-PI21-47
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    if _HELD[owner_id] >= kept_runs_per_owner():\n"
+        replace: "    if sum(_HELD.values()) >= kept_runs_per_owner():\n"
+    tests: [test_coding_agent.py::test_an_owner_keeps_a_bounded_number_of_runs_running]
+    rationale: The bound counts every account together, so one account keeps every other out.
+
+  - id: M-PI21-48
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    kept.task.add_done_callback(lambda _done: _give_back(owner_id))\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_owner_keeps_a_bounded_number_of_runs_running]
+    rationale: A Run that ended keeps its place, so an account is shut out until the process restarts.
+
+  - id: M-PI21-49
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "        _give_back(owner_id)\n        await _close_stream(frames)\n"
+        replace: "        await _close_stream(frames)\n"
+    tests: [test_coding_agent.py::test_a_kept_run_that_cannot_start_gives_its_place_back]
+    rationale: A request that was refused keeps a place for ever.

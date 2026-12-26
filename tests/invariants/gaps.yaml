@@ -4245,3 +4245,23 @@ gaps:
       - test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served
       - test_sandbox.py::test_an_accounts_saved_run_workspaces_are_bounded_on_disk
       - test_sandbox.py::test_a_setting_that_is_no_bound_leaves_the_default_bound
+  - id: GAP-221
+    severity: low
+    status: closed
+    title: Nothing bounded how many coding Runs one owner kept running
+    invariants: [PI-21]
+    observed:
+      - apps/core/src/api/entities_api/services/coding_frames.py::start
+    impact: >-
+      Each request to keep a Run running started a task and a frame buffer of up to 8 MiB that no
+      request waited for, with no limit for an account, also where a model of the deployment's own
+      has no billing admission.
+    remediation: >-
+      Bound the Runs one owner keeps running with a setting and answer 429 past it.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 016 T239): 8 for each owner unless CODING_KEPT_RUNS_PER_OWNER sets
+      another number; the count is the API process's, which is where the Runs run.
+    regression_tests:
+      - test_coding_agent.py::test_an_owner_keeps_a_bounded_number_of_runs_running
+      - test_coding_agent.py::test_a_kept_run_that_cannot_start_gives_its_place_back
