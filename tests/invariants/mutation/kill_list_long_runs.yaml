@@ -213,21 +213,12 @@ mutants:
     tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_run_ends]
     rationale: "The owner is told that a check of the tests said what a reading said."
 
-  - id: M-COD55-24
-    invariant: INV-COD-55
-    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
-    edits:
-      - find: "        read = past.reviewed or self._coding.get(\"read\", False)\n"
-        replace: "        read = past.reviewed\n"
-    tests: [test_coding_long_runs.py::test_a_change_that_was_read_is_not_read_again_when_the_model_says_done_again]
-    rationale: "A reading that found nothing is made again each time that the model says that it is done."
-
   - id: M-COD55-25
     invariant: INV-COD-55
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
     edits:
-      - find: "        read = past.reviewed or self._coding.get(\"read\", False)\n"
-        replace: "        read = self._coding.get(\"read\", False)\n"
+      - find: "coding_review.due(plan, past.reviewed, "
+        replace: "coding_review.due(plan, False, "
     tests: [test_coding_long_runs.py::test_a_worker_that_takes_a_run_over_does_not_read_what_its_record_says_was_read]
     rationale: "A worker that takes the Run over reads the change again."
 
@@ -512,11 +503,10 @@ mutants:
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
     edits:
-      - find: "        if plan and coding_review.due(plan, read, self._coding[\"steps\"], turn):\n"
+      - find: "        if plan and coding_review.due(plan, past.reviewed, self._coding[\"steps\"], turn):\n"
         replace: "        if False:\n"
     tests: [test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_run_ends]
     rationale: "The change is never read: what a reader would see passes."
-
 
   - id: M-COD41-159
     invariant: INV-COD-41

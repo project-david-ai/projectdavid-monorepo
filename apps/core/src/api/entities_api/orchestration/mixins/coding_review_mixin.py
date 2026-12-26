@@ -40,7 +40,6 @@ class CodingReviewMixin:
         or the change could not be read, nothing is said and the Run ends. Yields the client's
         frames.
         """
-        self._coding["read"] = True
         rows = await self._thread_rows(thread_id, run_id)
         texts = coding_review.asked(rows)
         loose = coding_review.leftovers(plan, texts)

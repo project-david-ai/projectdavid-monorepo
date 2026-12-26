@@ -81,8 +81,7 @@ class CodingCheckMixin(CodingReviewMixin):
         plan: Optional[Dict[str, Any]] = None
         if past.worked or past.from_run:
             plan = await self._plan_check(run_id, harness, past)
-        read = past.reviewed or self._coding.get("read", False)
-        if plan and coding_review.due(plan, read, self._coding["steps"], turn):
+        if plan and coding_review.due(plan, past.reviewed, self._coding["steps"], turn):
             async with contextlib.aclosing(
                 self._read_change(
                     plan, reply, thread_id=thread_id, run_id=run_id, turn=turn

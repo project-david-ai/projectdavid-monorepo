@@ -94,7 +94,6 @@ def _after_calls(db: Any, run_id: str, found: Past) -> Past:
             Action.run_id == run_id,
             Action.tool_name.in_(coding_tool.CODING_TOOL_NAMES),
         )
-        .order_by(Action.turn_index, Action.triggered_at)
         .all()
     )
     for arguments, result in rows:

@@ -1526,11 +1526,14 @@ def test_work_that_no_reply_calls_done_ends_for_its_steps(
     script = [whole(LOOK, LS), whole(FOUND, CAT), NO_WORD[does]]
     seen = _play(db, make, monkeypatch, managed, script, steps=3)
 
-    seen.go()
+    said = seen.go()
 
     run = _run(db, seen)
     assert (run.status, run.error) == ("failed", "Maximum conversation turns exceeded")
     assert len(seen.calls) == 3 and _ran(seen) == ["ls", "cat cart.py"]
+    # nor was the client told on the way that the Run was done
+    frames = [json.loads(f[6:]) for f in said.split("\n") if f.startswith("data: {")]
+    assert not [f for f in frames if f.get("status") == "complete"]
 
 
 @pytest.mark.invariant("INV-COD-36", "INV-COD-38", "INV-COD-39", "PI-13")

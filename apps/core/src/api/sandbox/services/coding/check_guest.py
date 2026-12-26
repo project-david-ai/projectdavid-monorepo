@@ -392,28 +392,25 @@ class Work:
         now = {key(path): held for path, held in self.changed.items()}
         self.touched, self.own = now != before, now != found
         #: What this work changed of what earlier Runs had changed, and what it held before: the
-        #: service keeps that, as far as it has room. None is for a file that was gone.
+        #: service keeps that, as far as it has room. None is for a file that was gone. A file
+        #: that was not kept is compared with the state that the thread began with.
         kept = config.get("held") or {}
         names = {key(path): path for path in {*self.old, *self.changed, *kept}}
-        altered = [name for name, held in before.items() if now.get(name) != held]
         self.held = {
-            names[name]: kept.get(names[name]) if before[name] else None
-            for name in altered
-            if name in names and before[name] == named(kept.get(names[name]))
+            names[name]: kept.get(names[name]) if held else None
+            for name, held in before.items()
+            if now.get(name) != held
+            and name in names
+            and held == named(kept.get(names[name]))
         }
-        #: Whether the state before this work can be made again. ``back`` are the files to put back
-        #: for it, or else for the state that the thread began with, and ``had`` those that it had.
-        self.apart = len(self.held) == len(altered)
-        if not self.apart:
-            self.held = {}
         self.mine = sorted(
             {p for p, d in self.changed.items() if before.get(key(p)) != d}.union(
                 self.held
             )
         )
-        self.back = self.mine if self.apart else sorted(self.changed)
-        self.had = (self.files - set(self.back)).union(
-            p for p in self.back if (self.held[p] if p in self.held else p in self.old)
+        #: The files that were there before this work, as far as that is known.
+        self.had = (self.files - set(self.mine)).union(
+            p for p in self.mine if (self.held[p] if p in self.held else p in self.old)
         )
 
     def state(self):

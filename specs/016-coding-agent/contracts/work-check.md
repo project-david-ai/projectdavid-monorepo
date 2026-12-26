@@ -39,9 +39,9 @@ before a reply without a tool call ends as out of steps, and nothing is looked a
 **The state before the work.** For the first Run of a thread it is the state that the thread began with; for a later
 one it has in it what earlier Runs that completed had changed. It is made of what the changed files held when a Run
 began: the service keeps that beside the state that the thread began with, up to 2 MiB for each Run, small files
-first, for the eight newest Runs of a thread ([workspace-session.md](workspace-session.md), section 1). Where a file's
-content was not kept, the state that the thread began with stands in for the whole, so that the change that is read
-(section 8) holds what earlier Runs did too. The starting state is mounted read-only in an empty folder that the
+first, for the eight newest Runs of a thread ([workspace-session.md](workspace-session.md), section 1). A file whose
+content was not kept is compared with the state that the thread began with, so that the change that is read
+(section 8) may hold what earlier Runs did to it. The starting state is mounted read-only in an empty folder that the
 environment has: `/mnt`, else `/srv` or `/media` (workspace-session.md, section 5).
 
 **What is no change.** What tools write: folders that only they name (`node_modules`, `.venv`), those that people

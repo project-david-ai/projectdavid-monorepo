@@ -612,16 +612,6 @@ mutants:
       - test_coding_check.py::test_what_earlier_runs_of_the_thread_left_is_read_from_their_actions
     rationale: "Whether work is open is read from the oldest Run and not from the newest."
 
-  - id: M-COD41-62
-    invariant: INV-COD-41
-    file: apps/core/src/api/entities_api/services/coding_check.py
-    edits:
-      - find: "        .order_by(Action.turn_index, Action.triggered_at)\n"
-        replace: "        .order_by(Action.triggered_at)\n"
-    tests:
-      - test_coding_check.py::test_what_earlier_runs_of_the_thread_left_is_read_from_their_actions
-    rationale: "Within one second, in which the times of the records are the same, a call counts as made after the check that came later."
-
   - id: M-COD42-126
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check.py
@@ -704,46 +694,6 @@ mutants:
       - test_coding_check.py::test_the_service_keeps_the_state_that_each_run_found
     rationale: "A Run that changed nothing counts as one that made the work it found."
 
-  - id: M-COD42-144
-    invariant: INV-COD-42
-    file: apps/core/src/api/sandbox/services/coding/check_guest.py
-    edits:
-      - find: "        self.apart = len(self.held) == len(altered)\n"
-        replace: "        self.apart = True\n"
-    tests:
-      - test_coding_check.py::test_the_change_of_a_later_run_is_told_against_what_it_found_where_that_is_kept
-    rationale: "A file whose content was not kept counts as new, beside the others of the work before."
-
-  - id: M-COD42-145
-    invariant: INV-COD-42
-    file: apps/core/src/api/sandbox/services/coding/check_guest.py
-    edits:
-      - find: "        self.apart = len(self.held) == len(altered)\n"
-        replace: "        self.apart = not before\n"
-    tests:
-      - test_coding_check.py::test_the_change_of_a_later_run_is_told_against_what_it_found_where_that_is_kept
-    rationale: "The next Run's change is told against the state that the thread began with although what it found is kept."
-
-  - id: M-COD42-146
-    invariant: INV-COD-42
-    file: apps/core/src/api/sandbox/services/coding/check_guest.py
-    edits:
-      - find: "        self.back = self.mine if self.apart else sorted(self.changed)\n"
-        replace: "        self.back = sorted(self.changed)\n"
-    tests:
-      - test_coding_check.py::test_the_change_of_a_later_run_is_told_against_what_it_found_where_that_is_kept
-    rationale: "What an earlier Run had made is taken for new in the change of the next one."
-
-  - id: M-COD42-147
-    invariant: INV-COD-42
-    file: apps/core/src/api/sandbox/services/coding/check_guest.py
-    edits:
-      - find: "        self.back = self.mine if self.apart else sorted(self.changed)\n"
-        replace: "        self.back = self.mine\n"
-    tests:
-      - test_coding_check.py::test_the_change_of_a_later_run_is_told_against_what_it_found_where_that_is_kept
-    rationale: "A state that was never there: one file as the thread began with it beside those of the work before."
-
   - id: M-COD38-43
     invariant: INV-COD-38
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
@@ -794,8 +744,8 @@ mutants:
     invariant: INV-COD-42
     file: apps/core/src/api/sandbox/services/coding/check_guest.py
     edits:
-      - find: "if name in names and before[name] == named(kept.get(names[name]))\n"
-        replace: "if name in names\n"
+      - find: "            and held == named(kept.get(names[name]))\n"
+        replace: ""
     tests:
       - test_coding_check.py::test_the_change_of_a_later_run_is_told_against_what_it_found_where_that_is_kept
     rationale: "What was kept of another state stands for the one that the Run found."
