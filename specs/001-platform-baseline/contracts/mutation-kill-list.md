@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3269 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3273 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1221,6 +1221,10 @@ The list has 3269 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-SBX12-05 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | A drain runs while an admitted execution is about to start. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |
 | M-SBX12-06 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | An erased account keeps watching. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-07 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | A socket that sends no code holds its owner's work for ever. | `test_a_socket_that_sends_no_code_is_closed_and_holds_nothing` |
+| M-SBX13-01 | INV-SBX-13 | `apps/core/src/api/sandbox/services/code_execution_service.py` | XOR becomes a power and anchored regular expressions change their meaning. | `test_a_program_runs_as_it_was_sent` |
+| M-SBX13-02 | INV-SBX-13 | `apps/core/src/api/sandbox/services/code_execution_service.py` | Every character that is not ASCII is deleted from the tenant's program. | `test_a_program_runs_as_it_was_sent` |
+| M-SBX13-03 | INV-SBX-13 | `apps/core/src/api/sandbox/services/code_execution_service.py` | Typographic quotes inside a program that parses are replaced. | `test_a_program_runs_as_it_was_sent` |
+| M-SBX13-04 | INV-SBX-13 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The imports above a docstring and a future import make the program fail. | `test_a_program_runs_as_it_was_sent` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

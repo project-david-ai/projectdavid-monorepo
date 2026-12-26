@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 199 | 1 | 0 | 200 |
+| aggregate | 200 | 1 | 0 | 201 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 228 | 2 | 0 | 230 |
+| **all** | 229 | 2 | 0 | 231 |
 
-1355 test functions prove them, 142 gaps are registered (3 open, 139 closed) and 3269 mutants are required to be killed.
+1358 test functions prove them, 143 gaps are registered (3 open, 140 closed) and 3273 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1083,6 +1083,15 @@ An account's drain waits for that account's work only, and removes nothing while
 - Closed gaps: GAP-200 (high)
 - Mutants: M-SBX12-01 to M-SBX12-07
 
+### INV-SBX-13: aggregate ExecutionSandbox, enforced
+
+The program that runs is the program that was sent. The Code Interpreter takes away only a Markdown fence around it and adds the standard imports above it, after a docstring and `from __future__` imports. Only a program that does not parse as it was sent is repaired, by removing an indentation common to all of it or by replacing typographic quotes, and only if the repaired program parses; no character of a program that parses is changed.
+
+- Code: `apps/core/src/api/sandbox/services/code_execution_service.py::strip_fence`, `apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler`
+- Tests: `test_sandbox.py::test_a_program_runs_as_it_was_sent`, `test_sandbox.py::test_a_program_that_does_not_parse_is_refused_with_its_own_line_numbers`, `test_sandbox.py::test_only_a_program_that_does_not_parse_is_repaired`
+- Closed gaps: GAP-201 (high)
+- Mutants: M-SBX13-01 to M-SBX13-04
+
 ### PI-14: process across runs, sandbox, enforced
 
 One code execution is one disposable sandbox. Whichever way it ends (it finished, it failed, a limit stopped it, the client left, it was cancelled, it could not start, or the sandbox is unavailable) the process the runtime launched is killed together with its process group while it still runs and is reaped, the runtime's own state is cleaned up exactly once (and not at all when nothing started), the one-off workspace is removed (the workspace of a run is kept for that run), only regular files of the workspace are uploaded and as the owner, the client is told in fixed words (never the text of a failure, a path or a traceback), and the client's socket is closed.
@@ -2096,4 +2105,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 139 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 140 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

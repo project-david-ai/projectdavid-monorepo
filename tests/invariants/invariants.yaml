@@ -1842,6 +1842,20 @@ invariants:
       - apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint
       - apps/core/src/api/sandbox/routers/v1.py::websocket_execute
       - apps/core/src/api/sandbox/services/room_manager.py::RoomManager
+  - id: INV-SBX-13
+    kind: aggregate
+    context: sandbox
+    aggregate: ExecutionSandbox
+    rule: >-
+      The program that runs is the program that was sent. The Code Interpreter takes away only a
+      Markdown fence around it and adds the standard imports above it, after a docstring and
+      `from __future__` imports. Only a program that does not parse as it was sent is repaired,
+      by removing an indentation common to all of it or by replacing typographic quotes, and only
+      if the repaired program parses; no character of a program that parses is changed.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/code_execution_service.py::strip_fence
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
   - id: PI-14
     kind: process
     context: sandbox

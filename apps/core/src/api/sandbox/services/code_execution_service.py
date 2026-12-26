@@ -32,6 +32,30 @@ from sandbox.services.run_workspaces import fingerprint, load_uploads, save_uplo
 load_dotenv()
 
 
+#: One Markdown fence around a program: its first line and its end.
+_OPENING_FENCE = re.compile(r"\A\s*```[\w+.-]*[ \t]*\r?\n")
+_CLOSING_FENCE = re.compile(r"[ \t]*(?:\r?\n[ \t]*)?```\s*\Z")
+_TYPOGRAPHIC_QUOTES = str.maketrans(
+    {"\u201c": '"', "\u201d": '"', "\u2018": "'", "\u2019": "'"}
+)
+
+
+def strip_fence(code: str) -> str:
+    """The program inside one Markdown fence around it, or ``code`` as it is."""
+    opening = _OPENING_FENCE.match(code)
+    if opening is None:
+        return code
+    return _CLOSING_FENCE.sub("", code[opening.end() :], count=1)
+
+
+def _parses(code: str) -> bool:
+    try:
+        ast.parse(code)
+    except (SyntaxError, ValueError):
+        return False
+    return True
+
+
 class StreamingCodeExecutionHandler:
     def __init__(
         self,
@@ -90,48 +114,47 @@ class StreamingCodeExecutionHandler:
         )
 
     def normalize_code(self, code: str) -> str:
+        """The program that runs: the program that was sent (spec 013 FR-017).
+
+        Only a Markdown fence around it is taken away. A program that does not parse as it was
+        sent is repaired where a model most often breaks one, a block indented as a whole or
+        typographic quotes, and only if the repaired program parses. No character of a program
+        that parses is changed; the standard imports are added above it.
         """
-        Cleans and normalizes code.
-        REMOVED: aggressive manual indentation rebuilding (caused syntax errors).
-        ADDED: Markdown stripping and smart-quote fixing.
-        """
-        # 1. Strip Markdown code blocks
-        code = re.sub(r"^```python\s*", "", code, flags=re.MULTILINE | re.IGNORECASE)
-        code = re.sub(r"^```\s*", "", code, flags=re.MULTILINE)
-        code = re.sub(r"```$", "", code, flags=re.MULTILINE)
+        code = strip_fence(code)
+        if not _parses(code):
+            dedented = textwrap.dedent(code)
+            for repaired in (dedented, dedented.translate(_TYPOGRAPHIC_QUOTES)):
+                if _parses(repaired):
+                    code = repaired
+                    break
+        return self._with_imports(code)
 
-        # 2. Fix Smart Quotes and Math symbols
-        replacements = {
-            "\u201c": '"',
-            "\u201d": '"',
-            "\u2018": "'",
-            "\u2019": "'",
-            "\u00b2": "**2",
-            "^": "**",
-            "\u21d2": "->",
-            "\u00d7": "*",
-            "\u00f7": "/",
-        }
-        for k, v in replacements.items():
-            code = code.replace(k, v)
-
-        # 3. Remove non-printable characters (except newlines/tabs)
-        code = re.sub(r"[^\x00-\x7F]+", "", code)
-
-        # 4. Dedent (Fixes indentation if the LLM tabbed the whole block)
-        code = textwrap.dedent(code).strip()
-
-        # 5. Check if it's a single expression (e.g., "1+1") and wrap in print
-        if "\n" not in code and not code.startswith("print"):
-            # Simple heuristic: if it looks like a function call or math
-            if re.match(r"^[\w\.]+\s*\(.*\)\s*$", code) or re.search(r"[+\-*/]", code):
-                try:
-                    ast.parse(code)  # Check if valid
-                    code = f"print({code})"
-                except SyntaxError:
-                    pass
-
-        return self.required_imports + "\n" + code
+    def _with_imports(self, code: str) -> str:
+        """``code`` below the standard imports. A docstring and ``from __future__`` imports must
+        stay first in a program, so the imports follow them. A program that does not parse is
+        left alone: it is refused, with the line numbers of its own text."""
+        try:
+            body = ast.parse(code).body
+        except (SyntaxError, ValueError):
+            return code
+        first = 0
+        for position, node in enumerate(body):
+            docstring = (
+                position == 0
+                and isinstance(node, ast.Expr)
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)
+            )
+            future = isinstance(node, ast.ImportFrom) and node.module == "__future__"
+            if not (docstring or future):
+                break
+            first = node.end_lineno
+        lines = code.splitlines(keepends=True)
+        head, rest = "".join(lines[:first]), "".join(lines[first:])
+        if head and not head.endswith("\n"):
+            head += "\n"
+        return head + self.required_imports + "\n" + rest
 
     async def execute_code_streaming(
         self, websocket: WebSocket, code: str, user_id: str
@@ -167,7 +190,11 @@ class StreamingCodeExecutionHandler:
 
             # Create temp file in the generated_files directory
             with tempfile.NamedTemporaryFile(
-                mode="w", suffix=".py", delete=False, dir=self.generated_files_dir
+                mode="w",
+                encoding="utf-8",
+                suffix=".py",
+                delete=False,
+                dir=self.generated_files_dir,
             ) as tmp:
                 tmp.write(full_code)
                 tmp_path = tmp.name

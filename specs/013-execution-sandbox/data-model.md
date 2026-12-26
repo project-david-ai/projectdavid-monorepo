@@ -19,7 +19,7 @@ by an isolation runtime (`SandboxRuntime.launch`), ended by the handler
 | launched process | the front-end process in its own session and process group | killed with its group on every end while it still runs, reaped, its runtime state cleaned once (PI-14) |
 | limits | the nine limits of the execution | see IsolationPolicy (INV-SBX-05, INV-SBX-06) |
 | specification (gVisor) | an OCI bundle written to a private directory `bundles/sbx-<random>` (0700, `config.json` 0600) | read-only skeleton root, read-only interpreter files, `/proc`, tmpfs `/dev`, `/dev/shm`, `/tmp`, the workspace read-write; no capability, no new privilege, own pid, ipc, uts, mount and network namespaces, `runsc --network=none` (INV-SBX-03) |
-| program | the script (`python3 -u` on it; the handler rewrites it first, see below, T045), or for a shell session `bash --noprofile --norc` reading the commands on its standard input (`LaunchRequest.shell`) | the same runtime, environment, specification and limits for both; a shell gets no terminal, no network and no elevated mode, and is refused when the configuration is refused or the runtime failed its check (INV-SBX-10) |
+| program | the script (`python3 -u` on it, holding the program as sent below the standard imports, INV-SBX-13), or for a shell session `bash --noprofile --norc` reading the commands on its standard input (`LaunchRequest.shell`) | the same runtime, environment, specification and limits for both; a shell gets no terminal, no network and no elevated mode, and is refused when the configuration is refused or the runtime failed its check (INV-SBX-10) |
 | declared guarantees | `isolating`, `tenant_isolated`, `host_isolated` | never more than the runtime gives: gVisor `T,T,T`, Firejail `T,F,F`, `none` `F,F,F`; a runtime that is not `tenant_isolated` and `host_isolated` is unsafe and says so in the log at start-up and for every execution (INV-SBX-04) |
 
 Lifecycle: `prepared` (script written into the workspace) to `running` (launched, watchdog polling,
@@ -31,11 +31,12 @@ command or harvest request, also while a command runs) or a limit stops it; then
 group is killed, its pipes are closed and its workspace is removed (INV-SBX-10). A second executor
 connection to the same room ends the first session before it starts.
 
-What the handler does to the code before it runs it (from `dev` at e0e16e4; FR-017 asks for less):
-it strips Markdown fences; turns typographic quotes, `²`, `×`, `÷` and `⇒` into ASCII forms and every
-`^` into `**`; removes every other non-ASCII character; dedents; wraps a single line that looks like
-an expression in `print()`; and prepends a fixed list of imports. A syntax error is answered before
-anything runs.
+What the handler does to the code before it runs it (INV-SBX-13): it takes away a Markdown fence
+around the whole program and adds the standard imports (`asyncio`, `math`, `time`, `os`,
+`datetime`) above it, after a docstring and `from __future__` imports. A program that does not
+parse as sent may lose an indentation common to all of it, and typographic quotes then become
+plain ones, only if the result parses. A syntax error is answered, with the program's own line
+numbers, before anything runs.
 
 ### SandboxWorkspace
 

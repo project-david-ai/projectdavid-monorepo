@@ -3374,3 +3374,56 @@ def test_a_socket_that_sends_no_code_is_closed_and_holds_nothing(routes, monkeyp
         assert not account_drain.activity.work
 
     asyncio.run(scenario())
+
+
+# =================================================================================================
+# INV-SBX-13  The program that runs is the program that was sent
+# =================================================================================================
+
+
+@pytest.mark.invariant("INV-SBX-13")
+@pytest.mark.parametrize(
+    "sent,printed",
+    [
+        ("print(5 ^ 3)", "6\n"),
+        ('print("caf\u00e9 \u6771\u4eac \u00d7\u00b2\u00f7")', "caf\u00e9 \u6771\u4eac \u00d7\u00b2\u00f7\n"),
+        ('import re\nprint(re.sub(r"^ab", "X", "abab"))', "Xab\n"),
+        ('print("""```\nfenced\n```""")', "```\nfenced\n```\n"),
+        ('print("it\u2019s \u201cquoted\u201d")', "it\u2019s \u201cquoted\u201d\n"),
+        ("total = 5 - 3", ""),
+        (
+            '"""doc"""\nfrom __future__ import annotations\nprint(__doc__, os.sep)',
+            "doc /\n",
+        ),
+    ],
+)
+def test_a_program_runs_as_it_was_sent(service, reaper, sent, printed):
+    ended = execute(Spy(reaper), sent, reaper=reaper)
+    assert ended.errors == []
+    assert ended.stdout == printed
+
+
+@pytest.mark.invariant("INV-SBX-13")
+@pytest.mark.parametrize(
+    "sent,printed",
+    [
+        ("```python\nprint('a')\n```", "a\n"),
+        ("```\nprint('a')```\n", "a\n"),
+        ("    total = 1\n    print(total)\n", "1\n"),
+        ("print(\u201cx\u201d)", "x\n"),
+    ],
+)
+def test_only_a_program_that_does_not_parse_is_repaired(service, reaper, sent, printed):
+    ended = execute(Spy(reaper), sent, reaper=reaper)
+    assert ended.errors == []
+    assert ended.stdout == printed
+
+
+@pytest.mark.invariant("INV-SBX-13")
+def test_a_program_that_does_not_parse_is_refused_with_its_own_line_numbers(
+    service, reaper
+):
+    spy = Spy(reaper)
+    ended = execute(spy, "x = 1\ny = (\n", reaper=reaper)
+    assert len(ended.errors) == 1 and "line 2" in ended.errors[0]
+    assert not spy.processes

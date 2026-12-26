@@ -11,11 +11,11 @@ Aggregates: ExecutionSandbox, SandboxWorkspace, IsolationPolicy.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 12 | 0 | 0 | 12 |
+| aggregate | 13 | 0 | 0 | 13 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 13 | 0 | 0 | 13 |
+| **all** | 14 | 0 | 0 | 14 |
 
-86 test functions prove them, 0 open gaps touch them (12 closed) and 154 mutants are required to be killed.
+89 test functions prove them, 0 open gaps touch them (13 closed) and 158 mutants are required to be killed.
 
 ## Verify
 
@@ -136,6 +136,15 @@ An account's drain waits for that account's work only, and removes nothing while
 - Closed gaps: GAP-200 (high)
 - Mutants: M-SBX12-01 to M-SBX12-07
 
+### INV-SBX-13: aggregate ExecutionSandbox, enforced
+
+The program that runs is the program that was sent. The Code Interpreter takes away only a Markdown fence around it and adds the standard imports above it, after a docstring and `from __future__` imports. Only a program that does not parse as it was sent is repaired, by removing an indentation common to all of it or by replacing typographic quotes, and only if the repaired program parses; no character of a program that parses is changed.
+
+- Code: `apps/core/src/api/sandbox/services/code_execution_service.py::strip_fence`, `apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler`
+- Tests: `test_sandbox.py::test_a_program_runs_as_it_was_sent`, `test_sandbox.py::test_a_program_that_does_not_parse_is_refused_with_its_own_line_numbers`, `test_sandbox.py::test_only_a_program_that_does_not_parse_is_repaired`
+- Closed gaps: GAP-201 (high)
+- Mutants: M-SBX13-01 to M-SBX13-04
+
 ### PI-14: process across runs, sandbox, enforced
 
 One code execution is one disposable sandbox. Whichever way it ends (it finished, it failed, a limit stopped it, the client left, it was cancelled, it could not start, or the sandbox is unavailable) the process the runtime launched is killed together with its process group while it still runs and is reaped, the runtime's own state is cleaned up exactly once (and not at all when nothing started), the one-off workspace is removed (the workspace of a run is kept for that run), only regular files of the workspace are uploaded and as the owner, the client is told in fixed words (never the text of a failure, a path or a traceback), and the client's socket is closed.
@@ -173,6 +182,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-101 | high | INV-SBX-06 | The memory limit of a gVisor sandbox was held to a wrong count | Closed 2026-12-23 (spec 013 T042). Found when the check of a coding Run's work (GAP-97) ran the whole suite of a large project in a session: the session ended at half of its limit. The count was then measured against programs that hold a known amount. A runtime without such a file is charged as before. The change reaches deployments with the next release of the sandbox image. | `test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file` |
 | GAP-131 | high | INV-SBX-06, INV-COD-03 | The memory limit was looked at too seldom in a coding session, and not at all while a workspace was filled | Closed 2026-12-23 (spec 013 T043, spec 016 T162). The watchdog polls memory and workspace apart, each at its own interval, and every transfer has one. A transfer that passes the limit is refused like one that is too large and leaves nothing. The limit itself is as it was, and no setting changes. | `test_sandbox.py::test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory`, `test_coding_agent.py::test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing`, `test_coding_agent.py::test_a_sessions_memory_is_looked_at_every_half_second` |
 | GAP-200 | high | INV-SBX-12 | Any tenant's open socket made every account's erasure drain wait without bound | Closed 2026-12-26 (spec 013 T044): the sandbox counts each execution, shell, task and sandbox process with its owner, the drain waits for the drained account's only, its viewers are closed, nothing starts for it once the drain began, and an execution socket that sends no code is closed after 30 seconds. It reaches a deployment with the next release of the sandbox image. | `test_sandbox.py::test_an_accounts_drain_waits_for_that_accounts_work_only`, `test_sandbox.py::test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |
+| GAP-201 | high | INV-SBX-13 | The Code Interpreter rewrote the program before it ran it | Closed 2026-12-26 (spec 013 T045): the program runs as sent but for a Markdown fence around it; an indentation common to the whole program and typographic quotes are repaired only when it does not parse as sent; the wrapping of a single expression in `print()` is gone. | `test_sandbox.py::test_a_program_runs_as_it_was_sent`, `test_sandbox.py::test_only_a_program_that_does_not_parse_is_repaired` |
 | GAP-207 | medium | INV-SBX-10 | The sandbox image held a setuid Firejail and network tools that nothing used | Closed 2026-12-26 (spec 013 T053): the image installs none of them, no file in it or in the root of coding sessions keeps a setuid or setgid bit, and Firejail is installed only with INSTALL_FIREJAIL=true; the image job of sandbox-isolation reads the built image for setuid, setgid and capability-carrying files and for the tools. It reaches a deployment with the next release of the sandbox image. | `test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |
 
 ## Required mutants
@@ -330,6 +340,10 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SBX12-05 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | A drain runs while an admitted execution is about to start. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |
 | M-SBX12-06 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | An erased account keeps watching. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-07 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | A socket that sends no code holds its owner's work for ever. | `test_a_socket_that_sends_no_code_is_closed_and_holds_nothing` |
+| M-SBX13-01 | INV-SBX-13 | `apps/core/src/api/sandbox/services/code_execution_service.py` | XOR becomes a power and anchored regular expressions change their meaning. | `test_a_program_runs_as_it_was_sent` |
+| M-SBX13-02 | INV-SBX-13 | `apps/core/src/api/sandbox/services/code_execution_service.py` | Every character that is not ASCII is deleted from the tenant's program. | `test_a_program_runs_as_it_was_sent` |
+| M-SBX13-03 | INV-SBX-13 | `apps/core/src/api/sandbox/services/code_execution_service.py` | Typographic quotes inside a program that parses are replaced. | `test_a_program_runs_as_it_was_sent` |
+| M-SBX13-04 | INV-SBX-13 | `apps/core/src/api/sandbox/services/code_execution_service.py` | The imports above a docstring and a future import make the program fail. | `test_a_program_runs_as_it_was_sent` |
 | M-SBX06-18 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | A command takes several times the limit of its session before anybody looks. | `test_a_sessions_memory_is_looked_at_every_half_second` |
 | M-SBX06-19 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | The look at the memory waits until a workspace of many files has been measured. | `test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory` |
 | M-SBX06-20 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | What unpacks an archive may hold as much memory as the archive asks for. | `test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing[import]` |

@@ -9,7 +9,7 @@ that do not separate tenants (`none`, `firejail`) run generated code only behind
 acknowledgement meant for local development; every runtime starts from the hardened limits. The
 computer shell runs in the same runtime as generated code, and the sandbox container holds only the
 settings that the sandbox reads and shares a network with the API alone. All registered gaps of
-this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 and GAP-207). A second reading of
+this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200, GAP-201 and GAP-207). A second reading of
 the code (2026-12-26, `dev` at e0e16e4) found further work, FR-017, FR-018 and the known
 shortfalls under Edge Cases, with their tasks in
 [tasks.md](tasks.md), Phase 3. The deployer's upgrade steps and the rollback are in
@@ -34,7 +34,7 @@ contexts applies to what it does; only the sandbox stands between it and another
 context specifies that sandbox: the sandbox service under `apps/core/src/api/sandbox/`, the
 isolation runtime seam in `apps/core/src/api/sandbox/services/isolation/`, the computer shell that
 the same service starts, and the container that the compose files start the service in. Its rules
-are the invariants `INV-SBX-01` to `INV-SBX-12` and the process invariant `PI-14` in
+are the invariants `INV-SBX-01` to `INV-SBX-13` and the process invariant `PI-14` in
 [contracts/invariants.md](contracts/invariants.md), proved by `tests/invariants/test_sandbox.py`
 (offline, in every CI run), by the probes against the real runtimes in
 `apps/core/tests/sandbox_isolation` and by the container boundary check on a real Docker engine
@@ -290,10 +290,11 @@ named ([tasks.md](tasks.md), Phase 3).
 - **Silence and long lines.** An execution that prints nothing for 30 s is ended as failed, whatever
   its wall-time limit, and so is one that writes a line longer than 64 KiB without a line break; both
   answer `System Error` (T048, T049).
-- **The code that runs is not always the code that was sent.** Before an execution the handler strips
-  Markdown fences, turns typographic quotes, `²`, `×`, `÷` and `⇒` into ASCII forms, turns every
-  `^` into `**` and removes every other character that is not ASCII, inside strings and comments too,
-  and wraps a single line that looks like an expression in `print()` (FR-017, T045).
+- **The code that runs is the code that was sent.** The handler takes away a Markdown fence around
+  it and adds the standard imports above it (after a docstring and `from __future__` imports). A
+  program that does not parse as sent may lose an indentation common to all of it, and typographic
+  quotes outside a literal become plain ones, only if it then parses. A single expression is no
+  longer wrapped in `print()`: the program prints what it prints (FR-017).
 - **What a harvest or an upload returns.** Only regular files at the top of the workspace. A computer
   shell skips a file over 50 MiB and logs a failed upload; neither it nor a file in a subdirectory is
   reported to the client, and the workspace is removed at the end of the session (T050). The number of
@@ -404,7 +405,9 @@ named ([tasks.md](tasks.md), Phase 3).
   artifacts"); proved by INV-AUT-12 ([015](../015-execution-authority/spec.md)) and the Core unit
   tests `test_sandbox_account_ownership.py` and `test_generated_artifact_registration.py`.
 - **FR-017** (the program as sent): The program that runs MUST be the program that was sent: apart
-  from a Markdown fence around it, the service MUST NOT rewrite it. Not met (T045).
+  from a Markdown fence around it and the standard imports added above it, the service MUST NOT
+  rewrite it. A program that does not parse as sent may be repaired (a common indentation,
+  typographic quotes) only if it then parses. Invariant: INV-SBX-13 (GAP-201 closed).
 - **FR-018** (drain and other owners): The drain of one account MUST wait for that account's own
   work only, and end or wait out that work before it removes the account's files (constitution,
   principle II); another owner's sessions MUST NOT postpone it. Nothing starts for the account once

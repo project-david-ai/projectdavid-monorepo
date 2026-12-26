@@ -3882,6 +3882,29 @@ gaps:
     regression_tests:
       - test_sandbox.py::test_an_accounts_drain_waits_for_that_accounts_work_only
       - test_sandbox.py::test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends
+  - id: GAP-201
+    severity: high
+    status: closed
+    title: The Code Interpreter rewrote the program before it ran it
+    invariants: [INV-SBX-13]
+    observed:
+      - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
+    impact: >-
+      Every `^` became `**` and every character that is not ASCII was removed from the whole
+      program, string literals included, so `print(5 ^ 3)` printed 125, text in another script
+      was emptied, a regular expression anchored with `^` changed its meaning and the files that a
+      program wrote carried the altered text, with no word to the tenant.
+    remediation: >-
+      Run the program as sent, take away only a surrounding Markdown fence and repair only a
+      program that does not parse.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T045): the program runs as sent but for a Markdown fence around
+      it; an indentation common to the whole program and typographic quotes are repaired only when
+      it does not parse as sent; the wrapping of a single expression in `print()` is gone.
+    regression_tests:
+      - test_sandbox.py::test_a_program_runs_as_it_was_sent
+      - test_sandbox.py::test_only_a_program_that_does_not_parse_is_repaired
   - id: GAP-207
     severity: medium
     status: closed
