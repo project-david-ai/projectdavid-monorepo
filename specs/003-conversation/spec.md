@@ -54,7 +54,9 @@ the platform's most direct data breach (GAP-01 was critical; closed 2026-12-11).
 5. (from dev at e0e16e4) **Given** A's own user id, **When** A calls
    `GET /v1/threads/user/{id}` or `.../records`, **Then** the first returns the ids of the threads
    A takes part in (the owned ones among them), the second their records, each with its owner and
-   `materialized` (whether it holds a user message). Neither route is paged.
+   `materialized` (whether it holds a user message). Both are paged: the newest first, at most
+   `limit` of them (10000, the most, by default), from behind the thread that `after` names,
+   which is one of the caller's own list (else 404).
 6. (from dev at e0e16e4) **Given** any user id, **When** A creates a thread with it as a
    participant, **Then** the thread appears in that user's list, and the answer to A carries that
    user's id alone (INV-IAM-14 of [002](../002-identity-access/spec.md)).
@@ -140,8 +142,10 @@ deletes messages by sender (GAP-03 was high; closed 2026-12-12).
    and attachments are stored, under the checks of `POST /v1/messages` (INV-CNV-13).
 10. (from dev at e0e16e4) **Given** A's thread, **When** A lists its messages, **Then** they come
     in persistence order, or its reverse with `order=desc`, at most `limit` of them (20 by
-    default), with `has_more` when the limit was reached; no cursor names the rest and no upper
-    bound holds `limit` (task T038). `.../formatted_messages` returns the whole thread.
+    default, 1 to 1000, else 422), with `has_more` when there are more; `after` names the last
+    message of the page before (404 for one that is not of the thread).
+    `.../formatted_messages` returns the newest `limit` messages in persistence order (10000,
+    the most, by default), without a tool result whose call the page cut off.
 
 ---
 
@@ -279,8 +283,7 @@ that thread's owner.
   to read it. Invariant: INV-CNV-01.
 - **FR-014** (cost by the thread, from dev at e0e16e4): Reading, listing and deleting a thread's
   history MUST cost in proportion to that thread, not to all threads, and one call of a list route
-  MUST return a bounded number of rows. Invariant: INV-CNV-12 (the cost of a history). Not kept:
-  the list routes that no bound limits (task T038).
+  MUST return a bounded number of rows. Invariant: INV-CNV-12 (the cost of a history).
 - **FR-015** (kept or refused, from dev at e0e16e4): A message route MUST store every field it
   accepts, or refuse it with 4xx; a body it cannot store MUST NOT answer 500 (INV-CNV-13,
   GAP-156 closed).

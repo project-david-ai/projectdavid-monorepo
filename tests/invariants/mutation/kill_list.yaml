@@ -548,8 +548,8 @@ mutants:
     invariant: INV-CNV-03
     file: apps/core/src/api/entities_api/services/threads_service.py
     edits:
-      - find: "db.query(Thread).join(Thread.participants).filter(User.id == user_id).all()"
-        replace: "db.query(Thread).all()"
+      - find: "        listed = db.query(Thread).join(Thread.participants).filter(User.id == user_id)\n"
+        replace: "        listed = db.query(Thread)\n"
     tests: [test_conversation.py::test_a_user_lists_their_own_threads]
     rationale: The thread listing returns every tenant's threads.
 
@@ -660,8 +660,8 @@ mutants:
     invariant: INV-CNV-03
     file: apps/core/src/api/entities_api/routers/threads_router.py
     edits:
-      - find: "    return ThreadService().list_threads_by_user(_own_user_id(user_id, auth_key))\n"
-        replace: "    return ThreadService().list_threads_by_user(user_id)\n"
+      - find: "    return ThreadService().list_threads_by_user(\n        _own_user_id(user_id, auth_key), limit=limit, after=after\n    )\n"
+        replace: "    return ThreadService().list_threads_by_user(\n        user_id, limit=limit, after=after\n    )\n"
     tests: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
     rationale: The id listing follows the user id in the path again (GAP-02 reopened), so any user enumerates any other user's threads.
 
@@ -669,8 +669,8 @@ mutants:
     invariant: INV-CNV-03
     file: apps/core/src/api/entities_api/routers/threads_router.py
     edits:
-      - find: "    return ThreadService().list_thread_records_by_user(_own_user_id(user_id, auth_key))\n"
-        replace: "    return ThreadService().list_thread_records_by_user(user_id)\n"
+      - find: "    return ThreadService().list_thread_records_by_user(\n        _own_user_id(user_id, auth_key), limit=limit, after=after\n    )\n"
+        replace: "    return ThreadService().list_thread_records_by_user(\n        user_id, limit=limit, after=after\n    )\n"
     tests: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
     rationale: The record listing follows the user id in the path again, so thread records leak the same way.
 

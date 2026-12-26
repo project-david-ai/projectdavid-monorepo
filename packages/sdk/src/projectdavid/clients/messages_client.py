@@ -268,7 +268,10 @@ class MessagesClient(BaseAPIClient):
         thread_id: str,
         limit: int = 20,
         order: str = "asc",
+        after: Optional[str] = None,
     ) -> ent_validator.MessagesList:
+        """One page of at most ``limit`` messages (1 to 1000). ``after`` is the ``last_id`` of
+        the page before; ``has_more`` says whether there is another."""
         logging_utility.info(
             "Listing messages for thread_id: %s, limit: %d, order: %s",
             thread_id,
@@ -276,6 +279,8 @@ class MessagesClient(BaseAPIClient):
             order,
         )
         params: Dict[str, Union[str, int]] = {"limit": limit, "order": order}
+        if after is not None:
+            params["after"] = after
         try:
             response = self.client.get(
                 f"/v1/threads/{thread_id}/messages", params=params

@@ -1,8 +1,8 @@
 # src/api/entities_api/routers/messages.py
 import json
-from typing import Any, Dict, List
+from typing import Annotated, Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from projectdavid_common import ValidationInterface
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from redis.asyncio import Redis
@@ -10,7 +10,11 @@ from redis.asyncio import Redis
 from src.api.entities_api.cache.message_cache import HISTORY_LIMIT, HISTORY_STEP
 from src.api.entities_api.dependencies import get_api_key, get_redis
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
-from src.api.entities_api.services.message_service import MessageService
+from src.api.entities_api.services.message_service import (
+    FORMATTED_PAGE_MAX,
+    MESSAGE_PAGE_MAX,
+    MessageService,
+)
 from src.api.entities_api.services.request_activity import run_tracked_sync
 
 router = APIRouter()
@@ -124,8 +128,9 @@ def get_message(
 )
 def list_messages(
     thread_id: str,
-    limit: int = 20,
+    limit: Annotated[int, Query(ge=1, le=MESSAGE_PAGE_MAX)] = 20,
     order: str = "asc",
+    after: Optional[str] = None,
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logging_utility.info(
@@ -134,7 +139,11 @@ def list_messages(
     svc = MessageService()
     try:
         return svc.list_messages(
-            thread_id=thread_id, user_id=auth_key.user_id, limit=limit, order=order
+            thread_id=thread_id,
+            user_id=auth_key.user_id,
+            limit=limit,
+            order=order,
+            after=after,
         )
     except HTTPException:
         raise
@@ -151,6 +160,7 @@ def list_messages(
 )
 def get_formatted_messages(
     thread_id: str,
+    limit: Annotated[int, Query(ge=1, le=FORMATTED_PAGE_MAX)] = FORMATTED_PAGE_MAX,
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logging_utility.info(
@@ -158,7 +168,9 @@ def get_formatted_messages(
     )
     svc = MessageService()
     try:
-        return svc.get_formatted_messages(thread_id, user_id=auth_key.user_id)
+        return svc.get_formatted_messages(
+            thread_id, user_id=auth_key.user_id, limit=limit
+        )
     except HTTPException:
         raise
     except Exception as e:

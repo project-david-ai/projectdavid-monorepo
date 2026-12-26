@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_common.utilities.logging_service import LoggingUtility
-from sqlalchemy import exists
+from sqlalchemy import and_, exists, or_
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
@@ -17,6 +17,9 @@ from src.api.entities_api.utilities.cache_utils import get_sync_message_cache
 
 logging_utility = LoggingUtility()
 validator = ValidationInterface()
+
+#: The most threads one page of a listing holds, and what a listing without ``limit`` answers.
+THREAD_PAGE_MAX = 10_000
 
 
 class ThreadService:
@@ -175,12 +178,24 @@ class ThreadService:
                 logging_utility.error("Error deleting thread: %s", str(e))
                 raise HTTPException(status_code=500, detail="Delete failed")
 
-    def list_threads_by_user(self, user_id: str) -> List[str]:
+    def list_threads_by_user(
+        self,
+        user_id: str,
+        *,
+        limit: int = THREAD_PAGE_MAX,
+        after: Optional[str] = None,
+    ) -> List[str]:
         with SessionLocal() as db:
-            threads = self._threads_for_user(db, user_id)
+            threads = self._threads_for_user(db, user_id, limit=limit, after=after)
             return [thread.id for thread in threads]
 
-    def list_thread_records_by_user(self, user_id: str) -> List[validator.ThreadRead]:
+    def list_thread_records_by_user(
+        self,
+        user_id: str,
+        *,
+        limit: int = THREAD_PAGE_MAX,
+        after: Optional[str] = None,
+    ) -> List[validator.ThreadRead]:
         """Return thread records with durable conversation materialization state."""
         with SessionLocal() as db:
             materialized_exists = (
@@ -189,15 +204,15 @@ class ThreadService:
                 .where(Message.role == "user")
             )
 
-            rows = (
+            listed = (
                 db.query(
                     Thread,
                     materialized_exists.label("materialized"),
                 )
                 .join(Thread.participants)
                 .filter(User.id == user_id)
-                .all()
             )
+            rows = self._page(db, listed, user_id, limit, after).all()
 
             return [
                 self._create_thread_read(
@@ -307,11 +322,35 @@ class ThreadService:
         return list(held.values())
 
     @staticmethod
-    def _threads_for_user(db: Session, user_id: str) -> List[Thread]:
+    def _threads_for_user(
+        db: Session, user_id: str, *, limit: int, after: Optional[str]
+    ) -> List[Thread]:
         """Canonical participant-filtered query shared by both list APIs."""
-        return (
-            db.query(Thread).join(Thread.participants).filter(User.id == user_id).all()
-        )
+        listed = db.query(Thread).join(Thread.participants).filter(User.id == user_id)
+        return ThreadService._page(db, listed, user_id, limit, after).all()
+
+    @staticmethod
+    def _page(
+        db: Session, listed: Any, user_id: str, limit: int, after: Optional[str]
+    ) -> Any:
+        """One page of a listing of ``user_id``'s threads: the newest first, ``limit`` at most,
+        from behind the thread ``after``, which must be one of the user's own list."""
+        if after is not None:
+            cursor = (
+                db.query(Thread.created_at)
+                .join(Thread.participants)
+                .filter(User.id == user_id, Thread.id == after)
+                .first()
+            )
+            if cursor is None:
+                raise HTTPException(status_code=404, detail="Thread not found")
+            listed = listed.filter(
+                or_(
+                    Thread.created_at < cursor.created_at,
+                    and_(Thread.created_at == cursor.created_at, Thread.id < after),
+                )
+            )
+        return listed.order_by(Thread.created_at.desc(), Thread.id.desc()).limit(limit)
 
     def _get_thread_or_404(
         self, thread_id: str, db: Session, *, lock: bool = False
