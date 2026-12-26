@@ -306,8 +306,8 @@ named ([tasks.md](tasks.md), Phase 3).
   coding workspaces are bounded per owner (016); the threat model leaves the rest to an application
   policy that no context owns yet (T052).
 - **Released images.** Release builds were configured without gVisor (`INSTALL_GVISOR=false`) from
-  c4ca317 (2026-12-16) until 1f9fd12 (2026-12-17); no proof of the suite reads the release
-  workflows, so the same change could return unseen (FR-014, T054).
+  c4ca317 (2026-12-16) until 1f9fd12 (2026-12-17); the suite now fails when a workflow names
+  either build argument of the image (FR-014, T054).
 
 ## Requirements *(mandatory)*
 
@@ -388,8 +388,7 @@ named ([tasks.md](tasks.md), Phase 3).
 - **FR-014** (released images): A released sandbox image MUST hold the pinned gVisor runtime: the
   image installs it by default, its build fails when the installed `runsc` is not the pinned release,
   and no release build passes an argument that leaves it out. Invariant: INV-SBX-09 (the default of
-  the Dockerfile; nothing proves the release builds yet, T054). From `dev` at e0e16e4 (1f9fd12,
-  06da249).
+  the Dockerfile and what the workflows pass, T054). From `dev` at e0e16e4 (1f9fd12, 06da249).
 - **FR-015** (computer session and harvest): A computer shell session MUST end, with everything it
   started and its workspace, when the client leaves, the shell exits, a limit stops it or 300 s pass
   without a command or a harvest request. A harvest, asked for by the client or made at the end of

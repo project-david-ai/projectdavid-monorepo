@@ -353,3 +353,22 @@ mutants:
         replace: "lose their setuid and setgid bits.\n"
     tests: [test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user]
     rationale: "The root that coding sessions see keeps the base image's setuid programs."
+
+  # ---------------------------------------------------------------- INV-SBX-09
+  - id: M-SBX09-30
+    invariant: INV-SBX-09
+    file: .github/workflows/release.yml
+    edits:
+      - find: "          file: apps/core/${{ matrix.dockerfile }}\n          push: true\n"
+        replace: "          file: apps/core/${{ matrix.dockerfile }}\n          build-args: ${{ matrix.component == 'sandbox' && 'INSTALL_GVISOR=false' || '' }}\n          push: true\n"
+    tests: [test_sandbox.py::test_no_release_build_leaves_gvisor_out_of_the_image]
+    rationale: "The released sandbox image is built without gVisor again."
+
+  - id: M-SBX09-31
+    invariant: INV-SBX-09
+    file: .github/workflows/_core.yml
+    edits:
+      - find: "          file: apps/core/${{ matrix.dockerfile }}\n          push: false\n"
+        replace: "          file: apps/core/${{ matrix.dockerfile }}\n          build-args: ${{ matrix.component == 'sandbox' && 'INSTALL_GVISOR=false' || '' }}\n          push: false\n"
+    tests: [test_sandbox.py::test_no_release_build_leaves_gvisor_out_of_the_image]
+    rationale: "CI builds and checks the sandbox image without gVisor again."

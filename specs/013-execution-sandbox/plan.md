@@ -90,7 +90,7 @@ tasks of [tasks.md](tasks.md), Phase 3.*
 | V Secrets never leave, errors say nothing | Passes | INV-SBX-01 (allowlist), PI-14 (fixed words), INV-SBX-09 (the generated configuration selects an isolating runtime; GAP-21 closed), INV-SBX-10 (the computer shell gets the allowlist too) and INV-SBX-11 (the container holds only what the sandbox reads) enforced |
 | VI Outbound access policy-gated | Not applicable here | the sandbox has no network (principle IX); the outbound policy governs the platform's own fetches |
 | VII One published language | Passes | the WebSocket frames are unchanged |
-| VIII Invariants are executable | Passes, one proof missing | 12 of 12 invariants proved, 140 required mutants (killed in CI's nightly run; not re-run on 2026-12-26). Nothing proves that a release build keeps gVisor (FR-014, T054) |
+| VIII Invariants are executable | Passes | 12 of 12 invariants proved, 140 required mutants (killed in CI's nightly run; not re-run on 2026-12-26). A release build's arguments are read from the workflows (FR-014, T054) |
 | IX Untrusted code in a disposable least-privilege sandbox | Shortfalls | INV-SBX-01 to 11 and PI-14 hold as catalogued and the ten registered gaps are closed; a computer shell does not apply all the limits (T046), a send that blocks outlasts the wall limit (T047), uploads are not bounded in number (T051) |
 
 Version 1.6.0 adds two rules to IX: the computer shell's commands run in the same sandbox, with no

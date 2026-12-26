@@ -78,7 +78,10 @@ CODE_TREES = (
 )
 # Single files that the suite reads: what each library declares, and what CI runs to prove it.
 CODE_FILES = (
+    ".github/workflows/_core.yml",
     ".github/workflows/ci.yml",
+    ".github/workflows/release.yml",
+    ".github/workflows/sandbox-isolation.yml",
     "tools/ci/deps.py",
     "tools/ci/floors.py",
     "tools/ci/packages.json",

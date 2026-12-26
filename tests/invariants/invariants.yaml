@@ -1744,7 +1744,8 @@ invariants:
       The configuration and the image that the platform ships for a new installation run gVisor.
       The .env examples and the defaults of the CLI and of the orchestration tooling name
       SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image
-      installs the pinned, digest-checked gVisor release by default; and every compose file gives
+      installs the pinned, digest-checked gVisor release by default and no workflow passes a
+      build argument that decides otherwise; and every compose file gives
       the sandbox container the privileges that were measured to run it (no AppArmor profile of
       Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user
       namespace) and nothing wider (no added capability, no device, not privileged, no host
@@ -1763,6 +1764,8 @@ invariants:
       - apps/core/docker-compose.dev.example.yml
       - packages/platform/docker-compose.yml
       - packages/platform/projectdavid_platform/docker-compose.yml
+      - .github/workflows/release.yml
+      - .github/workflows/_core.yml
   - id: INV-SBX-10
     kind: aggregate
     context: sandbox

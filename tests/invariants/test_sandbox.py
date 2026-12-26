@@ -2182,6 +2182,28 @@ def test_the_sandbox_image_installs_the_runtime_that_the_default_selects(code_ro
         assert pins["GVISOR_SHA512_X86_64"] == args["GVISOR_SHA512_X86_64"]
 
 
+@pytest.mark.invariant("INV-SBX-09")
+def test_no_release_build_leaves_gvisor_out_of_the_image(code_root):
+    # FR-014: the release and CI workflows once passed INSTALL_GVISOR=false, and the released
+    # image had no runtime (1f9fd12). The image's own defaults decide what it holds: no workflow
+    # or action names either argument.
+    files = sorted(
+        path
+        for path in (code_root / ".github").rglob("*")
+        if path.suffix in (".yml", ".yaml")
+    )
+    found = {path.relative_to(code_root).as_posix() for path in files}
+    assert {".github/workflows/release.yml", ".github/workflows/_core.yml"} <= found
+    passing = [
+        f"{path.relative_to(code_root)}:{number}: {line.strip()}"
+        for path in files
+        for number, line in enumerate(path.read_text("utf-8").splitlines(), 1)
+        if not line.lstrip().startswith("#")
+        and re.search(r"\bINSTALL_(?:GVISOR|FIREJAIL)\b", line.split(" #")[0])
+    ]
+    assert not passing, "\n".join(passing)
+
+
 def compose_document(path: Path, kind: str) -> dict:
     text = path.read_text(encoding="utf-8")
     if kind == "python":

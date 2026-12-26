@@ -15,7 +15,7 @@ Aggregates: ExecutionSandbox, SandboxWorkspace, IsolationPolicy.
 | process | 1 | 0 | 0 | 1 |
 | **all** | 12 | 0 | 0 | 12 |
 
-80 test functions prove them, 0 open gaps touch them (11 closed) and 145 mutants are required to be killed.
+81 test functions prove them, 0 open gaps touch them (11 closed) and 147 mutants are required to be killed.
 
 ## Verify
 
@@ -102,12 +102,12 @@ The Firejail runtime starts only with options the installed Firejail accepts. It
 
 ### INV-SBX-09: aggregate IsolationPolicy, enforced
 
-The configuration and the image that the platform ships for a new installation run gVisor. The .env examples and the defaults of the CLI and of the orchestration tooling name SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image installs the pinned, digest-checked gVisor release by default; and every compose file gives the sandbox container the privileges that were measured to run it (no AppArmor profile of Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user namespace) and nothing wider (no added capability, no device, not privileged, no host namespaces, no container-engine socket). The repository ships the AppArmor profile that lets runsc create a user namespace on a host that restricts them, for the binary that the image installs and for nothing else.
+The configuration and the image that the platform ships for a new installation run gVisor. The .env examples and the defaults of the CLI and of the orchestration tooling name SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image installs the pinned, digest-checked gVisor release by default and no workflow passes a build argument that decides otherwise; and every compose file gives the sandbox container the privileges that were measured to run it (no AppArmor profile of Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user namespace) and nothing wider (no added capability, no device, not privileged, no host namespaces, no container-engine socket). The repository ships the AppArmor profile that lets runsc create a user namespace on a host that restricts them, for the binary that the image installs and for nothing else.
 
-- Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker/sandbox/apparmor/sandbox-runsc`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`
-- Tests: `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`, `test_sandbox.py::test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs`, `test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime`, `test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects`
+- Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker/sandbox/apparmor/sandbox-runsc`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `.github/workflows/release.yml`, `.github/workflows/_core.yml`
+- Tests: `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`, `test_sandbox.py::test_no_release_build_leaves_gvisor_out_of_the_image`, `test_sandbox.py::test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs`, `test_sandbox.py::test_the_configuration_the_platform_generates_selects_an_isolating_runtime`, `test_sandbox.py::test_the_sandbox_image_installs_the_runtime_that_the_default_selects`
 - Closed gaps: GAP-21 (critical), GAP-49 (high)
-- Mutants: M-SBX09-01 to M-SBX09-13
+- Mutants: M-SBX09-01 to M-SBX09-13, M-SBX09-30, M-SBX09-31
 
 ### INV-SBX-10: aggregate ExecutionSandbox, enforced
 
@@ -311,6 +311,8 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SBX10-32 | INV-SBX-10 | `apps/core/docker/sandbox/Dockerfile` | A scanner that nothing runs is back in the image. | `test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |
 | M-SBX10-33 | INV-SBX-10 | `apps/core/docker/sandbox/Dockerfile` | The service's image keeps the base image's setuid programs. | `test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |
 | M-SBX10-34 | INV-SBX-10 | `apps/core/docker/sandbox/Dockerfile` | The root that coding sessions see keeps the base image's setuid programs. | `test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |
+| M-SBX09-30 | INV-SBX-09 | `.github/workflows/release.yml` | The released sandbox image is built without gVisor again. | `test_no_release_build_leaves_gvisor_out_of_the_image` |
+| M-SBX09-31 | INV-SBX-09 | `.github/workflows/_core.yml` | CI builds and checks the sandbox image without gVisor again. | `test_no_release_build_leaves_gvisor_out_of_the_image` |
 | M-SBX06-18 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | A command takes several times the limit of its session before anybody looks. | `test_a_sessions_memory_is_looked_at_every_half_second` |
 | M-SBX06-19 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | The look at the memory waits until a workspace of many files has been measured. | `test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory` |
 | M-SBX06-20 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | What unpacks an archive may hold as much memory as the archive asks for. | `test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing[import]` |
