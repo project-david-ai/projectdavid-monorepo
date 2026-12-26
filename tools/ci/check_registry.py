@@ -9,7 +9,8 @@ entry silently skips a job. This check fails when:
     (the other direction, an edge nobody declares, is only a note: it costs CI time, never coverage);
   * release-please-config.json, .release-please-manifest.json and the registry disagree about
     paths, components or versions;
-  * a package's version in the manifest differs from its pyproject.toml.
+  * a package's version in the manifest differs from its pyproject.toml;
+  * a package's metadata names another license than its LICENSE file.
 
 Run it locally with `python tools/ci/check_registry.py`; the `repo-checks` job runs it on every
 pull request. Standard library only (Python 3.11+).
@@ -57,6 +58,23 @@ def declared_internal(registry: dict, key: str, root: Path) -> tuple[set[str], l
     return found, problems
 
 
+def license_problems(key: str, package_dir: Path) -> list[str]:
+    """What the metadata of a package says about its license, against its LICENSE file."""
+    path = package_dir / "LICENSE"
+    if not path.exists():
+        return [f"{key}: has no LICENSE file"]
+    title = path.read_text(encoding="utf-8").strip().splitlines()[0].lstrip("# ").strip()
+    project = reg.read_pyproject(package_dir).get("project", {})
+    declared = project.get("license")
+    problems = []
+    if declared not in ({"file": "LICENSE"}, {"text": title}):
+        problems.append(f"{key}: pyproject.toml declares {declared!r} but LICENSE is {title!r}")
+    for classifier in project.get("classifiers", []):
+        if classifier.startswith("License :: OSI Approved") and "PolyForm" in title:
+            problems.append(f"{key}: classifier {classifier!r} contradicts {title!r}")
+    return problems
+
+
 def check(root: Path = reg.ROOT) -> list[str]:
     registry = reg.load_registry(root / "tools" / "ci" / "packages.json")
     packages = registry["packages"]
@@ -74,6 +92,7 @@ def check(root: Path = reg.ROOT) -> list[str]:
         for dep in pkg["internal"]:
             if dep not in packages:
                 problems.append(f"{key}: internal dependency {dep!r} is not a registry package")
+        problems += license_problems(key, package_dir)
     try:
         reg.topological(registry, sorted(packages))
     except ValueError as error:

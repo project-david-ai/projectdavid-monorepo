@@ -176,7 +176,8 @@ provisioning, none of them the file mode, the URL's form or a value with a backs
   `packages/platform/standalone/` runs without a license check; the package never does, and it
   refuses to start when its validator is missing.
 - **FR-012** (license metadata): Every published package MUST declare the license of its `LICENSE`
-  file (not kept: T018).
+  file. The repository's registry check (`tools/ci/check_registry.py`, run on every pull request)
+  holds each package's metadata against it (kept since 2026-12-26, T018).
 
 ### Key Entities *(include if feature involves data)*
 
