@@ -5,7 +5,7 @@ Host layout, outside every guest except as stated (data-model.md, CodingWorkspac
     <CODING_WORKSPACE_ROOT>/<sha256(owner)>/thread-<sha256(thread)>/
         tree/        the only directory a session mounts
         baseline/    the tree as imported; mounted read-only by an export, and by a session that
-                     can change the tree, whose tests are run on it too
+                     can change the tree, whose look at the end of a Run compares the two
         undo/        what the editor replaced, for undo_edit; never mounted
         meta.json    sizes and times, never a path or content
         run.json     which state each Run found the workspace in: digests, for its check

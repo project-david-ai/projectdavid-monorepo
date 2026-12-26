@@ -660,11 +660,11 @@ on their lines); none of them is obsolete.
   `clients/bedrock_models.py` the values that each of them takes (T013), per FR-113, SC-033 and INV-INF-11
   (contradicts). Done when `test_openai_compat.py` sends `none`, `xhigh` and `max` to Ergo and to GPT-OSS on both
   dialects and gets 400 naming the parameter with no usage attempt, and a mutant that drops the check is killed.
-- [ ] T238 LOW [US4] Correct the comments that describe what was removed or changed: `sandbox/services/coding/
+- [X] T238 LOW [US4] Correct the comments that describe what was removed or changed: `sandbox/services/coding/
   workspaces.py:7` to 8 and `sandbox/services/isolation/base.py:56` to 58 say that the project's tests run on the
   baseline (withdrawn by T233), and `services/anthropic_messages_service.py:86` says that the route's efforts are
   Chat Completions' three (they are six since 421067f), per FR-071 and FR-113 (contradicts). Done when the comments
-  say what the code does.
+  say what the code does. [done 2026-12-26]
 - [X] T239 LOW [US4] Bound how many coding Runs one owner keeps running (`keep_running`), or record why not: each
   request starts a task and a frame buffer of up to 8 MiB in Redis (`services/coding_frames.py:304` to 325,
   `routers/inference_router.py:675` to 681), the completions route has no in-flight limit, and a self-host
