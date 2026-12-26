@@ -69,7 +69,8 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
 
 1. **Quarantine** (`begin_erasure`, one idempotent transaction): lock the user row, lock the
    receipt, write `pending`, deactivate every API key including protected ones. Nothing is
-   deleted.
+   deleted. After the commit, the account's queued training jobs are cancelled, running ones asked to
+   stop and the deployments of its fine-tuned models taken down (010 FR-010, INV-TRN-07).
 2. **Fence**: from the commit on, authentication (INV-IAM-02), run admission (PI-01, in
    [005](../005-run-execution/spec.md)), ledger admission (INV-LED-08, in
    [006](../006-execution-ledger/spec.md)) and accounting (PI-03, in
@@ -77,9 +78,10 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
 3. **Reconcile** (`erase_user`): refuse with 409 while admitted requests are still active (a
    managed call that runs on after its caller left counts until it has recorded its end and its
    request to settle has returned), runs are not terminal, ingestion has not drained, an inference
-   attempt of the account is reserved or streaming in any process (PI-18), or sandboxes, datasets,
-   training jobs or fine-tuned models remain; otherwise delete the account's resources and mark
-   the receipt `complete`. A refused attempt keeps the receipt `pending` for a retry.
+   attempt of the account is reserved or streaming in any process (PI-18), a training job or
+   preparation of the account is still working (INV-TRN-07), or sandboxes remain; otherwise delete
+   the account's resources and mark the receipt `complete`. A refused attempt keeps the receipt
+   `pending` for a retry.
 4. **The end of admitted work** goes on while the receipt is pending: an ingestion worker
    acknowledges its job, and an inference attempt records its terminal observation, or an operator
    closes it with proof that its call cannot run
@@ -90,11 +92,11 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
 
 | | |
 |---|---|
-| Removed | the account's Runs, Actions and ledger records; messages by thread (of the threads below), by sender and by Run, and the tool outputs of its Runs that name their Action instead; scratchpads; git link and workspace bindings; threads that no other account takes part in, wrote in or ran on; the account's assistants, shared or not (soft-deleted ones included); credentials; keys; the user row. A thread or assistant without an owner whose only participant or user is the account goes with it |
+| Removed | the account's Runs, Actions and ledger records; messages by thread (of the threads below), by sender and by Run, and the tool outputs of its Runs that name their Action instead; scratchpads; git link and workspace bindings; datasets, training jobs, fine-tuned models, their deployments and adapter directories (INV-TRN-07); threads that no other account takes part in, wrote in or ran on; the account's assistants, shared or not (soft-deleted ones included); credentials; keys; the user row. A thread or assistant without an owner whose only participant or user is the account goes with it |
 | Removed from Redis | the cached configurations of the removed assistants, the histories of affected threads (fenced for five minutes, so that a load under way keeps nothing, INV-CNV-10), scratchpad keys, inventory, coding steering and frame keys; a Redis that cannot be reached answers 503 |
 | Minimised | audit rows of the account and of the removed ids lose user, entity, address and details |
 | Kept | a thread that another account takes part in, wrote in or ran on: without an owner, without the erased account's messages, metadata and tool resources, with the time of the erasure in `meta_data.erasure_orphaned_at`, and with the other accounts' messages, Runs and participants; a Run of another account on a removed assistant, without its tool declarations and resources (INV-IAM-13, INV-IAM-16) |
-| Refused (409, stays pending) | requests still counted; a Run of the account not ended; ingestion not drained; a model call not ended; sandboxes, datasets, training jobs or fine-tuned models left; an execution actor not retired; a delegation across accounts; a retention hold not released |
+| Refused (409, stays pending) | requests still counted; a Run of the account not ended; ingestion not drained; a model call not ended; sandboxes left; a training job or preparation still working, or training files that cannot be reached; an execution actor not retired; a delegation across accounts; a retention hold not released |
 
 A thread that is kept has no owner: nobody changes, deletes or runs on it (INV-CNV-01). The thread
 purge (`daemons/purge_orphaned_threads.py`) deletes it, with its messages,

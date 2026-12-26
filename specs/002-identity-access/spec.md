@@ -265,9 +265,12 @@ covers provisioning.
   key, so a billing service that holds credit for an account settles or releases it before it asks
   for the erasure; an erasure started in Core alone leaves such holds to the service's own
   reconciliation.
-- Erasure of an account that still has non-terminal runs, sandboxes, datasets, training jobs or
-  fine-tuned models: completion is refused (409) and the receipt stays pending; nothing is
-  deleted half-way.
+- Erasure of an account that still has non-terminal runs or sandboxes: completion is refused (409)
+  and the receipt stays pending; nothing is deleted half-way.
+- Erasure of an account that trained (INV-TRN-07, in [010](../010-training/spec.md)): the quarantine
+  cancels its queued jobs and asks the running ones to stop, and the erasure waits until no worker
+  or preparation works for it. Its adapters, deployments, fine-tuned models, training jobs and
+  datasets then go with it.
 - Concurrency between erasure and key issuance: both lock the user row, then the receipt, then
   the keys, and so does a key's revocation. SQLite ignores row locks, so these requests, two accounts
   that an application asks for with a key and two erasures meet on a MySQL server, at each step of
