@@ -486,7 +486,7 @@ mutants:
     invariant: INV-GWY-04
     file: apps/core/src/api/entities_api/services/agent_egress_client.py
     edits:
-      - find: "            if code == b\"429\":\n                raise OutboundPolicyError(TEXT_BOUND)\n"
+      - find: "            if code == b\"429\":\n                raise OutboundBoundReached(TEXT_BOUND)\n"
         replace: ""
     tests: [test_outbound_gateway.py::test_core_reports_each_refusal_of_the_plane_with_todays_class_and_text]
     rationale: "A reached bound reaches the caller as an unreachable destination, not as its fixed text."

@@ -1626,3 +1626,71 @@ def test_one_tenants_reads_cannot_hold_every_browser_session(monkeypatch):
         await asyncio.gather(*two)
 
     asyncio.run(reads())
+
+
+# ------------------------------------------------ a bound of the egress plane (INV-GWY-04)
+@pytest.mark.invariant("INV-GWY-04")
+def test_a_bound_of_the_plane_reaches_the_model_in_one_text(dns, monkeypatch):
+    """The plane refuses a tunnel over a bound: the model is told that, and not that the address
+    is not permitted."""
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    from src.api.entities_api.orchestration import (
+        mcp_run_session_manager as sessions,
+    )
+    from src.api.entities_api.services import agent_egress_client as gateway
+    from src.api.entities_api.services import mcp_registration_service as service
+    from src.api.entities_api.services.outbound_network_policy import BOUND_TEXT
+
+    dns.table["mcp.example"] = ["93.184.215.14"]
+    dns.table["docs.example"] = ["93.184.215.14"]
+    monkeypatch.setenv("WEB_FAVICONS_ENABLED", "false")
+    root = Path(tempfile.mkdtemp(prefix="gw-", dir="/tmp"))
+    monkeypatch.setenv(gateway.SOCKET_SETTING, str(root / "core.sock"))
+
+    async def refuse(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"HTTP/1.1 429 Too Many Requests\r\n\r\n")
+        await writer.drain()
+        writer.close()
+
+    async def play():
+        from src.api.entities_api.cache.web_cache import WebSessionCache
+        from src.api.entities_api.orchestration.tool_abi import ToolCallEnvelope
+        from src.api.entities_api.services.web_reader import UniversalWebReader
+
+        plane = await asyncio.start_unix_server(refuse, path=str(root / "core.sock"))
+        try:
+            reader = UniversalWebReader(WebSessionCache(_Kept())).for_tenant("user_a")
+            read = await reader.read("https://docs.example/page")
+
+            registration = {"url": "https://mcp.example/mcp", "timeout_seconds": 5.0}
+            registration |= {"owner_id": "user_a", "auth_type": "none"}
+            executor = service.McpToolExecutor(
+                SimpleNamespace(
+                    provider_name="remote_tool", remote_name="tool", server_id="mcpreg_a"
+                ),
+                lambda: service.McpRegistrationService()._remote_client_context(
+                    credential_id=None, **registration
+                ),
+            )
+            call = ToolCallEnvelope("remote_tool", {}, "run_a", "thread_a", "asst_a")
+            alone = await executor.execute(call)
+            kept = await sessions.McpRunSessionManager().execute(
+                owner_scope="user_a", executor=executor, call=call
+            )
+            return read, alone, kept
+        finally:
+            plane.close()
+
+    try:
+        read, alone, kept = asyncio.run(play())
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    assert read == f"❌ Error [WEB_LIMIT_REACHED]: {BOUND_TEXT}"
+    for told in (alone, kept):
+        assert told.is_error
+        assert told.content == f"ERROR: MCP tool 'remote_tool' failed: {BOUND_TEXT}."
+        assert "mcp.example" not in told.content and "user_a" not in told.content

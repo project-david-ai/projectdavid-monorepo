@@ -496,6 +496,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-184 | medium | closed 2026-12-26 | V | INV-KNW-09 | The signature of a download link was written to traces and to the shipped proxy's access log |
 | GAP-194 | medium | closed 2026-12-26 | XII | INV-TOL-10 | One tenant's page search or web reads could hold up every tenant |
 | GAP-195 | medium | closed 2026-12-26 | II | INV-TOL-12 | Disabling an MCP registration left the Runs of its Assistants queued, and their owner's erasure waiting |
+| GAP-197 | medium | closed 2026-12-26 | VI | INV-GWY-04 | A bound of the egress plane reached the model as a refused address, or as a class name |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -3849,6 +3850,11 @@ share of the browser. INV-TOL-10.
 
 Disabling a registration made every later Run of an Assistant that used it fail to start, and stay
 queued. Its tools are now left out of the Run, which ends as any other. INV-TOL-12.
+
+### GAP-197: a bound of the egress plane was reported as a refused address (closed)
+
+A tunnel refused over a bound told a web read that the address is not public and an MCP call only a
+class name. Both now answer one fixed text for a bound. INV-GWY-04.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

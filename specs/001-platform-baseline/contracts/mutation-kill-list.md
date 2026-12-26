@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3300 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3303 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -979,6 +979,9 @@ The list has 3300 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-TOL12-01 | INV-TOL-12 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A disabled server stops the Run before it starts. | `test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none` |
 | M-TOL12-02 | INV-TOL-12 | `apps/core/src/api/entities_api/cache/assistant_cache.py` | A model is offered a tool that no server answers. | `test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none` |
 | M-TOL10-09 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | One tenant's reads hold every browser session. | `test_one_tenants_reads_cannot_hold_every_browser_session` |
+| M-GWY04-15 | INV-GWY-04 | `apps/core/src/api/entities_api/services/agent_egress_client.py` | A bound is one refusal among others. | `test_a_bound_of_the_plane_reaches_the_model_in_one_text` |
+| M-GWY04-16 | INV-GWY-04 | `apps/core/src/api/entities_api/services/web_reader.py` | A web read says that the address is not permitted. | `test_a_bound_of_the_plane_reaches_the_model_in_one_text` |
+| M-GWY04-17 | INV-GWY-04 | `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py` | A Run's MCP call names a class for a bound. | `test_a_bound_of_the_plane_reaches_the_model_in_one_text` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |

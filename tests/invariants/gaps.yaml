@@ -4323,3 +4323,24 @@ gaps:
       on without the server, and a call that names one of its tools is refused.
     regression_tests:
       - test_coding_outside.py::test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none
+
+  - id: GAP-197
+    severity: medium
+    status: closed
+    title: A bound of the egress plane told the model that the address was not permitted
+    invariants: [INV-GWY-04]
+    observed:
+      - apps/core/src/api/entities_api/services/web_reader.py::_fetch_via_browserless
+      - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::failure_result
+    impact: >-
+      A web read refused over a bound answered that only public addresses are fetched, and an MCP
+      call named a class, so a model took a working address for a forbidden one and gave up on it.
+    remediation: >-
+      Raise a class of its own for a bound and answer each path with one fixed text.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 017 T027). The plane client raises OutboundBoundReached, a kind of
+      OutboundPolicyError, and a web read and an MCP call each answer one fixed text that says
+      nothing of the address or the owner.
+    regression_tests:
+      - test_tooling.py::test_a_bound_of_the_plane_reaches_the_model_in_one_text

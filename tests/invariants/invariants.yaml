@@ -4555,7 +4555,8 @@ invariants:
       Bounds per owner, per Run and in all (tunnels at once, an owner's tunnels per minute) are
       checked before a tunnel opens, and its purpose's bounds (bytes each way, lifetime, idle time
       with both sides open) while it lasts: a tunnel beyond one is refused with a fixed reason,
-      which Core reports in a fixed text, or cut. The operator can set only other positive bounds.
+      which Core reports in a fixed text, to a model too, or cut. The operator can set only other
+      positive bounds.
       Each tunnel is recorded once, when it ends or is refused, with its plane, purpose, owner
       pseudonym, Run, host name, address class, port, outcome, bytes and duration, and never with
       a path, a query, a header or a body; refusals over a bound keep one line a second, with

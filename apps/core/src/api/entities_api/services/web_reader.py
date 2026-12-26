@@ -24,7 +24,11 @@ from src.api.entities_api.services.favicon_resolver import (
     favicon_origin,
     resolve_favicon,
 )
-from src.api.entities_api.services.outbound_network_policy import OutboundPolicyError
+from src.api.entities_api.services.outbound_network_policy import (
+    BOUND_TEXT,
+    OutboundBoundReached,
+    OutboundPolicyError,
+)
 from src.api.entities_api.services.web_egress import (
     EgressResponse,
     PinnedWebEgress,
@@ -472,6 +476,11 @@ class UniversalWebReader:
             async with PinnedWebEgress(owner_id=self.owner) as egress:
                 try:
                     document = await egress.fetch("GET", url, headers=headers)
+                except OutboundBoundReached:
+                    logger.warning(
+                        "Web read refused: a bound of the gateway was reached"
+                    )
+                    return f"❌ Error [WEB_LIMIT_REACHED]: {BOUND_TEXT}"
                 except OutboundPolicyError:
                     logger.warning("Web read refused by the outbound network policy")
                     return POLICY_REFUSAL

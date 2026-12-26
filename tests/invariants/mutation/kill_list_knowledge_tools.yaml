@@ -259,8 +259,8 @@ mutants:
     invariant: INV-TOL-11
     file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
     edits:
-      - find: "                if refused:\n                    return self.refused_result(refused[0])\n"
-        replace: ""
+      - find: "                if refused:\n                    return self.refused_result(refused[0])\n                return self.failure_result(exc)\n\n        return self._adapt_result(result)\n"
+        replace: "                return self.failure_result(exc)\n\n        return self._adapt_result(result)\n"
     tests:
       - "test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so"
     rationale: "The model is not told in the fixed line."
@@ -364,3 +364,33 @@ mutants:
     tests:
       - "test_tooling.py::test_one_tenants_reads_cannot_hold_every_browser_session"
     rationale: "One tenant's reads hold every browser session."
+
+  - id: M-GWY04-15
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "                raise OutboundBoundReached(TEXT_BOUND)\n"
+        replace: "                raise OutboundPolicyError(TEXT_BOUND)\n"
+    tests:
+      - "test_tooling.py::test_a_bound_of_the_plane_reaches_the_model_in_one_text"
+    rationale: "A bound is one refusal among others."
+
+  - id: M-GWY04-16
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "                except OutboundBoundReached:\n                    logger.warning(\n                        \"Web read refused: a bound of the gateway was reached\"\n                    )\n                    return f\"\u274c Error [WEB_LIMIT_REACHED]: {BOUND_TEXT}\"\n"
+        replace: ""
+    tests:
+      - "test_tooling.py::test_a_bound_of_the_plane_reaches_the_model_in_one_text"
+    rationale: "A web read says that the address is not permitted."
+
+  - id: M-GWY04-17
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
+    edits:
+      - find: "        if self._reached_a_bound(exc):\n            return self.refused_result(BOUND_TEXT)\n"
+        replace: ""
+    tests:
+      - "test_tooling.py::test_a_bound_of_the_plane_reaches_the_model_in_one_text"
+    rationale: "A Run's MCP call names a class for a bound."

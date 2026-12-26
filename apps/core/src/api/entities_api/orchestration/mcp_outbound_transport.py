@@ -16,6 +16,8 @@ import httpx2
 
 from src.api.entities_api.services.agent_egress_client import route
 from src.api.entities_api.services.outbound_network_policy import (
+    BOUND_TEXT,
+    OutboundBoundReached,
     OutboundPolicyError,
     origin,
     resolve_mcp_destination,
@@ -45,20 +47,26 @@ class McpResponseRefused(httpx2.StreamError):
     """A response that the platform does not read to its end."""
 
 
-# The reader of a response runs in the context of the call that asked for it, not in its frames:
-# this is how the call learns why it got nothing.
+# The request and the reading of its response run in the context of the call that asked for them,
+# not in its frames: this is how the call learns why it got nothing.
 _REFUSED: ContextVar[list | None] = ContextVar("mcp_refused_responses", default=None)
 
 
 @contextmanager
 def refused_responses() -> Iterator[list]:
-    """The reasons for which responses to the calls made inside were not read."""
+    """The reasons for which the calls made inside got no response."""
     reasons: list[str] = []
     token = _REFUSED.set(reasons)
     try:
         yield reasons
     finally:
         _REFUSED.reset(token)
+
+
+def _note(reason: str) -> None:
+    reasons = _REFUSED.get()
+    if reasons is not None:
+        reasons.append(reason)
 
 
 class _BoundedStream(httpx2.AsyncByteStream):
@@ -74,9 +82,7 @@ class _BoundedStream(httpx2.AsyncByteStream):
         async for chunk in self._stream:
             read += len(chunk)
             if read > self._limit:
-                reasons = _REFUSED.get()
-                if reasons is not None:
-                    reasons.append(self._refusal)
+                _note(self._refusal)
                 raise McpResponseRefused(self._refusal)
             yield chunk
 
@@ -133,7 +139,11 @@ class McpOutboundTransport(httpx2.AsyncHTTPTransport):
             stream=request.stream,
             extensions={**request.extensions, "sni_hostname": host},
         )
-        response = await super().handle_async_request(pinned)
+        try:
+            response = await super().handle_async_request(pinned)
+        except OutboundBoundReached:
+            _note(BOUND_TEXT)
+            raise
         encoding = response.headers.get("content-encoding", "").strip().lower()
         if encoding in ("", "identity"):
             response.stream = _BoundedStream(response.stream, self._max_response_bytes)
