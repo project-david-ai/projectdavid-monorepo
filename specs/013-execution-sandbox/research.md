@@ -169,7 +169,8 @@ a product that was not run here is marked "documentation".
   signal the group after the leader has exited and been reaped.
 - **Rationale**: after the leader is reaped its pid can be reused, and signalling the group could
   hit an unrelated process. A background process that detaches from the program survives under
-  `none` (measured); Firejail holds the execution until its idle timeout and then kills the group;
+  `none` (measured); Firejail holds the execution until the wall-time limit and then kills the group
+  (when this was measured, a 30 s idle limit ended it; that limit is gone, T049);
   gVisor tears everything down. The rule of PI-14 is scoped to what is still running, and the
   residual risk of `none` is recorded in the threat model.
 

@@ -12,9 +12,9 @@ never weakened silently. Three runtimes sit behind it: `gvisor`, the default and
 that separates tenants and hides the host, hardened by default; `firejail`, the legacy wrapper,
 repaired so that it can start; and `none`. The last two do not separate tenants or hide the host, so
 generated code runs in them only behind an explicit, loudly named acknowledgement meant for local
-development. Make the rules of the sandbox executable: 12 invariants (11 on the three aggregates, 1
-process), proved by 79 test functions and guarded by 140 required mutants, with every registered gap
-of the context closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131). The computer shell runs through the same seam
+development. Make the rules of the sandbox executable: 17 invariants (16 on the three aggregates, 1
+process), proved by 104 test functions and guarded by 179 required mutants, with every registered gap
+of the context closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207). The computer shell runs through the same seam
 (INV-SBX-10), and the container of the sandbox service holds only the settings that the service
 reads and shares a network with the API alone (INV-SBX-11); both were added on 2026-12-18 at the
 maintainer's request. The default changed in this work (on the maintainer's decision
@@ -54,14 +54,14 @@ the sandbox service container
 **Project Type**: service inside a web application
 
 **Performance Goals**: a trivial execution under gVisor in under 0.1 s (measured 0.071 s p50 on the
-benchmark machine); the context's 146 invariant cases in a few seconds and its 140 mutants in
+benchmark machine); the context's 184 invariant cases in about a minute and its 179 mutants in
 about a minute (79 s was measured for 125 of them, as an unprivileged user on four cores).
 
 **Constraints**: preserve the WebSocket protocol and the file infrastructure; no dedicated compute
 per tenant; no permanent VM per customer; a runtime that cannot start refuses executions and never
 falls back to a weaker one; no real credential in a test (canary values only)
 
-**Scale/Scope**: 3 aggregates, 3 runtimes, 9 limits, 12 invariants, 10 gaps (all closed), 140
+**Scale/Scope**: 3 aggregates, 3 runtimes, 9 limits, 17 invariants, 18 gaps (all closed), 179
 mutants; two surfaces run untrusted code through the seam (the Code Interpreter and the computer
 shell)
 
@@ -78,20 +78,20 @@ proxy's socket and names the container's second way out, against v5.0.0 (the sam
 lets the egress proxy's sockets reach the operator's private origins too, and against v6.0.0
 (2026-12-20), which lets the egress proxy add the owner's own credential to a download from the
 host that it was stored for. Rechecked on 2026-12-26 against v8.0.0: principles II, V and IX are
-unchanged since v6.0.0, and the code of `dev` at e0e16e4 was read again; the shortfalls found are
-tasks of [tasks.md](tasks.md), Phase 3.*
+unchanged since v6.0.0, and the code of `dev` at e0e16e4 was read again; the shortfalls found were
+made tasks of [tasks.md](tasks.md), Phase 3, and are built since.*
 
 | Principle | Today | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | INV-SBX-04: every runtime that can be selected without the acknowledgement separates tenants; GAP-22 and GAP-23 closed |
-| II Erasure fenced and durable | Shortfall | INV-SBX-07: the erasure drain removes hostile trees and refuses while a workspace is left; but it also refuses while another owner's socket is open, so an erasure can be postponed without bound (T044) |
+| II Erasure fenced and durable | Passes | INV-SBX-07: the erasure drain removes hostile trees and refuses while a workspace is left; INV-SBX-12: it waits for the drained account's own work only (GAP-200 closed) |
 | III Aggregates own their invariants | Passes | the runtime, the limits and the workspace are decided in the isolation seam, not in the handler |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
 | V Secrets never leave, errors say nothing | Passes | INV-SBX-01 (allowlist), PI-14 (fixed words), INV-SBX-09 (the generated configuration selects an isolating runtime; GAP-21 closed), INV-SBX-10 (the computer shell gets the allowlist too) and INV-SBX-11 (the container holds only what the sandbox reads) enforced |
 | VI Outbound access policy-gated | Not applicable here | the sandbox has no network (principle IX); the outbound policy governs the platform's own fetches |
 | VII One published language | Passes | the WebSocket frames are unchanged |
-| VIII Invariants are executable | Passes | 12 of 12 invariants proved, 140 required mutants (killed in CI's nightly run; not re-run on 2026-12-26). A release build's arguments are read from the workflows (FR-014, T054) |
-| IX Untrusted code in a disposable least-privilege sandbox | Shortfalls | INV-SBX-01 to 11 and PI-14 hold as catalogued and the ten registered gaps are closed; a computer shell does not apply all the limits (T046), a send that blocks outlasts the wall limit (T047), uploads are not bounded in number (T051) |
+| VIII Invariants are executable | Passes | 17 of 17 invariants proved, 179 required mutants (all killed on 2026-12-26). A release build's arguments are read from the workflows (FR-014, T054) |
+| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to 11, 14 and 15 and PI-14 hold as catalogued and the registered gaps are closed (a shell's limits, a client that does not read, uploads: T046, T047, T051). Hardening still open: the two `unconfined` profiles (T024) and the sandbox's own credential (T027) |
 
 Version 1.6.0 adds two rules to IX: the computer shell's commands run in the same sandbox, with no
 elevated shell, and the sandbox's container holds only what the service reads and shares a network

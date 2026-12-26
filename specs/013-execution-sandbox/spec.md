@@ -10,8 +10,8 @@ acknowledgement meant for local development; every runtime starts from the harde
 computer shell runs in the same runtime as generated code, and the sandbox container holds only the
 settings that the sandbox reads and shares a network with the API alone. All registered gaps of
 this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131 and GAP-200 to GAP-207). A second reading of
-the code (2026-12-26, `dev` at e0e16e4) found further work, FR-017, FR-018 and the known
-shortfalls under Edge Cases, with their tasks in
+the code (2026-12-26, `dev` at e0e16e4) found further work, now built as FR-017 to FR-019 and
+INV-SBX-12 to INV-SBX-16; the known shortfalls left are under Edge Cases, with their tasks in
 [tasks.md](tasks.md), Phase 3. The deployer's upgrade steps and the rollback are in
 [migration-plan.md](migration-plan.md).
 
@@ -242,7 +242,7 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
 ### Edge Cases
 
 - A background process that detaches from the program and outlives it survives the end of an
-  execution under `none`; Firejail holds the execution until its idle timeout and then kills the
+  execution under `none`; Firejail holds the execution until the wall-time limit and then kills the
   group; under gVisor nothing survives, because the sandbox is torn down. PI-14 promises the kill
   for a process that still runs. This is a measured limitation of `none`
   ([threat-model.md](threat-model.md)), not a gap, and `none` runs only behind the acknowledgement.
@@ -436,15 +436,16 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All twelve invariants of the context (`INV-SBX-01` to `INV-SBX-11`, `PI-14`) are
-  proved by at least one test (79 test functions, 146 cases: 76 functions in `test_sandbox.py` and 3
+- **SC-001**: All seventeen invariants of the context (`INV-SBX-01` to `INV-SBX-16`, `PI-14`) are
+  proved by at least one test (104 test functions, 184 cases: 101 functions in `test_sandbox.py` and 3
   in `test_coding_agent.py`; none an expected failure); checked by `test_registry.py`.
-- **SC-002**: All 140 required sandbox mutants are killed, as an unprivileged user as in CI; checked
+- **SC-002**: All 179 required sandbox mutants are killed, as an unprivileged user as in CI; checked
   by `python mutation/run_kill_list.py --context sandbox` (CI runs the kill list nightly).
 - **SC-003**: GAP-20 (medium), GAP-21 (critical), GAP-22 (high), GAP-23 (high), GAP-24 (medium),
-  GAP-25 (medium), GAP-48 (critical), GAP-49 (high), GAP-101 (high) and GAP-131 (high) are closed
-  with regression tests and required mutants; no registered gap of the context is open and none is
-  encoded as a strict expected failure.
+  GAP-25 (medium), GAP-48 (critical), GAP-49 (high), GAP-101 (high), GAP-131 (high) and GAP-200 to
+  GAP-207 (GAP-200 and GAP-201 high, the others medium) are closed with regression tests and
+  required mutants; no registered gap of the context is open and none is encoded as a strict
+  expected failure.
 - **SC-004**: The 28 programs of the compatibility set give the same result under the hardened
   runtime as without it (measured here, [benchmarks.md](benchmarks.md)).
 - **SC-005**: The probes against the real runtimes (`apps/core/tests/sandbox_isolation`) agree

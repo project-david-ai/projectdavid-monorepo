@@ -105,8 +105,8 @@ provided** cell is a property of a development runtime and no longer a registere
   host namespaces, the engine socket, an added capability or device); profiles derived from
   Docker's defaults in place of the two `unconfined` settings are T024.
 - **R4 A detached process under `none`.** A background process that detaches from the program
-  survives the end of an execution under `none` (measured). Firejail holds the execution until its
-  idle timeout and then kills the group; gVisor tears everything down. The remedy is to stop using
+  survives the end of an execution under `none` (measured). Firejail holds the execution until the
+  wall-time limit and then kills the group; gVisor tears everything down. The remedy is to stop using
   `none` outside development; adding a kill after the leader is reaped would race with pid reuse
   (D11).
 - **R5 The unsafe runtimes remain selectable behind the acknowledgement.** `none` and Firejail share
