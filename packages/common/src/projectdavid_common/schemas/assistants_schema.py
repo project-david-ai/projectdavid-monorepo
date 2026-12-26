@@ -1,6 +1,6 @@
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from projectdavid_common.schemas.enums import ReasoningEffort
 from projectdavid_common.schemas.vectors_schema import VectorStoreRead
@@ -71,8 +71,17 @@ class AssistantCreate(BaseModel):
         False, description="Enable detailed reasoning/confidence logging."
     )
 
-    webhook_url: Optional[HttpUrl] = None
-    webhook_secret: Optional[str] = Field(None, min_length=16)
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_webhooks(cls, data):
+        """No assistant keeps or sends a webhook: a value is refused, never dropped."""
+        if isinstance(data, dict):
+            sent = [k for k in ("webhook_url", "webhook_secret") if data.get(k)]
+            if sent:
+                raise ValueError(
+                    f"Assistants have no webhooks; leave {', '.join(sent)} out"
+                )
+        return data
 
     @field_validator("tools")
     @classmethod
@@ -126,7 +135,6 @@ class AssistantRead(BaseModel):
     decision_telemetry: bool
 
     vector_stores: List[VectorStoreRead] = Field(default_factory=list)
-    webhook_url: Optional[HttpUrl] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -164,9 +172,6 @@ class AssistantUpdate(BaseModel):
     vector_stores: Optional[List[str]] = None
 
     tool_resources: Optional[Dict[str, Dict[str, Any]]] = None
-
-    webhook_url: Optional[HttpUrl] = None
-    webhook_secret: Optional[str] = Field(None, min_length=16)
 
     @field_validator("tools")
     @classmethod

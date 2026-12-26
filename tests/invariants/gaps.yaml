@@ -4169,3 +4169,237 @@ gaps:
       purpose.
     encoded_by:
       - test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings
+  - id: GAP-150
+    severity: high
+    status: closed
+    title: Another account's Run holds an erasure open for good
+    invariants: [INV-IAM-13]
+    observed:
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+    impact: >-
+      An account that had shared an assistant, which another user then ran, and that had taken the
+      share back could not be erased: the erasure answered 409 for good, although nothing of the
+      account's own was running and no step could change that.
+    remediation: >-
+      Let an erasure depend on the account's own work alone; keep the other account's records and
+      remove from them what the erased account wrote.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 002 T024): the erasure counts no other account's Runs. It keeps their
+      records and empties the tool declarations and resources that they had copied from the
+      assistants that go.
+    regression_tests:
+      - test_erasure_content.py::test_an_erasure_completes_although_another_account_ran_the_shared_assistant
+      - test_erasure_content.py::test_a_run_of_another_account_on_the_owners_thread_holds_no_erasure_open
+  - id: GAP-151
+    severity: high
+    status: closed
+    title: A resource without an owner belongs to everyone it is shared with
+    invariants: [INV-CNV-01, INV-AGT-01]
+    observed:
+      - apps/core/src/api/entities_api/services/threads_service.py::_assert_owner
+      - apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner
+      - apps/core/src/api/entities_api/services/assistants_service.py::summary_query
+      - apps/core/src/api/entities_api/services/assistant_access.py::assert_assistant_access
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_assert_assistant_owner
+    impact: >-
+      After the owner of a shared thread or assistant was erased, every participant or shared user
+      was treated as its owner: they could rewrite the assistant's instructions, remove its shares,
+      delete it and the thread, and run on the thread.
+    remediation: >-
+      Give a resource whose owner is certain that owner by a migration, and let nobody manage a
+      resource that has none.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 003 T033, spec 004 T011): the fallbacks are gone (403 for a
+      participant or a shared user, 404 for anyone else; a share still carries the use of an
+      assistant), and migration 5c2e9a1f7b34 gives a resource with one participant or user that
+      user as its owner where no account was ever erased.
+    regression_tests:
+      - test_erasure_content.py::test_a_thread_without_an_owner_is_managed_by_nobody
+      - test_erasure_content.py::test_an_assistant_without_an_owner_is_managed_by_nobody
+      - test_erasure_content.py::test_the_migration_gives_an_owner_only_where_it_is_certain
+  - id: GAP-152
+    severity: high
+    status: closed
+    title: An explicit null in an update leaves an assistant unreadable
+    invariants: [INV-AGT-06]
+    observed:
+      - apps/core/src/api/entities_api/services/assistants_service.py::update_assistant
+    impact: >-
+      A PUT with a null temperature (or model, top_p, name and others) was committed and answered
+      500; from then on reading the assistant, the owner's whole list of assistants and every Run of
+      it failed, and only an operator could repair the row.
+    remediation: >-
+      Refuse a null for a field that must have a value and read a row that holds one with the
+      default.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 004 T010): such a null answers 422 and stores nothing; a row that
+      holds one is read with the default.
+    regression_tests:
+      - test_assistants.py::test_no_update_field_set_to_null_leaves_an_assistant_unreadable
+      - test_assistants.py::test_a_null_that_an_earlier_update_stored_is_read_with_the_default
+  - id: GAP-153
+    severity: high
+    status: closed
+    title: A deleted message stays in the history that a model is sent
+    invariants: [INV-CNV-10]
+    observed:
+      - apps/core/src/api/entities_api/services/message_service.py::delete_message
+      - apps/core/src/api/entities_api/cache/message_cache.py::MessageCache
+    impact: >-
+      Deleting a message removed its row and left it in the copy of the thread's history that Redis
+      holds, from which the next Run builds its context: the deleted text was sent to the model
+      again.
+    remediation: >-
+      Drop the held history before the deletion is committed, keep no history that was loaded while
+      a deletion was under way, and delete nothing while the history cannot be dropped.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 003 T032): the deletion fences the thread's history for five minutes
+      and drops it first; when that fails it answers 503 and deletes nothing. An erasure fences the
+      histories that it takes from in the same way.
+    regression_tests:
+      - test_prompt_cache.py::test_a_deleted_message_leaves_the_history_that_a_model_is_sent
+      - test_prompt_cache.py::test_a_history_loaded_while_a_message_is_deleted_is_not_kept
+      - test_prompt_cache.py::test_nothing_is_deleted_while_the_history_cannot_be_dropped
+  - id: GAP-154
+    severity: high
+    status: closed
+    title: Naming a user in a thread tells their email address and full name
+    invariants: [INV-IAM-14]
+    observed:
+      - apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed
+    impact: >-
+      Anyone who knew a user's id could create a thread with that user as a participant and read the
+      user's email address and full name in the answer.
+    remediation: Show every participant but the caller by id alone.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 002 T031): a thread read carries the caller's own profile and the ids
+      of the others.
+    regression_tests:
+      - test_erasure_content.py::test_naming_a_user_in_a_thread_tells_nobody_their_email_or_name
+  - id: GAP-155
+    severity: high
+    status: closed
+    title: A thread's history is read and deleted by scanning every account's messages
+    invariants: [INV-CNV-12]
+    observed:
+      - packages/orm/src/projectdavid_orm/projectdavid_orm/models.py::Message
+    impact: >-
+      The messages had no index on their thread: every read of a history and every deletion of a
+      thread scanned the whole table, so the cost of one tenant's request grew with the messages of
+      all, and on MySQL a deletion can lock the rows that it scans, other tenants' among them.
+    remediation: Index the messages by thread and sequence number, built while writes go on.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 003 T034): ix_messages_thread_sequence, created by migration
+      8d41b6c0f2a9 with ALGORITHM=INPLACE, LOCK=NONE on MySQL.
+    regression_tests:
+      - test_conversation.py::test_a_threads_history_is_read_and_deleted_through_an_index
+      - test_conversation.py::test_mysql_reads_and_deletes_a_threads_history_through_the_index
+  - id: GAP-159
+    severity: high
+    status: closed
+    title: Erasure leaves what only the erased account wrote in what it had shared
+    invariants: [INV-IAM-16]
+    observed:
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+      - apps/core/src/api/entities_api/services/message_service.py::submit_tool_output_internal
+      - apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_orphaned_threads
+    impact: >-
+      A shared thread that was kept still held the owner's messages that named no sender, the tool
+      outputs with what the owner's Runs had read, and the owner's metadata; a shared assistant was
+      kept with the owner's instructions. The purge counted from the thread's creation, so it could
+      delete a kept thread at its next pass, the other participants' messages with it.
+    remediation: >-
+      Remove everything that the erased account wrote, the assistants shared or not, keep the other
+      accounts' messages in threads that nobody manages, record the Run on tool messages and count
+      the retention from the erasure.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 002 T025, owner's decision under principles I and II): as the
+      remediation says; a kept thread's metadata holds the time of the erasure
+      (erasure_orphaned_at), from which the purge counts.
+    regression_tests:
+      - test_erasure_content.py::test_a_kept_thread_holds_nothing_that_only_the_erased_account_wrote
+      - test_erasure_content.py::test_the_tool_outputs_of_an_erased_accounts_runs_leave_another_accounts_thread
+      - test_erasure_content.py::test_the_tool_outputs_that_core_writes_record_their_run
+      - test_erasure_content.py::test_a_kept_thread_is_purged_a_stated_time_after_the_erasure
+      - test_erasure_content.py::test_the_purge_passes_over_batches_of_threads_that_are_not_due
+      - test_prompt_cache.py::test_a_tool_message_of_a_chat_records_its_run
+      - test_prompt_cache.py::test_an_erasure_fences_the_histories_that_it_takes_from
+  - id: GAP-158
+    severity: medium
+    status: closed
+    title: Provisioning gave the key of an administrator to whoever named the email address
+    invariants: [INV-IAM-15]
+    observed:
+      - apps/core/src/api/entities_api/services/admin_provisioning_service.py::ensure_user_api_key
+    impact: >-
+      Provisioning an external account with an administrator's email address or external reference
+      returned a key that carries the administrator's rights and replaced the account's name.
+    remediation: >-
+      Refuse a match on an administrator before anything changes.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 002 T027): a match on an administrator answers 409 and nothing is
+      written.
+    regression_tests:
+      - test_iam.py::test_provisioning_never_gives_the_credential_of_an_administrator
+  - id: GAP-157
+    severity: medium
+    status: closed
+    title: Assistant, thread, message and scratchpad writes took no erasure fence
+    invariants: [INV-IAM-04]
+    observed:
+      - apps/core/src/api/entities_api/services/assistants_service.py::update_assistant
+      - apps/core/src/api/entities_api/services/threads_service.py::create_thread
+      - apps/core/src/api/entities_api/services/message_service.py::create_message
+      - apps/core/src/api/entities_api/services/scratchpad_resource_service.py::create_scratchpad
+    impact: >-
+      A request that was still on its way when an account's quarantine committed changed the
+      account, and another account could add one that was being erased to a thread or share an
+      assistant with it.
+    remediation: >-
+      Take the fence in each writer's transaction, for the caller and for every user that the
+      write names, in the order user, receipt, resource.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 002 T026): each request writer calls fence_write (READ COMMITTED,
+      the user rows of the caller and the named users locked in one order, then the receipt); a
+      scratchpad note, which Redis holds, is checked before and after its write. The engine's own
+      write of a reply ends admitted work and takes none.
+    regression_tests:
+      - test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted
+      - test_iam.py::test_an_account_under_erasure_is_not_named_by_another_accounts_write
+      - test_iam.py::test_nothing_stays_that_is_written_to_a_scratchpad_of_an_account_under_erasure
+  - id: GAP-156
+    severity: medium
+    status: closed
+    title: Accepted fields were dropped without a word
+    invariants: [INV-CNV-13, INV-AGT-07]
+    observed:
+      - apps/core/src/api/entities_api/services/assistants_service.py::AssistantService
+      - apps/core/src/api/entities_api/services/message_service.py::MessageService
+    impact: >-
+      A webhook on an assistant, a mistyped id in a users list, any list of vector stores on an
+      assistant and the metadata, attachments and tool ids of the assistant message route were
+      accepted and not stored, and some answers repeated them as if they were; a list of content
+      parts on a message failed in the database with a 500.
+    remediation: >-
+      Store each field or refuse the request.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26: the webhook fields left the shared schemas and Core refuses them from
+      older ones; a users list with an unknown id and every non-empty list of vector stores answer
+      422; the assistant message route stores what it is sent; content that is not text answers
+      422.
+    regression_tests:
+      - test_assistants.py::test_no_webhook_is_accepted_and_dropped
+      - test_assistants.py::test_a_share_list_is_taken_whole_or_not_at_all
+      - test_assistants.py::test_a_store_list_is_refused_and_never_dropped
+      - test_conversation.py::test_the_assistant_message_route_stores_every_field_it_accepts
+      - test_conversation.py::test_a_list_of_parts_is_refused_and_not_a_failed_write

@@ -723,8 +723,8 @@ mutants:
     invariant: INV-CNV-01
     file: apps/core/src/api/entities_api/services/threads_service.py
     edits:
-      - find: "                db, list(thread.participant_ids or []), user_id\n"
-        replace: "                db, list(thread.participant_ids), user_id\n"
+      - find: "            named = list(thread.participant_ids or [])\n"
+        replace: "            named = list(thread.participant_ids)\n"
     tests: [test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator]
     rationale: A thread created without a participant list fails instead of holding its creator alone.
 
@@ -841,8 +841,8 @@ mutants:
     invariant: INV-AGT-01
     file: apps/core/src/api/entities_api/services/assistants_service.py
     edits:
-      - find: "        if db_asst.owner_id is None and is_associated:\n"
-        replace: "        if is_associated:\n"
+      - find: "        if db_asst.owner_id is not None and db_asst.owner_id == user_id:\n            return  # the owner: no association is read\n"
+        replace: "        if db_asst.owner_id == user_id or any(u.id == user_id for u in db_asst.users):\n            return\n"
     tests: [test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant]
     rationale: Users an assistant is shared with may change or delete it.
 
@@ -5909,10 +5909,10 @@ mutants:
     invariant: INV-AUT-06
     file: apps/core/src/api/entities_api/services/assistants_service.py
     edits:
-      - find: "                        VectorStore.id.in_(self._extract_ids(data[\"vector_stores\"])),\n                        VectorStore.user_id == user_id,\n"
-        replace: "                        VectorStore.id.in_(self._extract_ids(data[\"vector_stores\"])),\n"
+      - find: "            if data.get(\"vector_stores\"):\n"
+        replace: "            if data.get(\"vector_stores\"):\n                from src.api.entities_api.models.models import VectorStore\n\n                named = self._extract_ids(data[\"vector_stores\"])\n                db_asst.vector_stores = db.query(VectorStore).filter(VectorStore.id.in_(named)).all()\n            elif False:\n"
     tests: [test_execution_authority.py::test_an_assistant_update_never_reads_back_another_tenants_vector_store]
-    rationale: A vector store is found by its id alone, so another tenant's store is read back to the caller.
+    rationale: A named store is looked up by its id alone and answered, so another tenant's store is read back to the caller.
 
   - id: M-AUT07-01
     invariant: INV-AUT-07
@@ -6242,8 +6242,8 @@ mutants:
     invariant: INV-AUT-15
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "            if user_id is not None:\n                self._assert_thread_owner(db, thread_id, user_id)\n                self._assert_may_name_assistant(\n"
-        replace: "            if True:\n                self._assert_thread_owner(db, thread_id, user_id)\n                self._assert_may_name_assistant(\n"
+      - find: "                fence_write(db, user_id)\n                self._assert_thread_owner(db, thread_id, user_id)\n                self._assert_may_name_assistant(\n"
+        replace: "                fence_write(db, user_id)\n            if True:\n                self._assert_thread_owner(db, thread_id, user_id)\n                self._assert_may_name_assistant(\n"
     tests: [test_execution_authority_boundaries.py::test_the_engine_still_records_the_assistant_it_runs_for]
     rationale: The engine's own write is held to the caller's rule, although it carries no caller.
 

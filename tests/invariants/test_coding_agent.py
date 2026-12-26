@@ -2547,6 +2547,13 @@ def test_an_owners_erasure_removes_the_messages_that_wait_for_their_runs(
             for name in names:
                 keys.pop(name, None)
 
+        # The fence of a thread's history, which this account has none of.
+        def rpush(self, *args):
+            pass
+
+        def expire(self, *args):
+            pass
+
         def close(self):
             pass
 
@@ -3474,6 +3481,13 @@ def test_an_owners_erasure_removes_the_buffers_of_their_runs(db, make, monkeypat
         def delete(self, *names):
             for name in names:
                 keys.pop(name, None)
+
+        # The fence of a thread's history, which this account has none of.
+        def rpush(self, *args):
+            pass
+
+        def expire(self, *args):
+            pass
 
         def close(self):
             pass

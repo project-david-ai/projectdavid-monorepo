@@ -26,6 +26,15 @@ REDIS_HISTORY_TTL = int(os.getenv("REDIS_HISTORY_TTL_SECONDS", "3600"))
 HISTORY_LIMIT = 200
 HISTORY_STEP = 50
 
+#: How long after a deletion no copy of a thread's history is kept: longer than a load of one, or
+#: the transaction that deletes, takes. A load that read the thread before the deletion was
+#: committed could otherwise put the deleted text back (INV-CNV-10).
+DELETION_FENCE_SECONDS = 300
+
+
+def _fence_key(thread_id: str) -> str:
+    return f"thread:{thread_id}:history:deleted"
+
 
 def _kept(messages: List[Dict]) -> List[Dict]:
     """The end of a whole thread that the cache keeps: what appending each message leaves."""
@@ -50,6 +59,10 @@ class MessageCache:
     list that is there (RPUSHX) and never starts one. A list that expired would otherwise come
     back with that one message, and the model would be sent it as the whole conversation; as it
     is, the next read finds no list and loads the thread from the database (INV-CNV-10).
+
+    Something that is deleted from a thread leaves the copy too: the copy is dropped before the
+    deletion is committed, and for a while afterwards a list that is loaded is not kept
+    (``forget_deleted_sync``).
 
     This means:
       - Redis stays small regardless of how many images a thread has
@@ -146,11 +159,16 @@ class MessageCache:
                     await pipe.rpush(key, *serialized)
                 await pipe.expire(key, REDIS_HISTORY_TTL)
                 await pipe.execute()
+            # Looked for after the write: a deletion that began meanwhile takes the list back.
+            if await self.redis.lrange(_fence_key(thread_id), 0, -1):
+                await self.redis.delete(key)
         else:
             await run_tracked_sync(self.redis.delete, key)
             if serialized:
                 await run_tracked_sync(self.redis.rpush, key, *serialized)
             await run_tracked_sync(self.redis.expire, key, REDIS_HISTORY_TTL)
+            if await run_tracked_sync(self.redis.lrange, _fence_key(thread_id), 0, -1):
+                await run_tracked_sync(self.redis.delete, key)
 
     async def append_message(self, thread_id: str, message: Dict):
         key = self._cache_key(thread_id)
@@ -218,8 +236,21 @@ class MessageCache:
             if serialized:
                 self.redis.rpush(key, *serialized)
             self.redis.expire(key, REDIS_HISTORY_TTL)
+            # Looked for after the write: a deletion that began meanwhile takes the list back.
+            if self.redis.lrange(_fence_key(thread_id), 0, -1):
+                self.redis.delete(key)
         else:
             asyncio.run(self.set_history(thread_id, messages))
+
+    def forget_deleted_sync(self, thread_id: str) -> None:
+        """Drop the thread's copy because something of the thread is about to be deleted.
+
+        Call it before the deletion is committed, and do not delete when it raises.
+        """
+        fence = _fence_key(thread_id)
+        self.redis.rpush(fence, "deleted")
+        self.redis.expire(fence, DELETION_FENCE_SECONDS)
+        self.redis.delete(self._cache_key(thread_id))
 
     def delete_history_sync(self, thread_id: str):
         key = self._cache_key(thread_id)

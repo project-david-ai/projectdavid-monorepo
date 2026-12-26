@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 206 | 1 | 0 | 207 |
+| aggregate | 214 | 1 | 0 | 215 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 235 | 2 | 0 | 237 |
+| **all** | 243 | 2 | 0 | 245 |
 
-1384 test functions prove them, 146 gaps are registered (3 open, 143 closed) and 3322 mutants are required to be killed.
+1413 test functions prove them, 156 gaps are registered (3 open, 153 closed) and 3359 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -52,11 +52,12 @@ Protected (service) keys are never created, listed, revealed or revoked through 
 
 ### INV-IAM-04: aggregate User, enforced
 
-A user with an erasure receipt (pending or complete) admits no mutation (409), an unknown user is not found (404), and every mutation path takes this fence in its own transaction. The end of work admitted before the quarantine is not new work: an ingestion worker's acknowledgement and an inference attempt's terminal observation or proven recovery are still recorded while erasure is pending, and erasure waits for them (PI-18).
+A user with an erasure receipt (pending or complete) admits no mutation (409), an unknown user is not found (404), and every mutation path takes this fence in its own transaction, also for a user that it names, as a thread participant or a share target. A scratchpad note, which Redis holds, is checked before and after its write. The engine's own write of a reply ends admitted work. The end of work admitted before the quarantine is not new work: an ingestion worker's acknowledgement and an inference attempt's terminal observation or proven recovery are still recorded while erasure is pending, and erasure waits for them (PI-18).
 
-- Code: `apps/core/src/api/entities_api/services/erasure_state.py::require_mutable_user`
-- Tests: `test_iam.py::test_a_user_with_an_erasure_receipt_admits_no_mutation`, `test_iam.py::test_an_unknown_user_is_not_found_and_a_clean_user_is_mutable`, `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_mysql_meetings.py::test_a_deletion_begins_while_an_application_asks_for_the_account`, `test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works`
-- Mutants: M-IAM-11, M-IAM-12, M-IAM-44
+- Code: `apps/core/src/api/entities_api/services/erasure_state.py::require_mutable_user`, `apps/core/src/api/entities_api/services/erasure_state.py::fence_write`, `apps/core/src/api/entities_api/services/scratchpad_service.py::_keep_unless_erasing`
+- Tests: `test_iam.py::test_a_user_with_an_erasure_receipt_admits_no_mutation`, `test_iam.py::test_an_account_under_erasure_is_not_named_by_another_accounts_write`, `test_iam.py::test_an_unknown_user_is_not_found_and_a_clean_user_is_mutable`, `test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted`, `test_iam.py::test_nothing_stays_that_is_written_to_a_scratchpad_of_an_account_under_erasure`, `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_mysql_meetings.py::test_a_deletion_begins_while_an_application_asks_for_the_account`, `test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works`
+- Closed gaps: GAP-157 (medium)
+- Mutants: M-IAM-11, M-IAM-12, M-IAM-44, M-IAM04-01 to M-IAM04-07
 
 ### INV-IAM-05: aggregate AccountErasure, enforced
 
@@ -136,6 +137,42 @@ The hash of the service's own key is computed once. The one key that Core's own 
 - Closed gaps: GAP-83 (medium)
 - Mutants: M-IAM12-01 to M-IAM12-08
 
+### INV-IAM-13: aggregate AccountErasure, enforced
+
+An erasure that began can complete once the account's own work has ended: no record of another account holds it open. A Run that another account made on an assistant or a thread of the erased account, also after the share was taken back, keeps its record, without the tool declarations and resources that it had copied from an assistant that goes.
+
+- Code: `apps/core/src/api/entities_api/services/account_erasure.py::erase_user`, `apps/core/src/api/entities_api/services/erasure_content.py::erase_shared_content`
+- Tests: `test_erasure_content.py::test_a_run_of_another_account_on_the_owners_thread_holds_no_erasure_open`, `test_erasure_content.py::test_an_erasure_completes_although_another_account_ran_the_shared_assistant`
+- Closed gaps: GAP-150 (high)
+- Mutants: M-IAM13-01 to M-IAM13-03
+
+### INV-IAM-14: aggregate User, enforced
+
+A read of a thread tells a caller no profile but their own: every other participant is shown by id alone, so naming a user's id in a thread tells nobody that user's email address or name.
+
+- Code: `apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed`
+- Tests: `test_erasure_content.py::test_naming_a_user_in_a_thread_tells_nobody_their_email_or_name`
+- Closed gaps: GAP-154 (high)
+- Mutants: M-IAM14-01
+
+### INV-IAM-15: aggregate User, enforced
+
+No flow that takes an external identity, a verified email address included, returns a credential of an administrator or changes an administrator's account: provisioning answers 409.
+
+- Code: `apps/core/src/api/entities_api/services/admin_provisioning_service.py::ensure_user_api_key`
+- Tests: `test_iam.py::test_provisioning_never_gives_the_credential_of_an_administrator`
+- Closed gaps: GAP-158 (medium)
+- Mutants: M-IAM15-01
+
+### INV-IAM-16: aggregate AccountErasure, enforced
+
+After an erasure nobody can read, or send to a model, what only the erased account wrote. Its messages, the replies and tool outputs of its Runs, the metadata and tool resources of its threads and its assistants, shared or not, are removed. A thread that another account takes part in, wrote in or ran on is kept with the other accounts' messages, managed by nobody (INV-CNV-01), and the retention purge takes it a stated time after the erasure, not after the thread was made. No history of a thread that it took from is kept in Redis.
+
+- Code: `apps/core/src/api/entities_api/services/erasure_content.py::holdings`, `apps/core/src/api/entities_api/services/erasure_content.py::erase_shared_content`, `apps/core/src/api/entities_api/services/account_erasure.py::erase_user`, `apps/core/src/api/entities_api/services/message_service.py::submit_tool_output_internal`, `apps/core/src/api/entities_api/services/native_execution_service.py::submit_tool_output`, `apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_orphaned_threads`
+- Tests: `test_erasure_content.py::test_a_kept_thread_holds_nothing_that_only_the_erased_account_wrote`, `test_erasure_content.py::test_a_kept_thread_is_purged_a_stated_time_after_the_erasure`, `test_erasure_content.py::test_an_erasure_completes_although_another_account_ran_the_shared_assistant`, `test_erasure_content.py::test_the_purge_passes_over_batches_of_threads_that_are_not_due`, `test_erasure_content.py::test_the_tool_outputs_of_an_erased_accounts_runs_leave_another_accounts_thread`, `test_erasure_content.py::test_the_tool_outputs_that_core_writes_record_their_run`, `test_prompt_cache.py::test_a_tool_message_of_a_chat_records_its_run`, `test_prompt_cache.py::test_an_erasure_fences_the_histories_that_it_takes_from`
+- Closed gaps: GAP-159 (high)
+- Mutants: M-IAM16-01 to M-IAM16-10
+
 ### PI-02: process across identity, runs, ledger, accounting, enforced
 
 Account erasure starts with a durable quarantine: one idempotent transaction writes the pending receipt and revokes every key (protected ones included) without deleting data, after which authentication, run admission, ledger admission and accounting all refuse new work for that account while other tenants are unaffected.
@@ -162,12 +199,12 @@ Aggregates: Thread, Scratchpad.
 
 ### INV-CNV-01: aggregate Thread, enforced
 
-Ownership of a thread is fixed at creation (the creator, who is also a participant) and cannot be reassigned. Only the owner changes or deletes the thread, every accepted change is persisted (the metadata sent at creation, and later the metadata, tool resources and participant list the owner sends), and reads report the owner.
+Ownership of a thread is fixed at creation (the creator, who is also a participant) and cannot be reassigned. Only the owner changes or deletes the thread, posts on it and runs on it; a thread without an owner (its owner was erased, or it never had one) is managed by nobody, and its participants only read it. Every accepted change is persisted (the metadata sent at creation, and later the metadata, tool resources and participant list the owner sends), and reads report the owner.
 
-- Code: `apps/core/src/api/entities_api/services/threads_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/threads_service.py::create_thread`, `apps/core/src/api/entities_api/services/threads_service.py::update_thread`, `apps/core/src/api/entities_api/services/threads_service.py::_resolve_participants`, `apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed`
-- Tests: `test_conversation.py::test_a_participant_list_sent_with_an_update_is_stored`, `test_conversation.py::test_a_thread_keeps_the_metadata_it_is_created_with`, `test_conversation.py::test_an_update_applies_only_the_fields_of_the_update_schema`, `test_conversation.py::test_every_accepted_thread_update_is_persisted`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_conversation.py::test_the_create_route_answers_a_refused_participant_list_with_its_refusal`, `test_conversation.py::test_the_detailed_thread_read_reports_the_owner`, `test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator`, `test_mysql_meetings.py::test_the_deletion_of_a_thread_meets`, `test_mysql_meetings.py::test_the_deletion_of_a_thread_meets_the_cancel_of_its_run`
-- Closed gaps: GAP-11 (medium), GAP-12 (low), GAP-78 (medium)
-- Mutants: M-CNV-01, M-CNV-02, M-CNV-20 to M-CNV-27, M-CNV-29, M-CNV-30
+- Code: `apps/core/src/api/entities_api/services/threads_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/threads_service.py::create_thread`, `apps/core/src/api/entities_api/services/threads_service.py::update_thread`, `apps/core/src/api/entities_api/services/threads_service.py::_resolve_participants`, `apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed`, `apps/core/migrations/versions/5c2e9a1f7b34_backfill_resource_owners.py::backfill`
+- Tests: `test_conversation.py::test_a_participant_list_sent_with_an_update_is_stored`, `test_conversation.py::test_a_thread_keeps_the_metadata_it_is_created_with`, `test_conversation.py::test_an_update_applies_only_the_fields_of_the_update_schema`, `test_conversation.py::test_every_accepted_thread_update_is_persisted`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_conversation.py::test_the_create_route_answers_a_refused_participant_list_with_its_refusal`, `test_conversation.py::test_the_detailed_thread_read_reports_the_owner`, `test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator`, `test_erasure_content.py::test_a_thread_without_an_owner_is_managed_by_nobody`, `test_erasure_content.py::test_the_migration_gives_an_owner_only_where_it_is_certain`, `test_mysql_meetings.py::test_the_deletion_of_a_thread_meets`, `test_mysql_meetings.py::test_the_deletion_of_a_thread_meets_the_cancel_of_its_run`
+- Closed gaps: GAP-11 (medium), GAP-12 (low), GAP-78 (medium), GAP-151 (high)
+- Mutants: M-CNV-01, M-CNV-02, M-CNV-20 to M-CNV-27, M-CNV-29, M-CNV-30, M-CNV01-01
 
 ### INV-CNV-02: aggregate Thread, enforced
 
@@ -238,12 +275,12 @@ A thread has at most one scratchpad, created and read only by the thread owner.
 
 ### INV-CNV-10: aggregate Thread, enforced
 
-The history that Redis holds of a thread is the thread's own, whole or its end. A read that finds none loads the thread from the database and stores it; a message that is written while none is held is left to that read and never begins a history, so a list that expired does not come back with one message, which a model would be sent as the whole conversation. The list holds at most two hundred messages, and the oldest fifty go at once when there would be more (INV-RUN-08).
+The history that Redis holds of a thread is the thread's own, whole or its end. A read that finds none loads the thread from the database and stores it; a message that is written while none is held is left to that read and never begins a history, so a list that expired does not come back with one message, which a model would be sent as the whole conversation. The list holds at most two hundred messages, and the oldest fifty go at once when there would be more (INV-RUN-08). A deleted message leaves the held history before the deletion is committed, for a time after it no history that was loaded is kept, and while the history cannot be dropped nothing is deleted (503).
 
-- Code: `apps/core/src/api/entities_api/cache/message_cache.py::MessageCache`
-- Tests: `test_prompt_cache.py::test_a_conversation_is_whole_again_after_a_pause`, `test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while`, `test_prompt_cache.py::test_no_message_begins_a_history_and_every_one_goes_on_with_it`
-- Closed gaps: GAP-89 (medium)
-- Mutants: M-CNV10-01 to M-CNV10-06
+- Code: `apps/core/src/api/entities_api/cache/message_cache.py::MessageCache`, `apps/core/src/api/entities_api/services/message_service.py::delete_message`
+- Tests: `test_prompt_cache.py::test_a_conversation_is_whole_again_after_a_pause`, `test_prompt_cache.py::test_a_deleted_message_leaves_the_history_that_a_model_is_sent`, `test_prompt_cache.py::test_a_history_loaded_while_a_message_is_deleted_is_not_kept`, `test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while`, `test_prompt_cache.py::test_no_message_begins_a_history_and_every_one_goes_on_with_it`, `test_prompt_cache.py::test_nothing_is_deleted_while_the_history_cannot_be_dropped`
+- Closed gaps: GAP-89 (medium), GAP-153 (high)
+- Mutants: M-CNV10-01 to M-CNV10-08
 
 ### INV-CNV-11: aggregate Thread, enforced
 
@@ -253,6 +290,24 @@ A reply that the engine writes is not lost to a fault of the database that passe
 - Tests: `test_coding_model_calls.py::test_a_reply_outlasts_a_short_fault_of_the_store`, `test_conversation.py::test_a_caller_over_http_is_told_at_once`, `test_conversation.py::test_a_reply_is_stored_once_through_a_fault_that_passes`, `test_conversation.py::test_a_reply_is_stored_when_the_first_read_meets_a_dead_connection`, `test_conversation.py::test_a_reply_that_cannot_be_stored_is_given_up`
 - Mutants: M-CNV-31 to M-CNV-35
 
+### INV-CNV-12: aggregate Thread, enforced
+
+A thread's history is read and deleted through an index of the messages by thread and sequence number: the work of one thread does not grow with the messages of all others, and on MySQL it locks the rows of no other thread.
+
+- Code: `packages/orm/src/projectdavid_orm/projectdavid_orm/models.py::Message`, `apps/core/migrations/versions/8d41b6c0f2a9_index_messages_by_thread.py::upgrade`
+- Tests: `test_conversation.py::test_a_threads_history_is_read_and_deleted_through_an_index`, `test_conversation.py::test_mysql_reads_and_deletes_a_threads_history_through_the_index`
+- Closed gaps: GAP-155 (high)
+- Mutants: M-CNV12-01
+
+### INV-CNV-13: aggregate Thread, enforced
+
+A route that writes a message or a tool output stores every field it accepts, or refuses the request: content that is not text is refused with 422, and the assistant message route keeps the metadata, attachments and tool ids it is sent, under the same checks as the message route.
+
+- Code: `apps/core/src/api/entities_api/services/message_service.py::MessageService`, `apps/core/src/api/entities_api/routers/messages_router.py::save_assistant_message`
+- Tests: `test_conversation.py::test_a_list_of_parts_is_refused_and_not_a_failed_write`, `test_conversation.py::test_the_assistant_message_route_stores_every_field_it_accepts`
+- Closed gaps: GAP-156 (medium)
+- Mutants: M-CNV13-01 to M-CNV13-03
+
 ## Agent configuration (`agent`)
 
 Spec: [`004-agent-configuration`](../../../specs/004-agent-configuration/spec.md).
@@ -261,11 +316,12 @@ Aggregates: Assistant.
 
 ### INV-AGT-01: aggregate Assistant, enforced
 
-Only the owner reads, changes, shares or deletes an assistant; a soft-deleted assistant is gone for every user API.
+Only the owner reads, changes, shares or deletes an assistant; a soft-deleted assistant is gone for every user API. An assistant without an owner is managed by nobody and is in nobody's list: a share lets its users run it and never gives them its ownership.
 
-- Code: `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`
-- Tests: `test_assistants.py::test_a_soft_deleted_assistant_is_gone_for_every_user_api`, `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`
-- Mutants: M-AGT-01
+- Code: `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/assistants_service.py::summary_query`, `apps/core/src/api/entities_api/services/assistant_access.py::assert_assistant_access`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_assert_assistant_owner`, `apps/core/migrations/versions/5c2e9a1f7b34_backfill_resource_owners.py::backfill`
+- Tests: `test_assistants.py::test_a_soft_deleted_assistant_is_gone_for_every_user_api`, `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`, `test_erasure_content.py::test_an_assistant_without_an_owner_is_managed_by_nobody`, `test_erasure_content.py::test_the_migration_gives_an_owner_only_where_it_is_certain`
+- Closed gaps: GAP-151 (high)
+- Mutants: M-AGT-01, M-AGT01-01, M-AGT01-02
 
 ### INV-AGT-02: aggregate Assistant, enforced
 
@@ -299,6 +355,24 @@ Auto max tokens (no cap on a model turn) is stored as SQL NULL and never replace
 - Tests: `test_assistants.py::test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept`, `test_assistants.py::test_the_playground_assistant_starts_on_auto_max_tokens`
 - Closed gaps: GAP-26 (medium)
 - Mutants: M-AGT-06, M-AGT-07
+
+### INV-AGT-06: aggregate Assistant, enforced
+
+An update that is accepted leaves the assistant readable by the API and by the engine: a field that must have a value is refused when it is sent as null (422, nothing is stored), and a row that holds such a null from before is read with the default.
+
+- Code: `apps/core/src/api/entities_api/services/assistants_service.py::update_assistant`, `apps/core/src/api/entities_api/services/assistants_service.py::map_to_read_model`
+- Tests: `test_assistants.py::test_a_null_that_an_earlier_update_stored_is_read_with_the_default`, `test_assistants.py::test_no_update_field_set_to_null_leaves_an_assistant_unreadable`
+- Closed gaps: GAP-152 (high)
+- Mutants: M-AGT06-01, M-AGT06-02
+
+### INV-AGT-07: aggregate Assistant, enforced
+
+A create or an update of an assistant stores what it accepts, or refuses the request and changes nothing: a webhook value, a users list that names an account that does not exist and a list of vector stores (none is kept) answer 422.
+
+- Code: `apps/core/src/api/entities_api/services/assistants_service.py::AssistantService`, `packages/common/src/projectdavid_common/schemas/assistants_schema.py::AssistantCreate`
+- Tests: `test_assistants.py::test_a_share_list_is_taken_whole_or_not_at_all`, `test_assistants.py::test_a_store_list_is_refused_and_never_dropped`, `test_assistants.py::test_no_webhook_is_accepted_and_dropped`
+- Closed gaps: GAP-156 (medium)
+- Mutants: M-AGT07-01 to M-AGT07-04
 
 ## Run execution (`runs`)
 
@@ -2156,4 +2230,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 143 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 153 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

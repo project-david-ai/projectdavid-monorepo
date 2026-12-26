@@ -946,6 +946,8 @@ class OrchestratorCore(
         self._ledger_actor_id = None
         self.ephemeral_supervisor_id = None
         self._active_run_id = run_id
+        # Every tool message that this Run writes records it (INV-IAM-16).
+        self._native_exec.run_id = run_id
         # The context builder resolves the effective role after the provider
         # has loaded the Assistant. Keep the turn policy request-scoped.
         self._research_turn_number = None

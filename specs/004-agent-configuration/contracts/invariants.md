@@ -11,16 +11,16 @@ Aggregates: Assistant.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 5 | 0 | 0 | 5 |
-| **all** | 5 | 0 | 0 | 5 |
+| aggregate | 7 | 0 | 0 | 7 |
+| **all** | 7 | 0 | 0 | 7 |
 
-10 test functions prove them, 0 open gaps touch them (1 closed) and 7 mutants are required to be killed.
+17 test functions prove them, 0 open gaps touch them (4 closed) and 15 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_assistants.py
+python -m pytest test_assistants.py test_erasure_content.py
 python mutation/run_kill_list.py --context agent
 python -m pytest test_registry.py
 ```
@@ -31,11 +31,12 @@ The first command runs the modules that hold this context's proofs, the second a
 
 ### INV-AGT-01: aggregate Assistant, enforced
 
-Only the owner reads, changes, shares or deletes an assistant; a soft-deleted assistant is gone for every user API.
+Only the owner reads, changes, shares or deletes an assistant; a soft-deleted assistant is gone for every user API. An assistant without an owner is managed by nobody and is in nobody's list: a share lets its users run it and never gives them its ownership.
 
-- Code: `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`
-- Tests: `test_assistants.py::test_a_soft_deleted_assistant_is_gone_for_every_user_api`, `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`
-- Mutants: M-AGT-01
+- Code: `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/assistants_service.py::summary_query`, `apps/core/src/api/entities_api/services/assistant_access.py::assert_assistant_access`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_assert_assistant_owner`, `apps/core/migrations/versions/5c2e9a1f7b34_backfill_resource_owners.py::backfill`
+- Tests: `test_assistants.py::test_a_soft_deleted_assistant_is_gone_for_every_user_api`, `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`, `test_erasure_content.py::test_an_assistant_without_an_owner_is_managed_by_nobody`, `test_erasure_content.py::test_the_migration_gives_an_owner_only_where_it_is_certain`
+- Closed gaps: GAP-151 (high)
+- Mutants: M-AGT-01, M-AGT01-01, M-AGT01-02
 
 ### INV-AGT-02: aggregate Assistant, enforced
 
@@ -70,6 +71,24 @@ Auto max tokens (no cap on a model turn) is stored as SQL NULL and never replace
 - Closed gaps: GAP-26 (medium)
 - Mutants: M-AGT-06, M-AGT-07
 
+### INV-AGT-06: aggregate Assistant, enforced
+
+An update that is accepted leaves the assistant readable by the API and by the engine: a field that must have a value is refused when it is sent as null (422, nothing is stored), and a row that holds such a null from before is read with the default.
+
+- Code: `apps/core/src/api/entities_api/services/assistants_service.py::update_assistant`, `apps/core/src/api/entities_api/services/assistants_service.py::map_to_read_model`
+- Tests: `test_assistants.py::test_a_null_that_an_earlier_update_stored_is_read_with_the_default`, `test_assistants.py::test_no_update_field_set_to_null_leaves_an_assistant_unreadable`
+- Closed gaps: GAP-152 (high)
+- Mutants: M-AGT06-01, M-AGT06-02
+
+### INV-AGT-07: aggregate Assistant, enforced
+
+A create or an update of an assistant stores what it accepts, or refuses the request and changes nothing: a webhook value, a users list that names an account that does not exist and a list of vector stores (none is kept) answer 422.
+
+- Code: `apps/core/src/api/entities_api/services/assistants_service.py::AssistantService`, `packages/common/src/projectdavid_common/schemas/assistants_schema.py::AssistantCreate`
+- Tests: `test_assistants.py::test_a_share_list_is_taken_whole_or_not_at_all`, `test_assistants.py::test_a_store_list_is_refused_and_never_dropped`, `test_assistants.py::test_no_webhook_is_accepted_and_dropped`
+- Closed gaps: GAP-156 (medium)
+- Mutants: M-AGT07-01 to M-AGT07-04
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -81,6 +100,9 @@ No open gap: the code upholds every invariant of this context.
 | Gap | Severity | Invariants | Title | Resolution | Regression tests |
 |---|---|---|---|---|---|
 | GAP-26 | medium | INV-AGT-05 | The Playground assistant was created with a 2048-token cap that counts hidden reasoning | Closed 2026-12-14: `bootstrap_playground_assistant` creates the row with `max_tokens=null()`, so a new Playground assistant starts on Auto and the provider's own limit applies (the workers send no `max_tokens` for a None cap). The owner can still set a cap, and clear it, through the protected key. It changes new rows only: a Playground assistant that was created before keeps its stored 2048 until its owner clears the cap in the assistant's parameters, and no data migration was made. The Bedrock managed Qwen worker keeps its own default for an assistant on Auto (`min(2048, the model's completion cap)`). | `test_assistants.py::test_the_playground_assistant_starts_on_auto_max_tokens`, `test_assistants.py::test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept` |
+| GAP-151 | high | INV-CNV-01, INV-AGT-01 | A resource without an owner belongs to everyone it is shared with | Closed 2026-12-26 (spec 003 T033, spec 004 T011): the fallbacks are gone (403 for a participant or a shared user, 404 for anyone else; a share still carries the use of an assistant), and migration 5c2e9a1f7b34 gives a resource with one participant or user that user as its owner where no account was ever erased. | `test_erasure_content.py::test_a_thread_without_an_owner_is_managed_by_nobody`, `test_erasure_content.py::test_an_assistant_without_an_owner_is_managed_by_nobody`, `test_erasure_content.py::test_the_migration_gives_an_owner_only_where_it_is_certain` |
+| GAP-152 | high | INV-AGT-06 | An explicit null in an update leaves an assistant unreadable | Closed 2026-12-26 (spec 004 T010): such a null answers 422 and stores nothing; a row that holds one is read with the default. | `test_assistants.py::test_no_update_field_set_to_null_leaves_an_assistant_unreadable`, `test_assistants.py::test_a_null_that_an_earlier_update_stored_is_read_with_the_default` |
+| GAP-156 | medium | INV-CNV-13, INV-AGT-07 | Accepted fields were dropped without a word | Closed 2026-12-26: the webhook fields left the shared schemas and Core refuses them from older ones; a users list with an unknown id and every non-empty list of vector stores answer 422; the assistant message route stores what it is sent; content that is not text answers 422. | `test_assistants.py::test_no_webhook_is_accepted_and_dropped`, `test_assistants.py::test_a_share_list_is_taken_whole_or_not_at_all`, `test_assistants.py::test_a_store_list_is_refused_and_never_dropped`, `test_conversation.py::test_the_assistant_message_route_stores_every_field_it_accepts`, `test_conversation.py::test_a_list_of_parts_is_refused_and_not_a_failed_write` |
 
 ## Required mutants
 
@@ -95,3 +117,11 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AGT-05 | INV-AGT-04 | `apps/core/src/api/entities_api/services/mcp_tool_config.py` | A generic assistant update may rewrite an MCP-managed tool. | `test_a_generic_update_never_alters_or_drops_mcp_managed_tools` |
 | M-AGT-06 | INV-AGT-05 | `apps/core/src/api/entities_api/services/assistants_service.py` | The Playground row is created with a plain None, which becomes the column default of 2048, so every Playground answer is capped and a thinking model can spend the cap before its first word. | `test_the_playground_assistant_starts_on_auto_max_tokens` |
 | M-AGT-07 | INV-AGT-05 | `apps/core/src/api/entities_api/services/assistants_service.py` | An assistant created on Auto explicitly is stored with the column default instead, so the cap that its owner declined is back. | `test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept` |
+| M-AGT01-01 | INV-AGT-01 | `apps/core/src/api/entities_api/services/assistants_service.py` | Every shared user of an assistant without an owner manages it. | `test_an_assistant_without_an_owner_is_managed_by_nobody` |
+| M-AGT01-02 | INV-AGT-01 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | Every shared user of an assistant without an owner attaches MCP servers to it. | `test_an_assistant_without_an_owner_is_managed_by_nobody` |
+| M-AGT06-01 | INV-AGT-06 | `apps/core/src/api/entities_api/services/assistants_service.py` | An explicit null is committed and leaves the assistant unreadable. | `test_no_update_field_set_to_null_leaves_an_assistant_unreadable` |
+| M-AGT06-02 | INV-AGT-06 | `apps/core/src/api/entities_api/services/assistants_service.py` | A row that an earlier update left with a null cannot be read. | `test_a_null_that_an_earlier_update_stored_is_read_with_the_default` |
+| M-AGT07-01 | INV-AGT-07 | `apps/core/src/api/entities_api/services/assistants_service.py` | A webhook from an older schema is accepted and dropped. | `test_no_webhook_is_accepted_and_dropped` |
+| M-AGT07-02 | INV-AGT-07 | `apps/core/src/api/entities_api/services/assistants_service.py` | A mistyped id removes the shares the list meant to keep. | `test_a_share_list_is_taken_whole_or_not_at_all` |
+| M-AGT07-03 | INV-AGT-07 | `apps/core/src/api/entities_api/services/assistants_service.py` | A list of stores is accepted and nothing keeps it. | `test_a_store_list_is_refused_and_never_dropped` |
+| M-AGT07-04 | INV-AGT-07 | `packages/common/src/projectdavid_common/schemas/assistants_schema.py` | The create schema takes a webhook and drops it. | `test_no_webhook_is_accepted_and_dropped` |

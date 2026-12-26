@@ -1,7 +1,7 @@
 import json
 import time
 from copy import deepcopy
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 from projectdavid_common import UtilsInterface, ValidationInterface
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import Message, Thread, User
 from src.api.entities_api.services import coding_git, coding_workspaces
+from src.api.entities_api.services.erasure_state import fence_write, refuse_erasing
 from src.api.entities_api.utilities.cache_utils import get_sync_message_cache
 
 logging_utility = LoggingUtility()
@@ -53,16 +54,13 @@ class ThreadService:
         A participant already knows the thread exists and may read it, so a
         participant who is not the owner is told the truth (403).
 
-        Fast path: owner_id column (add via migration to unlock this).
-        Fallback:  thread_participants association table (works today,
-                   remove once owner_id is NOT NULL and back-filled).
+        A thread without an owner, such as one that the erasure of its owner kept
+        for its participants, is changed, deleted and run on by nobody
+        (INV-CNV-01): a right to read never becomes a right to manage.
         """
         if db_thread.owner_id is not None:
             if db_thread.owner_id == user_id:
                 return
-        elif user_id in {u.id for u in db_thread.participants}:
-            # Fallback during back-fill window.
-            return
 
         if ThreadService._is_reader(db_thread, user_id):
             raise HTTPException(
@@ -96,9 +94,10 @@ class ThreadService:
         """Create a new thread, record the creator as owner, and attach participants."""
         # A thread created without participants has only its creator.
         with SessionLocal() as db:
-            participants = self._resolve_participants(
-                db, list(thread.participant_ids or []), user_id
-            )
+            named = list(thread.participant_ids or [])
+            fence_write(db, user_id, named)
+            participants = self._resolve_participants(db, named, user_id)
+            refuse_erasing(db, named)
 
             db_thread = Thread(
                 id=UtilsInterface.IdentifierService.generate_thread_id(),
@@ -115,7 +114,7 @@ class ThreadService:
 
             db.commit()
             db.refresh(db_thread)
-            return self._create_thread_read_detailed(db_thread)
+            return self._create_thread_read_detailed(db_thread, user_id)
 
     def get_thread(
         self,
@@ -127,7 +126,7 @@ class ThreadService:
         with SessionLocal() as db:
             db_thread = self._get_thread_or_404(thread_id, db)
             self._assert_reader(db_thread, user_id)
-            return self._create_thread_read_detailed(db_thread)
+            return self._create_thread_read_detailed(db_thread, user_id)
 
     def delete_thread(
         self,
@@ -137,6 +136,7 @@ class ThreadService:
         logging_utility.info("Deleting thread and clearing history: %s", thread_id)
         with SessionLocal() as db:
             try:
+                fence_write(db, user_id)
                 # Locked, so that a second request to delete it waits and then finds it gone.
                 db_thread = self._get_thread_or_404(thread_id, db, lock=True)
 
@@ -214,6 +214,7 @@ class ThreadService:
         user_id: str,  # ← NEW
     ) -> validator.ThreadReadDetailed:
         with SessionLocal() as db:
+            fence_write(db, user_id)
             db_thread = self._get_thread_or_404(thread_id, db)
 
             # ── Ownership check ──────────────────────────────────────────────
@@ -230,7 +231,7 @@ class ThreadService:
             db_thread.meta_data = merged_metadata
             db.commit()
             db.refresh(db_thread)
-            return self._create_thread_read_detailed(db_thread)
+            return self._create_thread_read_detailed(db_thread, user_id)
 
     def update_thread(
         self,
@@ -242,12 +243,14 @@ class ThreadService:
         logging_utility.info(f"Update data: {thread_update.dict()}")
 
         with SessionLocal() as db:
+            update_data = thread_update.dict(exclude_unset=True)
+            named = list(update_data.get("participant_ids") or [])
+            fence_write(db, user_id, named)
             db_thread = self._get_thread_or_404(thread_id, db)
 
             # ── Ownership check ──────────────────────────────────────────────
             self._assert_owner(db_thread, user_id)
-
-            update_data = thread_update.dict(exclude_unset=True)
+            refuse_erasing(db, named)
 
             if "meta_data" in update_data and update_data["meta_data"] is not None:
                 # Thread.meta_data is a plain JSON column: mutating the stored dict in
@@ -274,7 +277,7 @@ class ThreadService:
             db.commit()
             db.refresh(db_thread)
             logging_utility.info(f"Successfully updated thread with id: {thread_id}")
-            return self._create_thread_read_detailed(db_thread)
+            return self._create_thread_read_detailed(db_thread, user_id)
 
     # ──────────────────────────────────────────────────────────
     # Internal helpers
@@ -364,10 +367,17 @@ class ThreadService:
         )
 
     def _create_thread_read_detailed(
-        self, db_thread: Thread
+        self, db_thread: Thread, viewer_id: Optional[str] = None
     ) -> validator.ThreadReadDetailed:
+        # A user's email and name go to that user alone: naming somebody's id in a thread
+        # must not tell their profile (INV-IAM-14). Administrators read profiles through
+        # the users routes.
         participants = [
-            ValidationInterface.UserBase.from_orm(user)
+            (
+                ValidationInterface.UserBase.from_orm(user)
+                if user.id == viewer_id
+                else ValidationInterface.UserBase(id=user.id)
+            )
             for user in db_thread.participants
         ]
         return validator.ThreadReadDetailed(

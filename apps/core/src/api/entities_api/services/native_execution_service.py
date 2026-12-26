@@ -224,12 +224,18 @@ class NativeExecutionService:
     stays secure and lightweight.
     """
 
+    #: The Run that the engine of this service executes (see ``__init__``).
+    run_id: Optional[str] = None
+
     def __init__(self):
         # The harness session of the Agent Mode Run that the engine of this service executes,
         # set by the engine while it holds the session (spec 014). Every write below that
         # changes a Run or an Action carries its attempt, so that a worker that a newer
         # attempt superseded cannot land a write. None for ordinary chat.
         self.harness = None
+        # The Run that the engine of this service executes, set by the engine for the length
+        # of the Run and recorded on every tool message that it writes (INV-IAM-16).
+        self.run_id = None
         self.action_svc = ActionService()
         self.assistant_svc = AssistantService()
         self.run_svc = RunService()
@@ -1247,7 +1253,7 @@ class NativeExecutionService:
             **(
                 {"run_id": harness.run_id, "harness_epoch_id": harness.epoch_id}
                 if harness is not None
-                else {}
+                else {"run_id": self.run_id} if self.run_id else {}
             ),
         )
 

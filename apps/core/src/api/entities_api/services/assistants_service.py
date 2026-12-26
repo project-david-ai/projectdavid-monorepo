@@ -13,7 +13,7 @@ from projectdavid import Entity
 from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_orm.projectdavid_orm.models import AssistantMcpTool
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, not_, null, or_, select, union_all
+from sqlalchemy import and_, func, not_, null, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from src.api.entities_api.clients.bedrock_models import (
@@ -22,9 +22,13 @@ from src.api.entities_api.clients.bedrock_models import (
     validate_reasoning_effort,
 )
 from src.api.entities_api.db.database import SessionLocal
-from src.api.entities_api.models.models import Assistant, User, VectorStore
+from src.api.entities_api.models.models import Assistant, User
 from src.api.entities_api.services import coding_tool
-from src.api.entities_api.services.erasure_state import require_mutable_user
+from src.api.entities_api.services.erasure_state import (
+    fence_write,
+    refuse_erasing,
+    require_mutable_user,
+)
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.mcp_tool_config import (
     merge_user_tools_preserving_managed,
@@ -36,6 +40,52 @@ validator = ValidationInterface()
 
 Mode = Literal["standard", "autonomous"]
 MAX_CURSOR = 512
+
+#: What an update may never set to null: each would leave the assistant unreadable or without
+#: what every Run needs. An empty list empties ``tools`` and ``users`` (a list of
+#: ``vector_stores`` other than the empty one is refused: none is kept, INV-AGT-07);
+#: ``description``, ``instructions``, ``meta_data``, ``tool_resources``, ``max_tokens`` (Auto)
+#: and ``reasoning_effort`` (the model's default) may be null (INV-AGT-06).
+NEVER_NULL = (
+    "name",
+    "model",
+    "top_p",
+    "temperature",
+    "response_format",
+    "max_turns",
+    "agent_mode",
+    "web_access",
+    "deep_research",
+    "engineer",
+    "decision_telemetry",
+    "tools",
+    "users",
+    "vector_stores",
+)
+
+#: What a row that holds a null for one of them is read with: an update stored such nulls before
+#: they were refused.
+READ_WITH = {
+    "model": "",
+    "top_p": 1.0,
+    "temperature": 1.0,
+    "response_format": "auto",
+    "max_turns": 1,
+}
+#: Fields of the schemas of older releases of projectdavid-common that no assistant keeps and
+#: that nothing sends to: refused, never accepted and dropped (INV-AGT-07).
+UNKEPT_FIELDS = ("webhook_url", "webhook_secret")
+
+
+def _refuse_unkept(values: dict) -> None:
+    sent = sorted(name for name in UNKEPT_FIELDS if values.get(name))
+    if sent:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Assistants have no webhooks; leave {', '.join(sent)} out.",
+        )
+
+
 PLAYGROUND_ASSISTANT_PREFIX = "asst_playground_"
 
 
@@ -175,9 +225,12 @@ def summary_query(
     filters: SummaryFilters,
     is_protected_key: bool = False,
 ):
-    """Build a bounded, projected query without loading ORM relationships."""
+    """Build a bounded, projected query without loading ORM relationships.
+
+    The assistants that the caller owns, and no other: one without an owner is in nobody's
+    inventory (INV-AGT-01).
+    """
     a = Assistant.__table__
-    assoc = Assistant.users.property.secondary
 
     columns = [a.c[name] for name in AssistantSummary.model_fields]
     visibility = a.c.is_protected.is_(False)
@@ -228,46 +281,11 @@ def summary_query(
             )
         )
 
-    order = (a.c.created_at.desc(), a.c.id.desc())
-    cap = filters.limit + 1
-
-    # Separate disjoint ownership branches so canonical reads can use
-    # the owner/order index and legacy reads can start at associations.
-    owned = (
+    return (
         select(*columns)
         .where(a.c.owner_id == user_id, *conditions)
-        .order_by(*order)
-        .limit(cap)
-        .subquery()
-    )
-
-    legacy = (
-        select(*columns)
-        .select_from(
-            assoc.join(
-                a,
-                a.c.id == assoc.c.assistant_id,
-            )
-        )
-        .where(
-            assoc.c.user_id == user_id,
-            a.c.owner_id.is_(None),
-            *conditions,
-        )
-        .order_by(*order)
-        .limit(cap)
-        .subquery()
-    )
-
-    merged = union_all(select(owned), select(legacy)).subquery()
-
-    return (
-        select(merged)
-        .order_by(
-            merged.c.created_at.desc(),
-            merged.c.id.desc(),
-        )
-        .limit(cap)
+        .order_by(a.c.created_at.desc(), a.c.id.desc())
+        .limit(filters.limit + 1)
     )
 
 
@@ -306,10 +324,9 @@ class AssistantService:
         the assistant is shared with knows it exists and may use it, so sharing
         without ownership is told the truth (403).
 
-        Back-fill window: if owner_id is still NULL (migration not yet
-        settled) we fall back to checking the many-to-many relationship.
-        Once the back-fill follow-up migration sets owner_id NOT NULL,
-        the fallback branch can be removed.
+        An assistant without an owner is read, changed, shared and deleted
+        through the management API by nobody (INV-AGT-01): a share carries the
+        use of an assistant and never becomes its ownership.
         """
         # Protected assistants are not manageable through ordinary user APIs.
         # Keep this guard separate from trusted internal execution retrieval.
@@ -320,8 +337,6 @@ class AssistantService:
             return  # the owner: no association is read
 
         is_associated = any(u.id == user_id for u in db_asst.users)
-        if db_asst.owner_id is None and is_associated:
-            return  # back-fill window: an association stands for ownership
         if is_associated:
             raise HTTPException(
                 status_code=403,
@@ -380,7 +395,9 @@ class AssistantService:
         assistant: validator.AssistantCreate,
         user_id: str,
     ) -> validator.AssistantRead:
+        _refuse_unkept({k: getattr(assistant, k, None) for k in UNKEPT_FIELDS})
         with SessionLocal() as db:
+            fence_write(db, user_id)
             assistant_id = (
                 assistant.id or UtilsInterface.IdentifierService.generate_assistant_id()
             )
@@ -627,6 +644,8 @@ class AssistantService:
         is_protected_key: bool = False,
     ) -> validator.AssistantRead:
         with SessionLocal() as db:
+            named = self._extract_ids(assistant_update.model_dump().get("users"))
+            fence_write(db, user_id, named)
             db_asst = (
                 db.query(Assistant)
                 .filter(
@@ -651,7 +670,21 @@ class AssistantService:
             else:
                 self._assert_owner(db_asst, user_id)
 
+            refuse_erasing(db, named)
             data = assistant_update.model_dump(exclude_unset=True)
+            _refuse_unkept(data)
+            empty = sorted(
+                key for key in NEVER_NULL if key in data and data[key] is None
+            )
+            if empty:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"These fields cannot be null: {', '.join(empty)}. Leave a field "
+                        "out to keep it; an empty list empties tools, users or "
+                        "vector_stores."
+                    ),
+                )
 
             for key, val in data.items():
                 if key not in self.RELATIONSHIP_FIELDS and key != "tools":
@@ -684,24 +717,29 @@ class AssistantService:
                         detail=str(exc),
                     ) from exc
 
+            # A list is taken whole or not at all: an id that it names and that cannot be
+            # taken would otherwise remove a share or a store without a word (INV-AGT-07).
             if "users" in data:
-                db_asst.users = (
+                users = (
                     db.query(User)
                     .filter(User.id.in_(self._extract_ids(data["users"])))
                     .all()
                 )
-
-            if "vector_stores" in data:
-                # Only stores the caller owns can be attached. Another tenant's store id
-                # answers like an id that does not exist: it is not attached and its
-                # metadata is not read back (INV-AUT-06).
-                db_asst.vector_stores = (
-                    db.query(VectorStore)
-                    .filter(
-                        VectorStore.id.in_(self._extract_ids(data["vector_stores"])),
-                        VectorStore.user_id == user_id,
+                if len(users) != len(set(self._extract_ids(data["users"]))):
+                    raise HTTPException(
+                        422, "users names an account that does not exist"
                     )
-                    .all()
+                db_asst.users = users
+
+            if data.get("vector_stores"):
+                # No assistant keeps a list of stores (there is no link to keep it in;
+                # retrieval reads tool_resources), so a list is refused and never accepted
+                # and dropped (INV-AGT-07). No store is looked up: a foreign id answers like
+                # an id that does not exist, and nothing of a store is read back (INV-AUT-06).
+                raise HTTPException(
+                    422,
+                    "Assistants keep no list of vector stores; name them in "
+                    "tool_resources.file_search.vector_store_ids.",
                 )
 
             # The coding tool's rules hold for the Assistant as it will be (spec 016,
@@ -743,13 +781,11 @@ class AssistantService:
         """
         Return all active assistants belonging to user_id.
 
-        Ownership is determined by the owner_id column (set at creation).
-        We also union in any assistants linked via the legacy many-to-many
-        user.assistants relationship so that records created before the
-        owner_id migration are still visible.
+        Ownership is determined by the owner_id column (set at creation; rows
+        from before it were back-filled by a migration).
         """
         with SessionLocal() as db:
-            owned_by_column = (
+            owned = (
                 db.query(Assistant)
                 .filter(
                     Assistant.owner_id == user_id,
@@ -759,22 +795,10 @@ class AssistantService:
                 .all()
             )
 
-            user = db.query(User).filter(User.id == user_id).first()
-            if not user:
+            if not db.query(User.id).filter(User.id == user_id).first():
                 raise HTTPException(404, "User not found")
 
-            owned_ids = {a.id for a in owned_by_column}
-            legacy_only = [
-                a
-                for a in user.assistants
-                if a.id not in owned_ids
-                and a.owner_id is None
-                and a.deleted_at is None
-                and not a.is_protected
-            ]
-
-            all_assistants = owned_by_column + legacy_only
-            return [self.map_to_read_model(a) for a in all_assistants]
+            return [self.map_to_read_model(a) for a in owned]
 
     # ────────────────────────────────────────────────
     # DELETE (GDPR Compliant)
@@ -787,6 +811,7 @@ class AssistantService:
         permanent: bool = False,
     ) -> None:
         with SessionLocal() as db:
+            fence_write(db, user_id)
             db_asst = db.query(Assistant).filter(Assistant.id == assistant_id).first()
 
             if not db_asst:
@@ -827,6 +852,7 @@ class AssistantService:
         actor_user_id: str,
     ) -> None:
         with SessionLocal() as db:
+            fence_write(db, actor_user_id, [user_id])
             db_asst = (
                 db.query(Assistant)
                 .filter(
@@ -854,6 +880,7 @@ class AssistantService:
                 )
 
             if db_asst not in user.assistants:
+                refuse_erasing(db, [user_id])
                 user.assistants.append(db_asst)
                 db.commit()
                 logging_utility.info(
@@ -867,6 +894,7 @@ class AssistantService:
         actor_user_id: str,
     ) -> None:
         with SessionLocal() as db:
+            fence_write(db, actor_user_id, [user_id])
             db_asst = (
                 db.query(Assistant)
                 .filter(
@@ -910,6 +938,9 @@ class AssistantService:
     ) -> validator.AssistantRead:
         data = db_asst.__dict__.copy()
         data.pop("_sa_instance_state", None)
+        for key, default in READ_WITH.items():
+            if key in data and data[key] is None:
+                data[key] = default
         data["tools"] = db_asst.tool_configs or []
         if public and "model" in data:
             data["model"] = to_public_model_id(data.get("model"))

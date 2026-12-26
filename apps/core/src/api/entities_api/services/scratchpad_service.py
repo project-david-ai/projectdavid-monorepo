@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 
+from fastapi import HTTPException
 from projectdavid_common import ValidationInterface
 
 from src.api.entities_api.cache.scratchpad_cache import ScratchpadCache
@@ -117,6 +118,16 @@ class ScratchpadService:
             tz=timezone.utc,
         )
 
+    async def _keep_unless_erasing(self, user_id: str, resource, forget) -> None:
+        """Looked for again after the write: a quarantine that committed meanwhile may be
+        followed by the erasure's removal of the keys before this write lands (INV-IAM-04).
+        """
+        try:
+            self.resource_service.assert_mutable(user_id)
+        except HTTPException:
+            await forget(owner_id=resource.owner_id, scratchpad_id=resource.id)
+            raise
+
     async def get_content(
         self,
         scratchpad_id: str,
@@ -158,11 +169,13 @@ class ScratchpadService:
             content=content,
         )
 
+        self.resource_service.assert_mutable(user_id)
         data = await self.cache.set_content(
             owner_id=resource.owner_id,
             scratchpad_id=resource.id,
             content=payload.content,
         )
+        await self._keep_unless_erasing(user_id, resource, self.cache.clear_content)
 
         return validator.ScratchpadContentRead(
             scratchpad_id=resource.id,
@@ -186,11 +199,13 @@ class ScratchpadService:
             content=content,
         )
 
+        self.resource_service.assert_mutable(user_id)
         data = await self.cache.append_entry(
             owner_id=resource.owner_id,
             scratchpad_id=resource.id,
             content=payload.content,
         )
+        await self._keep_unless_erasing(user_id, resource, self.cache.clear_entries)
 
         return validator.ScratchpadEntryRead(
             scratchpad_id=resource.id,
@@ -236,6 +251,7 @@ class ScratchpadService:
             user_id=user_id,
         )
 
+        self.resource_service.assert_mutable(user_id)
         await self.cache.clear_content(
             owner_id=resource.owner_id,
             scratchpad_id=resource.id,
@@ -257,6 +273,7 @@ class ScratchpadService:
             user_id=user_id,
         )
 
+        self.resource_service.assert_mutable(user_id)
         await self.cache.clear_entries(
             owner_id=resource.owner_id,
             scratchpad_id=resource.id,
@@ -283,6 +300,7 @@ class ScratchpadService:
             user_id=user_id,
         )
 
+        self.resource_service.assert_mutable(user_id)
         await self.cache.delete_all_scratchpad_data(
             owner_id=resource.owner_id,
             scratchpad_id=resource.id,
@@ -308,6 +326,7 @@ class ScratchpadService:
             user_id=user_id,
         )
 
+        self.resource_service.assert_mutable(user_id)
         # Purge the data plane before deleting identity so
         # successful SQL deletion cannot orphan Redis state.
         await self.cache.delete_all_scratchpad_data(

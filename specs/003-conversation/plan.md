@@ -32,7 +32,8 @@ fragment-based kill list) is shared with every context and recorded in
 On 2026-12-26 a brownfield pass read the code again (`dev` at e0e16e4), described what the
 artifacts had left out (the message, scratchpad and thread record routes, what deletion removes,
 the thread purge) and found four shortfalls, proposed as GAP-151, GAP-153, GAP-155 and GAP-156
-with INV-CNV-12 and INV-CNV-13; the work is Phase 13 of [tasks.md](tasks.md).
+with INV-CNV-12 and INV-CNV-13; the work is Phase 13 of [tasks.md](tasks.md). All four
+were closed the same day, which makes 13 invariants.
 
 ## Technical Context
 
@@ -70,9 +71,9 @@ v8.0.0, from dev at e0e16e4 (2026-12-26).*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | **Fails** | foreign thread and message ids answer like missing ones (GAP-10, owned by [002](../002-identity-access/spec.md), closed 2026-12-12; a participant, who can see the thread, is told 403 on a change; M-IAM-29 to M-IAM-33 guard it). Closed: GAP-01 (critical) and GAP-02 (high). Open: the participants of an erased owner's thread pass the owner check (GAP-151), and naming a user as a participant gives their email and name (GAP-154, in 002) |
-| II Erasure fenced and durable | **Fails** | GAP-03 (high) closed 2026-12-12: every message that arrives over HTTP carries its caller's id. Open: the thread, message and scratchpad writes take no fence (GAP-157, in 002), and the engine's tool messages survive in a thread that an erasure keeps (GAP-159, in 002) |
-| III Aggregates own their invariants | **Fails** | GAP-11, GAP-12 and GAP-89 closed: every accepted change of a thread is persisted and one message never stands for the conversation. Open: a deleted message stays in the history that models are sent (GAP-153), and the assistant message route drops fields it accepts (GAP-156) |
+| I Tenant isolation | Passes | foreign thread and message ids answer like missing ones (GAP-10, owned by [002](../002-identity-access/spec.md), closed 2026-12-12; a participant, who can see the thread, is told 403 on a change; M-IAM-29 to M-IAM-33 guard it). Closed: GAP-01 (critical), GAP-02 and GAP-151 (high), and GAP-154 (in 002) |
+| II Erasure fenced and durable | Passes | GAP-03 (high) closed 2026-12-12: every message that arrives over HTTP carries its caller's id; GAP-157 and GAP-159 (in 002) closed 2026-12-26 |
+| III Aggregates own their invariants | **Fails** | GAP-11, GAP-12 and GAP-89 closed: every accepted change of a thread is persisted and one message never stands for the conversation. GAP-153 closed: a deleted message leaves the history that models are sent. Open: the assistant message route drops fields it accepts (GAP-156) |
 | IV Evidence append-only and verifiable | Not applicable | the context keeps no evidence records |
 | V Secrets never leave, errors say nothing | Passes, one point | no secret is handled; the thread update logs the caller's metadata (task T040) |
 | VI Outbound access policy-gated | Not applicable | no outbound access |

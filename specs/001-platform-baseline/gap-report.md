@@ -462,6 +462,16 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-212 | high | closed 2026-12-26 | III | INV-TRN-02 | A cancelled training job could complete with a model, and a finished one stay cancelling |
 | GAP-213 | high | closed 2026-12-26 | III | INV-TRN-07 | An account that had ever trained could not be erased, and training copies of its data stayed |
 | GAP-211 | high | closed 2026-12-26 | I, XI | INV-TRN-05 | Anyone could take down or replace what was served through the legacy model routes |
+| GAP-150 | high | closed 2026-12-26 | II | INV-IAM-13 | Another account's Run held an erasure open for good |
+| GAP-151 | high | closed 2026-12-26 | I | INV-CNV-01, INV-AGT-01 | A thread or assistant without an owner belonged to everyone it was shared with |
+| GAP-152 | high | closed 2026-12-26 | III | INV-AGT-06 | An explicit null in an update left an assistant unreadable |
+| GAP-153 | high | closed 2026-12-26 | II | INV-CNV-10 | A deleted message stayed in the history that a model is sent |
+| GAP-154 | high | closed 2026-12-26 | I | INV-IAM-14 | Naming a user in a thread told their email address and full name |
+| GAP-155 | high | closed 2026-12-26 | I | INV-CNV-12 | A thread's history was read and deleted by scanning every account's messages |
+| GAP-159 | high | closed 2026-12-26 | II | INV-IAM-16 | Erasure left what only the erased account wrote in what it had shared |
+| GAP-156 | medium | closed 2026-12-26 | VII | INV-CNV-13, INV-AGT-07 | Assistant and message routes accepted fields that they dropped |
+| GAP-157 | medium | closed 2026-12-26 | II | INV-IAM-04 | Assistant, thread, message and scratchpad writes took no erasure fence |
+| GAP-158 | medium | closed 2026-12-26 | V | INV-IAM-15 | Provisioning with an administrator's email address returned an administrator's key |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
@@ -3771,6 +3781,80 @@ Found by an independent reading of the whole change that asked what becomes of t
 - **Guard**: M-RUN12-01 to M-RUN12-05, and M-PI21-22 as before.
 - **What it does not do**: a process that is killed at once, or lost with its machine, still leaves its Runs. An owner
   frees the thread by cancelling the Run (`POST /v1/runs/{run_id}/cancel`), also one that an older version left.
+
+## Identity, conversation and agent configuration gaps (closed on 2026-12-26)
+
+Found by a reading of the three contexts, each shown by a probe on the production services.
+
+### GAP-150: another account's Run held an erasure open for good (high, closed)
+
+An account shared an assistant, the other user ran it, and the share was taken back. Its erasure then answered 409 for
+good although nothing of its own was running. An erasure now depends on its own account alone: the other account's Runs
+keep their records, without the tool declarations and resources they had copied from an assistant that goes
+(INV-IAM-13). Proof: `test_erasure_content.py`. Guard: M-IAM13-01.
+
+### GAP-151: a resource without an owner belonged to everyone it was shared with (high, closed)
+
+After the owner of a shared thread or assistant was erased, each participant or shared user was treated as its owner:
+they could rewrite the assistant's instructions, remove its shares and delete it and the thread. Such a resource is now
+managed by nobody (a share still carries the use of an assistant), and migration `5c2e9a1f7b34` names an owner where
+there is one participant or user and no account was ever erased (INV-CNV-01, INV-AGT-01). Where an account was erased
+before, the only remaining participant or user may be somebody it shared with, so no owner is named: an operator can
+name one. Guard: M-AGT-01, M-CNV01-01, M-AGT01-01, M-AGT01-02.
+
+### GAP-152: an explicit null left an assistant unreadable (high, closed)
+
+`PUT {"temperature": null}` was committed and answered 500; the assistant, the owner's list and every Run of it then
+failed. A field that must have a value now answers 422 when sent as null, and a row that holds one is read with the
+default (INV-AGT-06). Guard: M-AGT06-01, M-AGT06-02.
+
+### GAP-153: a deleted message stayed in the history that a model is sent (high, closed)
+
+Deleting a message left it in the copy of the thread's history that Redis holds, from which the next Run built its
+context. The copy is now dropped before the deletion is committed, no history loaded during a deletion is kept, and when
+the copy cannot be dropped the request answers 503 and deletes nothing (INV-CNV-10). Guard: M-CNV10-07, M-CNV10-08.
+
+### GAP-154: naming a user in a thread told their profile (high, closed)
+
+A stranger's id as a participant returned that user's email address and full name. A thread read now carries the
+caller's own profile and the ids of the others (INV-IAM-14). Guard: M-IAM14-01. Whether a user must consent to being
+named at all is open for the owner.
+
+### GAP-155: a thread's history was read and deleted by a scan of all messages (high, closed)
+
+The messages had no index on their thread, so the cost of one tenant's request grew with the messages of all. Migration
+`8d41b6c0f2a9` adds `(thread_id, sequence_no)`, built while writes go on (INV-CNV-12). Guard: M-CNV12-01.
+
+### GAP-159: erasure left what only the erased account wrote in what it had shared (high, closed)
+
+A kept shared thread still held the owner's messages that named no sender, the tool outputs with what its Runs had read
+and its metadata; a shared assistant kept its instructions; and the purge, which counted from the thread's creation,
+could delete a kept thread, the others' messages with it, at its next pass. Everything the erased account wrote is now
+removed, its assistants included; a thread that another account takes part in, wrote in or ran on is kept for that
+account, managed by nobody, and purged a stated time after the erasure (INV-IAM-16). Guard: M-IAM16-01 to
+M-IAM16-09. Not covered: a reply or tool output from before these records named a Run or an Action, in a thread of
+another account.
+
+### GAP-158: provisioning gave an administrator's key to whoever named the email (medium, closed)
+
+The provisioning route looked at no `is_admin`: an external account with an administrator's verified email received a
+key with the administrator's rights, and the administrator's name was replaced. It answers 409 now and writes nothing
+(INV-IAM-15). Proof: `test_iam.py` and a Core unit test. Guard: M-IAM15-01.
+
+### GAP-157: writes that took no erasure fence (medium, closed)
+
+Creating, changing, deleting and sharing assistants, threads, messages and scratchpads did not call the erasure fence,
+so a request admitted before the quarantine could still change the account, and another account could name one under
+erasure as a participant or share target. Every request writer takes the fence in its own transaction now; one that
+names another user takes it for that user too, after the caller's right is decided (INV-IAM-04). Guard: M-IAM04-01 to
+M-IAM04-07.
+
+### GAP-156: accepted fields were dropped without a word (medium, closed)
+
+An assistant took a webhook that no column held, dropped the ids of a users list that named no account and took a list
+of vector stores that nothing kept, answering it back as attached; the assistant message route dropped metadata,
+attachments and tool ids; a list of content parts answered 500. Each is now stored or refused with 422 (INV-AGT-07,
+INV-CNV-13).
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

@@ -63,7 +63,7 @@ class AssistantSummaryTests(unittest.TestCase):
 
         # These associations exercise:
         # - an assistant already included through canonical ownership;
-        # - a legacy assistant without a canonical owner;
+        # - an assistant without an owner, which is in nobody's list (INV-AGT-01);
         # - an assistant canonically owned by another user;
         # - a soft-deleted assistant;
         # - an owned and associated protected assistant (must stay hidden).
@@ -97,7 +97,7 @@ class AssistantSummaryTests(unittest.TestCase):
 
         self.assertEqual(
             [item.id for item in page.items],
-            ["legacy", "b", "a"],
+            ["b", "a"],
         )
         self.assertFalse(page.has_more)
         self.assertIsNone(page.next_cursor)
@@ -106,12 +106,12 @@ class AssistantSummaryTests(unittest.TestCase):
         first = AssistantService.list_summaries(
             self.db,
             "u1",
-            SummaryFilters(limit=2),
+            SummaryFilters(limit=1),
         )
 
         self.assertEqual(
             [item.id for item in first.items],
-            ["legacy", "b"],
+            ["b"],
         )
         self.assertTrue(first.has_more)
         self.assertIsNotNone(first.next_cursor)
@@ -120,7 +120,7 @@ class AssistantSummaryTests(unittest.TestCase):
             self.db,
             "u1",
             SummaryFilters(
-                limit=2,
+                limit=1,
                 cursor=first.next_cursor,
             ),
         )

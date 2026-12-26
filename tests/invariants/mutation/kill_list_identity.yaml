@@ -1,0 +1,347 @@
+# Required mutation kill list: identity, conversation and agent configuration (specs 002 to 004),
+# the gaps GAP-150 to GAP-159. Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-IAM-13
+  - id: M-IAM13-01
+    invariant: INV-IAM-13
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        held = holdings(db, user_id)\n"
+        replace: "        held = holdings(db, user_id)\n        if db.execute(\n            select(Run.id).where(Run.user_id != user_id, Run.assistant_id.in_(held.assistants))\n        ).first():\n            _blocked()\n"
+    tests: [test_erasure_content.py::test_an_erasure_completes_although_another_account_ran_the_shared_assistant]
+    rationale: "Another account's Run on a shared assistant holds the erasure open for good."
+
+  - id: M-IAM13-02
+    invariant: INV-IAM-13
+    file: apps/core/src/api/entities_api/services/erasure_content.py
+    edits:
+      - find: "    if held.assistants:\n"
+        replace: "    if False:\n"
+    tests: [test_erasure_content.py::test_an_erasure_completes_although_another_account_ran_the_shared_assistant]
+    rationale: "Another account's Run keeps the erased owner's tool declarations and resources."
+
+  - id: M-IAM13-03
+    invariant: INV-IAM-13
+    file: apps/core/src/api/entities_api/services/erasure_content.py
+    edits:
+      - find: "    shared.update(\n        db.scalars(\n            select(Run.thread_id).where(Run.thread_id.in_(ids), Run.user_id != user_id)\n        )\n    )\n"
+        replace: ""
+    tests: [test_erasure_content.py::test_a_run_of_another_account_on_the_owners_thread_holds_no_erasure_open]
+    rationale: "A thread with another account's Run is deleted with the erased account's own."
+
+  # ---------------------------------------------------------------- INV-IAM-14
+  - id: M-IAM14-01
+    invariant: INV-IAM-14
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                else ValidationInterface.UserBase(id=user.id)\n"
+        replace: "                else ValidationInterface.UserBase.from_orm(user)\n"
+    tests: [test_erasure_content.py::test_naming_a_user_in_a_thread_tells_nobody_their_email_or_name]
+    rationale: "Naming a stranger's id in a thread tells their email address and name."
+
+  # ---------------------------------------------------------------- INV-IAM-16
+  - id: M-IAM16-01
+    invariant: INV-IAM-16
+    file: apps/core/src/api/entities_api/services/erasure_content.py
+    edits:
+      - find: "        if assistant.owner_id == user_id\n        or all(user.id == user_id for user in assistant.users)\n"
+        replace: "        if all(user.id == user_id for user in assistant.users)\n"
+    tests: [test_erasure_content.py::test_a_kept_thread_holds_nothing_that_only_the_erased_account_wrote]
+    rationale: "A shared assistant keeps the erased owner's instructions."
+
+  - id: M-IAM16-02
+    invariant: INV-IAM-16
+    file: apps/core/src/api/entities_api/services/erasure_content.py
+    edits:
+      - find: "        _delete_in_kept_threads(db, user_id, held.kept_threads)\n"
+        replace: "        pass\n"
+    tests: [test_erasure_content.py::test_a_kept_thread_holds_nothing_that_only_the_erased_account_wrote]
+    rationale: "A kept thread keeps the erased owner's messages and tool outputs."
+
+  - id: M-IAM16-03
+    invariant: INV-IAM-16
+    file: apps/core/src/api/entities_api/services/erasure_content.py
+    edits:
+      - find: "                meta_data={ORPHANED_AT: int(time.time()) if now is None else now},\n                tool_resources={},\n"
+        replace: ""
+    tests: [test_erasure_content.py::test_a_kept_thread_holds_nothing_that_only_the_erased_account_wrote]
+    rationale: "A kept thread keeps the erased owner's title and tool resources."
+
+  - id: M-IAM16-04
+    invariant: INV-IAM-16
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                role=\"tool\",\n                run_id=run_id,\n"
+        replace: "                role=\"tool\",\n"
+    tests: [test_erasure_content.py::test_the_tool_outputs_that_core_writes_record_their_run]
+    rationale: "A tool message records no Run, so an erasure cannot tell whose it is."
+
+  - id: M-IAM16-05
+    invariant: INV-IAM-16
+    file: apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py
+    edits:
+      - find: "    return not (isinstance(orphaned_at, int) and orphaned_at >= cutoff)\n"
+        replace: "    return True\n"
+    tests: [test_erasure_content.py::test_a_kept_thread_is_purged_a_stated_time_after_the_erasure]
+    rationale: "A kept thread older than the retention goes at the purge's next pass."
+
+  - id: M-IAM16-06
+    invariant: INV-IAM-16
+    file: apps/core/src/api/entities_api/services/erasure_content.py
+    edits:
+      - find: "    _delete_tool_outputs_elsewhere(db, run_ids, held.threads)\n"
+        replace: ""
+    tests: [test_erasure_content.py::test_the_tool_outputs_of_an_erased_accounts_runs_leave_another_accounts_thread]
+    rationale: "What the erased account's Runs read stays in another account's thread."
+
+  - id: M-IAM16-07
+    invariant: INV-IAM-16
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        self._native_exec.run_id = run_id\n"
+        replace: ""
+    tests: [test_prompt_cache.py::test_a_tool_message_of_a_chat_records_its_run]
+    rationale: "The engine's tool messages of a chat record no Run."
+
+  - id: M-IAM16-08
+    invariant: INV-IAM-16
+    file: apps/core/src/api/entities_api/services/native_execution_service.py
+    edits:
+      - find: "                else {\"run_id\": self.run_id} if self.run_id else {}\n"
+        replace: "                else {}\n"
+    tests: [test_erasure_content.py::test_the_tool_outputs_that_core_writes_record_their_run]
+    rationale: "Core's tool messages outside Agent Mode record no Run."
+
+  - id: M-IAM16-09
+    invariant: INV-IAM-16
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "                history.forget_deleted_sync(identifier)\n"
+        replace: "                pass\n"
+    tests: [test_prompt_cache.py::test_an_erasure_fences_the_histories_that_it_takes_from]
+    rationale: "A Run that loads a thread during the erasure keeps the erased words in Redis."
+
+  - id: M-IAM16-10
+    invariant: INV-IAM-16
+    file: apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py
+    edits:
+      - find: "        if len(rows) < BATCH_SIZE:\n            break\n"
+        replace: "        break\n"
+    tests: [test_erasure_content.py::test_the_purge_passes_over_batches_of_threads_that_are_not_due]
+    rationale: "A batch of threads that are not yet due hides the ones that are."
+
+  # ---------------------------------------------------------------- INV-CNV-01
+  - id: M-CNV01-01
+    invariant: INV-CNV-01
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "            if db_thread.owner_id == user_id:\n                return\n"
+        replace: "            if db_thread.owner_id == user_id:\n                return\n        elif user_id in {u.id for u in db_thread.participants}:\n            return\n"
+    tests: [test_erasure_content.py::test_a_thread_without_an_owner_is_managed_by_nobody]
+    rationale: "Every participant of a thread without an owner manages it."
+
+  # ---------------------------------------------------------------- INV-AGT-01
+  - id: M-AGT01-01
+    invariant: INV-AGT-01
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "        is_associated = any(u.id == user_id for u in db_asst.users)\n"
+        replace: "        is_associated = any(u.id == user_id for u in db_asst.users)\n        if db_asst.owner_id is None and is_associated:\n            return\n"
+    tests: [test_erasure_content.py::test_an_assistant_without_an_owner_is_managed_by_nobody]
+    rationale: "Every shared user of an assistant without an owner manages it."
+
+  - id: M-AGT01-02
+    invariant: INV-AGT-01
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "        is_associated = any(user.id == user_id for user in assistant.users)\n"
+        replace: "        is_associated = any(user.id == user_id for user in assistant.users)\n        if assistant.owner_id is None and is_associated:\n            return\n"
+    tests: [test_erasure_content.py::test_an_assistant_without_an_owner_is_managed_by_nobody]
+    rationale: "Every shared user of an assistant without an owner attaches MCP servers to it."
+
+  # ---------------------------------------------------------------- INV-AGT-06
+  - id: M-AGT06-01
+    invariant: INV-AGT-06
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "            if empty:\n                raise HTTPException(\n"
+        replace: "            if False:\n                raise HTTPException(\n"
+    tests: [test_assistants.py::test_no_update_field_set_to_null_leaves_an_assistant_unreadable]
+    rationale: "An explicit null is committed and leaves the assistant unreadable."
+
+  - id: M-AGT06-02
+    invariant: INV-AGT-06
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "                data[key] = default\n"
+        replace: "                pass\n"
+    tests: [test_assistants.py::test_a_null_that_an_earlier_update_stored_is_read_with_the_default]
+    rationale: "A row that an earlier update left with a null cannot be read."
+
+  # ---------------------------------------------------------------- INV-CNV-10
+  - id: M-CNV10-07
+    invariant: INV-CNV-10
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                message_cache.get_sync_message_cache().forget_deleted_sync(\n                    db_msg.thread_id\n                )\n"
+        replace: "                pass\n"
+    tests:
+      - test_prompt_cache.py::test_a_deleted_message_leaves_the_history_that_a_model_is_sent
+      - test_prompt_cache.py::test_nothing_is_deleted_while_the_history_cannot_be_dropped
+    rationale: "A deleted message stays in the history that the next Run sends to a model."
+
+  - id: M-CNV10-08
+    invariant: INV-CNV-10
+    file: apps/core/src/api/entities_api/cache/message_cache.py
+    edits:
+      - find: "            if self.redis.lrange(_fence_key(thread_id), 0, -1):\n                self.redis.delete(key)\n"
+        replace: ""
+    tests: [test_prompt_cache.py::test_a_history_loaded_while_a_message_is_deleted_is_not_kept]
+    rationale: "A load that began before a deletion puts the deleted text back."
+
+  # ---------------------------------------------------------------- INV-CNV-12
+  - id: M-CNV12-01
+    invariant: INV-CNV-12
+    file: packages/orm/src/projectdavid_orm/projectdavid_orm/models.py
+    edits:
+      - find: "Index(\"ix_messages_thread_sequence\", \"thread_id\", \"sequence_no\")"
+        replace: "Index(\"ix_messages_thread_sequence\", \"sequence_no\")"
+    tests: [test_conversation.py::test_a_threads_history_is_read_and_deleted_through_an_index]
+    rationale: "A thread's history is read and deleted by scanning every account's messages."
+
+  - id: M-IAM15-01
+    invariant: INV-IAM-15
+    file: apps/core/src/api/entities_api/services/admin_provisioning_service.py
+    edits:
+      - find: "            if user is not None and user.is_admin:\n"
+        replace: "            if False:\n"
+    tests: [test_iam.py::test_provisioning_never_gives_the_credential_of_an_administrator]
+    rationale: "An external account with an administrator's email receives an administrator's key."
+
+  # ---------------------------------------------------------------- INV-IAM-04
+  - id: M-IAM04-01
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/erasure_state.py
+    edits:
+      - find: "    refuse_erasing(db, [user_id])\n"
+        replace: ""
+    tests: [test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted]
+    rationale: "No write of a request looks for the caller's receipt."
+
+  - id: M-IAM04-02
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                fence_write(db, user_id)\n                # Locked,"
+        replace: "                # Locked,"
+    tests: [test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted]
+    rationale: "A thread of an account under erasure is deleted by a request."
+
+  - id: M-IAM04-03
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                fence_write(db, user_id)\n                self._assert_thread_owner(db, thread_id, user_id)"
+        replace: "                self._assert_thread_owner(db, thread_id, user_id)"
+    tests: [test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted]
+    rationale: "A reply is stored for an account under erasure over HTTP."
+
+  - id: M-IAM04-04
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/scratchpad_resource_service.py
+    edits:
+      - find: "            fence_write(db, user_id)\n            row = self._owned_scratchpad(\n                db,\n                scratchpad_id=scratchpad_id,\n                user_id=user_id,\n            )\n\n            db.delete(row)"
+        replace: "            row = self._owned_scratchpad(\n                db,\n                scratchpad_id=scratchpad_id,\n                user_id=user_id,\n            )\n\n            db.delete(row)"
+    tests: [test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted]
+    rationale: "A scratchpad of an account under erasure is deleted by a request."
+
+  - id: M-IAM04-05
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/scratchpad_service.py
+    edits:
+      - find: "            await forget(owner_id=resource.owner_id, scratchpad_id=resource.id)\n"
+        replace: ""
+    tests: [test_iam.py::test_nothing_stays_that_is_written_to_a_scratchpad_of_an_account_under_erasure]
+    rationale: "A note that lands after the erasure removed the keys stays in Redis."
+
+  - id: M-IAM04-06
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "            participants = self._resolve_participants(db, named, user_id)\n            refuse_erasing(db, named)\n"
+        replace: "            participants = self._resolve_participants(db, named, user_id)\n"
+    tests: [test_iam.py::test_an_account_under_erasure_is_not_named_by_another_accounts_write]
+    rationale: "An account under erasure is added to a new thread."
+
+  - id: M-IAM04-07
+    invariant: INV-IAM-04
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "                refuse_erasing(db, [user_id])\n                user.assistants.append(db_asst)\n"
+        replace: "                user.assistants.append(db_asst)\n"
+    tests: [test_iam.py::test_an_account_under_erasure_is_not_named_by_another_accounts_write]
+    rationale: "An assistant is shared with an account under erasure."
+
+  - id: M-CNV13-01
+    invariant: INV-CNV-13
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            if client is not None:\n                metadata = {**(client.meta_data or {}), **metadata}\n"
+        replace: "            if False:\n                metadata = {**(client.meta_data or {}), **metadata}\n"
+    tests: [test_conversation.py::test_the_assistant_message_route_stores_every_field_it_accepts]
+    rationale: "The metadata of the assistant message route is accepted and dropped."
+
+  - id: M-CNV13-02
+    invariant: INV-CNV-13
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        if not isinstance(content, str):\n            raise HTTPException(\n"
+        replace: "        if False:\n            raise HTTPException(\n"
+    tests: [test_conversation.py::test_a_list_of_parts_is_refused_and_not_a_failed_write]
+    rationale: "A list of parts reaches the database and fails as a 500."
+
+  - id: M-CNV13-03
+    invariant: INV-CNV-13
+    file: apps/core/src/api/entities_api/routers/messages_router.py
+    edits:
+      - find: "            client=message,\n"
+        replace: "            client=None,\n"
+    tests: [test_conversation.py::test_the_assistant_message_route_stores_every_field_it_accepts]
+    rationale: "The route does not hand the sent fields on, so they are dropped."
+
+  - id: M-AGT07-01
+    invariant: INV-AGT-07
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "    sent = sorted(name for name in UNKEPT_FIELDS if values.get(name))\n"
+        replace: "    sent = []\n"
+    tests: [test_assistants.py::test_no_webhook_is_accepted_and_dropped]
+    rationale: "A webhook from an older schema is accepted and dropped."
+
+  - id: M-AGT07-02
+    invariant: INV-AGT-07
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "                if len(users) != len(set(self._extract_ids(data[\"users\"]))):\n"
+        replace: "                if False:\n"
+    tests: [test_assistants.py::test_a_share_list_is_taken_whole_or_not_at_all]
+    rationale: "A mistyped id removes the shares the list meant to keep."
+
+  - id: M-AGT07-03
+    invariant: INV-AGT-07
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "            if data.get(\"vector_stores\"):\n"
+        replace: "            if False:\n"
+    tests: [test_assistants.py::test_a_store_list_is_refused_and_never_dropped]
+    rationale: "A list of stores is accepted and nothing keeps it."
+
+  - id: M-AGT07-04
+    invariant: INV-AGT-07
+    file: packages/common/src/projectdavid_common/schemas/assistants_schema.py
+    edits:
+      - find: "            sent = [k for k in (\"webhook_url\", \"webhook_secret\") if data.get(k)]\n"
+        replace: "            sent = []\n"
+    tests: [test_assistants.py::test_no_webhook_is_accepted_and_dropped]
+    rationale: "The create schema takes a webhook and drops it."

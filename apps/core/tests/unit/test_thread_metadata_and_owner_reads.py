@@ -4,9 +4,18 @@ import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
 from projectdavid_common import ValidationInterface
 
+from src.api.entities_api.services import threads_service
 from src.api.entities_api.services.threads_service import ThreadService
+
+
+@pytest.fixture(autouse=True)
+def _no_erasure_fence(monkeypatch):
+    """The sessions here are doubles; the fence has its own proofs (INV-IAM-04)."""
+    monkeypatch.setattr(threads_service, "fence_write", lambda *args, **kwargs: None)
+
 
 validator = ValidationInterface()
 THREADS = "src.api.entities_api.services.threads_service"
@@ -97,7 +106,7 @@ def test_create_thread_without_participants_holds_its_creator_alone():
         patch.object(
             ThreadService,
             "_create_thread_read_detailed",
-            lambda self, row: SimpleNamespace(participants=row.participants),
+            lambda self, row, viewer_id: SimpleNamespace(participants=row.participants),
         ),
     ):
         read = ThreadService().create_thread(
