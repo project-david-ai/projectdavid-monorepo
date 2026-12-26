@@ -1344,6 +1344,20 @@ invariants:
       - apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url
       - apps/core/src/api/entities_api/routers/files_router.py::_verify_sig
       - packages/services/src/projectdavid_services/services/file_service.py::get_file_as_signed_url
+  - id: INV-KNW-06
+    kind: aggregate
+    context: knowledge
+    aggregate: VectorStore
+    rule: >-
+      Only work that could still write keeps an erasure waiting: a source read that fails or is
+      refused keeps no activity record, and a record that its process can no longer acknowledge
+      is removed only on proof that the process is gone (its database lock is free), never by
+      its age.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/ingestion/execution.py::execute_claim
+      - apps/core/src/api/entities_api/services/ingestion/activity.py::recover_activities
+      - apps/core/src/api/entities_api/services/ingestion/activity.py::ProcessLock
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate

@@ -11,17 +11,17 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 5 | 0 | 0 | 5 |
+| aggregate | 6 | 0 | 0 | 6 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 7 | 0 | 0 | 7 |
+| **all** | 8 | 0 | 0 | 8 |
 
-14 test functions prove them, 0 open gaps touch them (3 closed) and 29 mutants are required to be killed.
+20 test functions prove them, 0 open gaps touch them (4 closed) and 35 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_knowledge.py
+python -m pytest test_knowledge.py test_mysql_knowledge.py
 python mutation/run_kill_list.py --context knowledge
 python -m pytest test_registry.py
 ```
@@ -88,6 +88,15 @@ A download link is minted only by the owner of a live file, is signed with a con
 - Closed gaps: GAP-07 (medium), GAP-14 (medium)
 - Mutants: M-PI10-01 to M-PI10-11
 
+### INV-KNW-06: aggregate VectorStore, enforced
+
+Only work that could still write keeps an erasure waiting: a source read that fails or is refused keeps no activity record, and a record that its process can no longer acknowledge is removed only on proof that the process is gone (its database lock is free), never by its age.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/execution.py::execute_claim`, `apps/core/src/api/entities_api/services/ingestion/activity.py::recover_activities`, `apps/core/src/api/entities_api/services/ingestion/activity.py::ProcessLock`
+- Tests: `test_knowledge.py::test_a_process_that_does_not_hold_its_lock_records_no_work`, `test_knowledge.py::test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting`, `test_knowledge.py::test_a_write_that_may_still_land_keeps_its_record`, `test_knowledge.py::test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone`, `test_mysql_knowledge.py::test_a_killed_workers_record_stays_until_its_process_is_gone`, `test_mysql_knowledge.py::test_a_process_holds_its_lock_until_it_ends`
+- Closed gaps: GAP-180 (high)
+- Mutants: M-KNW06-01 to M-KNW06-06
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -101,6 +110,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-06 | high | INV-KNW-02 | A soft-deleted file stays readable by id, as base64 and through earlier links | Closed 2026-12-12: every read path of the services file service (metadata, content as a stream, base64, content with metadata, a new signed link and the trusted attachment hydration) selects only live rows through one helper, and Core's signed download route filters deleted_at itself, so a soft-deleted file answers 404 everywhere, to the owner and to a stranger alike, including to a link minted before the deletion. Hard deletion still reaches a soft-deleted row, which is how its bytes are finally purged. | `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file` |
 | GAP-07 | medium | PI-10 | The caller chooses a signed link's lifetime without an upper bound | Closed 2026-12-12: both signers refuse an expires_in outside 1 to 86,400 seconds (one day) with 422. The gap report suggested 3,600; the bound is the constant MAX_SIGNED_URL_LIFETIME_SECONDS in Core's files router and in the services file service (the default stays 600 seconds in Core), so the maintainer can tighten it in two places. | `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime` |
 | GAP-14 | medium | PI-10 | The services package signs links with a fallback secret and a payload Core rejects | Closed 2026-12-12: FileService.get_file_as_signed_url reads SIGNED_URL_SECRET and DOWNLOAD_BASE_URL as Core does (500 when either is missing, no fallback key), signs Core's payload including the filename flag, and its links verify in Core and download through Core's route. The two SambaClient.get_file_as_signed_url methods could never run (a storage client has no database) and are deleted. Core and services still hold one copy of the signer each, because Core must not import a new symbol from a package that releases separately; the regression test keeps them in step. | `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format` |
+| GAP-180 | high | INV-KNW-06 | A failed source read or a dead process kept an account's erasure waiting for good | Closed 2026-12-26 (spec 008 T022 and T023): a source read keeps no record, each ingestion process holds a database lock of its own, and the document worker removes the records whose lock is free. Stop every old ingestion process before new ones start. | `test_knowledge.py::test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting`, `test_knowledge.py::test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone`, `test_mysql_knowledge.py::test_a_killed_workers_record_stays_until_its_process_is_gone` |
 
 ## Required mutants
 
@@ -137,3 +147,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI10-09 | PI-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer signs with an empty key when no secret is configured. | `test_every_link_signer_fails_closed_and_speaks_cores_format` |
 | M-PI10-10 | PI-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer builds a link with no download origin. | `test_every_link_signer_fails_closed_and_speaks_cores_format` |
 | M-PI10-11 | PI-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer leaves the filename flag out of the signed payload, so Core rejects its links. | `test_every_link_signer_fails_closed_and_speaks_cores_format` |
+| M-KNW06-01 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/execution.py` | A read that fails keeps a record that nothing removes, and the account cannot be erased. | `test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting` |
+| M-KNW06-02 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | Records of a process that still runs are removed, and erasure overtakes its writes. | `test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone` |
+| M-KNW06-03 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A process whose dropped lock was taken back loses its records. | `test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone` |
+| M-KNW06-04 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/worker.py` | Work is recorded that another process would take for abandoned. | `test_a_process_that_does_not_hold_its_lock_records_no_work` |
+| M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
+| M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |

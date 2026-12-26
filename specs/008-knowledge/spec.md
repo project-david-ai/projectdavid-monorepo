@@ -20,7 +20,7 @@ that index them and the ingestion pipeline between the two. It takes the owner a
 fence from Identity and access ([002](../002-identity-access/spec.md)), supplies attachments to
 Conversation ([003](../003-conversation/spec.md)) and retrieval to Run execution
 ([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-KNW-01` to
-`INV-KNW-05` and the process invariants `PI-08` and `PI-10` in
+`INV-KNW-06` and the process invariants `PI-08` and `PI-10` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_knowledge.py`. Where the code does not keep a rule, the rule still stands
 and the shortfall is a registered gap. The requirements FR-008 to FR-019 and the gap ids GAP-180
@@ -152,8 +152,7 @@ or outdated documents.
    the file is `failed` with the public message `"Document ingestion failed."` (PI-08).
 3. **Given** a source read that fails, or an account erasure or a detach requested while the
    source is read, **When** the worker gives up, **Then** nothing it leaves behind blocks the
-   owner's erasure for good (FR-012). Today an activity record stays and erasure answers 409 for
-   ever (GAP-180).
+   owner's erasure for good (FR-012, INV-KNW-06; GAP-180, closed 2026-12-26).
 4. **Given** a document whose parsing does not end, or one owner's long queue, **Then** other
    owners' documents are still processed (FR-017). Today the one worker has no time or memory
    limit and takes queued files in id order (GAP-186).
@@ -213,8 +212,8 @@ funded metering, and account erasure settles the storage account first.
 
 - Erasure needs ingestion to drain before it deletes anything (`require_ingestion_drain` in
   [002](../002-identity-access/data-model.md)). The drain evidence is a row per running document
-  or query (`ingestion_activities`); it has no expiry and nothing but its own process removes it
-  (GAP-180).
+  or query (`ingestion_activities`); it has no expiry, and it is removed by its own process or,
+  once that process is gone (its database lock is free), by the document worker (INV-KNW-06).
 - An assistant may reference another tenant's vector store id; retrieval is authorised against
   the run owner here (INV-KNW-03, INV-KNW-04), so nothing leaks, but the reference is accepted
   silently (an observation, not a gap).
@@ -285,7 +284,8 @@ funded metering, and account erasure settles the storage account first.
 - **FR-012** (erasure can finish): Erasure MUST wait for ingestion and query work that could still
   write, and MUST be able to finish after any failure: a failed or interrupted source read, the
   owner's own detach, delete or erasure request while work runs, or a worker that died MUST NOT
-  block it for good (constitution II). GAP-180.
+  block it for good (constitution II). Invariant: INV-KNW-06 (since 2026-12-26, when GAP-180 was
+  closed).
 - **FR-013** (two kinds of store): A store with a pinned embedding model MUST take only uploaded
   sources, which the platform chunks and embeds; a store without one takes vectors and file
   records from its owner. A raw upload whose file record cannot be saved MUST be undone (a

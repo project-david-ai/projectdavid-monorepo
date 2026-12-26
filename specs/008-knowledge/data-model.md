@@ -66,8 +66,12 @@ files `inline` and everything else as an attachment, with `nosniff` (FR-010, FR-
 
 `id`, `user_id` (the user row cannot be deleted while one exists), `worker_id`, `kind`
 (`document` or `query`), `started_at`. Written before a worker or the query encoder touches the
-owner's content, removed only by that process when it can show that nothing it started can still
-write. Erasure answers 409 while one exists. It has no expiry (FR-012, GAP-180).
+owner's content, removed by that process when it can show that nothing it started can still write
+(a source read writes nothing, so a failed or refused one keeps none). Each process holds a
+database lock named after its `worker_id` for as long as it runs (`ProcessLock`); the document
+worker removes the records of a process whose lock it finds free twice, 15 seconds apart
+(`recover_activities`). Erasure answers 409 while one exists. It has no expiry (FR-012,
+INV-KNW-06; GAP-180, closed 2026-12-26).
 
 ### Tool invocation attempt (table `tool_invocation_attempts`)
 

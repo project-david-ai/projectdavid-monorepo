@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3270 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3276 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -951,6 +951,10 @@ The list has 3270 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-TOL09-01 | INV-TOL-09 | `apps/core/src/api/entities_api/daemons/reconcile_tool_invocations.py` | A call that may still be running is closed in its place. | `test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue` |
 | M-TOL09-02 | INV-TOL-09 | `apps/core/src/api/entities_api/services/tool_invocation_service.py` | A settlement or release that failed once is never asked again. | `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed` |
 | M-TOL09-03 | INV-TOL-09 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | A failed request is recorded as confirmed. | `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed` |
+| M-KNW06-01 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/execution.py` | A read that fails keeps a record that nothing removes, and the account cannot be erased. | `test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting` |
+| M-KNW06-02 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | Records of a process that still runs are removed, and erasure overtakes its writes. | `test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone` |
+| M-KNW06-03 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A process whose dropped lock was taken back loses its records. | `test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone` |
+| M-KNW06-04 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/worker.py` | Work is recorded that another process would take for abandoned. | `test_a_process_that_does_not_hold_its_lock_records_no_work` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |
@@ -971,6 +975,8 @@ The list has 3270 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-PI18-08 | PI-18 | `apps/core/src/api/entities_api/services/inference_usage_service.py` | The end of a call takes its record and then the owner, the deletion that waits for it the other way round, and MySQL ends one of them. | `test_a_deletion_meets_the_end_of_a_model_call[ends]` |
 | M-INF02-04 | INV-INF-02 | `apps/core/src/api/entities_api/services/erasure_state.py`, `apps/core/src/api/entities_api/services/inference_usage_service.py` | A call's end is overwritten by the repair that had found it open. | `test_a_model_call_is_recorded_once[ends-is_closed_with_proof]` |
 | M-INF-13 | INV-INF-05 | `apps/core/src/api/entities_api/services/provider_key_service.py` | The revocation takes the key and then its owner, a call that begins with the key the other way round, and MySQL ends the revocation, so the secret stays. | `test_the_revocation_of_a_provider_key_meets[a call begins with it]` |
+| M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
+| M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |
 | M-TOL06-01 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The log holds the words of every web search. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-02 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The HTTP library writes the whole address of each search, with its words, into the log. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-03 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | A search that fails stands in the log with its words. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |

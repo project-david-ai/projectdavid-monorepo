@@ -83,3 +83,43 @@ mutants:
     tests:
       - test_tooling.py::test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed
     rationale: "A failed request is recorded as confirmed."
+
+  # ---------------------------------------------------------------- INV-KNW-06
+  - id: M-KNW06-01
+    invariant: INV-KNW-06
+    file: apps/core/src/api/entities_api/services/ingestion/execution.py
+    edits:
+      - find: "        downloader(lifecycle, claim, destination)\n"
+        replace: "        drain.remote_uncertain = True\n        downloader(lifecycle, claim, destination)\n        drain.remote_uncertain = False\n"
+    tests:
+      - test_knowledge.py::test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting
+    rationale: A read that fails keeps a record that nothing removes, and the account cannot be erased.
+
+  - id: M-KNW06-02
+    invariant: INV-KNW-06
+    file: apps/core/src/api/entities_api/services/ingestion/activity.py
+    edits:
+      - find: "    gone = [other for other in others if is_free(other)]\n"
+        replace: "    gone = list(others)\n"
+    tests:
+      - test_knowledge.py::test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone
+    rationale: Records of a process that still runs are removed, and erasure overtakes its writes.
+
+  - id: M-KNW06-03
+    invariant: INV-KNW-06
+    file: apps/core/src/api/entities_api/services/ingestion/activity.py
+    edits:
+      - find: "        if not is_free(other):\n            continue\n"
+        replace: ""
+    tests:
+      - test_knowledge.py::test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone
+    rationale: A process whose dropped lock was taken back loses its records.
+
+  - id: M-KNW06-04
+    invariant: INV-KNW-06
+    file: apps/core/src/api/entities_api/services/ingestion/worker.py
+    edits:
+      - find: "        if self.lock is not None and not self.lock.held():\n            return False\n"
+        replace: ""
+    tests: [test_knowledge.py::test_a_process_that_does_not_hold_its_lock_records_no_work]
+    rationale: Work is recorded that another process would take for abandoned.

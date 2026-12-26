@@ -4111,3 +4111,26 @@ gaps:
     resolution: Closed 2026-12-26 (spec 009 T029).
     regression_tests:
       - test_tooling.py::test_a_quarantined_account_gets_no_admission
+
+  - id: GAP-180
+    severity: high
+    status: closed
+    title: A failed source read or a dead process kept an account's erasure waiting for good
+    invariants: [INV-KNW-06]
+    observed:
+      - apps/core/src/api/entities_api/services/ingestion/execution.py::execute_claim
+      - apps/core/src/api/entities_api/services/ingestion/activity.py::require_ingestion_drain
+    impact: >-
+      A read that failed (storage down, object missing, the fence refusing because the owner
+      asked to be erased or detached the file) kept the activity record, and a killed worker or
+      query encoder left its record for ever: the account's erasure answered 409 for good.
+    remediation: Keep a record only for work that can still write, and remove a dead process's on proof.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 008 T022 and T023): a source read keeps no record, each ingestion
+      process holds a database lock of its own, and the document worker removes the records
+      whose lock is free. Stop every old ingestion process before new ones start.
+    regression_tests:
+      - test_knowledge.py::test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting
+      - test_knowledge.py::test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone
+      - test_mysql_knowledge.py::test_a_killed_workers_record_stays_until_its_process_is_gone

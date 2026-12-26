@@ -752,3 +752,184 @@ def test_erasure_removes_every_version_where_the_deployment_deletes_versions(
 def test_erasure_leaves_no_version_with_the_default_settings(db, make, monkeypatch):
     bucket = _erase_one_file_from_s3(db, make, monkeypatch)
     assert bucket.kept() == []
+
+
+# ------------------------------------------------------ records that erasure waits for (INV-KNW-06)
+
+
+class _Writer:
+    def __init__(self, fail=False):
+        self.fail, self.written = fail, []
+
+    def write(self, claim, start, chunks, vectors):
+        if self.fail:
+            raise ConnectionError("the vector store did not answer")
+        self.written.extend(chunks)
+
+    def count(self, claim):
+        return len(self.written)
+
+
+def _ingestion(db, make, session_factory, *, stored=True, downloader=None, writer=None):
+    """The real worker over one admitted source, with the real claim, record and drain check."""
+    from functools import partial
+    from types import SimpleNamespace
+
+    from src.api.entities_api.services.ingestion import execution, worker
+
+    owner = make.user()
+    store = _store(db, owner)
+    source = make.file(owner)
+    source.bytes = 5
+    if stored:
+        db.add(
+            FileStorage(
+                file_id=source.id,
+                storage_system="samba",
+                storage_path="path",
+                is_primary=True,
+                created_at=datetime.utcnow(),
+            )
+        )
+    db.commit()
+    lifecycle = IngestionLifecycle(session_factory=session_factory)
+    association = lifecycle.admit(owner.id, store.id, source.id)
+
+    def read(life, claim, destination):
+        destination.write_text("hello", encoding="utf-8")
+
+    runtime = SimpleNamespace(
+        identity=MODEL_IDENTITY,
+        fits=lambda text: True,
+        encode=lambda texts: [[1.0] + [0.0] * (VECTOR_SIZE - 1) for _ in texts],
+    )
+    executor = partial(execution.execute_claim, downloader=downloader or read)
+    if not stored:
+        executor = execution.execute_claim  # the real read, which finds no storage
+    instance = worker.IngestionWorker(
+        lifecycle,
+        runtime,
+        writer or _Writer(),
+        None,
+        None,
+        worker_id="worker-a",
+        executor=executor,
+    )
+    return SimpleNamespace(
+        owner=owner,
+        store=store,
+        source=source,
+        association=association,
+        worker=instance,
+        lifecycle=lifecycle,
+        sessions=session_factory,
+    )
+
+
+def _records(session_factory):
+    from projectdavid_orm import IngestionActivity
+
+    with session_factory() as db:
+        return [(row.user_id, row.worker_id) for row in db.query(IngestionActivity)]
+
+
+def _drains(session_factory, user_id):
+    from src.api.entities_api.services.erasure_state import lock_user
+    from src.api.entities_api.services.ingestion.activity import require_ingestion_drain
+
+    with session_factory.begin() as db:
+        lock_user(db, user_id)
+        require_ingestion_drain(db, user_id)
+
+
+@pytest.mark.invariant("INV-KNW-06")
+@pytest.mark.parametrize(
+    "what", ["no storage", "read fails", "detached", "erasure requested"]
+)
+def test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting(
+    db, make, session_factory, what
+):
+    from src.api.entities_api.services.ingestion.association_reconciliation import (
+        detach_association,
+    )
+
+    scene = {}
+
+    def read(life, claim, destination):
+        destination.write_text("hel", encoding="utf-8")
+        if what == "read fails":
+            raise OSError("storage outage")
+        if what == "detached":
+            with session_factory.begin() as session:
+                assert detach_association(
+                    session, scene["s"].owner.id, scene["s"].store.id, claim.association_id
+                )
+        else:
+            make.receipt(scene["s"].owner)
+        life.heartbeat(claim)  # the fence refuses the read, as download_source does
+
+    scene["s"] = state = _ingestion(
+        db, make, session_factory, stored=what != "no storage", downloader=read
+    )
+
+    assert state.worker.run_candidate(state.owner.id, state.association)
+
+    assert _records(session_factory) == []
+    _drains(session_factory, state.owner.id)
+
+
+@pytest.mark.invariant("INV-KNW-06")
+def test_a_write_that_may_still_land_keeps_its_record(db, make, session_factory):
+    state = _ingestion(db, make, session_factory, writer=_Writer(fail=True))
+
+    assert state.worker.run_candidate(state.owner.id, state.association)
+
+    assert _records(session_factory) == [(state.owner.id, "worker-a")]
+    with pytest.raises(HTTPException):
+        _drains(session_factory, state.owner.id)
+
+
+@pytest.mark.invariant("INV-KNW-06")
+def test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone(
+    db, make, session_factory
+):
+    from src.api.entities_api.services.ingestion.activity import (
+        recover_activities,
+        register_activity,
+    )
+
+    owner = make.user()
+    for worker_id in ("alive", "gone", "back"):
+        register_activity(
+            session_factory,
+            user_id=owner.id,
+            worker_id=worker_id,
+            kind="document",
+            clock=lambda: 1,  # years old: age is no proof
+        )
+    answers = {"alive": [False], "gone": [True, True], "back": [True, False]}
+    waited = []
+
+    removed = recover_activities(
+        session_factory,
+        worker_id="me",
+        is_free=lambda worker_id: answers[worker_id].pop(0),
+        wait=waited.append,
+    )
+
+    assert removed == 1
+    assert sorted(worker for _, worker in _records(session_factory)) == ["alive", "back"]
+    assert waited and waited[0] >= 10
+
+
+@pytest.mark.invariant("INV-KNW-06")
+def test_a_process_that_does_not_hold_its_lock_records_no_work(db, make, session_factory):
+    from types import SimpleNamespace
+
+    state = _ingestion(db, make, session_factory)
+    state.worker.lock = SimpleNamespace(held=lambda: False)
+
+    assert not state.worker.run_candidate(state.owner.id, state.association)
+
+    assert _records(session_factory) == []
+    assert state.worker.writer.written == []

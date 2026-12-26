@@ -457,6 +457,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-215 | high | closed 2026-12-26 | V | INV-ARC-06 | Every inference image let one fixed key of the repository's log in as root |
 | GAP-216 | high | closed 2026-12-26 | III | INV-DST-04 | A new installation was given an address of its API that no client could parse |
 | GAP-218 | high | closed 2026-12-26 | VII, VIII | INV-SDK-02 | The SDK asked for a release of the shared package that lacked a name it imports |
+| GAP-180 | high | closed 2026-12-26 | II | INV-KNW-06 | A failed source read or a dead process kept an erasure waiting for good |
 | GAP-181 | high | closed 2026-12-26 | IV | INV-TOL-08, INV-TOL-09 | An interrupted `file_search` left its billing attempt open |
 | GAP-190 | high | closed 2026-12-26 | IV | INV-TOL-08 | A cancelled or closed metered call asked for no release |
 | GAP-191 | high | closed 2026-12-26 | IV | INV-TOL-09 | Nothing finished a metered call that did not finish itself |
@@ -3783,6 +3784,14 @@ never looked at again, and a quarantined account was still asked for a hold. Now
 records what the billing service confirmed (migration `7c49b44fd8b6`), and
 `daemons/reconcile_tool_invocations.py`, which the operator schedules, finishes the rest on proof
 that a call cannot continue. INV-TOL-08 and INV-TOL-09.
+
+### GAP-180: an account could be left impossible to erase (closed)
+
+A read of an uploaded source that failed or was refused counted as a write whose outcome was
+unknown, so its activity record stayed and the account's erasure answered 409 for good; so did
+the record of a killed ingestion worker or query encoder. Now a read keeps no record, each
+ingestion process holds a database lock of its own, and the document worker removes the records
+whose lock is free (`services/ingestion/activity.py`). INV-KNW-06.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

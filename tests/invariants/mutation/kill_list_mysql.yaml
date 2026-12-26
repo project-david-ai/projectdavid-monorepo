@@ -145,3 +145,22 @@ mutants:
         replace: ""
     tests: ["test_mysql_meetings.py::test_the_revocation_of_a_provider_key_meets[a call begins with it]"]
     rationale: The revocation takes the key and then its owner, a call that begins with the key the other way round, and MySQL ends the revocation, so the secret stays.
+
+  # ---------------------------------------------------------------- INV-KNW-06: the process lock
+  - id: M-KNW06-05
+    invariant: INV-KNW-06
+    file: apps/core/src/api/entities_api/services/ingestion/activity.py
+    edits:
+      - find: "        return free == 1\n"
+        replace: "        return free is not None\n"
+    tests: [test_mysql_knowledge.py::test_a_killed_workers_record_stays_until_its_process_is_gone]
+    rationale: A held lock counts as free, so the records of a process that runs are removed.
+
+  - id: M-KNW06-06
+    invariant: INV-KNW-06
+    file: apps/core/src/api/entities_api/services/ingestion/activity.py
+    edits:
+      - find: "                self._drop()\n                try:\n                    self._take()\n"
+        replace: "                self._drop()\n                try:\n                    pass\n"
+    tests: [test_mysql_knowledge.py::test_a_process_holds_its_lock_until_it_ends]
+    rationale: A lock that a lost connection dropped is not taken back while its process lives.

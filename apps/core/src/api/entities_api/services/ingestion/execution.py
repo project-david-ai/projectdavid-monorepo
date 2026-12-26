@@ -76,9 +76,9 @@ def execute_claim(
     try:
         destination = Path(workspace.name) / ("document" + suffix)
         lifecycle.heartbeat(claim)
-        drain.remote_uncertain = True
+        # Reading the source writes nothing outside this process, so a read that fails or is
+        # refused leaves nothing that could still write and no record for erasure to wait for.
         downloader(lifecycle, claim, destination)
-        drain.remote_uncertain = False
         batch = []
 
         def flush():

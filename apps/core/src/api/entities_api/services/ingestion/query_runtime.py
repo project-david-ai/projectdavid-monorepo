@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
-from .activity import acknowledge_activity, register_activity
+from .activity import ProcessLock, acknowledge_activity, register_activity
 from .embeddings import EmbeddingRuntime
 from .query_client import (
     MAX_QUERY_BYTES,
@@ -29,10 +29,12 @@ logger = logging.getLogger(__name__)
 
 
 class QueryEncoder:
-    def __init__(self, sessions, runtime, *, worker_id=None):
+    def __init__(self, sessions, runtime, *, worker_id=None, lock=None):
         self.sessions = sessions
         self.runtime = runtime
         self.worker_id = worker_id or uuid4().hex
+        # The process's own lock (ProcessLock); without it no work is recorded.
+        self.lock = lock
         self._busy = Lock()
 
     def _encode(self, text):
@@ -58,6 +60,10 @@ class QueryEncoder:
         if not self._busy.acquire(blocking=False):
             raise HTTPException(status_code=503, detail="Native query service busy.")
         try:
+            if self.lock is not None and not self.lock.held():
+                raise HTTPException(
+                    status_code=503, detail="Native query service unavailable."
+                )
             try:
                 activity = register_activity(
                     self.sessions,
@@ -138,15 +144,23 @@ def main():
     token = validate_token(os.environ.get("INGESTION_QUERY_TOKEN"))
     runtime = EmbeddingRuntime(os.environ["INGESTION_EMBEDDING_MODEL"])
     wait_for_databases()
-    app = create_query_app(QueryEncoder(SessionLocal, runtime), token)
-    uvicorn.run(
-        app,
-        host="0.0.0.0",  # nosec B104 - authenticated internal Docker service
-        port=9011,
-        workers=1,
-        access_log=False,
-        limit_concurrency=16,
+    worker_id = uuid4().hex
+    lock = ProcessLock(SessionLocal.kw["bind"], worker_id)
+    lock.hold()
+    app = create_query_app(
+        QueryEncoder(SessionLocal, runtime, worker_id=worker_id, lock=lock), token
     )
+    try:
+        uvicorn.run(
+            app,
+            host="0.0.0.0",  # nosec B104 - authenticated internal Docker service
+            port=9011,
+            workers=1,
+            access_log=False,
+            limit_concurrency=16,
+        )
+    finally:
+        lock.release()
 
 
 if __name__ == "__main__":
