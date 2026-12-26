@@ -57,7 +57,7 @@ def test_coder_registry_and_dispatch():
     )
     assert bedrock_qwen.BedrockQwenWorker._managed_request_options(
         None, CODER, None
-    ) == {"max_completion_tokens": 2048}
+    ) == {"max_completion_tokens": 16384}
 
 
 @pytest.mark.parametrize("limit", [2049, 16384])

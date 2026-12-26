@@ -44,7 +44,7 @@ class ErgoBaseWorker(
     _core_owns_research_output = True
     USE_NATIVE_TOOLS = True
     NATIVE_STREAM_ONLY = True
-    DEFAULT_MAX_COMPLETION_TOKENS = 8192
+    DEFAULT_MAX_COMPLETION_TOKENS = 131072
     MAX_COMPLETION_TOKENS = 131072
 
     @classmethod

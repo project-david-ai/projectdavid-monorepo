@@ -126,6 +126,7 @@ from src.api.entities_api.utilities.safe_errors import (
     SafeError,
     fail_run,
     public_text,
+    terminal_error_code,
 )
 
 LOG = LoggingUtility()
@@ -1293,6 +1294,7 @@ class OrchestratorCore(
 
                     stream_failed = True
 
+                    err_code = terminal_error_code(stream_exc)
                     yield json.dumps(
                         {
                             "type": "error",
@@ -1305,11 +1307,7 @@ class OrchestratorCore(
                                     else STREAM_FAILED
                                 )
                             ),
-                            **(
-                                {"code": stream_exc.code}
-                                if isinstance(stream_exc, InsufficientManagedCredit)
-                                else {}
-                            ),
+                            **({"code": err_code} if err_code is not None else {}),
                             "run_id": run_id,
                         }
                     )

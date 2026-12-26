@@ -178,6 +178,60 @@ class InsufficientManagedCredit(SafeError):
         )
 
 
+class OutputLimitExceeded(SafeError):
+    """The model reached an output token limit before completing its response."""
+
+    code = "output_limit_exceeded"
+
+    def __init__(self):
+        super().__init__(
+            "The model reached its output token limit before completing the answer."
+        )
+
+
+class ContextWindowExceeded(SafeError):
+    """The request exceeded the model's supported context window."""
+
+    code = "context_window_exceeded"
+
+    def __init__(self):
+        super().__init__("This conversation exceeds the model's context window.")
+
+
+class ProviderConfigError(SafeError):
+    """Confirmed provider credential or configuration error."""
+
+    code = "provider_config_error"
+
+    def __init__(self):
+        super().__init__(
+            "Provider configuration error. Check your provider credential and model settings."
+        )
+
+
+TERMINAL_ERROR_CODES = frozenset(
+    {
+        "insufficient_credit",
+        "output_limit_exceeded",
+        "context_window_exceeded",
+        "provider_config_error",
+    }
+)
+
+
+def terminal_error_code(exc: BaseException) -> Optional[str]:
+    """Return an allowlisted terminal error code without exposing raw exception text."""
+    code = getattr(exc, "code", None)
+    if isinstance(exc, SafeError) and code in TERMINAL_ERROR_CODES:
+        return code
+    text = str(exc).lower()
+    if "(length)" in text or "max_output_tokens" in text or "max_tokens" in text:
+        return "output_limit_exceeded"
+    if "context_window" in text or "context window" in text or "model_length" in text:
+        return "context_window_exceeded"
+    return None
+
+
 def public_text(exc: BaseException, fixed: str) -> str:
     """The words ``exc`` may show a caller: its own when it was raised for that, else ``fixed``.
 

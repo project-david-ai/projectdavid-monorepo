@@ -40,7 +40,7 @@ class BedrockGptOssWorker(GptOssBaseWorker):
         spec = MODELS.get(model)
         if spec is None or spec.family != "gpt_oss":
             raise ValueError("Unsupported GPT-OSS model")
-        limit = 8192 if max_tokens is None else max_tokens
+        limit = spec.completion_cap if max_tokens is None else max_tokens
         if (
             not isinstance(limit, int)
             or isinstance(limit, bool)

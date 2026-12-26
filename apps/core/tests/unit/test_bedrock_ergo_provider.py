@@ -63,7 +63,7 @@ def test_transport_contract_delegates_to_unified_client():
     client.stream_chat_completion.assert_called_once_with(**payload)
 
 
-@pytest.mark.parametrize("value,expected", [(None, 8192), (1, 1), (131072, 131072)])
+@pytest.mark.parametrize("value,expected", [(None, 131072), (1, 1), (131072, 131072)])
 def test_completion_limit_preserves_explicit_budget(value, expected):
     assert ErgoBaseWorker.completion_limit(value) == expected
 
