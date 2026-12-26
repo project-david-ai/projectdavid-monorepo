@@ -8350,3 +8350,64 @@ def test_a_kept_run_that_cannot_start_gives_its_place_back(frame_store, monkeypa
         assert not coding_frames._HELD
 
     asyncio.run(go())
+
+
+@pytest.mark.invariant("INV-COD-04")
+@pytest.mark.parametrize("made", ["empty", "imported", "cloned"])
+def test_a_thread_deleted_while_its_workspace_is_made_keeps_none(
+    db, make, monkeypatch, made
+):
+    from src.api.entities_api.services.threads_service import ThreadService
+
+    routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
+    owner = make.user()
+    thread = make.thread(owner)
+    owner_id, thread_id = owner.id, thread.id
+    source = make.file(owner).id if made == "imported" else None
+    held: set = set()  # the workspaces that the sandbox holds
+
+    def delete(*key):
+        held.discard(key)
+        return True
+
+    def make_it(owner_id_, thread_id_, *args, **kwargs):
+        # The thread's own deletion looks for its workspace before there is one.
+        ThreadService().delete_thread(thread_id_, owner_id_)
+        held.add((owner_id_, thread_id_))
+        return {"thread_id": thread_id_}
+
+    workspaces, git = routes.coding_workspaces, routes.coding_git
+    monkeypatch.setattr(workspaces, "delete_after_thread", delete)
+    monkeypatch.setattr(workspaces, "delete", delete)
+    monkeypatch.setattr(workspaces, "create", make_it)
+    monkeypatch.setattr(workspaces, "import_archive", make_it)
+    monkeypatch.setattr(workspaces, "clone", lambda *a, **k: (make_it(*a), "base"))
+    monkeypatch.setattr(workspaces, "status", lambda *args: None)
+    monkeypatch.setattr(
+        workspaces,
+        "fetch_archive",
+        lambda db_, file_id, destination, *, limit: destination.write_bytes(b"a"),
+    )
+    binding = (
+        SimpleNamespace(clone_seconds=30, host=SimpleNamespace(host="github.com")),
+        1,
+        SimpleNamespace(id=1, full_name="owner/repository", default_branch="main"),
+        "agent/branch",
+        None,
+        None,
+    )
+    monkeypatch.setattr(git, "prepare_binding", lambda *args: binding)
+    monkeypatch.setattr(git, "open_clone_socket", lambda *args: ("socket", "key"))
+    monkeypatch.setattr(git, "close_clone_socket", lambda *args: None)
+    request = {
+        "empty": None,
+        "imported": routes.WorkspacePut(source_file_id=source),
+        "cloned": routes.WorkspacePut(repository="https://github.com/owner/repository"),
+    }[made]
+
+    told = answer(
+        routes.put_workspace, thread_id, request, db=db, auth_key=principal(owner_id)
+    )
+
+    assert told == (404, routes.TEXT_THREAD_MISSING)
+    assert held == set(), "no workspace outlives its thread"

@@ -678,14 +678,14 @@ on their lines); none of them is obsolete.
   `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example` and `apps/core/env.example`,
   and `CODING_SKILLS_CHARS` in the last, each commented out with its default, per FR-037 (partial). Done when
   each stands there with the default that data-model.md gives. [done 2026-12-26, with `CODING_KEPT_RUNS_PER_OWNER` of T239]
-- [ ] T241 LOW [US4] Leave no workspace behind a thread that is deleted while its workspace is made: the PUT
+- [X] T241 LOW [US4] Leave no workspace behind a thread that is deleted while its workspace is made: the PUT
   checks the thread without a lock (`routers/workspaces_router.py:102` and 173) and makes the workspace after
   it, while `services/threads_service.py` deletes the thread and removes its workspace once, without waiting
   (its line 157), so one made after that stays until its retention has passed, counts among the owner's
   `CODING_WORKSPACES_PER_OWNER` and cannot be deleted by the owner (its routes answer 404); a clone's binding
   row then fails on its foreign key, per FR-013 and contracts/workspace-session.md (partial). Done when a test
   that deletes the thread between the check and the making finds no workspace left and a 404 answer, for an
-  empty, an imported and a cloned workspace.
+  empty, an imported and a cloned workspace. [done 2026-12-26: the thread is looked at again once the workspace is made, and a clone whose binding finds no thread is deleted; 404 in both (GAP-222; INV-COD-04; M-COD04-27 to -29)]
 
 ### Findings of this convergence
 

@@ -394,3 +394,30 @@ mutants:
         replace: "        await _close_stream(frames)\n"
     tests: [test_coding_agent.py::test_a_kept_run_that_cannot_start_gives_its_place_back]
     rationale: A request that was refused keeps a place for ever.
+
+  - id: M-COD04-27
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "            created = coding_workspaces.create(owner_id, thread_id)\n            _outlived(db, owner_id, thread_id)\n"
+        replace: "            created = coding_workspaces.create(owner_id, thread_id)\n"
+    tests: ["test_coding_agent.py::test_a_thread_deleted_while_its_workspace_is_made_keeps_none[empty]"]
+    rationale: A workspace made after its thread was deleted stays until its retention passes, and its owner cannot delete it.
+
+  - id: M-COD04-28
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "        _outlived(db, owner_id, thread_id)\n        _unbind(db, thread_id)\n        return _answer(imported, None)\n"
+        replace: "        _unbind(db, thread_id)\n        return _answer(imported, None)\n"
+    tests: ["test_coding_agent.py::test_a_thread_deleted_while_its_workspace_is_made_keeps_none[imported]"]
+    rationale: An import that ends after its thread was deleted leaves its files behind.
+
+  - id: M-COD04-29
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "        _outlived(db, owner_id, thread_id)\n        raise\n"
+        replace: "        raise\n"
+    tests: ["test_coding_agent.py::test_a_thread_deleted_while_its_workspace_is_made_keeps_none[cloned]"]
+    rationale: A clone that ends after its thread was deleted keeps the repository's files and fails on the binding.

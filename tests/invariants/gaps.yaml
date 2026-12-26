@@ -4265,3 +4265,22 @@ gaps:
     regression_tests:
       - test_coding_agent.py::test_an_owner_keeps_a_bounded_number_of_runs_running
       - test_coding_agent.py::test_a_kept_run_that_cannot_start_gives_its_place_back
+  - id: GAP-222
+    severity: low
+    status: closed
+    title: A thread deleted while its workspace was made left the workspace behind
+    invariants: [INV-COD-04]
+    observed:
+      - apps/core/src/api/entities_api/routers/workspaces_router.py::put_workspace
+    impact: >-
+      The thread's deletion looks for its workspace once, so one made after that stayed until its
+      retention passed: it counted against the owner's workspaces, the owner could not delete it,
+      and a clone's binding failed on its missing thread.
+    remediation: >-
+      Look at the thread again once the workspace is made, and delete the workspace when the
+      thread is gone.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 016 T241).
+    regression_tests:
+      - test_coding_agent.py::test_a_thread_deleted_while_its_workspace_is_made_keeps_none

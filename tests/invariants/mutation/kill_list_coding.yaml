@@ -256,8 +256,8 @@ mutants:
     invariant: INV-COD-04
     file: apps/core/src/api/entities_api/routers/workspaces_router.py
     edits:
-      - find: "            created = coding_workspaces.create(owner_id, thread_id)\n            _unbind(db, thread_id)\n"
-        replace: "            created = coding_workspaces.create(owner_id, thread_id)\n"
+      - find: "            _outlived(db, owner_id, thread_id)\n            _unbind(db, thread_id)\n"
+        replace: "            _outlived(db, owner_id, thread_id)\n"
     tests: [test_coding_git.py::test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner]
     rationale: "An empty workspace that replaces a clone keeps the clone's binding."
 
@@ -2578,8 +2578,8 @@ mutants:
     invariant: INV-COD-26
     file: apps/core/src/api/entities_api/routers/workspaces_router.py
     edits:
-      - find: "            host=config.host.host,\n"
-        replace: ""
+      - find: "            socket=socket,\n            host=config.host.host,\n"
+        replace: "            socket=socket,\n"
     tests: [test_coding_git.py::test_links_and_bindings_count_only_on_the_deployments_own_git_host]
     rationale: "A workspace's clone is not told the deployment's host."
 

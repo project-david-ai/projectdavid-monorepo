@@ -2629,7 +2629,9 @@ invariants:
       workspaces on a named volume that only the sandbox mounts, and the sandbox image gives that
       volume to the user that runs the service. A workspace's binding to a repository (INV-COD-22)
       is deleted with the workspace, in each of these ways, and when the workspace is emptied or
-      replaced by an import. An import reads its archive from the storage that the file's own record
+      replaced by an import. A workspace that was being made (empty, imported or cloned) while its
+      thread was deleted is deleted as soon as it is made, and its request is told that the thread
+      is missing. An import reads its archive from the storage that the file's own record
       names, whatever the deployment stores new files in.
     status: enforced
     code:

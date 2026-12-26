@@ -18,6 +18,8 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.dependencies import get_api_key, get_db
@@ -107,6 +109,22 @@ def _owned_thread(db: Session, thread_id: str, user_id: str) -> Thread:
     return thread
 
 
+def _outlived(db: Session, owner_id: str, thread_id: str) -> None:
+    """The thread again, read afresh, once its workspace is made: the deletion of a thread
+    looks for its workspace once, so one that was made after that goes now (spec 016 T241).
+    """
+    db.rollback()  # a new transaction: another one committed the deletion
+    if db.execute(select(Thread.id).where(Thread.id == thread_id)).first() is not None:
+        return
+    try:
+        coding_workspaces.delete(owner_id, thread_id)
+    except WorkspaceFailure:
+        logging_utility.warning(
+            "A deleted thread's workspace was left to its retention."
+        )
+    raise HTTPException(status_code=404, detail=TEXT_THREAD_MISSING)
+
+
 def _refused(failure: WorkspaceFailure | GitFailure) -> HTTPException:
     return HTTPException(status_code=failure.status_code, detail=failure.text)
 
@@ -154,9 +172,20 @@ def _from_repository(
         )
     finally:
         coding_git.close_clone_socket(config, key)
-    binding = coding_git.store_binding(
-        db, owner_id, thread_id, repository, branch, base_commit, host=config.host.host
-    )
+    try:
+        binding = coding_git.store_binding(
+            db,
+            owner_id,
+            thread_id,
+            repository,
+            branch,
+            base_commit,
+            host=config.host.host,
+        )
+    except IntegrityError:
+        # The binding has no thread to belong to: it was deleted while the clone was made.
+        _outlived(db, owner_id, thread_id)
+        raise
     logging_utility.info("Workspace of thread %s cloned from its repository", thread_id)
     return _answer(cloned, binding)
 
@@ -186,6 +215,7 @@ def put_workspace(
     try:
         if source is None:
             created = coding_workspaces.create(owner_id, thread_id)
+            _outlived(db, owner_id, thread_id)
             _unbind(db, thread_id)
             return _answer(created, None)
         files = FileService(db)
@@ -207,6 +237,7 @@ def put_workspace(
                 imported = coding_workspaces.import_archive(
                     owner_id, thread_id, archive
                 )
+        _outlived(db, owner_id, thread_id)
         _unbind(db, thread_id)
         return _answer(imported, None)
     except WorkspaceFailure as failure:
