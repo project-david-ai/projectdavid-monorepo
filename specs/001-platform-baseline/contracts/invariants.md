@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 229 | 2 | 0 | 231 |
 
-1367 test functions prove them, 145 gaps are registered (3 open, 142 closed) and 3282 mutants are required to be killed.
+1368 test functions prove them, 146 gaps are registered (3 open, 143 closed) and 3283 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -615,11 +615,12 @@ Credentials are encrypted at rest and resolved only for their owner and kind; a 
 
 ### INV-INF-07: aggregate ProviderKey, enforced
 
-A provider secret is write-only; no read model, log representation or listing carries it.
+A provider secret is write-only; no read model, log representation, listing or refusal carries it. A request that Core refuses as invalid (422) is told where it was wrong and why, and none of its values comes back.
 
-- Code: `packages/common/src/projectdavid_common/schemas/provider_keys_schemas.py::ProviderKeyCreate`
-- Tests: `test_credentials.py::test_provider_secrets_never_leave_through_read_models`
-- Mutants: M-INF-11
+- Code: `packages/common/src/projectdavid_common/schemas/provider_keys_schemas.py::ProviderKeyCreate`, `apps/core/src/api/entities_api/app.py::_invalid_request`
+- Tests: `test_credentials.py::test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back`, `test_credentials.py::test_provider_secrets_never_leave_through_read_models`
+- Closed gaps: GAP-174 (medium)
+- Mutants: M-INF-11, M-INF07-60
 
 ### INV-INF-08: aggregate InferenceUsageAttempt, enforced
 
@@ -2106,4 +2107,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 142 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 143 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

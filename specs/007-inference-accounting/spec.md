@@ -547,7 +547,8 @@ that it is not met, the task it names closes the difference.
   dropped after five minutes without use, so no revoked or erased key is held for longer. Invariant:
   INV-INF-19.
 - **FR-034** (no secret in a reply): No reply MUST repeat a provider secret that its request carried,
-  also not one that refuses the request as invalid (constitution V, INV-INF-07). Not met (T033).
+  also not one that refuses the request as invalid (constitution V, INV-INF-07). Met since 2026-12-26
+  (GAP-174): every 422 of Core names the place and the reason and holds none of the request's values.
 - **FR-035** (the cache serves a Run): What Core asks of a host's prompt cache MUST let a call of a Run
   be served from what the call before it sent, its history included (principle X, INV-RUN-08,
   [contracts/prompt-caching.md](contracts/prompt-caching.md)). A Run's request to a Kimi model asks for

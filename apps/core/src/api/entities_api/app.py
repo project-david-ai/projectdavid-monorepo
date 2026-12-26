@@ -1,7 +1,9 @@
 import threading
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from projectdavid_common import UtilsInterface
 
 from src.api.entities_api.db.database import wait_for_databases
@@ -22,6 +24,18 @@ from src.api.entities_api.services.request_activity import RequestActivityMiddle
 logging_utility = UtilsInterface.LoggingUtility()
 
 wait_for_databases()
+
+
+async def _invalid_request(
+    request: Request, refused: RequestValidationError
+) -> JSONResponse:
+    """FastAPI's 422 without the values of the request, which may hold a secret (INV-INF-07).
+
+    Each error names the place (``loc``), what was wrong (``msg``) and its ``type``.
+    """
+    named = ("type", "loc", "msg")
+    errors = [{key: error[key] for key in named} for error in refused.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 def create_app(init_db: bool = True) -> FastAPI:
@@ -48,6 +62,7 @@ def create_app(init_db: bool = True) -> FastAPI:
     )
 
     app.add_middleware(RequestActivityMiddleware)
+    app.add_exception_handler(RequestValidationError, _invalid_request)
 
     # Spec 017: with AGENT_EGRESS_UNSAFE_DIRECT, Core says at start that the connections that a
     # tenant or a model directs leave without the agent egress plane.

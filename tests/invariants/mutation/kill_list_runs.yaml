@@ -177,3 +177,13 @@ mutants:
         replace: "    if False:\n"
     tests: [test_provider_clients.py::test_a_request_takes_no_key_longer_than_a_registered_one_may_be]
     rationale: A request keeps a key of any size in the process.
+
+  # ---------------------------------------------------------------- INV-INF-07: no value comes back
+  - id: M-INF07-60
+    invariant: INV-INF-07
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "    app.add_exception_handler(RequestValidationError, _invalid_request)\n"
+        replace: ""
+    tests: [test_credentials.py::test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back]
+    rationale: FastAPI's 422 sends the provider secret that the request carried back to the caller.

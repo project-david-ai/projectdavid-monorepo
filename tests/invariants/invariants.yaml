@@ -1013,10 +1013,14 @@ invariants:
     kind: aggregate
     context: accounting
     aggregate: ProviderKey
-    rule: A provider secret is write-only; no read model, log representation or listing carries it.
+    rule: >-
+      A provider secret is write-only; no read model, log representation, listing or refusal
+      carries it. A request that Core refuses as invalid (422) is told where it was wrong and why,
+      and none of its values comes back.
     status: enforced
     code:
       - packages/common/src/projectdavid_common/schemas/provider_keys_schemas.py::ProviderKeyCreate
+      - apps/core/src/api/entities_api/app.py::_invalid_request
   - id: INV-INF-08
     kind: aggregate
     context: accounting

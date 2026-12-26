@@ -3953,6 +3953,27 @@ gaps:
       - test_provider_clients.py::test_a_client_that_nothing_uses_is_dropped_without_another_request
       - test_provider_clients.py::test_a_request_takes_no_key_longer_than_a_registered_one_may_be
 
+  - id: GAP-174
+    severity: medium
+    status: closed
+    title: A 422 reply repeated the request, the provider secret in it
+    invariants: [INV-INF-07]
+    observed:
+      - apps/core/src/api/entities_api/app.py::create_app
+      - apps/core/src/api/entities_api/routers/provider_keys_router.py::register_provider_key
+    impact: >-
+      FastAPI's refusal of an invalid request repeats the input that it refused, and Core kept it:
+      registering a provider key under a misnamed field, or a completion without its model, sent the
+      provider secret back, into whatever reads or logs replies.
+    remediation: >-
+      Answer an invalid request without its values.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 007 T033): every 422 of Core names loc, msg and type and no longer input
+      or ctx.
+    regression_tests:
+      - test_credentials.py::test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back
+
   - id: GAP-207
     severity: medium
     status: closed
