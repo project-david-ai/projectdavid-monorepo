@@ -41,7 +41,7 @@ from src.api.entities_api.services.ingestion.lifecycle import (
 from src.api.entities_api.services.ingestion.source_deletion import soft_delete_source
 from src.api.entities_api.services.ingestion.visibility import query_visible_store
 
-from invariant_support import answer, http_status, outcome, principal
+from invariant_support import answer, gap, http_status, outcome, principal
 
 CONTENT = b"hello world!"
 MAX_LIFETIME = 86_400  # PI-10: no download link outlives one day
@@ -656,3 +656,99 @@ def test_a_storage_failure_reaches_the_client_as_a_fixed_message(db, make, monke
             if failure.value.status_code != 500 or detail != f"Failed to {verb} file.":
                 leaks.append(f"{path}: {detail}")
     assert not leaks, "HTTP 500 carries internal text: " + "; ".join(leaks)
+
+
+# --- INV-IAM-17: what erasure leaves of a file on a versioned store (GAP-223, open) --------------
+
+
+class _VersionedBucket:
+    """A versioned S3 bucket as boto3 sees it, for what a deletion leaves behind."""
+
+    class _Missing(Exception):
+        response = {"Error": {"Code": "404"}}
+
+    def __init__(self) -> None:
+        self.versions: dict[str, list[tuple[str, bool]]] = {}
+
+    def put(self, key: str) -> None:
+        self.versions.setdefault(key, []).append((f"v{len(self.versions.get(key, []))}", False))
+
+    def head_object(self, Bucket, Key):
+        history = self.versions.get(Key)
+        if not history or history[-1][1]:
+            raise self._Missing()
+        return {"ContentLength": 1, "Metadata": {}}
+
+    def delete_object(self, Bucket, Key):
+        history = self.versions.setdefault(Key, [])
+        history.append((f"m{len(history)}", True))
+        return {}
+
+    def list_object_versions(self, Bucket, Prefix, **_):
+        rows = [
+            (key, version)
+            for key, history in self.versions.items()
+            if key.startswith(Prefix)
+            for version in history
+        ]
+        return {
+            "Versions": [{"Key": k, "VersionId": v} for k, (v, marker) in rows if not marker],
+            "DeleteMarkers": [{"Key": k, "VersionId": v} for k, (v, marker) in rows if marker],
+        }
+
+    def delete_objects(self, Bucket, Delete):
+        for target in Delete["Objects"]:
+            history = self.versions.get(target["Key"], [])
+            self.versions[target["Key"]] = [v for v in history if v[0] != target["VersionId"]]
+        return {}
+
+    def kept(self) -> list[str]:
+        return [v for history in self.versions.values() for v, marker in history if not marker]
+
+
+def _erase_one_file_from_s3(db, make, monkeypatch, **settings) -> _VersionedBucket:
+    import projectdavid_services.storage as storage
+    from projectdavid_orm import FileStorage
+    from projectdavid_services.storage.s3_backend import S3StorageBackend
+    from src.api.entities_api.services.user_service import UserService
+
+    monkeypatch.delenv("STORAGE_PURGE_SOCKET", raising=False)
+    config = storage.load_storage_config(
+        {
+            "STORAGE_BACKEND": "s3",
+            "STORAGE_S3_BUCKET": "bucket",
+            "STORAGE_S3_REGION": "eu-west-1",
+            **settings,
+        }
+    )
+    bucket = _VersionedBucket()
+    backend = S3StorageBackend(config, client=bucket)
+    bucket.put(backend._object_key("objects/file_a.txt")[1])
+    owner = make.user()
+    file = make.file(owner)
+    db.add(FileStorage(file_id=file.id, storage_system="s3", storage_path="objects/file_a.txt"))
+    db.commit()
+    monkeypatch.setattr(storage, "get_storage_backend", lambda *args, **kwargs: backend)
+    UserService()._erase_physical_files(db, owner.id)
+    return bucket
+
+
+@pytest.mark.invariant("INV-IAM-17")
+def test_erasure_removes_every_version_where_the_deployment_deletes_versions(
+    db, make, monkeypatch
+):
+    bucket = _erase_one_file_from_s3(
+        db, make, monkeypatch, STORAGE_S3_HARD_DELETE_VERSIONS="true"
+    )
+    assert bucket.kept() == []
+
+
+@pytest.mark.invariant("INV-IAM-17")
+@gap(
+    "GAP-223",
+    "on a versioned S3 bucket, with STORAGE_S3_HARD_DELETE_VERSIONS unset and no purge service, "
+    "erasure keeps the old versions behind a delete marker",
+)
+def test_erasure_leaves_no_version_with_the_default_settings(db, make, monkeypatch):
+    bucket = _erase_one_file_from_s3(db, make, monkeypatch)
+    assert bucket.kept() == []

@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3261 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3262 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -942,6 +942,7 @@ The list has 3261 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-ARC04-02 | INV-ARC-04 | `apps/core/src/api/entities_api/outbound/record.py` | The shared core imports a plane. | `test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another` |
 | M-ARC04-03 | INV-ARC-04 | `apps/core/src/api/entities_api/agentegress/relay.py` | A plane takes in an HTTP client library. | `test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another` |
 | M-ARC04-04 | INV-ARC-04 | `apps/core/src/api/entities_api/services/outbound_network_policy.py` | Principle VI's rules module, which every plane imports, takes in a third-party library. | `test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another` |
+| M-IAM-58 | INV-IAM-17 | `apps/core/src/api/entities_api/services/user_service.py` | An erased account's files stay in the bucket as old versions. | `test_erasure_removes_every_version_where_the_deployment_deletes_versions` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |
@@ -998,7 +999,7 @@ The list has 3261 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-ARC05-08 | INV-ARC-05 | `packages/platform/projectdavid_platform/docker-compose.yml` | Ray's job interface, which runs any code its caller sends, is open to the network. | `test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host` |
 | M-ARC05-09 | INV-ARC-05 | `packages/platform/projectdavid_platform/docker-compose.yml` | The Ray client port is open to the network unless the operator finds the setting. | `test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host` |
 | M-ARC05-10 | INV-ARC-05 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The generated stack lets anyone on the network use and change its models. | `test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host` |
-| M-ARC05-11 | INV-ARC-05 | `packages/platform/projectdavid_platform/docker/nginx/nginx.conf` | Port 80 gives every caller Ray's job interface. | `test_no_shipped_proxy_passes_a_caller_to_what_asks_for_no_credential` |
+| M-ARC05-11 | INV-ARC-05 | `packages/platform/projectdavid_platform/docker/nginx/nginx.conf` | Port 80 passes every caller on to Ray's dashboard. | `test_no_shipped_proxy_passes_a_caller_to_what_asks_for_no_credential` |
 | M-ARC05-12 | INV-ARC-05 | `apps/core/src/api/entities_api/cli/docker_manager.py` | The dev tool's own Ollama container is open to the network. | `test_the_setup_tool_and_a_joining_worker_publish_to_this_host` |
 | M-ARC05-13 | INV-ARC-05 | `packages/platform/projectdavid_platform/start_orchestration.py` | A joining node publishes Ray Serve to the network. | `test_the_setup_tool_and_a_joining_worker_publish_to_this_host` |
 | M-TRN03-10 | INV-TRN-03 | `apps/core/src/api/training/inference_worker.py` | Any model name, the base model's included, gets the owner's fine-tuned adapter. | `test_the_model_server_serves_an_adapter_only_under_its_own_id` |

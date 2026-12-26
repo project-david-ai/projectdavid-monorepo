@@ -566,7 +566,9 @@ deployment a control is in place only once the checks below pass where it serves
    - `curl -s -o /dev/null -w '%{http_code}' http://<host>/ray/` from another host prints `404`, and
      so do `/serve/` and `/jaeger/`.
 3. **Rollback.** Restore the saved compose file and `nginx.conf` and recreate the changed services.
-4. **Credentials to rotate.** Where Ray's dashboard or client port, or `/ray/` on port 80, was
+4. **Credentials to rotate.** The shipped `/ray/`, `/serve/` and `/jaeger/` rules passed every path
+   on as `/`, so through port 80 a caller saw only those front pages, not Ray's job interface; a
+   proxy configuration that you changed may pass more. Where Ray's dashboard or client port was
    reachable from others, assume code ran in the inference worker: rotate what that container held
    (`DATABASE_URL`'s password, `HF_TOKEN`, the Tailscale auth key and node key), check the database
    for changes you did not make, and replace the containers. Where the Ray head ran in the training

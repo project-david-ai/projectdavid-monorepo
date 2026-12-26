@@ -220,6 +220,9 @@ covers provisioning.
 
 ### Edge Cases
 
+- Erasure on a versioned bucket removes every version only where the deployment deletes
+  versions or runs a purge service (INV-IAM-17; with the default settings old versions stay,
+  GAP-223, open).
 - Erasure while requests are in flight: quarantine admits no new request, and completion is
   refused (409) while already admitted requests are still counted, so the receipt stays pending
   and erasure can be retried.

@@ -11,11 +11,11 @@ Aggregates: User, ApiKey, AccountErasure.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 12 | 0 | 0 | 12 |
+| aggregate | 12 | 1 | 0 | 13 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 14 | 0 | 0 | 14 |
+| **all** | 14 | 1 | 0 | 15 |
 
-54 test functions prove them, 0 open gaps touch them (6 closed) and 75 mutants are required to be killed.
+56 test functions prove them, 1 open gap touches them (6 closed) and 76 mutants are required to be killed.
 
 ## Verify
 
@@ -69,6 +69,15 @@ An erasure receipt is keyed by a domain-separated, versioned SHA-256 of the user
 - Code: `apps/core/src/api/entities_api/services/erasure_state.py::subject_hash`
 - Tests: `test_iam.py::test_erasure_receipt_key_is_a_domain_separated_sha256`
 - Mutants: M-IAM-13
+
+### INV-IAM-17: aggregate AccountErasure, partial
+
+Account erasure removes every stored copy of the owner's files, the versions of a versioned store included.
+
+- Code: `apps/core/src/api/entities_api/services/user_service.py::_erase_physical_files`
+- Tests: `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings`, `test_knowledge.py::test_erasure_removes_every_version_where_the_deployment_deletes_versions`
+- Gaps: GAP-223 (high)
+- Mutants: M-IAM-58
 
 ### INV-IAM-06: aggregate User, enforced
 
@@ -168,7 +177,9 @@ This context takes part in these cross-context rules; each is specified, proved 
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
 
-No open gap: the code upholds every invariant of this context.
+| Gap | Severity | Invariants | Title | Encoded by |
+|---|---|---|---|---|
+| GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
 ### Closed gaps
 
@@ -257,6 +268,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-IAM12-06 | INV-IAM-12 | `apps/core/src/api/entities_api/dependencies.py` | A key that its hash refused is let in at the second try, because it was remembered before the check. | `test_nothing_but_the_services_own_key_is_let_in_without_its_hash` |
 | M-IAM12-07 | INV-IAM-12 | `apps/core/src/api/entities_api/dependencies.py` | Every other key that is checked makes the process forget its own, so its hash is computed again each time. | `test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time` |
 | M-IAM12-08 | INV-IAM-12 | `apps/core/src/api/entities_api/dependencies.py` | What the environment holds is a key although no hash ever said so. | `test_nothing_but_the_services_own_key_is_let_in_without_its_hash`, `test_a_change_of_the_services_own_key_counts_at_the_next_request` |
+| M-IAM-58 | INV-IAM-17 | `apps/core/src/api/entities_api/services/user_service.py` | An erased account's files stay in the bucket as old versions. | `test_erasure_removes_every_version_where_the_deployment_deletes_versions` |
 | M-IAM-44 | INV-IAM-04 | `apps/core/src/api/entities_api/services/erasure_state.py` | A key is issued while the deletion of its account begins, and outlives the revocation of all keys. | `test_a_deletion_begins_while_its_owner_works[a key is issued]` |
 | M-IAM-45 | INV-IAM-06 | `apps/core/src/api/entities_api/services/admin_provisioning_service.py` | Two accounts that an application asks for at the same moment lock the gap where the other one goes, and MySQL ends one of the two requests. | `test_an_application_asks_for_accounts_twice_at_a_time[two accounts-new]` |
 | M-PI02-03 | PI-02 | `apps/core/src/api/entities_api/services/account_erasure.py` | Two accounts whose deletion begins at the same moment lock the gap where the other's receipt goes, and MySQL ends one of the two. | `test_the_deletions_of_two_accounts_begin` |

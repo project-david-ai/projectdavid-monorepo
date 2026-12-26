@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 198 | 0 | 0 | 198 |
+| aggregate | 198 | 1 | 0 | 199 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 227 | 1 | 0 | 228 |
+| **all** | 227 | 2 | 0 | 229 |
 
-1348 test functions prove them, 140 gaps are registered (2 open, 138 closed) and 3261 mutants are required to be killed.
+1350 test functions prove them, 141 gaps are registered (3 open, 138 closed) and 3262 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -65,6 +65,15 @@ An erasure receipt is keyed by a domain-separated, versioned SHA-256 of the user
 - Code: `apps/core/src/api/entities_api/services/erasure_state.py::subject_hash`
 - Tests: `test_iam.py::test_erasure_receipt_key_is_a_domain_separated_sha256`
 - Mutants: M-IAM-13
+
+### INV-IAM-17: aggregate AccountErasure, partial
+
+Account erasure removes every stored copy of the owner's files, the versions of a versioned store included.
+
+- Code: `apps/core/src/api/entities_api/services/user_service.py::_erase_physical_files`
+- Tests: `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings`, `test_knowledge.py::test_erasure_removes_every_version_where_the_deployment_deletes_versions`
+- Gaps: GAP-223 (high)
+- Mutants: M-IAM-58
 
 ### INV-IAM-06: aggregate User, enforced
 
@@ -2076,5 +2085,6 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 |---|---|---|---|---|
 | GAP-53 | medium | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange | `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges` |
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
+| GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
 The 138 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

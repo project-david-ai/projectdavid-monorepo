@@ -151,6 +151,17 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/erasure_state.py::subject_hash
+  - id: INV-IAM-17
+    kind: aggregate
+    context: identity
+    aggregate: AccountErasure
+    rule: >-
+      Account erasure removes every stored copy of the owner's files, the versions of a versioned
+      store included.
+    status: partial
+    code:
+      - apps/core/src/api/entities_api/services/user_service.py::_erase_physical_files
+    gaps: [GAP-223]
   - id: INV-IAM-06
     kind: aggregate
     context: identity

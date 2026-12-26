@@ -3897,8 +3897,8 @@ gaps:
       key) in the development and generated stacks and MySQL, which fell back to the password
       "default". With the vllm or training profile the Ray dashboard and client server, which run
       the code they are sent inside a container that holds the database URL, were published the
-      same way, and the shipped proxy served the dashboard, Ray Serve and Jaeger on port 80 without
-      authentication. Ray Serve gave a deployment's only adapter, a tenant's fine-tune, to any
+      same way, and the shipped proxy passed port 80 on to the front pages of the dashboard and Jaeger and
+      to Ray Serve's root, without authentication. Ray Serve gave a deployment's only adapter, a tenant's fine-tune, to any
       model name.
     remediation: >-
       Publish data stores and unauthenticated services on the loopback interface only, require
@@ -4015,3 +4015,22 @@ gaps:
       - test_package_floors.py::test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports
       - test_package_floors.py::test_every_shared_package_that_a_library_needs_has_a_floor
       - test_package_floors.py::test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it
+  - id: GAP-223
+    severity: high
+    status: open
+    title: Erasure keeps old versions of files on a versioned bucket
+    invariants: [INV-IAM-17]
+    observed:
+      - apps/core/src/api/entities_api/services/user_service.py::_erase_physical_files
+      - apps/core/src/api/entities_api/services/ingestion/source_deletion.py::remove_storage_replicas
+    impact: >-
+      On an S3 bucket with versioning, with STORAGE_S3_HARD_DELETE_VERSIONS unset and no purge
+      service, a deletion leaves a delete marker over the old versions. Erasure then reports
+      completion while the bytes stay until the bucket's own rules remove them.
+    remediation: >-
+      Set STORAGE_S3_HARD_DELETE_VERSIONS=true (the storage guide does), or run workload identities,
+      whose purge service removes every version (spec 019). Open for the owner: purging by default
+      would fail on stores that do not list versions and destroy versions that an operator keeps on
+      purpose.
+    encoded_by:
+      - test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings

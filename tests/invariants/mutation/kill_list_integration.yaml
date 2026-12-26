@@ -1,0 +1,11 @@
+# Mutants of rules added while the workers' branches were put together (2026-12-26).
+version: 1
+mutants:
+  - id: M-IAM-58
+    invariant: INV-IAM-17
+    file: apps/core/src/api/entities_api/services/user_service.py
+    edits:
+      - find: "                        backend.delete(path, missing_ok=True)\n"
+        replace: "                        backend.delete(path, missing_ok=True, purge_versions=False)\n"
+    tests: [test_knowledge.py::test_erasure_removes_every_version_where_the_deployment_deletes_versions]
+    rationale: "An erased account's files stay in the bucket as old versions."

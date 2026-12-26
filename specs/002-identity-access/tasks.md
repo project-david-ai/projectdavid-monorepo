@@ -157,3 +157,7 @@ production services or routes unless the task says "by reading". Paths are under
 
 **Checkpoint (2026-12-26)**: 14 catalogued invariants kept except INV-IAM-04 (T026); five gaps
 proposed (GAP-150, GAP-154, GAP-157, GAP-158, GAP-159), none catalogued yet.
+
+## Phase 14: Erasure on versioned buckets (2026-12-26)
+
+- [ ] T041 HIGH [US3] GAP-223, INV-IAM-17: erasure keeps old versions of files on a versioned bucket unless STORAGE_S3_HARD_DELETE_VERSIONS is true or a purge service runs. Waits for the owner: purging by default fails on a store that does not list versions and destroys versions an operator keeps on purpose.

@@ -102,7 +102,7 @@ mutants:
       - find: "        # ── WebSocket endpoints"
         replace: "        location /ray/ {\n            set $upstream_inference inference_worker;\n            proxy_pass http://$upstream_inference:8265/;\n        }\n\n        # ── WebSocket endpoints"
     tests: [test_platform_exposure.py::test_no_shipped_proxy_passes_a_caller_to_what_asks_for_no_credential]
-    rationale: "Port 80 gives every caller Ray's job interface."
+    rationale: "Port 80 passes every caller on to Ray's dashboard."
 
   - id: M-ARC05-12
     invariant: INV-ARC-05

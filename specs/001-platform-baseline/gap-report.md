@@ -3767,6 +3767,17 @@ Found by an independent reading of the whole change that asked what becomes of t
 - **What it does not do**: a process that is killed at once, or lost with its machine, still leaves its Runs. An owner
   frees the thread by cancelling the Run (`POST /v1/runs/{run_id}/cancel`), also one that an older version left.
 
+## Old versions left by erasure (registered open on 2026-12-26)
+
+### GAP-223: erasure keeps old versions of files on a versioned bucket (high, open)
+
+With bucket versioning on, STORAGE_S3_HARD_DELETE_VERSIONS unset and no purge service, deleting a
+file leaves a delete marker over its versions. Account erasure then reports completion while the
+bytes stay until the bucket's own rules remove them (INV-IAM-17). Setting the variable to `true`,
+as the storage guide does, or running workload identities (spec 019) removes every version. It is
+open for the owner: purging by default would fail on a store that does not list versions and would
+destroy versions that an operator keeps on purpose.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` was included twice in `routers/__init__.py`: duplicate routes and OpenAPI
