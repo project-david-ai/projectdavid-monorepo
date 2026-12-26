@@ -34,15 +34,23 @@ def usable_by(query, owner_user_id: Optional[str]):
 
     A deployment that serves a fine-tuned model is used only for that model's owner, whichever
     identifier matched it (its fine-tuned model, its own id, its base model or the base model's
-    path). Without an owner, no fine-tuned deployment is used.
+    path), and not once the model is deleted. Without an owner, no fine-tuned deployment is used.
     """
     if not owner_user_id:
         return query.filter(InferenceDeployment.fine_tuned_model_id.is_(None))
-    return query.outerjoin(
-        FineTunedModel, FineTunedModel.id == InferenceDeployment.fine_tuned_model_id
-    ).filter(
-        InferenceDeployment.fine_tuned_model_id.is_(None)
-        | (FineTunedModel.user_id == owner_user_id)
+    return (
+        query.outerjoin(
+            FineTunedModel, FineTunedModel.id == InferenceDeployment.fine_tuned_model_id
+        )
+        .filter(
+            InferenceDeployment.fine_tuned_model_id.is_(None)
+            | (FineTunedModel.user_id == owner_user_id)
+        )
+        .filter(
+            # A model that its owner deleted is served to nobody.
+            InferenceDeployment.fine_tuned_model_id.is_(None)
+            | FineTunedModel.deleted_at.is_(None)
+        )
     )
 
 

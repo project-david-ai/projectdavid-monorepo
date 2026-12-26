@@ -12,6 +12,8 @@ import time
 from projectdavid_common.schemas.enums import StatusEnum
 from sqlalchemy.orm import Session
 
+from src.api.training.models.models import InferenceDeployment
+
 
 def move(
     db: Session,
@@ -30,3 +32,11 @@ def move(
         .update({"status": status, **values}, synchronize_session=False)
     )
     return changed == 1
+
+
+def take_down_model(db: Session, model_id: str) -> None:
+    """Ask the model server to take down what serves the model; the caller commits."""
+    db.query(InferenceDeployment).filter(
+        InferenceDeployment.fine_tuned_model_id == model_id,
+        InferenceDeployment.status.in_((StatusEnum.pending, StatusEnum.active)),
+    ).update({"status": StatusEnum.cancelling}, synchronize_session=False)

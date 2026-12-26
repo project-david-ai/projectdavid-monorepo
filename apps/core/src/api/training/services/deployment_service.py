@@ -12,6 +12,7 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from sqlalchemy.orm import Session
 
 from src.api.training.models.models import FineTunedModel, InferenceDeployment
+from src.api.training.services.job_state import take_down_model
 from src.api.training.services.registry_service import RegistryService
 
 logging_utility = LoggingUtility()
@@ -259,6 +260,7 @@ class DeploymentService:
         model = self.get_fine_tuned_model(model_id, user_id)
         model.deleted_at = int(time.time())
         model.is_active = False
+        take_down_model(self.db, model.id)
         self.db.commit()
 
         return {

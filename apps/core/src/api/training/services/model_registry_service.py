@@ -15,6 +15,7 @@ from src.api.training.models.models import (
     FineTunedModel,
     InferenceDeployment,
 )
+from src.api.training.services.job_state import take_down_model
 from src.api.training.services.registry_service import RegistryService
 
 logging_utility = LoggingUtility()
@@ -240,6 +241,8 @@ class ModelRegistryService:
         model = self.get_fine_tuned_model(model_id, user_id)
         model.deleted_at = int(time.time())
         model.is_active = False
+        # A deleted model is served to nobody (INV-TRN-03).
+        take_down_model(self.db, model.id)
         self.db.commit()
         return {"status": "deleted", "model_id": model_id}
 

@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 232 | 2 | 0 | 234 |
 
-1372 test functions prove them, 146 gaps are registered (3 open, 143 closed) and 3300 mutants are required to be killed.
+1375 test functions prove them, 146 gaps are registered (3 open, 143 closed) and 3303 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -891,12 +891,12 @@ The status of a training job, and of a dataset's preparation, changes only from 
 
 ### INV-TRN-03: aggregate FineTunedModel, enforced
 
-A fine-tuned model is resolved for inference only for its owner, on the Run path, in the stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an unknown model, and the deployment that serves it is not reached by its base model's name either. The platform's model server serves a deployment's adapter only under the fine-tuned model's id or the deployment's own.
+A fine-tuned model is resolved for inference only for its owner, on the Run path, in the stateless mode and on the OpenAI-compatible route; for anyone else it is answered like an unknown model, and the deployment that serves it is not reached by its base model's name either. The platform's model server serves a deployment's adapter only under the fine-tuned model's id or the deployment's own. A model that its owner deleted is served to nobody: it is answered like an unknown one, and the deletion and the model server take its deployments down.
 
-- Code: `apps/core/src/api/entities_api/services/inference_resolver.py::usable_by`, `apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver`, `apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target`, `apps/core/src/api/training/inference_worker.py::VLLMDeployment`
-- Tests: `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`, `test_platform_exposure.py::test_the_model_server_serves_an_adapter_only_under_its_own_id`
+- Code: `apps/core/src/api/entities_api/services/inference_resolver.py::usable_by`, `apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver`, `apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target`, `apps/core/src/api/training/inference_worker.py::VLLMDeployment`, `apps/core/src/api/training/services/job_state.py::take_down_model`, `apps/core/src/api/training/services/model_registry_service.py::soft_delete_model`, `apps/core/src/api/training/inference_worker.py::_cancel_deleted_models`
+- Tests: `test_openai_compat.py::test_a_deleted_fine_tuned_model_is_answered_like_an_unknown_one`, `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`, `test_platform_exposure.py::test_the_model_server_serves_an_adapter_only_under_its_own_id`, `test_platform_exposure.py::test_the_model_server_takes_a_deleted_models_deployment_down`, `test_training.py::test_deleting_a_fine_tuned_model_takes_its_deployments_down`
 - Closed gaps: GAP-45 (medium)
-- Mutants: M-TRN03-01, M-TRN03-02, M-TRN03-10, M-TRN03-11
+- Mutants: M-TRN03-01 to M-TRN03-05, M-TRN03-10, M-TRN03-11
 
 ### INV-TRN-04: aggregate Dataset, enforced
 

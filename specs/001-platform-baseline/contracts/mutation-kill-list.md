@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3300 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3303 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1325,6 +1325,9 @@ The list has 3300 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-TRN08-08 | INV-TRN-08 | `apps/core/src/api/training/services/dataset_service.py` | One tenant starts preparations without bound. | `test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations` |
 | M-TRN08-09 | INV-TRN-08 | `apps/core/src/api/training/routers/datasets_router.py` | A list answers with as many rows as asked. | `test_a_page_of_any_list_is_bounded` |
 | M-TRN08-10 | INV-TRN-08 | `apps/core/src/api/training/app.py` | An instance that stops frees the lease that another holds, so two become master. | `test_a_stopping_instance_releases_only_its_own_lease` |
+| M-TRN03-03 | INV-TRN-03 | `apps/core/src/api/entities_api/services/inference_resolver.py` | A deleted model is served for as long as its deployment row stands. | `test_a_deleted_fine_tuned_model_is_answered_like_an_unknown_one` |
+| M-TRN03-04 | INV-TRN-03 | `apps/core/src/api/training/services/model_registry_service.py` | Deleting a model leaves it deployed and holding its GPU. | `test_deleting_a_fine_tuned_model_takes_its_deployments_down` |
+| M-TRN03-05 | INV-TRN-03 | `apps/core/src/api/training/inference_worker.py` | A model deleted by any other way stays served by the model server. | `test_the_model_server_takes_a_deleted_models_deployment_down` |
 | M-WLD01-01 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | Any service of the project, the sandbox too, is handed the API's credentials. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-02 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A privileged container, which can become any other, is served. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-03 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A process of a container nested inside another is taken for the outer one. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |

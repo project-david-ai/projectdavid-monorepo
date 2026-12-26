@@ -1086,3 +1086,22 @@ def test_a_stopping_instance_releases_only_its_own_lease(monkeypatch):
     redis.values.clear()
     asyncio.run(life(False))
     assert lease not in redis.values
+
+
+@pytest.mark.invariant("INV-TRN-03")
+def test_deleting_a_fine_tuned_model_takes_its_deployments_down(db, make):
+    _, client = _training_app(db)
+    owner, other = make.user(), make.user()
+    base = _base(make)
+    mine, theirs = _model(make, owner, base), _model(make, other, base)
+    served = _served(make, owner, fine_tuned=mine, base=base)
+    kept = [
+        _served(make, other, fine_tuned=theirs, base=base),
+        _served(make, owner, base=base),
+    ]
+
+    answered = client.delete(f"/v1/fine-tuned-models/{mine.id}", headers=_key(db, owner))
+    assert answered.status_code == 200
+    db.expire_all()
+    assert served.status == StatusEnum.cancelling
+    assert [row.status for row in kept] == [StatusEnum.active] * 2

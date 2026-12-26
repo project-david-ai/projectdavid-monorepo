@@ -223,8 +223,9 @@ yet; "not kept" names the task.
   `TRAINING_MAX_DATASET_RECORDS`, `TRAINING_MAX_UNFINISHED_JOBS`, `TRAINING_MAX_PREPARATIONS`).
   Invariant: INV-TRN-08 (since 2026-12-26). A list's `total` counts the matching rows (not kept:
   T016).
-- **FR-012** (deleted models): A fine-tuned model that its owner deleted MUST NOT be served (not
-  kept: T014).
+- **FR-012** (deleted models): A fine-tuned model that its owner deleted MUST NOT be served:
+  the deletion takes its deployments down, the resolver answers it like an unknown model and the
+  model server cancels a deployment whose model is deleted. Invariant: INV-TRN-03.
 - **FR-013** (the application): One instance of the training API is the master, by a Redis lease of
   30 seconds that it renews every 20; an instance that loses it stops. It authenticates platform
   keys itself, with the fences of the main API (INV-AUT-21, in

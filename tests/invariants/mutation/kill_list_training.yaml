@@ -349,3 +349,30 @@ mutants:
         replace: "    if r.delete(\"cluster:active_training_api\"):\n"
     tests: [test_training.py::test_a_stopping_instance_releases_only_its_own_lease]
     rationale: An instance that stops frees the lease that another holds, so two become master.
+
+  - id: M-TRN03-03
+    invariant: INV-TRN-03
+    file: apps/core/src/api/entities_api/services/inference_resolver.py
+    edits:
+      - find: "            | FineTunedModel.deleted_at.is_(None)\n"
+        replace: "            | FineTunedModel.user_id.is_not(None)\n"
+    tests: [test_openai_compat.py::test_a_deleted_fine_tuned_model_is_answered_like_an_unknown_one]
+    rationale: A deleted model is served for as long as its deployment row stands.
+
+  - id: M-TRN03-04
+    invariant: INV-TRN-03
+    file: apps/core/src/api/training/services/model_registry_service.py
+    edits:
+      - find: "        # A deleted model is served to nobody (INV-TRN-03).\n        take_down_model(self.db, model.id)\n"
+        replace: ""
+    tests: [test_training.py::test_deleting_a_fine_tuned_model_takes_its_deployments_down]
+    rationale: Deleting a model leaves it deployed and holding its GPU.
+
+  - id: M-TRN03-05
+    invariant: INV-TRN-03
+    file: apps/core/src/api/training/inference_worker.py
+    edits:
+      - find: "            self._cancel_deleted_models(db)\n"
+        replace: ""
+    tests: [test_platform_exposure.py::test_the_model_server_takes_a_deleted_models_deployment_down]
+    rationale: A model deleted by any other way stays served by the model server.
