@@ -30,6 +30,7 @@ from projectdavid_platform.billing_provisioning import (
 from projectdavid_platform.credential_handoff import handoff_admin_credential
 from projectdavid_platform.runtime_reconcile import (
     generate_secret,
+    load_compose,
     reconcile_compose,
     reconcile_env,
 )
@@ -337,7 +338,14 @@ class Orchestrator:
         "SMBCLIENT_PASSWORD",
         "SEARXNG_SECRET_KEY",
         "INGESTION_QUERY_TOKEN",
+        # The stack's own Redis and Qdrant answer only with these (INV-ARC-05).
+        "REDIS_PASSWORD",
+        "QDRANT_API_KEY",
     ]
+
+    # Secrets that a newer release added: an existing .env gets them on its next run, so
+    # selecting a profile does not ask the operator to restore them.
+    _BACKFILLED_SECRETS = {"REDIS_PASSWORD", "QDRANT_API_KEY"}
 
     _GENERATED_TOOL_IDS = [
         "TOOL_CODE_INTERPRETER",
@@ -372,6 +380,8 @@ class Orchestrator:
         "SEARXNG_SECRET_KEY",
         "ADMIN_API_KEY",
         "INGESTION_QUERY_TOKEN",
+        "REDIS_PASSWORD",
+        "QDRANT_API_KEY",
     }
 
     _INSECURE_VALUES = {
@@ -462,6 +472,8 @@ class Orchestrator:
             "MYSQL_HOST",
             "MYSQL_PORT",
             "REDIS_URL",
+            "REDIS_PASSWORD",
+            "QDRANT_API_KEY",
         ],
         "API Keys & Secrets": [
             "API_KEY",
@@ -575,6 +587,8 @@ class Orchestrator:
                     "configuration or initialise a fresh directory."
                 )
             for key in cls._GENERATED_SECRETS:
+                if key in cls._BACKFILLED_SECRETS:
+                    continue
                 if not (existing.get(key) or "").strip():
                     raise StorageError(
                         f"Restore {key} in the existing .env before profile selection."
@@ -648,10 +662,26 @@ class Orchestrator:
                         ),
                         local_compose=Path.cwd() / filename,
                         overlay_path=overlay,
+                        supports_override=self._compose_supports_override,
                     )
                     else None
                 ),
             )
+
+    def _compose_supports_override(self) -> bool:
+        """Whether this host's Docker Compose reads ``!override`` (2.24.4 or newer)."""
+        try:
+            result = self._run_command(
+                ["docker", "compose", "version", "--short"],
+                check=False,
+                capture_output=True,
+                suppress_logs=True,
+                timeout=30,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return False
+        found = re.match(r"v?(\d+)\.(\d+)\.(\d+)", (result.stdout or "").strip())
+        return bool(found) and tuple(map(int, found.groups())) >= (2, 24, 4)
 
     def _ensure_config_files(self) -> None:
         copied = []
@@ -1013,7 +1043,7 @@ class Orchestrator:
         names = list(self.compose_config.get("services", {}).keys())
         overlay = getattr(self, "_reconciled_compose_overlay", None)
         if overlay is not None:
-            additions = yaml.safe_load(overlay.read_text(encoding="utf-8")) or {}
+            additions = load_compose(overlay.read_text(encoding="utf-8"))
             names.extend(additions.get("services", {}).keys())
         return list(dict.fromkeys(names))
 
@@ -1833,6 +1863,13 @@ class Orchestrator:
         if re.fullmatch(r"[0-9a-f]{64}", token) is None or token == "0" * 64:
             self.log.error("Invalid INGESTION_QUERY_TOKEN; refusing startup.")
             failed = True
+        password = os.environ.get("REDIS_PASSWORD", "")
+        if re.fullmatch(r"[A-Za-z0-9._~-]+", password) is None:
+            self.log.error(
+                "REDIS_PASSWORD goes into each client's address: use letters, digits "
+                "and . _ ~ - only."
+            )
+            failed = True
         if failed:
             raise SystemExit(1)
         for key in self._USER_REQUIRED:
@@ -2029,6 +2066,9 @@ class Orchestrator:
                 target,
             )
 
+            if not target:
+                self._refresh_profile_clients()
+
             self._emit_progress(
                 "service_booting",
             )
@@ -2036,6 +2076,38 @@ class Orchestrator:
             self.log.info("Stack started successfully.")
         except subprocess.CalledProcessError:
             raise SystemExit(1)
+
+    def _refresh_profile_clients(self) -> None:
+        """Recreate running profile services whose Redis address an upgrade replaced.
+
+        ``up`` leaves the services of an inactive profile alone, so a training service that
+        still runs would keep the address without a password and lose Redis.
+        """
+        overlay = getattr(self, "_reconciled_compose_overlay", None)
+        if overlay is None:
+            return
+        changed = load_compose(overlay.read_text(encoding="utf-8")).get("services", {})
+        services = (self.compose_config or {}).get("services", {})
+        clients = [
+            name
+            for name, service in changed.items()
+            if (services.get(name) or {}).get("profiles")
+            and "REDIS_URL" in str((service or {}).get("environment", ""))
+        ]
+        if not clients:
+            return
+        compose = ["docker", "compose"] + self._compose_files()
+        compose += ["--profile", "vllm", "--profile", "training"]
+        running = self._run_command(
+            compose + ["ps", "--services", "--status", "running"],
+            check=False,
+            capture_output=True,
+            suppress_logs=True,
+        )
+        stale = sorted(set(clients) & set((running.stdout or "").split()))
+        if stale:
+            self.log.info("Recreating %s for the new Redis address", ", ".join(stale))
+            self._run_command(compose + ["up", "-d", "--no-deps", *stale], check=True)
 
     def _handle_down(self):
         target_services = getattr(self.args, "services", None) or []

@@ -4624,3 +4624,18 @@ invariants:
       - apps/core/src/api/entities_api/gitproxy
       - apps/core/src/api/entities_api/agentegress
       - apps/core/src/api/entities_api/services/outbound_network_policy.py
+  - id: INV-ARC-05
+    kind: architecture
+    context: platform
+    rule: >-
+      A data store that the repository ships lets no caller on the network use it: every compose
+      file and generator of one publishes it on the loopback interface only and gives it a
+      credential of the deployment, with no password of the repository's own to fall back on, and
+      every shipped client of it presents that credential. A check finds the files by itself, so a
+      file added later is held to the same.
+    status: enforced
+    code:
+      - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py

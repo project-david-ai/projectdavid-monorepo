@@ -1,0 +1,68 @@
+# Required mutation kill list: controls that live in the deployment configuration of the
+# platform (spec 001, context `platform`). Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-ARC-05
+  - id: M-ARC05-01
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - \"127.0.0.1:6379:6379\"\n"
+        replace: "      - \"6379:6379\"\n"
+    tests: [test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_data_store_beyond_this_host]
+    rationale: "Redis, which holds streams and caches of every tenant, is published to the network again."
+
+  - id: M-ARC05-02
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    command: [\"redis-server\", \"--requirepass\", \"${REDIS_PASSWORD:?pdavid generates it into .env}\"]\n"
+        replace: ""
+    tests: [test_platform_exposure.py::test_every_shipped_data_store_asks_for_a_credential_of_the_deployment]
+    rationale: "Redis answers any caller that reaches it."
+
+  - id: M-ARC05-03
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?pdavid generates it into .env}\n"
+        replace: ""
+    tests: [test_platform_exposure.py::test_every_shipped_data_store_asks_for_a_credential_of_the_deployment]
+    rationale: "Qdrant answers any caller that reaches it."
+
+  - id: M-ARC05-04
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?pdavid generates it into .env}\n"
+        replace: "      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-default}\n"
+    tests:
+      - test_platform_exposure.py::test_no_shipped_compose_file_holds_a_password_to_fall_back_on
+    rationale: "A database started without the variable has a root password that the repository publishes."
+
+  - id: M-ARC05-05
+    invariant: INV-ARC-05
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - \"127.0.0.1:1445:445\"\n"
+        replace: "      - \"1445:445\"\n"
+    tests: [test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_data_store_beyond_this_host]
+    rationale: "The generated stack shares every tenant's files with the network."
+
+  - id: M-ARC05-06
+    invariant: INV-ARC-05
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0\n      - BROWSER_WS_ENDPOINT"
+        replace: "      - REDIS_URL=redis://redis:6379/0\n      - BROWSER_WS_ENDPOINT"
+    tests: [test_platform_exposure.py::test_every_shipped_client_of_a_data_store_presents_its_credential]
+    rationale: "The API cannot use the Redis that the same file gives a password."
+
+  - id: M-ARC05-07
+    invariant: INV-ARC-05
+    file: apps/core/src/api/entities_api/cli/docker_manager.py
+    edits:
+      - find: "        \"REDIS_PASSWORD\": (lambda: secrets.token_hex(32)),\n"
+        replace: "        \"REDIS_PASSWORD\": (lambda: \"redis\"),\n"
+    tests: [test_platform_exposure.py::test_both_setup_tools_make_each_credential_for_the_deployment]
+    rationale: "Every deployment of the dev setup gets the same Redis password."

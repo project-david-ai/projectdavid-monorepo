@@ -1,0 +1,270 @@
+"""An existing runtime is upgraded without being locked out and without keeping the exposure.
+
+``OLD`` holds what an earlier release shipped, reduced to what matters here: data stores published
+on every interface, no credential for Redis or Qdrant, and clients that present none.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+from importlib import resources
+
+import pytest
+import yaml
+from dotenv import dotenv_values
+
+from projectdavid_platform import runtime_reconcile as module
+from projectdavid_platform.start_orchestration import Orchestrator
+
+PACKAGED = (resources.files("projectdavid_platform") / "docker-compose.yml").read_text(
+    encoding="utf-8"
+)
+SHIPPED = yaml.safe_load(PACKAGED)["services"]
+
+OLD = f"""
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${{MYSQL_ROOT_PASSWORD:-default}}
+    ports:
+      - "3307:3306"
+      - "3308:3306"
+  qdrant:
+    image: qdrant/qdrant:v1
+    environment:
+      QDRANT__LOG_LEVEL: "INFO"
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+  api:
+    image: {SHIPPED["api"]["image"]}
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - QDRANT_URL=http://qdrant:6333
+  ingestion-worker:
+    image: {SHIPPED["ingestion-worker"]["image"]}
+    environment:
+      - QDRANT_URL=http://qdrant:6333
+  training-worker:
+    image: {SHIPPED["training-worker"]["image"]}
+    profiles: ["training"]
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+  training-api:
+    image: {SHIPPED["training-api"]["image"]}
+    profiles: ["training"]
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+"""
+
+WITH_PASSWORD = "REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0"
+
+
+def reconcile(tmp_path, local: str, **kwargs):
+    base = tmp_path / "docker-compose.yml"
+    overlay = tmp_path / ".projectdavid-reconciled.yml"
+    base.write_text(local, encoding="utf-8")
+    module.reconcile_compose(
+        packaged_compose=PACKAGED,
+        local_compose=base,
+        overlay_path=overlay,
+        **kwargs,
+    )
+    assert base.read_text(encoding="utf-8") == local  # the operator's file is untouched
+    text = overlay.read_text(encoding="utf-8") if overlay.exists() else ""
+    return text, module.load_compose(text).get("services", {})
+
+
+def test_an_old_runtime_gets_the_passwords_and_closes_its_data_stores(tmp_path):
+    text, services = reconcile(tmp_path, OLD)
+
+    assert "--requirepass" in services["redis"]["command"]
+    for client in ("api", "training-api", "training-worker"):
+        assert WITH_PASSWORD in services[client]["environment"], client
+    for client in ("api", "ingestion-worker"):
+        assert any(
+            item.startswith("QDRANT_API_KEY=${QDRANT_API_KEY:?")
+            for item in services[client]["environment"]
+        ), client
+    assert "QDRANT__SERVICE__API_KEY" in services["qdrant"]["environment"]
+    assert services["db"]["ports"] == [
+        "127.0.0.1:3307:3306",
+        "127.0.0.1:3308:3306",
+    ]
+    assert services["redis"]["ports"] == ["127.0.0.1:6379:6379"]
+    assert text.count("!override") == 2
+    # the same file again, byte for byte
+    assert reconcile(tmp_path, OLD)[0] == text
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="docker is not installed")
+def test_compose_merges_the_upgraded_runtime_into_a_closed_stack(tmp_path):
+    reconcile(tmp_path, OLD)
+    values = dict.fromkeys(re.findall(r"\$\{([A-Z0-9_]+):\?", PACKAGED), "value")
+    values |= {"REDIS_PASSWORD": "r3d1s", "QDRANT_API_KEY": "qdr4nt"}
+    (tmp_path / ".env").write_text(
+        "".join(f"{key}={value}\n" for key, value in values.items()), encoding="utf-8"
+    )
+    rendered = subprocess.run(
+        ["docker", "compose", "--project-directory", str(tmp_path)]
+        + ["--env-file", str(tmp_path / ".env")]
+        + ["-f", str(tmp_path / "docker-compose.yml")]
+        + ["-f", str(tmp_path / ".projectdavid-reconciled.yml")]
+        + ["--profile", "training", "config", "--format", "json"],
+        capture_output=True,
+        text=True,
+        # the shell's variables would win over the file's
+        env={k: v for k, v in os.environ.items() if k not in values},
+    )
+    if rendered.returncode and "compose" in rendered.stderr.lower()[:80]:
+        pytest.skip("Docker Compose is not installed")
+    assert rendered.returncode == 0, rendered.stderr
+    services = json.loads(rendered.stdout)["services"]
+
+    for name in ("db", "redis"):
+        ports = services[name]["ports"]
+        assert ports and {p.get("host_ip") for p in ports} == {"127.0.0.1"}, name
+    assert services["redis"]["command"][-1] == "r3d1s"
+    for client in ("api", "training-api", "training-worker"):
+        assert (
+            services[client]["environment"]["REDIS_URL"]
+            == "redis://:r3d1s@redis:6379/0"
+        ), client
+    assert services["qdrant"]["environment"]["QDRANT__SERVICE__API_KEY"] == "qdr4nt"
+    assert services["ingestion-worker"]["environment"]["QDRANT_API_KEY"] == "qdr4nt"
+
+
+@pytest.mark.parametrize(
+    "local",
+    [
+        OLD.replace(
+            "      - REDIS_URL=redis://redis:6379/0\n      - QDRANT_URL",
+            "      - REDIS_URL=redis://redis:6379/3\n      - QDRANT_URL",
+        ),
+        OLD.replace(
+            "      - REDIS_URL=redis://redis:6379/0\n      - QDRANT_URL",
+            "      - REDIS_URL=${MY_REDIS_URL}\n      - QDRANT_URL",
+        ),
+        OLD.replace(
+            "    image: redis:7\n",
+            "    image: redis:7\n    command: redis-server --appendonly yes\n",
+        ),
+    ],
+    ids=["own-address", "address-from-elsewhere", "own-command"],
+)
+def test_redis_gets_no_password_that_a_client_could_not_present(
+    tmp_path, local, caplog
+):
+    assert local != OLD
+    text, services = reconcile(tmp_path, local)
+
+    assert "REDIS_PASSWORD" not in text and "requirepass" not in text
+    assert "Redis still asks for no password" in caplog.text
+
+
+def test_a_custom_redis_address_elsewhere_does_not_stop_the_password(tmp_path):
+    local = OLD.replace(
+        "      - REDIS_URL=redis://redis:6379/0\n      - QDRANT_URL",
+        "      - REDIS_URL=redis://cache.internal:6379/0\n      - QDRANT_URL",
+    )
+    _, services = reconcile(tmp_path, local)
+
+    assert "--requirepass" in services["redis"]["command"]
+    assert "environment" not in services.get("api", {}) or not any(
+        item.startswith("REDIS_URL") for item in services["api"]["environment"]
+    )
+    assert WITH_PASSWORD in services["training-worker"]["environment"]
+
+
+def test_qdrant_gets_no_key_while_an_image_of_another_release_runs(tmp_path, caplog):
+    local = OLD.replace(SHIPPED["api"]["image"], "projectdavid-api:older")
+    text, services = reconcile(tmp_path, local)
+
+    assert "QDRANT__SERVICE__API_KEY" not in text and "QDRANT_API_KEY" not in text
+    assert "Qdrant still asks for no key" in caplog.text
+    # Redis does not wait for it: every release reads the password from the address.
+    assert "--requirepass" in services["redis"]["command"]
+
+
+def test_ports_that_the_operator_chose_stay_and_are_named(tmp_path, caplog):
+    local = OLD.replace('      - "6379:6379"\n', '      - "0.0.0.0:6379:6379"\n')
+    _, services = reconcile(tmp_path, local)
+
+    assert "ports" not in services["redis"]
+    assert "redis publishes 0.0.0.0:6379:6379, beyond this host" in caplog.text
+
+
+def test_an_upgrade_publishes_nothing_that_the_local_file_does_not(tmp_path):
+    local = OLD.replace('    ports:\n      - "6379:6379"\n', "")
+    _, services = reconcile(tmp_path, local)
+
+    assert "ports" not in services["redis"]
+
+
+def test_an_old_docker_compose_is_told_instead_of_given_a_tag_it_cannot_read(
+    tmp_path, caplog
+):
+    text, services = reconcile(tmp_path, OLD, supports_override=lambda: False)
+
+    assert "!override" not in text
+    assert "ports" not in services["redis"] and "ports" not in services["db"]
+    assert "127.0.0.1:6379:6379" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("version", "reads_override"),
+    [("2.24.3", False), ("2.24.4", True), ("v5.8.1", True), ("", False)],
+)
+def test_the_override_tag_needs_compose_2_24_4(version, reads_override):
+    instance = Orchestrator.__new__(Orchestrator)
+    instance._run_command = lambda *a, **k: subprocess.CompletedProcess(
+        a, 0, stdout=f"{version}\n"
+    )
+    assert instance._compose_supports_override() is reads_override
+
+
+def test_selecting_a_profile_does_not_ask_for_the_new_secrets(tmp_path):
+    env = tmp_path / ".env"
+    lines = ["STORAGE_BACKEND=local", "DATABASE_URL=mysql+pymysql://u:p@db/x"]
+    lines += [
+        f"{key}={module.generate_secret(key)}"
+        for key in Orchestrator._GENERATED_SECRETS
+        if key not in {"REDIS_PASSWORD", "QDRANT_API_KEY"}
+    ]
+    env.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    assert Orchestrator._profile_backend("sovereign", env) == "local"
+    # and the next step of the same run adds them
+    added = module.reconcile_env(
+        env, generated_names=Orchestrator._GENERATED_SECRETS, defaults={}
+    )
+    assert set(added) == {"REDIS_PASSWORD", "QDRANT_API_KEY"}
+    values = dotenv_values(env)
+    assert len(values["REDIS_PASSWORD"]) == len(values["QDRANT_API_KEY"]) == 64
+
+
+def test_a_running_profile_service_is_recreated_for_the_new_address(tmp_path):
+    reconcile(tmp_path, OLD)
+    instance = Orchestrator.__new__(Orchestrator)
+    instance.log = module.log
+    instance.compose_config = module.load_compose(OLD)
+    instance._reconciled_compose_overlay = tmp_path / ".projectdavid-reconciled.yml"
+    instance._compose_files = lambda: ["-f", "docker-compose.yml"]
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout="api\ntraining-api\n")
+
+    instance._run_command = run
+    instance._refresh_profile_clients()
+
+    assert commands[-1][-4:] == ["up", "-d", "--no-deps", "training-api"]

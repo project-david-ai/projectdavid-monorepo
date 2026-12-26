@@ -89,7 +89,11 @@ def main():
     elif args.enroll_existing:
         from qdrant_client import QdrantClient
 
-        client = QdrantClient(url=os.environ["QDRANT_URL"], timeout=30)
+        client = QdrantClient(
+            url=os.environ["QDRANT_URL"],
+            api_key=os.getenv("QDRANT_API_KEY") or None,
+            timeout=30,
+        )
         try:
             result = enroll_existing(SessionLocal, args.payer, client)
         finally:

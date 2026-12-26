@@ -19,14 +19,16 @@ services:
     container_name: my_mysql_cosmic_catalyst
     restart: always
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set it in .env}
       MYSQL_DATABASE: entities_db
       MYSQL_USER: api_user
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set it in .env}
     volumes:
       - mysql_data:/var/lib/mysql
+    # Every data store is published to this host only and asks for a credential of the
+    # deployment. From another machine, reach it through an SSH tunnel or a private network.
     ports:
-      - "3307:3306"
+      - "127.0.0.1:3307:3306"
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       interval: 10s
@@ -40,14 +42,15 @@ services:
     container_name: qdrant_server
     restart: always
     ports:
-      - "6333:6333"
-      - "6334:6334"
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
     volumes:
       - qdrant_storage:/qdrant/storage
     environment:
       QDRANT__STORAGE__STORAGE_PATH: "/qdrant/storage"
       QDRANT__SERVICE__GRPC_PORT: "6334"
       QDRANT__LOG_LEVEL: "INFO"
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?Set it in .env}
     networks:
       - my_custom_network
 
@@ -55,8 +58,9 @@ services:
     image: redis:7
     container_name: redis
     restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Set it in .env}"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     networks:
@@ -182,7 +186,7 @@ services:
       - DATABASE_URL=${DATABASE_URL}
       - SECRET_KEY=${SECRET_KEY}
       - DEFAULT_SECRET_KEY=${DEFAULT_SECRET_KEY}
-      - REDIS_URL=redis://redis:6379/0
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - ASSISTANTS_BASE_URL=http://api:9000
       - WORKER_API_KEY=${ADMIN_API_KEY}
       - SANDBOX_AUTH_SECRET=${SANDBOX_AUTH_SECRET}
@@ -220,7 +224,7 @@ services:
               count: all
               capabilities: [gpu]
     environment:
-      - REDIS_URL=redis://redis:6379/0
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - SHARED_PATH=/mnt/training_data
       - HF_CACHE_PATH=/root/.cache/huggingface
       - DATABASE_URL=${DATABASE_URL}
@@ -305,10 +309,11 @@ services:
       - DATABASE_URL=${DATABASE_URL}
       - SANDBOX_SERVER_URL=http://sandbox:8000
       - QDRANT_URL=http://qdrant:6333
+      - QDRANT_API_KEY=${QDRANT_API_KEY:?Set it in .env}
       - INGESTION_EMBEDDING_MODEL=microsoft/harrier-oss-v1-0.6b@f9b9dc8d367d443f2479d27aa5d8d2850c0774ee
       - INGESTION_QUERY_URL=http://ingestion-worker:9011
       - INGESTION_QUERY_TOKEN=${INGESTION_QUERY_TOKEN:?Generate the internal ingestion token}
-      - REDIS_URL=redis://redis:6379/0
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - BROWSER_WS_ENDPOINT=ws://browser:3000
       - DEFAULT_SECRET_KEY=${DEFAULT_SECRET_KEY}
       - SEARXNG_URL=http://searxng:8080
@@ -378,6 +383,7 @@ services:
     environment:
       - DATABASE_URL=${DATABASE_URL}
       - QDRANT_URL=http://qdrant:6333
+      - QDRANT_API_KEY=${QDRANT_API_KEY:?Set it in .env}
       - SMBCLIENT_SERVER=${SMBCLIENT_SERVER:-samba}
       - SMBCLIENT_SHARE=${SMBCLIENT_SHARE:-cosmic_share}
       - SMBCLIENT_USERNAME=${SMBCLIENT_USERNAME:-samba_user}
@@ -683,12 +689,12 @@ services:
       - USERID=1000
       - GROUPID=1000
       - TZ=UTC
-      - USER=samba_user;${SMBCLIENT_PASSWORD}
+      - USER=samba_user;${SMBCLIENT_PASSWORD:?Set it in .env}
       - SHARE=cosmic_share;/samba/share;yes;no;no;samba_user
       - "GLOBAL=server min protocol = NT1"
     ports:
-      - "1139:139"
-      - "1445:445"
+      - "127.0.0.1:1139:139"
+      - "127.0.0.1:1445:445"
     volumes:
       - ${SHARED_PATH}:/samba/share
     networks:

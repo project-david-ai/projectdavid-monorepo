@@ -107,6 +107,9 @@ class DockerManager:
         "PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY": (lambda: secrets.token_hex(32)),
         "INGESTION_QUERY_TOKEN": (lambda: secrets.token_hex(32)),
         "SEARXNG_SECRET_KEY": (lambda: secrets.token_hex(32)),
+        # The stack's own Redis and Qdrant answer only with these (INV-ARC-05).
+        "REDIS_PASSWORD": (lambda: secrets.token_hex(32)),
+        "QDRANT_API_KEY": (lambda: secrets.token_hex(32)),
     }
 
     _ENV_FILE = ".env"
@@ -142,6 +145,8 @@ class DockerManager:
         "SMBCLIENT_PASSWORD",
         "SEARXNG_SECRET_KEY",
         "INGESTION_QUERY_TOKEN",
+        "REDIS_PASSWORD",
+        "QDRANT_API_KEY",
     ]
 
     _GENERATED_TOOL_IDS = [
@@ -249,6 +254,8 @@ class DockerManager:
             "MYSQL_HOST",
             "MYSQL_PORT",
             "REDIS_URL",
+            "REDIS_PASSWORD",
+            "QDRANT_API_KEY",
         ],
         "API Keys & External Services": [
             "API_KEY",

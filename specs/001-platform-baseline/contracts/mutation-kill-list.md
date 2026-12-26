@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3216 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3223 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -988,6 +988,13 @@ The list has 3216 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-TOL07-08 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py` | Core keeps an entry for every session that has ended. | `test_a_session_with_a_server_ends_with_the_run_that_opened_it` |
 | M-TOL07-09 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py` | The end of a session drops the entry of the one that took its place, which then never ends. | `test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while` |
 | M-TOL07-10 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py` | A database that is away for a moment as a Run ends makes the end of the Run fail. | `test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions` |
+| M-ARC05-01 | INV-ARC-05 | `packages/platform/projectdavid_platform/docker-compose.yml` | Redis, which holds streams and caches of every tenant, is published to the network again. | `test_no_shipped_compose_file_publishes_a_data_store_beyond_this_host` |
+| M-ARC05-02 | INV-ARC-05 | `packages/platform/projectdavid_platform/docker-compose.yml` | Redis answers any caller that reaches it. | `test_every_shipped_data_store_asks_for_a_credential_of_the_deployment` |
+| M-ARC05-03 | INV-ARC-05 | `packages/platform/projectdavid_platform/docker-compose.yml` | Qdrant answers any caller that reaches it. | `test_every_shipped_data_store_asks_for_a_credential_of_the_deployment` |
+| M-ARC05-04 | INV-ARC-05 | `packages/platform/projectdavid_platform/docker-compose.yml` | A database started without the variable has a root password that the repository publishes. | `test_no_shipped_compose_file_holds_a_password_to_fall_back_on` |
+| M-ARC05-05 | INV-ARC-05 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The generated stack shares every tenant's files with the network. | `test_no_shipped_compose_file_publishes_a_data_store_beyond_this_host` |
+| M-ARC05-06 | INV-ARC-05 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The API cannot use the Redis that the same file gives a password. | `test_every_shipped_client_of_a_data_store_presents_its_credential` |
+| M-ARC05-07 | INV-ARC-05 | `apps/core/src/api/entities_api/cli/docker_manager.py` | Every deployment of the dev setup gets the same Redis password. | `test_both_setup_tools_make_each_credential_for_the_deployment` |
 | M-RUN08-01 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Each Run of a chat is told its own second, so none begins like the one before it (GAP-87). | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]`, `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-02 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Every model is told the hour alone, also where no host could serve anything again for it. | `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-03 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Ergo's worker, which has no such flag, goes on telling every Run its own second. | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]` |

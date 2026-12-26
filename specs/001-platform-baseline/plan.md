@@ -501,6 +501,56 @@ Nor does what a second independent reading of the coding agent found (the same d
 they were shown, in the shell for which it was written, and nothing else, so principle X passes as it stands, with
 INV-COD-27 restated and GAP-127 and GAP-128 registered and closed (T176, T177).
 
+## Migration plan (a deployment that runs a compose file of its own)
+
+A release does not change a compose file that a deployment keeps. Its operator makes these changes;
+the shipped `packages/platform/docker-compose.yml` of that release shows each one. For that
+deployment a control is in place only once the checks below pass where it serves.
+
+### Data stores (T205, INV-ARC-05)
+
+1. **The change.**
+   - Publish every data store on the loopback interface or not at all: `127.0.0.1:3307:3306` for
+     MySQL, `127.0.0.1:6379:6379` for Redis, `127.0.0.1:6333:6333` and `127.0.0.1:6334:6334` for a
+     published Qdrant, `127.0.0.1:...` for Samba's ports. Another host reaches them through an SSH
+     tunnel or a private network, never through the host's public address.
+   - Put two new values in `.env`, each from `openssl rand -hex 32`: `REDIS_PASSWORD` (it goes into
+     an address: letters, digits and `. _ ~ -` only) and `QDRANT_API_KEY`.
+   - Redis: `command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set it in .env}"]`.
+     Every client (API, training API, training worker) gets
+     `REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0`.
+   - Qdrant: `QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?set it in .env}`, and
+     `QDRANT_API_KEY` for the API and the ingestion worker. Move both to the images of this release
+     first or in the same change: an earlier image sends no key and is refused.
+   - Remove every `:-default` after a password, and every password written into the file.
+2. **Read-only checks, where the stack serves.**
+   - `docker compose config | grep -B3 'published:'`: each data store's port has
+     `host_ip: 127.0.0.1`.
+   - `ss -ltn | grep -E ':(3307|3308|6379|6333|6334|139|445|1139|1445) '` on the host: only
+     `127.0.0.1` addresses.
+   - `docker exec redis redis-cli ping` answers `NOAUTH`.
+   - `docker exec <api container> python -c "import os,httpx;print(httpx.get(os.environ['QDRANT_URL']+'/collections').status_code)"`
+     prints `401`, and a file search through the API answers.
+3. **Rollback.** Restore the saved compose file and `.env` and recreate the changed services. No data
+   changes, so nothing else to undo.
+4. **Credentials to rotate.** Where Redis was reachable from beyond the host, treat what it held as
+   read: it holds recent thread messages, run streams and the training queue, and no credential.
+   Where MySQL was reachable from beyond the host and ran with the password `default` (or any guessed
+   one), change `MYSQL_ROOT_PASSWORD` and `MYSQL_PASSWORD` in MySQL (`ALTER USER`) and in `.env`,
+   `DATABASE_URL` and `SPECIAL_DB_URL`, and treat the database as read: it holds every tenant's
+   data. A development stack whose Samba share ran with the password `default` and was reachable
+   from others: change `SMBCLIENT_PASSWORD` and treat the shared files as read and possibly altered.
+
+A platform runtime that `pdavid` manages (`--managed-runtime`) copies the shipped files at every
+start and gets all of it. Any other `pdavid` runtime keeps its own files and gets, in its generated
+overlay, the new `.env` values, the Redis password, the loopback ports (where its Docker Compose is
+2.24.4 or newer; where it is older, `pdavid` names the ports to change) and, once its images are
+this release's own, the Qdrant key. It changes only values that are still exactly what an earlier
+release shipped; a value of the operator's own stays and is named in a warning.
+
+The development stack (the `docker-compose.yml` that `platform-api docker-manager` generated) is
+never rewritten: move it away to have it generated anew, or make the change above in it.
+
 ## Project Structure
 
 ### Documentation (this feature)

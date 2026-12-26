@@ -15,10 +15,10 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 |---|---|---|---|---|
 | aggregate | 195 | 0 | 0 | 195 |
 | process | 21 | 1 | 0 | 22 |
-| architecture | 4 | 0 | 0 | 4 |
-| **all** | 220 | 1 | 0 | 221 |
+| architecture | 5 | 0 | 0 | 5 |
+| **all** | 221 | 1 | 0 | 222 |
 
-1320 test functions prove them, 134 gaps are registered (2 open, 132 closed) and 3216 mutants are required to be killed.
+1326 test functions prove them, 134 gaps are registered (2 open, 132 closed) and 3223 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -2006,6 +2006,14 @@ The outbound planes (the coding egress proxy, the git proxy and the agent egress
 - Tests: `test_outbound_gateway.py::test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another`
 - Closed gaps: GAP-63 (low)
 - Mutants: M-ARC04-01 to M-ARC04-04
+
+### INV-ARC-05: architecture, enforced
+
+A data store that the repository ships lets no caller on the network use it: every compose file and generator of one publishes it on the loopback interface only and gives it a credential of the deployment, with no password of the repository's own to fall back on, and every shipped client of it presents that credential. A check finds the files by itself, so a file added later is held to the same.
+
+- Code: `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
+- Tests: `test_platform_exposure.py::test_both_setup_tools_make_each_credential_for_the_deployment`, `test_platform_exposure.py::test_every_shipped_client_of_a_data_store_presents_its_credential`, `test_platform_exposure.py::test_every_shipped_data_store_asks_for_a_credential_of_the_deployment`, `test_platform_exposure.py::test_no_shipped_compose_file_holds_a_password_to_fall_back_on`, `test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_data_store_beyond_this_host`, `test_platform_exposure.py::test_the_check_tells_a_loopback_publication_from_any_other`
+- Mutants: M-ARC05-01 to M-ARC05-07
 
 ## Gap register
 
