@@ -76,6 +76,20 @@ CODE_TREES = (
     # the broker, the preflight, the firewall rules and the IAM policies (spec 019)
     "apps/core/deploy/workload-identity",
 )
+# Single files that the suite reads: what each library declares, and what CI runs to prove it.
+CODE_FILES = (
+    ".github/workflows/ci.yml",
+    "tools/ci/deps.py",
+    "tools/ci/floors.py",
+    "tools/ci/packages.json",
+    "tools/ci/registry.py",
+    "packages/common/pyproject.toml",
+    "packages/orm/pyproject.toml",
+    "packages/platform/pyproject.toml",
+    "packages/sdk/pyproject.toml",
+    "packages/sdk/requirements.txt",
+    "packages/services/pyproject.toml",
+)
 # The pre-flight also proves that the copy, not the checkout, is what the suite imports.
 PREFLIGHT_TESTS = (
     "test_harness.py::test_production_code_is_imported_from_the_code_root",
@@ -186,7 +200,9 @@ def check(mutants: list[dict], root: Path = REPO_ROOT) -> None:
             target = root / path
             if not target.is_file():
                 raise KillListError(f"{mutant['id']}: {path} does not exist")
-            if not any(path.startswith(tree + "/") for tree in CODE_TREES):
+            if path not in CODE_FILES and not any(
+                path.startswith(tree + "/") for tree in CODE_TREES
+            ):
                 raise KillListError(
                     f"{mutant['id']}: {path} is outside the copied trees"
                 )
@@ -204,6 +220,9 @@ def check(mutants: list[dict], root: Path = REPO_ROOT) -> None:
 
 
 def _copy_code(destination: Path) -> None:
+    for name in CODE_FILES:
+        (destination / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO_ROOT / name, destination / name)
     for tree in CODE_TREES:
         shutil.copytree(
             REPO_ROOT / tree,

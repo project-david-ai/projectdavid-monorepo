@@ -101,8 +101,9 @@ people.
   options, from the environment that it was started with and from what it remembers itself, and MUST
   open no `.env` file. Invariant: INV-SDK-01 (enforced; GAP-108 closed on 2026-12-23).
 - **FR-003** (requirements): The package's requirements MUST name releases of the shared packages
-  that hold every name it imports. No catalogued invariant yet; not kept at e0e16e4
-  ([tasks.md](tasks.md) T024).
+  that hold every name it imports. The same holds for every library of the repository, and CI
+  installs each at its floors and imports all of it (`tools/ci/floors.py`). Invariant: INV-SDK-02
+  (enforced; GAP-218 closed on 2026-12-26, [tasks.md](tasks.md) T024).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -127,8 +128,9 @@ Full model: [data-model.md](data-model.md).
   installs it, in a process of its own, from an environment inside a checkout, and by 3 cases of the
   SDK package's own tests, one of them for the editor's mode; 5 required mutants (M-SDK01-01 to -05)
   are killed.
-- **SC-004**: An installation that satisfies the package's requirements imports it. The convergence
-  of 2026-12-26 found that one need not (T024), which awaits registration.
+- **SC-004**: An installation that satisfies the package's requirements imports it: INV-SDK-02 is
+  proved by 5 test functions (6 cases), 4 required mutants (M-SDK02-01 to -04) are killed, and the
+  `floors` job of CI installs each library at its floors. GAP-218 (high) is closed (2026-12-26).
 
 ## Assumptions
 

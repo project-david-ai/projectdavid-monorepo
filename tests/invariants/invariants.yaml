@@ -64,7 +64,7 @@ contexts:
     spec: specs/011-distribution-licensing
   sdk:
     name: Client SDK (published language consumer)
-    aggregates: [RunMonitor, CommandLineClient]
+    aggregates: [RunMonitor, CommandLineClient, PublishedPackage]
     spec: specs/012-client-sdk
   sandbox:
     name: Execution sandbox (Code Interpreter and computer shell isolation)
@@ -1541,6 +1541,19 @@ invariants:
       - packages/sdk/src/projectdavid_code/__init__.py::main
       - packages/sdk/src/projectdavid/cli/code.py::open_deployment
       - packages/sdk/src/projectdavid/cli/code.py::main
+  - id: INV-SDK-02
+    kind: aggregate
+    context: sdk
+    aggregate: PublishedPackage
+    rule: >-
+      A library of this repository, the SDK first, names for each shared package that it needs a
+      floor that holds every name it imports: with each installed at its floor, every module of
+      the library imports, so an upgrade of one package alone cannot pass pip and fail at import.
+    status: enforced
+    code:
+      - tools/ci/floors.py::check
+      - packages/sdk/pyproject.toml
+      - .github/workflows/ci.yml
   # ------------------------------------------------------------------ sandbox
   - id: INV-SBX-01
     kind: aggregate

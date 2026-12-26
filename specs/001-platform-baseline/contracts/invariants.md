@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 196 | 0 | 0 | 196 |
+| aggregate | 197 | 0 | 0 | 197 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 6 | 0 | 0 | 6 |
-| **all** | 223 | 1 | 0 | 224 |
+| **all** | 224 | 1 | 0 | 225 |
 
-1335 test functions prove them, 137 gaps are registered (2 open, 135 closed) and 3236 mutants are required to be killed.
+1340 test functions prove them, 138 gaps are registered (2 open, 136 closed) and 3240 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -924,7 +924,7 @@ Every address in a runtime that the platform package generates or upgrades parse
 
 Spec: [`012-client-sdk`](../../../specs/012-client-sdk/spec.md).
 
-Aggregates: RunMonitor, CommandLineClient.
+Aggregates: RunMonitor, CommandLineClient, PublishedPackage.
 
 ### PI-11: process across runs, sdk, enforced
 
@@ -943,6 +943,15 @@ The settings of the command-line client are its user's. `projectdavid-code`, in 
 - Tests: `test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one`, `test_coding_cli.py::test_a_start_that_has_imported_the_sdk_first_does_nothing`, `test_coding_cli.py::test_the_command_speaks_to_the_platform_that_its_user_named`, `test_coding_cli.py::test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file`
 - Closed gaps: GAP-108 (high)
 - Mutants: M-SDK01-01 to M-SDK01-05
+
+### INV-SDK-02: aggregate PublishedPackage, enforced
+
+A library of this repository, the SDK first, names for each shared package that it needs a floor that holds every name it imports: with each installed at its floor, every module of the library imports, so an upgrade of one package alone cannot pass pip and fail at import.
+
+- Code: `tools/ci/floors.py::check`, `packages/sdk/pyproject.toml`, `.github/workflows/ci.yml`
+- Tests: `test_package_floors.py::test_a_name_that_the_floor_lacks_fails_the_import_of_the_whole_library`, `test_package_floors.py::test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it`, `test_package_floors.py::test_every_shared_package_that_a_library_needs_has_a_floor`, `test_package_floors.py::test_the_floor_that_is_installed_is_the_highest_that_the_closure_declares`, `test_package_floors.py::test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports`
+- Closed gaps: GAP-218 (high)
+- Mutants: M-SDK02-01 to M-SDK02-04
 
 ## Execution sandbox (Code Interpreter and computer shell isolation) (`sandbox`)
 
@@ -2043,4 +2052,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-53 | medium | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange | `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges` |
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 
-The 135 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 136 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

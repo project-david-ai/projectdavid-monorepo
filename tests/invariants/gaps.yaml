@@ -3937,3 +3937,31 @@ gaps:
     regression_tests:
       - test_distribution.py::test_every_address_in_a_generated_runtime_works
       - test_distribution.py::test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote
+
+  - id: GAP-218
+    severity: high
+    status: closed
+    title: The SDK asked for a release of the shared package that lacked a name it imports
+    invariants: [INV-SDK-02]
+    observed:
+      - packages/sdk/pyproject.toml
+      - packages/sdk/requirements.txt
+      - packages/services/pyproject.toml
+    impact: >-
+      The SDK asked for projectdavid-common 0.84.1 and imported ReasoningEffort, which 0.85.0
+      added, so an upgrade of the SDK alone satisfied pip and failed at import. The services
+      package declared no floor for common, and it and orm held modules that could not be
+      imported at all.
+    remediation: >-
+      Declare floors that hold every imported name, remove the modules that cannot be imported,
+      and check each library at its floors in CI.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 012 T024): the SDK and services ask for projectdavid-common 0.85.0
+      or later and services for orm 1.27.0 or later; the broken constants packages of orm and
+      services and services' unused interface module are gone; CI imports each library at its
+      floors. It reaches users with the next release of those packages.
+    regression_tests:
+      - test_package_floors.py::test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports
+      - test_package_floors.py::test_every_shared_package_that_a_library_needs_has_a_floor
+      - test_package_floors.py::test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it

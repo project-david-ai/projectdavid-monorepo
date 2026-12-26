@@ -5,23 +5,23 @@
 
 The non-negotiable rules of the `sdk` bounded context: its slice of the domain invariant catalogue, ratified by the [constitution](../../../.specify/memory/constitution.md). The whole catalogue, with every context and the cross-cutting rules, is [001-platform-baseline/contracts/invariants.md](../../../specs/001-platform-baseline/contracts/invariants.md).
 
-Aggregates: RunMonitor, CommandLineClient.
+Aggregates: RunMonitor, CommandLineClient, PublishedPackage.
 
 ## Summary
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 1 | 0 | 0 | 1 |
+| aggregate | 2 | 0 | 0 | 2 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 2 | 0 | 0 | 2 |
+| **all** | 3 | 0 | 0 | 3 |
 
-7 test functions prove them, 0 open gaps touch them (2 closed) and 15 mutants are required to be killed.
+12 test functions prove them, 0 open gaps touch them (3 closed) and 19 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_cli.py test_sdk.py
+python -m pytest test_coding_cli.py test_package_floors.py test_sdk.py
 python mutation/run_kill_list.py --context sdk
 python -m pytest test_registry.py
 ```
@@ -48,6 +48,15 @@ The settings of the command-line client are its user's. `projectdavid-code`, in 
 - Closed gaps: GAP-108 (high)
 - Mutants: M-SDK01-01 to M-SDK01-05
 
+### INV-SDK-02: aggregate PublishedPackage, enforced
+
+A library of this repository, the SDK first, names for each shared package that it needs a floor that holds every name it imports: with each installed at its floor, every module of the library imports, so an upgrade of one package alone cannot pass pip and fail at import.
+
+- Code: `tools/ci/floors.py::check`, `packages/sdk/pyproject.toml`, `.github/workflows/ci.yml`
+- Tests: `test_package_floors.py::test_a_name_that_the_floor_lacks_fails_the_import_of_the_whole_library`, `test_package_floors.py::test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it`, `test_package_floors.py::test_every_shared_package_that_a_library_needs_has_a_floor`, `test_package_floors.py::test_the_floor_that_is_installed_is_the_highest_that_the_closure_declares`, `test_package_floors.py::test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports`
+- Closed gaps: GAP-218 (high)
+- Mutants: M-SDK02-01 to M-SDK02-04
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -60,6 +69,7 @@ No open gap: the code upholds every invariant of this context.
 |---|---|---|---|---|---|
 | GAP-09 | high | PI-11 | The SDK run monitor never recognises action_required or a terminal status | Closed 2026-12-12: TERMINAL_STATUSES is a frozenset of the published strings and ACTION_REQUIRED_STATUS is the published "action_required", both taken from the values of StatusEnum; the monitor reduces a status that arrives as a string or as an enum member to its published string before it compares. The callbacks still receive the status as the run carried it. | `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`, `test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status`, `test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final` |
 | GAP-108 | high | INV-SDK-01 | The settings of the command-line client were not held to its user's | Closed 2026-12-23 (spec 012 T019, spec 016 T132): the command starts beside the SDK's package and turns the reading off before it imports the SDK. Until a version with it is installed, set ENTITIES_BASE_URL together with ENTITIES_API_KEY, or install the command outside of the checkouts it works on. | `test_coding_cli.py::test_the_command_speaks_to_the_platform_that_its_user_named`, `test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one`, `test_coding_cli.py::test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file`, `test_coding_cli.py::test_a_start_that_has_imported_the_sdk_first_does_nothing` |
+| GAP-218 | high | INV-SDK-02 | The SDK asked for a release of the shared package that lacked a name it imports | Closed 2026-12-26 (spec 012 T024): the SDK and services ask for projectdavid-common 0.85.0 or later and services for orm 1.27.0 or later; the broken constants packages of orm and services and services' unused interface module are gone; CI imports each library at its floors. It reaches users with the next release of those packages. | `test_package_floors.py::test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports`, `test_package_floors.py::test_every_shared_package_that_a_library_needs_has_a_floor`, `test_package_floors.py::test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it` |
 
 ## Required mutants
 
@@ -77,6 +87,10 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI11-08 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | The action-required callback fires for every status except the one that asks for it. | `test_the_sdk_monitor_observes_action_required_and_completion` |
 | M-PI11-09 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | The monitor reports completion on the first status that is not final and misses the final one. | `test_the_sdk_monitor_observes_action_required_and_completion`, `test_the_sdk_monitor_completes_on_every_terminal_status` |
 | M-PI11-10 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | A status that is not final (retrying) is listed with the terminal ones, so the monitor stops before the run ends. | `test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final` |
+| M-SDK02-01 | INV-SDK-02 | `packages/sdk/pyproject.toml` | An upgrade of the SDK alone passes pip and fails at import. | `test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports` |
+| M-SDK02-02 | INV-SDK-02 | `.github/workflows/ci.yml` | A library that does not import at its floors merges, because the gate does not ask. | `test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it` |
+| M-SDK02-03 | INV-SDK-02 | `tools/ci/floors.py` | Only the top package is imported, so a name that a module lacks goes unseen. | `test_a_name_that_the_floor_lacks_fails_the_import_of_the_whole_library` |
+| M-SDK02-04 | INV-SDK-02 | `tools/ci/floors.py` | A shared package is installed at a floor below what a member of the closure needs. | `test_the_floor_that_is_installed_is_the_highest_that_the_closure_declares` |
 | M-SDK01-01 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The command starts as any program does that imports the SDK. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file` |
 | M-SDK01-02 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The reading is turned off once the SDK is imported, when the file has been read. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_the_command_speaks_to_the_platform_that_its_user_named` |
 | M-SDK01-03 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The start imports the SDK at the top of its module, as modules usually do. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_the_command_speaks_to_the_platform_that_its_user_named` |

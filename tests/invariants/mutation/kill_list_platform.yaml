@@ -186,3 +186,40 @@ mutants:
         replace: ""
     tests: [test_distribution.py::test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote]
     rationale: "An existing installation keeps the address that no client can parse."
+
+  # ---------------------------------------------------------------- INV-SDK-02
+  - id: M-SDK02-01
+    invariant: INV-SDK-02
+    file: packages/sdk/pyproject.toml
+    edits:
+      - find: "\"projectdavid_common>=0.85.0\","
+        replace: "\"projectdavid_common>=0.84.1\","
+    tests: [test_package_floors.py::test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports]
+    rationale: "An upgrade of the SDK alone passes pip and fails at import."
+
+  - id: M-SDK02-02
+    invariant: INV-SDK-02
+    file: .github/workflows/ci.yml
+    edits:
+      - find: "needs: [changes, repo-checks, invariants, lint, test, floors, build, core]"
+        replace: "needs: [changes, repo-checks, invariants, lint, test, build, core]"
+    tests: [test_package_floors.py::test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it]
+    rationale: "A library that does not import at its floors merges, because the gate does not ask."
+
+  - id: M-SDK02-03
+    invariant: INV-SDK-02
+    file: tools/ci/floors.py
+    edits:
+      - find: "for info in pkgutil.walk_packages(getattr(module, \"__path__\", []), top + \".\"):"
+        replace: "for info in ():"
+    tests: [test_package_floors.py::test_a_name_that_the_floor_lacks_fails_the_import_of_the_whole_library]
+    rationale: "Only the top package is imported, so a name that a module lacks goes unseen."
+
+  - id: M-SDK02-04
+    invariant: INV-SDK-02
+    file: tools/ci/floors.py
+    edits:
+      - find: "_version(floor) > _version(found[shared])"
+        replace: "_version(floor) < _version(found[shared])"
+    tests: [test_package_floors.py::test_the_floor_that_is_installed_is_the_highest_that_the_closure_declares]
+    rationale: "A shared package is installed at a floor below what a member of the closure needs."

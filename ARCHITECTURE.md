@@ -53,8 +53,10 @@ entry would silently skip a job.
 3. A change to the CI tooling itself (`ci.yml`, `_core.yml`, `.github/actions/**`, `tools/ci/**`) impacts everything.
 4. If the base commit is unknown (first push of a branch, a manual run) everything runs.
 
-Impacted libraries get lint, a test matrix over their Python versions and a build check (sdist and
-wheel, `twine check --strict`, nothing uploaded). Impacted core gets `_core.yml`: lint, tests on
+Impacted libraries get lint, a test matrix over their Python versions, a build check (sdist and
+wheel, `twine check --strict`, nothing uploaded) and a floor check: `tools/ci/floors.py` installs
+each shared package at the floor that the library declares and imports every module of the library,
+so an upgrade of one package alone cannot pass pip and fail at import. Impacted core gets `_core.yml`: lint, tests on
 Python 3.11 and 3.12, and a Docker build per affected image, never pushed.
 
 **The invariant suite is not path-filtered.** `invariants` (`_invariants.yml`, scope `fast`) runs
