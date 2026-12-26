@@ -5,17 +5,17 @@
 
 The non-negotiable rules of the `tooling` bounded context: its slice of the domain invariant catalogue, ratified by the [constitution](../../../.specify/memory/constitution.md). The whole catalogue, with every context and the cross-cutting rules, is [001-platform-baseline/contracts/invariants.md](../../../specs/001-platform-baseline/contracts/invariants.md).
 
-Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocationAttempt.
+Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocationAttempt, WebRead.
 
 ## Summary
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 9 | 0 | 0 | 9 |
+| aggregate | 10 | 0 | 0 | 10 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 10 | 0 | 0 | 10 |
+| **all** | 11 | 0 | 0 | 11 |
 
-31 test functions prove them, 0 open gaps touch them (8 closed) and 58 mutants are required to be killed.
+34 test functions prove them, 0 open gaps touch them (9 closed) and 64 mutants are required to be killed.
 
 ## Verify
 
@@ -106,6 +106,15 @@ A settlement or release that the billing service has not confirmed is asked agai
 - Closed gaps: GAP-181 (high), GAP-191 (high)
 - Mutants: M-TOL09-01 to M-TOL09-03
 
+### INV-TOL-10: aggregate WebRead, enforced
+
+What a page that a Run opens may cost has a bound that the platform sets: the document is cut before it is converted, it is converted off the event loop that serves every tenant, and what is written and kept of it has a stated size however the page is built.
+
+- Code: `apps/core/src/api/entities_api/services/web_reader.py::_page_markdown`, `apps/core/src/api/entities_api/services/web_reader.py::_PageMarkdown`
+- Tests: `test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole`, `test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes`, `test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written`
+- Closed gaps: GAP-192 (high)
+- Mutants: M-TOL10-01 to M-TOL10-06
+
 ### PI-06: process across runs, tooling, enforced
 
 A model-directed web read passes the outbound policy on every request it makes, the first navigation, its redirects and the page's own requests included: it reaches only public addresses, each origin over connections pinned for the whole read to the address that was checked, and never internal, loopback or metadata addresses. The browser that renders the page has no network of its own and no UDP of its own either: the page gets neither WebRTC nor a window in which to find it, and no other page gets anything. In gateway mode each of those requests leaves through the agent egress plane (INV-GWY-01), and the browser shares a network only with Core's API (INV-GWY-06).
@@ -133,6 +142,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-190 | high | INV-TOL-08 | A cancelled or closed metered call asked for no release | Closed 2026-12-26 (spec 009 T022): PlatformToolAttempt closes every call once, in tasks of their own. | `test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released`, `test_tooling.py::test_a_search_whose_stream_is_closed_at_the_first_event_is_released`, `test_tooling.py::test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing` |
 | GAP-191 | high | INV-TOL-09 | Nothing finished a metered call that did not finish itself | Closed 2026-12-26 (spec 009 T023; migration 7c49b44fd8b6 and daemons/reconcile_tool_invocations.py, which the operator schedules). | `test_tooling.py::test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed`, `test_tooling.py::test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue` |
 | GAP-196 | medium | INV-TOL-08 | A billing hold was asked for an account that is being erased | Closed 2026-12-26 (spec 009 T029). | `test_tooling.py::test_a_quarantined_account_gets_no_admission` |
+| GAP-192 | high | INV-TOL-10 | A page that a Run opened could stall the whole service | Closed 2026-12-26 (spec 009 T024). The document is cut at 4,000,000 characters in the browser and again in Core, converted on threads of its own, and at most 1,000,000 characters are kept; lists and quotes are followed 8 deep, and the page's title, description and declared addresses are cut too. A page past the bound ends in a line that says that it was cut. | `test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole`, `test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written`, `test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes` |
 
 ## Required mutants
 
@@ -172,6 +182,12 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL09-01 | INV-TOL-09 | `apps/core/src/api/entities_api/daemons/reconcile_tool_invocations.py` | A call that may still be running is closed in its place. | `test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue` |
 | M-TOL09-02 | INV-TOL-09 | `apps/core/src/api/entities_api/services/tool_invocation_service.py` | A settlement or release that failed once is never asked again. | `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed` |
 | M-TOL09-03 | INV-TOL-09 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | A failed request is recorded as confirmed. | `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed` |
+| M-TOL10-01 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | The conversion of one tenant's page holds the loop that serves every tenant. | `test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole` |
+| M-TOL10-02 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | A page that does not keep to the browser-side cut is converted whole. | `test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole` |
+| M-TOL10-03 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | All that is written of a page is kept. | `test_what_is_kept_of_a_page_is_bounded_however_it_is_written` |
+| M-TOL10-04 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | Nesting multiplies the prefix that is written before every line. | `test_what_is_kept_of_a_page_is_bounded_however_it_is_written` |
+| M-TOL10-05 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | A page whose scripts build a larger document than is converted reaches Core whole. | `test_the_document_is_cut_in_the_browser_whatever_its_page_changes` |
+| M-TOL10-06 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | A page chooses how much of itself its title is. | `test_what_is_kept_of_a_page_is_bounded_however_it_is_written` |
 | M-TOL06-01 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The log holds the words of every web search. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-02 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The HTTP library writes the whole address of each search, with its words, into the log. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-03 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | A search that fails stands in the log with its words. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |

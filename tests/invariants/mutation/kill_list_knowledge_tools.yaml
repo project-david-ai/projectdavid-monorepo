@@ -163,3 +163,63 @@ mutants:
     tests:
       - "test_knowledge.py::test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store"
     rationale: "An administrator reads another tenant's store."
+
+  - id: M-TOL10-01
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "                markdown_body = await asyncio.get_running_loop().run_in_executor(\n                    _CONVERSIONS, _page_markdown, html\n                )\n"
+        replace: "                markdown_body = _page_markdown(html)\n"
+    tests:
+      - "test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole"
+    rationale: "The conversion of one tenant's page holds the loop that serves every tenant."
+
+  - id: M-TOL10-02
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "        text = converter.handle(html[:MAX_DOCUMENT_CHARS])\n"
+        replace: "        text = converter.handle(html)\n"
+    tests:
+      - "test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole"
+    rationale: "A page that does not keep to the browser-side cut is converted whole."
+
+  - id: M-TOL10-03
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "    converter = _PageMarkdown(MAX_PAGE_CHARS)\n"
+        replace: "    converter = _PageMarkdown(10**12)\n"
+    tests:
+      - "test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written"
+    rationale: "All that is written of a page is kept."
+
+  - id: M-TOL10-04
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "            if start and depth >= MAX_NESTING:\n"
+        replace: "            if start and depth >= 10**9:\n"
+    tests:
+      - "test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written"
+    rationale: "Nesting multiplies the prefix that is written before every line."
+
+  - id: M-TOL10-05
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "      return root ? apply(cut, apply(serialise, root, []), [0, limit]) : \"\";\n"
+        replace: "      return root ? apply(serialise, root, []) : \"\";\n"
+    tests:
+      - "test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes"
+    rationale: "A page whose scripts build a larger document than is converted reaches Core whole."
+
+  - id: M-TOL10-06
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "                    \"title\": str(metadata[\"title\"] or \"\")[:MAX_TITLE_CHARS],\n"
+        replace: "                    \"title\": str(metadata[\"title\"] or \"\"),\n"
+    tests:
+      - "test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written"
+    rationale: "A page chooses how much of itself its title is."

@@ -156,7 +156,7 @@ class WebSessionCache:
             "timestamp": asyncio.get_event_loop().time(),
         }
 
-        data = json.dumps(payload)
+        data = await asyncio.to_thread(json.dumps, payload)
 
         if isinstance(self.redis, AsyncRedis):
             await self.redis.set(key, data, ex=REDIS_WEB_TTL)

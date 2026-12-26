@@ -120,7 +120,9 @@ class Browser:
     async def wait_for_selector(self, *args, **kwargs):
         return None
 
-    async def evaluate(self, script):
+    async def evaluate(self, script, *args):
+        if "__pdDocument" in script:
+            return self.html[: args[0]]
         url = self.navigations[-1][0]
         return {
             "title": "Public page",
@@ -204,7 +206,10 @@ def test_the_browser_renders_the_fetched_page_without_a_network(reader, monkeypa
     assert [pattern for pattern, _ in browser.web_socket_routes] == ["**/*"]
     # The page gets no UDP API before its first script runs: the script is on the context
     # before the page exists, so it reaches the first document and every frame and popup.
-    assert browser.init_scripts == [web_reader.BROWSER_HARDENING_SCRIPT]
+    assert browser.init_scripts == [
+        web_reader.BROWSER_HARDENING_SCRIPT,
+        web_reader.DOCUMENT_SCRIPT,
+    ]
     assert browser.calls.index("add_init_script") < browser.calls.index("new_page")
     assert browser.calls.index("new_page") < browser.calls.index("goto")
     # The refusal of other pages is registered last, so it answers first.

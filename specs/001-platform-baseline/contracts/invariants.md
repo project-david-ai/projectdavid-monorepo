@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 202 | 1 | 0 | 203 |
+| aggregate | 203 | 1 | 0 | 204 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 231 | 2 | 0 | 233 |
+| **all** | 232 | 2 | 0 | 234 |
 
-1365 test functions prove them, 148 gaps are registered (3 open, 145 closed) and 3280 mutants are required to be killed.
+1368 test functions prove them, 149 gaps are registered (3 open, 146 closed) and 3286 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -816,7 +816,7 @@ A purge removes a file's rows only after every copy is confirmed absent where it
 
 Spec: [`009-tool-integration`](../../../specs/009-tool-integration/spec.md).
 
-Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocationAttempt.
+Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocationAttempt, WebRead.
 
 ### INV-TOL-01: aggregate OutboundOrigin, enforced
 
@@ -893,6 +893,15 @@ A settlement or release that the billing service has not confirmed is asked agai
 - Tests: `test_tooling.py::test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue`, `test_tooling.py::test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed`
 - Closed gaps: GAP-181 (high), GAP-191 (high)
 - Mutants: M-TOL09-01 to M-TOL09-03
+
+### INV-TOL-10: aggregate WebRead, enforced
+
+What a page that a Run opens may cost has a bound that the platform sets: the document is cut before it is converted, it is converted off the event loop that serves every tenant, and what is written and kept of it has a stated size however the page is built.
+
+- Code: `apps/core/src/api/entities_api/services/web_reader.py::_page_markdown`, `apps/core/src/api/entities_api/services/web_reader.py::_PageMarkdown`
+- Tests: `test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole`, `test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes`, `test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written`
+- Closed gaps: GAP-192 (high)
+- Mutants: M-TOL10-01 to M-TOL10-06
 
 ### PI-06: process across runs, tooling, enforced
 
@@ -2124,4 +2133,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 145 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 146 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

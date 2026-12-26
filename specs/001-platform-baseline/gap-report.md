@@ -463,6 +463,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-191 | high | closed 2026-12-26 | IV | INV-TOL-09 | Nothing finished a metered call that did not finish itself |
 | GAP-182 | high | closed 2026-12-26 | II | INV-KNW-07 | The purge dropped a file's row and kept its bytes |
 | GAP-185 | high | closed 2026-12-26 | I | INV-KNW-03 | An administrator read, changed and deleted any owner's vector store |
+| GAP-192 | high | closed 2026-12-26 | XII | INV-TOL-10 | A page that a Run opened could hold every tenant's requests, or take the process's memory |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
@@ -3806,6 +3807,12 @@ with the bytes in place. The override is now used for legacy samba rows only. IN
 `vectors_router.py` let an administrator through on every attachment, raw-vector and search route,
 on the reads of a store and on its deletion. Those routes now answer only the owner, and anyone
 else, an administrator too, like a missing store (404). INV-KNW-03.
+
+### GAP-192: a page that a Run opened could stall the whole service (closed)
+
+`web_reader.py` converted the whole document that a page's scripts had built on the event loop, and
+its output was not bounded. The document is now cut at a stated size before it is converted on
+threads of its own, what is written is bounded, and the page's own words are cut. INV-TOL-10.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

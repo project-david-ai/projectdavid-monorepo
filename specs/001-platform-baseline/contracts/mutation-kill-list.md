@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3280 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3286 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -959,6 +959,12 @@ The list has 3280 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-KNW07-02 | INV-KNW-07 | `apps/core/src/api/entities_api/daemons/purge_expired_files.py` | The expiry purge looks for a local copy in the wrong place and deletes its row. | `test_a_purge_removes_the_bytes_where_they_were_written` |
 | M-KNW-16 | INV-KNW-03 | `apps/core/src/api/entities_api/routers/vectors_router.py` | An administrator reads and changes the content of another tenant's store. | `test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store` |
 | M-KNW-17 | INV-KNW-03 | `apps/core/src/api/entities_api/routers/vectors_router.py` | An administrator reads another tenant's store. | `test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store` |
+| M-TOL10-01 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | The conversion of one tenant's page holds the loop that serves every tenant. | `test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole` |
+| M-TOL10-02 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | A page that does not keep to the browser-side cut is converted whole. | `test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole` |
+| M-TOL10-03 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | All that is written of a page is kept. | `test_what_is_kept_of_a_page_is_bounded_however_it_is_written` |
+| M-TOL10-04 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | Nesting multiplies the prefix that is written before every line. | `test_what_is_kept_of_a_page_is_bounded_however_it_is_written` |
+| M-TOL10-05 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | A page whose scripts build a larger document than is converted reaches Core whole. | `test_the_document_is_cut_in_the_browser_whatever_its_page_changes` |
+| M-TOL10-06 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | A page chooses how much of itself its title is. | `test_what_is_kept_of_a_page_is_bounded_however_it_is_written` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |

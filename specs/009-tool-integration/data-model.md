@@ -128,14 +128,20 @@ judged against the URL the page asked for, never against the pinned address.
 
 ## Outcomes and limits of a web read (from dev at e0e16e4)
 
+A `WebRead` is one read of one page. The document that the page holds is serialised by a script that
+runs before the page's own and hands back at most 4,000,000 characters (`MAX_DOCUMENT_CHARS`); Core
+cuts it there again, converts it on a thread of its own pool and keeps at most 1,000,000 characters of
+Markdown (`MAX_PAGE_CHARS`), with lists and quotes followed 8 deep. A title is cut at 500 characters, a
+description at 2,000, and an image or icon address of more than 2,048 is left out. A page past a bound
+ends in a line that says that it was cut (INV-TOL-10).
+
 A failed read is one of the fixed codes of FR-015, never the remote page. A title that says "not found",
 "access denied" or "just a moment" under status 200 is an error document; fewer than 50 characters are
 empty content. A `sec.gov` host is read only with the operator's contact in the `User-Agent`
 (`PROJECTDAVID_SEC_CONTACT`). The text is cached in chunks of 4,000 characters per tenant
 (`web_session:v4:`, [015](../015-execution-authority/data-model.md)); a page search returns at most 15
 snippets; three scrolls of one address are allowed within one call of the engine. What is not bounded: the
-size of the document that a page's scripts build, its conversion to text, and the length of a page search
-(T024, T026). The browser of the shipped compose files takes 10 sessions for the whole deployment, with no
+length of a page search (T026). The browser of the shipped compose files takes 10 sessions for the whole deployment, with no
 share per tenant (T028).
 
 ## ResearchBudget (from dev at e0e16e4)

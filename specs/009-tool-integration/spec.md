@@ -28,8 +28,8 @@ each `file_search` call ([User Story 5](#user-story-5---a-platform-tool-call-is-
 a web read answers each failure with a fixed code, and the retrieval of a research tree is budgeted
 ([User Story 6](#user-story-6---the-web-reader-says-what-happened-and-research-stays-within-its-budgets-priority-p2)).
 Since 2026-12-26 the ledger's rules are invariants (INV-TOL-08 and INV-TOL-09, proved in
-`test_tooling.py`); the web read's outcomes and the research budgets are proved by Core's own unit tests,
-and no invariant of the catalogue covers them yet.
+`test_tooling.py`), and so is the bound on what is kept of a page (INV-TOL-10); the web read's outcomes and
+the research budgets are proved by Core's own unit tests, and no invariant of the catalogue covers them yet.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -218,6 +218,9 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
    Run goes on to its report.
 5. **Given** a research Run, **When** it scrolls past the first page of an address that it has not
    searched, **Then** the scroll is refused.
+6. **Given** a page whose scripts build a document of 20 MB, **When** it is read, **Then** the document is
+   cut before it is converted, it is converted off the event loop, and what is kept of it ends in a line
+   that says that it was cut.
 
 ---
 
@@ -316,7 +319,10 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   `sec.gov` MUST be sent to `sec.gov` hosts and to no other (not met across a redirect at e0e16e4: T033).
 - **FR-016** (bounded reading): Converting, storing and searching a page MUST be bounded in size and in
   time, so that no Run holds up the process that serves every tenant, and the reader's browser sessions
-  MUST NOT all be one tenant's. Not met at e0e16e4: T024, T026, T028.
+  MUST NOT all be one tenant's. The document is cut at 4,000,000 characters, in the browser and again in
+  Core, converted on threads that are not the event loop's, and at most 1,000,000 characters of it are
+  kept; lists and quotes are followed 8 deep, and the page's title, description and declared addresses
+  are cut. Invariant: INV-TOL-10. Not met at e0e16e4: T026 (the search), T028 (the sessions).
 - **FR-017** (bounded MCP results): What a tenant's MCP server sends, a tool's result and a list of
   tools, MUST be bounded before it is held in memory, stored or given to a model. Discovery already stops
   after 100 pages and at a repeated cursor; sizes are not bounded at e0e16e4: T025.

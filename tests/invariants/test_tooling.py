@@ -458,6 +458,8 @@ class _Browser:
                 return None
 
             async def evaluate(self, script, *args):
+                if "__pdDocument" in script:
+                    return self.html[: args[0]]
                 if "getMeta" not in script:
                     return None
                 title = re.search(r"<title>(.*?)</title>", self.html)
@@ -1188,3 +1190,201 @@ def test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue(
     )
     assert row["confirmed_at_us"] is not None
     assert ledger.bridge.completed == ["reject"]
+
+
+# ------------------------------------------------------------- bounded reading (INV-TOL-10)
+class _RenderedPage:
+    """A browser whose page holds what the test says that its scripts built.
+
+    ``honest`` is whether it keeps to the number of characters Core asks for: a page can change
+    the objects of its own world, so Core cuts again.
+    """
+
+    def __init__(self, dom: str, *, title: str = "Page", honest: bool = True):
+        self.dom, self.title, self.honest = dom, title, honest
+        self.asked: list[int] = []
+
+    # --- playwright, as much of it as the reader calls ---
+    async def __aenter__(self):
+        async def connect(endpoint):
+            return self
+
+        return SimpleNamespace(chromium=SimpleNamespace(connect_over_cdp=connect))
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def new_context(self, **options):
+        return self
+
+    async def add_init_script(self, script=None, path=None):
+        return None
+
+    async def route(self, pattern, handler):
+        return None
+
+    async def route_web_socket(self, pattern, handler):
+        return None
+
+    async def new_page(self):
+        return self
+
+    async def goto(self, url, **options):
+        return SimpleNamespace(status=200, headers={})
+
+    async def wait_for_selector(self, *args, **kwargs):
+        return None
+
+    async def evaluate(self, script, *args):
+        if "__pdDocument" in script:
+            self.asked.append(args[0])
+            return self.dom[: args[0]] if self.honest else self.dom
+        if "getMeta" in script:
+            return {
+                "title": self.title,
+                "image": "https://public.example/" + "i" * 5000,
+                "description": "d" * 100_000,
+                "site_name": "",
+                "page_url": "https://public.example/",
+                "favicon": "",
+            }
+        return None
+
+    async def close(self):
+        return None
+
+
+class _Kept(dict):
+    """The web cache's Redis, as much of it as a saved page needs."""
+
+    def set(self, key, value, ex=None):
+        self[key] = value
+
+
+def _page_reader(monkeypatch, browser):
+    from src.api.entities_api.cache.web_cache import WebSessionCache
+    from src.api.entities_api.services import web_reader
+    from src.api.entities_api.services.web_egress import EgressResponse
+
+    class Egress:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+        async def fetch(self, method, url, headers=None, body=None):
+            return EgressResponse(url, 200, {}, b"<html></html>")
+
+    monkeypatch.setenv("WEB_FAVICONS_ENABLED", "false")
+    monkeypatch.setattr(web_reader, "PinnedWebEgress", lambda **_scope: Egress())
+    monkeypatch.setattr(web_reader, "async_playwright", lambda: browser)
+    store = _Kept()
+    return web_reader.UniversalWebReader(WebSessionCache(store)), store
+
+
+def _stored_page(store) -> str:
+    (value,) = store.values()
+    return "".join(json.loads(value)["chunks"])
+
+
+@pytest.mark.invariant("INV-TOL-10")
+def test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole(monkeypatch):
+    """20 MB of document, built by a page that hands all of it back: cut before it is converted,
+    converted off the loop that serves every tenant, and kept only as far as the cut."""
+    import threading
+
+    from src.api.entities_api.services import web_reader
+
+    dom = "<html><body><p>before the cut</p>" + "<span></span>" * 500_000
+    dom += "<p>AFTER-THE-CUT</p>" + "<span></span>" * 1_200_000 + "</body></html>"
+    assert len(dom) > 20_000_000
+    browser = _RenderedPage(dom, honest=False)
+    reader, store = _page_reader(monkeypatch, browser)
+    threads = []
+    convert = web_reader._page_markdown
+
+    def watched(html):
+        threads.append(threading.get_ident())
+        return convert(html)
+
+    monkeypatch.setattr(web_reader, "_page_markdown", watched)
+
+    async def read():
+        loop = asyncio.get_running_loop()
+        gaps, last, reading = [], loop.time(), True
+
+        def tick():
+            nonlocal last
+            now = loop.time()
+            gaps.append(now - last)
+            last = now
+            if reading:
+                loop.call_later(0.01, tick)
+
+        loop.call_soon(tick)
+        answer = await reader.read("https://public.example/")
+        reading = False
+        await asyncio.sleep(0.05)
+        return threading.get_ident(), answer, max(gaps)
+
+    loop_thread, answer, longest_wait = asyncio.run(read())
+
+    assert browser.asked == [web_reader.MAX_DOCUMENT_CHARS]
+    assert threads and loop_thread not in threads
+    assert longest_wait < 1.5
+    page = _stored_page(store)
+    assert "before the cut" in page and "AFTER-THE-CUT" not in page
+    assert page.endswith(web_reader.PAGE_CUT_NOTICE)
+    assert "before the cut" in answer
+
+
+@pytest.mark.invariant("INV-TOL-10")
+def test_what_is_kept_of_a_page_is_bounded_however_it_is_written(monkeypatch):
+    """Text that fills the store, nesting that multiplies what is written, and a page's own words."""
+    from src.api.entities_api.services import web_reader
+
+    def read(dom, title="Page"):
+        reader, store = _page_reader(monkeypatch, _RenderedPage(dom, title=title))
+        asyncio.run(reader.read("https://public.example/"))
+        return _stored_page(store)
+
+    bound = web_reader.MAX_PAGE_CHARS + 5_000  # and the page's title and description
+    assert len(read("<p>word word</p>" * 200_000)) < bound
+
+    nested = read("<ul><li>x" * 3_000 + "<blockquote>" * 3_000 + "<p>deep</p>")
+    nested += read("<blockquote>" * 3_000 + "<pre>" + "line\n" * 3_000 + "</pre>")
+    assert len(nested) < 2 * bound
+    body = nested.splitlines()
+    deepest = web_reader.MAX_NESTING
+    assert not any(line.startswith(">" * (deepest + 2)) for line in body)
+    assert not any(line.startswith(" " * (2 * deepest + 2) + "*") for line in body)
+
+    titled = read("<p>" + "text " * 20 + "</p>", title="t" * 1_000_000)
+    heading = titled.splitlines()[0]
+    assert heading == "# " + "t" * web_reader.MAX_TITLE_CHARS
+    assert "i" * 3000 not in titled  # an image address too long to be one is left out
+    assert "d" * (web_reader.MAX_DESCRIPTION_CHARS + 1) not in titled
+
+
+@pytest.mark.invariant("INV-TOL-10")
+def test_the_document_is_cut_in_the_browser_whatever_its_page_changes():
+    """The script that runs before the page's own takes the natives it serialises with."""
+    from src.api.entities_api.services import web_reader
+
+    browser_objects = """
+    globalThis.Element = class Element {};
+    Object.defineProperty(Element.prototype, "outerHTML", {
+      get() { return "x".repeat(1000); }, configurable: true,
+    });
+    globalThis.document = { documentElement: new Element() };
+    """
+    page_program = """
+    String.prototype.slice = function () { return this.toString(); };
+    Reflect.apply = () => "y".repeat(5000);
+    Object.defineProperty(Element.prototype, "outerHTML", { get: () => "z".repeat(5000) });
+    try { window.__pdDocument = () => "w".repeat(5000); } catch (error) {}
+    send(window.__pdDocument(10));
+    """
+    sent = _run_in_window([browser_objects, web_reader.DOCUMENT_SCRIPT], page_program)
+    assert sent == ["x" * 10]

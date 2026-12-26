@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional
 from urllib.parse import urlsplit
 
@@ -74,6 +75,40 @@ BROWSER_HARDENING_SCRIPT = """
 """.replace(
     "__UDP_APIS__", json.dumps(list(UDP_BROWSER_APIS))
 )
+# How much of one page the reader takes, converts and keeps (specs/009-tool-integration, FR-016,
+# INV-TOL-10). The document is cut in the browser, so that a page whose scripts build a larger one
+# never reaches Core whole, and again in Core, because a page can change its own objects. The
+# conversion stops when its output is full: nested lists and quotes make it far larger than the
+# document, which is also why they are followed only this deep.
+MAX_DOCUMENT_CHARS = 4_000_000
+MAX_PAGE_CHARS = 1_000_000
+MAX_NESTING = 8
+# The page's own words about itself.
+MAX_TITLE_CHARS = 500
+MAX_DESCRIPTION_CHARS = 2_000
+MAX_ADDRESS_CHARS = 2_048
+PAGE_CUT_NOTICE = "\n\n[The page was cut here: the rest of it was not kept.]"
+# Conversions run on threads of their own: they never hold the event loop, and they never take the
+# threads of the default pool, which other work of the process waits for.
+_CONVERSIONS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="web-convert")
+# Runs in every document before the page's own scripts. It serialises the document with natives
+# taken then, and hands back no more than it is asked for.
+DOCUMENT_SCRIPT = """
+(() => {
+  if (typeof Element !== "function") return;
+  const serialise = Object.getOwnPropertyDescriptor(Element.prototype, "outerHTML").get;
+  const apply = Reflect.apply;
+  const cut = String.prototype.slice;
+  Object.defineProperty(window, "__pdDocument", {
+    value: (limit) => {
+      const root = document.documentElement;
+      return root ? apply(cut, apply(serialise, root, []), [0, limit]) : "";
+    },
+    writable: false,
+    configurable: false,
+  });
+})();
+"""
 POLICY_REFUSAL = (
     "❌ Error: The web reader only fetches public internet addresses; "
     "this URL is not permitted."
@@ -122,6 +157,72 @@ def _http_failure(status: int, headers: Dict[str, str]) -> Optional[str]:
     return f"❌ Error [WEB_HTTP_FAILURE]: HTTP {status}. Use another source."
 
 
+class _Full(Exception):
+    """The conversion has written all that is kept of a page."""
+
+
+class _PageMarkdown(html2text.HTML2Text):
+    """HTML to Markdown, bounded in what it writes. One for each page: it keeps the state of the
+    page that it reads."""
+
+    def __init__(self, room: int) -> None:
+        super().__init__()
+        self.ignore_links = False
+        self.ignore_images = False  # ALLOW images (rendered as markdown links)
+        self.images_to_alt = True  # Use alt text for accessibility
+        self.ignore_tables = False
+        self.body_width = 0
+        self._room = room
+        self._deeper = {"ul": 0, "ol": 0, "blockquote": 0}
+
+    def handle_tag(self, tag, attrs, start):
+        # An abbreviation's text is collected by appending to one string, in quadratic time.
+        if tag == "abbr":
+            return
+        if tag in self._deeper:
+            depth = self.blockquote if tag == "blockquote" else len(self.list)
+            if start and depth >= MAX_NESTING:
+                self._deeper[tag] += 1
+                return
+            if not start and self._deeper[tag]:
+                self._deeper[tag] -= 1
+                return
+        super().handle_tag(tag, attrs, start)
+
+    def o(self, data, puredata=False, force=False):
+        # One call writes a prefix before every line of its data: it is given only what fits.
+        super().o(data[: self._room], puredata, force)
+
+    def outtextf(self, s: str) -> None:
+        super().outtextf(s[: self._room])
+        self._room -= len(s)
+        if self._room <= 0:
+            raise _Full
+
+    def written(self) -> str:
+        """What was written when the conversion stopped."""
+        return "".join(self.outtextlist).replace("&nbsp_place_holder;", " ")
+
+
+def _page_markdown(html: str) -> str:
+    """The Markdown of a document, cut to what is kept of a page. Pure Python: run it off the
+    event loop."""
+    converter = _PageMarkdown(MAX_PAGE_CHARS)
+    cut = len(html) >= MAX_DOCUMENT_CHARS
+    try:
+        text = converter.handle(html[:MAX_DOCUMENT_CHARS])
+    except _Full:
+        cut = True
+        text = converter.written()
+    return text + PAGE_CUT_NOTICE if cut else text
+
+
+def _short_address(value: object) -> str:
+    """An address that a page declares, or nothing where it is too long to be one."""
+    address = value if isinstance(value, str) else ""
+    return address if len(address) <= MAX_ADDRESS_CHARS else ""
+
+
 class UniversalWebReader:
     """
     The 'Eyes' of the agent.
@@ -136,18 +237,6 @@ class UniversalWebReader:
 
     def __init__(self, cache_service: WebSessionCache):
         self.cache = cache_service
-
-        # HTML to Markdown Configuration
-        self.converter = html2text.HTML2Text()
-        self.converter.ignore_links = False
-
-        # --- RICH MEDIA CONFIGURATION ---
-        self.converter.ignore_images = (
-            False  # ALLOW images (rendered as markdown links)
-        )
-        self.converter.images_to_alt = True  # Use alt text for accessibility
-        self.converter.ignore_tables = False
-        self.converter.body_width = 0
 
         # Config
         self.CHUNK_SIZE = 4000
@@ -174,8 +263,8 @@ class UniversalWebReader:
         The same reader, with the cache of one tenant only (INV-AUT-16).
 
         What the reader loaded for one tenant is not what another tenant scrolls or
-        searches. The copy shares the converter and the settings; only its cache view
-        differs, so every method below keeps its signature.
+        searches. The copy shares the settings; only its cache view differs, so every
+        method below keeps its signature.
         """
         view = copy.copy(self)
         view.cache = self.cache.for_tenant(tenant)
@@ -366,6 +455,7 @@ class UniversalWebReader:
                     service_workers="block",
                 )
                 await context.add_init_script(script=BROWSER_HARDENING_SCRIPT)
+                await context.add_init_script(script=DOCUMENT_SCRIPT)
                 await context.route(
                     "**/*", lambda route: self._handle_route(route, egress, primed)
                 )
@@ -411,6 +501,17 @@ class UniversalWebReader:
                 }"""
                 )
 
+                # The page chooses these words: each is cut before it is used or kept.
+                metadata = {
+                    "title": str(metadata["title"] or "")[:MAX_TITLE_CHARS],
+                    "description": str(metadata["description"] or "")[
+                        :MAX_DESCRIPTION_CHARS
+                    ],
+                    "image": _short_address(metadata["image"]),
+                    "page_url": _short_address(metadata.get("page_url")),
+                    "favicon": _short_address(metadata.get("favicon")),
+                }
+
                 # Some challenge/error pages return HTTP 200. Use only narrow
                 # document-title indicators, not matches in article bodies.
                 title = metadata["title"].strip()
@@ -451,11 +552,15 @@ class UniversalWebReader:
                 }"""
                 )
 
-                # Extract HTML
-                html = await page.content()
+                # Extract HTML, no more of it than is converted
+                html = await page.evaluate(
+                    "limit => window.__pdDocument(limit)", MAX_DOCUMENT_CHARS
+                )
 
-                # Convert Body to Markdown
-                markdown_body = self.converter.handle(html)
+                # Convert Body to Markdown, off the loop that serves every tenant
+                markdown_body = await asyncio.get_running_loop().run_in_executor(
+                    _CONVERSIONS, _page_markdown, html
+                )
 
                 # --- CONSTRUCT RICH RESPONSE ---
                 # Prepend the Hero Image and Description to the Markdown content
