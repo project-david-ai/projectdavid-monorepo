@@ -314,3 +314,23 @@ mutants:
     tests:
       - "test_knowledge.py::test_no_shipped_proxy_writes_a_download_link_to_its_access_log"
     rationale: "The proxy writes a download link to its access log."
+
+  - id: M-TOL10-07
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/cache/web_cache.py
+    edits:
+      - find: "        if len(query) > MAX_SEARCH_CHARS or len(terms) > MAX_SEARCH_WORDS:\n"
+        replace: "        if False:\n"
+    tests:
+      - "test_tooling.py::test_a_page_search_is_bounded_and_runs_off_the_loop"
+    rationale: "A query of any length scans the page."
+
+  - id: M-TOL10-08
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/cache/web_cache.py
+    edits:
+      - find: "        return await asyncio.to_thread(_search_page, data, query, terms)\n"
+        replace: "        return _search_page(data, query, terms)\n"
+    tests:
+      - "test_tooling.py::test_a_page_search_is_bounded_and_runs_off_the_loop"
+    rationale: "One tenant's search holds the loop that serves every tenant."

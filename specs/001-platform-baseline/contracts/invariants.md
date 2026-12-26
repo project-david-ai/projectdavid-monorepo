@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 235 | 2 | 0 | 237 |
 
-1374 test functions prove them, 152 gaps are registered (3 open, 149 closed) and 3295 mutants are required to be killed.
+1375 test functions prove them, 153 gaps are registered (3 open, 150 closed) and 3297 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -914,12 +914,12 @@ A settlement or release that the billing service has not confirmed is asked agai
 
 ### INV-TOL-10: aggregate WebRead, enforced
 
-What a page that a Run opens may cost has a bound that the platform sets: the document is cut before it is converted, it is converted off the event loop that serves every tenant, and what is written and kept of it has a stated size however the page is built.
+What a page that a Run opens may cost has a bound that the platform sets: the document is cut before it is converted, it is converted off the event loop that serves every tenant, what is written and kept of it has a stated size however the page is built, and a search of it takes a bounded query and runs off the loop too.
 
 - Code: `apps/core/src/api/entities_api/services/web_reader.py::_page_markdown`, `apps/core/src/api/entities_api/services/web_reader.py::_PageMarkdown`
-- Tests: `test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole`, `test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes`, `test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written`
-- Closed gaps: GAP-192 (high)
-- Mutants: M-TOL10-01 to M-TOL10-06
+- Tests: `test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole`, `test_tooling.py::test_a_page_search_is_bounded_and_runs_off_the_loop`, `test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes`, `test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written`
+- Closed gaps: GAP-192 (high), GAP-194 (medium)
+- Mutants: M-TOL10-01 to M-TOL10-08
 
 ### INV-TOL-11: aggregate McpConnection, enforced
 
@@ -2160,4 +2160,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 149 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 150 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

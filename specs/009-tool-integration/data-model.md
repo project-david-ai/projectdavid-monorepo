@@ -145,8 +145,8 @@ A failed read is one of the fixed codes of FR-015, never the remote page. A titl
 empty content. A `sec.gov` host is read only with the operator's contact in the `User-Agent`
 (`PROJECTDAVID_SEC_CONTACT`). The text is cached in chunks of 4,000 characters per tenant
 (`web_session:v4:`, [015](../015-execution-authority/data-model.md)); a page search returns at most 15
-snippets; three scrolls of one address are allowed within one call of the engine. What is not bounded: the
-length of a page search (T026). The browser of the shipped compose files takes 10 sessions for the whole deployment, with no
+snippets; three scrolls of one address are allowed within one call of the engine. A search takes at
+most 400 characters and 32 words and scans off the event loop, 100,000 characters at a time. The browser of the shipped compose files takes 10 sessions for the whole deployment, with no
 share per tenant (T028).
 
 ## ResearchBudget (from dev at e0e16e4)

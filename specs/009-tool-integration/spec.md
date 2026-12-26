@@ -326,7 +326,8 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   MUST NOT all be one tenant's. The document is cut at 4,000,000 characters, in the browser and again in
   Core, converted on threads that are not the event loop's, and at most 1,000,000 characters of it are
   kept; lists and quotes are followed 8 deep, and the page's title, description and declared addresses
-  are cut. Invariant: INV-TOL-10. Not met at e0e16e4: T026 (the search), T028 (the sessions).
+  are cut. A page search takes at most 400 characters and 32 words and runs off the event loop too.
+  Invariant: INV-TOL-10. Not met at e0e16e4: T028 (the sessions).
 - **FR-017** (bounded MCP results): What a tenant's MCP server sends, a tool's result and a list of
   tools, MUST be bounded before it is held in memory, stored or given to a model. Each response is bounded
   at 4 MiB while it is read (`MCP_MAX_RESPONSE_BYTES`) and is asked for uncompressed, a compressed one is

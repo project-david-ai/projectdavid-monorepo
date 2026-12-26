@@ -1518,8 +1518,9 @@ invariants:
     aggregate: WebRead
     rule: >-
       What a page that a Run opens may cost has a bound that the platform sets: the document is
-      cut before it is converted, it is converted off the event loop that serves every tenant, and
-      what is written and kept of it has a stated size however the page is built.
+      cut before it is converted, it is converted off the event loop that serves every tenant,
+      what is written and kept of it has a stated size however the page is built, and a search of
+      it takes a bounded query and runs off the loop too.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/web_reader.py::_page_markdown

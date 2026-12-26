@@ -1545,3 +1545,36 @@ def test_a_tool_list_is_bounded_page_by_page_and_as_a_whole(dns, monkeypatch):
     assert refused.value.status_code == 502
     assert "more tools than" in refused.value.detail
     assert sum(server.served) < 80_000  # no page after the one that did not fit
+
+
+@pytest.mark.invariant("INV-TOL-10")
+def test_a_page_search_is_bounded_and_runs_off_the_loop(monkeypatch):
+    """The model writes the query and the page's site the text: a regular expression over them
+    holds the interpreter while it runs."""
+    import threading
+
+    from src.api.entities_api.cache import web_cache
+
+    cache = web_cache.WebSessionCache(_Kept())
+    text = "x" * 99_990 + "needle in  the haystack " + "y " * 100_000
+    chunks = [text[start : start + 4_000] for start in range(0, len(text), 4_000)]
+    asyncio.run(cache.save_session("https://public.example/", text, chunks, "test"))
+    threads = []
+    scan = web_cache._search_page
+
+    def watched(*args):
+        threads.append(threading.get_ident())
+        return scan(*args)
+
+    monkeypatch.setattr(web_cache, "_search_page", watched)
+
+    async def search(query):
+        answered = await cache.search_session("https://public.example/", query)
+        return threading.get_ident(), answered
+
+    loop_thread, found = asyncio.run(search("needle   in the"))  # across two segments
+    assert found.count("FOUND IN") == 1 and threads and loop_thread not in threads
+
+    for query in ("q" * (web_cache.MAX_SEARCH_CHARS + 1), "w " * 33):
+        assert "Search query is too long" in asyncio.run(search(query))[1]
+    assert len(threads) == 1  # nothing was scanned for them
