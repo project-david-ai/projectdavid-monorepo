@@ -41,7 +41,9 @@ The `pdavid` CLI manages Docker Compose stack lifecycle from the host machine. A
 
 **Secret generation** — all platform secrets (database passwords, API keys, signing keys, sandbox tokens) are generated locally at first run using Python's `secrets` module with cryptographically secure entropy. No secrets are hardcoded in source or images. Secrets are written to a `.env` file on the operator's machine and excluded from Docker build contexts via `.dockerignore`.
 
-**Docker socket** — the orchestrator and training worker both require access to the Docker socket (`/var/run/docker.sock`). Any process with Docker socket access has effective root on the host. Operators should restrict access to the socket to trusted users only.
+**Docker socket** — the orchestrator (`pdavid` on the host) requires access to the Docker socket (`/var/run/docker.sock`); no container of the shipped stacks mounts it. Any process with Docker socket access has effective root on the host. Operators should restrict access to the socket to trusted users only.
+
+**Least privilege** — only the network planes are given capabilities, for their firewall rules, and only the sandbox runs without a security profile. The training and inference services receive the settings that they read, by name, not the whole `.env`; a setting of your own for them goes into an override file.
 
 **Environment variables** — `HF_TOKEN` and other credentials are passed to containers as environment variables. These are visible via `docker inspect` to any user with Docker socket access. Apply appropriate host-level controls.
 
@@ -151,7 +153,7 @@ All repos run Bandit, Ruff, and mypy in CI. Known suppressions are documented in
 | Item | Status | Mitigation |
 |---|---|---|
 | HTTP only by default | Addressable | HTTPS server block documented in nginx config — enable with operator certificates |
-| Docker socket access required by orchestrator and training worker | By design | Restrict Docker socket access to trusted users on the host |
+| Docker socket access required by the orchestrator | By design | Restrict Docker socket access to trusted users on the host |
 | HF_TOKEN visible via `docker inspect` | By design | Apply host-level access controls on the Docker socket |
 | One shared network for every service but the sandbox | By design | The sandbox has a network of its own that only the API shares (INV-SBX-11); segment the other services with Docker network policies |
 | `shell=True` on Windows subprocess paths | By design | Windows-only; all arguments are internally constructed |

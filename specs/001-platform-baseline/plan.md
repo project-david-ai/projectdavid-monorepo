@@ -588,6 +588,28 @@ deployment a control is in place only once the checks below pass where it serves
    published port), rotate what it held (`DATABASE_URL`'s password, `HF_TOKEN`, the Tailscale auth
    key and node key) and look for logins in the container's logs before removing it.
 
+### Container privileges and settings (T208, INV-ARC-07)
+
+1. **The change.** In each compose file: delete the `/var/run/docker.sock` volume of
+   `training-worker`; delete `cap_add` (`NET_ADMIN`, `SYS_MODULE`) and `devices`
+   (`/dev/net/tun`) of `inference-worker`, whose Tailscale runs in userspace, and its
+   `REDIS_URL`; replace `env_file: .env` of `training-api` and `training-worker` with the settings
+   the shipped file names (database, Redis, storage, Hugging Face and job settings). Run the
+   training services of `docker-compose.training.yml` on the same images as the base file, which
+   run no Ray and no Docker client.
+2. **Read-only checks.** `docker inspect training_worker --format '{{json .Mounts}}'` names no
+   socket; `docker inspect inference_worker --format '{{.HostConfig.CapAdd}} {{.HostConfig.Devices}}'`
+   is empty; `docker exec training_api env` shows no `SECRET_KEY`, `SANDBOX_AUTH_SECRET` or
+   `ADMIN_API_KEY`.
+3. **Rollback.** Restore the entries; nothing on disk changes.
+4. **Credentials to rotate.** None for the privileges themselves. Every training container held the
+   whole `.env` and a root-equivalent socket: where one of them ran code that the operator does not
+   trust (a training job of another party), rotate the `.env`'s secrets.
+
+A variable of the operator's own that a training or inference service needs (a proxy, static
+object storage keys) goes into an override file of the runtime; the shipped files no longer pass
+the whole `.env`.
+
 A platform runtime that `pdavid` manages (`--managed-runtime`) copies the shipped files at every
 start and gets all of it. Any other `pdavid` runtime keeps its own files and gets, in its generated
 overlay, the new `.env` values, the Redis password, the loopback ports (where its Docker Compose is
@@ -596,7 +618,9 @@ this release's own, the Qdrant key. It changes only values that are still exactl
 release shipped; a value of the operator's own stays and is named in a warning. For compute, such a
 runtime gets the loopback ports and, where its `nginx.conf` is a shipped one, a generated
 `.projectdavid-reconciled.nginx.conf` mounted in its place; an `nginx.conf` of the operator's own
-that serves those routes is named in a warning.
+that serves those routes is named in a warning. It removes nothing from the operator's files: the
+socket, the capabilities, the device and the whole `.env` of T208 stay until the operator deletes
+them.
 
 The development stack (the `docker-compose.yml` that `platform-api docker-manager` generated) is
 never rewritten: move it away to have it generated anew, or make the change above in it.

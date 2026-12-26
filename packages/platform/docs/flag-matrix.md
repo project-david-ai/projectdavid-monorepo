@@ -10,13 +10,12 @@
 | training-api | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ |
 | training-worker | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ |
 | Ray cluster | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ |
-| vLLM dynamic spawning | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ |
+| Ray Serve deployments | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ |
 
 ## Notes
 
-- `--training` alone is fully self-contained. The training-worker spawns vLLM
-  containers dynamically via Docker SDK — it does not depend on the static
-  `vllm` compose service.
+- `--training` alone is fully self-contained. The inference-worker serves activated
+  models with Ray Serve — it does not depend on the static `vllm` compose service.
 
 - `--training --vllm` adds the static always-on vLLM instance alongside the
   dynamic mesh-managed one. Valid for advanced use cases.

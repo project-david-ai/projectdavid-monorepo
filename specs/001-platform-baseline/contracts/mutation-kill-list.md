@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3240 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3245 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1012,6 +1012,11 @@ The list has 3240 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-SDK02-02 | INV-SDK-02 | `.github/workflows/ci.yml` | A library that does not import at its floors merges, because the gate does not ask. | `test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it` |
 | M-SDK02-03 | INV-SDK-02 | `tools/ci/floors.py` | Only the top package is imported, so a name that a module lacks goes unseen. | `test_a_name_that_the_floor_lacks_fails_the_import_of_the_whole_library` |
 | M-SDK02-04 | INV-SDK-02 | `tools/ci/floors.py` | A shared package is installed at a floor below what a member of the closure needs. | `test_the_floor_that_is_installed_is_the_highest_that_the_closure_declares` |
+| M-ARC07-01 | INV-ARC-07 | `packages/platform/projectdavid_platform/docker-compose.yml` | The training worker, which runs jobs of any tenant, is root on the host again. | `test_no_shipped_service_takes_more_of_the_host_than_its_job_needs` |
+| M-ARC07-02 | INV-ARC-07 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | A generated inference worker may load kernel modules. | `test_no_shipped_service_takes_more_of_the_host_than_its_job_needs` |
+| M-ARC07-03 | INV-ARC-07 | `packages/platform/projectdavid_platform/docker-compose.training.yml` | The training API holds every secret of the deployment. | `test_no_shipped_service_takes_more_of_the_host_than_its_job_needs` |
+| M-ARC07-04 | INV-ARC-07 | `packages/platform/projectdavid_platform/docker-compose.yml` | A service is handed a secret that nothing in it reads. | `test_a_training_or_inference_service_receives_only_settings_that_it_reads` |
+| M-ARC07-05 | INV-ARC-07 | `packages/platform/projectdavid_platform/docker-compose.yml` | The inference worker is handed the password of a store that it never calls. | `test_a_training_or_inference_service_receives_only_settings_that_it_reads` |
 | M-RUN08-01 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Each Run of a chat is told its own second, so none begins like the one before it (GAP-87). | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]`, `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-02 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Every model is told the hour alone, also where no host could serve anything again for it. | `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-03 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Ergo's worker, which has no such flag, goes on telling every Run its own second. | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]` |

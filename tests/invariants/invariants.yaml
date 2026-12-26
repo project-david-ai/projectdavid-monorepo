@@ -4686,3 +4686,17 @@ invariants:
     code:
       - apps/core/docker/inference/Dockerfile
       - apps/core/docker/inference/entrypoint.sh
+  - id: INV-ARC-07
+    kind: architecture
+    context: platform
+    rule: >-
+      A container of a shipped stack takes no more of the host than its service uses: no service
+      mounts the Docker socket, runs privileged or joins the host's namespaces; only the planes
+      that set up their own firewall are given capabilities, none a device, and only the sandbox
+      runs without a security profile. The training and inference services receive the settings
+      that their code reads, by name, never the whole .env, which only the API receives.
+    status: enforced
+    code:
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.training.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py

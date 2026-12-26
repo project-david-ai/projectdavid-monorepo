@@ -1,5 +1,6 @@
 """What the repository ships lets no caller on the network use a data store or a compute
-interface that asks for no credential (INV-ARC-05).
+interface that asks for no credential (INV-ARC-05), and no container takes more of the host or
+more settings than its service uses (INV-ARC-07).
 
 Every compose file and generator is found by ``every_compose_document``, so that one added later
 is checked too.
@@ -7,6 +8,7 @@ is checked too.
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import importlib
 import re
@@ -44,6 +46,33 @@ LOOPBACK = ("127.0.0.1", "[::1]")
 AUTHENTICATING = frozenset({"api", "router", "training-api", "nginx"})
 #: What the proxy may pass a request to, by the address it names.
 PROXY_UPSTREAMS = frozenset({"api", "training_api"})
+#: The planes that set up their own firewall, the only services that are given capabilities.
+NETWORK_PLANES = frozenset({"coding-egress", "coding-git", "agent-egress"})
+#: The services that the operator's ``.env`` belongs to as a whole.
+WHOLE_ENV_FILE = frozenset({"api"})
+TRAINING = "apps/core/src/api/training"
+#: What each training or inference service runs: its Python entry points, and its shell ones.
+ENTRY_POINTS = {
+    "training-api": ((f"{TRAINING}/app.py",), ()),
+    "training-worker": ((f"{TRAINING}/worker.py", f"{TRAINING}/unsloth_train.py"), ()),
+    "inference-worker": (
+        (f"{TRAINING}/inference_worker.py",),
+        ("apps/core/docker/inference/entrypoint.sh",),
+    ),
+}
+#: Settings that a library or the GPU runtime reads, without the service naming them.
+LIBRARY_SETTINGS = frozenset(
+    {
+        "PYTHONUNBUFFERED",
+        "NVIDIA_VISIBLE_DEVICES",
+        "NVIDIA_DRIVER_CAPABILITIES",
+        "HF_TOKEN",
+        "HF_HOME",
+        "HF_HUB_OFFLINE",
+        "RAY_IGNORE_VERSION_MISMATCH",
+        "VLLM_USE_V2_MODEL_RUNNER",
+    }
+)
 
 
 def every_document(code_root):
@@ -407,3 +436,108 @@ def test_the_model_server_serves_an_adapter_only_under_its_own_id(
 
     asyncio.run(deployment(SimpleNamespace(json=body)))
     assert used == ["adapter" if adapted else None]
+
+
+def takes_of_the_host(name: str, service) -> list[str]:
+    """What a service is given of the host that its job does not need."""
+    found = [
+        f"mounts {volume}"
+        for volume in service.get("volumes") or []
+        if "docker.sock" in str(volume)
+    ]
+    if service.get("privileged"):
+        found.append("runs privileged")
+    found += [
+        f"joins the host's {key}"
+        for key in ("network_mode", "pid", "ipc", "userns_mode", "uts")
+        if service.get(key) == "host"
+    ]
+    if service.get("cap_add") and name not in NETWORK_PLANES:
+        found.append(f"adds {service['cap_add']}")
+    if service.get("devices"):
+        found.append(f"is given the devices {service['devices']}")
+    if name != "sandbox" and any(
+        "unconfined" in str(option) for option in service.get("security_opt") or []
+    ):
+        found.append("runs without a security profile")
+    if service.get("env_file") and name not in WHOLE_ENV_FILE:
+        found.append(f"receives the whole {service['env_file']}")
+    return found
+
+
+@pytest.mark.invariant("INV-ARC-07")
+def test_no_shipped_service_takes_more_of_the_host_than_its_job_needs(code_root):
+    found, checked = [], set()
+    for relative, name, service in every_service(code_root):
+        checked.add(name)
+        found += [f"{relative}: {name} {what}" for what in takes_of_the_host(name, service)]
+    assert {"inference-worker", "training-worker", "training-api"} <= checked, checked
+    assert not found, "\n".join(found)
+
+
+def _module_file(code_root, module: str):
+    base = code_root / "apps/core" / module.replace(".", "/")
+    for candidate in (base.with_suffix(".py"), base / "__init__.py"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def modules_run(code_root, entry_points) -> set:
+    """The training modules that a service imports, from its entry points on."""
+    seen, pending = set(), [code_root / entry for entry in entry_points]
+    while pending:
+        path = pending.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        for node in ast.walk(ast.parse(path.read_bytes())):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
+            else:
+                continue
+            for name in names:
+                if name.startswith("src.api.training"):
+                    found = _module_file(code_root, name)
+                    pending += [found] if found else []
+                elif name.startswith("projectdavid_services"):
+                    storage = "packages/services/src/projectdavid_services/storage"
+                    pending += sorted((code_root / storage).glob("*.py"))
+    return seen
+
+
+def settings_named(code_root, service: str) -> set[str]:
+    """Every name that the code of a service could read a setting by."""
+    python, shell = ENTRY_POINTS[service]
+    named = {
+        node.value
+        for path in modules_run(code_root, python)
+        for node in ast.walk(ast.parse(path.read_bytes()))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    }
+    for script in shell:
+        text = (code_root / script).read_text(encoding="utf-8")
+        named |= set(re.findall(r"\$\{?([A-Z_][A-Z0-9_]*)", text))
+    return named
+
+
+@pytest.mark.invariant("INV-ARC-07")
+def test_a_training_or_inference_service_receives_only_settings_that_it_reads(
+    code_root,
+):
+    found, checked = [], set()
+    for relative, name, service in every_service(code_root):
+        if name not in ENTRY_POINTS:
+            continue
+        checked.add(name)
+        unread = (
+            set(environment(service)) - settings_named(code_root, name)
+        ) - LIBRARY_SETTINGS
+        if unread:
+            found.append(
+                f"{relative}: {name} receives {sorted(unread)}, which nothing in it reads"
+            )
+    assert checked == set(ENTRY_POINTS), checked
+    assert not found, "\n".join(found)

@@ -15,10 +15,10 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 |---|---|---|---|---|
 | aggregate | 197 | 0 | 0 | 197 |
 | process | 21 | 1 | 0 | 22 |
-| architecture | 6 | 0 | 0 | 6 |
-| **all** | 224 | 1 | 0 | 225 |
+| architecture | 7 | 0 | 0 | 7 |
+| **all** | 225 | 1 | 0 | 226 |
 
-1340 test functions prove them, 138 gaps are registered (2 open, 136 closed) and 3240 mutants are required to be killed.
+1342 test functions prove them, 138 gaps are registered (2 open, 136 closed) and 3245 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -2042,6 +2042,14 @@ An image that the repository builds accepts no login or key that its operator di
 - Tests: `test_platform_images.py::test_no_image_that_the_repository_builds_accepts_a_login`, `test_platform_images.py::test_the_check_tells_a_login_from_anything_else`
 - Closed gaps: GAP-215 (high)
 - Mutants: M-ARC06-01, M-ARC06-02
+
+### INV-ARC-07: architecture, enforced
+
+A container of a shipped stack takes no more of the host than its service uses: no service mounts the Docker socket, runs privileged or joins the host's namespaces; only the planes that set up their own firewall are given capabilities, none a device, and only the sandbox runs without a security profile. The training and inference services receive the settings that their code reads, by name, never the whole .env, which only the API receives.
+
+- Code: `packages/platform/projectdavid_platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.training.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
+- Tests: `test_platform_exposure.py::test_a_training_or_inference_service_receives_only_settings_that_it_reads`, `test_platform_exposure.py::test_no_shipped_service_takes_more_of_the_host_than_its_job_needs`
+- Mutants: M-ARC07-01 to M-ARC07-05
 
 ## Gap register
 

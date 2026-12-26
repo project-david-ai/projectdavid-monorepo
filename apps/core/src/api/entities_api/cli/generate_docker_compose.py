@@ -180,18 +180,34 @@ services:
     container_name: training_api
     restart: unless-stopped
     profiles: ["training"]
-    env_file:
-      - .env
     environment:
       - DATABASE_URL=${DATABASE_URL}
-      - SECRET_KEY=${SECRET_KEY}
-      - DEFAULT_SECRET_KEY=${DEFAULT_SECRET_KEY}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
-      - ASSISTANTS_BASE_URL=http://api:9000
-      - WORKER_API_KEY=${ADMIN_API_KEY}
-      - SANDBOX_AUTH_SECRET=${SANDBOX_AUTH_SECRET}
-      - PROJECT_DAVID_CREDENTIAL_KEY=${PROJECT_DAVID_CREDENTIAL_KEY}
       - SHARED_PATH=/mnt/training_data
+      # The storage settings that this service reads, from .env where it sets them.
+      - STORAGE_BACKEND
+      - STORAGE_LOCAL_ROOT
+      - STORAGE_S3_BUCKET
+      - STORAGE_S3_REGION
+      - STORAGE_S3_PREFIX
+      - STORAGE_S3_ENDPOINT_URL
+      - STORAGE_S3_ALLOW_INSECURE_ENDPOINT
+      - STORAGE_S3_KMS_KEY_ID
+      - STORAGE_S3_HARD_DELETE_VERSIONS
+      - STORAGE_S3_MAX_ATTEMPTS
+      - STORAGE_S3_CONNECT_TIMEOUT
+      - STORAGE_S3_READ_TIMEOUT
+      - SMBCLIENT_SERVER
+      - SMBCLIENT_SHARE
+      - SMBCLIENT_USERNAME
+      - SMBCLIENT_PASSWORD
+      - SMBCLIENT_PORT
+      # Optional settings of job and deployment requests, from .env where it sets them.
+      - DEFAULT_NODE_ID
+      - INFERENCE_POLL_INTERVAL
+      - SCRATCH_PATH
+      - MIN_SAMBA_FREE_GB
+      - MIN_SCRATCH_FREE_GB
       - PYTHONUNBUFFERED=1
     ports:
       - "9001:9001"
@@ -228,6 +244,24 @@ services:
       - SHARED_PATH=/mnt/training_data
       - HF_CACHE_PATH=/root/.cache/huggingface
       - DATABASE_URL=${DATABASE_URL}
+      # The storage settings that this service reads, from .env where it sets them.
+      - STORAGE_BACKEND
+      - STORAGE_LOCAL_ROOT
+      - STORAGE_S3_BUCKET
+      - STORAGE_S3_REGION
+      - STORAGE_S3_PREFIX
+      - STORAGE_S3_ENDPOINT_URL
+      - STORAGE_S3_ALLOW_INSECURE_ENDPOINT
+      - STORAGE_S3_KMS_KEY_ID
+      - STORAGE_S3_HARD_DELETE_VERSIONS
+      - STORAGE_S3_MAX_ATTEMPTS
+      - STORAGE_S3_CONNECT_TIMEOUT
+      - STORAGE_S3_READ_TIMEOUT
+      - SMBCLIENT_SERVER
+      - SMBCLIENT_SHARE
+      - SMBCLIENT_USERNAME
+      - SMBCLIENT_PASSWORD
+      - SMBCLIENT_PORT
       - NODE_ID=${NODE_ID:-}
       - PYTHONUNBUFFERED=1
       - NVIDIA_VISIBLE_DEVICES=all
@@ -258,11 +292,6 @@ services:
     container_name: inference_worker
     restart: unless-stopped
     profiles: ["training"]
-    cap_add:
-      - NET_ADMIN
-      - SYS_MODULE
-    devices:
-      - /dev/net/tun
     deploy:
       resources:
         reservations:

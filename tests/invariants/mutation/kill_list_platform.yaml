@@ -223,3 +223,49 @@ mutants:
         replace: "_version(floor) < _version(found[shared])"
     tests: [test_package_floors.py::test_the_floor_that_is_installed_is_the_highest_that_the_closure_declares]
     rationale: "A shared package is installed at a floor below what a member of the closure needs."
+
+  # ---------------------------------------------------------------- INV-ARC-07
+  - id: M-ARC07-01
+    invariant: INV-ARC-07
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - ${HF_CACHE_PATH:-~/.cache/huggingface}:/root/.cache/huggingface\n    depends_on:\n      - redis\n      - inference-worker\n"
+        replace: "      - ${HF_CACHE_PATH:-~/.cache/huggingface}:/root/.cache/huggingface\n      - /var/run/docker.sock:/var/run/docker.sock\n    depends_on:\n      - redis\n      - inference-worker\n"
+    tests: [test_platform_exposure.py::test_no_shipped_service_takes_more_of_the_host_than_its_job_needs]
+    rationale: "The training worker, which runs jobs of any tenant, is root on the host again."
+
+  - id: M-ARC07-02
+    invariant: INV-ARC-07
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    container_name: inference_worker\n    restart: unless-stopped\n    profiles: [\"training\"]\n"
+        replace: "    container_name: inference_worker\n    restart: unless-stopped\n    profiles: [\"training\"]\n    cap_add:\n      - SYS_MODULE\n"
+    tests: [test_platform_exposure.py::test_no_shipped_service_takes_more_of_the_host_than_its_job_needs]
+    rationale: "A generated inference worker may load kernel modules."
+
+  - id: M-ARC07-03
+    invariant: INV-ARC-07
+    file: packages/platform/projectdavid_platform/docker-compose.training.yml
+    edits:
+      - find: "    container_name: training_api\n    restart: unless-stopped\n"
+        replace: "    container_name: training_api\n    restart: unless-stopped\n    env_file:\n      - .env\n"
+    tests: [test_platform_exposure.py::test_no_shipped_service_takes_more_of_the_host_than_its_job_needs]
+    rationale: "The training API holds every secret of the deployment."
+
+  - id: M-ARC07-04
+    invariant: INV-ARC-07
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - MODEL_HUB_RUNTIME_ROOT=/opt/projectdavid/model-hub/models\n      # The storage settings"
+        replace: "      - MODEL_HUB_RUNTIME_ROOT=/opt/projectdavid/model-hub/models\n      - SECRET_KEY=${SECRET_KEY}\n      # The storage settings"
+    tests: [test_platform_exposure.py::test_a_training_or_inference_service_receives_only_settings_that_it_reads]
+    rationale: "A service is handed a secret that nothing in it reads."
+
+  - id: M-ARC07-05
+    invariant: INV-ARC-07
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - DATABASE_URL=${DATABASE_URL}\n      - SHARED_PATH=/mnt/training_data\n      - MODEL_HUB_RUNTIME_ROOT"
+        replace: "      - DATABASE_URL=${DATABASE_URL}\n      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0\n      - SHARED_PATH=/mnt/training_data\n      - MODEL_HUB_RUNTIME_ROOT"
+    tests: [test_platform_exposure.py::test_a_training_or_inference_service_receives_only_settings_that_it_reads]
+    rationale: "The inference worker is handed the password of a store that it never calls."
