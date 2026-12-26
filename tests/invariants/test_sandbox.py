@@ -2744,6 +2744,15 @@ def test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads(cod
 
 
 @pytest.mark.invariant("INV-SBX-11")
+def test_the_doctor_knows_every_setting_that_the_sandbox_reads(code_root):
+    from sandbox.cli import doctor
+
+    assert doctor.LISTED_SETTINGS == names_the_sandbox_reads(code_root) - (
+        SET_BY_THE_IMAGE | RETIRED
+    )
+
+
+@pytest.mark.invariant("INV-SBX-11")
 def test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out(code_root):
     for relative, document in compose_files(code_root).items():
         services = document["services"]

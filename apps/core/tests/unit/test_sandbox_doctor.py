@@ -10,7 +10,15 @@ import logging
 import tempfile
 
 import pytest
-from sandbox.cli.doctor import collect, debug_excerpt, hints, main, render
+from sandbox.cli.doctor import (
+    _boundary_lines,
+    boundary_report,
+    collect,
+    debug_excerpt,
+    hints,
+    main,
+    render,
+)
 from sandbox.services.isolation import (
     HARDENED_LIMITS,
     UNSAFE_ACKNOWLEDGEMENT,
@@ -262,3 +270,56 @@ def test_startup_warns_when_a_runtime_does_not_separate_tenants(caplog):
             {"SANDBOX_RUNTIME": "none", "SANDBOX_LIMIT_PROCESSES": "9", **UNSAFE}
         )
     assert "cannot enforce:" in caplog.text and "processes" in caplog.text
+
+
+def _network(tmp_path, ipv4: str, ipv6: str) -> str:
+    (tmp_path / "net").mkdir()
+    header = "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+    (tmp_path / "net" / "route").write_text(header + ipv4)
+    (tmp_path / "net" / "ipv6_route").write_text(ipv6)
+    return str(tmp_path)
+
+
+def _unknown(name, port):
+    raise OSError("unknown")
+
+
+OWN_NETWORK = "eth0 000012AC 00000000 0001 0 0 0 0000FFFF 0 0 0\n"
+LINK_LOCAL = "fe800000000000000000000000000000 40 " + "0" * 32 + " 00 " + "0" * 32
+LINK_LOCAL += " 00000100 00000001 00000000 00000001 eth0\n"
+NO_DEFAULT = "0" * 32 + " 00 " + "0" * 32 + " 00 " + "0" * 32
+NO_DEFAULT += " ffffffff 00000001 00000000 00200200 lo\n"
+
+
+def test_the_doctor_finds_nothing_in_a_container_that_reaches_the_api_only(tmp_path):
+    proc = _network(tmp_path, OWN_NETWORK, LINK_LOCAL + NO_DEFAULT)
+    environ = {"ADMIN_API_KEY": "secret", "SANDBOX_RUNTIME": "gvisor", "PATH": "/bin"}
+    assert boundary_report(environ, resolve=_unknown, proc_root=proc) == {
+        "settings_beyond_the_listed_ones": [],
+        "services_that_resolve": [],
+        "routes_beyond_its_network": [],
+    }
+
+
+def test_the_doctor_names_what_the_container_should_not_hold_or_reach(tmp_path):
+    default4 = "eth0 00000000 010012AC 0003 0 0 0 00000000 0 0 0\n"
+    default6 = "0" * 32 + " 00 " + "0" * 32 + " 00 " + "fd00" + "0" * 27 + "1"
+    default6 += " 00000400 00000001 00000000 00000003 eth1\n"
+    proc = _network(tmp_path, default4 + OWN_NETWORK, default6)
+
+    def resolve(name, port):
+        if name not in ("db", "redis"):
+            raise OSError("unknown")
+
+    found = boundary_report(
+        {"DATABASE_URL": "mysql://user:password@db/x", "SANDBOX_RUNTIME": "gvisor"},
+        resolve=resolve,
+        proc_root=proc,
+    )
+    assert found == {
+        "settings_beyond_the_listed_ones": ["DATABASE_URL"],
+        "services_that_resolve": ["db", "redis"],
+        "routes_beyond_its_network": ["eth0 (IPv4)", "eth1 (IPv6)"],
+    }
+    text = "\n".join(_boundary_lines({"boundary": found}))
+    assert "DATABASE_URL" in text and "password" not in text and "CHECK:" in text

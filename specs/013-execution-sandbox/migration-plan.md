@@ -414,7 +414,11 @@ who owns the deployment.
 
 ### 9.3 Checks
 
-Where the stack serves, use only checks that read, and print names, never values:
+Where the stack serves, use only checks that read, and print names, never values. The doctor of
+section 2.5 (`docker compose exec sandbox python -m sandbox.cli.doctor`) reports the boundary from
+inside the container: the settings in it beyond the listed ones and the image's own, which of the
+platform's other services resolve there and whether a route leads beyond its network; a `CHECK`
+line says that it found something. The checks from outside are:
 
 ```
 # Before the containers change: the merged configuration, as names (never print the output of

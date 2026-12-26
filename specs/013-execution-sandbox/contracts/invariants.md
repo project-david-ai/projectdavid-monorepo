@@ -15,7 +15,7 @@ Aggregates: ExecutionSandbox, SandboxWorkspace, IsolationPolicy.
 | process | 1 | 0 | 0 | 1 |
 | **all** | 17 | 0 | 0 | 17 |
 
-103 test functions prove them, 0 open gaps touch them (18 closed) and 179 mutants are required to be killed.
+104 test functions prove them, 0 open gaps touch them (18 closed) and 179 mutants are required to be killed.
 
 ## Verify
 
@@ -123,7 +123,7 @@ The computer shell is untrusted code of the same kind as generated code and runs
 The sandbox container reaches only the API and holds only what the sandbox service reads. Every compose file that the platform ships puts the sandbox on a network of its own that only the API shares, that has no route out (internal) and whose bridge has no gateway address on the host (the isolated gateway mode), publishes no port of it, and hands it, in place of the whole .env, exactly the variables that the sandbox's source reads, of which the API's admin key is the only credential. No other compose file of the repository defines the sandbox service or that network, runs the sandbox's image or puts a service other than the API on that network; the suite finds those files and the generators by itself, not from a list.
 
 - Code: `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
-- Tests: `test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone`, `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`
+- Tests: `test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone`, `test_sandbox.py::test_the_doctor_knows_every_setting_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`
 - Closed gaps: GAP-49 (high)
 - Mutants: M-SBX11-01 to M-SBX11-12
 

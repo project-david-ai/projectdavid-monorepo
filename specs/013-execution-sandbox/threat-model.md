@@ -142,8 +142,8 @@ provided** cell is a property of a development runtime and no longer a registere
   applies section 9.2 of the migration plan, and a tool that upgrades by image pins only, as the
   governed Core deployment does, never applies it. Until then T21 stays open there, although the
   shell itself moves into the runtime with the new image (T20). The checks of section 9.3 tell
-  whether a deployment has the boundary; T031 and T032 would put them into the upgrade and the
-  doctor.
+  whether a deployment has the boundary, and the sandbox's doctor reports it from inside the
+  container (T032); T031 would put the check into the upgrade.
 - **R7 The agent runtime around the sandbox.** Code that runs inside an AgentCore microVM can reach
   the execution role's credentials and, on instances, share a filesystem with other agents
   ([architecture-note.md](architecture-note.md)). The sandbox layer is what keeps model-written
