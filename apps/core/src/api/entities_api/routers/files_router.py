@@ -48,6 +48,21 @@ logging_utility = LoggingUtility()
 # signs with the same bound (projectdavid_services.services.file_service).
 MAX_SIGNED_URL_LIFETIME_SECONDS = 86_400
 
+# A download runs nothing on this origin (INV-KNW-08): a link shows in the browser only a type of
+# this list, and every other file, of HTML, SVG and script too, is saved. What is shown is shown
+# without any right of the origin, except a PDF, which the browser's own viewer reads.
+SHOWN_TYPES = frozenset(
+    {
+        "application/pdf",
+        "image/gif",
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "text/plain",
+    }
+)
+SHOWN_POLICY = "default-src 'none'; sandbox"
+
 
 # ----------------------------------------------------------------------
 # Signed URL download
@@ -107,20 +122,17 @@ def download_file(
     )
 
     fname = orig_name if use_real_filename else file_id
-    disp = (
-        "inline"
-        if mime and mime.startswith(("image/", "text/", "application/pdf"))
-        else "attachment"
-    )
+    media_type = mime or "application/octet-stream"
+    declared = media_type.split(";", 1)[0].strip().lower()
+    disp = "inline" if declared in SHOWN_TYPES else "attachment"
+    headers = {
+        "Content-Disposition": f'{disp}; filename="{fname}"',
+        "X-Content-Type-Options": "nosniff",
+    }
+    if disp == "inline" and declared != "application/pdf":
+        headers["Content-Security-Policy"] = SHOWN_POLICY
 
-    return StreamingResponse(
-        stream,
-        media_type=mime or "application/octet-stream",
-        headers={
-            "Content-Disposition": f'{disp}; filename="{fname}"',
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+    return StreamingResponse(stream, media_type=media_type, headers=headers)
 
 
 # ----------------------------------------------------------------------

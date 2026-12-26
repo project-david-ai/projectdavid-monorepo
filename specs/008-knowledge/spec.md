@@ -20,12 +20,12 @@ that index them and the ingestion pipeline between the two. It takes the owner a
 fence from Identity and access ([002](../002-identity-access/spec.md)), supplies attachments to
 Conversation ([003](../003-conversation/spec.md)) and retrieval to Run execution
 ([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-KNW-01` to
-`INV-KNW-07` and the process invariants `PI-08` and `PI-10` in
+`INV-KNW-08` and the process invariants `PI-08` and `PI-10` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_knowledge.py`. Where the code does not keep a rule, the rule still stands
 and the shortfall is a registered gap. The requirements FR-008 to FR-019 and the gap ids GAP-180
-to GAP-189 named below are new: they are not yet in the catalogue, so no invariant proves them
-(Phase 6 of [tasks.md](tasks.md)).
+to GAP-189 named below are new: those that are still open are not yet in the catalogue, so no
+invariant proves them (Phase 6 of [tasks.md](tasks.md)).
 
 The storage backends themselves (local, S3, Samba) are specified in
 [018](../018-durable-object-storage/spec.md).
@@ -91,7 +91,8 @@ or signing or link_signer"`.
    **Then** it signs in Core's format, so that Core verifies its links and streams the file
    (PI-10; GAP-14 closed).
 5. **Given** an uploaded HTML or SVG file, **When** its link is opened in a browser, **Then** the
-   browser does not run it on Core's origin (FR-010). Today it is served `inline` (GAP-183).
+   browser saves it and does not run it on Core's origin (FR-010, INV-KNW-08; GAP-183, closed
+   2026-12-26).
 6. **Given** any download, **Then** its signature reaches no log and no trace (FR-011). Today the
    traces carry the whole link (GAP-184).
 
@@ -277,7 +278,10 @@ funded metering, and account erasure settles the storage account first.
   and refused with a 4xx where its name cannot be stored; a download under the real name MUST work
   for every accepted name. GAP-189.
 - **FR-010** (no active content): A download MUST NOT make a browser run what a tenant or a model
-  put in a file on the platform's origin. GAP-183.
+  put in a file on the platform's origin. Only PNG, JPEG, GIF, WebP, PDF and plain text are sent
+  inline; every other file is an attachment; an inline answer other than a PDF carries
+  `Content-Security-Policy: default-src 'none'; sandbox`. Invariant: INV-KNW-08 (since 2026-12-26,
+  when GAP-183 was closed).
 - **FR-011** (link secrecy): The signature of a download link MUST NOT be written to logs or
   traces (constitution V). GAP-184.
 - **FR-012** (erasure can finish): Erasure MUST wait for ingestion and query work that could still

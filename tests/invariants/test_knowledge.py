@@ -1039,3 +1039,32 @@ def test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store(db, mak
     app.dependency_overrides[get_api_key] = lambda: principal(owner.id)
     reply = TestClient(app).get(f"/v1/vector-stores/{store.id}")
     assert reply.status_code == 200
+
+
+# --- Process: what a download makes a browser do (INV-KNW-08) --------------------------------
+
+
+@pytest.mark.invariant("INV-KNW-08")
+def test_a_download_runs_nothing_on_the_platforms_origin(db, make, files, signing):
+    """A tenant or a model writes the file and chooses its type: a link must not make a browser
+    run it on the origin that serves the API."""
+    owner = make.user()
+
+    def served(mime_type):
+        stored = _stored_file(db, make, owner, mime_type=mime_type)
+        _, minted = _mint(db, owner, stored.id)
+        answered = download_file(db=db, **_params(minted["signed_url"]))
+        headers = answered.headers
+        assert headers["x-content-type-options"] == "nosniff"
+        return headers["content-disposition"].split(";")[0], headers.get(
+            "content-security-policy"
+        )
+
+    shown = ("image/png", "image/jpeg", "image/gif", "image/webp", "text/plain")
+    for mime_type in (*shown, "Text/Plain; charset=utf-8"):
+        assert served(mime_type) == ("inline", "default-src 'none'; sandbox"), mime_type
+    assert served("application/pdf") == ("inline", None)
+
+    active = ("text/html", "image/svg+xml", "text/javascript", "application/xhtml+xml")
+    for mime_type in (*active, "text/xml", "application/xml", "text/markdown", None):
+        assert served(mime_type) == ("attachment", None), mime_type

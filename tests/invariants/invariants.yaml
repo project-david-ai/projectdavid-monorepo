@@ -1372,6 +1372,17 @@ invariants:
     code:
       - apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py
       - apps/core/src/api/entities_api/daemons/purge_expired_files.py
+  - id: INV-KNW-08
+    kind: aggregate
+    context: knowledge
+    aggregate: File
+    rule: >-
+      A download runs nothing on the platform's origin: a signed link shows only PNG, JPEG, GIF,
+      WebP, PDF and plain text in the browser and saves every other file, and what it shows other
+      than a PDF has no right of the origin.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/files_router.py::download_file
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate

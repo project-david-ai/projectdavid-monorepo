@@ -11,11 +11,11 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 7 | 0 | 0 | 7 |
+| aggregate | 8 | 0 | 0 | 8 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 9 | 0 | 0 | 9 |
+| **all** | 10 | 0 | 0 | 10 |
 
-22 test functions prove them, 0 open gaps touch them (6 closed) and 39 mutants are required to be killed.
+23 test functions prove them, 0 open gaps touch them (7 closed) and 41 mutants are required to be killed.
 
 ## Verify
 
@@ -107,6 +107,15 @@ A purge removes a file's rows only after every copy is confirmed absent where it
 - Closed gaps: GAP-182 (high)
 - Mutants: M-KNW07-01, M-KNW07-02
 
+### INV-KNW-08: aggregate File, enforced
+
+A download runs nothing on the platform's origin: a signed link shows only PNG, JPEG, GIF, WebP, PDF and plain text in the browser and saves every other file, and what it shows other than a PDF has no right of the origin.
+
+- Code: `apps/core/src/api/entities_api/routers/files_router.py::download_file`
+- Tests: `test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin`
+- Closed gaps: GAP-183 (medium)
+- Mutants: M-KNW08-01, M-KNW08-02
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -123,6 +132,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-180 | high | INV-KNW-06 | A failed source read or a dead process kept an account's erasure waiting for good | Closed 2026-12-26 (spec 008 T022 and T023): a source read keeps no record, each ingestion process holds a database lock of its own, and the document worker removes the records whose lock is free. Stop every old ingestion process before new ones start. | `test_knowledge.py::test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting`, `test_knowledge.py::test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone`, `test_mysql_knowledge.py::test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | GAP-182 | high | INV-KNW-07 | The purge dropped a file's row and kept its bytes | Closed 2026-12-26 (spec 008 T026). Bytes that an earlier purge left are not found by this: they have no row. | `test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written` |
 | GAP-185 | high | INV-KNW-03 | Administrators read and changed any owner's vector store | Closed 2026-12-26 (spec 008 T027). Creating a store for a user and listing a user's stores stay with the administrator (FR-015). A tool that used an administrator's key to change another account's store now gets 404 and needs that account's key. | `test_knowledge.py::test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store` |
+| GAP-183 | medium | INV-KNW-08 | A download link ran a tenant's or a model's file on the API's origin | Closed 2026-12-26 (spec 008 T028). Only PNG, JPEG, GIF, WebP, PDF and plain text are sent inline; every other file is an attachment; an inline answer other than a PDF carries Content-Security-Policy default-src 'none'; sandbox. A Markdown or code file now downloads instead of opening. | `test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin` |
 
 ## Required mutants
 
@@ -167,5 +177,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW07-02 | INV-KNW-07 | `apps/core/src/api/entities_api/daemons/purge_expired_files.py` | The expiry purge looks for a local copy in the wrong place and deletes its row. | `test_a_purge_removes_the_bytes_where_they_were_written` |
 | M-KNW-16 | INV-KNW-03 | `apps/core/src/api/entities_api/routers/vectors_router.py` | An administrator reads and changes the content of another tenant's store. | `test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store` |
 | M-KNW-17 | INV-KNW-03 | `apps/core/src/api/entities_api/routers/vectors_router.py` | An administrator reads another tenant's store. | `test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store` |
+| M-KNW08-01 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | A file that runs is shown in the browser. | `test_a_download_runs_nothing_on_the_platforms_origin` |
+| M-KNW08-02 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | What is shown keeps the rights of the origin. | `test_a_download_runs_nothing_on_the_platforms_origin` |
 | M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |

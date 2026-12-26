@@ -4229,3 +4229,25 @@ gaps:
       - test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so
       - test_tooling.py::test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read
       - test_tooling.py::test_a_tool_list_is_bounded_page_by_page_and_as_a_whole
+
+  - id: GAP-183
+    severity: medium
+    status: closed
+    title: A download link ran a tenant's or a model's file on the API's origin
+    invariants: [INV-KNW-08]
+    observed:
+      - apps/core/src/api/entities_api/routers/files_router.py::download_file
+    impact: >-
+      Every image and text type, HTML, SVG and script among them, all accepted uploads that a
+      model can also write, was sent inline with no policy, so opening a link ran them on the
+      origin that serves the API.
+    remediation: >-
+      Show only passive types, save the rest, and sandbox what is shown.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 008 T028). Only PNG, JPEG, GIF, WebP, PDF and plain text are sent
+      inline; every other file is an attachment; an inline answer other than a PDF carries
+      Content-Security-Policy default-src 'none'; sandbox. A Markdown or code file now downloads
+      instead of opening.
+    regression_tests:
+      - test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin

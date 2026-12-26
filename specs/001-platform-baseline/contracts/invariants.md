@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 204 | 1 | 0 | 205 |
+| aggregate | 205 | 1 | 0 | 206 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 233 | 2 | 0 | 235 |
+| **all** | 234 | 2 | 0 | 236 |
 
-1371 test functions prove them, 150 gaps are registered (3 open, 147 closed) and 3291 mutants are required to be killed.
+1372 test functions prove them, 151 gaps are registered (3 open, 148 closed) and 3293 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -811,6 +811,15 @@ A purge removes a file's rows only after every copy is confirmed absent where it
 - Tests: `test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written`
 - Closed gaps: GAP-182 (high)
 - Mutants: M-KNW07-01, M-KNW07-02
+
+### INV-KNW-08: aggregate File, enforced
+
+A download runs nothing on the platform's origin: a signed link shows only PNG, JPEG, GIF, WebP, PDF and plain text in the browser and saves every other file, and what it shows other than a PDF has no right of the origin.
+
+- Code: `apps/core/src/api/entities_api/routers/files_router.py::download_file`
+- Tests: `test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin`
+- Closed gaps: GAP-183 (medium)
+- Mutants: M-KNW08-01, M-KNW08-02
 
 ## Tool integration and outbound network (`tooling`)
 
@@ -2142,4 +2151,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 147 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 148 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

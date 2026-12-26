@@ -29,8 +29,9 @@ the file is soft-deleted or missing. Minting fails closed without the secret or 
 (PI-10, 500). The services `FileService.get_file_as_signed_url` signs the
 same payload from the same configuration, with the same bound and a default of 3,600 seconds,
 so Core verifies and streams its links; no signer has a fallback key (GAP-07 and GAP-14
-closed). The signature travels in the query string. The route sends `image/*`, `text/*` and PDF
-files `inline` and everything else as an attachment, with `nosniff` (FR-010, FR-011).
+closed). The signature travels in the query string. The route sends only PNG, JPEG, GIF, WebP, PDF
+and plain text `inline`, everything else as an attachment, always with `nosniff`, and every inline
+answer but a PDF with `Content-Security-Policy: default-src 'none'; sandbox` (FR-010, INV-KNW-08).
 
 ### VectorStore (root, table `vector_stores`)
 

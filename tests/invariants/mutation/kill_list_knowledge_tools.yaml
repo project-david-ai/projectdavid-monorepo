@@ -274,3 +274,23 @@ mutants:
     tests:
       - "test_tooling.py::test_a_tool_list_is_bounded_page_by_page_and_as_a_whole"
     rationale: "A hundred pages of tools are kept."
+
+  - id: M-KNW08-01
+    invariant: INV-KNW-08
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "        \"text/plain\",\n    }\n)\n"
+        replace: "        \"text/plain\",\n        \"text/html\",\n        \"image/svg+xml\",\n    }\n)\n"
+    tests:
+      - "test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin"
+    rationale: "A file that runs is shown in the browser."
+
+  - id: M-KNW08-02
+    invariant: INV-KNW-08
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "        headers[\"Content-Security-Policy\"] = SHOWN_POLICY\n"
+        replace: "        pass\n"
+    tests:
+      - "test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin"
+    rationale: "What is shown keeps the rights of the origin."
