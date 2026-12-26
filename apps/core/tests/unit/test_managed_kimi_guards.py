@@ -39,19 +39,19 @@ def test_research_actor_default_fits_managed_reservation(role):
     fields = dict(create.await_args.kwargs)
     assert fields.pop("user_id") == "owner"
     actor = ValidationInterface().AssistantCreate(model="gpt-oss-120b", **fields)
-    assert actor.max_tokens == RESEARCH_MAX_TOKENS > CAP
+    assert actor.max_tokens == RESEARCH_MAX_TOKENS <= CAP
     assert options(role, actor.max_tokens) == {
-        "max_completion_tokens": CAP,
+        "max_completion_tokens": RESEARCH_MAX_TOKENS,
         "reasoning_effort": "low",
     }
-    assert options(role, CAP - 1)["max_completion_tokens"] == CAP - 1
+    assert options(role, CAP)["max_completion_tokens"] == CAP
 
 
 @pytest.mark.parametrize(
     "role,limit",
     [
-        (None, RESEARCH_MAX_TOKENS),
-        ("supervisor", CAP + 1),
+        (None, CAP + 1),
+        ("supervisor", float(CAP + 1)),
         ("worker", float(RESEARCH_MAX_TOKENS)),
         ("worker", True),
         ("worker", 0),

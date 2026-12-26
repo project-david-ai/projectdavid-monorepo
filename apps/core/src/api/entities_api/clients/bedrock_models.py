@@ -102,7 +102,7 @@ MODELS = MappingProxyType(
         ),
         "global.moonshotai.kimi-k3.1": BedrockModel(
             "kimi",
-            2048,
+            262144,
             r"kimi-v1-[0-9a-f]{64}",
             _ERGO_USAGE,
             vision=True,
@@ -122,7 +122,7 @@ MODELS = MappingProxyType(
         ),
         "global.moonshotai.kimi-k3": BedrockModel(
             "kimi",
-            2048,
+            262144,
             r"kimi-v1-[0-9a-f]{64}",
             _ERGO_USAGE,
             vision=True,

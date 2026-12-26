@@ -299,6 +299,16 @@ class Scenario:
             FINDINGS[worker],
         ][turn]
 
+    def _expected_completion_tokens(self, run_id, attempt_id=None):
+        rows = self.rows(InferenceUsageAttempt)
+        if attempt_id is not None:
+            (row,) = [r for r in rows if r.attempt_id == attempt_id]
+        else:
+            row = [r for r in rows if r.run_id == run_id][-1]
+        if self.model == KIMI and row.effective_assistant_id != self.original.id:
+            return RESEARCH_MAX_TOKENS
+        return 2048
+
     def provider(self, request):
         scope = current_accounting_scope()
         rid = scope.identity.run_id
@@ -308,7 +318,9 @@ class Scenario:
         if self.model in (ERGO, KIMI, MANAGED_QWEN):
             assert request.headers["authorization"] == "Bearer synthetic-deployment"
             assert payload["model"] == self.model.split("/", 1)[1]
-            assert payload["max_completion_tokens"] == 2048
+            assert payload["max_completion_tokens"] == self._expected_completion_tokens(
+                rid, self.billing[-1][2]
+            )
             if self.model == KIMI:
                 assert payload["reasoning_effort"] == "low"
             assert payload["stream_options"] == {"include_usage": True}
@@ -335,7 +347,9 @@ class Scenario:
         if action == "admit":
             assert row.transport_status == "streaming"
             assert body["provider_key_id"] is None
-            assert body["max_completion_tokens"] == 2048
+            assert body["max_completion_tokens"] == self._expected_completion_tokens(
+                row.run_id, attempt
+            )
             if self.fault == "admission":
                 raise RuntimeError("Admission denied")
             return dict(

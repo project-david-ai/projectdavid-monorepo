@@ -457,6 +457,10 @@ class AsyncUnifiedInferenceClient:
                         model,
                         payload["max_completion_tokens"],
                     )
+                if receipt.authorized_max_completion_tokens is not None:
+                    payload["max_completion_tokens"] = (
+                        receipt.authorized_max_completion_tokens
+                    )
                 # Cancellation after a committed hold must not dispatch.
                 await checkpoint()
             # Context manager ensures request cleanup, but keeps connection open in pool
