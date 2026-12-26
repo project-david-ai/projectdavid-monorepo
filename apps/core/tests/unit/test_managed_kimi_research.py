@@ -47,6 +47,7 @@ from sqlalchemy.orm import sessionmaker
 from src.api.entities_api.cache import message_cache
 from src.api.entities_api.cache.assistant_cache import AssistantCache
 from src.api.entities_api.clients import unified_async_client
+from src.api.entities_api.clients.bedrock_models import MODELS
 from src.api.entities_api.clients.bedrock_runtime_config import BedrockRuntimeConfig
 from src.api.entities_api.clients.inference_accounting_context import (
     current_accounting_scope,
@@ -80,7 +81,6 @@ from src.api.entities_api.services import (
 from src.api.entities_api.services.scratchpad_resource_service import (
     ScratchpadResourceService,
 )
-from src.api.entities_api.utilities.assistant_manager import RESEARCH_MAX_TOKENS
 
 router = importlib.import_module("src.api.entities_api.routers.inference_router")
 ERGO = "bedrock/global.amazon.ergo-1.0"
@@ -299,6 +299,19 @@ class Scenario:
             FINDINGS[worker],
         ][turn]
 
+    def _expected_completion_tokens(self, run_id, attempt_id=None):
+        rows = self.rows(InferenceUsageAttempt)
+        if attempt_id is not None:
+            (row,) = [r for r in rows if r.attempt_id == attempt_id]
+        else:
+            row = [r for r in rows if r.run_id == run_id][-1]
+        (assistant,) = [
+            a for a in self.rows(Assistant) if a.id == row.effective_assistant_id
+        ]
+        if assistant.max_tokens is not None:
+            return assistant.max_tokens
+        return MODELS[self.model.split("/", 1)[1]].completion_cap
+
     def provider(self, request):
         scope = current_accounting_scope()
         rid = scope.identity.run_id
@@ -308,14 +321,16 @@ class Scenario:
         if self.model in (ERGO, KIMI, MANAGED_QWEN):
             assert request.headers["authorization"] == "Bearer synthetic-deployment"
             assert payload["model"] == self.model.split("/", 1)[1]
-            assert payload["max_completion_tokens"] == 2048
+            assert payload["max_completion_tokens"] == self._expected_completion_tokens(
+                rid, self.billing[-1][2]
+            )
             if self.model == KIMI:
                 assert payload["reasoning_effort"] == "low"
             assert payload["stream_options"] == {"include_usage": True}
             assert self.billing[-1][:2] == ("admit", rid)
         else:
             assert request.headers["authorization"] == "Bearer synthetic-byok"
-            assert payload["max_tokens"] == RESEARCH_MAX_TOKENS
+            assert "max_tokens" not in payload
         turn = len(self.turns[rid])
         reply = self.reply(rid, turn)
         if isinstance(reply, tuple):
@@ -335,7 +350,9 @@ class Scenario:
         if action == "admit":
             assert row.transport_status == "streaming"
             assert body["provider_key_id"] is None
-            assert body["max_completion_tokens"] == 2048
+            assert body["max_completion_tokens"] == self._expected_completion_tokens(
+                row.run_id, attempt
+            )
             if self.fault == "admission":
                 raise RuntimeError("Admission denied")
             return dict(
@@ -834,7 +851,7 @@ def test_other_routes_keep_wall_clock(case, monkeypatch, model):
         case.start(
             assistant={
                 "web_access": True,
-                "max_tokens": 2048 if model == MANAGED_QWEN else RESEARCH_MAX_TOKENS,
+                "max_tokens": None,
             }
         )
     )

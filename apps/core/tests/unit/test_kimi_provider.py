@@ -91,7 +91,7 @@ def test_bedrock_kimi_commissioned_registry(model):
     spec = MODELS[model]
     assert f"bedrock/{model}" in PUBLIC_MODELS
     assert spec.family == "kimi"
-    assert spec.completion_cap == 2048
+    assert spec.completion_cap == 262144
     assert spec.tariff_pattern == r"kimi-v1-[0-9a-f]{64}"
     assert set(spec.required_usage) == {
         "input_tokens",
@@ -119,12 +119,12 @@ def test_bedrock_kimi_commissioned_registry(model):
 
 
 @pytest.mark.parametrize("model", [MODEL, "global.moonshotai.kimi-k3"])
-@pytest.mark.parametrize("limit", [None, 2048])
+@pytest.mark.parametrize("limit", [None, 262144])
 def test_commissioned_completion_cap(model, limit):
     assert bedrock_kimi.BedrockKimiWorker._managed_request_options(
         None, model, limit
     ) == {
-        "max_completion_tokens": 2048,
+        "max_completion_tokens": 262144,
         "reasoning_effort": "low",
     }
 
@@ -132,7 +132,7 @@ def test_commissioned_completion_cap(model, limit):
 @pytest.mark.parametrize("model", [MODEL, "global.moonshotai.kimi-k3"])
 def test_commissioned_completion_cap_rejects_oversize(model):
     with pytest.raises(ValueError):
-        bedrock_kimi.BedrockKimiWorker._managed_request_options(None, model, 2049)
+        bedrock_kimi.BedrockKimiWorker._managed_request_options(None, model, 262145)
 
 
 @pytest.fixture

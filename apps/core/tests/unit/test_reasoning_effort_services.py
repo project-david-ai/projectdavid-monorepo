@@ -58,6 +58,11 @@ class _FakeDB:
         return _Query()
 
     def add(self, obj):
+        from sqlalchemy.sql.elements import Null
+
+        # Real SQL sessions persist sqlalchemy.null() as SQL NULL (Python None).
+        if isinstance(getattr(obj, "max_tokens", None), Null):
+            obj.max_tokens = None
         self.added.append(obj)
 
     def commit(self):

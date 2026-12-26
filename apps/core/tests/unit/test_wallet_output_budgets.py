@@ -37,8 +37,8 @@ def test_ergo_default_matches_provider_capacity():
         (bedrock_qwen.BedrockQwenWorker, "qwen.qwen3-next-80b-a3b", 8192),
         (bedrock_qwen.BedrockQwenWorker, "qwen.qwen3-coder-next", 16384),
         (bedrock_qwen.BedrockQwenWorker, "qwen.qwen3-vl-235b-a22b", 2048),
-        (bedrock_kimi.BedrockKimiWorker, "global.moonshotai.kimi-k3.1", 2048),
-        (bedrock_kimi.BedrockKimiWorker, "global.moonshotai.kimi-k3", 2048),
+        (bedrock_kimi.BedrockKimiWorker, "global.moonshotai.kimi-k3.1", 262144),
+        (bedrock_kimi.BedrockKimiWorker, "global.moonshotai.kimi-k3", 262144),
     ],
 )
 def test_managed_worker_defaults_use_completion_cap(worker_cls, model, expected):

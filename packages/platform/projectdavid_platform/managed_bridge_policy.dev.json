@@ -34,7 +34,7 @@
       "cache_write_rate": 6250,
       "rate_denominator": 1,
       "input_token_ceiling": 1000000,
-      "output_token_ceiling": 2048
+      "output_token_ceiling": 262144
     },
     {
       "model": "bedrock/global.moonshotai.kimi-k3",
@@ -44,7 +44,7 @@
       "cache_write_rate": 9375,
       "rate_denominator": 2,
       "input_token_ceiling": 1000000,
-      "output_token_ceiling": 2048
+      "output_token_ceiling": 262144
     },
     {
       "model": "bedrock/qwen.qwen3-next-80b-a3b",
