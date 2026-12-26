@@ -71,10 +71,10 @@ mutants:
     invariant: INV-CNV-01
     file: apps/core/src/api/entities_api/services/threads_service.py
     edits:
-      - find: "                db_thread = self._get_thread_or_404(thread_id, db, lock=True)\n"
+      - find: "                fence_write(db, user_id)\n                # Locked, so that a second request to delete it waits and then finds it gone.\n                db_thread = self._get_thread_or_404(thread_id, db, lock=True)\n"
         replace: "                db_thread = self._get_thread_or_404(thread_id, db)\n"
     tests: ["test_mysql_meetings.py::test_the_deletion_of_a_thread_meets[the same request]"]
-    rationale: The second of two requests to delete a thread finds its rows gone half way and answers 500.
+    rationale: Neither the erasure fence, which takes the owner's row, nor the thread's row makes the second of two requests to delete a thread wait, so it finds its rows gone half way and answers 500.
 
   # ---------------------------------------------------------------- INV-IAM-04, 06, PI-02, PI-18: accounts
   - id: M-IAM-44

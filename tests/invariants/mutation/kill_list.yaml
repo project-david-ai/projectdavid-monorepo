@@ -870,8 +870,10 @@ mutants:
     edits:
       - find: "        if existing:"
         replace: "        if False:"
+      - find: "                raise _taken(assistant_id) from None\n"
+        replace: "                raise\n"
     tests: [test_assistants.py::test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved]
-    rationale: A client-chosen assistant id may collide with an existing one.
+    rationale: A client-chosen assistant id may collide with an existing one; the unique key's error answers it only as a server error.
 
   - id: M-AGT-05
     invariant: INV-AGT-04
