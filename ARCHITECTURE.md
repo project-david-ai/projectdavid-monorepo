@@ -26,7 +26,7 @@ infrastructure and the documentation site (deployed on its own, a later decision
 |---|---|
 | orm | none |
 | common | orm |
-| services | orm (and common, from unreleased work carried over from the legacy `dev`) |
+| services | orm, common |
 | sdk | common |
 | core | orm, common, services, sdk |
 | platform | none, but it pins core's image tags (see RELEASING.md) |
@@ -77,9 +77,12 @@ jobs were skipped because nothing relevant changed. This is what makes path filt
 required checks: a skipped required job would leave a pull request pending forever, one
 always-running gate cannot.
 
-**Scheduled floor check (not yet added).** Core's three requirement files state three different
-floors for `projectdavid-common`; a weekly job that resolves with `uv --resolution lowest-direct`
-would show which floors are untrue. See the follow-ups in MIGRATION.md.
+`sandbox-isolation.yml` is a separate workflow, not part of `ci-gate`: it builds the sandbox image
+and proves the isolation runtimes when the sandbox or the code around its network changes.
+
+**Floors of Core.** The floor check above covers the libraries. Core's requirement files and
+`pyproject.toml` are not covered, and they state different floors for `projectdavid-common` (the
+training requirements a much older one than the rest).
 
 ## Core images
 
@@ -89,23 +92,25 @@ rules. They were ported unchanged to `tools/ci/core_components.json` (paths rela
 Docker build context is `apps/core`, which is what the repository root was before the move, so
 every `COPY` in the Dockerfiles resolves as it did.
 
-Core's images install the sibling libraries from PyPI (unhashed requirement files with version
-floors), exactly as before. Building them from the workspace instead would make a library change
-visible in the image before the library is released; that is a deliberate follow-up, not part of
-the move.
+Core's images install the sibling libraries from PyPI, by the versions in Core's requirement files
+and Dockerfiles (exact for some images, floors for others). Building them from the workspace
+instead would make a library change visible in an image before the library is released; that is a
+deliberate follow-up, not part of the move.
 
 ## Releases
 
-release-please in manifest mode: one release pull request, version, changelog and tag per package
-(`orm-v1.21.1`), versions from conventional commits, commits attributed to a package by the files
-they touch (a commit that touches two packages releases both). The manifest holds the last
-released version of each package and `bootstrap-sha` marks the commit up to which everything
-counts as released. Until cutover the `plan` job only reads and prints what would be released.
+release-please in manifest mode: one version, changelog and tag per package (`orm-v1.21.1`),
+versions from conventional commits, commits attributed to a package by the files they touch (a
+commit that touches two packages releases both). The manifest holds the last released version of
+each package and `bootstrap-sha` marks the commit up to which everything counts as released.
 
-Two repository variables, both unset, keep every job that writes switched off:
-`RELEASES_ENABLED` for anything that writes to this repository, `PUBLISH_ENABLED` for uploads to PyPI
-and Docker Hub. `tools/ci/check_publish_guards.py` fails any pull request that adds a writing job
-without them, and without a protected `environment:`. Details in [RELEASING.md](RELEASING.md).
+With `AUTONOMOUS_RELEASES_ENABLED`, one reviewed release candidate carries the changes and the
+release metadata from `dev` to `main`; without it, release-please opens one release pull request
+per package. Every job that writes is behind a repository variable: `PROMOTIONS_ENABLED` for the
+promotion pull request, `RELEASES_ENABLED` for anything else that writes to this repository,
+`PUBLISH_ENABLED` for uploads to PyPI and Docker Hub. `tools/ci/check_publish_guards.py` fails any
+pull request that adds a writing job without its switch and a protected `environment:`. Details in
+[RELEASING.md](RELEASING.md).
 
 ## History
 
@@ -113,19 +118,20 @@ Each legacy repository was rewritten with `git filter-repo` into its directory, 
 an `Imported-From: <repository>@<original id>` trailer, tags were prefixed (`v1.2.3` became
 `orm-v1.2.3` because 142 tag names occur in two or more of the legacy repositories) and the six
 histories were joined under one root commit by one merge each. The rewrite is deterministic, so
-running it again over the same legacy commits gives the same commit ids; that is why the catch-up
-at cutover is an ordinary merge (and why an unmerged legacy branch could be ported with its ancestry
-if one ever had to be; none is needed, because only `main` and `dev` live here).
-`tools/migration/verify_import.py` proves the result from git objects alone.
+running it again over the same legacy commits gives the same commit ids, which is what makes a
+catch-up after the import an ordinary merge (and would let an unmerged legacy branch be ported with
+its ancestry; none is needed, because only `main` and `dev` live here).
+`tools/migration/verify_import.py` proves the import from git objects alone.
 
 ## Decisions worth knowing
 
 | Decision | Why |
 |---|---|
-| Package directories stay byte-identical to the legacy repositories until cutover (legacy `main`, except `services`, which is legacy `dev`) | the catch-up import is then a plain merge, and every wheel can be compared with the legacy build |
+| Package directories stayed byte-identical to the legacy repositories until the cutover (legacy `main`, except `services`, which was legacy `dev`) | a catch-up import stayed a plain merge, and every wheel could be compared with the legacy build |
 | Scaffolding lives at the root and in `tools/` | nothing inside a package has to change to be released from here |
 | One required check, `ci-gate` | path-filtered jobs and required checks do not mix otherwise |
 | release-please instead of semantic-release | semantic-release is not path-aware; release-please attributes commits by path and keeps one tag per package |
 | Component tags, not `v1.2.3` | the same tag name exists in several legacy repositories, and it is release-please's default format |
-| Two switches instead of one | the full release flow can be rehearsed with no way to reach a registry |
+| Separate switches for writing to the repository and to a registry | the release pull request flow can run with no way to reach a registry |
+| One release candidate pull request | the changes and the release metadata are reviewed together, and only the versions that the approved commit raises are tagged |
 | Pinned actions (by commit id) and a locked release-please tree | the release path should not change under us |
