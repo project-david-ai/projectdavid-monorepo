@@ -254,6 +254,15 @@ def _spoken(call):
     return [m for m in call["messages"] if m["role"] != "system"]
 
 
+def _system(call):
+    """The text of a call's system message, also where it is sent in parts: Kimi's cache point
+    stands between the instructions and the Run's start."""
+    content = call["messages"][0]["content"]
+    if isinstance(content, list):
+        return "\n\n".join(part["text"] for part in content)
+    return content
+
+
 def _begins_with(later, earlier):
     """Whether a host that serves only whole earlier requests can serve all of ``earlier``."""
     sent = earlier["messages"]
@@ -300,7 +309,7 @@ def test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent(
     # and the clock, the last line of the system message, is all that ever changes: a host can
     # serve the instructions and tools again, and what was said is said again in the same words
     for earlier, later in zip(chat.calls, chat.calls[1:]):
-        before, after = (c["messages"][0]["content"].rsplit("\n\n", 1) for c in (earlier, later))
+        before, after = (_system(c).rsplit("\n\n", 1) for c in (earlier, later))
         assert before[0] == after[0] and earlier["tools"] == later["tools"]
         assert before[1].startswith(("Today's date and time: ", "Run started at: "))
         said = _spoken(earlier)
@@ -336,7 +345,7 @@ def test_a_run_that_waited_for_its_client_goes_on_from_its_last_call(
     ]
     if family == "kimi":  # Kimi's worker says when the Run started, not what day it is
         assert _begins_with(next_day, again)
-        assert "Run started at: 2026-06-01" in next_day["messages"][0]["content"]
+        assert "Run started at: 2026-06-01" in _system(next_day)
         return
     assert not _begins_with(next_day, again)
     assert "time: 2026-06-01" in again["messages"][0]["content"]
@@ -673,7 +682,7 @@ def test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again(
             # at the head of the messages and of the tools: no template puts anything of the
             # caller's before both of them
             assert call["messages"][0]["role"] == "system"
-            assert call["messages"][0]["content"].startswith(f"{mark}\n\n### ")
+            assert _system(call).startswith(f"{mark}\n\n### ")
             function = call["tools"][0]["function"]
             assert list(function)[:2] == ["name", "description"]
             assert function["description"].startswith(mark)

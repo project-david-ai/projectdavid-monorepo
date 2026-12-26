@@ -4051,8 +4051,9 @@ invariants:
     context: coding
     aggregate: WorkspaceSession
     rule: >-
-      Before a coding Run ends, its change is read once: one call of the Run's model with no tools,
-      accounted like the Run's other calls, that is sent what the owner wrote in the thread, the
+      Where the operator switches it on (`CODING_REVIEW`), a coding Run's change is read once before
+      the Run ends: one call of the Run's model with no tools, accounted like the Run's other calls,
+      that is sent what the owner wrote in the thread, the
       agent's reply that the newest of it answers, the names of the new files and the change as a
       diff, and nothing else of how the Run came to it; what it was sent corrects no estimate of the
       Run's own calls. The sandbox says the change, within fixed bounds and without what tools write
@@ -4067,7 +4068,7 @@ invariants:
       Run (a worker that takes the Run over reads it again only where the reading before found
       nothing). Where the reading passes the change anywhere in its reply, finds nothing, is not
       whole or cannot be had, the Run ends as without it, and it never decides whether the work
-      holds. The operator's `CODING_REVIEW` switches it off.
+      holds. Without the switch no change is read, and no leftover is named.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_review.py::due

@@ -536,8 +536,12 @@ def case(monkeypatch, sessions):
     return scenario
 
 
-@pytest.mark.parametrize("explicit", [False, True])
-def test_playground_kimi_tool_rounds(case, monkeypatch, caplog, explicit):
+@pytest.mark.parametrize(
+    "switch, explicit",
+    [(None, True), ("true", True), ("false", False)],
+    ids=["unset", "true", "false"],
+)
+def test_playground_kimi_tool_rounds(case, monkeypatch, caplog, switch, explicit):
     """Ordinary stateful chat, including the real router, worker, ledger and POST."""
     start = datetime(2026, 12, 31, 23, 59, 58, tzinfo=timezone.utc)
     now = start
@@ -557,7 +561,10 @@ def test_playground_kimi_tool_rounds(case, monkeypatch, caplog, explicit):
         orchestrator_core, "time", SimpleNamespace(time=lambda: now.timestamp())
     )
     monkeypatch.setattr(case, "reply", reply)
-    monkeypatch.setenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", str(explicit))
+    if switch is None:
+        monkeypatch.delenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", raising=False)
+    else:
+        monkeypatch.setenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", switch)
     instructions = "Preserve this literal.\n\nToday's date and time: caller text"
     assistant = dict(web_access=True, max_turns=6, instructions=instructions)
     response = asyncio.run(case.start(assistant=assistant))
@@ -665,10 +672,9 @@ def test_kimi_new_runs_and_hydrated_parallel_history(case, monkeypatch):
         )
         (body,) = case.turns[case.root.id]
         system, user, *history = body["messages"]
-        assert instructions in system["content"]
-        assert system["content"].endswith(
-            f"Run started at: {now:%Y-%m-%d %H:%M:%S} UTC"
-        )
+        stable, started = system["content"]
+        assert instructions in stable["text"]
+        assert started["text"] == f"Run started at: {now:%Y-%m-%d %H:%M:%S} UTC"
         assert user == {
             "role": "user",
             "content": [text, {"type": "image_url", "image_url": {"url": uri}}],
@@ -696,7 +702,7 @@ def test_kimi_missing_start_labels_creation_time(case, monkeypatch):
     assert response.status_code == 200
     (body,) = case.turns[case.root.id]
     created = datetime.fromtimestamp(case.rows(Run)[0].created_at, timezone.utc)
-    assert body["messages"][0]["content"].endswith(
+    assert body["messages"][0]["content"][-1]["text"] == (
         f"Run created at: {created:%Y-%m-%d %H:%M:%S} UTC"
     )
 
@@ -716,8 +722,9 @@ def test_kimi_coding_context(case, monkeypatch):
     assert response.status_code == 200
     (body,) = case.turns[case.root.id]
     system, user = body["messages"]
-    assert "Run started at:" in system["content"]
-    assert "Today's date and time:" not in system["content"]
+    stable, started = system["content"]
+    assert started["text"].startswith("Run started at:")
+    assert "Today's date and time:" not in stable["text"]
     assert user["role"] == "user"
     assert coding_tool.CODING_TOOL_NAMES <= {
         t["function"]["name"] for t in body["tools"]

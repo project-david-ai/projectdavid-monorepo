@@ -3,8 +3,9 @@ tests run (INV-COD-55), the size that its context is kept to, what a summary kee
 INV-COD-13), and what its terminal and its instructions no longer lose it time over.
 
 The sandbox says the change and which new files look like leftovers (played on projects of their
-own, with the check's guest), and Core has the change read once by a call of the Run's model that
-has seen nothing of the Run (played here: what that call is answered is the test's).
+own, with the check's guest), and Core, where the operator has switched it on, has the change read
+once by a call of the Run's model that has seen nothing of the Run (played here: what that call is
+answered is the test's).
 """
 
 from __future__ import annotations
@@ -39,12 +40,13 @@ DIFF = "--- a/calc.py\n+++ b/calc.py\n@@ -1 +1 @@\n-    return a - b\n+    retur
 
 @pytest.fixture
 def reader(monkeypatch):
-    """The call that reads a change, answered by ``replies`` one after the other, then with PASS;
-    an exception among them is raised."""
+    """The reading switched on, and its call answered by ``replies`` one after the other, then
+    with PASS; an exception among them is raised."""
     from src.api.entities_api.orchestration.mixins.condensation_mixin import (
         CondensationMixin,
     )
 
+    monkeypatch.setenv("CODING_REVIEW", "on")
     played = SimpleNamespace(asked=[], replies=[])
 
     async def complete(self, messages, max_tokens):
@@ -134,6 +136,8 @@ def test_what_the_reading_was_sent_does_not_correct_the_estimate_of_the_runs_cal
     from src.api.entities_api.orchestration.mixins.condensation_mixin import (
         CondensationMixin,
     )
+
+    monkeypatch.setenv("CODING_REVIEW", "on")
 
     def counted(run, attempt, tokens):
         now = time.time_ns() // 1_000
@@ -364,15 +368,26 @@ def test_a_worker_that_takes_a_run_over_does_not_read_what_its_record_says_was_r
 
 
 @pytest.mark.invariant("INV-COD-55")
-def test_the_operator_switches_the_reading_off(
-    db, make, sandbox, no_pause, reader, monkeypatch
+@pytest.mark.parametrize(
+    "switch, readings",
+    [(None, 0), ("", 0), ("off", 0), ("on", 1), (" TRUE ", 1)],
+    ids=["unset", "blank", "off", "on", "true"],
+)
+def test_a_change_is_read_only_where_the_operator_switches_the_reading_on(
+    db, make, sandbox, no_pause, reader, monkeypatch, switch, readings
 ):
-    monkeypatch.setenv("CODING_REVIEW", "off")
-    double = sandbox(check=check._checks(_plan()))
+    if switch is None:
+        monkeypatch.delenv("CODING_REVIEW")
+    else:
+        monkeypatch.setenv("CODING_REVIEW", switch)
+    # a file that looks like a leftover is named to nobody where the change is not read
+    double = sandbox(check=check._checks(_plan(loose=["repro.py"])))
     bundle = _bundle(db, make)
-    _frames, run, _engine = agent._play(db, bundle, [EDIT, DONE])
-    assert agent._status(run) == "completed" and reader.asked == []
-    assert check._asked(double) == ["plan"]
+    _frames, run, engine = agent._play(db, bundle, [EDIT, DONE, AGAIN])
+    assert agent._status(run) == "completed" and len(reader.asked) == readings
+    assert len(engine.played) == 2 + readings
+    assert check._asked(double) == ["plan"] * (1 + readings)
+    assert len(_platform_messages(db, bundle)) == readings
 
 
 @pytest.mark.invariant("INV-COD-55", "INV-COD-41")

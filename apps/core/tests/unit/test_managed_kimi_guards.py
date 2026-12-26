@@ -43,6 +43,7 @@ def test_research_actor_default_fits_managed_reservation(role):
     assert options(role, actor.max_tokens) == {
         "max_completion_tokens": CAP,
         "reasoning_effort": "low",
+        "prompt_cache_options": {"mode": "explicit", "ttl": "30m"},
     }
     assert options(role, CAP - 1)["max_completion_tokens"] == CAP - 1
 

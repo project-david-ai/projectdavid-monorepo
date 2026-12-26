@@ -116,3 +116,9 @@ accounting mutants killed; GAP-109, GAP-112 and GAP-114 to GAP-116 are closed an
 
 **Checkpoint (2026-12-23, a second independent check)**: 21 invariants proved by 97 test functions and 201 of 201
 accounting mutants killed; GAP-133 and GAP-134 are closed and the context has no open gap.
+
+- [X] T028 MEDIUM [US4] Name the cache point of section 4 on Kimi's managed requests unless
+  `BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE` is set to anything but `true` (it was named only where the variable was
+  `true`); prove the unset, `true` and `false` cases in Core's `tests/unit/test_managed_kimi_research.py`
+  (contract [prompt caching](contracts/prompt-caching.md), section 4) [done 2026-12-26:
+  `orchestration/workers/bedrock/bedrock_kimi.py`]

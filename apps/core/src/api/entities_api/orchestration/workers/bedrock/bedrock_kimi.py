@@ -70,9 +70,10 @@ class BedrockKimiWorker(KimiBaseWorker):
             "max_completion_tokens": limit,
             "reasoning_effort": effective_effort,
         }
+        # On by default; any value but "true" turns it off.
         if (
             spec.prompt_caching
-            and os.getenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", "false").strip().lower()
+            and os.getenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", "true").strip().lower()
             == "true"
         ):
             options["prompt_cache_options"] = {"mode": "explicit", "ttl": "30m"}

@@ -4,7 +4,8 @@ Built on 2026-12-23 (GAP-97; research E71 to E73, D106 to D108), made to inform 
 T232; research E128, D151), and without a test run of the platform's since 2026-12-26 (task T233; research E129,
 D152). Before a coding Run that may have changed its workspace ends, the platform looks at what was changed
 (INV-COD-41), compares it with the state that was there before that work (INV-COD-42), has the change read once
-(INV-COD-55), and names below the reply the new files that a download of the work would leave out. It runs nothing of
+where the operator switched that on (INV-COD-55, task T236), and names below the reply the new files that a download
+of the work would leave out. It runs nothing of
 the project and says nothing of its tests: the model is told to test its change itself and to say what it ran
 (INV-COD-43), and whether the work holds is for that model and for its owner to judge.
 
@@ -22,8 +23,8 @@ that reply back and decides in this order:
 2. **The look.** An Action of the platform's own, `coding.check`, asks the session what was changed (section 2). It
    runs nothing of the project. When the session does not answer, or says that it could not look, it is asked once
    more; when that fails too, the Run ends with its reply.
-3. **The change is read, once** (section 8). Where that finds something, the Run goes back to its work, and its next
-   reply without a tool call is looked at again.
+3. **The change is read, once, where the operator switched that on** (section 8). Where the reading finds something,
+   the Run goes back to its work, and its next reply without a tool call is looked at again.
 4. **The end** (section 4).
 
 **Work stays open until a Run has completed with it.** A Run that was cut off, was stopped or ran out of steps has
@@ -126,19 +127,21 @@ a model that goes on in that thread reads what it found as the platform's words,
 - **A workspace from before this feature** has no record of what earlier Runs changed: their changes count as those of
   its next Run.
 
-## 8. The one reading of the change (tasks T222)
+## 8. The one reading of the change (tasks T222, T236)
 
 A test shows only what it asks for. A case that the task names and no test tries, a scratch file that was made to try
-something out, or an edit that the task does not need passes every test. So once in a Run, before it ends, the change
-is read by a call of the Run's model that has seen nothing of the Run (INV-COD-55; research E127, D147).
+something out, or an edit that the task does not need passes every test. So, where the operator switched it on, once in
+a Run, before it ends, the change is read by a call of the Run's model that has seen nothing of the Run (INV-COD-55;
+research E127, D147).
 
+- **The switch.** Off unless `CODING_REVIEW` is `1`, `true`, `on` or `yes` (research E130, D153). Without it no change
+  is read and no leftover is named; the look (section 2) and the line about files that a download leaves out stay.
 - **When.** The reply without a tool call that would end a `build` or `approve` Run whose look finds that it changed
   something itself, not only documents, and whose change can be shown; with at least eight steps left, to look, to
   change, to run a test and to reply again with as many to spare, so that a finding does not use up the Run; and once
   in a Run. Where it found something, the Run's Actions say that it was read, so a worker that takes the Run over does
   not read again; one that takes it over after a reading that found nothing may. Not where a Run changed nothing itself
-  and only finds what an earlier one left. `CODING_REVIEW` set to `0`, `false`, `off` or `no` switches it off, the
-  naming of leftovers included.
+  and only finds what an earlier one left.
 - **What it is sent.** A system message that says what to look for, and one user message with what the owner asked for
   in the thread (the first message, which states the task, and the newest ones, at most 12,000 characters together);
   the reply of the agent that the owner's newest message answers, where there is one (at most 3,000 characters, marked
