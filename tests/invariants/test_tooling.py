@@ -1578,3 +1578,51 @@ def test_a_page_search_is_bounded_and_runs_off_the_loop(monkeypatch):
     for query in ("q" * (web_cache.MAX_SEARCH_CHARS + 1), "w " * 33):
         assert "Search query is too long" in asyncio.run(search(query))[1]
     assert len(threads) == 1  # nothing was scanned for them
+
+
+@pytest.mark.invariant("INV-TOL-10")
+def test_one_tenants_reads_cannot_hold_every_browser_session(monkeypatch):
+    """The browser takes a fixed number of sessions for the whole deployment."""
+    from src.api.entities_api.services import web_reader
+
+    monkeypatch.setenv("WEB_BROWSER_SESSIONS_PER_OWNER", "2")
+    reader, _ = _page_reader(monkeypatch, _RenderedPage("<p>unused</p>"))
+    held, gates = [], {}
+
+    async def render(self, url, document, egress):
+        held.append(self.owner)
+        await gates[self.owner].wait()
+        return "text of a page " * 10
+
+    monkeypatch.setattr(web_reader.UniversalWebReader, "_render", render)
+
+    async def reads():
+        gates.update(tenant_a=asyncio.Event(), tenant_b=asyncio.Event())
+        first, second = reader.for_tenant("tenant_a"), reader.for_tenant("tenant_b")
+        many = [
+            asyncio.create_task(first.read(f"https://public.example/{n}"))
+            for n in range(5)
+        ]
+        await asyncio.wait(many, timeout=0.5)
+        assert held == ["tenant_a"] * 2  # the rest of its reads wait for those
+
+        gates["tenant_b"].set()
+        other = await asyncio.wait_for(second.read("https://public.example/b"), 5)
+        assert "text of a page" in other
+
+        gates["tenant_a"].set()
+        assert all("text of a page" in page for page in await asyncio.gather(*many))
+        assert not web_reader._BROWSER_SHARES._held  # every session was given back
+
+        monkeypatch.setattr(web_reader, "BROWSER_WAIT_SECONDS", 0.2)
+        gates["tenant_a"].clear()
+        two = [
+            asyncio.create_task(first.read(f"https://public.example/held/{n}"))
+            for n in range(2)
+        ]
+        await asyncio.wait(two, timeout=0.2)
+        assert "WEB_BUSY" in await first.read("https://public.example/third")
+        gates["tenant_a"].set()
+        await asyncio.gather(*two)
+
+    asyncio.run(reads())

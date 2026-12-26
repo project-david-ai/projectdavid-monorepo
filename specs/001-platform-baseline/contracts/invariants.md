@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 236 | 2 | 0 | 238 |
 
-1376 test functions prove them, 154 gaps are registered (3 open, 151 closed) and 3299 mutants are required to be killed.
+1377 test functions prove them, 154 gaps are registered (3 open, 151 closed) and 3300 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -914,12 +914,12 @@ A settlement or release that the billing service has not confirmed is asked agai
 
 ### INV-TOL-10: aggregate WebRead, enforced
 
-What a page that a Run opens may cost has a bound that the platform sets: the document is cut before it is converted, it is converted off the event loop that serves every tenant, what is written and kept of it has a stated size however the page is built, and a search of it takes a bounded query and runs off the loop too.
+What a page that a Run opens may cost has a bound that the platform sets: the document is cut before it is converted, it is converted off the event loop that serves every tenant, what is written and kept of it has a stated size however the page is built, and a search of it takes a bounded query and runs off the loop too. One owner holds only a share of the browser's sessions.
 
 - Code: `apps/core/src/api/entities_api/services/web_reader.py::_page_markdown`, `apps/core/src/api/entities_api/services/web_reader.py::_PageMarkdown`
-- Tests: `test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole`, `test_tooling.py::test_a_page_search_is_bounded_and_runs_off_the_loop`, `test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes`, `test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written`
+- Tests: `test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole`, `test_tooling.py::test_a_page_search_is_bounded_and_runs_off_the_loop`, `test_tooling.py::test_one_tenants_reads_cannot_hold_every_browser_session`, `test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes`, `test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written`
 - Closed gaps: GAP-192 (high), GAP-194 (medium)
-- Mutants: M-TOL10-01 to M-TOL10-08
+- Mutants: M-TOL10-01 to M-TOL10-09
 
 ### INV-TOL-11: aggregate McpConnection, enforced
 

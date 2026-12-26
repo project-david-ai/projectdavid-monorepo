@@ -149,8 +149,9 @@ empty content. A `sec.gov` host is read only with the operator's contact in the 
 (`PROJECTDAVID_SEC_CONTACT`). The text is cached in chunks of 4,000 characters per tenant
 (`web_session:v4:`, [015](../015-execution-authority/data-model.md)); a page search returns at most 15
 snippets; three scrolls of one address are allowed within one call of the engine. A search takes at
-most 400 characters and 32 words and scans off the event loop, 100,000 characters at a time. The browser of the shipped compose files takes 10 sessions for the whole deployment, with no
-share per tenant (T028).
+most 400 characters and 32 words and scans off the event loop, 100,000 characters at a time. The browser of the shipped compose files takes 10 sessions for the whole deployment; one owner
+holds at most `WEB_BROWSER_SESSIONS_PER_OWNER` (4) of them in one Core process, further reads of
+theirs wait up to 60 seconds and then answer `WEB_BUSY`.
 
 ## ResearchBudget (from dev at e0e16e4)
 

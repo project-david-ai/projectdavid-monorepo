@@ -354,3 +354,13 @@ mutants:
     tests:
       - "test_coding_outside.py::test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none"
     rationale: "A model is offered a tool that no server answers."
+
+  - id: M-TOL10-09
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "            if self._held[owner] >= _sessions_per_owner():\n"
+        replace: "            if False:\n"
+    tests:
+      - "test_tooling.py::test_one_tenants_reads_cannot_hold_every_browser_session"
+    rationale: "One tenant's reads hold every browser session."

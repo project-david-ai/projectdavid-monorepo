@@ -1,10 +1,13 @@
 # src/api/entities_api/services/web_reader.py
 import asyncio
+import contextlib
 import copy
 import json
 import logging
 import os
 import re
+import threading
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional
 from urllib.parse import urlsplit
@@ -155,6 +158,55 @@ def _http_failure(status: int, headers: Dict[str, str]) -> Optional[str]:
     if status in (408, 504):
         return f"❌ Error [WEB_TIMEOUT]: HTTP {status}. Use another source."
     return f"❌ Error [WEB_HTTP_FAILURE]: HTTP {status}. Use another source."
+
+
+# The browser takes a fixed number of sessions for the whole deployment (10 in the shipped
+# compose files): one tenant's reads wait for their own, not for every other tenant's (FR-016).
+DEFAULT_BROWSER_SESSIONS_PER_OWNER = 4
+BROWSER_WAIT_SECONDS = 60.0
+
+
+def _sessions_per_owner() -> int:
+    value = os.getenv("WEB_BROWSER_SESSIONS_PER_OWNER", "").strip()
+    if value.isdigit() and int(value) > 0:
+        return int(value)
+    return DEFAULT_BROWSER_SESSIONS_PER_OWNER
+
+
+class _Shares:
+    """How many reads of each owner hold a browser session now, in this process."""
+
+    def __init__(self) -> None:
+        self._held: Counter = Counter()
+        self._lock = threading.Lock()
+
+    def _take(self, owner: str) -> bool:
+        with self._lock:
+            if self._held[owner] >= _sessions_per_owner():
+                return False
+            self._held[owner] += 1
+            return True
+
+    @contextlib.asynccontextmanager
+    async def of(self, owner: str):
+        """One of the owner's sessions, waited for; False when none came free in time."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + BROWSER_WAIT_SECONDS
+        taken = self._take(owner)
+        while not taken and loop.time() < deadline:
+            await asyncio.sleep(0.05)
+            taken = self._take(owner)
+        try:
+            yield taken
+        finally:
+            if taken:
+                with self._lock:
+                    self._held[owner] -= 1
+                    if not self._held[owner]:
+                        del self._held[owner]
+
+
+_BROWSER_SHARES = _Shares()
 
 
 class _Full(Exception):
@@ -414,23 +466,26 @@ class UniversalWebReader:
         headers = _navigation_headers(url)
         if headers is None:
             return "❌ Error [WEB_CLIENT_IDENTITY_REQUIRED]: SEC automated-client contact is not configured. Use an accessible alternative source."
-        async with PinnedWebEgress(owner_id=self.owner) as egress:
-            try:
-                document = await egress.fetch("GET", url, headers=headers)
-            except OutboundPolicyError:
-                logger.warning("Web read refused by the outbound network policy")
-                return POLICY_REFUSAL
-            except (httpx.TimeoutException, asyncio.TimeoutError) as exc:
-                logger.warning("Web fetch timed out: %s", type(exc).__name__)
-                return "❌ Error [WEB_TIMEOUT]: Page acquisition timed out. Use another source."
-            except Exception as exc:
-                logger.error("Web fetch failed: %s", type(exc).__name__)
-                return "❌ Error [WEB_FETCH_FAILURE]: Page acquisition failed. Use another source."
-            failure = _http_failure(document.status, document.headers)
-            if failure:
-                logger.warning("Page navigation failed: HTTP %s", document.status)
-                return failure
-            return await self._render(url, document, egress)
+        async with _BROWSER_SHARES.of(self.owner or "") as admitted:
+            if not admitted:
+                return "❌ Error [WEB_BUSY]: Too many pages of yours are being read at once. Read this one after another has finished."
+            async with PinnedWebEgress(owner_id=self.owner) as egress:
+                try:
+                    document = await egress.fetch("GET", url, headers=headers)
+                except OutboundPolicyError:
+                    logger.warning("Web read refused by the outbound network policy")
+                    return POLICY_REFUSAL
+                except (httpx.TimeoutException, asyncio.TimeoutError) as exc:
+                    logger.warning("Web fetch timed out: %s", type(exc).__name__)
+                    return "❌ Error [WEB_TIMEOUT]: Page acquisition timed out. Use another source."
+                except Exception as exc:
+                    logger.error("Web fetch failed: %s", type(exc).__name__)
+                    return "❌ Error [WEB_FETCH_FAILURE]: Page acquisition failed. Use another source."
+                failure = _http_failure(document.status, document.headers)
+                if failure:
+                    logger.warning("Page navigation failed: HTTP %s", document.status)
+                    return failure
+                return await self._render(url, document, egress)
 
     async def _render(
         self, url: str, document: EgressResponse, egress: PinnedWebEgress

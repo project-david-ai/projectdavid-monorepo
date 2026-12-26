@@ -320,7 +320,7 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
 - **FR-015** (web outcomes): A web read that fails MUST answer with one of the platform's fixed codes
   (`WEB_ACCESS_CHALLENGE`, `WEB_ACCESS_DENIED`, `WEB_NOT_FOUND`, `WEB_RATE_LIMITED`, `WEB_TIMEOUT`,
   `WEB_HTTP_FAILURE`, `WEB_ERROR_DOCUMENT`, `WEB_EMPTY_CONTENT`, `WEB_FETCH_FAILURE`,
-  `WEB_RENDER_TIMEOUT`, `WEB_RENDER_FAILURE`, `WEB_CLIENT_IDENTITY_REQUIRED`) or, where the outbound
+  `WEB_RENDER_TIMEOUT`, `WEB_RENDER_FAILURE`, `WEB_CLIENT_IDENTITY_REQUIRED`, `WEB_BUSY`) or, where the outbound
   policy refuses the address, with its refusal; no text of a remote error page. The operator's contact for
   `sec.gov` MUST be sent to `sec.gov` hosts and to no other (not met across a redirect at e0e16e4: T033).
 - **FR-016** (bounded reading): Converting, storing and searching a page MUST be bounded in size and in
@@ -329,7 +329,8 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   Core, converted on threads that are not the event loop's, and at most 1,000,000 characters of it are
   kept; lists and quotes are followed 8 deep, and the page's title, description and declared addresses
   are cut. A page search takes at most 400 characters and 32 words and runs off the event loop too.
-  Invariant: INV-TOL-10. Not met at e0e16e4: T028 (the sessions).
+  One owner holds at most 4 browser sessions of a Core process (`WEB_BROWSER_SESSIONS_PER_OWNER`);
+  further reads of theirs wait up to 60 seconds and then fail with `WEB_BUSY`. Invariant: INV-TOL-10.
 - **FR-017** (bounded MCP results): What a tenant's MCP server sends, a tool's result and a list of
   tools, MUST be bounded before it is held in memory, stored or given to a model. Each response is bounded
   at 4 MiB while it is read (`MCP_MAX_RESPONSE_BYTES`) and is asked for uncompressed, a compressed one is

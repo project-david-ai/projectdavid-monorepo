@@ -4281,23 +4281,27 @@ gaps:
   - id: GAP-194
     severity: medium
     status: closed
-    title: A page search could stall the whole service
+    title: One tenant's page search or reads could hold up every tenant
     invariants: [INV-TOL-10]
     observed:
       - apps/core/src/api/entities_api/cache/web_cache.py::search_session
+      - apps/core/src/api/entities_api/services/web_reader.py::_fetch_via_browserless
     impact: >-
       The model's query became a regular expression that scanned the whole cached page on the
-      event loop, with no limit on the query outside coding Runs; a long query held every tenant's
-      requests for seconds.
+      event loop, with no limit on the query outside coding Runs, so a long query held every
+      tenant's requests for seconds; and the browser's 10 sessions had no share per tenant, so one
+      tenant's reads could keep every other tenant's waiting or failing.
     remediation: >-
-      Limit the query and scan off the event loop.
+      Limit the query, scan off the event loop, and give each owner a share of the browser.
     encoded_by: []
     resolution: >-
-      Closed 2026-12-26 (spec 009 T026). A query is at most 400 characters and 32 words, the scan
-      runs on a thread, a segment of 100,000 characters at a time, so that the engine never holds
-      the interpreter for the whole page.
+      Closed 2026-12-26 (spec 009 T026, T028). A query is at most 400 characters and 32 words, the
+      scan runs on a thread, a segment of 100,000 characters at a time, and one owner holds at most
+      WEB_BROWSER_SESSIONS_PER_OWNER (4) browser sessions of one Core process: further reads of
+      theirs wait up to 60 seconds and then fail with WEB_BUSY.
     regression_tests:
       - test_tooling.py::test_a_page_search_is_bounded_and_runs_off_the_loop
+      - test_tooling.py::test_one_tenants_reads_cannot_hold_every_browser_session
 
   - id: GAP-195
     severity: medium
