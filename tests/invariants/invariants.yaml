@@ -621,8 +621,9 @@ invariants:
       one that answers with an error or sends one in its stream, a provider's key that is missing, and
       a fault of the worker's own. The engine alone decides then how the Run ends and what its client
       is told: the Run fails in fixed words and with a reason code, after a coding Run has asked again
-      where that may help (INV-COD-36). Nothing that a server or a connection said of the failure is
-      stored as the model's reply or sent to a client. And before a worker saves anything of a turn
+      where that may help (INV-COD-36). A client that asked for a buffered reply is told the same words
+      and code as a stream's error frame, with 402 for a lack of credit. Nothing that a server or a
+      connection said of the failure is stored as the model's reply or sent to a client. And before a worker saves anything of a turn
       whose stream has ended, it asks the engine what that turn was (PI-13, INV-COD-39). A model that
       Core does not serve is refused at Run admission and at the completions route, before anything is
       written, so that no Run of it waits for a call that cannot be made.
@@ -642,6 +643,7 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py::ServiceNowBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker
       - apps/core/src/api/entities_api/services/unserved_models.py::unserved_reason
+      - apps/core/src/api/entities_api/routers/inference_router.py::completions
   - id: INV-RUN-11
     kind: aggregate
     context: runs

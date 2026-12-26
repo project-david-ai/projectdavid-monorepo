@@ -37,6 +37,7 @@ from src.api.entities_api.services.tool_exchanges import complete_tool_exchanges
 from src.api.entities_api.utilities.safe_errors import (
     ACTION_OUTCOME_UNKNOWN,
     RUN_ALREADY_EXECUTING,
+    InsufficientManagedCredit,
 )
 
 from invariant_support import answer
@@ -485,3 +486,30 @@ def test_a_delegation_that_the_research_deadline_stops_records_its_result():
     ]
     assert results[0]["thread_id"] == "thread_super"
     assert statuses == ["failed"]
+
+
+# --- INV-RUN-10: a buffered reply says why its Run failed ----------------------------------------
+
+
+@pytest.mark.invariant("INV-RUN-10")
+def test_a_buffered_reply_says_why_the_run_failed(route):
+    """The engine writes a failure in ``content`` and ``code``; the buffered path read neither,
+    and answered 500 ``Unknown error`` for a lack of credit too."""
+    words = InsufficientManagedCredit().public_message
+    route.worker.says = [
+        {"type": "error", "content": words, "code": "insufficient_credit"}
+    ]
+    refused = asyncio.run(route.ask(stream=False))
+    assert (refused.status_code, json.loads(refused.body)) == (
+        402,
+        {"detail": words, "code": "insufficient_credit"},
+    )
+
+    route.worker.says = [
+        {"type": "error", "content": "The reply was cut off.", "code": "output_limit"}
+    ]
+    failed = asyncio.run(route.ask(stream=False))
+    assert (failed.status_code, json.loads(failed.body)) == (
+        500,
+        {"detail": "The reply was cut off.", "code": "output_limit"},
+    )

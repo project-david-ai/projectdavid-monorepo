@@ -3927,6 +3927,26 @@ gaps:
       - test_run_execution.py::test_each_call_is_answered_once_and_directly_after_the_message_that_made_it
       - test_run_execution.py::test_a_delegation_that_the_research_deadline_stops_records_its_result
 
+  - id: GAP-164
+    severity: medium
+    status: closed
+    title: A buffered reply lost why its Run failed
+    invariants: [INV-RUN-10]
+    observed:
+      - apps/core/src/api/entities_api/routers/inference_router.py::completions
+    impact: >-
+      With stream false every failure that the engine reported, a refused credit admission among them,
+      answered 500 Unknown error: the buffered path read message or error, and the engine writes content
+      and code.
+    remediation: >-
+      Give the buffered reply the frame's words and code, with a status that fits.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 005 T070 and spec 007 T031): the buffered reply reads content and code,
+      answers 402 with the fixed words for insufficient_credit, else 500 with the words and the code.
+    regression_tests:
+      - test_run_execution.py::test_a_buffered_reply_says_why_the_run_failed
+
   - id: GAP-170
     severity: high
     status: closed

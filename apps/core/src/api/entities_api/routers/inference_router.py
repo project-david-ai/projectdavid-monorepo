@@ -56,6 +56,7 @@ from src.api.entities_api.services.web_media_selection import (
 from src.api.entities_api.utilities.safe_errors import (
     RUN_ALREADY_EXECUTING,
     STREAM_FAILED,
+    InsufficientManagedCredit,
     internal_error,
 )
 
@@ -774,6 +775,7 @@ async def completions(
     content_parts = []
     web_media = []
     error_message = None
+    error_code = None
 
     try:
         async with _closing_execution(event_generator()) as execution:
@@ -797,9 +799,14 @@ async def completions(
                     web_media.extend(chunk["results"])
 
                 elif chunk_type == "error":
-                    error_message = parsed.get("message") or parsed.get(
-                        "error", "Unknown error"
+                    # The engine writes a failure's words in ``content``, its kind in ``code``.
+                    error_message = (
+                        parsed.get("content")
+                        or parsed.get("message")
+                        or parsed.get("error")
+                        or "Unknown error"
                     )
+                    error_code = parsed.get("code")
                     logging_utility.error(
                         f"[{run_id}] Buffered mode — error chunk received: {error_message}"
                     )
@@ -819,8 +826,22 @@ async def completions(
 
     elapsed = time.time() - start_time
 
+    if error_code == InsufficientManagedCredit.code:
+        return JSONResponse(
+            status_code=402,
+            content={
+                "detail": InsufficientManagedCredit().public_message,
+                "code": error_code,
+            },
+        )
     if error_message:
-        raise HTTPException(status_code=500, detail=error_message)
+        return JSONResponse(
+            status_code=500,
+            content={
+                "detail": error_message,
+                **({"code": error_code} if error_code else {}),
+            },
+        )
 
     assembled_content = "".join(content_parts)
     logging_utility.info(

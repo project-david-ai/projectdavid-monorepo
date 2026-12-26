@@ -463,6 +463,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-170 | high | closed 2026-12-26 | V, XII | INV-INF-19 | Every provider key that callers sent stayed in a client for the life of the process |
 | GAP-174 | medium | closed 2026-12-26 | V | INV-INF-07 | A 422 reply repeated the request, the provider secret in it |
 | GAP-173 | medium | closed 2026-12-26 | X | INV-INF-09 | A call that the provider would not serve kept its owner's hold |
+| GAP-164 | medium | closed 2026-12-26 | VII, X | INV-RUN-10 | A buffered reply lost why its Run failed |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |

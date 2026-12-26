@@ -197,3 +197,12 @@ mutants:
         replace: "                        if False:\n"
     tests: ["test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once[the key is not taken]"]
     rationale: An expired provider key holds the credit of the longest reply of every owner who tries.
+
+  - id: M-RUN10-61
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "                        parsed.get(\"content\")\n                        or parsed.get(\"message\")\n"
+        replace: "                        parsed.get(\"message\")\n"
+    tests: [test_run_execution.py::test_a_buffered_reply_says_why_the_run_failed]
+    rationale: A buffered reply loses the words of the failure and answers Unknown error.

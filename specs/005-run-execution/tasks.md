@@ -344,11 +344,13 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   says what the model was asked with, and the SDK stops sending placeholders (`temperature=1.0`,
   `top_p=1.0`, `tool_choice="none"`) before any of them is honoured per FR-020, proposed INV-RUN-14
   (partial). Verified: probe (admission; a managed Qwen call), read (the other fields).
-- [ ] T070 MEDIUM [US2] GAP-164: the buffered reply loses why a run failed. `routers/inference_router.py:733`
+- [x] T070 MEDIUM [US2] GAP-164: the buffered reply loses why a run failed. `routers/inference_router.py:733`
   reads `message` or `error` of an error frame, and the engine's frames carry `content` and `code`, so every
   failure of `stream: false` answers 500 `Unknown error`, also a refused credit admission. Done when: the
   buffered answer carries the frame's words and code, with a status that fits (402 for credit), and a test
-  drives a failing provider through it per FR-025, INV-RUN-10 (contradicts). Verified: probe.
+  drives a failing provider through it per FR-025, INV-RUN-10 (contradicts). Verified: probe. [done
+  2026-12-26: `routers/inference_router.py` reads `content` and `code`, 402 for `insufficient_credit`;
+  `test_run_execution.py`; M-RUN10-61; GAP-164 closed. The same defect as 007 T031]
 - [ ] T071 MEDIUM [US12] GAP-165: the research tool deadline can cancel the run instead of closing research.
   `orchestration/engine/orchestrator_core.py:1990-2016` holds an `asyncio.timeout` around a generator that
   yields; when it expires while the consumer is busy (a slow client), `CancelledError` leaves the engine,

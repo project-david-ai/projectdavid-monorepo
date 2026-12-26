@@ -505,7 +505,9 @@ that it is not met, the task it names closes the difference.
   (`insufficient_credit`, `output_limit_exceeded`, `context_window_exceeded`, `provider_config_error`),
   its error event MUST carry that code, never the text of the exception. A reply that is not streamed
   MUST say what the stream would have said. Proofs: `apps/core/tests/unit/test_wallet_output_budgets.py`,
-  `test_managed_billing_transport.py`. The last sentence is not met (T031).
+  `test_managed_billing_transport.py`. The last sentence is met since
+  2026-12-26 (GAP-164): a buffered reply of a failed Run carries the words and the code, with 402 for a
+  lack of credit.
 - **FR-028** (the billing bridge): Core MUST hold, settle and release a managed call's credit only
   through the operator's billing service, as [contracts/managed-billing.md](contracts/managed-billing.md)
   states: one admission before the provider is asked, then at most one settlement or release, no retry

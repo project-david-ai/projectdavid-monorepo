@@ -134,7 +134,7 @@ failure_that_waited"`.
    provider stream, the guard around the conversation and the turn limit).
 6. (from dev at e0e16e4) **Given** a run that fails while its client asked for a buffered reply
    (`stream: false`), **Then** the answer carries the fixed words and the reason code that the
-   stream's error frame would carry (FR-025). Not met at e0e16e4: T070.
+   stream's error frame would carry (FR-025). Met since 2026-12-26 (GAP-164).
 7. (from dev at e0e16e4) **Given** a refused credit admission, **Then** the error frame carries
    `insufficient_credit`; **Given** a reply cut off at a limit of output tokens, or a request over the
    context window, **Then** `output_limit_exceeded` or `context_window_exceeded` (FR-025).
@@ -654,7 +654,8 @@ invariant of this context covers the story.
   run MUST carry a code when the failure is one of `insufficient_credit`, `output_limit_exceeded`,
   `context_window_exceeded` or `provider_config_error`, and the code MUST follow from what failed, not
   from words of a server's message. A client that asked for a buffered reply MUST get the same words and
-  code. The run stores the words alone. Not met at e0e16e4: T070, T075.
+  code. The run stores the words alone. The buffered reply meets it since 2026-12-26 (GAP-164); codes
+  from typed causes only do not yet (T075).
 - **FR-026** (events and lists, from dev at e0e16e4): `GET /v1/runs/{run_id}/events` MUST send the pending
   calls of a run that waits for its client once and end, and MUST end for a run that has ended (not met:
   T072). The run lists MUST be owner-scoped (FR-006) and limited (1 to 100, 20 by default) with
