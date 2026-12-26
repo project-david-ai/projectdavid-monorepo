@@ -1179,14 +1179,15 @@ portalocker==4.4.2 \
     --hash=sha256:7ac85bb2aa3c7873bf2ac72586fc6154afa4671ac786994a16617a6b7ccb3e5e \
     --hash=sha256:e661b91af34fc1806740f8e0e42990fe55cd85cbae55675ac48a400a9656a51b
     # via qdrant-client
-projectdavid-common==0.81.0 \
-    --hash=sha256:f6e198c70edf2a9c2e4507bf625623f96413d4ba971d77e33e1d896f8d2deb03 \
-    --hash=sha256:f9c43775ea38f955c7737d30dc8906b1431ede11163e07987d1f53e2b4a69d53
+projectdavid-common==0.85.0 \
+    --hash=sha256:1a0868b07fc5cd0e76ca2479820c3a2951f2fbb93f4deaa3289b91d1be3aecc1 \
+    --hash=sha256:5728b8d848b5372d5a3439fd84730d2d8a0d924f9aac7f39581447684d6f3a26
     # via
     #   -r ingestion_requirements.in
     #   projectdavid-services
-projectdavid-orm==1.26.0 \
-    --hash=sha256:76a90551af55846bcd66974749890b136962600628be236389ad30b58be32f71
+projectdavid-orm==1.27.0 \
+    --hash=sha256:36011996b88510f43df995037df2905a4454876f9187a9f794f2a1b2e8f4267e \
+    --hash=sha256:f1690583d5cafe1da3b50215fcff0185cfa367dd6996144398ff9ab3b4501723
     # via
     #   -r ingestion_requirements.in
     #   projectdavid-common
