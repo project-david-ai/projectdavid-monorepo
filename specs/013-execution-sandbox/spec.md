@@ -9,9 +9,9 @@ that do not separate tenants (`none`, `firejail`) run generated code only behind
 acknowledgement meant for local development; every runtime starts from the hardened limits. The
 computer shell runs in the same runtime as generated code, and the sandbox container holds only the
 settings that the sandbox reads and shares a network with the API alone. All registered gaps of
-this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131 and GAP-207). A second reading of
-the code (2026-12-26, `dev` at e0e16e4) found work that is still open and not yet registered as
-gaps: FR-017, FR-018 and the known shortfalls under Edge Cases, with their tasks in
+this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 and GAP-207). A second reading of
+the code (2026-12-26, `dev` at e0e16e4) found further work, FR-017, FR-018 and the known
+shortfalls under Edge Cases, with their tasks in
 [tasks.md](tasks.md), Phase 3. The deployer's upgrade steps and the rollback are in
 [migration-plan.md](migration-plan.md).
 
@@ -34,7 +34,7 @@ contexts applies to what it does; only the sandbox stands between it and another
 context specifies that sandbox: the sandbox service under `apps/core/src/api/sandbox/`, the
 isolation runtime seam in `apps/core/src/api/sandbox/services/isolation/`, the computer shell that
 the same service starts, and the container that the compose files start the service in. Its rules
-are the invariants `INV-SBX-01` to `INV-SBX-11` and the process invariant `PI-14` in
+are the invariants `INV-SBX-01` to `INV-SBX-12` and the process invariant `PI-14` in
 [contracts/invariants.md](contracts/invariants.md), proved by `tests/invariants/test_sandbox.py`
 (offline, in every CI run), by the probes against the real runtimes in
 `apps/core/tests/sandbox_isolation` and by the container boundary check on a real Docker engine
@@ -298,9 +298,11 @@ named ([tasks.md](tasks.md), Phase 3).
   shell skips a file over 50 MiB and logs a failed upload; neither it nor a file in a subdirectory is
   reported to the client, and the workspace is removed at the end of the session (T050). The number of
   files is not limited, and a shell uploads all of them at once (T051).
-- **Erasure and other tenants.** The drain answers 409 while any socket or task of any owner exists,
-  a viewer's idle socket included, or any sandbox process other than another owner's live coding
-  session; Core's erasure of the account then stays pending and has to be retried (FR-018, T044).
+- **Erasure and other tenants.** The drain answers 409 while the drained account has an execution, a
+  shell, a task or a sandbox process of its own, or something runs whose owner is not known; Core's
+  erasure of the account then stays pending and is retried. Another owner's work, viewers included,
+  does not postpone it. A helper process of the service that belongs to no owner (the `runsc delete`
+  that ends an execution) can answer one try with 409, and the next try passes (FR-018).
 - **How many at once.** Nothing bounds how many executions or computer shells one owner runs at a
   time, or how much disk the run workspaces of one owner hold together. Only coding sessions and
   coding workspaces are bounded per owner (016); the threat model leaves the rest to an application
@@ -405,7 +407,9 @@ named ([tasks.md](tasks.md), Phase 3).
   from a Markdown fence around it, the service MUST NOT rewrite it. Not met (T045).
 - **FR-018** (drain and other owners): The drain of one account MUST wait for that account's own
   work only, and end or wait out that work before it removes the account's files (constitution,
-  principle II); another owner's sessions MUST NOT postpone it. Not met (T044).
+  principle II); another owner's sessions MUST NOT postpone it. Nothing starts for the account once
+  its drain began, its viewers are closed, and a socket that was admitted but sends no code is
+  closed after 30 seconds. Invariant: INV-SBX-12 (GAP-200 closed).
 
 ### Key Entities *(include if feature involves data)*
 

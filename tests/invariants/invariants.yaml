@@ -1823,6 +1823,25 @@ invariants:
       - packages/platform/projectdavid_platform/docker-compose.yml
       - apps/core/docker-compose.dev.example.yml
       - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+  - id: INV-SBX-12
+    kind: aggregate
+    context: sandbox
+    aggregate: SandboxWorkspace
+    rule: >-
+      An account's drain waits for that account's work only, and removes nothing while that runs.
+      Each execution, shell, background task and sandbox process is counted with the owner it
+      works for. The drain is refused while the drained account has one, or while something runs
+      whose owner is not known, and never for another owner's work, an idle viewer included. From
+      the moment a drain begins, nothing starts for the account, not even for an admission that
+      was answered just before, and its viewers are closed. An admitted execution socket that
+      sends no code within a fixed wait is closed.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/account_drain.py::SandboxActivity
+      - apps/core/src/api/sandbox/services/account_drain.py::drain_account
+      - apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint
+      - apps/core/src/api/sandbox/routers/v1.py::websocket_execute
+      - apps/core/src/api/sandbox/services/room_manager.py::RoomManager
   - id: PI-14
     kind: process
     context: sandbox

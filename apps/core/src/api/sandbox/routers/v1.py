@@ -1,3 +1,4 @@
+import asyncio
 import hmac
 import json
 import os
@@ -40,6 +41,8 @@ logging_utility = LoggingUtility()
 v1_router = APIRouter()
 room_manager = RoomManager()
 CODE_EXECUTION_SUBPROTOCOL = "projectdavid.code.v2"
+#: How long an admitted execution socket may wait before it sends its code.
+FIRST_FRAME_SECONDS = 30
 
 
 async def validate_token(
@@ -80,11 +83,26 @@ async def websocket_execute(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
     user_id = admission.owner_id
+    # An answer that arrives once the account's drain has begun starts nothing.
+    if not activity.admits(user_id):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
 
     logging_utility.info(f"Execution connection established for User: {user_id}")
+    with activity.working(user_id):
+        await _serve_execution(websocket, token, admission, framed_stdout)
 
+
+async def _serve_execution(websocket, token, admission, framed_stdout: bool) -> None:
+    user_id = admission.owner_id
     try:
-        data = await websocket.receive_text()
+        try:
+            data = await asyncio.wait_for(
+                websocket.receive_text(), timeout=FIRST_FRAME_SECONDS
+            )
+        except asyncio.TimeoutError:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
         parsed_data = json.loads(data)
 
         # Validate input
@@ -121,6 +139,7 @@ async def websocket_execute(
                         or current.run_id != admission.run_id
                         or (current.artifact_upload_token is None)
                         != (admission.artifact_upload_token is None)
+                        or not activity.admits(current.owner_id)
                     ):
                         raise RuntimeError("Sandbox admission changed.")
                 except Exception:
@@ -163,11 +182,14 @@ async def websocket_endpoint(
     )
     if user_id is None:
         return
+    if not activity.admits(user_id):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
 
     # 3. Handle Frontend UI (Viewer)
     if role == "viewer":
         logging_utility.info(f"Viewer UI connected to Room: {room}")
-        await room_manager.connect(room, websocket)
+        await room_manager.connect(room, websocket, user_id, viewer=True)
         try:
             # Keep the connection alive and listen for the client disconnecting
             while True:
@@ -181,10 +203,11 @@ async def websocket_endpoint(
 
     # 4. Handle AI SDK (Executor)
     logging_utility.info(f"Shell session started for User: {user_id} in Room: {room}")
-    session = PersistentShellSession(
-        websocket, room, room_manager, elevated=elevated, owner_id=user_id
-    )
-    await session.start()
+    with activity.working(user_id):
+        session = PersistentShellSession(
+            websocket, room, room_manager, elevated=elevated, owner_id=user_id
+        )
+        await session.start()
 
 
 class AccountDrainRequest(BaseModel):
@@ -208,6 +231,10 @@ async def account_drain_endpoint(
     # workspaces are drained with the owner's other sandbox directories; other owners'
     # live sessions are the only processes the drain runs beside (spec 016, INV-COD-04).
     # Without a coding service the drain is the one it always was.
+    # Nothing new starts for the account from here on. Its viewers are no work and are
+    # closed; its executions, shells and sessions are waited for, and only its own.
+    activity.begin_erasure(request.owner_id)
+    await room_manager.close_viewers(request.owner_id)
     coding = coding_installed.service()
     beside = {}
     try:
@@ -226,7 +253,7 @@ async def account_drain_endpoint(
             beside["roots"] = (*DEFAULT_ROOTS, Path(root))
         drain_account(
             request.owner_id,
-            rooms_busy=bool(room_manager.sessions or room_manager.connections),
+            rooms_busy=room_manager.busy_for(request.owner_id),
             **beside,
         )
     except (DrainBlocked, OSError, CodingConfigError):

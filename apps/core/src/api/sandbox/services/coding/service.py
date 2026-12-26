@@ -26,6 +26,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import Any, Awaitable, Callable, Collection, Mapping, Sequence
 
+from sandbox.services.account_drain import activity
 from sandbox.services.isolation import (
     HARDENED_LIMITS,
     IsolationError,
@@ -1194,6 +1195,7 @@ class CodingService:
         sink: Any,
         git_dir: str | None = None,
         seconds: float = TRANSFER_SECONDS,
+        owner_id: str | None = None,
     ) -> int:
         """Run the transfer program in a sandbox of its own; its output goes to ``sink``. A
         clone (phase 2c) also gets its own git socket, mounted alone: its only way out.
@@ -1223,6 +1225,8 @@ class CodingService:
             )
         )
         process = launched.process
+        # Whose sandbox this is, so that another account's drain can run beside it.
+        activity.register_process(owner_id, process)
         watchdog = None
         if launched.accounting_pid:
             watchdog = ResourceWatchdog(
@@ -1305,6 +1309,7 @@ class CodingService:
                     status = await self._transfer(
                         environment,
                         staging,
+                        owner_id=owner_id,
                         read_only=False,
                         config={
                             "action": "import",
@@ -1360,6 +1365,7 @@ class CodingService:
                 status = await self._transfer(
                     environment,
                     directory,
+                    owner_id=owner_id,
                     read_only=True,
                     config={
                         "action": "export",
@@ -1420,6 +1426,7 @@ class CodingService:
                     status = await self._transfer(
                         environment,
                         staging,
+                        owner_id=owner_id,
                         read_only=False,
                         config={
                             "action": "clone",

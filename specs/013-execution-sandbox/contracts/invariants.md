@@ -11,11 +11,11 @@ Aggregates: ExecutionSandbox, SandboxWorkspace, IsolationPolicy.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 11 | 0 | 0 | 11 |
+| aggregate | 12 | 0 | 0 | 12 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 12 | 0 | 0 | 12 |
+| **all** | 13 | 0 | 0 | 13 |
 
-81 test functions prove them, 0 open gaps touch them (11 closed) and 147 mutants are required to be killed.
+86 test functions prove them, 0 open gaps touch them (12 closed) and 154 mutants are required to be killed.
 
 ## Verify
 
@@ -127,6 +127,15 @@ The sandbox container reaches only the API and holds only what the sandbox servi
 - Closed gaps: GAP-49 (high)
 - Mutants: M-SBX11-01 to M-SBX11-12
 
+### INV-SBX-12: aggregate SandboxWorkspace, enforced
+
+An account's drain waits for that account's work only, and removes nothing while that runs. Each execution, shell, background task and sandbox process is counted with the owner it works for. The drain is refused while the drained account has one, or while something runs whose owner is not known, and never for another owner's work, an idle viewer included. From the moment a drain begins, nothing starts for the account, not even for an admission that was answered just before, and its viewers are closed. An admitted execution socket that sends no code within a fixed wait is closed.
+
+- Code: `apps/core/src/api/sandbox/services/account_drain.py::SandboxActivity`, `apps/core/src/api/sandbox/services/account_drain.py::drain_account`, `apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint`, `apps/core/src/api/sandbox/routers/v1.py::websocket_execute`, `apps/core/src/api/sandbox/services/room_manager.py::RoomManager`
+- Tests: `test_sandbox.py::test_a_shell_of_the_drained_account_is_waited_for_and_another_ones_is_not`, `test_sandbox.py::test_a_socket_that_sends_no_code_is_closed_and_holds_nothing`, `test_sandbox.py::test_an_accounts_drain_waits_for_that_accounts_work_only`, `test_sandbox.py::test_an_admission_answered_after_the_drain_began_starts_nothing`, `test_sandbox.py::test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends`
+- Closed gaps: GAP-200 (high)
+- Mutants: M-SBX12-01 to M-SBX12-07
+
 ### PI-14: process across runs, sandbox, enforced
 
 One code execution is one disposable sandbox. Whichever way it ends (it finished, it failed, a limit stopped it, the client left, it was cancelled, it could not start, or the sandbox is unavailable) the process the runtime launched is killed together with its process group while it still runs and is reaped, the runtime's own state is cleaned up exactly once (and not at all when nothing started), the one-off workspace is removed (the workspace of a run is kept for that run), only regular files of the workspace are uploaded and as the owner, the client is told in fixed words (never the text of a failure, a path or a traceback), and the client's socket is closed.
@@ -163,6 +172,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-49 | high | INV-SBX-11, INV-SBX-09 | The sandbox container shared the stack's network and the whole .env | Closed 2026-12-18: every compose file that the platform ships (the platform compose and its packaged copy, the generated one and the dev example) puts the sandbox on `sandbox_network` (internal, shared only with the API), publishes no port of it, lists the variables that the sandbox reads in place of the .env file (the admin key is the only credential among them) and gives the container no added capability and no device. The network also has Docker's isolated gateway mode (Docker Engine 28.0 or later): on a real engine an internal network alone still let a container reach the host's own services through its bridge's address, and with the mode the bridge has none. The CI job `image` checks both compose files on a real engine (`apps/core/tests/sandbox_isolation/container_boundary.py`). | `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`, `test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |
 | GAP-101 | high | INV-SBX-06 | The memory limit of a gVisor sandbox was held to a wrong count | Closed 2026-12-23 (spec 013 T042). Found when the check of a coding Run's work (GAP-97) ran the whole suite of a large project in a session: the session ended at half of its limit. The count was then measured against programs that hold a known amount. A runtime without such a file is charged as before. The change reaches deployments with the next release of the sandbox image. | `test_sandbox.py::test_what_gvisor_keeps_for_its_guest_is_charged_by_the_size_of_its_file` |
 | GAP-131 | high | INV-SBX-06, INV-COD-03 | The memory limit was looked at too seldom in a coding session, and not at all while a workspace was filled | Closed 2026-12-23 (spec 013 T043, spec 016 T162). The watchdog polls memory and workspace apart, each at its own interval, and every transfer has one. A transfer that passes the limit is refused like one that is too large and leaves nothing. The limit itself is as it was, and no setting changes. | `test_sandbox.py::test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory`, `test_coding_agent.py::test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing`, `test_coding_agent.py::test_a_sessions_memory_is_looked_at_every_half_second` |
+| GAP-200 | high | INV-SBX-12 | Any tenant's open socket made every account's erasure drain wait without bound | Closed 2026-12-26 (spec 013 T044): the sandbox counts each execution, shell, task and sandbox process with its owner, the drain waits for the drained account's only, its viewers are closed, nothing starts for it once the drain began, and an execution socket that sends no code is closed after 30 seconds. It reaches a deployment with the next release of the sandbox image. | `test_sandbox.py::test_an_accounts_drain_waits_for_that_accounts_work_only`, `test_sandbox.py::test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |
 | GAP-207 | medium | INV-SBX-10 | The sandbox image held a setuid Firejail and network tools that nothing used | Closed 2026-12-26 (spec 013 T053): the image installs none of them, no file in it or in the root of coding sessions keeps a setuid or setgid bit, and Firejail is installed only with INSTALL_FIREJAIL=true; the image job of sandbox-isolation reads the built image for setuid, setgid and capability-carrying files and for the tools. It reaches a deployment with the next release of the sandbox image. | `test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |
 
 ## Required mutants
@@ -313,6 +323,13 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SBX10-34 | INV-SBX-10 | `apps/core/docker/sandbox/Dockerfile` | The root that coding sessions see keeps the base image's setuid programs. | `test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |
 | M-SBX09-30 | INV-SBX-09 | `.github/workflows/release.yml` | The released sandbox image is built without gVisor again. | `test_no_release_build_leaves_gvisor_out_of_the_image` |
 | M-SBX09-31 | INV-SBX-09 | `.github/workflows/_core.yml` | CI builds and checks the sandbox image without gVisor again. | `test_no_release_build_leaves_gvisor_out_of_the_image` |
+| M-SBX12-01 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Every account's erasure waits for any tenant's open viewer again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
+| M-SBX12-02 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | Any open socket of any owner holds the drain again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
+| M-SBX12-03 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | The drained account's own sandbox is removed from under it. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |
+| M-SBX12-04 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Code admitted before the drain starts after the account's files were removed. | `test_an_admission_answered_after_the_drain_began_starts_nothing` |
+| M-SBX12-05 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | A drain runs while an admitted execution is about to start. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |
+| M-SBX12-06 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | An erased account keeps watching. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
+| M-SBX12-07 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | A socket that sends no code holds its owner's work for ever. | `test_a_socket_that_sends_no_code_is_closed_and_holds_nothing` |
 | M-SBX06-18 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | A command takes several times the limit of its session before anybody looks. | `test_a_sessions_memory_is_looked_at_every_half_second` |
 | M-SBX06-19 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | The look at the memory waits until a workspace of many files has been measured. | `test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory` |
 | M-SBX06-20 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | What unpacks an archive may hold as much memory as the archive asks for. | `test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing[import]` |

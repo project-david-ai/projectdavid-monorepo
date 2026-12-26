@@ -9,6 +9,7 @@ import traceback
 
 from dotenv import load_dotenv
 from fastapi import WebSocket
+from sandbox.services.account_drain import activity
 from sandbox.services.core_artifacts import create_workspace, upload_artifact
 from sandbox.services.isolation import (
     HARDENED_LIMITS,
@@ -198,6 +199,7 @@ class StreamingCodeExecutionHandler:
                 )
             )
             proc = launched.process
+            activity.register_process(user_id, proc)
             self.active_processes[execution_id] = proc
 
             watchdog = None

@@ -167,6 +167,10 @@ class PersistentShellSession:
             return UNAVAILABLE
         return None
 
+    def _spawn(self, coroutine) -> asyncio.Task:
+        """A background task of this session, counted as its owner's work."""
+        return activity.create_task(coroutine, owner_id=self.owner_id)
+
     async def _tell(self, words: str) -> None:
         """End the client's current command with ``words``, so it never waits forever.
 
@@ -174,7 +178,7 @@ class PersistentShellSession:
         so the client reads that output first.
         """
         sent = [
-            activity.create_task(self.room_manager.broadcast(self.room, message))
+            self._spawn(self.room_manager.broadcast(self.room, message))
             for message in (
                 {"type": "shell_error", "thread_id": self.room, "content": words},
                 {"type": "command_complete", "thread_id": self.room},
@@ -183,7 +187,7 @@ class PersistentShellSession:
         await asyncio.gather(*sent, return_exceptions=True)
 
     async def start(self) -> None:
-        await self.room_manager.connect(self.room, self.websocket)
+        await self.room_manager.connect(self.room, self.websocket, self.owner_id)
         await self.room_manager.register_session(self.room, self)
 
         try:
@@ -212,6 +216,7 @@ class PersistentShellSession:
                 )
             )
             self.process = self.launched.process
+            activity.register_process(self.owner_id, self.process)
             logger.info(
                 "Shell started for room %s in the %s runtime.",
                 self.room,
@@ -272,7 +277,7 @@ class PersistentShellSession:
                 )
 
                 # Broadcast command_complete so the SDK knows the harvest is done.
-                activity.create_task(
+                self._spawn(
                     self.room_manager.broadcast(
                         self.room,
                         {
@@ -374,7 +379,7 @@ class PersistentShellSession:
             to_send, self._read_buffer = self._read_buffer, ""
 
         if to_send:
-            activity.create_task(
+            self._spawn(
                 self.room_manager.broadcast(
                     self.room,
                     {
@@ -387,7 +392,7 @@ class PersistentShellSession:
 
         if completion_detected:
             logger.info("Command completion detected in room %s", self.room)
-            activity.create_task(
+            self._spawn(
                 self.room_manager.broadcast(
                     self.room,
                     {
@@ -413,7 +418,7 @@ class PersistentShellSession:
         self._command_bytes = 0
 
         # Visual echo: show the clean command in the terminal
-        activity.create_task(
+        self._spawn(
             self.room_manager.broadcast(
                 self.room,
                 {
@@ -579,7 +584,7 @@ class PersistentShellSession:
             self.room,
             IDLE_TIMEOUT_SECONDS,
         )
-        activity.create_task(self._idle_cleanup())
+        self._spawn(self._idle_cleanup())
 
     async def _idle_cleanup(self) -> None:
         """Harvest first, then tear down — called only from the idle timeout path."""

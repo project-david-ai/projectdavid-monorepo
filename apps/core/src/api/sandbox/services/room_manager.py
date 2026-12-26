@@ -1,9 +1,9 @@
 # src/api/sandbox/services/room_manager.py
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Dict, Optional, Set
+from typing import TYPE_CHECKING, Dict, Optional, Set, Tuple
 
-from fastapi import WebSocket
+from fastapi import WebSocket, status
 
 if TYPE_CHECKING:
     from sandbox.services.shell_session import PersistentShellSession
@@ -24,15 +24,25 @@ class RoomManager:
     def __init__(self):
         self.connections: Dict[str, Set[WebSocket]] = {}
         self.sessions: Dict[str, "PersistentShellSession"] = {}
+        #: Who each connection belongs to, and whether it only watches.
+        self.owners: Dict[WebSocket, Tuple[Optional[str], bool]] = {}
         self._lock = asyncio.Lock()
 
     # ── WebSocket registration ────────────────────────────────────────────
 
-    async def connect(self, room: str, websocket: WebSocket) -> None:
+    async def connect(
+        self,
+        room: str,
+        websocket: WebSocket,
+        owner_id: Optional[str] = None,
+        *,
+        viewer: bool = False,
+    ) -> None:
         async with self._lock:
             if room not in self.connections:
                 self.connections[room] = set()
             self.connections[room].add(websocket)
+            self.owners[websocket] = (owner_id, viewer)
 
     async def disconnect(self, room: str, websocket: WebSocket) -> None:
         async with self._lock:
@@ -40,6 +50,8 @@ class RoomManager:
                 self.connections[room].discard(websocket)
                 if not self.connections[room]:
                     del self.connections[room]
+            if not any(websocket in held for held in self.connections.values()):
+                self.owners.pop(websocket, None)
 
     # ── Session registry ──────────────────────────────────────────────────
 
@@ -77,6 +89,38 @@ class RoomManager:
 
     def get_session(self, room: str) -> Optional["PersistentShellSession"]:
         return self.sessions.get(room)
+
+    # ── Account drain ─────────────────────────────────────────────────────
+
+    async def close_viewers(self, owner_id: str) -> None:
+        """Disconnect the viewers of ``owner_id``: a viewer only watches and is no work, but an
+        account that is erased keeps none."""
+        async with self._lock:
+            viewers = [
+                (room, websocket)
+                for room, held in self.connections.items()
+                for websocket in held
+                if self.owners.get(websocket) == (owner_id, True)
+            ]
+        for room, websocket in viewers:
+            await self.disconnect(room, websocket)
+            try:
+                await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            except Exception:
+                logger.warning("A viewer of an erased account did not close.")
+
+    def busy_for(self, owner_id: str) -> bool:
+        """Whether a shell of ``owner_id``, or one whose owner is not known, is in a room."""
+        sessions = any(
+            getattr(session, "owner_id", None) in (None, owner_id)
+            for session in self.sessions.values()
+        )
+        return sessions or any(
+            self.owners.get(websocket, (None, False))[0] in (None, owner_id)
+            and not self.owners.get(websocket, (None, False))[1]
+            for held in self.connections.values()
+            for websocket in held
+        )
 
     # ── Broadcast ─────────────────────────────────────────────────────────
 

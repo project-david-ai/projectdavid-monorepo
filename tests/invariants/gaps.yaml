@@ -3855,6 +3855,33 @@ gaps:
       tests of its own accord has not been measured with a real model since.
     regression_tests:
       - test_coding_check.py::test_the_model_is_sent_what_an_earlier_releases_test_run_found_and_never_its_call
+  - id: GAP-200
+    severity: high
+    status: closed
+    title: Any tenant's open socket made every account's erasure drain wait without bound
+    invariants: [INV-SBX-12]
+    observed:
+      - apps/core/src/api/sandbox/services/account_drain.py::drain_account
+      - apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint
+    impact: >-
+      The drain refused while any socket or task of any owner existed and while any room had a
+      connection, an idle viewer's included, and an execution socket waited for its first frame
+      with no limit. One tenant could hold every other account's erasure at 409 for as long as
+      it kept a socket open, and a busy service did it without anyone meaning to.
+    remediation: >-
+      Count sockets, tasks and processes per owner, wait for the drained owner's own only, close
+      its viewers, refuse what is admitted after the drain began and bound the wait for the
+      first frame.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 013 T044): the sandbox counts each execution, shell, task and
+      sandbox process with its owner, the drain waits for the drained account's only, its
+      viewers are closed, nothing starts for it once the drain began, and an execution socket
+      that sends no code is closed after 30 seconds. It reaches a deployment with the next
+      release of the sandbox image.
+    regression_tests:
+      - test_sandbox.py::test_an_accounts_drain_waits_for_that_accounts_work_only
+      - test_sandbox.py::test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends
   - id: GAP-207
     severity: medium
     status: closed

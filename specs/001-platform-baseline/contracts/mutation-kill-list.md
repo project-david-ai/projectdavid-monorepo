@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3262 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3269 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1214,6 +1214,13 @@ The list has 3262 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-PI22-32 | PI-22 | `apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py` | The ledger's repair program reads from before its own wait, so what it reads without a lock does not show what the worker's own end wrote. | `test_every_writer_of_a_run_takes_its_rows_in_the_same_order`, `test_no_transaction_of_core_writes_to_a_runs_record_without_the_request` |
 | M-RUN-43 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | The refusal that the engine met is stored as the failure of a Run that its owner cancelled. | `test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run`, `test_a_failure_that_waited_for_the_cancel_is_not_written` |
 | M-RUN-44 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | The write does not wait for the cancel that is under way, so it finds the Run at work and leaves the text of a failure in the cancelled Run. | `test_a_failure_that_waited_for_the_cancel_is_not_written` |
+| M-SBX12-01 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Every account's erasure waits for any tenant's open viewer again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
+| M-SBX12-02 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | Any open socket of any owner holds the drain again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
+| M-SBX12-03 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | The drained account's own sandbox is removed from under it. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |
+| M-SBX12-04 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Code admitted before the drain starts after the account's files were removed. | `test_an_admission_answered_after_the_drain_began_starts_nothing` |
+| M-SBX12-05 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | A drain runs while an admitted execution is about to start. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |
+| M-SBX12-06 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | An erased account keeps watching. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
+| M-SBX12-07 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | A socket that sends no code holds its owner's work for ever. | `test_a_socket_that_sends_no_code_is_closed_and_holds_nothing` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

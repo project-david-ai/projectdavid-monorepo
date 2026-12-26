@@ -3088,3 +3088,289 @@ def test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner(
     assert scoped.errors == []
     assert service.uploads[-1] == (OWNER, "result.csv")
     assert service.tokens == [None, "canary-scoped-token"]
+
+
+# =================================================================================================
+# INV-SBX-12  An account's drain waits for that account's work only
+# =================================================================================================
+
+OTHER = "tenant-b"
+ADMIN = CANARIES["ADMIN_API_KEY"]
+
+
+class Route:
+    """A client's websocket at a route of the sandbox: what it sends, what it is sent."""
+
+    def __init__(self, *messages: str):
+        self.scope = {"subprotocols": ["projectdavid.code.v2"]}
+        self.client_state = SimpleNamespace(name="CONNECTED")
+        self.inbox: asyncio.Queue = asyncio.Queue()
+        for message in messages:
+            self.inbox.put_nowait(message)
+        self.frames: list = []
+        self.closed: list = []
+
+    async def accept(self, subprotocol=None):
+        pass
+
+    async def receive_text(self):
+        return await self.inbox.get()
+
+    async def send_json(self, frame):
+        self.frames.append(frame)
+
+    async def send_text(self, text):
+        self.frames.append({"type": "stdout", "content": text})
+
+    async def close(self, code=1000):
+        self.closed.append(code)
+
+
+@pytest.fixture
+def routes(service, monkeypatch, tmp_path, reaper):
+    """The sandbox's own routes and drain, with Core's answers and the processes stood in for.
+
+    Tokens are ``<owner>``, or ``late:<owner>`` for an admission that Core answers once
+    ``release`` is set. The process namespace check asks what the real one asks: every running
+    sandbox of this test is one that is allowed beside the drain.
+    """
+    from sandbox.routers import v1
+    from sandbox.services.coding import installed
+
+    release = asyncio.Event()
+
+    async def admit(token, *, mode, room=None, role="executor"):
+        owner = token.removeprefix("late:")
+        if token.startswith("late:"):
+            await release.wait()
+        return core_artifacts.SandboxAdmission(owner_id=owner)
+
+    async def admit_owner(token, **kwargs):
+        return (await admit(token, **kwargs)).owner_id
+
+    async def pending(owner):
+        return None
+
+    async def upload(owner, filename, path, **kwargs):
+        return {"id": "file_1", "url": "/files/1", "filename": filename}
+
+    monkeypatch.setattr(v1, "admit_session_context", admit)
+    monkeypatch.setattr(v1, "admit_session", admit_owner)
+    monkeypatch.setattr(v1, "verify_pending_erasure", pending)
+    monkeypatch.setattr(v1, "room_manager", RoomManager())
+    monkeypatch.setenv("ADMIN_API_KEY", ADMIN)
+    monkeypatch.setitem(installed.state, "service", None)
+    monkeypatch.setattr(execution, "upload_artifact", upload)
+    monkeypatch.setattr(shell_session, "upload_artifact", upload)
+    spy = Spy(reaper)
+    monkeypatch.setattr(execution, "create_runtime", lambda: spy)
+    shell = ShellSpy(reaper)
+    monkeypatch.setattr(shell_session, "create_runtime", lambda: shell)
+    monkeypatch.setattr(shell_session, "SESSIONS_BASE_DIR", str(tmp_path / "sessions"))
+    roots = (service.root / "account_executions", tmp_path / "sessions")
+    monkeypatch.setattr(account_drain, "DEFAULT_ROOTS", roots)
+
+    #: Sandboxes that no socket holds, such as the one of a workspace transfer.
+    transfers: list = []
+
+    def running():
+        return {
+            process.pid
+            for process in [*spy.processes, *shell.processes, *transfers]
+            if process.returncode is None
+        }
+
+    monkeypatch.setattr(
+        account_drain,
+        "namespace_idle",
+        lambda proc_root=None, allowed=frozenset(): running() <= set(allowed),
+    )
+    for name in ("work", "processes", "erasing"):
+        getattr(account_drain.activity, name).clear()
+
+    async def drain(owner):
+        return await v1.account_drain_endpoint(
+            v1.AccountDrainRequest(owner_id=owner), x_api_key=ADMIN
+        )
+
+    def files(owner):
+        digest = hashlib.sha256(owner.encode()).hexdigest()
+        return [root / digest for root in roots if (root / digest).exists()]
+
+    yield SimpleNamespace(
+        v1=v1,
+        spy=spy,
+        shell=shell,
+        drain=drain,
+        files=files,
+        release=release,
+        running=running,
+        transfers=transfers,
+    )
+    for name in ("work", "processes", "erasing"):
+        getattr(account_drain.activity, name).clear()
+
+
+async def _wait(condition, seconds=10.0):
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline, "the condition never held"
+        await asyncio.sleep(0.01)
+
+
+def _execute_message(code: str) -> str:
+    return json.dumps({"code": code})
+
+
+def _refused(response: Exception) -> int:
+    return response.value.status_code
+
+
+SLEEPS = "open('mine.txt', 'w').write('x')\nimport time\ntime.sleep(30)\n"
+
+
+@pytest.mark.invariant("INV-SBX-12")
+def test_an_accounts_drain_waits_for_that_accounts_work_only(routes):
+    async def scenario():
+        v1 = routes.v1
+        # B watches a shell room and runs code; A watches one too and has finished files.
+        b_viewer, a_viewer = Route(), Route()
+        watching = [
+            asyncio.create_task(
+                v1.websocket_endpoint(b_viewer, "room-b", False, OTHER, "viewer")
+            ),
+            asyncio.create_task(
+                v1.websocket_endpoint(a_viewer, "room-a", False, OWNER, "viewer")
+            ),
+        ]
+        b_run = Route(_execute_message(SLEEPS))
+        b_task = asyncio.create_task(v1.websocket_execute(b_run, OTHER))
+        await _wait(lambda: routes.files(OTHER) and routes.running())
+        digest = hashlib.sha256(OWNER.encode()).hexdigest()
+        finished = Path.cwd() / "account_executions" / digest / "execution-old"
+        finished.mkdir(parents=True)
+        (finished / "result.txt").write_text("mine")
+
+        answer = await routes.drain(OWNER)
+
+        assert answer == {"owner_id": OWNER, "drained": True}
+        assert not routes.files(OWNER), "the drained account keeps nothing"
+        assert a_viewer.closed and not b_viewer.closed
+        assert routes.running() and routes.files(OTHER), "B's work goes on untouched"
+        assert not b_task.done()
+
+        # While B's own work runs, its drain waits.
+        with pytest.raises(Exception) as blocked:
+            await routes.drain(OTHER)
+        assert _refused(blocked) == 409 and routes.files(OTHER) and routes.running()
+        for process in routes.spy.processes:
+            process.kill()
+        await asyncio.wait_for(b_task, 10)
+        assert await routes.drain(OTHER) == {"owner_id": OTHER, "drained": True}
+        assert not routes.files(OTHER)
+        for task in watching:
+            task.cancel()
+        await asyncio.gather(*watching, return_exceptions=True)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.invariant("INV-SBX-12")
+def test_a_shell_of_the_drained_account_is_waited_for_and_another_ones_is_not(routes):
+    async def scenario():
+        v1 = routes.v1
+        a_shell, b_shell = Route(), Route()
+        tasks = []
+        for socket, owner, room in ((a_shell, OWNER, "room-a"), (b_shell, OTHER, "room-b")):
+            tasks.append(
+                asyncio.create_task(
+                    v1.websocket_endpoint(socket, room, False, owner, "executor")
+                )
+            )
+        await _wait(lambda: len(routes.shell.processes) == 2)
+        with pytest.raises(Exception) as blocked:
+            await routes.drain(OWNER)
+        assert _refused(blocked) == 409 and routes.running()
+        a_shell.inbox.put_nowait(json.dumps({"action": "disconnect"}))
+        await asyncio.wait_for(tasks[0], 10)
+        assert await routes.drain(OWNER) == {"owner_id": OWNER, "drained": True}
+        assert routes.running(), "B's shell goes on"
+        b_shell.inbox.put_nowait(json.dumps({"action": "disconnect"}))
+        await asyncio.wait_for(tasks[1], 10)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.invariant("INV-SBX-12")
+def test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends(routes, reaper):
+    async def scenario():
+        v1 = routes.v1
+        # Admitted, and its code not sent yet: the account's own work all the same.
+        waiting = Route()
+        task = asyncio.create_task(v1.websocket_execute(waiting, OWNER))
+        await _wait(lambda: account_drain.activity.work[OWNER] == 1)
+        with pytest.raises(Exception) as blocked:
+            await routes.drain(OWNER)
+        assert _refused(blocked) == 409
+        waiting.inbox.put_nowait(_execute_message("print(1)"))
+        await asyncio.wait_for(task, 10)
+        # The sandbox of a transfer, which no socket holds, is its owner's too.
+        transfer = await asyncio.create_subprocess_exec(
+            sys.executable, "-c", "import time; time.sleep(30)", start_new_session=True
+        )
+        reaper.leaders.append(transfer.pid)
+        routes.transfers.append(transfer)
+        account_drain.activity.register_process(OTHER, transfer)
+        with pytest.raises(Exception) as blocked:
+            await routes.drain(OTHER)
+        assert _refused(blocked) == 409
+        assert await routes.drain(OWNER) == {"owner_id": OWNER, "drained": True}
+        transfer.kill()
+        await transfer.wait()
+        assert await routes.drain(OTHER) == {"owner_id": OTHER, "drained": True}
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.invariant("INV-SBX-12")
+def test_an_admission_answered_after_the_drain_began_starts_nothing(routes):
+    async def scenario():
+        v1 = routes.v1
+        late_run, late_shell, late_viewer = (
+            Route(_execute_message("print(1)")),
+            Route(),
+            Route(),
+        )
+        tasks = [
+            asyncio.create_task(v1.websocket_execute(late_run, f"late:{OWNER}")),
+            asyncio.create_task(
+                v1.websocket_endpoint(late_shell, "room-a", False, f"late:{OWNER}", "executor")
+            ),
+            asyncio.create_task(
+                v1.websocket_endpoint(late_viewer, "room-a", False, f"late:{OWNER}", "viewer")
+            ),
+        ]
+        await asyncio.sleep(0.05)
+        # Core has not answered yet: the account is drained all the same.
+        assert await routes.drain(OWNER) == {"owner_id": OWNER, "drained": True}
+        routes.release.set()
+        await asyncio.wait_for(asyncio.gather(*tasks), 10)
+        assert not routes.spy.processes and not routes.shell.processes
+        assert not routes.files(OWNER)
+        for socket in (late_run, late_shell, late_viewer):
+            assert socket.closed == [1008]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.invariant("INV-SBX-12")
+def test_a_socket_that_sends_no_code_is_closed_and_holds_nothing(routes, monkeypatch):
+    monkeypatch.setattr(routes.v1, "FIRST_FRAME_SECONDS", 0.2)
+
+    async def scenario():
+        silent = Route()
+        await asyncio.wait_for(routes.v1.websocket_execute(silent, OTHER), 5)
+        assert silent.closed == [1008] and not routes.spy.processes
+        assert not account_drain.activity.work
+
+    asyncio.run(scenario())

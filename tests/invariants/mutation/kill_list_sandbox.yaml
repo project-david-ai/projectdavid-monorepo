@@ -1,0 +1,70 @@
+# Required mutation kill list of the sandbox context: what a second reading of the sandbox
+# service found (spec 013, Phase 3). Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-SBX-12
+  - id: M-SBX12-01
+    invariant: INV-SBX-12
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "            rooms_busy=room_manager.busy_for(request.owner_id),\n"
+        replace: "            rooms_busy=bool(room_manager.sessions or room_manager.connections),\n"
+    tests: [test_sandbox.py::test_an_accounts_drain_waits_for_that_accounts_work_only]
+    rationale: "Every account's erasure waits for any tenant's open viewer again."
+
+  - id: M-SBX12-02
+    invariant: INV-SBX-12
+    file: apps/core/src/api/sandbox/services/account_drain.py
+    edits:
+      - find: "        activity.busy_for(owner_id)\n"
+        replace: "        activity.is_busy()\n"
+    tests: [test_sandbox.py::test_an_accounts_drain_waits_for_that_accounts_work_only]
+    rationale: "Any open socket of any owner holds the drain again."
+
+  - id: M-SBX12-03
+    invariant: INV-SBX-12
+    file: apps/core/src/api/sandbox/services/account_drain.py
+    edits:
+      - find: "            elif owner is not None and owner != owner_id:\n"
+        replace: "            elif owner is not None:\n"
+    tests:
+      - test_sandbox.py::test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends
+    rationale: "The drained account's own sandbox is removed from under it."
+
+  - id: M-SBX12-04
+    invariant: INV-SBX-12
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "    activity.begin_erasure(request.owner_id)\n"
+        replace: ""
+    tests:
+      - test_sandbox.py::test_an_admission_answered_after_the_drain_began_starts_nothing
+    rationale: "Code admitted before the drain starts after the account's files were removed."
+
+  - id: M-SBX12-05
+    invariant: INV-SBX-12
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "    with activity.working(user_id):\n        await _serve_execution(websocket, token, admission, framed_stdout)\n"
+        replace: "    await _serve_execution(websocket, token, admission, framed_stdout)\n"
+    tests:
+      - test_sandbox.py::test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends
+    rationale: "A drain runs while an admitted execution is about to start."
+
+  - id: M-SBX12-06
+    invariant: INV-SBX-12
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "    await room_manager.close_viewers(request.owner_id)\n"
+        replace: ""
+    tests: [test_sandbox.py::test_an_accounts_drain_waits_for_that_accounts_work_only]
+    rationale: "An erased account keeps watching."
+
+  - id: M-SBX12-07
+    invariant: INV-SBX-12
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "                websocket.receive_text(), timeout=FIRST_FRAME_SECONDS\n"
+        replace: "                websocket.receive_text(), timeout=None\n"
+    tests: [test_sandbox.py::test_a_socket_that_sends_no_code_is_closed_and_holds_nothing]
+    rationale: "A socket that sends no code holds its owner's work for ever."

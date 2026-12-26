@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 198 | 1 | 0 | 199 |
+| aggregate | 199 | 1 | 0 | 200 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 227 | 2 | 0 | 229 |
+| **all** | 228 | 2 | 0 | 230 |
 
-1350 test functions prove them, 141 gaps are registered (3 open, 138 closed) and 3262 mutants are required to be killed.
+1355 test functions prove them, 142 gaps are registered (3 open, 139 closed) and 3269 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1074,6 +1074,15 @@ The sandbox container reaches only the API and holds only what the sandbox servi
 - Closed gaps: GAP-49 (high)
 - Mutants: M-SBX11-01 to M-SBX11-12
 
+### INV-SBX-12: aggregate SandboxWorkspace, enforced
+
+An account's drain waits for that account's work only, and removes nothing while that runs. Each execution, shell, background task and sandbox process is counted with the owner it works for. The drain is refused while the drained account has one, or while something runs whose owner is not known, and never for another owner's work, an idle viewer included. From the moment a drain begins, nothing starts for the account, not even for an admission that was answered just before, and its viewers are closed. An admitted execution socket that sends no code within a fixed wait is closed.
+
+- Code: `apps/core/src/api/sandbox/services/account_drain.py::SandboxActivity`, `apps/core/src/api/sandbox/services/account_drain.py::drain_account`, `apps/core/src/api/sandbox/routers/v1.py::account_drain_endpoint`, `apps/core/src/api/sandbox/routers/v1.py::websocket_execute`, `apps/core/src/api/sandbox/services/room_manager.py::RoomManager`
+- Tests: `test_sandbox.py::test_a_shell_of_the_drained_account_is_waited_for_and_another_ones_is_not`, `test_sandbox.py::test_a_socket_that_sends_no_code_is_closed_and_holds_nothing`, `test_sandbox.py::test_an_accounts_drain_waits_for_that_accounts_work_only`, `test_sandbox.py::test_an_admission_answered_after_the_drain_began_starts_nothing`, `test_sandbox.py::test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends`
+- Closed gaps: GAP-200 (high)
+- Mutants: M-SBX12-01 to M-SBX12-07
+
 ### PI-14: process across runs, sandbox, enforced
 
 One code execution is one disposable sandbox. Whichever way it ends (it finished, it failed, a limit stopped it, the client left, it was cancelled, it could not start, or the sandbox is unavailable) the process the runtime launched is killed together with its process group while it still runs and is reaped, the runtime's own state is cleaned up exactly once (and not at all when nothing started), the one-off workspace is removed (the workspace of a run is kept for that run), only regular files of the workspace are uploaded and as the owner, the client is told in fixed words (never the text of a failure, a path or a traceback), and the client's socket is closed.
@@ -2087,4 +2096,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 138 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 139 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

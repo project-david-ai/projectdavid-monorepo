@@ -148,7 +148,7 @@ and takes Core's answer. All tokens are signed with `SANDBOX_AUTH_SECRET` (HS256
 |---|---|---|
 | sandbox `WS /ws/execute` | the code interpreter tool; a holder of a standalone token | one frame `{"code": ...}`, one execution, its output and files, then closes |
 | sandbox `WS /ws/computer?room=&role=&elevated=` | the computer tool (`executor`); a user interface (`viewer`) | the executor gets the room's one shell; a viewer receives the room's frames |
-| sandbox `POST /ws/internal/account-drain` | Core's account erasure, with the admin key | checks with Core that the erasure is pending, ends the owner's coding sessions, removes the owner's workspaces; 409 while the sandbox is busy (T044) |
+| sandbox `POST /ws/internal/account-drain` | Core's account erasure, with the admin key | checks with Core that the erasure is pending, refuses anything new for the account, closes its viewers, ends its coding sessions and removes its workspaces; 409 while an execution, shell, task or sandbox process of the account runs, or one whose owner is not known; another owner's work does not count (INV-SBX-12) |
 | Core `POST /v1/tools/sandbox/authorize` | an API key that may write | a standalone token of 60 s that runs code as its owner and does nothing else (INV-AUT-12) |
 | Core `GET /v1/computer/session?room_id=` | an API key | a viewer ticket of 30 s and `SHELL_SERVER_EXTERNAL_URL` (default `ws://localhost:8000/ws/computer`); the room is checked at admission |
 | Core `POST /v1/internal/sandbox/admission` | the sandbox, with the admin key | the answer for one token: the owner, or 403 `Sandbox access denied.` (503 without the secret) |
@@ -173,7 +173,8 @@ returns the same file, a changed one is refused (409). The `coding` mode is
 - [016 coding agent](../016-coding-agent/spec.md): coding sessions use this context's runtime seam
   and container; their admission, routes and limits are its own.
 - [002 identity access](../002-identity-access/spec.md): account erasure drains the account's
-  workspaces through `drain_account` and is refused while one is left (INV-SBX-07).
+  workspaces through `drain_account` and is refused while one is left (INV-SBX-07), and waits for
+  no other account's work (INV-SBX-12).
 - [008 knowledge](../008-knowledge/spec.md): artifacts are uploaded as the owner's files through
   Core's internal endpoint.
 - [009 tool integration](../009-tool-integration/spec.md): generated code has no network; the
