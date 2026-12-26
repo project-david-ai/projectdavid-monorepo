@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 203 | 1 | 0 | 204 |
+| aggregate | 204 | 1 | 0 | 205 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 232 | 2 | 0 | 234 |
+| **all** | 233 | 2 | 0 | 235 |
 
-1376 test functions prove them, 146 gaps are registered (3 open, 143 closed) and 3304 mutants are required to be killed.
+1377 test functions prove them, 146 gaps are registered (3 open, 143 closed) and 3311 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -941,6 +941,14 @@ What one tenant's training costs the shared service is bounded. A dataset file o
 - Code: `apps/core/src/api/training/services/limits.py::lock_owner`, `apps/core/src/api/training/services/dataset_service.py::create`, `apps/core/src/api/training/services/dataset_service.py::prepare`, `apps/core/src/api/training/services/dataset_service.py::_run_preparation`, `apps/core/src/api/training/services/training_service.py::create_training_job`, `apps/core/src/api/training/services/lease_service.py::release_api_lease`, `apps/core/src/api/training/app.py::lifespan`
 - Tests: `test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read`, `test_training.py::test_a_page_of_any_list_is_bounded`, `test_training.py::test_a_stopping_instance_releases_only_its_own_lease`, `test_training.py::test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations`, `test_training.py::test_preparations_split_off_the_event_loop_and_only_a_few_at_once`
 - Mutants: M-TRN08-01 to M-TRN08-10
+
+### INV-TRN-09: aggregate Dataset, enforced
+
+A tenant's datasets and fine-tuned model records are theirs alone: they read, list, prepare, count and delete only their own, anyone else's is answered like an unknown one and left as it is, and the total of a list is the number of the caller's rows that match it, not the length of the page.
+
+- Code: `apps/core/src/api/training/services/dataset_service.py::get`, `apps/core/src/api/training/services/dataset_service.py::_listed`, `apps/core/src/api/training/services/model_registry_service.py::get_fine_tuned_model`, `apps/core/src/api/training/services/model_registry_service.py::_listed`, `apps/core/src/api/training/routers/datasets_router.py::list_datasets_endpoint`
+- Tests: `test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records`
+- Mutants: M-TRN09-01 to M-TRN09-07
 
 ## Distribution and licensing (`distribution`)
 

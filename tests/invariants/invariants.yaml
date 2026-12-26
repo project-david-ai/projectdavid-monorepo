@@ -1588,6 +1588,22 @@ invariants:
       - apps/core/src/api/training/services/training_service.py::create_training_job
       - apps/core/src/api/training/services/lease_service.py::release_api_lease
       - apps/core/src/api/training/app.py::lifespan
+  - id: INV-TRN-09
+    kind: aggregate
+    context: training
+    aggregate: Dataset
+    rule: >-
+      A tenant's datasets and fine-tuned model records are theirs alone: they read, list,
+      prepare, count and delete only their own, anyone else's is answered like an unknown one and
+      left as it is, and the total of a list is the number of the caller's rows that match it, not
+      the length of the page.
+    status: enforced
+    code:
+      - apps/core/src/api/training/services/dataset_service.py::get
+      - apps/core/src/api/training/services/dataset_service.py::_listed
+      - apps/core/src/api/training/services/model_registry_service.py::get_fine_tuned_model
+      - apps/core/src/api/training/services/model_registry_service.py::_listed
+      - apps/core/src/api/training/routers/datasets_router.py::list_datasets_endpoint
   # ------------------------------------------------------------------ distribution
   - id: INV-DST-01
     kind: aggregate

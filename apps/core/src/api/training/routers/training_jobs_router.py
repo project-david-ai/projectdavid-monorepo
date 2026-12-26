@@ -64,7 +64,7 @@ def list_training_jobs_endpoint(
     )
     return ValidationInterface.TrainingJobList(
         data=[ValidationInterface.TrainingJobRead.model_validate(j) for j in jobs],
-        total=len(jobs),
+        total=service.count_training_jobs(user_id, status_filter),
     )
 
 

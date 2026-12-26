@@ -1134,3 +1134,44 @@ def test_the_disk_preflight_tells_a_tenant_nothing_of_the_server(
     assert refused.value.status_code == 507
     assert refused.value.detail == {"error": "Insufficient storage for training job"}
     assert db.query(TrainingJob).count() == 0
+
+
+# --- INV-TRN-09: a tenant's datasets and fine-tuned model records are theirs alone --------------
+
+
+@pytest.mark.invariant("INV-TRN-09")
+def test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records(db, make):
+    _, client = _training_app(db)
+    owner, other = make.user(), make.user()
+    base = _base(make)
+    records = {}
+    for user, count in ((owner, 3), (other, 2)):
+        datasets = [
+            _dataset(make, user, _file(make, user), status)
+            for status in ["active", "active", "pending"][:count]
+        ]
+        records[user.id] = {
+            "/v1/datasets/": datasets,
+            "/v1/training-jobs/": [_queued_job(make, d) for d in datasets],
+            "/v1/fine-tuned-models/": [_model(make, user, base) for _ in datasets],
+        }
+    key = _key(db, owner)
+
+    for path, mine in records[owner.id].items():
+        page = client.get(path, params={"limit": 1}, headers=key).json()
+        assert len(page["data"]) == 1 and page["total"] == 3, path
+        listed = client.get(path, headers=key).json()
+        assert {row["id"] for row in listed["data"]} == {row.id for row in mine}
+        assert listed["total"] == 3
+    filtered = client.get("/v1/datasets/", params={"status": "pending"}, headers=key)
+    assert filtered.json()["total"] == 1
+
+    for path in ("/v1/datasets/", "/v1/fine-tuned-models/"):
+        theirs = records[other.id][path][0]
+        for method in ("get", "delete"):
+            answered = client.request(method, f"{path}{theirs.id}", headers=key)
+            assert answered.status_code == 404, (method, path)
+        db.expire_all()
+        assert theirs.deleted_at is None
+    prepare = f"/v1/datasets/{records[other.id]['/v1/datasets/'][0].id}/prepare"
+    assert client.post(prepare, headers=key).status_code == 404

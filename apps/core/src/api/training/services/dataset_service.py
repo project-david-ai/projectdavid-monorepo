@@ -238,15 +238,23 @@ class DatasetService:
         limit: int = 50,
         offset: int = 0,
     ) -> List[Dataset]:
+        query = self._listed(user_id, status)
+        return (
+            query.order_by(Dataset.created_at.desc()).offset(offset).limit(limit).all()
+        )
+
+    def count(self, user_id: str, status: Optional[StatusEnum] = None) -> int:
+        """How many datasets of the owner a list with ``status`` pages through."""
+        return self._listed(user_id, status).count()
+
+    def _listed(self, user_id: str, status: Optional[StatusEnum]):
         query = self.db.query(Dataset).filter(
             Dataset.user_id == user_id,
             Dataset.deleted_at.is_(None),
         )
         if status:
             query = query.filter(Dataset.status == status)
-        return (
-            query.order_by(Dataset.created_at.desc()).offset(offset).limit(limit).all()
-        )
+        return query
 
     # ------------------------------------------------------------------
     # Delete — soft + hard

@@ -385,3 +385,66 @@ mutants:
         replace: "                detail={\"error\": \"Insufficient storage for training job\", \"failures\": [r.path for r in failed]},\n"
     tests: [test_training.py::test_the_disk_preflight_tells_a_tenant_nothing_of_the_server]
     rationale: Any tenant reads the server's paths and how full they are.
+
+  - id: M-TRN09-01
+    invariant: INV-TRN-09
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "                Dataset.id == dataset_id,\n                Dataset.user_id == user_id,\n"
+        replace: "                Dataset.id == dataset_id,\n"
+    tests: [test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records]
+    rationale: A tenant reads, prepares and deletes another's dataset by its id.
+
+  - id: M-TRN09-02
+    invariant: INV-TRN-09
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "            Dataset.user_id == user_id,\n            Dataset.deleted_at.is_(None),\n"
+        replace: "            Dataset.deleted_at.is_(None),\n"
+    tests: [test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records]
+    rationale: A tenant's list shows everyone's datasets.
+
+  - id: M-TRN09-03
+    invariant: INV-TRN-09
+    file: apps/core/src/api/training/services/model_registry_service.py
+    edits:
+      - find: "            query = query.filter(FineTunedModel.user_id == user_id)\n"
+        replace: "            pass\n"
+    tests: [test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records]
+    rationale: A tenant reads and deletes another's model by its id.
+
+  - id: M-TRN09-04
+    invariant: INV-TRN-09
+    file: apps/core/src/api/training/services/model_registry_service.py
+    edits:
+      - find: "            FineTunedModel.user_id == user_id,\n            FineTunedModel.deleted_at.is_(None),\n"
+        replace: "            FineTunedModel.deleted_at.is_(None),\n"
+    tests: [test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records]
+    rationale: A tenant's list shows everyone's models.
+
+  - id: M-TRN09-05
+    invariant: INV-TRN-09
+    file: apps/core/src/api/training/routers/datasets_router.py
+    edits:
+      - find: "        total=service.count(user_id, status_filter),\n"
+        replace: "        total=len(datasets),\n"
+    tests: [test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records]
+    rationale: The total of datasets is the page's length.
+
+  - id: M-TRN09-06
+    invariant: INV-TRN-09
+    file: apps/core/src/api/training/routers/training_jobs_router.py
+    edits:
+      - find: "        total=service.count_training_jobs(user_id, status_filter),\n"
+        replace: "        total=len(jobs),\n"
+    tests: [test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records]
+    rationale: The total of jobs is the page's length.
+
+  - id: M-TRN09-07
+    invariant: INV-TRN-09
+    file: apps/core/src/api/training/routers/fine_tuned_models_router.py
+    edits:
+      - find: "        total=service.count_fine_tuned_models(user_id),\n"
+        replace: "        total=len(models),\n"
+    tests: [test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records]
+    rationale: The total of models is the page's length.

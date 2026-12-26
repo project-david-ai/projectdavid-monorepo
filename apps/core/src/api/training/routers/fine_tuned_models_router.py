@@ -45,7 +45,7 @@ def list_models_endpoint(
     models = service.list_fine_tuned_models(user_id, limit, offset)
     return ValidationInterface.FineTunedModelList(
         data=[ValidationInterface.FineTunedModelRead.model_validate(m) for m in models],
-        total=len(models),
+        total=service.count_fine_tuned_models(user_id),
     )
 
 

@@ -222,8 +222,8 @@ yet; "not kept" names the task.
   records; an owner holds at most 10 unfinished jobs and 2 running preparations (429); a page is at
   most 200 rows. The operator may change the first four (`TRAINING_MAX_DATASET_BYTES`,
   `TRAINING_MAX_DATASET_RECORDS`, `TRAINING_MAX_UNFINISHED_JOBS`, `TRAINING_MAX_PREPARATIONS`).
-  Invariant: INV-TRN-08 (since 2026-12-26). A list's `total` counts the matching rows (not kept:
-  T016).
+  Invariant: INV-TRN-08 (since 2026-12-26). A list's `total` counts the caller's matching rows
+  (INV-TRN-09).
 - **FR-012** (deleted models): A fine-tuned model that its owner deleted MUST NOT be served:
   the deletion takes its deployments down, the resolver answers it like an unknown model and the
   model server cancels a deployment whose model is deleted. Invariant: INV-TRN-03.

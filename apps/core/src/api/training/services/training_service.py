@@ -250,18 +250,28 @@ class TrainingService:
         limit: int = 50,
         offset: int = 0,
     ) -> List[TrainingJob]:
-        query = self.db.query(TrainingJob).filter(
-            TrainingJob.user_id == user_id,
-            TrainingJob.deleted_at.is_(None),
-        )
-        if status:
-            query = query.filter(TrainingJob.status == status)
+        query = self._listed(user_id, status)
         return (
             query.order_by(TrainingJob.created_at.desc())
             .offset(offset)
             .limit(limit)
             .all()
         )
+
+    def count_training_jobs(
+        self, user_id: str, status: Optional[StatusEnum] = None
+    ) -> int:
+        """How many jobs of the owner a list with ``status`` pages through."""
+        return self._listed(user_id, status).count()
+
+    def _listed(self, user_id: str, status: Optional[StatusEnum]):
+        query = self.db.query(TrainingJob).filter(
+            TrainingJob.user_id == user_id,
+            TrainingJob.deleted_at.is_(None),
+        )
+        if status:
+            query = query.filter(TrainingJob.status == status)
+        return query
 
     # ------------------------------------------------------------------
     # Job lifecycle

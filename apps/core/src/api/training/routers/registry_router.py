@@ -145,7 +145,7 @@ def list_base_models(
     items = service.list_base_models(limit=limit, offset=offset)
     return BaseModelList(
         items=[BaseModelRead.model_validate(m) for m in items],
-        total=len(items),
+        total=service.count_base_models(),
         limit=limit,
         offset=offset,
     )

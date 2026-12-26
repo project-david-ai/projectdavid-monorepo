@@ -77,12 +77,13 @@ def list_datasets_endpoint(
                 status_code=422, detail=f"Invalid status value '{status}'."
             )
 
-    datasets = DatasetService(db).list(
+    service = DatasetService(db)
+    datasets = service.list(
         user_id=user_id, status=status_filter, limit=limit, offset=offset
     )
     return ValidationInterface.DatasetList(
         data=[ValidationInterface.DatasetRead.model_validate(d) for d in datasets],
-        total=len(datasets),
+        total=service.count(user_id, status_filter),
     )
 
 

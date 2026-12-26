@@ -205,15 +205,20 @@ class ModelRegistryService:
     ) -> List[FineTunedModel]:
         """Return paginated fine-tuned models for a user."""
         return (
-            self.db.query(FineTunedModel)
-            .filter(
-                FineTunedModel.user_id == user_id,
-                FineTunedModel.deleted_at.is_(None),
-            )
+            self._listed(user_id)
             .order_by(FineTunedModel.created_at.desc())
             .offset(offset)
             .limit(limit)
             .all()
+        )
+
+    def count_fine_tuned_models(self, user_id: str) -> int:
+        return self._listed(user_id).count()
+
+    def _listed(self, user_id: str):
+        return self.db.query(FineTunedModel).filter(
+            FineTunedModel.user_id == user_id,
+            FineTunedModel.deleted_at.is_(None),
         )
 
     def get_fine_tuned_model(

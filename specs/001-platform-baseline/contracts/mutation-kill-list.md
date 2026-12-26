@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3304 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3311 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1329,6 +1329,13 @@ The list has 3304 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-TRN03-04 | INV-TRN-03 | `apps/core/src/api/training/services/model_registry_service.py` | Deleting a model leaves it deployed and holding its GPU. | `test_deleting_a_fine_tuned_model_takes_its_deployments_down` |
 | M-TRN03-05 | INV-TRN-03 | `apps/core/src/api/training/inference_worker.py` | A model deleted by any other way stays served by the model server. | `test_the_model_server_takes_a_deleted_models_deployment_down` |
 | M-ARC03-90 | INV-ARC-03 | `apps/core/src/api/training/services/training_service.py` | Any tenant reads the server's paths and how full they are. | `test_the_disk_preflight_tells_a_tenant_nothing_of_the_server` |
+| M-TRN09-01 | INV-TRN-09 | `apps/core/src/api/training/services/dataset_service.py` | A tenant reads, prepares and deletes another's dataset by its id. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
+| M-TRN09-02 | INV-TRN-09 | `apps/core/src/api/training/services/dataset_service.py` | A tenant's list shows everyone's datasets. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
+| M-TRN09-03 | INV-TRN-09 | `apps/core/src/api/training/services/model_registry_service.py` | A tenant reads and deletes another's model by its id. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
+| M-TRN09-04 | INV-TRN-09 | `apps/core/src/api/training/services/model_registry_service.py` | A tenant's list shows everyone's models. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
+| M-TRN09-05 | INV-TRN-09 | `apps/core/src/api/training/routers/datasets_router.py` | The total of datasets is the page's length. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
+| M-TRN09-06 | INV-TRN-09 | `apps/core/src/api/training/routers/training_jobs_router.py` | The total of jobs is the page's length. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
+| M-TRN09-07 | INV-TRN-09 | `apps/core/src/api/training/routers/fine_tuned_models_router.py` | The total of models is the page's length. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
 | M-WLD01-01 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | Any service of the project, the sandbox too, is handed the API's credentials. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-02 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A privileged container, which can become any other, is served. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-03 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A process of a container nested inside another is taken for the outer one. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
