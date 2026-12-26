@@ -6,10 +6,9 @@
 
 **Status**: Implemented. An Assistant that has Agent Mode on gets a harness around every Run that it
 starts: one worker at a time, a record of every step, a checkpoint at every turn boundary, a way to
-stop that works from any process, and an explicit end. Ordinary chat is not changed. All nine
-registered gaps of this context are closed (GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73, GAP-74 and
-GAP-121). A second reading of the code (2026-12-26, `dev` at e0e16e4) found two shortfalls that are
-not yet registered; they are under Edge Cases, with their tasks in [tasks.md](tasks.md), Phase 11.
+stop that works from any process, and an explicit end. Ordinary chat is not changed. All eleven
+registered gaps of this context are closed (GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73, GAP-74,
+GAP-121, and GAP-208 and GAP-209, which a second reading of the code found on 2026-12-26).
 The decisions that belong to the maintainer are listed in [research.md](research.md).
 
 **Input**: The feature request "Project David Agent Harness" (from the short-term deliverable "Agent
@@ -313,9 +312,10 @@ only has to be shown, safely.
   where "later" means after the last reply that asked for the call's id, since some providers use
   an id again. A call that waits for its client is not answered, and a second takeover writes
   nothing twice (INV-HRN-09; GAP-208 closed).
-- **A recovery scan over many waiting Runs** (from `dev` at e0e16e4). The recovery program takes the
-  oldest running attempts up to its `--limit` (500) and only then keeps the stalled ones, so Runs
-  that wait for their clients can fill the window and hide every lost one (T037).
+- **A recovery scan over many waiting Runs.** An attempt handed back to a client waits with no time
+  limit, so such attempts become the oldest of all. The scan leaves them out in its query and counts
+  its `--limit` over the stalled Runs only, so they cannot hide a lost worker (INV-HRN-05; GAP-209
+  closed).
 
 ## Requirements *(mandatory)*
 
@@ -387,12 +387,12 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All eleven invariants of the context (`INV-HRN-01` to `INV-HRN-10`, `PI-15`) are proved
-  by at least one test (77 test functions, 185 cases, 73 of them on a MySQL server, none an expected
+  by at least one test (84 test functions, 192 cases, 73 of them on a MySQL server, none an expected
   failure); checked by `test_registry.py`.
-- **SC-002**: All 111 required harness mutants are killed, as an unprivileged user as in CI; checked
+- **SC-002**: All 117 required harness mutants are killed, as an unprivileged user as in CI; checked
   by `python mutation/run_kill_list.py --context harness` (CI runs the kill list nightly).
 - **SC-003**: GAP-27 (high), GAP-28 (high), GAP-29 (medium) and GAP-30 (medium), and what was found
-  later (GAP-65, GAP-73 and GAP-74, high, and GAP-71 and GAP-121, medium), are closed with regression tests and
+  later (GAP-65, GAP-73 and GAP-74, high, and GAP-71 and GAP-121, medium), and GAP-208 and GAP-209 (medium), are closed with regression tests and
   required mutants; no gap of the context is open and none is encoded as a strict expected failure.
 - **SC-004**: Ordinary chat is the same: every other test of the invariant suite (run as a whole,
   including the rest of the context suites) passes unchanged, and so do the Core unit tests. Four

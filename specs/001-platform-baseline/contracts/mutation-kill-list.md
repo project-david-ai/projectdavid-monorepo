@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3292 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3294 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1244,6 +1244,8 @@ The list has 3292 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-HRN09-13 | INV-HRN-09 | `apps/core/src/api/entities_api/harness/session.py` | Only the calls that have an open Action are answered, so a call of the same reply that had none is left. | `test_a_call_for_which_no_action_was_made_is_answered` |
 | M-HRN09-14 | INV-HRN-09 | `apps/core/src/api/entities_api/harness/session.py` | An answer of an earlier call with the same id is taken for the answer of the later one. | `test_an_earlier_answer_of_the_same_call_id_does_not_stand_for_a_later_call` |
 | M-HRN09-15 | INV-HRN-09 | `apps/core/src/api/entities_api/harness/session.py` | A recovery answers the call that still waits for its client. | `test_a_call_that_waits_for_its_client_is_left_unanswered` |
+| M-HRN05-12 | INV-HRN-05 | `apps/core/src/api/entities_api/daemons/agent_run_recovery.py` | The scan cuts the attempts before it leaves out the ones that wait for their clients, which are the oldest, so a lost worker behind them is never listed. | `test_runs_that_wait_for_their_clients_do_not_hide_a_lost_worker` |
+| M-HRN05-13 | INV-HRN-05 | `apps/core/src/api/entities_api/daemons/agent_run_recovery.py` | A pass of the recovery program takes more Runs than it was told to. | `test_runs_that_wait_for_their_clients_do_not_hide_a_lost_worker` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

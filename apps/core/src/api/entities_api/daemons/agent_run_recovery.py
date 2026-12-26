@@ -26,9 +26,10 @@ from typing import List, Optional
 from projectdavid_common.validation import StatusEnum
 from projectdavid_orm.projectdavid_orm.execution_ledger import (
     ExecutionActor,
+    ExecutionEvent,
     RunExecutionEpoch,
 )
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
@@ -67,26 +68,43 @@ def scan(
     limit: int = 500,
     now: Optional[int] = None,
 ) -> List[Stalled]:
-    """The Agent Mode Runs that no worker has renewed for ``older_than_seconds``."""
+    """At most ``limit`` Agent Mode Runs that no worker has renewed for ``older_than_seconds``.
+
+    The attempts that were handed back to a client wait with no time limit, so they are the
+    oldest ones of all: they are left out by the query, before anything is counted.
+    """
     current = int(time.time()) if now is None else now
     older_than = max(int(older_than_seconds), lease.stall_seconds())
-    epochs = (
-        db.execute(
-            select(RunExecutionEpoch)
-            .join(ExecutionActor, ExecutionActor.epoch_id == RunExecutionEpoch.id)
-            .where(
-                ExecutionActor.slot == v.ACTOR_SLOT,
-                RunExecutionEpoch.state.in_(sorted(v.ACTIVE_EPOCH_STATES)),
-                RunExecutionEpoch.run_id == RunExecutionEpoch.root_run_id,
-            )
-            .order_by(RunExecutionEpoch.last_seen_at)
-            .limit(limit)
+    handed_back = (
+        select(ExecutionEvent.event_type)
+        .where(
+            ExecutionEvent.epoch_id == RunExecutionEpoch.id,
+            ExecutionEvent.event_type.in_(sorted(v.SESSION_EVENTS)),
         )
-        .scalars()
-        .all()
+        .order_by(ExecutionEvent.id.desc())
+        .limit(1)
+        .correlate(RunExecutionEpoch)
+        .scalar_subquery()
     )
+    epochs = db.execute(
+        select(RunExecutionEpoch)
+        .join(ExecutionActor, ExecutionActor.epoch_id == RunExecutionEpoch.id)
+        .where(
+            ExecutionActor.slot == v.ACTOR_SLOT,
+            RunExecutionEpoch.state.in_(sorted(v.ACTIVE_EPOCH_STATES)),
+            RunExecutionEpoch.run_id == RunExecutionEpoch.root_run_id,
+            func.coalesce(
+                RunExecutionEpoch.last_seen_at, RunExecutionEpoch.created_at, 0
+            )
+            <= current - older_than,
+            func.coalesce(handed_back, "") != v.SESSION_RELEASED,
+        )
+        .order_by(RunExecutionEpoch.last_seen_at)
+    ).scalars()
     found: List[Stalled] = []
     for epoch in epochs:
+        if len(found) >= limit:
+            break
         run = db.get(Run, epoch.run_id)
         if run is None or run.status in TERMINAL_RUN_STATUSES:
             continue
@@ -154,7 +172,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Close a Run only when no worker has renewed it for this long "
         "(never less than the stall window of the lease)",
     )
-    parser.add_argument("--limit", type=int, default=500)
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=500,
+        help="At most this many stalled Runs in one pass",
+    )
     args = parser.parse_args(argv)
     if args.older_than_seconds <= 0 or args.limit <= 0:
         parser.error("--older-than-seconds and --limit must be positive")

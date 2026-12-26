@@ -282,3 +282,23 @@ mutants:
         replace: "                if True\n"
     tests: [test_agent_harness.py::test_a_call_that_waits_for_its_client_is_left_unanswered]
     rationale: A recovery answers the call that still waits for its client.
+
+  - id: M-HRN05-12
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/daemons/agent_run_recovery.py
+    edits:
+      - find: "            func.coalesce(handed_back, \"\") != v.SESSION_RELEASED,\n"
+        replace: ""
+      - find: "        .order_by(RunExecutionEpoch.last_seen_at)\n"
+        replace: "        .order_by(RunExecutionEpoch.last_seen_at)\n        .limit(limit)\n"
+    tests: [test_agent_harness.py::test_runs_that_wait_for_their_clients_do_not_hide_a_lost_worker]
+    rationale: The scan cuts the attempts before it leaves out the ones that wait for their clients, which are the oldest, so a lost worker behind them is never listed.
+
+  - id: M-HRN05-13
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/daemons/agent_run_recovery.py
+    edits:
+      - find: "        if len(found) >= limit:\n            break\n"
+        replace: ""
+    tests: [test_agent_harness.py::test_runs_that_wait_for_their_clients_do_not_hide_a_lost_worker]
+    rationale: A pass of the recovery program takes more Runs than it was told to.

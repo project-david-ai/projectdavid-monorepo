@@ -489,6 +489,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-205 | medium | closed 2026-12-26 | XII | INV-SBX-15 | Files that were not returned vanished without a word, and uploads had no bound |
 | GAP-207 | medium | closed 2026-12-26 | IX | INV-SBX-10 | The sandbox image held a setuid Firejail and network tools that nothing used |
 | GAP-208 | medium | closed 2026-12-26 | X | INV-HRN-09 | A takeover left calls of the lost worker without an answer |
+| GAP-209 | medium | closed 2026-12-26 | X | INV-HRN-05 | The recovery program could miss every lost worker behind Runs that wait for their clients |
 | GAP-217 | medium | closed 2026-12-26 | V | INV-DST-03 | The generated `.env` was readable by other users of the host and its secrets were printed |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |

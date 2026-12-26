@@ -2287,6 +2287,29 @@ def test_the_recovery_program_only_lists_until_it_is_told_to_apply(db, make, cap
     assert _status(db.get(Run, bundle.run.id)) == "failed"
 
 
+@pytest.mark.invariant("INV-HRN-05")
+def test_runs_that_wait_for_their_clients_do_not_hide_a_lost_worker(db, make):
+    from src.api.entities_api.daemons import agent_run_recovery as recovery
+
+    for _ in range(3):  # handed back long ago: they are the oldest attempts of all
+        waiting = _bundle(make)
+        handed = asyncio.run(open_session(waiting.run.id, budget=200)).session
+        asyncio.run(handed.release("action_required"))
+        _age_lease(db, handed.epoch_id, 100_000)
+    lost = []
+    for age in (8000, 7200):
+        bundle = _bundle(make)
+        session = asyncio.run(open_session(bundle.run.id, budget=200)).session
+        _age_lease(db, session.epoch_id, age)
+        lost.append(bundle.run.id)
+
+    found = recovery.scan(db, older_than_seconds=3600, limit=3)
+    assert [s.run_id for s in found] == lost
+    # one pass still takes no more than it is told to
+    assert [s.run_id for s in recovery.scan(db, older_than_seconds=3600, limit=1)] == lost[:1]
+    assert recovery.close(lost[0], older_than_seconds=3600) is True
+
+
 # =================================================================================================
 # INV-HRN-09  After a takeover every call of the Run has its answer
 # =================================================================================================

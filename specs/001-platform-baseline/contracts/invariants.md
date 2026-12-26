@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 231 | 2 | 0 | 233 |
 
-1374 test functions prove them, 148 gaps are registered (3 open, 145 closed) and 3292 mutants are required to be killed.
+1375 test functions prove them, 149 gaps are registered (3 open, 146 closed) and 3294 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1164,9 +1164,9 @@ A checkpoint is durable and can be checked. Each turn boundary of an Agent Mode 
 No Agent Mode Run ends silently. Whichever way the engine stops (an answer, an empty reply, a provider failure, a tool that died, the turn budget, a lost worker) the Run is in a status of the existing lifecycle: terminal with a fixed text and a machine-readable reason code (empty_reply, reply_cut_off, reply_broken, reply_withheld, model_away, billing_away, unverified, internal_error, max_turns, worker_lost, run_failed), or waiting for its client. A Run that ends without completing leaves no Action open, and nothing that the provider or a tool said reaches the client, the Run or the ledger. The turn budget belongs to the Run, not to the call: the turns of every call of the Run count against it. A Run whose worker was lost and that nobody continues is failed by the recovery program, with the reason code worker_lost.
 
 - Code: `apps/core/src/api/entities_api/harness/hooks.py::run_transitioned`, `apps/core/src/api/entities_api/harness/hooks.py::_close_unresolved`, `apps/core/src/api/entities_api/harness/recorder.py::failure_code`, `apps/core/src/api/entities_api/harness/session.py::_open`, `apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close`, `apps/core/src/api/entities_api/daemons/agent_run_recovery.py::scan`, `apps/core/src/api/entities_api/utilities/safe_errors.py`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore`
-- Tests: `test_agent_harness.py::test_a_run_whose_worker_was_lost_and_that_nobody_continues_is_failed_with_its_reason`, `test_agent_harness.py::test_an_action_that_a_dead_tool_left_open_is_closed_with_its_run`, `test_agent_harness.py::test_an_agent_run_that_the_engine_has_left_is_ended_or_waits_for_its_client`, `test_agent_harness.py::test_every_way_an_agent_run_fails_is_an_explicit_status_with_a_reason_code`, `test_agent_harness.py::test_the_recovery_program_only_lists_until_it_is_told_to_apply`, `test_agent_harness.py::test_the_turn_budget_belongs_to_the_run_and_not_to_the_call`, `test_agent_harness.py::test_what_the_provider_or_a_tool_said_reaches_neither_the_client_nor_the_record`
-- Closed gaps: GAP-29 (medium), GAP-30 (medium)
-- Mutants: M-HRN05-01 to M-HRN05-11
+- Tests: `test_agent_harness.py::test_a_run_whose_worker_was_lost_and_that_nobody_continues_is_failed_with_its_reason`, `test_agent_harness.py::test_an_action_that_a_dead_tool_left_open_is_closed_with_its_run`, `test_agent_harness.py::test_an_agent_run_that_the_engine_has_left_is_ended_or_waits_for_its_client`, `test_agent_harness.py::test_every_way_an_agent_run_fails_is_an_explicit_status_with_a_reason_code`, `test_agent_harness.py::test_runs_that_wait_for_their_clients_do_not_hide_a_lost_worker`, `test_agent_harness.py::test_the_recovery_program_only_lists_until_it_is_told_to_apply`, `test_agent_harness.py::test_the_turn_budget_belongs_to_the_run_and_not_to_the_call`, `test_agent_harness.py::test_what_the_provider_or_a_tool_said_reaches_neither_the_client_nor_the_record`
+- Closed gaps: GAP-29 (medium), GAP-30 (medium), GAP-209 (medium)
+- Mutants: M-HRN05-01 to M-HRN05-13
 
 ### INV-HRN-06: aggregate AgentSession, enforced
 
@@ -2123,4 +2123,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 145 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 146 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
