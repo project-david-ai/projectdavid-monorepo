@@ -1578,7 +1578,7 @@ invariants:
       fails its preparation; preparation validates off the event loop, a few at a time; a tenant
       holds at most the stated number of unfinished jobs and of running preparations; a list
       answers with at most 200 rows; and an instance releases the master lease only while it
-      holds it.
+      holds it, and stops when it has lost it.
     status: enforced
     code:
       - apps/core/src/api/training/services/limits.py::lock_owner
@@ -1588,6 +1588,7 @@ invariants:
       - apps/core/src/api/training/services/training_service.py::create_training_job
       - apps/core/src/api/training/services/lease_service.py::release_api_lease
       - apps/core/src/api/training/app.py::lifespan
+      - apps/core/src/api/training/app.py::cluster_maintenance_loop
   - id: INV-TRN-09
     kind: aggregate
     context: training
@@ -1604,6 +1605,33 @@ invariants:
       - apps/core/src/api/training/services/model_registry_service.py::get_fine_tuned_model
       - apps/core/src/api/training/services/model_registry_service.py::_listed
       - apps/core/src/api/training/routers/datasets_router.py::list_datasets_endpoint
+  - id: INV-TRN-10
+    kind: aggregate
+    context: training
+    aggregate: InferenceDeployment
+    rule: >-
+      At most one deployment holds the GPU. An activation is refused while a deployment is
+      pending, active or cancelling, two that arrive at once are serialised, and a teardown is
+      reported cancelled only when Ray Serve no longer holds it and its GPU is free.
+    status: enforced
+    code:
+      - apps/core/src/api/training/services/activation.py::blocking_deployments
+      - apps/core/src/api/training/services/deployment_service.py::_ensure_activation_allowed
+      - apps/core/src/api/training/services/model_registry_service.py::_hold_the_gpu
+      - apps/core/src/api/training/inference_worker.py::reconcile
+  - id: INV-TRN-11
+    kind: aggregate
+    context: training
+    aggregate: TrainingJob
+    rule: >-
+      A training job is created only over an active dataset of its owner and a base model in the
+      local cache, and one whose queue push fails is failed; a dataset is not deleted while it is
+      prepared or while a job of it has not ended.
+    status: enforced
+    code:
+      - apps/core/src/api/training/services/training_service.py::create_training_job
+      - apps/core/src/api/training/services/training_service.py::_enqueue
+      - apps/core/src/api/training/services/dataset_service.py::_assert_deletable
   # ------------------------------------------------------------------ distribution
   - id: INV-DST-01
     kind: aggregate

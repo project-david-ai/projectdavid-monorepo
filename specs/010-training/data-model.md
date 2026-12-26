@@ -4,7 +4,7 @@ Reverse-engineered from `packages/orm` (`models.py`), `packages/common` (`traini
 and Core's `training/services/training_service.py`; the sections on datasets, the base-model
 catalogue, deployments, status changes and Redis keys were reverse engineered from `dev` at e0e16e4
 (2026-12-26). Invariant ids refer to [contracts/invariants.md](contracts/invariants.md). A task id
-(T…) names a place where the code does not keep the rule beside it ([tasks.md](tasks.md)).
+(GAP…) names a closed finding ([tasks.md](tasks.md)).
 
 ## Aggregates
 
@@ -13,7 +13,7 @@ catalogue, deployments, status changes and Redis keys were reverse engineered fr
 | Field | Meaning | Rule |
 |---|---|---|
 | `id`, `user_id` | identity and owner | visible and cancellable only by the owner; others get 404 (INV-TRN-01) |
-| `dataset_id`, `base_model`, `framework`, `config` | what to train | the dataset is the owner's and `active` at creation; `config` holds the resolved execution plan, not the request |
+| `dataset_id`, `base_model`, `framework`, `config` | what to train | the dataset is the owner's and `active` at creation (INV-TRN-11); `config` holds the resolved execution plan, not the request |
 | `status` | `queued`, `in_progress`, `cancelling`, `cancelled`, `completed`, `failed` | cancellation never rewrites `completed` or `failed` (INV-TRN-02) |
 | `started_at`, `completed_at`, `failed_at`, `cancelled_at` | lifecycle clocks | a finished job never gets `cancelled_at` (INV-TRN-02) |
 | `last_error`, `metrics`, `output_path`, `node_id` | results and placement | `last_error` holds a fixed message, never the text of an exception (INV-ARC-03; GAP-18 closed 2026-12-12) |
@@ -27,7 +27,7 @@ catalogue, deployments, status changes and Redis keys were reverse engineered fr
 | `training_job_id`, `base_model` | where it came from | |
 | `hf_repo`, `storage_path`, `vllm_model_id` | where its weights are and how vLLM names it | |
 | `status`, `is_active`, `node_id` | lifecycle and placement | |
-| `created_at`, `updated_at`, `deleted_at` | clocks and soft deletion | a soft-deleted model is not served (T014) |
+| `created_at`, `updated_at`, `deleted_at` | clocks and soft deletion | a soft-deleted model is not served (INV-TRN-03) |
 
 An inference deployment (`inference_deployments`) that names it in `fine_tuned_model_id` serves
 it. The resolver matches such a deployment by the model's id, its own id, its base model or the
@@ -69,9 +69,10 @@ and deployments once nothing works for it (INV-TRN-07).
 
 ## Other tables of the training application
 
-No invariant is catalogued for these yet.
+### Dataset (root, table `datasets`)
 
-### Dataset (table `datasets`)
+A dataset is its owner's alone (INV-TRN-09), its preparation is bounded (INV-TRN-08) and it is not
+deleted while it is in use (INV-TRN-11).
 
 | Field | Meaning | Rule |
 |---|---|---|
@@ -88,7 +89,9 @@ No invariant is catalogued for these yet.
 `is_multimodal`, `endpoint`, `created_at`. Written only by administrators, read by any
 authenticated user. It has no owner.
 
-### InferenceDeployment (table `inference_deployments`)
+### InferenceDeployment (root, table `inference_deployments`)
+
+Only an administrator changes what is served (INV-TRN-05).
 
 | Field | Meaning | Rule |
 |---|---|---|
@@ -101,8 +104,9 @@ authenticated user. It has no owner.
 An administrator creates a row as `pending`. The inference worker's reconciler turns `pending` rows
 into Ray Serve applications and `active` ones back to `pending` when their application is gone, and
 marks a `cancelling` row `cancelled` only when Ray Serve no longer holds it and its GPU is free. At
-most one row may be `pending`, `active` or `cancelling` at an activation; the check takes no lock
-(T017).
+most one row is `pending`, `active` or `cancelling` at an activation, which holds the base models'
+rows while it checks and inserts (INV-TRN-10). The reconciler also cancels the deployment of a model
+that is deleted (INV-TRN-03).
 
 ## Redis keys and files
 
@@ -122,5 +126,5 @@ most one row may be `pending`, `active` or `cancelling` at an activation; the ch
 | Knowledge ([008](../008-knowledge/spec.md)) | A dataset names a file that its owner uploaded through the Files API (INV-TRN-04) |
 | Inference accounting ([007](../007-inference-accounting/spec.md)) | Downstream: the OpenAI-compatible route serves a fine-tuned model to its owner only, through the shared resolver (INV-INF-13, INV-TRN-03) |
 
-Related entities without catalogued invariants yet: Dataset, BaseModel and InferenceDeployment
+Related entities without catalogued invariants yet: BaseModel
 (above), and the legacy ComputeNode and GPUAllocation, which Ray's own scheduling replaced.

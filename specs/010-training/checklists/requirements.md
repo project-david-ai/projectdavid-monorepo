@@ -23,15 +23,13 @@ quality. It does not mean implementation work is complete.
 
 ## Requirement completeness
 
-- [ ] CHK005 Every functional requirement names the invariant that makes it testable
-  (FR-004 to FR-013 have none yet; their tasks are in [tasks.md](../tasks.md), Phase 4)
-- [ ] CHK006 Acceptance scenarios state the outcomes the tests assert
-  (User Stories 4 to 6 have no tests yet)
+- [x] CHK005 Every functional requirement names the invariant that makes it testable
+- [x] CHK006 Acceptance scenarios state the outcomes the tests assert
 - [x] CHK007 No `[NEEDS CLARIFICATION]` markers remain
 
 ## Testability and traceability
 
 - [x] CHK008 Every invariant of the context is proved by at least one test (`test_registry.py`)
 - [x] CHK009 Every enforced invariant has a required mutant
-- [x] CHK010 The context has no registered open gap; what the pass of 2026-12-26 found is in
-  [tasks.md](../tasks.md), Phase 4, and awaits registration
+- [x] CHK010 The context has no registered open gap; what the pass of 2026-12-26 found is
+  registered and closed (GAP-210 to GAP-213, GAP-219)

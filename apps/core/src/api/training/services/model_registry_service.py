@@ -15,6 +15,7 @@ from src.api.training.models.models import (
     FineTunedModel,
     InferenceDeployment,
 )
+from src.api.training.services.activation import blocking_deployments
 from src.api.training.services.job_state import take_down_model
 from src.api.training.services.registry_service import RegistryService
 
@@ -275,6 +276,16 @@ class ModelRegistryService:
         self.db.commit()
         return {"status": "success", "message": "Cluster resources released."}
 
+    def _hold_the_gpu(self) -> None:
+        """Refuse if another activation took the GPU since this one cleared it; else hold back
+        every other until the new deployment is committed (INV-TRN-10)."""
+        if blocking_deployments(self.db):
+            self.db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Another activation took the GPU meanwhile. Try again.",
+            )
+
     def activate_model(
         self,
         model_id: str,
@@ -323,6 +334,7 @@ class ModelRegistryService:
             internal_hostname=serve_route,
         )
 
+        self._hold_the_gpu()
         model.is_active = True
         self.db.add(deployment)
         self.db.commit()
@@ -375,6 +387,7 @@ class ModelRegistryService:
             internal_hostname=serve_route,
         )
 
+        self._hold_the_gpu()
         self.db.add(deployment)
         self.db.commit()
 

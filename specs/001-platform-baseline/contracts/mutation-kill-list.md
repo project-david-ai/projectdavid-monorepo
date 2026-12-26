@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3311 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3322 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -963,6 +963,8 @@ The list has 3311 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-PI18-08 | PI-18 | `apps/core/src/api/entities_api/services/inference_usage_service.py` | The end of a call takes its record and then the owner, the deletion that waits for it the other way round, and MySQL ends one of them. | `test_a_deletion_meets_the_end_of_a_model_call[ends]` |
 | M-INF02-04 | INV-INF-02 | `apps/core/src/api/entities_api/services/erasure_state.py`, `apps/core/src/api/entities_api/services/inference_usage_service.py` | A call's end is overwritten by the repair that had found it open. | `test_a_model_call_is_recorded_once[ends-is_closed_with_proof]` |
 | M-INF-13 | INV-INF-05 | `apps/core/src/api/entities_api/services/provider_key_service.py` | The revocation takes the key and then its owner, a call that begins with the key the other way round, and MySQL ends the revocation, so the secret stays. | `test_the_revocation_of_a_provider_key_meets[a call begins with it]` |
+| M-TRN10-01 | INV-TRN-10 | `apps/core/src/api/training/services/activation.py` | Two activations both pass the check before either has inserted. | `test_two_activations_at_once_leave_one_deployment[deployments]` |
+| M-TRN10-02 | INV-TRN-10 | `apps/core/src/api/training/services/model_registry_service.py` | A legacy activation adds its deployment beside one that arrived meanwhile. | `test_two_activations_at_once_leave_one_deployment[legacy]` |
 | M-TOL06-01 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The log holds the words of every web search. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-02 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The HTTP library writes the whole address of each search, with its words, into the log. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-03 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | A search that fails stands in the log with its words. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
@@ -1336,6 +1338,15 @@ The list has 3311 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-TRN09-05 | INV-TRN-09 | `apps/core/src/api/training/routers/datasets_router.py` | The total of datasets is the page's length. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
 | M-TRN09-06 | INV-TRN-09 | `apps/core/src/api/training/routers/training_jobs_router.py` | The total of jobs is the page's length. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
 | M-TRN09-07 | INV-TRN-09 | `apps/core/src/api/training/routers/fine_tuned_models_router.py` | The total of models is the page's length. | `test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records` |
+| M-TRN10-03 | INV-TRN-10 | `apps/core/src/api/training/services/deployment_service.py` | A second model is activated beside the one that holds the GPU. | `test_a_second_activation_is_refused_while_one_holds_the_gpu` |
+| M-TRN10-04 | INV-TRN-10 | `apps/core/src/api/training/services/activation.py` | A model is activated while the previous one still holds the GPU. | `test_a_second_activation_is_refused_while_one_holds_the_gpu` |
+| M-TRN10-05 | INV-TRN-10 | `apps/core/src/api/training/inference_worker.py` | A teardown is reported done while the GPU is still taken. | `test_a_teardown_ends_only_when_ray_serve_has_let_go` |
+| M-TRN11-01 | INV-TRN-11 | `apps/core/src/api/training/services/dataset_service.py` | A dataset is deleted under its preparation. | `test_a_dataset_that_is_prepared_or_in_use_is_not_deleted` |
+| M-TRN11-02 | INV-TRN-11 | `apps/core/src/api/training/services/dataset_service.py` | A dataset is deleted under a job that reads it. | `test_a_dataset_that_is_prepared_or_in_use_is_not_deleted` |
+| M-TRN11-03 | INV-TRN-11 | `apps/core/src/api/training/services/training_service.py` | A job trains on a file that was never validated. | `test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued` |
+| M-TRN11-04 | INV-TRN-11 | `apps/core/src/api/training/services/training_service.py` | The worker downloads whatever model a tenant names. | `test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued` |
+| M-TRN11-05 | INV-TRN-11 | `apps/core/src/api/training/services/training_service.py` | A job that no worker will ever hear of stays queued. | `test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued` |
+| M-TRN08-11 | INV-TRN-08 | `apps/core/src/api/training/app.py` | Two instances write as master. | `test_an_instance_that_loses_the_master_lease_stops` |
 | M-WLD01-01 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | Any service of the project, the sandbox too, is handed the API's credentials. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-02 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A privileged container, which can become any other, is served. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-03 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A process of a container nested inside another is taken for the outer one. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |

@@ -448,3 +448,84 @@ mutants:
         replace: "        total=len(models),\n"
     tests: [test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records]
     rationale: The total of models is the page's length.
+
+  - id: M-TRN10-03
+    invariant: INV-TRN-10
+    file: apps/core/src/api/training/services/deployment_service.py
+    edits:
+      - find: "        if not blocking:\n"
+        replace: "        if True:\n"
+    tests: ["test_training.py::test_a_second_activation_is_refused_while_one_holds_the_gpu"]
+    rationale: A second model is activated beside the one that holds the GPU.
+
+  - id: M-TRN10-04
+    invariant: INV-TRN-10
+    file: apps/core/src/api/training/services/activation.py
+    edits:
+      - find: "BLOCKING = (StatusEnum.pending, StatusEnum.active, StatusEnum.cancelling)\n"
+        replace: "BLOCKING = (StatusEnum.pending, StatusEnum.active)\n"
+    tests: ["test_training.py::test_a_second_activation_is_refused_while_one_holds_the_gpu"]
+    rationale: A model is activated while the previous one still holds the GPU.
+
+  - id: M-TRN10-05
+    invariant: INV-TRN-10
+    file: apps/core/src/api/training/inference_worker.py
+    edits:
+      - find: "                if self._gpu_capacity_available(dep):\n"
+        replace: "                if True:\n"
+    tests: ["test_platform_exposure.py::test_a_teardown_ends_only_when_ray_serve_has_let_go"]
+    rationale: A teardown is reported done while the GPU is still taken.
+
+  - id: M-TRN11-01
+    invariant: INV-TRN-11
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "        if dataset.status == StatusEnum.processing:\n"
+        replace: "        if False:\n"
+    tests: ["test_training.py::test_a_dataset_that_is_prepared_or_in_use_is_not_deleted"]
+    rationale: A dataset is deleted under its preparation.
+
+  - id: M-TRN11-02
+    invariant: INV-TRN-11
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "        if active_jobs:\n"
+        replace: "        if False:\n"
+    tests: ["test_training.py::test_a_dataset_that_is_prepared_or_in_use_is_not_deleted"]
+    rationale: A dataset is deleted under a job that reads it.
+
+  - id: M-TRN11-03
+    invariant: INV-TRN-11
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "        if current_status != StatusEnum.active.value:\n"
+        replace: "        if False:\n"
+    tests: ["test_training.py::test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued"]
+    rationale: A job trains on a file that was never validated.
+
+  - id: M-TRN11-04
+    invariant: INV-TRN-11
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "        if not _is_model_in_hf_cache(base_model):\n"
+        replace: "        if False:\n"
+    tests: ["test_training.py::test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued"]
+    rationale: The worker downloads whatever model a tenant names.
+
+  - id: M-TRN11-05
+    invariant: INV-TRN-11
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "                StatusEnum.failed,\n                failed_at=int(time.time()),\n"
+        replace: "                StatusEnum.queued,\n                failed_at=int(time.time()),\n"
+    tests: ["test_training.py::test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued"]
+    rationale: A job that no worker will ever hear of stays queued.
+
+  - id: M-TRN08-11
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/app.py
+    edits:
+      - find: "            os._exit(1)\n"
+        replace: "            pass\n"
+    tests: ["test_training.py::test_an_instance_that_loses_the_master_lease_stops"]
+    rationale: Two instances write as master.

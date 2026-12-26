@@ -1175,3 +1175,106 @@ def test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records(db, make
         assert theirs.deleted_at is None
     prepare = f"/v1/datasets/{records[other.id]['/v1/datasets/'][0].id}/prepare"
     assert client.post(prepare, headers=key).status_code == 404
+
+
+# --- INV-TRN-10 and INV-TRN-11: one deployment, and what a job and a dataset need ---------------
+
+
+@pytest.mark.invariant("INV-TRN-10")
+def test_a_second_activation_is_refused_while_one_holds_the_gpu(db, make, monkeypatch):
+    from src.api.training.services.deployment_service import DeploymentService
+
+    monkeypatch.setattr(DeploymentService, "_find_available_node", lambda s, **k: "n")
+    monkeypatch.setattr(DeploymentService, "_check_node_capacity", lambda s, n, **k: 1)
+    base = _base(make)
+    first = DeploymentService(db).activate_base_model(base.id)
+    assert first["status"] == "deploying"
+
+    for status in (StatusEnum.pending, StatusEnum.active, StatusEnum.cancelling):
+        db.query(InferenceDeployment).update({"status": status})
+        db.commit()
+        service = DeploymentService(db)
+        assert _refusal(lambda: service.activate_base_model(base.id)) == 409, status
+    db.query(InferenceDeployment).update({"status": StatusEnum.cancelled})
+    db.commit()
+    assert DeploymentService(db).activate_base_model(base.id)["status"] == "deploying"
+
+
+@pytest.mark.invariant("INV-TRN-11")
+def test_a_dataset_that_is_prepared_or_in_use_is_not_deleted(db, make):
+    owner = make.user()
+    preparing = _dataset(make, owner, _file(make, owner), status="processing")
+    used = _dataset(make, owner, _file(make, owner))
+    job = _queued_job(make, used)
+    service = DatasetService(db)
+
+    for hard in (False, True):
+        assert _refusal(lambda: service.delete(preparing.id, owner.id, hard=hard)) == 409
+    for status in (StatusEnum.queued, StatusEnum.in_progress, StatusEnum.cancelling):
+        _elsewhere(db, job.id, status=status)
+        for hard in (False, True):
+            assert _refusal(lambda: service.delete(used.id, owner.id, hard=hard)) == 409
+    db.expire_all()
+    assert used.deleted_at is None and preparing.deleted_at is None
+
+    _elsewhere(db, job.id, status=StatusEnum.completed)
+    assert service.delete(used.id, owner.id)["deleted"]
+
+
+@pytest.mark.invariant("INV-TRN-11")
+def test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued(
+    db, make, training, monkeypatch
+):
+    from src.api.training.services import training_service
+
+    monkeypatch.setattr(training_service.DiskPreflight, "run", lambda self: [])
+    cached = ["org/base"]
+    monkeypatch.setattr(
+        training_service, "_is_model_in_hf_cache", lambda model: model in cached
+    )
+    owner = make.user()
+
+    def create(status="active", model="org/base"):
+        dataset = _dataset(make, owner, _file(make, owner), status=status)
+        service = TrainingService(db)
+        return service.create_training_job(owner.id, dataset.id, model, "unsloth")
+
+    for wrong in ({"status": "pending"}, {"status": "failed"}, {"model": "org/other"}):
+        assert _refusal(lambda: create(**wrong)) == 400, wrong
+    assert db.query(TrainingJob).count() == 0
+
+    def refuse(*args):
+        raise ConnectionError("redis at 10.0.0.9 is away")
+
+    monkeypatch.setattr(training.redis, "lpush", refuse)
+    assert _refusal(create) == 500
+    job = db.query(TrainingJob).one()
+    db.refresh(job)
+    assert job.status == StatusEnum.failed
+
+
+@pytest.mark.invariant("INV-TRN-08")
+def test_an_instance_that_loses_the_master_lease_stops(monkeypatch):
+    from src.api.training import app as training_app
+
+    stopped = []
+
+    def stop(code):
+        stopped.append(code)
+        raise SystemExit(code)
+
+    waits = []
+
+    async def at_once(seconds):
+        waits.append(seconds)
+        if len(waits) > 3:
+            raise TimeoutError("the instance went on without its lease")
+
+    monkeypatch.setattr(training_app.os, "_exit", stop)
+    monkeypatch.setattr(training_app.asyncio, "sleep", at_once)
+    redis = _Redis()
+    redis.values["cluster:active_training_api"] = "another instance"
+
+    with pytest.raises(SystemExit):
+        asyncio.run(training_app.cluster_maintenance_loop(redis))
+    assert stopped == [1]

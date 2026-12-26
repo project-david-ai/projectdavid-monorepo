@@ -12,9 +12,9 @@
 
 **Updated**: 2026-12-26, reverse engineered again from `dev` at e0e16e4: datasets, the base-model
 catalogue, inference deployments, the worker and the training application's routes are now
-described (FR-004 to FR-013, User Stories 4 to 6). Where the code does not keep a rule, the rule
-stands and a task of the convergence of that day names it ([tasks.md](tasks.md), Phase 4); none of
-those findings is a registered gap yet.
+described (FR-004 to FR-013, User Stories 4 to 6). The tasks of that day's convergence
+([tasks.md](tasks.md), Phase 4) are done since 2026-12-26; its defects are registered as GAP-210 to
+GAP-213 and GAP-219, all closed.
 
 Training owns fine-tuning jobs: a tenant submits a job on a dataset and a base model, follows it,
 and may cancel it; workers on GPU nodes run it and produce fine-tuned models, which only their
@@ -23,9 +23,10 @@ worker) also holds a tenant's datasets, the administrator's catalogue of base mo
 inference deployments that serve models on the deployment's own GPUs. It takes the owner from
 Identity and access
 ([002](../002-identity-access/spec.md)). Its rules are the invariants `INV-TRN-01` to
-`INV-TRN-03` in [contracts/invariants.md](contracts/invariants.md), proved by tests in
-`tests/invariants/test_training.py` and (INV-TRN-03) `tests/invariants/test_openai_compat.py`. The
-code keeps every rule today (INV-TRN-03 since 2026-12-17, when GAP-45 was closed), and it is the one
+`INV-TRN-11` in [contracts/invariants.md](contracts/invariants.md), proved by tests in
+`tests/invariants/test_training.py`, `test_openai_compat.py` and `test_platform_exposure.py`
+(INV-TRN-03 and -10) and `test_mysql_training.py` (INV-TRN-10, MySQL only). The code keeps every
+rule today, and it is the one
 context that answered 404 for another tenant's id from the start, the convention the platform
 now follows everywhere (INV-IAM-08 in [002](../002-identity-access/spec.md), enforced since
 2026-12-12).
@@ -176,8 +177,8 @@ account with a finished job (`test_training.py`, INV-TRN-07).
   else MUST be answered as for an unknown model. Invariant: INV-TRN-03 (enforced since 2026-12-17;
   was GAP-45).
 
-FR-004 to FR-013 were reverse engineered from `dev` at e0e16e4. They have no catalogued invariant
-yet; "not kept" names the task.
+FR-004 to FR-013 were reverse engineered from `dev` at e0e16e4. Each names the invariant that
+keeps it.
 
 - **FR-004** (datasets): A dataset is registered over a file that its owner uploaded through the
   Files API, in the format `chatml`, `alpaca`, `sharegpt` or `jsonl`, and starts `pending`. Its
@@ -187,10 +188,10 @@ yet; "not kept" names the task.
   tenth to eval, one at least) and makes the dataset `active`, or `failed` with words for the owner.
   A dataset MUST name only a live file of its own owner, and nothing of training MUST read or delete
   another owner's file. Invariant: INV-TRN-04 (since 2026-12-26; was GAP-210).
-- **FR-005** (dataset deletion): Deletion is soft unless `hard=true` is asked for, which removes the
+- **FR-005** (dataset deletion; INV-TRN-11): Deletion is soft unless `hard=true` is asked for, which removes the
   dataset row and marks its file for the purge daemons. Both are refused (409) while the dataset is
   `processing` or a `queued`, `in_progress` or `cancelling` job uses it.
-- **FR-006** (job creation): A job needs an `active` dataset of its owner, a base model in the
+- **FR-006** (job creation; INV-TRN-11): A job needs an `active` dataset of its owner, a base model in the
   local Hugging Face cache and free disk space (otherwise a fixed 507; which path is short is only
   logged). Its configuration is resolved when it
   is created, from the deployment's `TRAINING_PROFILE` (`laptop` or `standard`) and the request's
@@ -206,8 +207,8 @@ yet; "not kept" names the task.
   sweeper ends what has been silent for five minutes and queues a job again whose message was lost.
 - **FR-008** (base-model catalogue): Administrators register base models, by their Hugging Face id
   or by a path under the Model Hub root, and remove them; any authenticated user lists and reads
-  them.
-- **FR-009** (deployments): An administrator activates one deployment at a time (409 while one is
+  them. Invariant: INV-TRN-05.
+- **FR-009** (deployments; INV-TRN-10): An administrator activates one deployment at a time (409 while one is
   `pending`, `active` or `cancelling`), updates it and takes it down; a teardown is reported
   `cancelled` only when Ray Serve no longer holds it and its GPU is free again. The inference
   worker's reconciler turns the rows into Ray Serve applications. Every route that changes a
@@ -228,7 +229,7 @@ yet; "not kept" names the task.
   the deletion takes its deployments down, the resolver answers it like an unknown model and the
   model server cancels a deployment whose model is deleted. Invariant: INV-TRN-03.
 - **FR-013** (the application): One instance of the training API is the master, by a Redis lease of
-  30 seconds that it renews every 20; an instance that loses it stops. It authenticates platform
+  30 seconds that it renews every 20; an instance that loses it stops (INV-TRN-08). It authenticates platform
   keys itself, with the fences of the main API (INV-AUT-21, in
   [015](../015-execution-authority/spec.md)), and answers an unexpected failure with fixed words.
 
@@ -238,8 +239,10 @@ yet; "not kept" names the task.
   status, lifecycle timestamps, metrics, output, compute node.
 - **FineTunedModel** (aggregate root): owner, the training job that produced it, base model,
   where its weights are, status; served through the inference deployments that name it.
-- **Dataset**, **BaseModel** and **InferenceDeployment**: rows of the same application without a
-  catalogued invariant yet ([data-model.md](data-model.md)).
+- **Dataset** (aggregate root): owner, format, the uploaded file it names, status.
+- **InferenceDeployment** (aggregate root): the model it serves, its node and status.
+- **BaseModel**: the administrator's catalogue, without an invariant of its own
+  ([data-model.md](data-model.md)).
 
 Full model: [data-model.md](data-model.md).
 
@@ -247,13 +250,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 3 training invariants are proved by at least one test (3 test functions);
-  checked by `test_registry.py`.
-- **SC-002**: All 4 required training mutants are killed (M-TRN-01, M-TRN-02, M-TRN03-01 and
-  M-TRN03-02); checked by `python mutation/run_kill_list.py --context training`.
-- **SC-003**: The context keeps zero open gaps (GAP-45 closed on 2026-12-17). This counts
-  registered gaps: the convergence of 2026-12-26 found one critical and four high defects that
-  await registration ([tasks.md](tasks.md), Phase 4).
+- **SC-001**: All 11 training invariants are proved by at least one test (36 test functions,
+  one of them on MySQL); checked by `test_registry.py`.
+- **SC-002**: All 65 required training mutants are killed (those of MySQL with `--mysql`); checked
+  by `python mutation/run_kill_list.py --context training`.
+- **SC-003**: The context keeps zero open gaps: GAP-45 closed on 2026-12-17, GAP-210 to GAP-213
+  and GAP-219 on 2026-12-26.
 
 ## Assumptions
 
@@ -265,16 +267,14 @@ Full model: [data-model.md](data-model.md).
   inference worker reads directly; it is not in the storage backends of
   [018](../018-durable-object-storage/spec.md).
 - The SDK calls the deployment routes (`client.deployments`), the registry, datasets, jobs and the
-  legacy fine-tuned-model routes (`client.models.activate` and `deactivate`), which T009 keeps for
-  administrators.
+  legacy fine-tuned-model routes (`client.models.activate` and `deactivate`), which answer
+  administrators only.
 - The code on `dev` at 25af2f7 is the behaviour specified. The baseline did not edit it
   (AGENTS.md forbade edits under `apps/` until the cutover); since Core releases from this
   monorepo, changes land here (the legacy `projectdavid-core` repository is archived).
-- Datasets, deployments and compute nodes share the training service but carry no catalogued
-  invariant yet; they are candidates for a later amendment of this spec. Fine-tuned models carry
-  one since 2026-12-17 (INV-TRN-03): the owner check sits in the resolver that every inference
-  path shares, so the training service's own routes keep their checks and nothing in training
-  changed.
+- Compute nodes (legacy) share the training service and carry no invariant. Fine-tuned models
+  carry their owner check since 2026-12-17 (INV-TRN-03) in the resolver that every inference path
+  shares.
 - The training application ships alone and authenticates a key by reading the shared database
   itself. It now applies the two fences that the main API applies: a key whose owner has an
   erasure receipt is refused like an invalid key, and a read-only key is refused for every method

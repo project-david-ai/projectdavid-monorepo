@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 204 | 1 | 0 | 205 |
+| aggregate | 206 | 1 | 0 | 207 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 233 | 2 | 0 | 235 |
+| **all** | 235 | 2 | 0 | 237 |
 
-1377 test functions prove them, 146 gaps are registered (3 open, 143 closed) and 3311 mutants are required to be killed.
+1383 test functions prove them, 146 gaps are registered (3 open, 143 closed) and 3322 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -936,11 +936,11 @@ Erasing an account leaves nothing of its training. The quarantine cancels its qu
 
 ### INV-TRN-08: aggregate Dataset, enforced
 
-What one tenant's training costs the shared service is bounded. A dataset file over the stated bytes is refused before it is registered or read whole, one over the stated records fails its preparation; preparation validates off the event loop, a few at a time; a tenant holds at most the stated number of unfinished jobs and of running preparations; a list answers with at most 200 rows; and an instance releases the master lease only while it holds it.
+What one tenant's training costs the shared service is bounded. A dataset file over the stated bytes is refused before it is registered or read whole, one over the stated records fails its preparation; preparation validates off the event loop, a few at a time; a tenant holds at most the stated number of unfinished jobs and of running preparations; a list answers with at most 200 rows; and an instance releases the master lease only while it holds it, and stops when it has lost it.
 
-- Code: `apps/core/src/api/training/services/limits.py::lock_owner`, `apps/core/src/api/training/services/dataset_service.py::create`, `apps/core/src/api/training/services/dataset_service.py::prepare`, `apps/core/src/api/training/services/dataset_service.py::_run_preparation`, `apps/core/src/api/training/services/training_service.py::create_training_job`, `apps/core/src/api/training/services/lease_service.py::release_api_lease`, `apps/core/src/api/training/app.py::lifespan`
-- Tests: `test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read`, `test_training.py::test_a_page_of_any_list_is_bounded`, `test_training.py::test_a_stopping_instance_releases_only_its_own_lease`, `test_training.py::test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations`, `test_training.py::test_preparations_split_off_the_event_loop_and_only_a_few_at_once`
-- Mutants: M-TRN08-01 to M-TRN08-10
+- Code: `apps/core/src/api/training/services/limits.py::lock_owner`, `apps/core/src/api/training/services/dataset_service.py::create`, `apps/core/src/api/training/services/dataset_service.py::prepare`, `apps/core/src/api/training/services/dataset_service.py::_run_preparation`, `apps/core/src/api/training/services/training_service.py::create_training_job`, `apps/core/src/api/training/services/lease_service.py::release_api_lease`, `apps/core/src/api/training/app.py::lifespan`, `apps/core/src/api/training/app.py::cluster_maintenance_loop`
+- Tests: `test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read`, `test_training.py::test_a_page_of_any_list_is_bounded`, `test_training.py::test_a_stopping_instance_releases_only_its_own_lease`, `test_training.py::test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations`, `test_training.py::test_an_instance_that_loses_the_master_lease_stops`, `test_training.py::test_preparations_split_off_the_event_loop_and_only_a_few_at_once`
+- Mutants: M-TRN08-01 to M-TRN08-11
 
 ### INV-TRN-09: aggregate Dataset, enforced
 
@@ -949,6 +949,22 @@ A tenant's datasets and fine-tuned model records are theirs alone: they read, li
 - Code: `apps/core/src/api/training/services/dataset_service.py::get`, `apps/core/src/api/training/services/dataset_service.py::_listed`, `apps/core/src/api/training/services/model_registry_service.py::get_fine_tuned_model`, `apps/core/src/api/training/services/model_registry_service.py::_listed`, `apps/core/src/api/training/routers/datasets_router.py::list_datasets_endpoint`
 - Tests: `test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records`
 - Mutants: M-TRN09-01 to M-TRN09-07
+
+### INV-TRN-10: aggregate InferenceDeployment, enforced
+
+At most one deployment holds the GPU. An activation is refused while a deployment is pending, active or cancelling, two that arrive at once are serialised, and a teardown is reported cancelled only when Ray Serve no longer holds it and its GPU is free.
+
+- Code: `apps/core/src/api/training/services/activation.py::blocking_deployments`, `apps/core/src/api/training/services/deployment_service.py::_ensure_activation_allowed`, `apps/core/src/api/training/services/model_registry_service.py::_hold_the_gpu`, `apps/core/src/api/training/inference_worker.py::reconcile`
+- Tests: `test_mysql_training.py::test_two_activations_at_once_leave_one_deployment`, `test_platform_exposure.py::test_a_teardown_ends_only_when_ray_serve_has_let_go`, `test_training.py::test_a_second_activation_is_refused_while_one_holds_the_gpu`
+- Mutants: M-TRN10-01 to M-TRN10-05
+
+### INV-TRN-11: aggregate TrainingJob, enforced
+
+A training job is created only over an active dataset of its owner and a base model in the local cache, and one whose queue push fails is failed; a dataset is not deleted while it is prepared or while a job of it has not ended.
+
+- Code: `apps/core/src/api/training/services/training_service.py::create_training_job`, `apps/core/src/api/training/services/training_service.py::_enqueue`, `apps/core/src/api/training/services/dataset_service.py::_assert_deletable`
+- Tests: `test_training.py::test_a_dataset_that_is_prepared_or_in_use_is_not_deleted`, `test_training.py::test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued`
+- Mutants: M-TRN11-01 to M-TRN11-05
 
 ## Distribution and licensing (`distribution`)
 
