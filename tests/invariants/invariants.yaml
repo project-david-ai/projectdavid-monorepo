@@ -4719,3 +4719,15 @@ invariants:
       - packages/platform/projectdavid_platform/docker-compose.yml
       - packages/platform/projectdavid_platform/docker-compose.training.yml
       - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+  - id: INV-ARC-08
+    kind: architecture
+    context: platform
+    rule: >-
+      The inference image is built from inputs that are each stated: its base image and every image
+      that it copies from are named by digest, Tailscale comes from its official image at a stated
+      version, every Python package that it installs has an exact version (the shared packages
+      at the API image's, Ray at the training image's), and no build runs a script fetched from
+      the network.
+    status: enforced
+    code:
+      - apps/core/docker/inference/Dockerfile

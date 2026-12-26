@@ -4,7 +4,10 @@
 # Sovereign Forge — Inference Worker
 # =============================================================================
 
-FROM vllm/vllm-openai:kimi-k3
+# Every input is stated (INV-ARC-08): the base is named by the digest of its tag, so a rebuild
+# gets the same vLLM, CUDA and Python packages, huggingface_hub among them. Move the tag and the
+# digest together.
+FROM vllm/vllm-openai:kimi-k3@sha256:e90e2603b2781936651ba019804137714367c69e10a7b25a2e57b46995225616
 
 ENV PIP_NO_CACHE_DIR=1 \
     PYTHONUNBUFFERED=1 \
@@ -12,23 +15,27 @@ ENV PIP_NO_CACHE_DIR=1 \
 
 WORKDIR /app
 
-# Install Tailscale
+# Tailscale: the static binaries of its official image, at a stated version and digest.
+COPY --from=tailscale/tailscale:v1.106.6@sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45 \
+    /usr/local/bin/tailscale /usr/local/bin/tailscaled /usr/local/bin/
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     iptables \
-    && curl -fsSL https://tailscale.com/install.sh | sh \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
+# Exact versions: the shared packages at those of the API image (api_unhashed_reqs.txt).
+# huggingface_hub comes with the base, so its version is the base's digest's.
 RUN pip install --no-cache-dir \
     "ray[serve]==2.40.0" \
-    "pymysql>=1.1.0" \
-    "sqlalchemy>=2.0.0" \
-    "projectdavid-common" \
-    "projectdavid-orm>=1.12.0" \
-    "passlib" \
-    "python-dotenv" \
-    "huggingface_hub[cli]>=0.21.0"
+    "pymysql==1.1.2" \
+    "sqlalchemy==2.0.44" \
+    "projectdavid-common==0.85.0" \
+    "projectdavid-orm==1.27.0" \
+    "passlib==1.7.4" \
+    "python-dotenv==1.1.1" \
+    && python3 -c "import huggingface_hub"
 
 COPY src/api/training/inference_worker.py /app/inference_worker.py
 COPY src/api/training/runtime_capabilities.py /app/src/api/training/runtime_capabilities.py

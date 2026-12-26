@@ -372,3 +372,49 @@ mutants:
         replace: "          file: apps/core/${{ matrix.dockerfile }}\n          build-args: ${{ matrix.component == 'sandbox' && 'INSTALL_GVISOR=false' || '' }}\n          push: false\n"
     tests: [test_sandbox.py::test_no_release_build_leaves_gvisor_out_of_the_image]
     rationale: "CI builds and checks the sandbox image without gVisor again."
+
+  # ---------------------------------------------------------------- INV-ARC-08
+  - id: M-ARC08-01
+    invariant: INV-ARC-08
+    file: apps/core/docker/inference/Dockerfile
+    edits:
+      - find: "vllm-openai:kimi-k3@sha256:e90e2603b2781936651ba019804137714367c69e10a7b25a2e57b46995225616\n"
+        replace: "vllm-openai:kimi-k3\n"
+    tests: [test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs]
+    rationale: "A rebuild takes whatever the tag names by then."
+
+  - id: M-ARC08-02
+    invariant: INV-ARC-08
+    file: apps/core/docker/inference/Dockerfile
+    edits:
+      - find: "    iptables \\\n"
+        replace: "    iptables \\\n    && curl -fsSL https://tailscale.com/install.sh | sh \\\n"
+    tests: [test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs]
+    rationale: "The build runs whatever a server on the network sends it, as root."
+
+  - id: M-ARC08-03
+    invariant: INV-ARC-08
+    file: apps/core/docker/inference/Dockerfile
+    edits:
+      - find: "\"projectdavid-orm==1.27.0\""
+        replace: "\"projectdavid-orm>=1.12.0\""
+    tests: [test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs]
+    rationale: "Each build takes the newest release of the database models, ahead of the API that migrates."
+
+  - id: M-ARC08-04
+    invariant: INV-ARC-08
+    file: apps/core/docker/inference/Dockerfile
+    edits:
+      - find: "tailscale:v1.106.6@sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45 "
+        replace: "tailscale:stable "
+    tests: [test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs]
+    rationale: "The image takes a moving Tailscale that nothing checks."
+
+  - id: M-ARC08-05
+    invariant: INV-ARC-08
+    file: apps/core/docker/inference/Dockerfile
+    edits:
+      - find: "\"sqlalchemy==2.0.44\""
+        replace: "\"sqlalchemy==2.0.40\""
+    tests: [test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs]
+    rationale: "The inference worker reads the API's database with a release the API does not use."

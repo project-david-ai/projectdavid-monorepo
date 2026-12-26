@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3256 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3261 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1028,6 +1028,11 @@ The list has 3256 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-SBX10-34 | INV-SBX-10 | `apps/core/docker/sandbox/Dockerfile` | The root that coding sessions see keeps the base image's setuid programs. | `test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |
 | M-SBX09-30 | INV-SBX-09 | `.github/workflows/release.yml` | The released sandbox image is built without gVisor again. | `test_no_release_build_leaves_gvisor_out_of_the_image` |
 | M-SBX09-31 | INV-SBX-09 | `.github/workflows/_core.yml` | CI builds and checks the sandbox image without gVisor again. | `test_no_release_build_leaves_gvisor_out_of_the_image` |
+| M-ARC08-01 | INV-ARC-08 | `apps/core/docker/inference/Dockerfile` | A rebuild takes whatever the tag names by then. | `test_the_inference_image_is_built_from_stated_inputs` |
+| M-ARC08-02 | INV-ARC-08 | `apps/core/docker/inference/Dockerfile` | The build runs whatever a server on the network sends it, as root. | `test_the_inference_image_is_built_from_stated_inputs` |
+| M-ARC08-03 | INV-ARC-08 | `apps/core/docker/inference/Dockerfile` | Each build takes the newest release of the database models, ahead of the API that migrates. | `test_the_inference_image_is_built_from_stated_inputs` |
+| M-ARC08-04 | INV-ARC-08 | `apps/core/docker/inference/Dockerfile` | The image takes a moving Tailscale that nothing checks. | `test_the_inference_image_is_built_from_stated_inputs` |
+| M-ARC08-05 | INV-ARC-08 | `apps/core/docker/inference/Dockerfile` | The inference worker reads the API's database with a release the API does not use. | `test_the_inference_image_is_built_from_stated_inputs` |
 | M-RUN08-01 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Each Run of a chat is told its own second, so none begins like the one before it (GAP-87). | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]`, `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-02 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Every model is told the hour alone, also where no host could serve anything again for it. | `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-03 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Ergo's worker, which has no such flag, goes on telling every Run its own second. | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]` |

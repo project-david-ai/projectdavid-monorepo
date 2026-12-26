@@ -625,6 +625,15 @@ them.
 The development stack (the `docker-compose.yml` that `platform-api docker-manager` generated) is
 never rewritten: move it away to have it generated anew, or make the change above in it.
 
+### Inference image inputs (T209, INV-ARC-08)
+
+The inference image is built from stated inputs: the base `vllm/vllm-openai:kimi-k3` and the
+official `tailscale/tailscale` image (whose static binaries replace the install script, at
+v1.106.6) by digest, and the Python packages at exact versions, the shared ones at the API image's
+(`projectdavid-orm` 1.27.0, not the newest on the index). Nothing changes in a configuration;
+`docker exec inference_worker tailscale version` shows 1.106.6 once the new image runs, and the
+previous image is the rollback.
+
 ## Project Structure
 
 ### Documentation (this feature)

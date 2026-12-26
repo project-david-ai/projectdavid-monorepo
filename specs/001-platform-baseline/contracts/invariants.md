@@ -15,10 +15,10 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 |---|---|---|---|---|
 | aggregate | 198 | 0 | 0 | 198 |
 | process | 21 | 1 | 0 | 22 |
-| architecture | 7 | 0 | 0 | 7 |
-| **all** | 226 | 1 | 0 | 227 |
+| architecture | 8 | 0 | 0 | 8 |
+| **all** | 227 | 1 | 0 | 228 |
 
-1347 test functions prove them, 140 gaps are registered (2 open, 138 closed) and 3256 mutants are required to be killed.
+1348 test functions prove them, 140 gaps are registered (2 open, 138 closed) and 3261 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -2059,6 +2059,14 @@ A container of a shipped stack takes no more of the host than its service uses: 
 - Code: `packages/platform/projectdavid_platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.training.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
 - Tests: `test_platform_exposure.py::test_a_training_or_inference_service_receives_only_settings_that_it_reads`, `test_platform_exposure.py::test_no_shipped_service_takes_more_of_the_host_than_its_job_needs`
 - Mutants: M-ARC07-01 to M-ARC07-05
+
+### INV-ARC-08: architecture, enforced
+
+The inference image is built from inputs that are each stated: its base image and every image that it copies from are named by digest, Tailscale comes from its official image at a stated version, every Python package that it installs has an exact version (the shared packages at the API image's, Ray at the training image's), and no build runs a script fetched from the network.
+
+- Code: `apps/core/docker/inference/Dockerfile`
+- Tests: `test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs`
+- Mutants: M-ARC08-01 to M-ARC08-05
 
 ## Gap register
 
