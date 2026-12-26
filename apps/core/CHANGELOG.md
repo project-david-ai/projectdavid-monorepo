@@ -30,6 +30,13 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.90.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.89.0...core-v1.90.0) (2026-12-26)
+
+
+### Features
+
+* **orm,core,platform:** dynamic input/output wallet budgets, Kimi 262k cap, drop legacy defaults ([33713d6](https://github.com/project-david-ai/projectdavid-monorepo/commit/33713d6d5eee9678c780e9fe22d7b2fa93062a70))
+
 ## [1.89.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.88.1...core-v1.89.0) (2026-12-26)
 
 

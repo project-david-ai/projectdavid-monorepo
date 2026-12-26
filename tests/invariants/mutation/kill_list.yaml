@@ -895,8 +895,8 @@ mutants:
     invariant: INV-AGT-05
     file: apps/core/src/api/entities_api/services/assistants_service.py
     edits:
-      - find: "                    null()\n                    if assistant.max_tokens is None\n"
-        replace: "                    None\n                    if assistant.max_tokens is None\n"
+      - find: "                    null() if assistant.max_tokens is None else assistant.max_tokens\n"
+        replace: "                    None if assistant.max_tokens is None else assistant.max_tokens\n"
     tests: [test_assistants.py::test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept]
     rationale: An assistant created on Auto explicitly is stored with the column default instead, so the cap that its owner declined is back.
 
