@@ -90,32 +90,31 @@ def _platform_messages(db, bundle):
 
 
 @pytest.mark.invariant("INV-COD-55", "INV-COD-41")
-def test_a_fault_that_the_reading_names_goes_to_the_model_before_the_tests_run(
+def test_a_fault_that_the_reading_names_goes_to_the_model_before_the_run_ends(
     db, make, sandbox, no_pause, steering_queue, reader
 ):
-    double = sandbox(check=check._checks(check.GOOD_WORK, plan=_plan()))
+    double = sandbox(check=check._checks(_plan()))
     reader.replies = ["- calc.py: sub() is not asked for and was changed."]
     bundle = _bundle(db, make)
     frames, run, engine = agent._play(db, bundle, [EDIT, DONE, EDIT, AGAIN])
 
     assert agent._status(run) == "completed" and len(engine.played) == 4
-    # the change was read once, and the tests ran once, after the model had answered the reading
-    assert check._asked(double) == ["plan", "plan", "run"] and len(reader.asked) == 1
+    # the change was read once, and looked at again after the model had answered the reading
+    assert check._asked(double) == ["plan", "plan"] and len(reader.asked) == 1
     told = check._told(db, bundle)[0]
     assert told == "- calc.py: sub() is not asked for and was changed."
     (seen,) = _platform_messages(db, bundle)[:1]
     assert seen.startswith(coding_condensation.PLATFORM_READ) and told in seen
     results = [f for f in frames if f["type"] == "coding_result"]
     assert results[1]["told"] == coding_condensation.PLATFORM_READ
-    # a reply after it replaces the one before, with the lines that the check reads in it
-    assert "`No new test:`" in coding_condensation.PLATFORM_READ
-    # the client sees the platform's call, with what it is for, and no exit code of tests
+    # nobody else runs the tests: what it changes then, the model is asked to test itself
+    assert "run the tests near it again" in coding_condensation.PLATFORM_READ
+    # the client sees the platform's call, with what it is for, and no exit code
     calls = [f for f in frames if f["type"] == "coding_call"]
     assert calls[1]["note"] == coding_review.NOTE
     assert calls[1]["command"] == coding_review.COMMAND
     assert results[1].get("exit_code") is None
-    past = coding_check.past(run.id)
-    assert past.reviewed and past.returned == 0
+    assert coding_check.past(run.id).reviewed
     reading = db.query(Action).order_by(Action.triggered_at).all()[2]
     assert reading.function_args == {"operation": "check", "review": True}
     assert reading.result["check"] == {"review": True}
@@ -162,7 +161,7 @@ def test_what_the_reading_was_sent_does_not_correct_the_estimate_of_the_runs_cal
         return "PASS"
 
     monkeypatch.setattr(CondensationMixin, "_condensation_complete", complete)
-    sandbox(check=check._checks(check.GOOD_WORK, plan=_plan()))
+    sandbox(check=check._checks(_plan()))
     bundle = _bundle(db, make)
     _frames, run, _engine = agent._play(db, bundle, [EDIT, DONE])
     # the reading marks itself as a call beside the Run's turns before it is made
@@ -187,7 +186,7 @@ def test_the_reading_is_sent_the_task_and_the_change_and_nothing_of_the_run(
     db, make, sandbox, no_pause, reader
 ):
     sandbox(
-        check=check._checks(check.GOOD_WORK, plan=_plan(added=["pkg/new_module.py"]))
+        check=check._checks(_plan(added=["pkg/new_module.py"]))
     )
     bundle = _bundle(db, make)
     condensing._store(
@@ -212,7 +211,7 @@ def test_the_reading_is_sent_the_task_and_the_change_and_nothing_of_the_run(
 def test_the_reading_reads_the_reply_that_the_owners_newest_message_answers(
     db, make, sandbox, no_pause, reader
 ):
-    sandbox(check=check._checks(check.GOOD_WORK, plan=_plan()))
+    sandbox(check=check._checks(_plan()))
     bundle = _bundle(db, make)
     condensing._store(db, bundle, "assistant", "Shall I change sub() as well?")
     condensing._store(db, bundle, "user", "Yes, do.")
@@ -223,19 +222,70 @@ def test_the_reading_reads_the_reply_that_the_owners_newest_message_answers(
     assert "<replied>\nShall I change sub() as well?\n</replied>" in asked["content"]
 
 
+@pytest.mark.invariant("INV-COD-55", "INV-COD-41")
+@pytest.mark.parametrize("protocol", ["native", "legacy"])
+def test_the_model_reads_no_call_of_the_platforms_not_even_in_a_summary(
+    db, make, sandbox, no_pause, reader, monkeypatch, protocol
+):
+    """What a summary is made from is read by the model later in place of the calls."""
+    if protocol == "legacy":
+        from src.api.entities_api.orchestration.workers.base_workers.deepseek_base import (
+            DeepSeekBaseWorker,
+        )
+
+        engine_class = agent._engine_class
+        text = {
+            "TOOL_MESSAGE_FORMAT": "legacy",
+            "_legacy_tool_message": staticmethod(
+                DeepSeekBaseWorker._legacy_tool_message
+            ),
+        }
+        monkeypatch.setattr(
+            agent, "_engine_class", lambda: type("Text", (engine_class(),), text)
+        )
+    sandbox(check=check._checks(_plan()))
+    reader.replies = ["- calc.py: sub() is not asked for and was changed."]
+    bundle = _bundle(db, make)
+    _, run, _ = agent._play(db, bundle, [EDIT, DONE, EDIT, AGAIN])
+    assert agent._status(run) == "completed"
+
+    engine = condensing._new_engine(bundle)
+    of = SimpleNamespace(run=run, owner=bundle.owner, model=condensing.QWEN)
+    condensing._prepare(engine, of)
+    built, build = [], coding_condensation.Conversation.build
+    monkeypatch.setattr(
+        coding_condensation.Conversation,
+        "build",
+        lambda self, system: built.append(self) or build(self, system),
+    )
+    sent = condensing._context(engine, bundle)[1:]
+    assert not [
+        m
+        for m in sent
+        if str(m.get("tool_call_id", "")).startswith("call_platform_")
+    ]
+    assert "has the change read once" not in json.dumps(sent)
+    summed = built[-1].transcript(built[-1].visible())
+    assert "has the change read once" not in summed
+    assert summed.count("Note from the platform") == 1
+    # in the thread the call stands: a client shows it, and a new worker answers it
+    stored = [m.tool_call_id for m in agent._tool_messages(db, bundle.thread.id)]
+    assert sum(str(i).startswith("call_platform_") for i in stored) == 1
+
+
 @pytest.mark.invariant("INV-COD-55")
 @pytest.mark.parametrize("reply", ["PASS", "PASS.", "Looks fine to me.", RuntimeError("down")])
-def test_where_the_reading_names_nothing_the_tests_run_as_without_it(
+def test_where_the_reading_names_nothing_the_run_ends_as_without_it(
     db, make, sandbox, no_pause, reader, reply
 ):
-    double = sandbox(check=check._checks(check.GOOD_WORK, plan=_plan()))
+    double = sandbox(check=check._checks(_plan()))
     reader.replies = [reply]
     bundle = _bundle(db, make)
     _frames, run, engine = agent._play(db, bundle, [EDIT, DONE])
 
     assert agent._status(run) == "completed" and len(engine.played) == 2
-    assert check._asked(double) == ["plan", "run"] and len(reader.asked) == 1
-    assert len(check._told(db, bundle)) == 1  # the tests' result alone
+    assert check._asked(double) == ["plan"] and len(reader.asked) == 1
+    assert check._told(db, bundle) == []  # nothing was said to the model
 
 
 @pytest.mark.invariant("INV-COD-55")
@@ -243,28 +293,15 @@ def test_a_new_file_that_looks_like_a_leftover_goes_to_the_model(
     db, make, sandbox, no_pause, steering_queue, reader
 ):
     plan = _plan(added=["repro.py"], loose=["repro.py"])
-    double = sandbox(check=check._checks(check.GOOD_WORK, plan=plan))
+    double = sandbox(check=check._checks(plan))
     bundle = _bundle(db, make)
     _frames, run, engine = agent._play(db, bundle, [EDIT, DONE, EDIT, AGAIN])
 
     assert agent._status(run) == "completed" and len(engine.played) == 4
-    assert check._asked(double) == ["plan", "plan", "run"]
+    assert check._asked(double) == ["plan", "plan"]
     assert check._told(db, bundle)[0] == "New files that look like leftovers: repro.py"
 
 
-@pytest.mark.invariant("INV-COD-55")
-def test_a_reading_takes_none_of_the_tries_of_the_check(
-    db, make, sandbox, no_pause, steering_queue, reader
-):
-    double = sandbox(check=check._checks(check.BROKEN_WORK, check.GOOD_WORK, plan=_plan()))
-    reader.replies = ["- calc.py: wrong."]
-    bundle = _bundle(db, make)
-    _frames, run, _engine = agent._play(
-        db, bundle, [EDIT, DONE, EDIT, DONE, EDIT, AGAIN]
-    )
-    assert agent._status(run) == "completed"
-    assert check._asked(double) == ["plan", "plan", "run", "plan", "run"]
-    assert "try 1 of 6" in check._told(db, bundle)[2]  # behind the second change's answer
 
 
 @pytest.mark.invariant("INV-COD-55")
@@ -281,7 +318,7 @@ def test_a_reading_takes_none_of_the_tries_of_the_check(
 def test_a_change_is_read_only_where_something_can_follow_from_it(
     db, make, sandbox, no_pause, reader, plan, steps
 ):
-    sandbox(check=check._checks(check.GOOD_WORK, plan=_plan(**plan)))
+    sandbox(check=check._checks(_plan(**plan)))
     bundle = _bundle(db, make)
     if steps:
         bundle.run.max_turns = steps
@@ -292,7 +329,7 @@ def test_a_change_is_read_only_where_something_can_follow_from_it(
 
 @pytest.mark.invariant("INV-COD-55")
 def test_a_change_is_read_while_eight_steps_are_left(db, make, sandbox, no_pause, reader):
-    sandbox(check=check._checks(check.GOOD_WORK, plan=_plan()))
+    sandbox(check=check._checks(_plan()))
     bundle = _bundle(db, make)
     bundle.run.max_turns = 10
     db.commit()
@@ -301,28 +338,29 @@ def test_a_change_is_read_while_eight_steps_are_left(db, make, sandbox, no_pause
 
 
 @pytest.mark.invariant("INV-COD-55")
-def test_a_change_that_was_read_is_not_read_again_when_the_tests_send_it_back(
+def test_a_change_that_was_read_is_not_read_again_when_the_model_says_done_again(
     db, make, sandbox, no_pause, steering_queue, reader
 ):
-    double = sandbox(check=check._checks(check.BROKEN_WORK, check.GOOD_WORK, plan=_plan()))
+    double = sandbox(check=check._checks(_plan()))
+    reader.replies = ["- calc.py: wrong.", "- calc.py: still wrong."]
     bundle = _bundle(db, make)
     _frames, run, _engine = agent._play(db, bundle, [EDIT, DONE, EDIT, DONE])
     assert agent._status(run) == "completed" and len(reader.asked) == 1
-    assert check._asked(double) == ["plan", "run", "plan", "run"]
+    assert check._asked(double) == ["plan", "plan"]
 
 
 @pytest.mark.invariant("INV-COD-55")
 def test_a_worker_that_takes_a_run_over_does_not_read_what_its_record_says_was_read(
     db, make, sandbox, no_pause, reader
 ):
-    double = sandbox(check=check._checks(check.GOOD_WORK, plan=_plan()))
+    double = sandbox(check=check._checks(_plan()))
     bundle = _bundle(db, make)
     reading = check._stored(db, make, bundle.run, "check", {"outcome": "ok"})
     reading.function_args = {"operation": "check", "review": True}
     db.commit()
     _frames, run, _engine = agent._play(db, bundle, [EDIT, DONE])
     assert agent._status(run) == "completed" and reader.asked == []
-    assert check._asked(double) == ["plan", "run"]
+    assert check._asked(double) == ["plan"]
 
 
 @pytest.mark.invariant("INV-COD-55")
@@ -330,25 +368,75 @@ def test_the_operator_switches_the_reading_off(
     db, make, sandbox, no_pause, reader, monkeypatch
 ):
     monkeypatch.setenv("CODING_REVIEW", "off")
-    double = sandbox(check=check._checks(check.GOOD_WORK, plan=_plan()))
+    double = sandbox(check=check._checks(_plan()))
     bundle = _bundle(db, make)
     _frames, run, _engine = agent._play(db, bundle, [EDIT, DONE])
     assert agent._status(run) == "completed" and reader.asked == []
-    assert check._asked(double) == ["plan", "run"]
+    assert check._asked(double) == ["plan"]
 
 
 @pytest.mark.invariant("INV-COD-55", "INV-COD-41")
 @pytest.mark.parametrize("result", [{"operation": "check", "outcome": "ok"}, None])
-def test_a_reading_that_stands_in_the_record_counts_as_no_check(db, make, result):
+def test_a_reading_that_stands_in_the_record_counts_as_no_work_of_the_run(
+    db, make, result
+):
     bundle = agent._bundle(db, make)
-    check._stored(db, make, bundle.run, "command", {"outcome": "ok"})
-    action = check._stored(db, make, bundle.run, "check", result, turn=1)
+    action = check._stored(db, make, bundle.run, "check", result)
     action.function_args = {"operation": "check", "review": True}
     db.commit()
 
-    past = coding_check.past(bundle.run.id)
-    assert past.reviewed and past.worked
-    assert not past.checked and past.returned == 0 and past.unmet is None
+    assert coding_check.past(bundle.run.id) == coding_check.Past(reviewed=True)
+
+
+@pytest.mark.invariant("INV-COD-55", "PI-20")
+def test_what_the_owner_writes_while_the_change_is_read_is_taken_in_behind_it(
+    db, make, sandbox, no_pause, steering_queue, reader
+):
+    from src.api.entities_api.services import coding_steering
+
+    sandbox(check=check._checks(_plan()))
+    reader.replies = ["- calc.py: wrong."]
+    bundle = _bundle(db, make)
+    sent = []
+
+    def on_frame(frame):
+        if frame.get("operation") == "check" and not sent:
+            sent.append(
+                coding_steering.send(bundle.owner.id, bundle.run.id, "keep it short")
+            )
+
+    script = [EDIT, DONE, EDIT, DONE]
+    frames, run, _ = agent._play(db, bundle, script, on_frame=on_frame)
+    assert agent._status(run) == "completed"
+    steered = [f["status"] for f in frames if f["type"] == "coding_steering"]
+    assert steered == ["taken"]
+    stored = agent._thread_messages(db, bundle.thread.id)
+    said = [m.content for m in stored].index("keep it short")
+    assert stored[said - 1].content == "- calc.py: wrong."
+
+
+@pytest.mark.invariant("INV-COD-55", "INV-COD-48")
+def test_a_session_that_is_new_when_the_platform_looks_is_told_with_the_readings_answer(
+    db, make, sandbox, no_pause, steering_queue, reader
+):
+    """The look opens the session, and the model does not read its answer."""
+    new = {"session_opened": True, "guide": {"file": "AGENTS.md", "text": "Use tox."}}
+    looks = []
+
+    def answer(arguments):
+        looks.append(arguments["action"])
+        yield {**agent._checked(**_plan()), **(new if len(looks) == 1 else {})}
+
+    sandbox(check=answer)
+    reader.replies = ["- calc.py: wrong."]
+    bundle = _bundle(db, make)
+    frames, run, _ = agent._play(db, bundle, [EDIT, DONE, EDIT, DONE])
+    assert agent._status(run) == "completed" and looks == ["plan", "plan"]
+    (told, _edit) = check._told(db, bundle)
+    assert told == f"{coding_tool.TEXT_NEW_SESSION}\n- calc.py: wrong."
+    results = [f for f in frames if f["type"] == "coding_result"]
+    assert [f.get("new_session") for f in results] == [None, True, None]
+    assert ["guide" in f for f in results] == [False, True, False]
 
 
 # --- the reading's words -----------------------------------------------------------------------
@@ -527,9 +615,7 @@ def test_what_the_project_ignores_or_tools_write_is_not_read(project):
 
 
 @pytest.mark.invariant("INV-COD-55")
-def test_the_run_of_the_tests_and_a_change_of_documents_send_no_change(project):
-    facts = project().check(action="run")
-    assert "diff" not in facts and "added" not in facts
+def test_a_change_of_documents_sends_no_change(project):
     only = project(work={"README.md": "More.\n"}, name="docs").check(action="plan")
     assert only["documents"] is True and "diff" not in only
 

@@ -76,29 +76,10 @@ BILLING_AWAY = (
     "The platform's billing service did not answer, and no further try was left. The cause is neither "
     "the model nor the task. Try the task again later."
 )
-# How a coding Run ends that changed its workspace and could not show with the project's own tests
-# that the change holds (INV-COD-42): as failed, and with one of these texts, never as completed.
+# The errors of coding Runs that earlier releases failed because the project's tests did not bear
+# the change out, or could not be run (spec 016, INV-COD-42). No Run fails for its tests now; the
+# stored texts are still read for the reason of those Runs.
 UNVERIFIED = "Not verified: "
-UNVERIFIED_FAILURES = (
-    UNVERIFIED + "tests of the project fail that did not fail before this task."
-)
-UNVERIFIED_NO_NEW_TEST = (
-    UNVERIFIED + "no test shows the change, and the reply does not say why."
-)
-UNVERIFIED_CHANGED_TESTS = (
-    UNVERIFIED
-    + "tests that this task changed fail in their earlier version, and the reply does "
-    "not say why."
-)
-UNVERIFIED_NO_TESTS = UNVERIFIED + "no way to run tests was found in this project."
-UNVERIFIED_NOT_RUN = UNVERIFIED + "the project's tests could not be run."
-UNVERIFIED_MOVED = UNVERIFIED + "files changed while the project's tests ran."
-UNVERIFIED_ENDED = (
-    UNVERIFIED + "the coding session ended while the project's tests ran."
-)
-UNVERIFIED_NOT_APPROVED = (
-    UNVERIFIED + "the run of the project's tests was not approved."
-)
 UNVERIFIED_UNAVAILABLE = (
     UNVERIFIED + "the platform could not run the project's tests in this session."
 )

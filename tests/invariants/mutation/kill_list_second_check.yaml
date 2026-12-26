@@ -511,83 +511,21 @@ mutants:
         replace: "    \"static.crates.io\",\n    \"proxy.golang.org\",\n"
     tests: [test_coding_egress.py::test_the_default_list_is_the_one_of_its_contract]
     rationale: "The default list holds a host that fetches what it is asked for."
-  - id: M-COD41-113
-    invariant: INV-COD-41
-    file: apps/core/src/api/entities_api/services/coding_check.py
-    edits:
-      - find: "TRIES = 2\n"
-        replace: "TRIES = 1\n"
-    tests: ["test_coding_check.py::test_a_check_that_the_platform_could_not_make_is_made_once_more[no answer]"]
-    rationale: "A passing fault of the platform's ends a Run whose work nobody saw."
-  - id: M-COD41-114
-    invariant: INV-COD-41
-    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
-    edits:
-      - find: "                verdict = dataclasses.replace(verdict, final=True)\n"
-        replace: "                pass\n"
-    tests: ["test_coding_check.py::test_a_check_that_fails_twice_for_the_platform_ends_the_run_without_asking_the_model[no answer]"]
-    rationale: "The model is asked, and paid for, after a fault that no reply of its can change."
-  - id: M-COD41-115
-    invariant: INV-COD-41
-    file: apps/core/src/api/entities_api/services/coding_check.py
-    edits:
-      - find: "        checked = _how_much(facts, suites)\n"
-        replace: "        checked = ALL\n"
-    tests: ["test_coding_check.py::test_a_passed_check_says_how_much_of_the_tests_it_saw[only near the change]"]
-    rationale: "A check that saw a part of the tests says that the work is checked."
-  - id: M-COD41-116
-    invariant: INV-COD-41
-    file: apps/core/src/api/entities_api/services/coding_check.py
-    edits:
-      - find: "    PART: \"Checked in part by the platform\",\n"
-        replace: "    PART: \"Checked by the platform\",\n"
-    tests: [test_coding_check.py::test_only_a_check_that_saw_all_is_said_to_have_checked]
-    rationale: "A check that saw a part of the tests reads like one that saw all."
-  - id: M-COD41-117
-    invariant: INV-COD-41
-    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
-    edits:
-      - find: "            asked={\"check\": \"early\" if reply is None else \"final\"},\n"
-        replace: "            asked={\"check\": \"final\"},\n"
-    tests: [test_coding_check.py::test_the_owner_who_approves_commands_is_asked_for_the_check_ahead_too]
-    rationale: "An owner is told that a no ends the Run where it changes nothing."
   - id: M-COD41-118
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/harness/recorder.py
     edits:
       - find: "        return v.REASON_CHECK_UNAVAILABLE\n"
         replace: "        return v.REASON_UNVERIFIED\n"
-    tests: ["test_coding_check.py::test_a_check_that_fails_twice_for_the_platform_ends_the_run_without_asking_the_model[no answer]"]
+    tests:
+      - test_coding_check.py::test_a_run_that_an_earlier_release_failed_for_its_tests_is_still_read_as_such
     rationale: "A fault of the platform's is recorded as work that was not verified."
-  - id: M-COD41-119
-    invariant: INV-COD-41
-    file: apps/core/src/api/entities_api/services/coding_check.py
-    edits:
-      - find: "        level=str(kept.get(\"checked\") or ALL) if passed else ALL,\n"
-        replace: "        level=ALL,\n"
-    tests: [test_coding_check.py::test_the_next_run_need_not_test_again_what_a_check_has_passed]
-    rationale: "The next Run says that all was checked where a part was."
-  - id: M-COD41-120
-    invariant: INV-COD-41
-    file: apps/core/src/api/entities_api/services/coding_check.py
-    edits:
-      - find: "            and kept.get(\"again\") is not True\n"
-        replace: ""
-    tests: ["test_coding_check.py::test_a_check_that_the_platform_could_not_make_is_made_once_more[no answer]"]
-    rationale: "A repeat for the platform's own fault takes a try from the Run."
-  - id: M-COD41-121
-    invariant: INV-COD-41
-    file: apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py
-    edits:
-      - find: "                    \"told\": words(dataclasses.replace(verdict, output=\"\")),\n"
-        replace: "                    \"told\": words(verdict),\n"
-    tests: [test_coding_check.py::test_the_client_reads_what_the_model_was_told_of_each_check_without_the_output_twice]
-    rationale: "The owner reads the command's output a second time, as the platform's words."
   - id: M-COD41-122
     invariant: INV-COD-41
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
       - find: "            frame_fields[\"told\"] = _capped(told, limit)\n"
         replace: "            pass\n"
-    tests: [test_coding_check.py::test_the_client_reads_what_the_model_was_told_of_each_check_without_the_output_twice]
-    rationale: "The owner sees the model go on after a check and never why."
+    tests:
+      - test_coding_long_runs.py::test_a_fault_that_the_reading_names_goes_to_the_model_before_the_run_ends
+    rationale: "The owner sees the model go on after the reading and never why."

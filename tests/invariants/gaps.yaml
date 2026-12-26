@@ -2847,33 +2847,28 @@ gaps:
       - test_coding_reply_ends.py::test_calls_that_are_kept_as_text_and_their_results_are_one_exchange
   - id: GAP-97
     severity: medium
-    status: closed
-    title: A coding Run ended as completed on its model's word
-    invariants: [INV-COD-41, INV-COD-42, INV-COD-43]
+    status: open
+    title: A coding Run ends as completed on its model's word
+    invariants: [INV-COD-41]
     observed:
-      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
-      - apps/core/src/api/entities_api/services/coding_tool.py::instructions
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py::_check_work
+      - apps/core/src/api/entities_api/services/coding_tool.py::tests_rule
     impact: >-
-      The first reply without a tool call ended a coding Run as completed, whatever it said. That the
-      tests are run after a change was a habit that the instruction block asked for, never a rule that
-      the platform held the Run to. So a Run whose model ran no test, ran one that tests nothing, left a
-      failing one behind or only claimed that they pass had the same status as one whose work was
-      proven, and its owner, a client and the ledger could not tell them apart. No owner's data was
-      touched.
+      The first reply without a tool call ends a coding Run as completed, after the one reading of its
+      change where that applies. The platform runs no test, so a Run whose model ran none, ran one that
+      tests nothing, left a failing one behind or only claimed that they pass has the same status as
+      one whose work is proven, and its owner, a client and the ledger can tell them apart only by
+      reading its reply and its calls. No owner's data is touched.
     remediation: >-
-      Let the platform run the project's tests when a Run would end, hold them against the state before
-      the task, want a test of the change itself, and end a Run whose work they do not bear out as not
-      verified.
+      Prove the work by something other than the model's word, where that can be done without a Run
+      that solves its task less often or takes much longer than one that ends on that word.
     encoded_by: []
-    resolution: >-
-      Closed 2026-12-23 (spec 016 T118 to T120). The project's tests are the measure: they are code of
-      the session, so a program there could forge what they say, and what no test looks at is not seen.
-    regression_tests:
-      - test_coding_check.py::test_a_run_that_changed_its_workspace_completes_once_the_projects_tests_have_passed
-      - test_coding_check.py::test_work_that_does_not_pass_goes_back_to_the_model_with_what_was_found
-      - test_coding_check.py::test_a_run_whose_work_never_passes_ends_as_not_verified_whatever_its_model_says
-      - test_coding_check.py::test_a_test_that_passed_before_and_fails_now_is_named_whoever_wrote_it
-      - test_coding_check.py::test_a_new_test_that_passes_without_the_change_shows_nothing
+    doc_only: >-
+      Accepted by the maintainer on 2026-12-26. From spec 016 T118 (2026-12-23) the platform ran the
+      project's tests at the end of a coding Run; that run was withdrawn (T233), for in the runs that
+      were measured it turned no wrong result into a right one, and it took time and model calls. The
+      model is told to run the tests near its change and to say what ran (INV-COD-43), and one reading
+      of the change can send it back once (INV-COD-55). What a reply says of its tests is not verified.
   - id: GAP-98
     severity: low
     status: closed
@@ -2939,7 +2934,7 @@ gaps:
     resolution: >-
       Closed 2026-12-23 (spec 016 T124). Found with the command line client on the complete stack.
     regression_tests:
-      - test_coding_check.py::test_a_run_whose_work_never_passes_ends_as_not_verified_whatever_its_model_says
+      - test_coding_progress.py::test_the_sdks_reader_tells_why_a_run_was_stopped
   - id: GAP-101
     severity: high
     status: closed
@@ -3647,7 +3642,6 @@ gaps:
       - test_coding_outside.py::test_a_call_to_a_server_is_shown_whole_or_nobody_is_asked_and_it_never_leaves
       - test_coding_terminal.py::test_the_command_line_client_leaves_nothing_of_a_call_out_and_hides_nothing_in_it
       - test_coding_terminal.py::test_the_command_line_client_says_why_nobody_was_asked_about_a_call
-      - test_coding_check.py::test_the_owner_who_approves_the_tests_is_shown_every_command_of_them
 
   - id: GAP-128
     severity: medium
@@ -3814,10 +3808,10 @@ gaps:
     severity: medium
     status: closed
     title: A check without pytest passed although none of the project's tests had run
-    invariants: [INV-COD-42]
+    invariants: [INV-COD-41]
     observed:
-      - apps/core/src/api/sandbox/services/coding/check_guest.py::Suite
-      - apps/core/src/api/entities_api/services/coding_check.py::judge
+      - apps/core/src/api/sandbox/services/coding/check_guest.py::run_check
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py::_check_work
     impact: >-
       Where pytest was not installed in the project's Python, Python's own runner ran in its place. It
       runs only tests of its own kind, in files that its search finds. Tests that pytest would have run
@@ -3831,15 +3825,12 @@ gaps:
     encoded_by: []
     resolution: >-
       Closed 2026-12-25 (spec 016 T211, research E122): found by a run of real tasks with a real
-      model. The change reaches deployments with the next release of Core and its sandbox.
+      model. Since 2026-12-26 (T233) the platform runs no test at all and says nothing of the tests
+      below a reply, so no check of its own can pass. The change reaches deployments with the next
+      release of Core and its sandbox.
     regression_tests:
-      - test_coding_check.py::test_without_pytest_a_project_whose_tests_did_not_run_is_not_checked
-      - test_coding_check.py::test_without_pytest_a_module_that_needs_it_is_no_test_that_ran
-      - test_coding_check.py::test_without_pytest_what_pythons_own_runner_leaves_out_is_told
-      - test_coding_check.py::test_without_pytest_a_project_of_pythons_own_kind_is_checked_in_full
-      - test_coding_check.py::test_without_pytest_a_new_test_that_did_not_run_shows_nothing
-      - test_coding_check.py::test_without_pytest_a_run_that_wrote_no_test_and_saw_none_run_is_told
-      - test_coding_check.py::test_without_pytest_only_what_ran_on_the_work_counts_as_run
+      - test_coding_check.py::test_a_run_that_changed_its_workspace_ends_after_one_look_that_runs_nothing
+      - test_coding_check.py::test_the_look_at_a_change_runs_nothing_of_the_project
   - id: GAP-142
     severity: medium
     status: closed
@@ -3859,7 +3850,8 @@ gaps:
     encoded_by: []
     resolution: >-
       Closed 2026-12-25 (spec 016 T212, research E122): the call still stands in the thread and in the
-      client's stream; only what the model is sent has changed. Whether a model still runs all tests of
-      its own accord has not been measured with a real model since.
+      client's stream; only what the model is sent has changed. It holds for the reading of the change,
+      and for the test runs that earlier releases left in a thread. Whether a model still runs all
+      tests of its own accord has not been measured with a real model since.
     regression_tests:
-      - test_coding_check.py::test_the_model_is_sent_what_a_check_found_and_never_the_call_of_it
+      - test_coding_check.py::test_the_model_is_sent_what_an_earlier_releases_test_run_found_and_never_its_call

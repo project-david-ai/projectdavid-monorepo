@@ -125,18 +125,12 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 - Output and diffs in the stream are capped per call like the output the model sees (30,000
   characters, head and tail kept, coding-tools.md section 3). So is what a `coding_call` shows of a call
   that nobody decides on; one that waits for a yes is shown whole (T157).
-- **The check of the work (tasks T119, [work-check.md](work-check.md)).** The platform's own run of the
-  project's tests stands in the stream like a call of the model: a `coding_call` of `terminal` whose
-  `operation` is `check`, with the commands in `command`, then `coding_output` with its progress, then a
-  `coding_result` whose `exit_code` is 0 when the check passed and 1 when it did not; in approve mode a
-  `coding_approval` stands between them. Since tasks T170 the `coding_result` carries `told`, what the model is
-  told of the check without the command's output (the SDK's `CodingResultEvent.told`). The reply that it checks has
-  come before it as `content`. When the
-  check sends the model back, its next turn follows, so the last reply of the stream is the one that
-  counts. What the tests showed comes as one more `content` frame after that reply. A Run whose work is not
-  verified ends with the `error` frame that every failed Run has; its text, and the Run's `last_error`, begin
-  with `Not verified:`. The SDK hands the frame out as a `WebStatusEvent` whose status is `failed` and whose
-  `message` is that text. A client that does not know the operation shows the check as a command.
+- **The end of a coding Run (tasks T119, T233, [work-check.md](work-check.md)).** The platform's look at what was
+  changed sends the client nothing. The one reading of the change shows as a `coding_call` of `terminal` whose
+  `operation` is `check`, with its note beside it, then what was found in `coding_output`, and a `coding_result`
+  without an exit code, whose `told` (tasks T170; the SDK's `CodingResultEvent.told`) is what the model was told of
+  it. The platform's line that names left-out files comes as one more `content` frame after the last reply. A thread
+  that an earlier release checked holds its test runs as calls of the same operation.
 - **Calls that run at the same time (tasks T122).** The frames of such calls come in the order of the calls,
   one call's after another's, as if they had run one by one. No client has to know of it.
 - **Calls outside the session (tasks T141 to T144).** A client tells one by its `operation`: `web_search`,

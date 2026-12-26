@@ -67,11 +67,9 @@ REASON_CONTEXT_EXHAUSTED = "context_exhausted"
 # A coding Run that went in circles: its last steps made only calls that had been made, with the
 # same results, and it was stopped (spec 016, INV-COD-54).
 REASON_LOOPING = "looping"
-# A coding Run that changed its workspace, and whose change the project's own tests do not bear out
-# (spec 016, INV-COD-42).
+# The two reasons of coding Runs that earlier releases failed for their tests (spec 016,
+# INV-COD-42): the tests did not bear the change out, or the platform could not run them.
 REASON_UNVERIFIED = "unverified"
-# A coding Run whose change the platform could not check: the project's tests did not start, or
-# nobody heard how they did, also at the second try. It says nothing of the work.
 REASON_CHECK_UNAVAILABLE = "check_unavailable"
 
 # The coding tool (spec 016, data-model.md "Proposed ledger vocabulary"). A coding Action's facts
@@ -107,9 +105,9 @@ CODING_OPERATIONS = (
             "str_replace",
             "insert",
             "undo_edit",
-            # The platform's own two calls before a Run may end (INV-COD-41): what there is to
-            # check (``coding.check``), and the run of the project's tests (``terminal``), whose
-            # exit code says whether the work passed.
+            # The platform's own calls before a Run may end: what was changed (``coding.check``,
+            # INV-COD-41), and the one reading of the change (``terminal``, INV-COD-55); in a
+            # thread of an earlier release, also its run of the project's tests.
             "plan",
             "check",
         }

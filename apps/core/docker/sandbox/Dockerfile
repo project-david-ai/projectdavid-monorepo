@@ -11,10 +11,10 @@
 # socket and CA certificate (phase 2b), and /run/git of its git socket (phase 2c): the root is
 # read-only, so the points must exist in it.
 #
-# A coding Run ends as completed only after its project's own tests ran (INV-COD-43), so the root
-# also holds what most projects' tests need to start: Node.js with npm, in the release line that
-# this repository's own CI uses, and pytest. A project's own version comes first where it has one
-# (a virtual environment, node_modules, or what `pip install` puts under the session's HOME).
+# The agent runs the tests near its change itself (INV-COD-43), so the root also holds what most
+# projects' tests need to start: Node.js with npm, in the release line that this repository's own
+# CI uses, and pytest. A project's own version comes first where it has one (a virtual
+# environment, node_modules, or what `pip install` puts under the session's HOME).
 FROM node:24-slim AS coding-node
 
 FROM python:3.11-slim AS coding-standard

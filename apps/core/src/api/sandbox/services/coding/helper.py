@@ -35,7 +35,7 @@ import shutil
 import signal
 import socket
 import struct
-import subprocess  # nosec B404 - starts the check of the work, in the guest
+import subprocess  # nosec B404 - starts the look at the change, in the guest
 import sys
 import tempfile
 import termios
@@ -967,9 +967,9 @@ class Shell:
     def newest_first(self):
         return [self.beside[number] for number in sorted(self.beside, reverse=True)]
 
-    def full(self, more=0):
+    def full(self):
         running = [c for c in self.beside.values() if c.shell.running]
-        return len(running) >= self.config["background_commands"] + more
+        return len(running) >= self.config["background_commands"]
 
     def _aside(self):
         """A copy of this shell for a command in the background: its account is its own."""
@@ -986,9 +986,9 @@ class Shell:
 
     def _not_where_written(self, operation, began):
         """The answer to an approved command that would not run where it was written to run
-        (INV-COD-27), or None: a command still holds the shell and would have to make way, the
-        check of the work has moved one aside, or the shell has exited, and no answer has said
-        so. Nothing is typed, and the model is told how the shell stands now."""
+        (INV-COD-27), or None: a command still holds the shell and would have to make way, one has
+        moved aside, or the shell has exited, and no answer has said so. Nothing is typed, and the
+        model is told how the shell stands now."""
         if self.running:
             self._set_aside()
         unsaid = [c for c in self.beside.values() if c.news == TEXT_MOVED]
@@ -1138,39 +1138,6 @@ class Shell:
         ends = ['"$__pd_{}"'.format(number) for number in range(len(members))]
         lines += ["wait {} )".format(" ".join(ends)), "__pd_status=$?"]
         return "\n".join([*lines, *moves, 'return "$__pd_status"; } 2>/dev/null'])
-
-    def environment(self):
-        """The variables that the next command would get, for the project's own tests. What the
-        next command finds and is told stays as it was."""
-        if self.started:
-            self._take()
-        else:
-            self.start()
-        if self.running:  # no room in the background: a copy of this shell says them
-            beside = self._aside()
-            beside.record = None
-            beside.forget()
-            beside.start(self.state)
-            try:
-                return beside.environment()
-            finally:
-                beside.kill_everything()
-        ended, path = self.ended, os.path.join(self.config["tmp"], ".pd-environment")
-        write_private(path, b"")
-        self._type_command(
-            "__pd_last=$?; env -0 > {}; (exit $__pd_last)".format(shell_quote(path))
-        )
-        until = time.monotonic() + 20
-        while self.running and time.monotonic() < until:
-            self._attend(0.5)
-        self.ended = ended
-        with open(path, "rb") as handle:
-            entries = handle.read().split(b"\0")
-        os.unlink(path)
-        pairs = [
-            os.fsdecode(entry).partition("=") for entry in entries if b"=" in entry
-        ]
-        return {name: value for name, _, value in pairs if name != "__pd_last"}
 
     def _earlier(self):
         """What the answer to a new command begins with, at most half of it: the end of the
@@ -1385,24 +1352,16 @@ CHECK_BOOTSTRAP = (
 )
 
 
-def run_check(config, shell, request, emit):
-    """Core asks for the check of a Run's work (INV-COD-41): a program of its own runs the
-    project's tests with the variables of the model's shell, beside the shell. A command that
-    still runs there goes on in the background, as it would for the model's next command; when
-    one more than the limit runs there already it stays where it is.
+def run_check(config, shell, request):
+    """Core asks what a Run changed (INV-COD-41): a program of its own reads the workspace beside
+    the state that the thread began with. It runs nothing of the project and leaves the shell and
+    what runs in it as they are.
     """
     began = time.monotonic()
-    if shell.started:
-        shell._attend(0)
-        if shell.running and not shell.full(more=1):  # one more at most (INV-COD-46)
-            shell._set_aside()
-    environment = shell.environment()
     work = dict(
         request,
         workspace=config["workspace"],
         scratch=os.path.join(config["tmp"], ".pd-check"),
-        shell=config["shell"],  # nosec B604 - the path of bash, no shell is run here
-        env=environment,
     )
     child = subprocess.Popen(  # nosec B603 - this interpreter, with the service's own program
         [sys.executable, "-I", "-c", CHECK_BOOTSTRAP],
@@ -1418,7 +1377,7 @@ def run_check(config, shell, request, emit):
             pipe.write(json.dumps(config["check"]).encode("ascii") + b"\n")
             pipe.write(json.dumps(work).encode("ascii"))
         while time.monotonic() < until:
-            # What the session's other programs say on the terminal is taken meanwhile.
+            # What the session's programs say on their terminals is taken meanwhile.
             if not shell._attend(1.0, until=child.stdout.fileno()):
                 continue
             data = os.read(child.stdout.fileno(), 1 << 16)
@@ -1426,11 +1385,7 @@ def run_check(config, shell, request, emit):
                 break
             *lines, pending = (pending + data).split(b"\n")
             for line in lines:
-                message = json.loads(line.decode("ascii"))
-                if message.get("type") == "output":
-                    emit(message.get("data"))
-                else:
-                    result = message
+                result = json.loads(line.decode("ascii"))
     except (OSError, ValueError):
         pass
     finally:
@@ -2228,8 +2183,7 @@ def main(config):
             elif op == "skill":
                 result = use_skill(config, request)
             elif op == "check":
-                ensure_relays()
-                result = run_check(config, shell, request, emit)
+                result = run_check(config, shell, request)
             elif op == "together":
                 run_together(shell, editor, request)
                 shell.reap()

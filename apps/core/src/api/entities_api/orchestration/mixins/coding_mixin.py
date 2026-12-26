@@ -577,7 +577,6 @@ class CodingMixin:
         conclude: Optional[_Conclude] = None,
         outside: Optional[coding_outside.Call] = None,
         refusal: Optional[str] = None,
-        asked: Optional[Mapping[str, Any]] = None,
         noted: Optional[Mapping[str, Any]] = None,
     ) -> AsyncGenerator[str, None]:
         """One call as its Action, its frames and its answer.
@@ -585,9 +584,9 @@ class CodingMixin:
         A model's call asks the session for what its arguments say, or through ``ask``, which gets
         the Action's id and gives the session's messages. One with ``outside`` asks elsewhere
         (INV-COD-50), and one with a ``refusal`` is answered with that text and asks nobody. The
-        platform's own run of the project's tests (INV-COD-41) gives ``conclude`` beside ``ask``,
-        which makes of the result what the model reads, and ``asked``, what a question for a yes to
-        it says besides. ``noted`` is what its Action keeps beside the operation, from the start on.
+        platform's one reading of a change (INV-COD-55) gives ``conclude`` beside ``ask``, which
+        makes of the result what the model reads. ``noted`` is what its Action keeps beside the
+        operation, from the start on.
         """
         harness = self._native_exec.harness
         # A worker ends a turn with calls by leaving the Run waiting for their answers
@@ -635,7 +634,6 @@ class CodingMixin:
                         else {
                             **self._about(tool, arguments),
                             **self._proposed(tool, arguments),
-                            **(asked or {}),
                         }
                     ),
                 )
@@ -953,7 +951,7 @@ class CodingMixin:
         )
         if new_session:
             frame_fields["new_session"] = facts["new_session"] = True
-        # What the model is told of the platform's own check of the work, for its owner.
+        # What the model is told of a call of the platform's own, for its owner.
         told = result.get("told")
         if isinstance(told, str) and told:
             frame_fields["told"] = _capped(told, limit)

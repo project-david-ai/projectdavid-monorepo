@@ -1081,6 +1081,16 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   called a tool), a syntax check after each edit (no syntax error in the 1,050 calls), several edits in one call (3 of
   57 edits failed, each because the text was not found) and a smaller output cap (12,000 characters would cut about 8%
   of the tool text, which the model would ask for again).
+- **E128** (2026-12-25, what the platform's check did in recorded runs of real tasks with a real model) In 25 runs no
+  check turned a wrong change into a right one; in one, a model that was sent back for a missing test replaced a change
+  that had been right with one that was not. In the last ten of these runs about a quarter of the time went into the
+  platform's runs of the tests, most of it into whole suites. A test sees only what it asks for.
+- **E129** (2026-12-26, what the platform's test run added in recorded runs of real tasks after E128) The same tasks
+  were run with the platform's run as built after E128, and again with it switched off. No run of the platform's tests
+  turned a wrong change into a right one. For most tasks its line below the reply said that nothing was verified: the
+  model had added no test, or the project's tests could not be run that way. With the run switched off, the model still
+  ran tests near its change itself, and in the task where its change broke one, it said so in its reply. The platform's
+  run took about a minute of each task.
 
 
 ## 3. Outside facts (read 2026-12-17)
@@ -3521,6 +3531,24 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   (a formatter run over an old file rewrites lines that the task did not touch): a sentence and not a check, for the
   platform cannot tell every project's style, and the reading names leftovers in any case. Alternative: linters that the
   platform runs (worth doing next, and a change of the sandbox's image).
+- **D151 The check of a coding Run's work informs and decides nothing (T228 to T232, 2026-12-25, E128).** Before a
+  reply ends a Run, the platform runs the tests near the change and says below the reply what they showed; no Run fails
+  for it, and no work is checked before a reply says that it is done. The one thing that sends a model back is a test
+  that passed before and fails now, once: that is news that the model lacks and can act on. A test sees only what it
+  asks for, so a condition built on tests proves less than it says, while a demand for more proof costs time and can
+  move a model away from a right change. Alternatives: the whole suites as information only (they took most of the
+  check's time); a setting that makes the tests a condition again (not asked for). The price: a change that breaks a
+  test far from it is not seen by the platform, and the line below the reply says that only a part of the tests ran.
+  The sandbox can still run every test; the platform's request decides.
+  Replaced by D152.
+- **D152 The platform runs no tests before a coding Run ends (T233, 2026-12-26, E129).** The model runs the tests near
+  its change itself and says what it ran (INV-COD-43). The platform looks at what was changed, has the change read once
+  (INV-COD-55) and names below the reply the new files that a download would leave out (INV-COD-41). A run of tests that
+  decides nothing, and that in the recorded runs told the model nothing that it did not find itself, cost time, model
+  calls and much machinery. Alternatives: keep the run of the tests near the change as information (D151; E129 is why
+  not); run the whole suites as information (slower still); a setting for owners who want the platform's run (not asked
+  for). The price: what tests show is told by the model alone, which can claim more than it ran; the calls that the
+  client's stream and the thread show say what it did run.
 
 ## 5. Relation to each bounded context
 

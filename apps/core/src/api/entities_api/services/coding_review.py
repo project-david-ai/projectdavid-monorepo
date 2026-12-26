@@ -1,10 +1,9 @@
-"""The one reading of a coding Run's change before its tests run (spec 016, INV-COD-55).
+"""The one reading of a coding Run's change before the Run ends (spec 016, INV-COD-55).
 
-Before a coding Run may end, and before the platform runs the project's tests for it, a call of the
-Run's model that has seen nothing of the Run reads what the owner asked for and the change, once.
-What it finds, and any new file that looks like a leftover, is told to the Run's model in a message
-of the platform's, and the Run goes on. A reading decides nothing about whether the work holds: only
-the tests do, and a Run whose change could not be read is checked as it would have been.
+Before a coding Run may end, a call of the Run's model that has seen nothing of the Run reads what
+the owner asked for and the change, once. What it finds, and any new file that looks like a
+leftover, is told to the Run's model in a message of the platform's, and the Run goes on. A reading
+decides nothing: it informs. A Run whose change could not be read ends as it would have.
 """
 
 from __future__ import annotations
@@ -23,15 +22,14 @@ FINDINGS_MOST, FINDING_CHARS = 3, 600
 #: reply that the newest message answers.
 ASKED_CHARS, REPLIED_CHARS = 12_000, 3_000
 #: The steps that a Run must have left for its change to be read: to look, to change, to run a test
-#: and to reply, with as many again to spare, so that a finding does not use up the Run before its
-#: tests have run.
+#: and to reply, with as many again to spare, so that a finding does not use up the Run.
 REVIEW_ROOM = 8
 #: New files that are named to the model, at most.
 LEFTOVERS_MOST = 10
 #: The least of a change that is worth reading; a window with no room for it gets no reading.
 DIFF_LEAST = 2_000
 #: What the client is shown that the platform's call is, and what it is for.
-COMMAND = "# the platform has the change read once before it runs the tests"
+COMMAND = "# the platform has the change read once before the task ends"
 NOTE = "Read the change once before the task ends"
 
 INSTRUCTION = (
@@ -63,7 +61,7 @@ _PASSED = re.compile(r"^(?:(?i:verdict)\s*[:\-]\s*)?PASS\b")
 
 
 def enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
-    """Whether the operator lets a change be read before its tests run: yes, unless switched off."""
+    """Whether the operator lets a change be read before its Run ends: yes, unless switched off."""
     env = os.environ if environ is None else environ
     return str(env.get("CODING_REVIEW") or "").strip().lower() not in OFF
 
