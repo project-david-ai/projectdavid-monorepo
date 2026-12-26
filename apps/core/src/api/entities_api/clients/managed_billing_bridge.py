@@ -107,7 +107,9 @@ class ManagedBillingBridge:
         except (httpx.HTTPError, ValueError):
             raise ProviderFault(_UNAVAILABLE) from None
 
-    async def admit(self, identity, attempt_id, model, completion_cap):
+    async def admit(
+        self, identity, attempt_id, model, completion_cap, *, input_token_bound=None
+    ):
         spec = MODELS.get(model)
         if (
             identity.provider != "bedrock"
@@ -121,21 +123,30 @@ class ManagedBillingBridge:
             or not isinstance(completion_cap, int)
             or isinstance(completion_cap, bool)
             or not 1 <= completion_cap <= spec.completion_cap
+            or (
+                input_token_bound is not None
+                and (
+                    not isinstance(input_token_bound, int)
+                    or isinstance(input_token_bound, bool)
+                    or not spec.context_window
+                    or not 1 <= input_token_bound <= spec.context_window
+                )
+            )
         ):
             raise RuntimeError(_UNAVAILABLE)
-        data = await self._post(
-            "admit",
-            {
-                "core_user_id": identity.owner_user_id,
-                "attempt_id": attempt_id,
-                "provider": "bedrock",
-                "requested_model": identity.requested_model,
-                "upstream_model": model,
-                "provider_key_id": None,
-                "max_completion_tokens": completion_cap,
-                "allow_budget_clamp": True,
-            },
-        )
+        body = {
+            "core_user_id": identity.owner_user_id,
+            "attempt_id": attempt_id,
+            "provider": "bedrock",
+            "requested_model": identity.requested_model,
+            "upstream_model": model,
+            "provider_key_id": None,
+            "max_completion_tokens": completion_cap,
+            "allow_budget_clamp": True,
+        }
+        if input_token_bound is not None:
+            body["input_token_bound"] = input_token_bound
+        data = await self._post("admit", body)
         base_keys = {"attempt_id", "model", "price_version", "reserved_nanos"}
         clamped_keys = base_keys | {"authorized_max_completion_tokens"}
         if (
