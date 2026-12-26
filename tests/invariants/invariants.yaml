@@ -1091,7 +1091,9 @@ invariants:
     aggregate: InferenceUsageAttempt
     rule: >-
       The route refuses an unknown parameter and a parameter it cannot honour for the model (such
-      as `stop` for a model that does not honour it), naming it, before anything is spent; it takes
+      as `stop` for a model that does not honour it, or a reasoning effort that the model does not
+      take: one that lists none takes `low`, `medium` and `high`), naming it, before anything is
+      spent; it takes
       back every message that it has answered with, as it answered; it
       names in a header every parameter it accepts without applying; every error is an OpenAI
       error object with a fixed text, whatever JSON the body holds (a list or an object where one

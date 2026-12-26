@@ -3994,6 +3994,27 @@ gaps:
       - test_provider_clients.py::test_a_client_that_nothing_uses_is_dropped_without_another_request
       - test_provider_clients.py::test_a_request_takes_no_key_longer_than_a_registered_one_may_be
 
+  - id: GAP-171
+    severity: medium
+    status: closed
+    title: Ergo and GPT-OSS were sent reasoning efforts that they do not take
+    invariants: [INV-INF-11]
+    observed:
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model
+    impact: >-
+      Chat Completions and Responses accepted none, xhigh and max for Ergo and GPT-OSS, whose registry
+      entries list no values, and sent them to the provider; the model list said that they take an
+      effort without naming the values.
+    remediation: >-
+      Refuse what a model does not take and name what it takes.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 007 T030 and spec 016 T237): a model that takes an effort and lists none
+      takes low, medium and high; any other value is 400 invalid_value before anything is claimed, and
+      the model list names the three.
+    regression_tests:
+      - test_openai_compat.py::test_a_model_that_lists_no_efforts_takes_the_plain_three
+
   - id: GAP-173
     severity: medium
     status: closed

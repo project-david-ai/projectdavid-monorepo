@@ -703,7 +703,7 @@ server.
   parameter, before anything is spent.
 - A request names a reasoning effort that the model's registry entry does not list: refused with 400
   naming the parameter, before anything is spent. A model that reasons and lists no values is meant to take
-  `low`, `medium` and `high` alone; today the route sends it any of the six values (FR-113, task T237).
+  `low`, `medium` and `high` alone, and any other value is refused the same way (FR-113).
 - The reading of a change, where the operator switched it on, names a fault that is none: the model judges it
   and may say why it disagrees; the platform decides nothing from it (whether the work holds is for the tests
   that the model runs and for the owner), and the reading is not made again in the Run.
@@ -1660,7 +1660,7 @@ Reasoning effort (reverse engineered from `dev` at `e0e16e4`; built by commit 42
   anything is claimed, but the Messages dialect's, which MUST be accepted and named as not applied. Where a model's
   registry entry lists the values that it takes, another value MUST be refused before anything is claimed, and
   the model list MUST show the values. A reasoning model that lists none MUST be sent only `low`, `medium` or
-  `high` (not built: task T237). A call whose request names no value MUST be sent with the model's registry
+  `high` (built 2026-12-26). A call whose request names no value MUST be sent with the model's registry
   default. Contracts: contracts/chat-completions.md, responses-api.md, anthropic-messages.md. Proof:
   `apps/core/tests/unit/test_reasoning_effort_orchestration.py`. No invariant.
 - **FR-114** (reasoning effort of a coding Run): A coding Run's own calls to a model that lists values MUST use
@@ -1922,8 +1922,8 @@ the sandbox service nor a client can change (research D52). Full model:
 - **SC-033** (FR-113, FR-114): Against the real application with a scripted managed provider, for each public managed
   model and each value on each dialect, the provider receives only a value that the model lists, or `low`, `medium` or
   `high` for a reasoning model that lists none, or the registry default when the request names none; every other value
-  is refused naming the parameter, with no usage attempt and no billing call (not met for reasoning models that list
-  none: task T237).
+  is refused naming the parameter, with no usage attempt and no billing call (GAP-171 closed 2026-12-26 for
+  reasoning models that list none).
 
 ## Assumptions
 

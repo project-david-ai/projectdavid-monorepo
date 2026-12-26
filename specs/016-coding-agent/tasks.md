@@ -650,7 +650,7 @@ Appended by `/speckit-converge`, which compared the code on `dev` at `e0e16e4` w
 constitution (8.0.0) after the documents were brought up to date. T013, T016, T030, T043 and T071 stay open (notes
 on their lines); none of them is obsolete.
 
-- [ ] T237 MEDIUM [US1] Refuse on Chat Completions and Responses a reasoning effort other than `low`, `medium` or
+- [x] T237 MEDIUM [US1] Refuse on Chat Completions and Responses a reasoning effort other than `low`, `medium` or
   `high` for a model that takes an effort and lists no values (Ergo, GPT-OSS), before anything is claimed: the
   route accepts six values (`services/openai_compat_service.py:305`), refuses one only where the registry lists
   the model's values (`check_for_model`, lines 931 to 949) and sends the rest on (lines 1230 to 1232), though
@@ -660,6 +660,8 @@ on their lines); none of them is obsolete.
   `clients/bedrock_models.py` the values that each of them takes (T013), per FR-113, SC-033 and INV-INF-11
   (contradicts). Done when `test_openai_compat.py` sends `none`, `xhigh` and `max` to Ergo and to GPT-OSS on both
   dialects and gets 400 naming the parameter with no usage attempt, and a mutant that drops the check is killed.
+  [done 2026-12-26 with 007 T030: a model that takes an effort and lists none takes `low`, `medium` and `high`;
+  `test_openai_compat.py`; M-INF11-60; GAP-171 closed]
 - [ ] T238 LOW [US4] Correct the comments that describe what was removed or changed: `sandbox/services/coding/
   workspaces.py:7` to 8 and `sandbox/services/isolation/base.py:56` to 58 say that the project's tests run on the
   baseline (withdrawn by T233), and `services/anthropic_messages_service.py:86` says that the route's efforts are
@@ -696,4 +698,3 @@ on their lines); none of them is obsolete.
 | T239 | missing | LOW | FR-055, Constitution X | the request path read from the route to the buffer |
 | T240 | partial | LOW | FR-037 | the three env examples searched |
 | T241 | partial | LOW | FR-013 | the PUT, the thread's deletion and the binding's key read; not probed |
-

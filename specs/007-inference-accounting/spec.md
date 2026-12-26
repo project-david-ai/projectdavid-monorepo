@@ -489,8 +489,8 @@ that it is not met, the task it names closes the difference.
   before anything is spent (Anthropic's dialect instead names and drops an effort for a model that takes
   none, INV-INF-16), and the model list MUST name the efforts. Proofs:
   `apps/core/tests/unit/test_bedrock_reasoning_effort.py`, `test_reasoning_effort_orchestration.py`,
-  `test_reasoning_effort_services.py`. Not met for Ergo and GPT-OSS on the compatible routes (T030), nor
-  for Kimi in Anthropic's dialect (T035).
+  `test_reasoning_effort_services.py`; `tests/invariants/test_openai_compat.py` for the compatible
+  routes (GAP-171 closed 2026-12-26). Not met for Kimi in Anthropic's dialect (T035).
 - **FR-026** (output budgets): A managed call that names no maximum MUST ask admission for the model's
   completion cap (Ergo 131,072, GPT-OSS 16,000, Qwen3 Coder Next 16,384, Qwen3 Next 8,192, Kimi and
   Qwen3 VL 2,048), on the Run path (since 2026-12-26) as on the compatible routes: the billing service

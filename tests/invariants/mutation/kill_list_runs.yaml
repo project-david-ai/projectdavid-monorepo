@@ -216,3 +216,13 @@ mutants:
         replace: "            run = row.one_or_none()\n"
     tests: [test_run_record_locks.py::test_the_owners_metadata_write_takes_the_runs_row_first]
     rationale: The owner's metadata write takes no turn with the engine's writes of the Run.
+
+  # ---------------------------------------------------------------- INV-INF-11: efforts a model takes
+  - id: M-INF11-60
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        return self.supported_reasoning_efforts or _PLAIN_EFFORTS\n"
+        replace: "        return self.supported_reasoning_efforts or tuple(_EFFORTS)\n"
+    tests: [test_openai_compat.py::test_a_model_that_lists_no_efforts_takes_the_plain_three]
+    rationale: Ergo and GPT-OSS are sent efforts that they do not take.
