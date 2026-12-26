@@ -102,13 +102,13 @@ read, train on or delete that file through the training application.
 **Why this priority**: a training file is the tenant's own data; whoever trains on it holds it.
 
 **Independent Test**: two tenants; the second registers the first one's file id as a dataset and
-is answered like for a file that does not exist, and nothing is read or changed (no test yet:
-[tasks.md](tasks.md) T008).
+is answered like for a file that does not exist, and nothing is read or changed
+(`test_training.py`, INV-TRN-04).
 
 **Acceptance Scenarios**:
 
 1. **Given** A's file, **When** B registers a dataset over its id, **Then** B is answered 404 and
-   the file is neither read nor changed (not kept at e0e16e4: T008).
+   the file is neither read nor changed (INV-TRN-04; GAP-210, closed 2026-12-26).
 2. **Given** A's dataset, **When** B reads, prepares or deletes it, **Then** B gets 404
    (kept: every dataset lookup names the owner).
 
@@ -188,7 +188,7 @@ yet; "not kept" names the task.
   `instruction`, `conversations`, nothing for `jsonl`), splits it into train and eval samples (a
   tenth to eval, one at least) and makes the dataset `active`, or `failed` with words for the owner.
   A dataset MUST name only a live file of its own owner, and nothing of training MUST read or delete
-  another owner's file (not kept: T008).
+  another owner's file. Invariant: INV-TRN-04 (since 2026-12-26; was GAP-210).
 - **FR-005** (dataset deletion): Deletion is soft unless `hard=true` is asked for, which removes the
   dataset row and marks its file for the purge daemons. Both are refused (409) while the dataset is
   `processing` or a `queued`, `in_progress` or `cancelling` job uses it.

@@ -93,6 +93,34 @@ def _split_and_validate(
 
 
 # ---------------------------------------------------------------------------
+# A dataset's file (INV-TRN-04)
+# ---------------------------------------------------------------------------
+
+
+def owned_file(db: Session, file_id: str, user_id: str) -> Optional[FileModel]:
+    """The live file ``file_id`` of ``user_id``; None for a deleted one, one that does not exist
+    and anyone else's, so the three cannot be told apart. A file is never shared."""
+    return (
+        db.query(FileModel)
+        .filter(
+            FileModel.id == file_id,
+            FileModel.user_id == user_id,
+            FileModel.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+
+def dataset_storage(db: Session, file_id: str, user_id: str) -> Optional[FileStorage]:
+    """Where the bytes of the dataset of ``user_id`` over ``file_id`` are: None unless that file
+    is live and theirs. Preparation and the worker read a dataset's bytes through this alone, so
+    a row that names another owner's file is refused."""
+    if owned_file(db, file_id, user_id) is None:
+        return None
+    return db.query(FileStorage).filter(FileStorage.file_id == file_id).first()
+
+
+# ---------------------------------------------------------------------------
 # DatasetService
 # ---------------------------------------------------------------------------
 
@@ -135,6 +163,9 @@ class DatasetService:
                 status_code=422,
                 detail=f"Unsupported format '{fmt}'. Must be one of: {sorted(SUPPORTED_FORMATS)}",
             )
+
+        if owned_file(self.db, file_id, user_id) is None:
+            raise HTTPException(status_code=404, detail="File not found.")
 
         dataset_id = IdentifierService.generate_prefixed_id("ds")
         now = int(time.time())
@@ -293,9 +324,10 @@ class DatasetService:
 
         try:
             # Mark the backing File row as soft-deleted so the purge daemon
-            # reaps the physical bytes on its next pass.
-            file_row = self.db.query(FileModel).filter(FileModel.id == file_id).first()
-            if file_row and file_row.deleted_at is None:
+            # reaps the physical bytes on its next pass. Only the dataset owner's
+            # own file: a row that names another's leaves it as it is.
+            file_row = owned_file(self.db, file_id, dataset.user_id)
+            if file_row:
                 file_row.deleted_at = now
 
             # Hard-remove the Dataset row from the table — not a soft flip.
@@ -374,9 +406,7 @@ async def _run_preparation(
             logging_utility.error("Background prep: dataset %s not found.", dataset_id)
             return
 
-        storage_record = (
-            db_bg.query(FileStorage).filter(FileStorage.file_id == file_id).first()
-        )
+        storage_record = dataset_storage(db_bg, file_id, bg_dataset.user_id)
         if not storage_record:
             raise SafeError(f"No storage record found for file_id {file_id}")
 

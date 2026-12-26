@@ -71,7 +71,7 @@ No invariant is catalogued for these yet.
 |---|---|---|
 | `id`, `user_id`, `name`, `description` | identity and owner | every route looks a dataset up by id and owner |
 | `format` | `chatml`, `alpaca`, `sharegpt` or `jsonl` | decides the field every line needs |
-| `file_id` | the uploaded file that holds the data | must be a live file of the same owner (T008) |
+| `file_id` | the uploaded file that holds the data | a live file of the same owner; nothing else is read or changed (INV-TRN-04) |
 | `storage_path`, `train_samples`, `eval_samples`, `config` | result of the preparation | the split is a tenth to eval, one at least |
 | `status` | `pending`, `processing`, `active`, `failed` | only an `active` dataset trains |
 | `created_at`, `updated_at`, `deleted_at` | clocks and soft deletion | deletion is refused while `processing` or used by a `queued`, `in_progress` or `cancelling` job |
@@ -113,7 +113,7 @@ most one row may be `pending`, `active` or `cancelling` at an activation; the ch
 | Context | Relationship |
 |---|---|
 | Identity and access ([002](../002-identity-access/spec.md)) | Upstream: owner; erasure refuses to complete while datasets, jobs or fine-tuned models remain, and nothing removes them (T012) |
-| Knowledge ([008](../008-knowledge/spec.md)) | A dataset names a file uploaded through the Files API (T008) |
+| Knowledge ([008](../008-knowledge/spec.md)) | A dataset names a file that its owner uploaded through the Files API (INV-TRN-04) |
 | Inference accounting ([007](../007-inference-accounting/spec.md)) | Downstream: the OpenAI-compatible route serves a fine-tuned model to its owner only, through the shared resolver (INV-INF-13, INV-TRN-03) |
 
 Related entities without catalogued invariants yet: Dataset, BaseModel and InferenceDeployment

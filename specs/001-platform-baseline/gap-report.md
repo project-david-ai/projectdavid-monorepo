@@ -454,6 +454,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-33 | critical | closed 2026-12-16 | VI, XI | INV-AUT-05 | The metadata of a Run chose where the vLLM and Ollama workers sent the prompt, outside the outbound policy |
 | GAP-48 | critical | closed 2026-12-18 | IX | INV-SBX-10 | The computer shell ran outside the sandbox with the service's environment |
 | GAP-214 | critical | closed 2026-12-26 | I, V | INV-ARC-05 | The shipped stacks let anyone on the network use their data stores and run code on Ray |
+| GAP-210 | critical | closed 2026-12-26 | I | INV-TRN-04 | A tenant could register another tenant's file as a dataset, train on it and delete it |
 | GAP-215 | high | closed 2026-12-26 | V | INV-ARC-06 | Every inference image let one fixed key of the repository's log in as root |
 | GAP-216 | high | closed 2026-12-26 | III | INV-DST-04 | A new installation was given an address of its API that no client could parse |
 | GAP-218 | high | closed 2026-12-26 | VII, VIII | INV-SDK-02 | The SDK asked for a release of the shared package that lacked a name it imports |
@@ -3777,6 +3778,25 @@ bytes stay until the bucket's own rules remove them (INV-IAM-17). Setting the va
 as the storage guide does, or running workload identities (spec 019) removes every version. It is
 open for the owner: purging by default would fail on a store that does not list versions and would
 destroy versions that an operator keeps on purpose.
+
+## Training application gaps (closed on 2026-12-26)
+
+### GAP-210: a dataset could name another tenant's file (critical, closed)
+
+- **Where it was**: `training/services/dataset_service.py` and `training/worker.py`. Registration
+  took any `file_id`; preparation and the worker read the storage record of that id, and a hard
+  delete marked the file deleted. None of them named the owner.
+- **Impact**: a tenant who knew another tenant's file id could train a model on the file and
+  delete it.
+- **Resolution**: a dataset is registered only over a live file of the caller (404 otherwise), the
+  bytes of a dataset are read only through the owner check, and a hard delete marks only the
+  owner's own file (spec 010, task T008). A row written before this that names another owner's
+  file fails at preparation and training.
+- **Regression tests**: `test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner`
+  and `::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner`.
+- **Guard**: M-TRN04-01 to M-TRN04-04.
+- **What it does not do**: it does not look for rows written before it; a deployment that ran
+  training can list them with a join of `datasets` on `files` where the two owners differ.
 
 ## Other observations (not invariant violations)
 

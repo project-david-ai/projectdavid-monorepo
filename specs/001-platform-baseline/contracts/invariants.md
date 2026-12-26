@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 198 | 1 | 0 | 199 |
+| aggregate | 199 | 1 | 0 | 200 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 227 | 2 | 0 | 229 |
+| **all** | 228 | 2 | 0 | 230 |
 
-1350 test functions prove them, 141 gaps are registered (3 open, 138 closed) and 3262 mutants are required to be killed.
+1352 test functions prove them, 142 gaps are registered (3 open, 139 closed) and 3266 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -870,7 +870,7 @@ A model-directed web read passes the outbound policy on every request it makes, 
 
 Spec: [`010-training`](../../../specs/010-training/spec.md).
 
-Aggregates: TrainingJob, FineTunedModel.
+Aggregates: TrainingJob, FineTunedModel, Dataset, BaseModel, InferenceDeployment.
 
 ### INV-TRN-01: aggregate TrainingJob, enforced
 
@@ -896,6 +896,15 @@ A fine-tuned model is resolved for inference only for its owner, on the Run path
 - Tests: `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path`, `test_platform_exposure.py::test_the_model_server_serves_an_adapter_only_under_its_own_id`
 - Closed gaps: GAP-45 (medium)
 - Mutants: M-TRN03-01, M-TRN03-02, M-TRN03-10, M-TRN03-11
+
+### INV-TRN-04: aggregate Dataset, enforced
+
+A dataset names a live file of its own owner: registering one over another tenant's file, a deleted one or one that does not exist answers 404 the same way, and nothing of training (preparation, the worker's download, hard deletion) reads or changes a file that is not the dataset owner's.
+
+- Code: `apps/core/src/api/training/services/dataset_service.py::owned_file`, `apps/core/src/api/training/services/dataset_service.py::dataset_storage`, `apps/core/src/api/training/services/dataset_service.py::create`, `apps/core/src/api/training/services/dataset_service.py::_hard_delete`, `apps/core/src/api/training/worker.py::process_job`
+- Tests: `test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner`, `test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner`
+- Closed gaps: GAP-210 (critical)
+- Mutants: M-TRN04-01 to M-TRN04-04
 
 ## Distribution and licensing (`distribution`)
 
@@ -2087,4 +2096,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 138 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 139 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

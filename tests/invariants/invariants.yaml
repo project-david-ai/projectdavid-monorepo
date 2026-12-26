@@ -56,7 +56,7 @@ contexts:
     spec: specs/009-tool-integration
   training:
     name: Training
-    aggregates: [TrainingJob, FineTunedModel]
+    aggregates: [TrainingJob, FineTunedModel, Dataset, BaseModel, InferenceDeployment]
     spec: specs/010-training
   distribution:
     name: Distribution and licensing
@@ -1489,6 +1489,22 @@ invariants:
       - apps/core/src/api/entities_api/services/inference_resolver.py::InferenceResolver
       - apps/core/src/api/entities_api/services/stateless_inference_service.py::_resolve_vllm_target
       - apps/core/src/api/training/inference_worker.py::VLLMDeployment
+  - id: INV-TRN-04
+    kind: aggregate
+    context: training
+    aggregate: Dataset
+    rule: >-
+      A dataset names a live file of its own owner: registering one over another tenant's file, a
+      deleted one or one that does not exist answers 404 the same way, and nothing of training
+      (preparation, the worker's download, hard deletion) reads or changes a file that is not the
+      dataset owner's.
+    status: enforced
+    code:
+      - apps/core/src/api/training/services/dataset_service.py::owned_file
+      - apps/core/src/api/training/services/dataset_service.py::dataset_storage
+      - apps/core/src/api/training/services/dataset_service.py::create
+      - apps/core/src/api/training/services/dataset_service.py::_hard_delete
+      - apps/core/src/api/training/worker.py::process_job
   # ------------------------------------------------------------------ distribution
   - id: INV-DST-01
     kind: aggregate

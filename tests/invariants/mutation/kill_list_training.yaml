@@ -1,0 +1,41 @@
+# Required mutants of the training application's rules (spec 010, tasks T008 to T018).
+# Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  - id: M-TRN04-01
+    invariant: INV-TRN-04
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "            FileModel.user_id == user_id,\n"
+        replace: ""
+    tests:
+      - test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner
+      - test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner
+    rationale: A tenant registers, trains on and deletes another tenant's file (GAP-210).
+
+  - id: M-TRN04-02
+    invariant: INV-TRN-04
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "            FileModel.deleted_at.is_(None),\n"
+        replace: ""
+    tests: [test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner]
+    rationale: A file in the recycle bin is registered again and trained on.
+
+  - id: M-TRN04-03
+    invariant: INV-TRN-04
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "    if owned_file(db, file_id, user_id) is None:\n        return None\n"
+        replace: ""
+    tests: [test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner]
+    rationale: A row that names another owner's file is prepared and trained on.
+
+  - id: M-TRN04-04
+    invariant: INV-TRN-04
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "            file_row = owned_file(self.db, file_id, dataset.user_id)\n"
+        replace: "            file_row = self.db.query(FileModel).filter(FileModel.id == file_id).first()\n"
+    tests: [test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner]
+    rationale: A hard delete of such a row removes the other owner's file.

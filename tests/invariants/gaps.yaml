@@ -3880,6 +3880,31 @@ gaps:
     regression_tests:
       - test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user
 
+  - id: GAP-210
+    severity: critical
+    status: closed
+    title: A tenant could register another tenant's file as a dataset, train on it and delete it
+    invariants: [INV-TRN-04]
+    observed:
+      - apps/core/src/api/training/services/dataset_service.py::create
+      - apps/core/src/api/training/services/dataset_service.py::_hard_delete
+      - apps/core/src/api/training/worker.py::process_job
+    impact: >-
+      Registration took any file id. Preparation and the worker read the storage record of that
+      id and trained on it, and a hard delete of the dataset marked the file deleted, so another
+      tenant who knew the id copied the file into their own model and removed it.
+    remediation: >-
+      Register, prepare, train and delete only over a live file of the dataset's owner.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 010 T008): registration answers 404 unless the file is live and the
+      caller's, preparation and the worker read a dataset's bytes only through the owner check,
+      and a hard delete marks only the owner's own file. A row written before this that names
+      another owner's file fails at preparation and training, and deleting it leaves the file.
+    regression_tests:
+      - test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner
+      - test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner
+
   - id: GAP-214
     severity: critical
     status: closed

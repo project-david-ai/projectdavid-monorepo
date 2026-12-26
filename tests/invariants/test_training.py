@@ -1,15 +1,176 @@
-"""Training and serving context: the TrainingJob aggregate (job ownership and cancellation)."""
+"""Training and serving context: datasets, training jobs, fine-tuned models and deployments."""
 
 from __future__ import annotations
 
+import asyncio
+import json
+import subprocess
 import time
+from pathlib import Path
 
 import pytest
 from projectdavid_orm.enums import StatusEnum
-from projectdavid_orm.projectdavid_orm.models import Dataset, TrainingJob
+from projectdavid_orm.projectdavid_orm.models import (
+    Dataset,
+    File,
+    FileStorage,
+    FineTunedModel,
+    TrainingJob,
+)
+from sqlalchemy.orm import sessionmaker
+from src.api.training.services.dataset_service import DatasetService
 from src.api.training.services.training_service import TrainingService
 
-from invariant_support import http_status
+from invariant_support import answer, http_status
+
+
+class _Redis:
+    """The stack's Redis as the training application uses it, in this process."""
+
+    def __init__(self):
+        self.values, self.lists = {}, {}
+
+    def get(self, name):
+        return self.values.get(name)
+
+    def set(self, name, value, ex=None, nx=False):
+        if nx and name in self.values:
+            return None
+        self.values[name] = value
+        return True
+
+    def delete(self, *names):
+        return sum(self.values.pop(name, None) is not None for name in names)
+
+    def lpush(self, name, *items):
+        for item in items:
+            self.lists.setdefault(name, []).insert(0, item)
+
+    def lrange(self, name, start, stop):
+        items = self.lists.get(name, [])
+        return items[start:] if stop == -1 else items[start : stop + 1]
+
+    def queued(self):
+        """The ids of the jobs that wait in the queue, the next one first."""
+        return [json.loads(item)["job_id"] for item in self.lists.get(QUEUE, [])][::-1]
+
+
+QUEUE = "training_jobs"
+
+
+class _Training:
+    """The training application's preparation and worker, run as they are, with their outside
+    edges replaced: the storage backend records what it reads, the trainer is a subprocess that
+    writes an adapter and reports, and Redis stays in this process."""
+
+    content = b'{"messages": []}\n' * 4
+
+    def __init__(self, db, monkeypatch, tmp_path):
+        import projectdavid_services.storage
+        from src.api.training import worker
+        from src.api.training.db import database
+        from src.api.training.services import dataset_service, training_service
+
+        self.db, self.worker, self.redis = db, worker, _Redis()
+        self.shared = tmp_path / "shared"
+        self.read, self.trainers = [], []
+        self.during = None  # what happens while a trainer runs
+        self.exit_code = 0
+        self._preparation = dataset_service._run_preparation
+        monkeypatch.setattr(database, "SessionLocal", sessionmaker(bind=db.get_bind()))
+        monkeypatch.setattr(worker, "get_redis", lambda: self.redis)
+        monkeypatch.setattr(training_service, "get_redis_client", lambda: self.redis)
+        monkeypatch.setattr(worker, "LOCAL_SCRATCH", str(tmp_path / "scratch"))
+        monkeypatch.setenv("SHARED_PATH", str(self.shared))
+        monkeypatch.setattr(
+            projectdavid_services.storage,
+            "get_storage_backend",
+            lambda *args, **kwargs: self,
+        )
+        world = self
+
+        class Trainer:
+            pid = 4242
+
+            def __init__(self, command, **options):
+                self.command = command
+                self.args = dict(zip(command[3::2], command[4::2]))
+                self.returncode = world.exit_code
+                self.stdout = self._lines()
+                world.trainers.append(self)
+
+            def _lines(self):
+                adapter = Path(self.args["--out"]) / "adapter.bin"
+                adapter.write_bytes(b"weights")
+                if world.during:
+                    world.during()
+                yield 'PROGRESS:{"step": 1}'
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+            def poll(self):
+                return self.returncode
+
+        monkeypatch.setattr(subprocess, "Popen", Trainer)
+
+    # the storage backend
+    def get_bytes(self, path):
+        self.read.append(path)
+        return self.content
+
+    def download_to_path(self, path, target):
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
+        Path(target).write_bytes(self.get_bytes(path))
+
+    def close(self):
+        pass
+
+    # the application
+    def prepare(self, dataset):
+        asyncio.run(self._preparation(dataset.id, dataset.file_id, dataset.format))
+        self.db.expire_all()
+
+    def run(self, job, user_id=None):
+        self.worker.process_job(job.id, user_id or job.user_id)
+        self.db.expire_all()
+
+
+@pytest.fixture
+def training(db, monkeypatch, tmp_path):
+    return _Training(db, monkeypatch, tmp_path)
+
+
+def _file(make, owner, path="datasets/mine.jsonl", deleted=False):
+    file = make.file(owner, deleted=deleted)
+    make._add(FileStorage(file_id=file.id, storage_path=path))
+    return file
+
+
+def _dataset(make, owner, file, status="active"):
+    return make._add(
+        Dataset(
+            id=f"ds_{time.time_ns()}",
+            user_id=owner.id,
+            name="data",
+            format="chatml",
+            file_id=file.id,
+            status=StatusEnum(status),
+        )
+    )
+
+
+def _queued_job(make, dataset):
+    return make._add(
+        TrainingJob(
+            id=f"job_{time.time_ns()}",
+            user_id=dataset.user_id,
+            dataset_id=dataset.id,
+            base_model="base-model",
+            framework="unsloth",
+            status=StatusEnum.queued,
+        )
+    )
 
 
 def _job(db, make, owner, status="queued", deleted=False):
@@ -81,3 +242,61 @@ def test_cancellation_never_rewrites_a_finished_job(db, make, status, expected):
         assert stored.cancelled_at is None
     again = TrainingService(db).cancel_training_job(job.id, owner.id)
     assert again["status"] == expected  # idempotent
+
+
+# --- INV-TRN-04: a dataset's file is its owner's ----------------------------------------------
+
+
+@pytest.mark.invariant("INV-TRN-04")
+def test_a_dataset_is_registered_only_over_a_live_file_of_its_owner(db, make):
+    owner, stranger = make.user(), make.user()
+    theirs, mine = make.file(owner), make.file(stranger)
+    binned = make.file(stranger, deleted=True)
+    service = DatasetService(db)
+
+    # Another tenant's file, a deleted one and one that does not exist look the same.
+    for file_id in (theirs.id, binned.id, "file_missing"):
+        assert answer(
+            service.create, stranger.id, "d", "chatml", file_id, asked=(file_id,)
+        ) == (404, "File not found.")
+    assert db.query(Dataset).count() == 0
+    assert service.create(stranger.id, "d", "chatml", mine.id).file_id == mine.id
+
+
+@pytest.mark.invariant("INV-TRN-04")
+def test_training_reads_and_deletes_only_a_file_of_the_datasets_owner(
+    db, make, training
+):
+    owner, stranger = make.user(), make.user()
+    file = _file(make, owner, path="datasets/theirs.jsonl")
+    # A row that names another owner's file, as one written before this rule may.
+    rogue = _dataset(make, stranger, file, status="processing")
+
+    training.prepare(rogue)
+    assert rogue.status == StatusEnum.failed and training.read == []
+
+    rogue.status = StatusEnum.active
+    db.commit()
+    job = _queued_job(make, rogue)
+    training.run(job)
+    assert job.status == StatusEnum.failed and training.trainers == []
+    assert training.read == [] and db.query(FineTunedModel).count() == 0
+
+    assert DatasetService(db).delete(rogue.id, stranger.id, hard=True)["deleted"]
+    db.expire_all()
+    assert db.get(File, file.id).deleted_at is None
+
+    # Its owner's dataset over it is prepared, trained on and deleted as before.
+    own = _dataset(make, owner, file, status="processing")
+    training.prepare(own)
+    assert own.status == StatusEnum.active and (own.train_samples, own.eval_samples) == (
+        3,
+        1,
+    )
+    job = _queued_job(make, own)
+    training.run(job)
+    assert job.status == StatusEnum.completed
+    assert training.read == ["datasets/theirs.jsonl"] * 2
+    DatasetService(db).delete(own.id, owner.id, hard=True)
+    db.expire_all()
+    assert db.get(File, file.id).deleted_at is not None

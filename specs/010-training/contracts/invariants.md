@@ -5,16 +5,16 @@
 
 The non-negotiable rules of the `training` bounded context: its slice of the domain invariant catalogue, ratified by the [constitution](../../../.specify/memory/constitution.md). The whole catalogue, with every context and the cross-cutting rules, is [001-platform-baseline/contracts/invariants.md](../../../specs/001-platform-baseline/contracts/invariants.md).
 
-Aggregates: TrainingJob, FineTunedModel.
+Aggregates: TrainingJob, FineTunedModel, Dataset, BaseModel, InferenceDeployment.
 
 ## Summary
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 3 | 0 | 0 | 3 |
-| **all** | 3 | 0 | 0 | 3 |
+| aggregate | 4 | 0 | 0 | 4 |
+| **all** | 4 | 0 | 0 | 4 |
 
-4 test functions prove them, 0 open gaps touch them (1 closed) and 6 mutants are required to be killed.
+6 test functions prove them, 0 open gaps touch them (2 closed) and 10 mutants are required to be killed.
 
 ## Verify
 
@@ -54,6 +54,15 @@ A fine-tuned model is resolved for inference only for its owner, on the Run path
 - Closed gaps: GAP-45 (medium)
 - Mutants: M-TRN03-01, M-TRN03-02, M-TRN03-10, M-TRN03-11
 
+### INV-TRN-04: aggregate Dataset, enforced
+
+A dataset names a live file of its own owner: registering one over another tenant's file, a deleted one or one that does not exist answers 404 the same way, and nothing of training (preparation, the worker's download, hard deletion) reads or changes a file that is not the dataset owner's.
+
+- Code: `apps/core/src/api/training/services/dataset_service.py::owned_file`, `apps/core/src/api/training/services/dataset_service.py::dataset_storage`, `apps/core/src/api/training/services/dataset_service.py::create`, `apps/core/src/api/training/services/dataset_service.py::_hard_delete`, `apps/core/src/api/training/worker.py::process_job`
+- Tests: `test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner`, `test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner`
+- Closed gaps: GAP-210 (critical)
+- Mutants: M-TRN04-01 to M-TRN04-04
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -65,6 +74,7 @@ No open gap: the code upholds every invariant of this context.
 | Gap | Severity | Invariants | Title | Resolution | Regression tests |
 |---|---|---|---|---|---|
 | GAP-45 | medium | INV-TRN-03 | Core resolved a fine-tuned model for inference by its id alone | Closed 2026-12-17 (spec 016, phase 1, where it was proposed as PG-02): every lookup of the resolver names the owner, and a deployment that serves a fine-tuned model is used only for that model's owner, whichever identifier matched it; the stateless mode refuses an id that resolves nowhere instead of sending it to the configured server. | `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path` |
+| GAP-210 | critical | INV-TRN-04 | A tenant could register another tenant's file as a dataset, train on it and delete it | Closed 2026-12-26 (spec 010 T008): registration answers 404 unless the file is live and the caller's, preparation and the worker read a dataset's bytes only through the owner check, and a hard delete marks only the owner's own file. A row written before this that names another owner's file fails at preparation and training, and deleting it leaves the file. | `test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner`, `test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner` |
 
 ## Required mutants
 
@@ -78,3 +88,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TRN03-02 | INV-TRN-03 | `apps/core/src/api/entities_api/services/stateless_inference_service.py` | The stateless mode sends a fine-tuned model's id that did not resolve for the caller to the configured server, which may serve it anyway. | `test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path` |
 | M-TRN03-10 | INV-TRN-03 | `apps/core/src/api/training/inference_worker.py` | Any model name, the base model's included, gets the owner's fine-tuned adapter. | `test_the_model_server_serves_an_adapter_only_under_its_own_id` |
 | M-TRN03-11 | INV-TRN-03 | `apps/core/src/api/training/inference_worker.py` | A call by the deployment's own id gets the base model instead of its adapter. | `test_the_model_server_serves_an_adapter_only_under_its_own_id` |
+| M-TRN04-01 | INV-TRN-04 | `apps/core/src/api/training/services/dataset_service.py` | A tenant registers, trains on and deletes another tenant's file (GAP-210). | `test_a_dataset_is_registered_only_over_a_live_file_of_its_owner`, `test_training_reads_and_deletes_only_a_file_of_the_datasets_owner` |
+| M-TRN04-02 | INV-TRN-04 | `apps/core/src/api/training/services/dataset_service.py` | A file in the recycle bin is registered again and trained on. | `test_a_dataset_is_registered_only_over_a_live_file_of_its_owner` |
+| M-TRN04-03 | INV-TRN-04 | `apps/core/src/api/training/services/dataset_service.py` | A row that names another owner's file is prepared and trained on. | `test_training_reads_and_deletes_only_a_file_of_the_datasets_owner` |
+| M-TRN04-04 | INV-TRN-04 | `apps/core/src/api/training/services/dataset_service.py` | A hard delete of such a row removes the other owner's file. | `test_training_reads_and_deletes_only_a_file_of_the_datasets_owner` |

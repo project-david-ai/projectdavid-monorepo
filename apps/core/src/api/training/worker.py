@@ -113,15 +113,18 @@ def process_job(job_id: str, user_id: str):
     from projectdavid_common.utilities.identifier_service import (
         IdentifierService as _IdentifierService,
     )
-    from projectdavid_orm.projectdavid_orm.models import FileStorage as _FileStorage
     from sqlalchemy.orm import Session
 
     from src.api.training.db.database import SessionLocal as _SessionLocal
     from src.api.training.models.models import Dataset as _Dataset
     from src.api.training.models.models import FineTunedModel as _FineTunedModel
     from src.api.training.models.models import TrainingJob as _TrainingJob
+    from src.api.training.services.dataset_service import (
+        dataset_storage as _dataset_storage,
+    )
     from src.api.training.services.file_service import SambaClient as _SambaClient
     from src.api.training.services.safe_errors import JOB_FAILED as _JOB_FAILED
+    from src.api.training.services.safe_errors import SafeError as _SafeError
 
     _NODE_ID = _os.getenv("NODE_ID", f"node_{__import__('socket').gethostname()}")
     _LOCAL_SCRATCH = "/tmp/training"  # nosec B108
@@ -246,7 +249,11 @@ def process_job(job_id: str, user_id: str):
             _finalize_cancelled(job_id)
             return
 
-        dataset = db.query(_Dataset).filter(_Dataset.id == job.dataset_id).first()
+        dataset = (
+            db.query(_Dataset)
+            .filter(_Dataset.id == job.dataset_id, _Dataset.user_id == job.user_id)
+            .first()
+        )
 
         logging_utility.info(f"🚀 Node {_NODE_ID} claiming Training Job: {job_id}")
         job.status = _StatusEnum.in_progress
@@ -257,11 +264,9 @@ def process_job(job_id: str, user_id: str):
             get_storage_backend as _get_storage_backend,
         )
 
-        storage = (
-            db.query(_FileStorage)
-            .filter(_FileStorage.file_id == dataset.file_id)
-            .first()
-        )
+        storage = dataset and _dataset_storage(db, dataset.file_id, job.user_id)
+        if not storage:
+            raise _SafeError("The file of this job's dataset is not available.")
         local_data_path = _os.path.join(_LOCAL_SCRATCH, f"{job_id}.jsonl")
         storage_backend = _get_storage_backend(
             storage.storage_system,
