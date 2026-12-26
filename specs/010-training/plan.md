@@ -93,7 +93,7 @@ The training API mounts these under `/v1` (the stack's gateway forwards them to 
 | `POST/GET /training-jobs`, `GET /training-jobs/{id}`, `POST /training-jobs/{id}/cancel`, `GET /training-jobs/queue/peek` | the owner |
 | `/registry/base-models` (register by id or local path, remove; list, get) | writes: administrator; reads: any authenticated user |
 | `/deployments` (activate, update, list, runtime capabilities, take down) | administrator |
-| `/fine-tuned-models` (deprecated: list, get, delete, activate, deactivate) | owner reads and deletes; activation any authenticated user; two deactivations no key at all (T009) |
+| `/fine-tuned-models` (deprecated: list, get, delete, activate, deactivate) | owner reads and deletes; activation and deactivation: administrator (INV-TRN-05) |
 
 The API answers no `DELETE` for a training job.
 

@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 199 | 1 | 0 | 200 |
+| aggregate | 200 | 1 | 0 | 201 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 228 | 2 | 0 | 230 |
+| **all** | 229 | 2 | 0 | 231 |
 
-1352 test functions prove them, 142 gaps are registered (3 open, 139 closed) and 3266 mutants are required to be killed.
+1354 test functions prove them, 143 gaps are registered (3 open, 140 closed) and 3270 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -905,6 +905,15 @@ A dataset names a live file of its own owner: registering one over another tenan
 - Tests: `test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner`, `test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner`
 - Closed gaps: GAP-210 (critical)
 - Mutants: M-TRN04-01 to M-TRN04-04
+
+### INV-TRN-05: aggregate InferenceDeployment, enforced
+
+Only an administrator changes what the deployment's GPUs serve and the base-model catalogue: every route of the training application but its name and health authenticates (401 without a key), and every route of it that changes something answers 403 to a tenant, except those that change the caller's own datasets, jobs and model records. The legacy /v1/fine-tuned-models routes are held to the same rule.
+
+- Code: `apps/core/src/api/training/routers/fine_tuned_models_router.py::get_admin_user_id`, `apps/core/src/api/training/routers/deployments_router.py::_require_admin`, `apps/core/src/api/training/routers/registry_router.py::_require_admin`
+- Tests: `test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving`, `test_training.py::test_the_legacy_activation_and_teardown_still_serve_an_administrator`
+- Closed gaps: GAP-211 (high)
+- Mutants: M-TRN05-01 to M-TRN05-04
 
 ## Distribution and licensing (`distribution`)
 
@@ -2096,4 +2105,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 139 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 140 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

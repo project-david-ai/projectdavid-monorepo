@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -15,6 +16,7 @@ from projectdavid_orm.projectdavid_orm.models import (
     File,
     FileStorage,
     FineTunedModel,
+    InferenceDeployment,
     TrainingJob,
 )
 from sqlalchemy.orm import sessionmaker
@@ -300,3 +302,150 @@ def test_training_reads_and_deletes_only_a_file_of_the_datasets_owner(
     DatasetService(db).delete(own.id, owner.id, hard=True)
     db.expire_all()
     assert db.get(File, file.id).deleted_at is not None
+
+
+# --- INV-TRN-05: only an administrator changes what is served ---------------------------------
+
+#: The routes that change something and that any owner may call, on their own things. Every other
+#: route that changes something is an administrator's.
+OWNERS_MAY_CHANGE = {
+    ("POST", "/v1/datasets/"),
+    ("POST", "/v1/datasets/{dataset_id}/prepare"),
+    ("DELETE", "/v1/datasets/{dataset_id}"),
+    ("POST", "/v1/training-jobs/"),
+    ("POST", "/v1/training-jobs/{job_id}/cancel"),
+    ("DELETE", "/v1/fine-tuned-models/{model_id}"),
+}
+#: The routes that answer without a key: the service's name and its health.
+OPEN_ROUTES = {("GET", "/"), ("GET", "/health")}
+#: A body that every route that takes one accepts, so that its authorisation answers.
+ANY_BODY = {
+    "base_model_id": "bm_x",
+    "model_id": "ftm_x",
+    "hf_model_id": "org/model",
+    "name": "n",
+    "model_endpoint": "/models/x",
+    "dataset_id": "ds_x",
+    "base_model": "base",
+    "format": "chatml",
+    "file_id": "file_x",
+    "framework": "unsloth",
+}
+
+
+def _training_app(db):
+    from fastapi.testclient import TestClient
+    from src.api.training.app import create_app
+    from src.api.training.db.database import get_db
+
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: db
+    return app, TestClient(app)
+
+
+def _key(db, user):
+    from src.api.entities_api.services.api_key_service import ApiKeyService
+
+    plain, _ = ApiKeyService(db).create_key(user.id)
+    return {"X-API-Key": plain}
+
+
+def _served(make, owner, *, fine_tuned=None, base=None, status="active"):
+    return make._add(
+        InferenceDeployment(
+            id=f"dep_{time.time_ns()}",
+            node_id="node",
+            base_model_id=base.id,
+            fine_tuned_model_id=fine_tuned.id if fine_tuned else None,
+            status=StatusEnum(status),
+            internal_hostname="http://inference_worker:8000/x",
+        )
+    )
+
+
+def _base(make, endpoint="org/base"):
+    from projectdavid_orm.projectdavid_orm.models import BaseModel
+
+    return make._add(
+        BaseModel(id=f"bm_{time.time_ns()}", name="base", endpoint=endpoint)
+    )
+
+
+def _model(make, owner, base, deleted=False):
+    return make._add(
+        FineTunedModel(
+            id=f"ftm_{time.time_ns()}",
+            user_id=owner.id,
+            name="mine",
+            base_model=base.endpoint,
+            storage_path="models/mine",
+            status=StatusEnum.active,
+            deleted_at=int(time.time()) if deleted else None,
+        )
+    )
+
+
+@pytest.mark.invariant("INV-TRN-05")
+def test_every_training_route_authenticates_and_only_an_administrator_changes_serving(
+    db, make
+):
+    from fastapi.routing import APIRoute
+
+    tenant, admin = make.user(), make.user(is_admin=True)
+    tenant_key = _key(db, tenant)
+    base = _base(make)
+    deployment = _served(make, admin, base=base)
+    app, client = _training_app(db)
+
+    routes = [
+        (method, route.path)
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for method in sorted(route.methods)
+    ]
+    assert len(routes) >= 25 and OWNERS_MAY_CHANGE <= set(routes)
+    wrong = []
+    for method, path in routes:
+        target = re.sub(r"\{[^}]*\}", base.id, path)
+        body = ANY_BODY if method in ("POST", "PATCH", "PUT") else None
+        anonymous = client.request(method, target, json=body).status_code
+        if (method, path) not in OPEN_ROUTES and anonymous != 401:
+            wrong.append((method, path, "without a key", anonymous))
+        if method != "GET" and (method, path) not in OWNERS_MAY_CHANGE:
+            status = client.request(
+                method, target, json=body, headers=tenant_key
+            ).status_code
+            if status != 403:
+                wrong.append((method, path, "a tenant", status))
+    assert wrong == []
+    db.expire_all()
+    assert db.query(InferenceDeployment).one().status == StatusEnum.active
+    assert deployment.node_id == "node"
+
+
+@pytest.mark.invariant("INV-TRN-05")
+def test_the_legacy_activation_and_teardown_still_serve_an_administrator(
+    db, make, monkeypatch
+):
+    from src.api.training.services.model_registry_service import ModelRegistryService
+
+    monkeypatch.setattr(ModelRegistryService, "_get_ray_nodes", lambda self: [])
+    monkeypatch.setattr(
+        ModelRegistryService, "_check_node_capacity", lambda self, *a, **k: None
+    )
+    owner, admin = make.user(), make.user(is_admin=True)
+    base = _base(make)
+    model = _model(make, owner, base)
+    app, client = _training_app(db)
+    key = _key(db, admin)
+
+    activated = client.post(f"/v1/fine-tuned-models/{model.id}/activate", headers=key)
+    assert activated.status_code == 200 and activated.json()["status"] == "deploying"
+    assert db.query(InferenceDeployment).one().fine_tuned_model_id == model.id
+    assert (
+        client.post(
+            f"/v1/fine-tuned-models/{model.id}/deactivate", headers=key
+        ).status_code
+        == 200
+    )
+    assert db.query(InferenceDeployment).count() == 0

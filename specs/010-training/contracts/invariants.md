@@ -11,10 +11,10 @@ Aggregates: TrainingJob, FineTunedModel, Dataset, BaseModel, InferenceDeployment
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 4 | 0 | 0 | 4 |
-| **all** | 4 | 0 | 0 | 4 |
+| aggregate | 5 | 0 | 0 | 5 |
+| **all** | 5 | 0 | 0 | 5 |
 
-6 test functions prove them, 0 open gaps touch them (2 closed) and 10 mutants are required to be killed.
+8 test functions prove them, 0 open gaps touch them (3 closed) and 14 mutants are required to be killed.
 
 ## Verify
 
@@ -63,6 +63,15 @@ A dataset names a live file of its own owner: registering one over another tenan
 - Closed gaps: GAP-210 (critical)
 - Mutants: M-TRN04-01 to M-TRN04-04
 
+### INV-TRN-05: aggregate InferenceDeployment, enforced
+
+Only an administrator changes what the deployment's GPUs serve and the base-model catalogue: every route of the training application but its name and health authenticates (401 without a key), and every route of it that changes something answers 403 to a tenant, except those that change the caller's own datasets, jobs and model records. The legacy /v1/fine-tuned-models routes are held to the same rule.
+
+- Code: `apps/core/src/api/training/routers/fine_tuned_models_router.py::get_admin_user_id`, `apps/core/src/api/training/routers/deployments_router.py::_require_admin`, `apps/core/src/api/training/routers/registry_router.py::_require_admin`
+- Tests: `test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving`, `test_training.py::test_the_legacy_activation_and_teardown_still_serve_an_administrator`
+- Closed gaps: GAP-211 (high)
+- Mutants: M-TRN05-01 to M-TRN05-04
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -75,6 +84,7 @@ No open gap: the code upholds every invariant of this context.
 |---|---|---|---|---|---|
 | GAP-45 | medium | INV-TRN-03 | Core resolved a fine-tuned model for inference by its id alone | Closed 2026-12-17 (spec 016, phase 1, where it was proposed as PG-02): every lookup of the resolver names the owner, and a deployment that serves a fine-tuned model is used only for that model's owner, whichever identifier matched it; the stateless mode refuses an id that resolves nowhere instead of sending it to the configured server. | `test_openai_compat.py::test_a_fine_tuned_model_is_resolved_only_for_its_owner_on_every_path` |
 | GAP-210 | critical | INV-TRN-04 | A tenant could register another tenant's file as a dataset, train on it and delete it | Closed 2026-12-26 (spec 010 T008): registration answers 404 unless the file is live and the caller's, preparation and the worker read a dataset's bytes only through the owner check, and a hard delete marks only the owner's own file. A row written before this that names another owner's file fails at preparation and training, and deleting it leaves the file. | `test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner`, `test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner` |
+| GAP-211 | high | INV-TRN-05 | Anyone could take down or replace what the deployment served through the legacy model routes | Closed 2026-12-26 (spec 010 T009): the five lifecycle routes of /v1/fine-tuned-models require an administrator; they are kept for the SDK's deprecated client.models calls. The unused services/fine_tuned_models_router.py is removed. | `test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving`, `test_training.py::test_the_legacy_activation_and_teardown_still_serve_an_administrator` |
 
 ## Required mutants
 
@@ -92,3 +102,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TRN04-02 | INV-TRN-04 | `apps/core/src/api/training/services/dataset_service.py` | A file in the recycle bin is registered again and trained on. | `test_a_dataset_is_registered_only_over_a_live_file_of_its_owner` |
 | M-TRN04-03 | INV-TRN-04 | `apps/core/src/api/training/services/dataset_service.py` | A row that names another owner's file is prepared and trained on. | `test_training_reads_and_deletes_only_a_file_of_the_datasets_owner` |
 | M-TRN04-04 | INV-TRN-04 | `apps/core/src/api/training/services/dataset_service.py` | A hard delete of such a row removes the other owner's file. | `test_training_reads_and_deletes_only_a_file_of_the_datasets_owner` |
+| M-TRN05-01 | INV-TRN-05 | `apps/core/src/api/training/routers/fine_tuned_models_router.py` | Anyone without a key takes a fine-tuned model's deployment down (GAP-211). | `test_every_training_route_authenticates_and_only_an_administrator_changes_serving` |
+| M-TRN05-02 | INV-TRN-05 | `apps/core/src/api/training/routers/fine_tuned_models_router.py` | Anyone without a key takes a base model's deployment down. | `test_every_training_route_authenticates_and_only_an_administrator_changes_serving` |
+| M-TRN05-03 | INV-TRN-05 | `apps/core/src/api/training/routers/fine_tuned_models_router.py` | Any tenant removes every deployment through the legacy routes. | `test_every_training_route_authenticates_and_only_an_administrator_changes_serving` |
+| M-TRN05-04 | INV-TRN-05 | `apps/core/src/api/training/routers/deployments_router.py` | Any tenant activates and tears down deployments. | `test_every_training_route_authenticates_and_only_an_administrator_changes_serving` |

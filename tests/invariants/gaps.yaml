@@ -3905,6 +3905,29 @@ gaps:
       - test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner
       - test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner
 
+  - id: GAP-211
+    severity: high
+    status: closed
+    title: Anyone could take down or replace what the deployment served through the legacy model routes
+    invariants: [INV-TRN-05]
+    observed:
+      - apps/core/src/api/training/routers/fine_tuned_models_router.py::deactivate_model_endpoint
+      - apps/core/src/api/training/services/model_registry_service.py::deactivate_all_models
+    impact: >-
+      Two legacy routes that delete deployments asked for no key, and three more took any key, so
+      one tenant, or anyone who reached the gateway, removed every deployment or replaced it with
+      their own.
+    remediation: >-
+      Require an administrator on every route that changes a deployment.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-26 (spec 010 T009): the five lifecycle routes of /v1/fine-tuned-models require
+      an administrator; they are kept for the SDK's deprecated client.models calls. The unused
+      services/fine_tuned_models_router.py is removed.
+    regression_tests:
+      - test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving
+      - test_training.py::test_the_legacy_activation_and_teardown_still_serve_an_administrator
+
   - id: GAP-214
     severity: critical
     status: closed

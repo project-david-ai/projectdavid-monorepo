@@ -1505,6 +1505,21 @@ invariants:
       - apps/core/src/api/training/services/dataset_service.py::create
       - apps/core/src/api/training/services/dataset_service.py::_hard_delete
       - apps/core/src/api/training/worker.py::process_job
+  - id: INV-TRN-05
+    kind: aggregate
+    context: training
+    aggregate: InferenceDeployment
+    rule: >-
+      Only an administrator changes what the deployment's GPUs serve and the base-model catalogue:
+      every route of the training application but its name and health authenticates (401 without a
+      key), and every route of it that changes something answers 403 to a tenant, except those that
+      change the caller's own datasets, jobs and model records. The legacy /v1/fine-tuned-models
+      routes are held to the same rule.
+    status: enforced
+    code:
+      - apps/core/src/api/training/routers/fine_tuned_models_router.py::get_admin_user_id
+      - apps/core/src/api/training/routers/deployments_router.py::_require_admin
+      - apps/core/src/api/training/routers/registry_router.py::_require_admin
   # ------------------------------------------------------------------ distribution
   - id: INV-DST-01
     kind: aggregate

@@ -39,3 +39,39 @@ mutants:
         replace: "            file_row = self.db.query(FileModel).filter(FileModel.id == file_id).first()\n"
     tests: [test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner]
     rationale: A hard delete of such a row removes the other owner's file.
+
+  - id: M-TRN05-01
+    invariant: INV-TRN-05
+    file: apps/core/src/api/training/routers/fine_tuned_models_router.py
+    edits:
+      - find: "    model_id: str,\n    user_id: str = Depends(get_admin_user_id),\n    db: Session = Depends(get_db),\n):\n    \"\"\"Take a"
+        replace: "    model_id: str,\n    db: Session = Depends(get_db),\n):\n    \"\"\"Take a"
+    tests: [test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving]
+    rationale: Anyone without a key takes a fine-tuned model's deployment down (GAP-211).
+
+  - id: M-TRN05-02
+    invariant: INV-TRN-05
+    file: apps/core/src/api/training/routers/fine_tuned_models_router.py
+    edits:
+      - find: "    base_model_id: str,\n    user_id: str = Depends(get_admin_user_id),\n    db: Session = Depends(get_db),\n):\n    \"\"\"Shutdown"
+        replace: "    base_model_id: str,\n    db: Session = Depends(get_db),\n):\n    \"\"\"Shutdown"
+    tests: [test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving]
+    rationale: Anyone without a key takes a base model's deployment down.
+
+  - id: M-TRN05-03
+    invariant: INV-TRN-05
+    file: apps/core/src/api/training/routers/fine_tuned_models_router.py
+    edits:
+      - find: "    if not _is_admin(user_id, db):\n"
+        replace: "    if False:\n"
+    tests: [test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving]
+    rationale: Any tenant removes every deployment through the legacy routes.
+
+  - id: M-TRN05-04
+    invariant: INV-TRN-05
+    file: apps/core/src/api/training/routers/deployments_router.py
+    edits:
+      - find: "    if not _is_admin(current_user_id, db):\n"
+        replace: "    if False:\n"
+    tests: [test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving]
+    rationale: Any tenant activates and tears down deployments.

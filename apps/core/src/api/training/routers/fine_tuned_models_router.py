@@ -2,8 +2,9 @@
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from projectdavid_common import ValidationInterface
+from projectdavid_common.utilities.check_admin_status import _is_admin
 from sqlalchemy.orm import Session
 
 from src.api.training.db.database import get_db
@@ -11,6 +12,20 @@ from src.api.training.dependencies import get_current_user_id
 from src.api.training.services.model_registry_service import ModelRegistryService
 
 router = APIRouter()
+
+
+def get_admin_user_id(
+    user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+) -> str:
+    """Only an administrator changes what the deployment's GPUs serve (INV-TRN-05)."""
+    if not _is_admin(user_id, db):
+        raise HTTPException(
+            status_code=403,
+            detail="Admin privileges required for this operation.",
+        )
+    return user_id
+
 
 # ──────────────────────────────────────────────────────────────────────────────
 # REGISTRY MANAGEMENT (CRUD)
@@ -75,11 +90,11 @@ def activate_model_endpoint(
             "1 = single GPU (default). N > 1 requires N GPUs available on the target node."
         ),
     ),
-    user_id: str = Depends(get_current_user_id),
+    user_id: str = Depends(get_admin_user_id),
     db: Session = Depends(get_db),
 ):
     """
-    Promote a fine-tuned model to 'Active' status.
+    Promote a fine-tuned model to 'Active' status. **Admin only.**
     Triggers the DeploymentSupervisor to provision vLLM with the LoRA adapters.
 
     Use tensor_parallel_size > 1 to shard the model across multiple GPUs
@@ -97,8 +112,10 @@ def activate_model_endpoint(
 @router.post("/{model_id}/deactivate")
 def deactivate_model_endpoint(
     model_id: str,
+    user_id: str = Depends(get_admin_user_id),
     db: Session = Depends(get_db),
 ):
+    """Take a fine-tuned model's deployment down. **Admin only.**"""
     service = ModelRegistryService(db)
     return service.deactivate_model(model_id)
 
@@ -118,11 +135,11 @@ def activate_base_model_endpoint(
             "1 = single GPU (default). N > 1 requires N GPUs available on the target node."
         ),
     ),
-    user_id: str = Depends(get_current_user_id),
+    user_id: str = Depends(get_admin_user_id),
     db: Session = Depends(get_db),
 ):
     """
-    Deploy a standard backbone model from the catalog (no LoRA).
+    Deploy a standard backbone model from the catalog (no LoRA). **Admin only.**
     Schedules the model to the healthiest available GPU node.
 
     Use tensor_parallel_size > 1 to shard the model across multiple GPUs
@@ -140,9 +157,10 @@ def activate_base_model_endpoint(
 @router.post("/base/{base_model_id}/deactivate")
 def deactivate_base_model_endpoint(
     base_model_id: str,
+    user_id: str = Depends(get_admin_user_id),
     db: Session = Depends(get_db),
 ):
-    """Shutdown a specific standard backbone deployment."""
+    """Shutdown a specific standard backbone deployment. **Admin only.**"""
     service = ModelRegistryService(db)
     return service.deactivate_base_model(base_model_id)
 
@@ -152,12 +170,12 @@ def deactivate_base_model_endpoint(
 # ──────────────────────────────────────────────────────────────────────────────
 @router.post("/deactivate-all")
 def deactivate_all_endpoint(
-    user_id: str = Depends(get_current_user_id),
+    user_id: str = Depends(get_admin_user_id),
     db: Session = Depends(get_db),
 ):
     """
-    Emergency Stop: Deactivates ALL deployments for the user.
-    Reverts the cluster to an idle/clean state.
+    Emergency Stop: Deactivates ALL deployments, whoever owns the models they serve.
+    Reverts the cluster to an idle/clean state. **Admin only.**
     """
     service = ModelRegistryService(db)
     return service.deactivate_all_models(user_id)

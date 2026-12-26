@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3266 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3270 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1291,6 +1291,10 @@ The list has 3266 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-TRN04-02 | INV-TRN-04 | `apps/core/src/api/training/services/dataset_service.py` | A file in the recycle bin is registered again and trained on. | `test_a_dataset_is_registered_only_over_a_live_file_of_its_owner` |
 | M-TRN04-03 | INV-TRN-04 | `apps/core/src/api/training/services/dataset_service.py` | A row that names another owner's file is prepared and trained on. | `test_training_reads_and_deletes_only_a_file_of_the_datasets_owner` |
 | M-TRN04-04 | INV-TRN-04 | `apps/core/src/api/training/services/dataset_service.py` | A hard delete of such a row removes the other owner's file. | `test_training_reads_and_deletes_only_a_file_of_the_datasets_owner` |
+| M-TRN05-01 | INV-TRN-05 | `apps/core/src/api/training/routers/fine_tuned_models_router.py` | Anyone without a key takes a fine-tuned model's deployment down (GAP-211). | `test_every_training_route_authenticates_and_only_an_administrator_changes_serving` |
+| M-TRN05-02 | INV-TRN-05 | `apps/core/src/api/training/routers/fine_tuned_models_router.py` | Anyone without a key takes a base model's deployment down. | `test_every_training_route_authenticates_and_only_an_administrator_changes_serving` |
+| M-TRN05-03 | INV-TRN-05 | `apps/core/src/api/training/routers/fine_tuned_models_router.py` | Any tenant removes every deployment through the legacy routes. | `test_every_training_route_authenticates_and_only_an_administrator_changes_serving` |
+| M-TRN05-04 | INV-TRN-05 | `apps/core/src/api/training/routers/deployments_router.py` | Any tenant activates and tears down deployments. | `test_every_training_route_authenticates_and_only_an_administrator_changes_serving` |
 | M-WLD01-01 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | Any service of the project, the sandbox too, is handed the API's credentials. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-02 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A privileged container, which can become any other, is served. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |
 | M-WLD01-03 | INV-WLD-01 | `apps/core/deploy/workload-identity/workload_broker.py` | A process of a container nested inside another is taken for the outer one. | `test_the_broker_serves_only_the_running_container_of_the_workloads_own_service` |

@@ -121,17 +121,15 @@ The GPUs of the deployment are shared. Only an administrator changes which model
 **Why this priority**: one tenant that can tear down or replace deployments takes the service from
 every other.
 
-**Independent Test**: every route of the training application that changes a deployment, called
-without a key and with a tenant's key (no test yet for the legacy routes: [tasks.md](tasks.md)
-T009).
+**Independent Test**: every route of the training application, called without a key and with a
+tenant's key (`test_training.py`, INV-TRN-05).
 
 **Acceptance Scenarios**:
 
 1. **Given** no key, **When** a route that changes a deployment is called, **Then** it answers 401
-   and changes nothing (not kept on two legacy routes: T009).
+   and changes nothing (INV-TRN-05).
 2. **Given** a tenant's key, **When** it calls a route that changes a deployment, **Then** it
-   answers 403 and changes nothing (kept on `/v1/deployments`, not on the legacy
-   `/v1/fine-tuned-models` routes: T009).
+   answers 403 and changes nothing (INV-TRN-05; GAP-211, closed 2026-12-26).
 
 ---
 
@@ -211,8 +209,8 @@ yet; "not kept" names the task.
   `pending`, `active` or `cancelling`), updates it and takes it down; a teardown is reported
   `cancelled` only when Ray Serve no longer holds it and its GPU is free again. The inference
   worker's reconciler turns the rows into Ray Serve applications. Every route that changes a
-  deployment MUST authenticate and require an administrator (not kept on the legacy
-  `/v1/fine-tuned-models` routes: T009).
+  deployment MUST authenticate and require an administrator, the legacy `/v1/fine-tuned-models`
+  routes included. Invariant: INV-TRN-05 (since 2026-12-26; was GAP-211).
 - **FR-010** (erasure): An owner's erasure MUST stop their training and remove their jobs,
   datasets, fine-tuned models, deployments and adapter files, so that it can complete (not kept:
   T012).
