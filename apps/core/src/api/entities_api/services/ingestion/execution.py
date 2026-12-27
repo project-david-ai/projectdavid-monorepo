@@ -7,7 +7,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .embeddings import BATCH_SIZE, VECTOR_SIZE
-from .processor import iter_chunks, source_suffix
+from .parse_process import parse_apart
+from .processor import source_suffix
 
 
 def download_source(lifecycle, claim, destination):
@@ -98,7 +99,9 @@ def execute_claim(
             count += len(batch)
             batch.clear()
 
-        for chunk in iter_chunks(destination, runtime.fits):
+        for chunk in parse_apart(
+            destination, runtime.fits, beat=lambda: lifecycle.heartbeat(claim)
+        ):
             batch.append(chunk)
             if len(batch) == BATCH_SIZE:
                 flush()

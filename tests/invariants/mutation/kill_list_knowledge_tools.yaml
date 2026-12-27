@@ -465,3 +465,43 @@ mutants:
     tests:
       - "test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores"
     rationale: "An Assistant is created with any number of stores."
+
+  - id: M-KNW12-01
+    invariant: INV-KNW-12
+    file: apps/core/src/api/entities_api/services/ingestion/execution.py
+    edits:
+      - find: "        for chunk in parse_apart(\n            destination, runtime.fits, beat=lambda: lifecycle.heartbeat(claim)\n        ):\n"
+        replace: "        from .processor import iter_chunks\n\n        for chunk in iter_chunks(destination, runtime.fits):\n"
+    tests:
+      - "test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other"
+    rationale: "The worker parses in its own process, where a document that never ends stops ingestion for every owner."
+
+  - id: M-KNW12-02
+    invariant: INV-KNW-12
+    file: apps/core/src/api/entities_api/services/ingestion/parse_process.py
+    edits:
+      - find: "        \"INGESTION_PARSE_SECONDS\", DEFAULT_PARSE_SECONDS\n"
+        replace: "        \"INGESTION_PARSE_SECONDS_UNREAD\", DEFAULT_PARSE_SECONDS\n"
+    tests:
+      - "test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other"
+    rationale: "The operator's time limit is not read, so a parser holds the worker far longer."
+
+  - id: M-KNW12-03
+    invariant: INV-KNW-12
+    file: apps/core/src/api/entities_api/services/ingestion/parse_process.py
+    edits:
+      - find: "    _bound_memory(memory_mb)\n"
+        replace: "    pass\n"
+    tests:
+      - "test_knowledge.py::test_a_parser_has_a_bounded_memory"
+    rationale: "A document takes all of the host's memory."
+
+  - id: M-KNW12-04
+    invariant: INV-KNW-12
+    file: apps/core/src/api/entities_api/services/ingestion/lifecycle.py
+    edits:
+      - find: "            after_owner = after_owner or \"\"\n"
+        replace: "            after_owner = \"\"\n"
+    tests:
+      - "test_knowledge.py::test_ingestion_takes_owners_in_turn"
+    rationale: "One owner's backlog is processed before anyone else's file."

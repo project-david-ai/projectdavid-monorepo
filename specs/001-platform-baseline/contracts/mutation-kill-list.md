@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3559 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3563 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1039,6 +1039,10 @@ The list has 3559 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-KNW11-01 | INV-KNW-11 | `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py` | A list written before the bound is searched whole. | `test_one_file_search_takes_a_bounded_number_of_stores` |
 | M-KNW11-02 | INV-KNW-11 | `apps/core/src/api/entities_api/services/ingestion/text_search.py` | Each store takes its own turn of the one encoder slot, which answers 503 to every other tenant meanwhile. | `test_the_stores_of_one_search_cost_one_encoding` |
 | M-KNW11-03 | INV-KNW-11 | `apps/core/src/api/entities_api/services/assistants_service.py` | An Assistant is created with any number of stores. | `test_one_file_search_takes_a_bounded_number_of_stores` |
+| M-KNW12-01 | INV-KNW-12 | `apps/core/src/api/entities_api/services/ingestion/execution.py` | The worker parses in its own process, where a document that never ends stops ingestion for every owner. | `test_a_parser_that_never_returns_fails_its_file_and_holds_no_other` |
+| M-KNW12-02 | INV-KNW-12 | `apps/core/src/api/entities_api/services/ingestion/parse_process.py` | The operator's time limit is not read, so a parser holds the worker far longer. | `test_a_parser_that_never_returns_fails_its_file_and_holds_no_other` |
+| M-KNW12-03 | INV-KNW-12 | `apps/core/src/api/entities_api/services/ingestion/parse_process.py` | A document takes all of the host's memory. | `test_a_parser_has_a_bounded_memory` |
+| M-KNW12-04 | INV-KNW-12 | `apps/core/src/api/entities_api/services/ingestion/lifecycle.py` | One owner's backlog is processed before anyone else's file. | `test_ingestion_takes_owners_in_turn` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |

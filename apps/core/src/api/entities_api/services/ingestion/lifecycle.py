@@ -108,6 +108,8 @@ class IngestionLifecycle:
         self.clock = clock
         self.lease_seconds = lease_seconds
         self.max_attempts = max_attempts
+        # the file last handed out for each owner (due_candidates)
+        self._handed = {}
 
     def admit(self, user_id, store_id, source_file_id, metadata=None):
         """Idempotent attachment of an uploaded file to a configured store."""
@@ -168,29 +170,59 @@ class IngestionLifecycle:
     def due_candidates(self, *, after_id="", limit=100):
         """Discovery only. Every candidate must be revalidated under locks.
 
-        Scan in ID order with a cursor; reset after the end of each pass so
-        quarantined or otherwise ineligible rows cannot starve later jobs.
+        One candidate for each owner who has one due, from the owner after the one of
+        ``after_id`` and round again: owners take turns, so that one owner's backlog holds no
+        other's files. Of an owner's files the one after the last handed out comes next, so
+        that a file that cannot be claimed does not hold the rest.
         """
         if not 1 <= limit <= 1000:
             raise ValueError("Invalid discovery limit.")
-        with self.sessions() as db:
-            return list(
-                db.execute(
-                    select(VectorStore.user_id, VectorStoreFile.id)
-                    .join(
-                        VectorStore, VectorStore.id == VectorStoreFile.vector_store_id
-                    )
-                    .where(
-                        VectorStoreFile.id > after_id,
-                        VectorStoreFile.source_file_id.is_not(None),
-                        VectorStore.deleted_at.is_(None),
-                        VectorStore.status == StoreStatus.active,
-                        _due(self.clock()),
-                    )
-                    .order_by(VectorStoreFile.id)
-                    .limit(limit)
-                ).tuples()
+        due = (
+            select(VectorStore.user_id, VectorStoreFile.id)
+            .join(VectorStore, VectorStore.id == VectorStoreFile.vector_store_id)
+            .where(
+                VectorStoreFile.source_file_id.is_not(None),
+                VectorStore.deleted_at.is_(None),
+                VectorStore.status == StoreStatus.active,
+                _due(self.clock()),
             )
+        )
+        owners = due.with_only_columns(VectorStore.user_id).distinct()
+        owners = owners.order_by(VectorStore.user_id)
+        with self.sessions() as db:
+            after_owner = db.execute(
+                select(VectorStore.user_id)
+                .join(
+                    VectorStoreFile, VectorStoreFile.vector_store_id == VectorStore.id
+                )
+                .where(VectorStoreFile.id == after_id)
+            ).scalar()
+            after_owner = after_owner or ""
+            turns = list(
+                db.scalars(owners.where(VectorStore.user_id > after_owner).limit(limit))
+            )
+            turns += db.scalars(
+                owners.where(VectorStore.user_id <= after_owner).limit(
+                    limit - len(turns)
+                )
+            )
+            found = []
+            for owner in turns:
+                theirs = due.where(VectorStore.user_id == owner).order_by(
+                    VectorStoreFile.id
+                )
+                row = (
+                    db.execute(
+                        theirs.where(
+                            VectorStoreFile.id > self._handed.get(owner, "")
+                        ).limit(1)
+                    ).first()
+                    or db.execute(theirs.limit(1)).first()
+                )
+                if row is not None:
+                    self._handed[owner] = row[1]
+                    found.append(tuple(row))
+            return found
 
     def _resources(self, db, user_id, association_id):
         require_mutable_user(db, user_id)

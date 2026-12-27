@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 248 | 1 | 0 | 249 |
+| aggregate | 249 | 1 | 0 | 250 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 277 | 2 | 0 | 279 |
+| **all** | 278 | 2 | 0 | 280 |
 
-1552 test functions prove them, 200 gaps are registered (3 open, 197 closed) and 3559 mutants are required to be killed.
+1555 test functions prove them, 200 gaps are registered (3 open, 197 closed) and 3563 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1074,6 +1074,14 @@ One file_search searches at most FILE_SEARCH_MAX_STORES vector stores (10) and e
 - Code: `apps/core/src/api/entities_api/services/file_search_limits.py::refuse_too_many_stores`, `apps/core/src/api/entities_api/services/ingestion/text_search.py::query_text_store`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::handle_file_search`
 - Tests: `test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores`, `test_tooling.py::test_the_stores_of_one_search_cost_one_encoding`
 - Mutants: M-KNW11-01 to M-KNW11-03
+
+### INV-KNW-12: aggregate IngestionWork, enforced
+
+One document does not stop ingestion for everyone: each is parsed in a process of its own that has a bounded time and memory, whose failure fails that file alone, and the worker takes the owners who have files due in turn.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/parse_process.py::parse_apart`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py::due_candidates`
+- Tests: `test_knowledge.py::test_a_parser_has_a_bounded_memory`, `test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other`, `test_knowledge.py::test_ingestion_takes_owners_in_turn`
+- Mutants: M-KNW12-01 to M-KNW12-04
 
 ## Tool integration and outbound network (`tooling`)
 

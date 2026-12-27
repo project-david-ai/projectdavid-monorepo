@@ -8,8 +8,10 @@ from __future__ import annotations
 import functools
 import importlib
 import io
+import itertools
 import re
 import secrets
+import sys
 import time
 from datetime import datetime, timedelta
 from urllib.parse import parse_qs, unquote, urlparse
@@ -936,6 +938,92 @@ def test_a_process_that_does_not_hold_its_lock_records_no_work(db, make, session
 
     assert _records(session_factory) == []
     assert state.worker.writer.written == []
+
+
+# ------------------------------------------------ one document, one owner (INV-KNW-12)
+
+
+@pytest.mark.invariant("INV-KNW-12")
+def test_a_parser_that_never_returns_fails_its_file_and_holds_no_other(
+    db, make, session_factory, monkeypatch
+):
+    from src.api.entities_api.services.ingestion import parse_process
+
+    stuck = _ingestion(db, make, session_factory)
+    other = _ingestion(db, make, session_factory)
+    real = parse_process._command
+    monkeypatch.setenv("INGESTION_PARSE_SECONDS", "2")
+    monkeypatch.setattr(
+        parse_process,
+        "_command",
+        lambda *args: [sys.executable, "-c", "import time; time.sleep(20)"],
+    )
+    started = time.monotonic()
+    assert stuck.worker.run_candidate(stuck.owner.id, stuck.association)
+    assert time.monotonic() - started < 15
+    monkeypatch.setattr(parse_process, "_command", real)
+    assert other.worker.run_candidate(other.owner.id, other.association)
+
+    db.expire_all()
+    assert db.get(VectorStoreFile, stuck.association).status.value == "failed"
+    assert db.get(VectorStoreFile, other.association).status.value == "completed"
+    # the child is gone and nothing of the attempt is left for erasure to wait for
+    assert _records(session_factory) == []
+
+
+@pytest.mark.invariant("INV-KNW-12")
+def test_a_parser_has_a_bounded_memory(monkeypatch, tmp_path):
+    from src.api.entities_api.services.ingestion import parse_process
+
+    monkeypatch.setenv("INGESTION_PARSE_MEMORY_MB", "300")
+    hungry = (
+        "from src.api.entities_api.services.ingestion import parse_process as p\n"
+        "def parse(path, fits):\n"
+        "    bytes(500 * 1024 * 1024)\n"
+        "    yield p.Chunk('text', {})\n"
+        "p.iter_chunks = parse\n"
+        "raise SystemExit(p.main(__import__('sys').argv[1:]))\n"
+    )
+    monkeypatch.setattr(
+        parse_process,
+        "_command",
+        lambda path, out, mb: [sys.executable, "-c", hungry, str(path), str(out), str(mb)],
+    )
+    source = tmp_path / "document.txt"
+    source.write_text("hello", encoding="utf-8")
+    with pytest.raises(ValueError, match="could not be parsed"):
+        list(parse_process.parse_apart(source, lambda text: True))
+
+
+@pytest.mark.invariant("INV-KNW-12")
+def test_ingestion_takes_owners_in_turn(db, make, session_factory, monkeypatch):
+    from types import SimpleNamespace
+
+    from src.api.entities_api.services.ingestion import lifecycle as module
+
+    order = itertools.count()
+    monkeypatch.setattr(
+        module, "uuid4", lambda: SimpleNamespace(hex=f"{next(order):032d}")
+    )
+    lifecycle = IngestionLifecycle(session_factory=session_factory)
+    # the busy owner's id and files come first
+    busy, quiet = make.user(user_id="user_a"), make.user(user_id="user_b")
+    for owner, files in ((busy, 3), (quiet, 1)):
+        store = _store(db, owner)
+        for _ in range(files):
+            source = make.file(owner)
+            source.bytes = 5
+            db.commit()
+            lifecycle.admit(owner.id, store.id, source.id)
+
+    taken, last = [], ""
+    for _ in range(4):
+        ((owner_id, association),) = lifecycle.due_candidates(after_id=last, limit=1)
+        assert lifecycle.claim(owner_id, association) is not None
+        taken.append(owner_id)
+        last = association
+    assert set(taken[:2]) == {busy.id, quiet.id}, taken
+    assert taken.count(quiet.id) == 1
 
 
 # ------------------------------------------------------------------ purge (INV-KNW-07)

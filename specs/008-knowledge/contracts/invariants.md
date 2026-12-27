@@ -11,11 +11,11 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 11 | 0 | 0 | 11 |
+| aggregate | 12 | 0 | 0 | 12 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 13 | 0 | 0 | 13 |
+| **all** | 14 | 0 | 0 | 14 |
 
-28 test functions prove them, 0 open gaps touch them (9 closed) and 48 mutants are required to be killed.
+31 test functions prove them, 0 open gaps touch them (9 closed) and 52 mutants are required to be killed.
 
 ## Verify
 
@@ -142,6 +142,14 @@ One file_search searches at most FILE_SEARCH_MAX_STORES vector stores (10) and e
 - Tests: `test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores`, `test_tooling.py::test_the_stores_of_one_search_cost_one_encoding`
 - Mutants: M-KNW11-01 to M-KNW11-03
 
+### INV-KNW-12: aggregate IngestionWork, enforced
+
+One document does not stop ingestion for everyone: each is parsed in a process of its own that has a bounded time and memory, whose failure fails that file alone, and the worker takes the owners who have files due in turn.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/parse_process.py::parse_apart`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py::due_candidates`
+- Tests: `test_knowledge.py::test_a_parser_has_a_bounded_memory`, `test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other`, `test_knowledge.py::test_ingestion_takes_owners_in_turn`
+- Mutants: M-KNW12-01 to M-KNW12-04
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -214,5 +222,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW11-01 | INV-KNW-11 | `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py` | A list written before the bound is searched whole. | `test_one_file_search_takes_a_bounded_number_of_stores` |
 | M-KNW11-02 | INV-KNW-11 | `apps/core/src/api/entities_api/services/ingestion/text_search.py` | Each store takes its own turn of the one encoder slot, which answers 503 to every other tenant meanwhile. | `test_the_stores_of_one_search_cost_one_encoding` |
 | M-KNW11-03 | INV-KNW-11 | `apps/core/src/api/entities_api/services/assistants_service.py` | An Assistant is created with any number of stores. | `test_one_file_search_takes_a_bounded_number_of_stores` |
+| M-KNW12-01 | INV-KNW-12 | `apps/core/src/api/entities_api/services/ingestion/execution.py` | The worker parses in its own process, where a document that never ends stops ingestion for every owner. | `test_a_parser_that_never_returns_fails_its_file_and_holds_no_other` |
+| M-KNW12-02 | INV-KNW-12 | `apps/core/src/api/entities_api/services/ingestion/parse_process.py` | The operator's time limit is not read, so a parser holds the worker far longer. | `test_a_parser_that_never_returns_fails_its_file_and_holds_no_other` |
+| M-KNW12-03 | INV-KNW-12 | `apps/core/src/api/entities_api/services/ingestion/parse_process.py` | A document takes all of the host's memory. | `test_a_parser_has_a_bounded_memory` |
+| M-KNW12-04 | INV-KNW-12 | `apps/core/src/api/entities_api/services/ingestion/lifecycle.py` | One owner's backlog is processed before anyone else's file. | `test_ingestion_takes_owners_in_turn` |
 | M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |

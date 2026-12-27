@@ -20,7 +20,7 @@ that index them and the ingestion pipeline between the two. It takes the owner a
 fence from Identity and access ([002](../002-identity-access/spec.md)), supplies attachments to
 Conversation ([003](../003-conversation/spec.md)) and retrieval to Run execution
 ([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-KNW-01` to
-`INV-KNW-11` and the process invariants `PI-08` and `PI-10` in
+`INV-KNW-12` and the process invariants `PI-08` and `PI-10` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_knowledge.py`. Where the code does not keep a rule, the rule still stands
 and the shortfall is a registered gap. The requirements FR-008 to FR-019 and the gap ids GAP-180
@@ -154,8 +154,7 @@ or outdated documents.
    source is read, **When** the worker gives up, **Then** nothing it leaves behind blocks the
    owner's erasure for good (FR-012, INV-KNW-06; GAP-180, closed 2026-12-26).
 4. **Given** a document whose parsing does not end, or one owner's long queue, **Then** other
-   owners' documents are still processed (FR-017). Today the one worker has no time or memory
-   limit and takes queued files in id order (GAP-186).
+   owners' documents are still processed (FR-017, INV-KNW-12).
 
 ---
 
