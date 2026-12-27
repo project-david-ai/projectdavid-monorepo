@@ -932,7 +932,7 @@ def test_the_bytes_of_a_failed_upload_are_removed_with_their_versions(db, make, 
     with _purger(monkeypatch, CONFIRMED) as requests, pytest.raises(HTTPException):
         FileService(db).upload_file(upload, request)
     assert len(requests) == 1 and backend.keys == set()
-    assert json.loads(requests[0])["key"].startswith("objects/file_")
+    assert json.loads(requests[0])["key"].startswith("objects/pd-up-")
     # and deleting by id goes the same way
     with _purger(monkeypatch, CONFIRMED) as requests:
         FileService(db)._backend_for("s3").delete("file_2_b.txt", missing_ok=True)
