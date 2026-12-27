@@ -57,7 +57,7 @@ also has a public id, and no rate is kept in Core.
 | `projectdavid/qwen3-vl-235b-a22b` | `qwen.qwen3-vl-235b-a22b` | 2,048 | 256,000 | yes | none | no | no | `eu-west-1` |
 
 The usage of an Ergo or Kimi call must report input, output, total, cache read, cache write and
-reasoning tokens; of the others input, output and total. A vision model is sent at most 131,072 bytes
+reasoning tokens; of the others input, output and total. A vision model is sent at most 4,000,000 bytes
 of messages and tools, whatever its window (FR-031).
 
 **Admission receipt** (value object, held by the running call, no table): attempt id, requested model,

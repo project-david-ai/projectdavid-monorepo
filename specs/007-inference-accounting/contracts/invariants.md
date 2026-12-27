@@ -11,17 +11,17 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 19 | 0 | 0 | 19 |
+| aggregate | 20 | 0 | 0 | 20 |
 | process | 3 | 0 | 0 | 3 |
-| **all** | 22 | 0 | 0 | 22 |
+| **all** | 23 | 0 | 0 | 23 |
 
-103 test functions prove them, 0 open gaps touch them (17 closed) and 210 mutants are required to be killed.
+108 test functions prove them, 0 open gaps touch them (17 closed) and 221 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_condensation.py test_coding_model_calls.py test_credentials.py test_inference_accounting.py test_managed_bridge_policy.py test_mysql_meetings.py test_openai_compat.py test_prompt_cache.py test_provider_clients.py
+python -m pytest test_coding_condensation.py test_coding_model_calls.py test_credentials.py test_inference_accounting.py test_managed_bridge_policy.py test_managed_hold.py test_mysql_meetings.py test_openai_compat.py test_prompt_cache.py test_provider_clients.py
 python mutation/run_kill_list.py --context accounting
 python -m pytest test_registry.py
 ```
@@ -125,7 +125,7 @@ The route refuses an unknown parameter and a parameter it cannot honour for the 
 
 ### INV-INF-12: aggregate InferenceUsageAttempt, enforced
 
-The body size, the message and tool counts, the completion budget (at most the model's cap), what Core itself sends a managed vision model at most (131,072 bytes of messages and tools, of which each image counts 16,384, and the images that it reads) and the owner's completions in flight are checked before the attempt is claimed; a request refused by any of them spends nothing and is told what it met, and a completion gives its slot back when it ends (a slot left by a process that died expires). A Run on such a model that meets the same limit fails with its words.
+The body size, the message and tool counts, the completion budget (at most the model's cap), what Core itself sends a managed vision model at most (4,000,000 bytes of messages and tools, of which each image counts 16,384, and the images that it reads) and the owner's completions in flight are checked before the attempt is claimed; a request refused by any of them spends nothing and is told what it met, and a completion gives its slot back when it ends (a slot left by a process that died expires). A Run on such a model that meets the same limit fails with its words.
 
 - Code: `apps/core/src/api/entities_api/routers/openai_compat_router.py::_read_body`, `apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model`, `apps/core/src/api/entities_api/services/openai_compat_service.py::managed_events`, `apps/core/src/api/entities_api/clients/managed_vision.py::prepare_managed_vision_request`, `apps/core/src/api/entities_api/services/inflight_limit.py::InFlightLimiter`
 - Tests: `test_coding_model_calls.py::test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_reason`, `test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back`, `test_openai_compat.py::test_a_messages_request_is_checked_and_refused_like_a_completion`, `test_openai_compat.py::test_a_responses_request_is_checked_and_refused_like_a_completion`, `test_openai_compat.py::test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model`, `test_openai_compat.py::test_every_limit_is_checked_before_the_attempt_is_claimed`, `test_openai_compat.py::test_the_default_source_lists_only_public_and_commissioned_managed_models`, `test_openai_compat.py::test_the_owners_completions_in_flight_are_limited_and_given_back`, `test_openai_compat.py::test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason`
@@ -182,6 +182,14 @@ No owner is served what another owner's request left in the prompt cache of a ma
 - Tests: `test_prompt_cache.py::test_a_callers_request_begins_with_the_mark_of_its_keys_owner`, `test_prompt_cache.py::test_a_request_with_an_explicit_cache_point_has_the_mark_before_it`, `test_prompt_cache.py::test_every_managed_model_says_what_its_host_does`, `test_prompt_cache.py::test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again`, `test_prompt_cache.py::test_the_call_that_writes_a_summary_has_its_owners_mark_too`, `test_prompt_cache.py::test_the_mark_stands_first_and_changes_nothing_else`, `test_prompt_cache.py::test_what_a_host_served_and_stored_is_settled_and_shown_apart`
 - Closed gaps: GAP-88 (medium), GAP-90 (low)
 - Mutants: M-INF18-01 to M-INF18-22
+
+### INV-INF-26: aggregate InferenceUsageAttempt, enforced
+
+A managed call buys nothing that its hold does not cover. The input that the admission is asked to hold for is no smaller than the request that is then sent can count: a token is at least a byte, so the bytes of its messages and tools, a fixed allowance for each image and for what the provider adds around them, up to the model's context window. No estimate by a tokenizer other than the model's own may lower it, since none says what the provider counts. The completion budget that is sent is the one the billing service authorized, never more than was asked, and nothing is sent that raises the price or the number of replies (more than one choice, a service tier, a longer cache).
+
+- Code: `apps/core/src/api/entities_api/clients/managed_vision.py::estimate_input_token_bound`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion`, `apps/core/src/api/entities_api/clients/managed_billing_bridge.py::ManagedBillingBridge`, `apps/core/src/api/entities_api/clients/bedrock_models.py::valid_prompt_cache_options`
+- Tests: `test_managed_hold.py::test_a_request_longer_than_the_window_is_held_for_the_whole_window`, `test_managed_hold.py::test_every_image_is_held_for`, `test_managed_hold.py::test_nothing_is_sent_that_the_hold_does_not_price`, `test_managed_hold.py::test_the_completion_budget_sent_is_the_one_held_for`, `test_managed_hold.py::test_the_input_held_for_is_no_less_than_the_request_sent_can_count`
+- Mutants: M-INF26-01 to M-INF26-11
 
 ### PI-03: process across identity, runs, accounting, enforced
 
@@ -369,6 +377,17 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-INF16-37 | INV-INF-16 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | Stop sequences refused for a model that takes none are named by Chat Completions' field, which the caller never sent. | `test_an_anthropic_parameter_the_route_cannot_honour_is_refused_by_name` |
 | M-INF10-03 | INV-INF-10 | `apps/core/src/api/entities_api/routers/anthropic_compat_router.py` | A debugging line logs the Messages request body, so prompts, tool output and secrets in it reach the logs. | `test_the_messages_route_runs_nothing_and_stores_or_logs_no_text` |
 | M-INF11-09 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | Every dialect's effort becomes a hint, so a Chat Completions or Responses request whose effort the model cannot take is answered without it instead of refused by name. | `test_a_responses_parameter_the_route_cannot_honour_is_refused_by_name` |
+| M-INF26-01 | INV-INF-26 | `apps/core/src/api/entities_api/clients/managed_vision.py` | Four bytes are taken for a token, as for English prose: a request of numbers, code or other languages counts more than is held. | `test_the_input_held_for_is_no_less_than_the_request_sent_can_count`, `test_a_request_longer_than_the_window_is_held_for_the_whole_window` |
+| M-INF26-02 | INV-INF-26 | `apps/core/src/api/entities_api/clients/managed_vision.py` | The tool definitions are sent and billed as input, but nothing is held for them. | `test_the_input_held_for_is_no_less_than_the_request_sent_can_count` |
+| M-INF26-03 | INV-INF-26 | `apps/core/src/api/entities_api/clients/managed_vision.py` | Characters are counted for bytes: Chinese text is held for a third of what it can count. | `test_the_input_held_for_is_no_less_than_the_request_sent_can_count` |
+| M-INF26-04 | INV-INF-26 | `apps/core/src/api/entities_api/clients/managed_vision.py` | Nothing is held for the marks and instructions that the provider adds around a request. | `test_the_input_held_for_is_no_less_than_the_request_sent_can_count` |
+| M-INF26-05 | INV-INF-26 | `apps/core/src/api/entities_api/clients/managed_vision.py` | An image is held for as one token. | `test_every_image_is_held_for` |
+| M-INF26-06 | INV-INF-26 | `apps/core/src/api/entities_api/clients/managed_vision.py` | The held figure is cut below the window that the provider accepts. | `test_a_request_longer_than_the_window_is_held_for_the_whole_window` |
+| M-INF26-07 | INV-INF-26 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | The billing service holds for a smaller budget than was asked, and the call is sent with the one that was asked. | `test_the_completion_budget_sent_is_the_one_held_for` |
+| M-INF26-08 | INV-INF-26 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A caller asks for several replies, which are all billed, and one is held for. | `test_nothing_is_sent_that_the_hold_does_not_price` |
+| M-INF26-09 | INV-INF-26 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A caller asks for a service tier that the provider bills above the price that is held for. | `test_nothing_is_sent_that_the_hold_does_not_price` |
+| M-INF26-10 | INV-INF-26 | `apps/core/src/api/entities_api/clients/bedrock_models.py` | A cache is asked to keep a prompt longer than the price that is held for covers. | `test_nothing_is_sent_that_the_hold_does_not_price` |
+| M-INF26-11 | INV-INF-26 | `apps/core/src/api/entities_api/clients/managed_vision.py` | The bytes are replaced by the count of a tokenizer that is not the model's own, which can be half of what the model counts. | `test_the_input_held_for_is_no_less_than_the_request_sent_can_count`, `test_a_request_longer_than_the_window_is_held_for_the_whole_window` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |

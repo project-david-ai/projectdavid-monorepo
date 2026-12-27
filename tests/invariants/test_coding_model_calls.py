@@ -1669,7 +1669,8 @@ SUMMED = "Every total was one too high. cart.py was read, and nothing is changed
 SUMMARIES = {
     "ergo": (240, 4_096 + 16_384, "medium", "1,500"),
     "gpt_oss": (30, 16_000, "medium", "1,500"),
-    # its window holds a million tokens, but Core sends it no more than 131,072 bytes
+    # its window holds a million tokens; the test pins the vision bound to 131,072 bytes so 12
+    # stored exchanges trigger condensation without storing a megabyte of fixture text
     "kimi": (12, 4_096 + 16_384, "low", "1,500"),
     "qwen": (60, 4_096, None, "1,500"),
 }
@@ -1695,6 +1696,18 @@ def test_each_family_is_asked_for_a_summary_as_for_its_other_replies(
     the managed transport refuses, so the oldest part of a long task was left out and nothing
     stood for it. In GPT-OSS's summary stood what the model had thought before it wrote."""
     exchanges, limit, effort, words = SUMMARIES[family]
+    if family == "kimi":
+        from src.api.entities_api.clients import managed_vision as mv
+
+        monkeypatch.setattr(mv, "MAX_ESTIMATED_INPUT_TOKENS", 131_072)
+        monkeypatch.setattr(
+            condensation,
+            "VISION",
+            condensation.Measure(
+                condensation.vision_estimate,
+                131_072 // condensation.CHARS_PER_TOKEN - condensation.MIN_MARGIN,
+            ),
+        )
     thought = {"reasoning_content": FOUND}
     if family == "gpt_oss":
         thought = {"content": f"<reasoning>{FOUND}</reasoning>"}
@@ -1831,9 +1844,20 @@ def _sent_bytes(call):
 def test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once(
     db, make, managed, monkeypatch
 ):
-    """Core sends its vision models at most 131,072 bytes in a request, though their windows hold
-    far more tokens. A Run was measured by its window alone, so it went on until a request was over
-    that limit: nothing was sent, and the Run ended as an internal error."""
+    """Core sends its vision models at most MAX_ESTIMATED_INPUT_TOKENS bytes in a request, though
+    their windows hold far more tokens. Pin the limit to 131,072 bytes here to exercise condensation
+    with compact fixtures."""
+    from src.api.entities_api.clients import managed_vision as mv
+
+    monkeypatch.setattr(mv, "MAX_ESTIMATED_INPUT_TOKENS", 131_072)
+    monkeypatch.setattr(
+        condensation,
+        "VISION",
+        condensation.Measure(
+            condensation.vision_estimate,
+            131_072 // condensation.CHARS_PER_TOKEN - condensation.MIN_MARGIN,
+        ),
+    )
     words = "Ж" * 3_000  # 18,000 bytes in a request, and 1,000 tokens where characters are counted
 
     def answer(body):
@@ -1877,7 +1901,7 @@ def test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_re
     Core sends them was "an internal error", which tells nobody what to do."""
     seen = _play(db, make, monkeypatch, managed, [], family=family, declared=False)
     condensing._store(db, seen.bundle, "assistant", "Which one?")
-    condensing._store(db, seen.bundle, "user", "x" * 131_072)
+    condensing._store(db, seen.bundle, "user", "x" * 4_000_000)
     db.commit()
 
     client = seen.go()
@@ -1888,7 +1912,7 @@ def test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_re
     ended = _run(db, seen)
     assert ended.status == "failed"
     assert ended.error == (
-        "The conversation is longer than this model is sent here: at most 131,072 bytes of "
+        "The conversation is longer than this model is sent here: at most 4,000,000 bytes of "
         "messages and tools, each image counting as 16,384. Start a new conversation or choose "
         "another model."
     )

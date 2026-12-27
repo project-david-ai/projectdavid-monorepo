@@ -30,12 +30,14 @@ Messages API, as a third dialect under a prefix and a switch of its own (INV-INF
 (INV-INF-17). Since 2026-12-23 it also holds what the platform does with the prompt caches of the
 managed models' hosts: why they matter, which models have one and what a request must look like to be
 served from it are in [contracts/prompt-caching.md](contracts/prompt-caching.md), and INV-INF-18 keeps
-the owners apart who share such a cache and counts what it served and stored. Its rules
-are the invariants `INV-INF-01` to `INV-INF-19` and the process invariants `PI-03`, `PI-04` and `PI-09` in
-[contracts/invariants.md](contracts/invariants.md), proved by tests in
+the owners apart who share such a cache and counts what it served and stored. Since 2026-12-26 a
+managed call is held to buy nothing that its hold does not cover (INV-INF-26). Its rules
+are the invariants `INV-INF-01` to `INV-INF-19` and `INV-INF-26` and the process invariants `PI-03`,
+`PI-04` and `PI-09` in [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py`,
-`tests/invariants/test_openai_compat.py`, `tests/invariants/test_managed_bridge_policy.py` and
-`tests/invariants/test_prompt_cache.py`.
+`tests/invariants/test_openai_compat.py`, `tests/invariants/test_managed_bridge_policy.py`,
+`tests/invariants/test_prompt_cache.py`, `tests/invariants/test_provider_clients.py` and
+`tests/invariants/test_managed_hold.py`.
 
 The code was read again on 2026-12-26 (`dev` at `e0e16e4`), with what has been added since the baseline:
 the managed model families and their public names, images, reasoning effort, the owner's own provider
@@ -338,7 +340,7 @@ tests/unit/test_managed_billing_transport.py`.
   has expired: every managed call is refused and releases its hold (INV-INF-09).
 - A caller sends a different `api_key` with every request: Core keeps a bounded number of clients and
   closes those that it drops (INV-INF-19).
-- A request to a Kimi model that holds no image but more than 131,072 bytes of messages and tools is
+- A request to a Kimi model that holds no image but more than 4,000,000 bytes of messages and tools is
   refused: the bound of the vision models applies to all that they are sent (FR-031).
 
 ## Requirements *(mandatory)*
@@ -449,7 +451,6 @@ tests/unit/test_managed_billing_transport.py`.
   be recorded, settled and shown to the callers of the compatible routes as such; a report of either for
   a model of which the catalogue does not say so, and of written tokens for a model that has no price for
   them, MUST NOT be settled. Contract: contracts/prompt-caching.md. Invariant: INV-INF-18.
-
 FR-022 to FR-035 were reverse engineered from `dev` at `e0e16e4` (2026-12-26). Where a proof is a Core
 unit test and no invariant, the rule is not yet in the catalogue (tasks T034); where a requirement says
 that it is not met, the task it names closes the difference.
@@ -533,7 +534,7 @@ that it is not met, the task it names closes the difference.
 - **FR-031** (images): A managed vision model (Kimi K3.1, Kimi K3, Qwen3 VL 235B) MUST be sent images
   only as PNG or JPEG data URIs in user messages: at most 4, each at most 5 MiB, 10 MiB in all, 16
   million pixels, 8,192 pixels a side and one frame; Core MUST NOT fetch an image from a URL. It is sent
-  at most 131,072 bytes of messages and tools, each image counting as 16,384, text-only requests
+  at most 4,000,000 bytes of messages and tools, each image counting as 16,384, text-only requests
   included, whole or not at all. On the Run path an image is read from the thread owner's own files,
   and a missing, foreign or invalid one fails the Run. Checking images MUST NOT hold up other requests
   (not met, T038). Proofs: `apps/core/tests/unit/test_managed_vision_candidate.py`,
@@ -558,6 +559,16 @@ that it is not met, the task it names closes the difference.
   [contracts/prompt-caching.md](contracts/prompt-caching.md)). A Run's request to a Kimi model asks for
   the explicit mode with one cache point after the instructions, and AWS says of open-weight models that
   in that mode only what stands up to a cache point is stored. Not met as far as that holds (T040).
+- **FR-036** (nothing is bought that is not held for; asked by the maintainer on 2026-12-26): The
+  billing service holds an owner's credit before a managed call is sent, so what is held MUST cover
+  what is sent. The input that Core states with the admission MUST be no smaller than the request can
+  count: a token is at least a byte, so the bytes of its messages and tools, a fixed allowance for
+  each image and for what the provider adds around them, up to the model's context window. An
+  estimate by a tokenizer other than the model's own MUST NOT lower it: such a tokenizer counts some
+  text far shorter than the model does (one that groups digits, for a model that counts each digit).
+  The completion budget that is sent MUST be the one the billing service authorized, never more than
+  was asked, and nothing MUST be sent that raises the price or the number of replies. Invariant:
+  INV-INF-26.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -577,17 +588,18 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 22 invariants of this context (19 aggregate, 3 process) are proved by at least
-  one test (103 test functions: 4 in `test_provider_clients.py`, 9 in `test_inference_accounting.py`, 7 in `test_credentials.py`, 62
-  in `test_openai_compat.py`, 3 in `test_coding_condensation.py`, 4 in `test_coding_model_calls.py`, 3 in
-  `test_managed_bridge_policy.py`, 4 in `test_mysql_meetings.py` and 7 in `test_prompt_cache.py`);
-  checked by `test_registry.py`.
-- **SC-002**: All 210 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
+- **SC-001**: All 23 invariants of this context (20 aggregate, 3 process) are proved by at least
+  one test (108 test functions: 62 in `test_openai_compat.py`, 9 in `test_inference_accounting.py`, 7 in
+  `test_credentials.py`, 7 in `test_prompt_cache.py`, 5 in `test_managed_hold.py`, 4 in
+  `test_coding_model_calls.py`, 4 in `test_mysql_meetings.py`, 4 in `test_provider_clients.py`, 3 in
+  `test_coding_condensation.py` and 3 in `test_managed_bridge_policy.py`); checked by
+  `test_registry.py`.
+- **SC-002**: All 221 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
   M-PI03-02, M-PI04-01, M-PI09-01, M-INF02-01 to M-INF02-04, all of M-INF08 to M-INF13, M-INF14-01
-  to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39, M-INF17-01 to M-INF17-06 M-INF18-01 to
-  M-INF18-20, and M-INF07-60, M-INF09-60, M-INF11-60 and M-INF19-01 to M-INF19-06);
-  checked by `python mutation/run_kill_list.py --context accounting`, and with `--mysql` for M-INF-13
-  and M-INF02-04.
+  to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39, M-INF17-01 to M-INF17-06,
+  M-INF18-01 to M-INF18-20, M-INF07-60, M-INF09-60, M-INF11-60, M-INF19-01 to M-INF19-06 and
+  M-INF26-01 to M-INF26-11); checked by `python mutation/run_kill_list.py --context accounting`, and
+  with `--mysql` for M-INF-13 and M-INF02-04.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
   catalogued with a test. GAP-52 (2026-12-19, the route), GAP-54 (2026-12-19, an Agent Mode
   Run's calls refused by the usage ledger), GAP-70 (2026-12-21, a body with an unexpected JSON

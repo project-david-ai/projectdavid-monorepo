@@ -1248,7 +1248,7 @@ invariants:
     aggregate: InferenceUsageAttempt
     rule: >-
       The body size, the message and tool counts, the completion budget (at most the model's cap),
-      what Core itself sends a managed vision model at most (131,072 bytes of messages and tools, of
+      what Core itself sends a managed vision model at most (4,000,000 bytes of messages and tools, of
       which each image counts 16,384, and the images that it reads) and the owner's completions in
       flight are checked before the attempt is claimed; a request refused by any of them spends nothing
       and is told what it met, and a completion gives its slot back when it ends (a slot left by a
@@ -1406,6 +1406,25 @@ invariants:
       - apps/core/src/api/entities_api/services/openai_compat_service.py::usage_body
       - apps/core/src/api/entities_api/services/openai_responses_service.py::usage_of
       - apps/core/src/api/entities_api/services/anthropic_messages_service.py::usage_of
+  - id: INV-INF-26
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      A managed call buys nothing that its hold does not cover. The input that the admission is
+      asked to hold for is no smaller than the request that is then sent can count: a token is at
+      least a byte, so the bytes of its messages and tools, a fixed allowance for each image and
+      for what the provider adds around them, up to the model's context window. No estimate by a
+      tokenizer other than the model's own may lower it, since none says what the provider counts.
+      The completion budget that is sent is the one the billing service authorized, never more than
+      was asked, and nothing is sent that raises the price or the number of replies (more than one
+      choice, a service tier, a longer cache).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/managed_vision.py::estimate_input_token_bound
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
+      - apps/core/src/api/entities_api/clients/managed_billing_bridge.py::ManagedBillingBridge
+      - apps/core/src/api/entities_api/clients/bedrock_models.py::valid_prompt_cache_options
   - id: PI-03
     kind: process
     context: accounting
@@ -3249,7 +3268,7 @@ invariants:
       A coding Run's context is built for its model's window: the input budget is the window (from
       the managed registry, the deployment's record, the operator's model limits, else a default, in
       that order) less the call's completion budget and a margin, the larger of 1,024 tokens and 2%
-      of the window; a managed vision model, which Core itself sends no more than 131,072 bytes at
+      of the window; a managed vision model, which Core itself sends no more than 4,000,000 bytes at
       once, has no larger budget than that, and its contexts are measured as that limit counts them.
       Every context that the Run sends keeps the system message, the task, the Run's own request,
       the newest text that the repository has for agents (INV-COD-48) and the newest list of its

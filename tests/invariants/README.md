@@ -8,7 +8,8 @@ the suite is required to catch, with the rest of the same list in `mutation/kill
 (`kill_list_coding.yaml` holds the coding agent's, `kill_list_check.yaml` the check of its work by the
 project's tests and what it is told while it works, `kill_list_together.yaml` the calls of one reply that
 run at the same time, `kill_list_downloads.yaml` what its session may
-send while it downloads, `kill_list_gateway.yaml` the outbound gateway's, `kill_list_workload.yaml` workload identity's, `kill_list_limits.yaml`
+send while it downloads, `kill_list_gateway.yaml` the outbound gateway's, `kill_list_holds.yaml` what a
+managed call is held for before it is sent, `kill_list_workload.yaml` workload identity's, `kill_list_limits.yaml`
 what a deployment offers and bounds for coding and the shipped policy's ceilings, `kill_list_model_calls.yaml` the calls that a coding Run makes to its
 model, one after another, `kill_list_context.yaml` what its context keeps where room is scarce and
 what making room may cost, `kill_list_mysql.yaml` the faults that only a MySQL server shows,
