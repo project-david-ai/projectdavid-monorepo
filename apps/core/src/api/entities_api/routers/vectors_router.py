@@ -165,22 +165,22 @@ def _record_id(store_id: str, named: str) -> str:
 
 
 def _named_record(db: Session, store_id: str, named: str) -> str:
-    """The record that a path means: the raw file the caller called ``named``, else that id."""
-    derived = _record_id(store_id, named)
-    found = db.execute(
-        select(VectorStoreFile.id).where(
-            VectorStoreFile.id == derived, VectorStoreFile.vector_store_id == store_id
-        )
-    ).scalar_one_or_none()
-    return derived if found else named
+    """The record that a path means: that id, else the raw file that the caller named so."""
+    literal = select(VectorStoreFile.id).where(
+        VectorStoreFile.id == named, VectorStoreFile.vector_store_id == store_id
+    )
+    if db.execute(literal).first() is not None:
+        return named
+    return _record_id(store_id, named)
 
 
 def _refuse_a_kept_record(db: Session, store_id: str, named: str) -> None:
     """409 where the store has that record already. The caller holds the store's lock."""
     kept = select(VectorStoreFile.id).where(
-        VectorStoreFile.id == _record_id(store_id, named)
+        VectorStoreFile.vector_store_id == store_id,
+        VectorStoreFile.id.in_((named, _record_id(store_id, named))),
     )
-    if db.execute(kept.with_for_update()).scalar_one_or_none() is not None:
+    if db.execute(kept.with_for_update()).first() is not None:
         raise HTTPException(status_code=409, detail=RECORD_EXISTS)
 
 

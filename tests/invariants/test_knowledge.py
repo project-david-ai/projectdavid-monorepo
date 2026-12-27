@@ -1456,6 +1456,12 @@ def test_a_chosen_id_says_nothing_about_another_tenant(db, make, monkeypatch):
     owner = principal(first.id)
     status, found = outcome(routes.get_file, a.id, "report", db=db, auth_key=owner)
     assert status is None and found.file_name == "a.txt" and found.id != "report"
+    # a record that was made under its name keeps it, and no second one takes the name
+    status, kept = outcome(
+        routes.get_file, a.id, "rec_made_before", db=db, auth_key=owner
+    )
+    assert status is None and kept.id == "rec_made_before"
+    assert record(first, a.id, "rec_made_before")[0] == 409
 
 
 @pytest.mark.invariant("INV-KNW-13")
