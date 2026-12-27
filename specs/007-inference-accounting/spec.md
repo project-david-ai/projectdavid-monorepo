@@ -528,8 +528,9 @@ that it is not met, the task it names closes the difference.
   or the managed transport is on. Contract:
   [contracts/models-keys-and-usage.md](contracts/models-keys-and-usage.md). Proofs:
   `apps/core/tests/unit/test_usage_router.py`, `test_tenant_usage_queries.py`,
-  `test_run_usage_summary.py`; INV-INF-03, INV-INF-20. Not met: written cache tokens are missing from
-  summaries (T036).
+  `test_run_usage_summary.py`; INV-INF-03, INV-INF-20, and for the written cache tokens of the
+  summaries INV-INF-18 (since 2026-12-27; a client sees them once Core runs a `projectdavid-common`
+  release that names the field).
 - **FR-030** (provider key API): An owner MUST be able to register (`POST /v1/provider-keys`: 201, or
   200 for a secret already registered), list, read, rename and revoke (204; 409 when the credential
   cannot be revoked) their provider keys. A foreign id is answered 404, the secret (at most 16,384

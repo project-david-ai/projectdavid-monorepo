@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 260 | 1 | 0 | 261 |
+| aggregate | 261 | 1 | 0 | 262 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 289 | 2 | 0 | 291 |
+| **all** | 290 | 2 | 0 | 292 |
 
-1578 test functions prove them, 207 gaps are registered (3 open, 204 closed) and 3598 mutants are required to be killed.
+1580 test functions prove them, 207 gaps are registered (3 open, 204 closed) and 3600 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -587,6 +587,14 @@ What deep research made for itself goes once it has ended: the thread of a resea
 - Tests: `test_run_execution.py`: `test_the_temporary_assistants_and_worker_threads_of_ended_research_go`, `test_the_thread_purge_removes_what_research_left`, `test_what_research_still_needs_stays`
 - Mutants: M-RUN19-01 to M-RUN19-06
 
+### INV-RUN-20: aggregate Run, enforced
+
+The turns of a Run are counted over all the calls that continue it, in ordinary chat as in Agent Mode: each call starts from the count the Run records, and the Run as it is read shows that count.
+
+- Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`
+- Tests: `test_run_execution.py`: `test_a_call_that_continues_a_run_counts_from_the_turns_it_has_taken`
+- Mutants: M-RUN-46
+
 ## Execution ledger (`ledger`)
 
 Spec: [`006-execution-ledger`](../../../specs/006-execution-ledger/spec.md).
@@ -838,9 +846,9 @@ The managed bridge policy that the platform ships (the file that `pdavid provisi
 No owner is served what another owner's request left in the prompt cache of a managed model, and what such a cache served and stored is counted apart. All owners reach a managed model through one account of the operator's, so they share its cache. Core's catalogue says of each managed model whether its host may serve the start of a prompt again, and every request to such a model, whichever way it came (a Run, the call that writes a summary, a compatible route), begins with a mark of its owner: at the head of the system message, which is made when there is none, and of the first tool's description, because a model's template may print either first. An owner's mark is the same in all their requests and is no other owner's; it is a digest, so it tells the provider nobody's id. Nothing else of the request changes, and without an owner nothing is claimed or sent. Tokens that the host read from its cache and tokens that it wrote there are settled as such and shown as such to the callers of the compatible routes; a report of either for a model that the catalogue says it of nowhere is not settled, and nor is a written token of GPT-OSS, whose cache has no such price.
 
 - Code: `apps/core/src/api/entities_api/clients/prompt_cache.py::owner_mark`, `apps/core/src/api/entities_api/clients/prompt_cache.py::mark_request`, `apps/core/src/api/entities_api/clients/bedrock_models.py::BedrockModel`, `apps/core/src/api/entities_api/clients/bedrock_models.py::may_reuse_prompts`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion`, `apps/core/src/api/entities_api/services/openai_compat_service.py::usage_body`, `apps/core/src/api/entities_api/services/openai_responses_service.py::usage_of`, `apps/core/src/api/entities_api/services/anthropic_messages_service.py::usage_of`
-- Tests: `test_prompt_cache.py`: `test_a_callers_request_begins_with_the_mark_of_its_keys_owner`, `test_a_request_with_an_explicit_cache_point_has_the_mark_before_it`, `test_every_managed_model_says_what_its_host_does`, `test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again`, `test_the_call_that_writes_a_summary_has_its_owners_mark_too`, `test_the_mark_stands_first_and_changes_nothing_else`, `test_what_a_host_served_and_stored_is_settled_and_shown_apart`
+- Tests: `test_inference_accounting.py`: `test_usage_summaries_count_the_written_cache_tokens`; `test_prompt_cache.py`: `test_a_callers_request_begins_with_the_mark_of_its_keys_owner`, `test_a_request_with_an_explicit_cache_point_has_the_mark_before_it`, `test_every_managed_model_says_what_its_host_does`, `test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again`, `test_the_call_that_writes_a_summary_has_its_owners_mark_too`, `test_the_mark_stands_first_and_changes_nothing_else`, `test_what_a_host_served_and_stored_is_settled_and_shown_apart`
 - Closed gaps: GAP-88 (medium), GAP-90 (low)
-- Mutants: M-INF18-01 to M-INF18-22
+- Mutants: M-INF18-01 to M-INF18-23
 
 ### INV-INF-26: aggregate InferenceUsageAttempt, enforced
 

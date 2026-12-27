@@ -1284,6 +1284,14 @@ mutants:
     tests: [test_runs.py::test_a_finished_run_cannot_resume_beside_an_active_run]
     rationale: Only a completed run is checked before it resumes; a failed or an expired one is not.
 
+  - id: M-RUN-46
+    invariant: INV-RUN-20
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            current_turn=getattr(r, \"current_turn\", None),\n"
+        replace: ""
+    tests: [test_run_execution.py::test_a_call_that_continues_a_run_counts_from_the_turns_it_has_taken]
+    rationale: A call that continues a chat's Run reads no count and starts again at zero, so the Run's budget of turns is never spent.
   - id: M-PI01-01
     invariant: PI-01
     file: apps/core/src/api/entities_api/services/runs_service.py

@@ -1584,9 +1584,9 @@ that loops longest and calls tools with side effects.
   engine starts its counter from it, so the turns of every call count against the budget.
 - **Regression tests**: `test_the_turn_budget_belongs_to_the_run_and_not_to_the_call`.
 - **Guard**: M-HRN05-05 and M-HRN05-06.
-- **What it does not do**: ordinary chat keeps its counting, because publishing `current_turn` on
-  the read model releases a package and changes ordinary chat (follow-up T018 of
-  [014 tasks](../014-agent-harness/tasks.md)); and `Assistant.max_turns` stays advisory (T017).
+- **What it does not do**: ordinary chat kept its counting until 2026-12-27, when `current_turn`
+  was put on the Run read models (INV-RUN-20, T018 of
+  [014 tasks](../014-agent-harness/tasks.md)); `Assistant.max_turns` stays advisory (T017).
 
 ## Execution authority gaps (closed on 2026-12-16)
 
@@ -4239,8 +4239,8 @@ destroy versions that an operator keeps on purpose.
   is stored and read by the research workers only, so the engine's default of 200 is the one turn
   budget of every other Run (M1); the model route `deepseek-ai/deepseek-flash` calls
   `stream_flash` outside the loop with tools disabled, so Agent Mode does not apply to it (M2);
-  the `Run` read model of `projectdavid_common` has no `current_turn`, so ordinary chat counts its
-  turns from zero at every call as well (M4); `delegate_engineer_task` routes to a handler that
+  the `Run` read model of `projectdavid_common` had no `current_turn`, so ordinary chat counted its
+  turns from zero at every call as well (M4, since 2026-12-27 counted over all calls, INV-RUN-20); `delegate_engineer_task` routes to a handler that
   does not exist (the Network Engineer feature was backed out in February 2026; a call is answered
   in fixed words since GAP-42, 2026-12-16); and the purge
   daemon skips a Run that has ledger events, so an Agent Mode Run, which now has them, is kept for

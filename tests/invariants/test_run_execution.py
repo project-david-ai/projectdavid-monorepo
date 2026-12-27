@@ -676,6 +676,48 @@ def test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_researc
     assert db.get(Run, run.id).status == StatusEnum.completed
 
 
+@pytest.mark.invariant("INV-RUN-20")
+def test_a_call_that_continues_a_run_counts_from_the_turns_it_has_taken(db, make):
+    """A chat's continuation read a Run without its count and started again at zero."""
+    from test_agent_harness import _Cache, _engine_class
+
+    owner = make.user()
+    assistant = make.assistant(owner)
+
+    def continued(turns_taken):
+        thread = make.thread(owner)  # a thread has one active Run at a time
+        run = make.run(owner, thread, assistant)
+        run.current_turn = turns_taken
+        db.commit()
+        engine = _engine_class()(
+            assistant_id=assistant.id,
+            thread_id=thread.id,
+            assistant_cache_service=_Cache(False),
+            assistant_config={},
+        )
+        engine.assistant_id = assistant.id
+        engine.script = ["answer"]
+        engine.played = []
+
+        async def go():
+            async for _ in engine.process_conversation(
+                thread.id, None, run.id, assistant.id, "model-x", max_turns=3
+            ):
+                pass
+
+        asyncio.run(go())
+        db.expire_all()
+        return engine.played, db.get(Run, run.id)
+
+    played, run = continued(2)
+    assert played == ["answer"] and run.current_turn == 3
+    for user_id in (None, owner.id):
+        assert RunService().retrieve_run(run.id, user_id=user_id).current_turn == 3
+
+    played, run = continued(3)
+    assert played == [] and run.status == StatusEnum.failed
+
+
 @pytest.mark.invariant("INV-RUN-10")
 def test_a_timeout_outside_research_is_not_told_as_a_research_deadline(db, make):
     """A provider's timeout of any Run was reported as "Research synthesis deadline exceeded"."""

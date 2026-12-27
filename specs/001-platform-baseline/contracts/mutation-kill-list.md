@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3598 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3600 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -154,6 +154,7 @@ The list has 3598 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-RUN-40 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | An active run of any thread holds back a run that resumes, not only one of its own thread. | `test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active` |
 | M-RUN-41 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | A cancelled run of the thread counts as active and holds back a run that resumes. | `test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active` |
 | M-RUN-42 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Only a completed run is checked before it resumes; a failed or an expired one is not. | `test_a_finished_run_cannot_resume_beside_an_active_run` |
+| M-RUN-46 | INV-RUN-20 | `apps/core/src/api/entities_api/services/runs_service.py` | A call that continues a chat's Run reads no count and starts again at zero, so the Run's budget of turns is never spent. | `test_a_call_that_continues_a_run_counts_from_the_turns_it_has_taken` |
 | M-PI01-01 | PI-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Run admission no longer checks account quarantine first. | `test_admission_is_fenced_by_account_quarantine_before_anything_else` |
 | M-PI01-02 | PI-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Run admission checks the thread before the account quarantine fence. | `test_admission_is_fenced_by_account_quarantine_before_anything_else` |
 | M-PI12-01 | PI-12 | `apps/core/src/api/entities_api/daemons/purge_expired_runs.py` | Purge deletes a delegated run that owns an execution epoch. | `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations` |
@@ -1212,6 +1213,7 @@ The list has 3598 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-INF18-20 | INV-INF-18 | `apps/core/src/api/entities_api/clients/bedrock_models.py` | A model that nobody has looked at is taken to have a prompt cache. | `test_every_managed_model_says_what_its_host_does` |
 | M-INF18-21 | INV-INF-18 | `apps/core/src/api/entities_api/clients/prompt_cache.py` | In a list of parts the owner's mark stands behind the words, which two owners may share. | `test_the_mark_stands_first_and_changes_nothing_else` |
 | M-INF18-22 | INV-INF-18 | `apps/core/src/api/entities_api/clients/prompt_cache.py` | The mark is a part of its own, one more than the caller made. | `test_the_mark_stands_first_and_changes_nothing_else` |
+| M-INF18-23 | INV-INF-18 | `apps/core/src/api/entities_api/services/inference_usage_query_service.py` | A summary leaves out what a cache stored, which the owner is charged for. | `test_usage_summaries_count_the_written_cache_tokens` |
 | M-RUN10-01 | INV-RUN-10 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py` | The DeepSeek worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run. | `test_a_run_whose_model_call_failed_is_never_completed[deepseek-the server is away]` |
 | M-RUN10-02 | INV-RUN-10 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py` | The default worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run. | `test_a_run_whose_model_call_failed_is_never_completed[default-the server is away]` |
 | M-RUN10-03 | INV-RUN-10 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py` | The GPT-OSS worker tells the client of a failure itself and ends as if the model had answered: the engine completes the Run. | `test_a_run_whose_model_call_failed_is_never_completed[gpt_oss-the server is away]` |

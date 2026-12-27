@@ -1038,6 +1038,18 @@ invariants:
       - apps/core/src/api/entities_api/services/research_cleanup.py::_assistant_owner
       - apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_research_leftovers
   # ------------------------------------------------------------------ ledger
+  - id: INV-RUN-20
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      The turns of a Run are counted over all the calls that continue it, in ordinary chat as in
+      Agent Mode: each call starts from the count the Run records, and the Run as it is read shows
+      that count.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
   - id: INV-LED-01
     kind: aggregate
     context: ledger

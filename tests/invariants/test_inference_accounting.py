@@ -648,6 +648,34 @@ def _create_run(owner, thread, assistant, **asked):
     return RunService().create_run(request, user_id=owner.id)
 
 
+@pytest.mark.invariant("INV-INF-18")
+def test_usage_summaries_count_the_written_cache_tokens(db, make, reads):
+    owner = make.user()
+    run = make.run(owner, make.thread(owner), make.assistant(owner))
+    _attempt_row(
+        db,
+        "wrote",
+        owner,
+        run_id=run.id,
+        cached_input_tokens=3,
+        cache_write_input_tokens=7,
+    )
+    _attempt_row(db, "said_nothing", owner, run_id=run.id)
+    db.commit()
+
+    answered = reads(owner).get("/v1/usage", params={"group_by": "model"})
+    assert answered.status_code == 200, answered.text[:200]
+    body = answered.json()
+    run_usage = RunService().retrieve_run(run.id, user_id=owner.id).usage
+
+    for counts in (body, body["groups"][0], run_usage.model_dump()):
+        assert counts["cache_write_input_tokens"] == 7
+        coverage = counts["provider_reported"]["coverage"]["cache_write_input_tokens"]
+        assert coverage["observed_attempts"] == 1
+        # The call that said nothing of it is unknown, not zero.
+        assert coverage["unknown_attempts"] == 1
+
+
 @pytest.mark.invariant("INV-INF-25")
 def test_a_managed_model_is_stored_under_its_internal_name_and_shown_under_its_public_one(
     db, make, reads

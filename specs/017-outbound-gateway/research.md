@@ -86,7 +86,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `P=packages/platform
   `git grep -n 'resolve_public_destination\|resolve_operator_destination' -- $C/egress/proxy.py`.
 - **E12** The modules of Core that open outbound clients, by destination: tenant- or model-chosen
   (the MCP transport and registration service, the web egress, the favicon resolver); a fixed
-  service of the stack (the sandbox and its drain, the coding tool and workspaces, SearxNG, the
+  service of the stack (the sandbox, its drain and the relay of a computer shell's viewers, the coding tool and workspaces, SearxNG, the
   browser over CDP, the vector store, the ingestion query service, Core's own API for delegations,
   Firecrawl clients at `localhost:3002`, which no compose file runs); an endpoint the operator
   configured (the model providers, the managed billing service, the platform tools' billing service,

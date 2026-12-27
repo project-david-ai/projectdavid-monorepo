@@ -11,11 +11,11 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 19 | 0 | 0 | 19 |
+| aggregate | 20 | 0 | 0 | 20 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 23 | 1 | 0 | 24 |
+| **all** | 24 | 1 | 0 | 25 |
 
-115 test functions prove them, 1 open gap touches them (21 closed) and 266 mutants are required to be killed.
+116 test functions prove them, 1 open gap touches them (21 closed) and 267 mutants are required to be killed.
 
 ## Verify
 
@@ -237,6 +237,14 @@ What deep research made for itself goes once it has ended: the thread of a resea
 - Tests: `test_run_execution.py`: `test_the_temporary_assistants_and_worker_threads_of_ended_research_go`, `test_the_thread_purge_removes_what_research_left`, `test_what_research_still_needs_stays`
 - Mutants: M-RUN19-01 to M-RUN19-06
 
+### INV-RUN-20: aggregate Run, enforced
+
+The turns of a Run are counted over all the calls that continue it, in ordinary chat as in Agent Mode: each call starts from the count the Run records, and the Run as it is read shows that count.
+
+- Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`
+- Tests: `test_run_execution.py`: `test_a_call_that_continues_a_run_counts_from_the_turns_it_has_taken`
+- Mutants: M-RUN-46
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -338,6 +346,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN-40 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | An active run of any thread holds back a run that resumes, not only one of its own thread. | `test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active` |
 | M-RUN-41 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | A cancelled run of the thread counts as active and holds back a run that resumes. | `test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active` |
 | M-RUN-42 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Only a completed run is checked before it resumes; a failed or an expired one is not. | `test_a_finished_run_cannot_resume_beside_an_active_run` |
+| M-RUN-46 | INV-RUN-20 | `apps/core/src/api/entities_api/services/runs_service.py` | A call that continues a chat's Run reads no count and starts again at zero, so the Run's budget of turns is never spent. | `test_a_call_that_continues_a_run_counts_from_the_turns_it_has_taken` |
 | M-PI01-01 | PI-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Run admission no longer checks account quarantine first. | `test_admission_is_fenced_by_account_quarantine_before_anything_else` |
 | M-PI01-02 | PI-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Run admission checks the thread before the account quarantine fence. | `test_admission_is_fenced_by_account_quarantine_before_anything_else` |
 | M-PI12-01 | PI-12 | `apps/core/src/api/entities_api/daemons/purge_expired_runs.py` | Purge deletes a delegated run that owns an execution epoch. | `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations` |

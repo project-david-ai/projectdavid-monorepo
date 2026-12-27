@@ -342,7 +342,7 @@ def test_attempt_reads_preserve_cache_write(db, count):
     assert result["cache_write_input_tokens"] == count
     page = list_usage_attempts(db, owner_user_id="a")
     assert page["data"][0]["cache_write_input_tokens"] == count
-    assert "cache_write_input_tokens" not in summary(db)
+    assert summary(db)["cache_write_input_tokens"] == count
     with pytest.raises(UsageNotFound):
         retrieve_usage_attempt(db, owner_user_id="b", attempt_id="managed")
     assert list_usage_attempts(db, owner_user_id="b")["data"] == []

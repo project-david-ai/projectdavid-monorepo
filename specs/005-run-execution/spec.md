@@ -18,7 +18,7 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-19`, and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-20`, and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
@@ -131,7 +131,9 @@ failure_that_waited"`.
    `incomplete_details`), and the stream still ends with its error frame when the `failed`
    transition itself is refused (INV-ARC-03; GAP-18 closed 2026-12-12, proved in
    `test_error_text.py` for each of the three places where the engine fails a run: a failed
-   provider stream, the guard around the conversation and the turn limit).
+   provider stream, the guard around the conversation and the turn limit). A run's turns are counted
+   over all the calls that continue it, in ordinary chat as in Agent Mode, and the run as it is read
+   shows the count (INV-RUN-20, since 2026-12-27).
 6. (from dev at e0e16e4) **Given** a run that fails while its client asked for a buffered reply
    (`stream: false`), **Then** the answer carries the fixed words and the reason code that the
    stream's error frame would carry (FR-025). Met since 2026-12-26 (GAP-164).
@@ -694,11 +696,11 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 19 invariants of this context (14 aggregate, 5 process) are proved by at least
-  one test (77 test functions at e0e16e4, some of them on a MySQL server); checked by
+- **SC-001**: All 25 invariants of this context (20 aggregate, 5 process) are proved by at least
+  one test (116 test functions, some of them on a MySQL server); checked by
   `test_registry.py`. PI-19 is partial: its proofs for coding runs pass and its proof for ordinary
   runs is the strict expected failure of GAP-53.
-- **SC-002**: All 227 required run mutants are killed; checked by
+- **SC-002**: All 267 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model

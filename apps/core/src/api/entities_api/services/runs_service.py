@@ -127,6 +127,7 @@ class RunService:
             assistant_id=r.assistant_id,
             cancelled_at=self._to_epoch(r.cancelled_at),
             completed_at=self._to_epoch(r.completed_at),
+            current_turn=getattr(r, "current_turn", None),
             created_at=self._to_epoch(r.created_at),
             expires_at=self._to_epoch(r.expires_at) or 0,
             failed_at=self._to_epoch(r.failed_at),

@@ -157,6 +157,7 @@ OUTBOUND_CLIENTS = {
     "services/coding_explore.py": "stack",  # an explorer's Run, on Core's own completions route
     "platform_tools/handlers/code_interpreter/code_execution_client.py": "stack",  # sandbox
     "platform_tools/handlers/computer/shell_command_client.py": "stack",  # sandbox
+    "routers/computer_viewer_router.py": "stack",  # sandbox, the shell's viewer relay
     "clients/managed_billing_bridge.py": "operator",
     "clients/platform_tool_billing_bridge.py": "operator",
     "clients/ollama_client.py": "operator",
