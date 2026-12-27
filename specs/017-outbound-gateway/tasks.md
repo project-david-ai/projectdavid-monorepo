@@ -64,7 +64,7 @@ their proposed answers. What the build changed from the design is in research.md
 
 ## Later (recorded, not planned; US6)
 
-- [ ] T024 [US6] Design a closed API: an API with no route to the internet, the operator's destinations (model providers, billing, the git host's API) through an operator plane, and the network of the API, the router and the web server laid out again [waits for the maintainer's design decision: the operator plane and the new layout of the networks]
+- [X] T024 [US6] Design a closed API: an API with no route to the internet, the operator's destinations (model providers, billing, the git host's API) through an operator plane, and the network of the API, the router and the web server laid out again [designed 2026-12-27 in [closed-api-design.md](closed-api-design.md), not built: building it waits for the maintainer's decisions listed there, and for a need]
 - [ ] T025 [US6] Design an MCP-aware plane for an untrusted client (a coding session, an external agent) that injects the owner's credential, once such a client needs MCP tools [waits for a client that needs MCP tools, then for the maintainer's design decision]
 
 ## Dependencies

@@ -253,7 +253,8 @@ at all: model providers, the billing service and the git host's API are reached 
 operator plane that lets only the destinations that the operator configured through. An MCP-aware
 plane would let a client that the platform does not trust (a coding session, an external agent)
 call an owner's MCP tools without ever holding their credential, with the plane injecting it, as
-AgentCore's gateway and Claude Code's GitHub proxy do for their targets.
+AgentCore's gateway and Claude Code's GitHub proxy do for their targets. A design of the closed
+API, not built: [closed-api-design.md](closed-api-design.md).
 
 **Why this priority**: neither has a client that needs it today. A closed API needs the network of
 Core's API, the router and the web server to be laid out again; an MCP-aware plane is needed only
