@@ -4160,6 +4160,10 @@ def test_an_owner_relays_a_bounded_number_of_viewers(viewers, monkeypatch):
             address.format(_ticket(OTHER, "room-a"))
         ) as other:
             assert "mine" in other.receive_text()
+    # A viewer's handler may end a moment after its client has left.
+    deadline = time.monotonic() + 5
+    while viewers.module._watching and time.monotonic() < deadline:
+        time.sleep(0.01)
     assert not viewers.module._watching
 
 
