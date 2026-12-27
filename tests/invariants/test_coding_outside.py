@@ -901,9 +901,15 @@ def test_the_owners_cancel_ends_a_call_to_a_server_that_does_not_answer(
         server=_Server(never),
         on_frame=on_frame,
     )
-    with pytest.raises(asyncio.CancelledError):
-        seen.go()
+    said = seen.go()
     assert stopped == [True]
+    # the reply that the cancel cut says so and ends (INV-RUN-21)
+    assert said.endswith("data: [DONE]\n\n")
+    assert seen.frames[-1] == {
+        "type": "status",
+        "status": "cancelled",
+        "run_id": seen.bundle.run.id,
+    }
     assert model_calls._run(db, seen).status == "cancelled"
     (action,) = _actions(db, seen)
     assert action.status == "cancelled" and _answers(db, seen) == []

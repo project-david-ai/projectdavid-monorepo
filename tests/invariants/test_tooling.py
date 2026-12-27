@@ -1063,6 +1063,17 @@ async def _drain(stream):
     return [event async for event in stream]
 
 
+async def _until_asked(entered, call):
+    """Wait until the billing service has been asked. A search that ends or stalls before that
+    fails the test instead of leaving it waiting for good."""
+    asked = asyncio.ensure_future(entered.wait())
+    done, _ = await asyncio.wait(
+        {asked, call}, timeout=30, return_when=asyncio.FIRST_COMPLETED
+    )
+    asked.cancel()
+    assert asked in done, "the search did not get as far as asking the service"
+
+
 @pytest.mark.invariant("INV-KNW-11")
 def test_one_file_search_takes_a_bounded_number_of_stores(db, make, monkeypatch):
     """Each store costs a turn of the one encoder slot and a query, for one price."""
@@ -1166,18 +1177,23 @@ def test_a_search_cancelled_while_it_is_admitted_is_released(
         if how == "cancel_scope":
             async with anyio.create_task_group() as group:
                 group.start_soon(_drain, searching.runner.call())
-                await entered.wait()
+                with anyio.fail_after(30):
+                    await entered.wait()
                 group.cancel_scope.cancel()
                 asyncio.get_running_loop().call_later(0.05, gate.set)
         else:
-            call = asyncio.ensure_future(
-                asyncio.wait_for(_drain(searching.runner.call()), 5 if how == "cancel" else 0.5)
+            call = asyncio.ensure_future(_drain(searching.runner.call()))
+            await _until_asked(entered, call)
+            asyncio.get_running_loop().call_later(
+                1.0 if how == "deadline" else 0.05, gate.set
             )
-            await entered.wait()
-            asyncio.get_running_loop().call_later(1.0 if how == "deadline" else 0.05, gate.set)
             if how == "cancel":
                 call.cancel()
-            with pytest.raises((asyncio.CancelledError, TimeoutError, asyncio.TimeoutError)):
+            else:  # the caller's time ends while the admission is still waiting
+                call = asyncio.wait_for(call, 0.5)
+            with pytest.raises(
+                (asyncio.CancelledError, TimeoutError, asyncio.TimeoutError)
+            ):
                 await call
 
     asyncio.run(run())
@@ -1210,7 +1226,7 @@ def test_a_search_cancelled_while_it_is_settled_is_settled(make, ledger, monkeyp
         gate = ledger.bridge.gates["settle"] = asyncio.Event()
         entered = ledger.bridge.entered["settle"] = asyncio.Event()
         call = asyncio.ensure_future(_drain(searching.runner.call()))
-        await entered.wait()
+        await _until_asked(entered, call)
         call.cancel()
         await asyncio.sleep(0.05)
         call.cancel()  # a second cancel must not cut the settlement either
