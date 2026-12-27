@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3608 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3611 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1005,6 +1005,7 @@ The list has 3608 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-TOL08-04 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | A cancel cuts the settlement of a search that was answered. | `test_a_search_cancelled_while_it_is_settled_is_settled` |
 | M-TOL08-05 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | A release is asked, for ever, for an admission that was refused. | `test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing` |
 | M-TOL09-01 | INV-TOL-09 | `apps/core/src/api/entities_api/daemons/reconcile_tool_invocations.py` | A call that may still be running is closed in its place. | `test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue` |
+| M-TOL09-04 | INV-TOL-09 | `apps/core/docker/api/supervisord.conf` | The pass runs once at the start and never again. | `test_the_reconciler_of_metered_calls_starts_with_the_api` |
 | M-TOL09-02 | INV-TOL-09 | `apps/core/src/api/entities_api/services/tool_invocation_service.py` | A settlement or release that failed once is never asked again. | `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed` |
 | M-TOL09-03 | INV-TOL-09 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | A failed request is recorded as confirmed. | `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed` |
 | M-KNW06-01 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/execution.py` | A read that fails keeps a record that nothing removes, and the account cannot be erased. | `test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting` |
@@ -1368,7 +1369,7 @@ The list has 3608 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-PI19-61 | PI-19 | `apps/core/src/api/entities_api/services/tool_exchanges.py` | A result that was stored late is sent twice, the second time away from its call. | `test_each_call_is_answered_once_and_directly_after_the_message_that_made_it` |
 | M-PI19-62 | PI-19 | `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py` | A delegation that the research deadline stops leaves its call without a result. | `test_a_delegation_that_the_research_deadline_stops_records_its_result` |
 | M-INF19-01 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Every key that a caller sends keeps a client and its sockets for the life of the process. | `test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes` |
-| M-INF19-02 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Other keys close a client under the reply that it is reading. | `test_a_dropped_client_stays_open_while_an_exchange_uses_it` |
+| M-INF19-02 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Other keys close a client under the reply that it is reading. | `test_a_dropped_client_stays_open_while_an_exchange_uses_it`, `test_a_client_dropped_and_used_before_its_close_runs_serves_that_exchange` |
 | M-INF19-03 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A revoked key stays held until another request happens to arrive. | `test_a_client_that_nothing_uses_is_dropped_without_another_request` |
 | M-INF19-04 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A dropped client is never closed and keeps its connections. | `test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes` |
 | M-INF19-05 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A client that was dropped while in use is never closed. | `test_a_dropped_client_stays_open_while_an_exchange_uses_it` |
@@ -1397,6 +1398,8 @@ The list has 3608 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-RUN14-07 | INV-RUN-14 | `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py` | A research worker's calls are not bounded by the cap of the Run it works for. | `test_a_runs_cap_bounds_its_research_workers_too` |
 | M-RUN14-08 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A Run that clears its tool resources searches the Assistant's stores all the same. | `test_a_runs_file_search_searches_the_stores_that_it_records` |
 | M-RUN14-09 | INV-RUN-14 | `apps/core/src/api/entities_api/clients/vllm_raw_stream.py` | The vLLM path drops the Run's top_p. | `test_every_worker_asks_its_model_with_the_runs_settings[vllm]` |
+| M-RUN14-10 | INV-RUN-14 | `apps/core/src/api/entities_api/services/runs_service.py` | An Assistant that names no temperature is asked with the read model's. | `test_a_run_without_sampling_values_sends_none_of_the_read_models_fill_ins` |
+| M-RUN14-11 | INV-RUN-14 | `apps/core/migrations/versions/00f5cdadec88_runs_in_flight_keep_their_assistants_settings.py` | A Run under way at the upgrade is asked with the SDK's placeholders that its row holds. | `test_a_run_under_way_at_the_upgrade_keeps_to_its_assistants_values` |
 | M-INF20-01 | INV-INF-20 | `apps/core/src/api/entities_api/services/inference_usage_query_service.py` | Usage summaries and lists show every owner's attempts. | `test_usage_reads_show_the_callers_own_attempts_only` |
 | M-INF20-02 | INV-INF-20 | `apps/core/src/api/entities_api/services/inference_usage_query_service.py` | Any owner's attempt can be read by its id. | `test_usage_reads_show_the_callers_own_attempts_only` |
 | M-INF21-01 | INV-INF-21 | `apps/core/src/api/entities_api/routers/inference_router.py` | An operator's key stands in for a caller who names none. | `test_a_providers_model_is_called_only_with_a_key_of_the_callers_own` |

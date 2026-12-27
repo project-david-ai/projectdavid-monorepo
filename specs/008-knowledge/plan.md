@@ -61,7 +61,7 @@ change `apps/core` and `packages/services` on the maintainer's request to close 
 storage billing (`VECTOR_STORAGE_BILLING_TRANSPORT`) are off by default
 
 **Scale/Scope**: 2 aggregates (File, VectorStore with VectorStoreFile), 1 value object (signed
-link), 7 invariants (5 aggregate, 2 process), 3 closed gaps and 10 proposed ones. Ingestion is one
+link), 20 invariants (18 aggregate, 2 process), 12 gaps (all closed). Ingestion is one
 process that takes one document at a time for all owners; the query encoder runs one encoding at a
 time
 
@@ -79,7 +79,7 @@ v8.0.0 (2026-12-26).*
 | V Secrets never leave, errors say nothing | **Fails** | GAP-07, GAP-14, GAP-16 and GAP-18 closed 2026-12-12; a download link's signature is written to the traces (GAP-184) |
 | VI Outbound access policy-gated | Not applicable | storage, vector database, encoder and billing bridges are operator-configured; no tenant or model chooses a destination |
 | VII One published language | Passes | GAP-14 closed: the services signer signs the payload Core verifies |
-| VIII Invariants are executable | **Fails** for FR-008 to FR-019 | the 7 catalogued invariants are proved and 29 of 29 mutants killed; the new requirements have no invariant yet |
+| VIII Invariants are executable | **Partial** | 20 of 20 invariants proved, 72 required mutants; FR-018 and FR-019 have no invariant yet (T034) |
 | IX to XI (sandbox, agent execution, authority) | Passes | `file_search` searches only stores of the Run's owner that the Assistant names; a model supplies the query and its options (`top_k`, filters), never a store |
 
 No principle names two rules that this context needs: that money held for work is always settled

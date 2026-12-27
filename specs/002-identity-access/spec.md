@@ -407,20 +407,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 18 invariants of this context (16 aggregate, 2 process) are proved by at least
-  one test, INV-IAM-17 as far as it is kept (GAP-223); the proofs added on 2026-12-26 are in
-  `test_erasure_content.py` and `test_prompt_cache.py`, and the earlier 54 test functions are: 27 in `test_iam.py`; 11 more that prove INV-IAM-08 on the routes of
-  the other contexts, in `test_conversation.py`, `test_runs.py`, `test_assistants.py`,
-  `test_knowledge.py`, `test_coding_agent.py` and `test_execution_authority_boundaries.py`; 4 that
-  prove INV-IAM-10 in `test_openai_compat.py`; 3 that prove PI-18, 1 in
-  `test_inference_accounting.py` and 2 in `test_openai_compat.py`; and 9 in
-  `test_mysql_meetings.py`, in which two requests meet on a MySQL server); checked by
-  `test_registry.py`.
-- **SC-002**: All 90 required identity mutants are killed (M-IAM-01 to M-IAM-45, M-IAM-58,
-  M-IAM10-01 to M-IAM10-04, M-IAM11-01 to M-IAM11-06, M-IAM12-01 to M-IAM12-08, M-IAM13-01 to
-  M-IAM13-03, M-IAM14-01, M-IAM16-01 to M-IAM16-10, M-PI02-01 to M-PI02-04 and M-PI18-01 to
-  M-PI18-08; M-IAM-44, M-IAM-45, M-PI02-03, M-PI02-04 and M-PI18-08 on MySQL); checked by
-  `python mutation/run_kill_list.py --context identity`, and with `--mysql` for those five.
+- **SC-001**: All 19 invariants of this context (17 aggregate, 2 process) are proved by at least one test
+  (70 test functions, some of them on a MySQL server); checked by `test_registry.py`. INV-IAM-17 is proved as far
+  as it is kept (GAP-223).
+- **SC-002**: All 99 required identity mutants are killed; checked by
+  `python mutation/run_kill_list.py --context identity`, and with `--mysql`
+  for M-IAM-44, M-IAM-45, M-PI02-03, M-PI02-04 and M-PI18-08.
 - **SC-003**: After remediation, the 6 gaps of this context (GAP-05, GAP-10, GAP-50, GAP-77, GAP-78
   and GAP-83, all medium) are closed. GAP-05 and GAP-10 were detected by their strict expected failures
   turning into unexpected passes and closed on 2026-12-12; GAP-50 was raised in a review and

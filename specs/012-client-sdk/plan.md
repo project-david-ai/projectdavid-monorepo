@@ -56,7 +56,7 @@ v8.0.0.*
 | V Secrets never leave, errors say nothing | Passes | the command sends its user's key to the platform that its user named (INV-SDK-01, GAP-108 closed on 2026-12-23) |
 | VI Outbound access policy-gated | Not applicable | |
 | VII One published language | Passes | the monitor compares the strings the server publishes, taken from the values of `StatusEnum` (GAP-09 closed) |
-| VIII Invariants are executable | Passes | PI-11 is proved by 3 test functions and guarded by 10 required mutants |
+| VIII Invariants are executable | Passes | 3 of 3 invariants proved, 19 required mutants |
 
 The baseline failed principle VII here because it described existing behaviour (the monitor
 compared against tuples instead of the published strings); the failure was GAP-09, closed by task

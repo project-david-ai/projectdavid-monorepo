@@ -137,9 +137,11 @@ mutants:
     invariant: INV-INF-19
     file: apps/core/src/api/entities_api/clients/unified_async_client.py
     edits:
-      - find: "    if client.calls:\n        return\n"
-        replace: ""
-    tests: [test_provider_clients.py::test_a_dropped_client_stays_open_while_an_exchange_uses_it]
+      - find: "    if not client.calls:\n        await client.aclose()\n"
+        replace: "    await client.aclose()\n"
+    tests:
+      - test_provider_clients.py::test_a_dropped_client_stays_open_while_an_exchange_uses_it
+      - test_provider_clients.py::test_a_client_dropped_and_used_before_its_close_runs_serves_that_exchange
     rationale: Other keys close a client under the reply that it is reading.
 
   - id: M-INF19-03
@@ -155,7 +157,7 @@ mutants:
     invariant: INV-INF-19
     file: apps/core/src/api/entities_api/clients/unified_async_client.py
     edits:
-      - find: "    task = loop.create_task(client.aclose())\n    _CLOSING.add(task)\n    task.add_done_callback(_CLOSING.discard)\n"
+      - find: "    task = loop.create_task(_close_if_unused(client))\n    _CLOSING.add(task)\n    task.add_done_callback(_CLOSING.discard)\n"
         replace: "    pass\n"
     tests: [test_provider_clients.py::test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes]
     rationale: A dropped client is never closed and keeps its connections.
@@ -402,6 +404,24 @@ mutants:
         replace: "        sampled = {}\n"
     tests: ["test_run_execution.py::test_every_worker_asks_its_model_with_the_runs_settings[vllm]"]
     rationale: The vLLM path drops the Run's top_p.
+
+  - id: M-RUN14-10
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                \"temperature\": run.temperature,\n"
+        replace: "                \"temperature\": run.temperature if run.temperature is not None else 0.7,\n"
+    tests: ["test_run_execution.py::test_a_run_without_sampling_values_sends_none_of_the_read_models_fill_ins"]
+    rationale: An Assistant that names no temperature is asked with the read model's.
+
+  - id: M-RUN14-11
+    invariant: INV-RUN-14
+    file: apps/core/migrations/versions/00f5cdadec88_runs_in_flight_keep_their_assistants_settings.py
+    edits:
+      - find: "        \"WHERE status NOT IN ('completed', 'failed', 'cancelled', 'expired')\"\n"
+        replace: "        \"WHERE status IN ('completed', 'failed', 'cancelled', 'expired')\"\n"
+    tests: ["test_run_execution.py::test_a_run_under_way_at_the_upgrade_keeps_to_its_assistants_values"]
+    rationale: A Run under way at the upgrade is asked with the SDK's placeholders that its row holds.
 
   # ---------------------------------------------------------- spec 007 FR-022 to FR-032
 

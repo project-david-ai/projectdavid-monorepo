@@ -316,7 +316,9 @@ class FileService:
             "FILE_MAX_COUNT_PER_OWNER", DEFAULT_MAX_OWNER_FILES
         ) or held + size > _limit("FILE_MAX_BYTES_PER_OWNER", DEFAULT_MAX_OWNER_BYTES):
             raise HTTPException(
-                status_code=409, detail="Storage limit reached: delete files first."
+                status_code=409,
+                detail="Storage limit reached: delete files first. "
+                "A deleted file counts until it is destroyed.",
             )
 
     # ──────────────────────────────────────────────────────────────────

@@ -107,7 +107,7 @@ INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended befo
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 3608 of 3608 required mutants of those guards are killed by the suite. The
+enforced in code, and each of its 3611 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -3925,7 +3925,7 @@ settlement dropped it; a settle or release that failed was only logged, a dead w
 never looked at again, and a quarantined account was still asked for a hold. Now
 `services/tool_invocation_lifecycle.py` ends every call once, in tasks of its own, the row
 records what the billing service confirmed (migration `7c49b44fd8b6`), and
-`daemons/reconcile_tool_invocations.py`, which the operator schedules, finishes the rest on proof
+`daemons/reconcile_tool_invocations.py`, which the API container runs, finishes the rest on proof
 that a call cannot continue. INV-TOL-08 and INV-TOL-09.
 
 ### GAP-180: an account could be left impossible to erase (closed)
@@ -4324,10 +4324,11 @@ counted its own cleanup as failed. A tracked stream is now closed by one of the 
 
 ## What was verified and what was not
 
-- **Verified offline**: 3228 invariant test cases against the real production code (222 invariants,
-  18 contexts), 3227 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
-  on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
+- **Verified offline** (2026-12-27): 3667 invariant test cases against the real production code (294
+  invariants, 18 contexts), 3611 required mutants, registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. 166 of the cases and 22 of the mutants need a MySQL server
+  on the same machine. Earlier measurements: about 13 minutes and 2 minutes for those, and about 2 to 13
+  minutes on 4 cores for the other tests
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server
   on 2026-12-22, while 242 mutants ran beside it for most of it, 663 seconds for the 2273 after the second reading of the merged coding agent the
   same day, 698 seconds for the 2210 after the eight minor points of an

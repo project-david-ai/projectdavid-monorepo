@@ -59,8 +59,8 @@ about a minute on 4 cores (measured 2026-12-12: 65 seconds)
 tasks edit `apps/core` with the maintainer's approval; offline; key secrets are generated at run
 time, never committed
 
-**Scale/Scope**: 3 aggregates, 14 invariants (12 aggregate, 2 process), 6 catalogued gaps (all
-closed) and 5 proposed on 2026-12-26 (open); upstream of every other context
+**Scale/Scope**: 3 aggregates, 19 invariants (17 aggregate, 2 process), 12 gaps (11 closed, GAP-223 open);
+upstream of every other context
 
 ## Constitution Check
 
@@ -76,7 +76,7 @@ v8.0.0, from dev at e0e16e4 (2026-12-26).*
 | V Secrets never leave, errors say nothing | Passes | hash-only key storage (INV-IAM-01); protected keys never revealed (INV-IAM-03); a process remembers of one key alone, the service's own, which its environment holds in the clear, that it matched its hash, and of no other key anything (INV-IAM-12) |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes | every route is mounted once, so the published schema has no duplicate operation id |
-| VIII Invariants are executable | Passes | 14 of 14 catalogued invariants proved, 75 of 75 mutants killed; the proposed ones have no proof yet |
+| VIII Invariants are executable | Passes | 19 of 19 catalogued invariants proved, 99 required mutants |
 | IX to XI | Not applicable | no untrusted code, agent loop or tool authority in this context |
 
 The baseline was allowed to fail principles I and III here because it described existing

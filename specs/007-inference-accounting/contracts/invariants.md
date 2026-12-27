@@ -15,7 +15,7 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 | process | 3 | 0 | 0 | 3 |
 | **all** | 32 | 0 | 0 | 32 |
 
-129 test functions prove them, 0 open gaps touch them (20 closed) and 245 mutants are required to be killed.
+130 test functions prove them, 0 open gaps touch them (20 closed) and 245 mutants are required to be killed.
 
 ## Verify
 
@@ -220,7 +220,7 @@ A provider secret is released only for the owner's active key of the requested p
 What a provider key of a caller's costs Core is bounded by Core. A provider client holds the key that it was made with, and Core keeps at most 64 clients, dropping the one used longest ago, and none for long after its last use (five minutes, and at most one sweep more), whether or not another request arrives. A dropped client is closed once no exchange uses it. A request takes no key longer than a registered one may be (16,384 bytes).
 
 - Code: `apps/core/src/api/entities_api/clients/unified_async_client.py::get_cached_client`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_retire`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_expire_idle_clients`, `apps/core/src/api/entities_api/routers/inference_router.py::StatelessCompletionRequest`, `apps/core/src/api/entities_api/routers/inference_router.py::StatefulCompletionRequest`
-- Tests: `test_provider_clients.py`: `test_a_client_that_nothing_uses_is_dropped_without_another_request`, `test_a_dropped_client_stays_open_while_an_exchange_uses_it`, `test_a_request_takes_no_key_longer_than_a_registered_one_may_be`, `test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes`
+- Tests: `test_provider_clients.py`: `test_a_client_dropped_and_used_before_its_close_runs_serves_that_exchange`, `test_a_client_that_nothing_uses_is_dropped_without_another_request`, `test_a_dropped_client_stays_open_while_an_exchange_uses_it`, `test_a_request_takes_no_key_longer_than_a_registered_one_may_be`, `test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes`
 - Closed gaps: GAP-170 (high)
 - Mutants: M-INF19-01 to M-INF19-06
 
@@ -516,7 +516,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-INF16-39 | INV-INF-16 | `apps/core/src/api/entities_api/services/anthropic_messages_service.py` | A call whose input a model nested deeper than JSON can be read ends a streamed Messages reply without a word and answers a whole one with a plain 500. | `test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_whole` |
 | M-INF16-38 | INV-INF-16 | `apps/core/src/api/entities_api/services/anthropic_messages_service.py` | A Messages request whose thinking type is a list answers a plain 500. | `test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500` |
 | M-INF19-01 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Every key that a caller sends keeps a client and its sockets for the life of the process. | `test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes` |
-| M-INF19-02 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Other keys close a client under the reply that it is reading. | `test_a_dropped_client_stays_open_while_an_exchange_uses_it` |
+| M-INF19-02 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Other keys close a client under the reply that it is reading. | `test_a_dropped_client_stays_open_while_an_exchange_uses_it`, `test_a_client_dropped_and_used_before_its_close_runs_serves_that_exchange` |
 | M-INF19-03 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A revoked key stays held until another request happens to arrive. | `test_a_client_that_nothing_uses_is_dropped_without_another_request` |
 | M-INF19-04 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A dropped client is never closed and keeps its connections. | `test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes` |
 | M-INF19-05 | INV-INF-19 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A client that was dropped while in use is never closed. | `test_a_dropped_client_stays_open_while_an_exchange_uses_it` |

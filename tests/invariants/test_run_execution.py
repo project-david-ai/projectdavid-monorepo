@@ -16,6 +16,7 @@ import contextlib
 import gc
 import hashlib
 import importlib
+import importlib.util
 import json
 import threading
 import time
@@ -25,6 +26,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext
 from fastapi import HTTPException
 from projectdavid_orm import Action, Assistant, Message, Run, Thread, User
 from projectdavid_common import ValidationInterface
@@ -971,6 +974,66 @@ def test_every_worker_asks_its_model_with_the_runs_settings(
         or options.get("num_predict"),
     }
     assert sent == {"temperature": 0.3, "top_p": 0.5, "cap": 64}
+
+
+@pytest.mark.invariant("INV-RUN-14")
+def test_a_run_under_way_at_the_upgrade_keeps_to_its_assistants_values(
+    db, make, code_root
+):
+    """An older engine applied none of a Run's row, which recorded what the client sent."""
+    owner = make.user()
+    thread = make.thread(owner)
+    assistant = make.assistant(owner)
+    waiting, ended = (make.run(owner, thread, assistant) for _ in range(2))
+    waiting.status, ended.status = StatusEnum.pending_action, StatusEnum.completed
+    for run in (waiting, ended):
+        run.temperature, run.top_p, run.max_completion_tokens = 1.0, 1.0, 1000
+    db.commit()
+    path = (
+        code_root / "apps/core/migrations/versions"
+        "/00f5cdadec88_runs_in_flight_keep_their_assistants_settings.py"
+    )
+    spec = importlib.util.spec_from_file_location("migration_00f5cdadec88", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    with db.get_bind().begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
+    db.expire_all()
+
+    assert (waiting.temperature, waiting.top_p) == (None, None)
+    assert waiting.max_completion_tokens is None
+    assert (ended.temperature, ended.top_p, ended.max_completion_tokens) == (
+        1.0,
+        1.0,
+        1000,
+    )
+
+
+@pytest.mark.invariant("INV-RUN-14")
+def test_a_run_without_sampling_values_sends_none_of_the_read_models_fill_ins(
+    db, make, monkeypatch
+):
+    """The public read model puts 0.7 and 0.9 where a Run records nothing; the engine read it, so
+    an Assistant that names no values was sent these."""
+    made = replies.condensing._bundle
+
+    def bundle(*args, **kwargs):
+        own = made(*args, **kwargs)
+        own.assistant.temperature, own.assistant.top_p = None, None
+        own.run.temperature, own.run.top_p = None, None
+        db.commit()
+        return own
+
+    monkeypatch.setattr(replies.condensing, "_bundle", bundle)
+
+    seen = replies.play(db, make, monkeypatch, "qwen", [], coding=False)
+
+    body = seen.calls[0]
+    options = body.get("options") or body
+    assert options.get("top_p") != 0.9
+    assert options.get("temperature") != 0.7
 
 
 @pytest.mark.invariant("INV-RUN-14")

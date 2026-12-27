@@ -310,15 +310,11 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 12 conversation invariants are proved by at least one test (30 test functions
-  at 2026-12-24, 2 of them on a MySQL server, and those added on 2026-12-26 in
-  `test_erasure_content.py`, `test_prompt_cache.py` and `test_conversation.py`, one of them on a
-  MySQL server); checked by `test_registry.py`.
-- **SC-002**: All required conversation mutants are killed (11 at baseline, 14 since GAP-01
-  was closed, 22 since the other four gaps were, 29 since the side findings of the second
-  convergence pass were fixed, 30 since GAP-78 was closed, 36 since GAP-89 was closed, 41 with
-  INV-CNV-11, 45 since 2026-12-26); checked by
-  `python mutation/run_kill_list.py --context conversation`.
+- **SC-001**: All 13 invariants of this context (all aggregate) are proved by at least one test
+  (39 test functions, some of them on a MySQL server); checked by `test_registry.py`.
+- **SC-002**: All 48 required conversation mutants are killed; checked by
+  `python mutation/run_kill_list.py --context conversation`, and with `--mysql`
+  for M-CNV-30.
 - **SC-003**: After remediation, the 5 gaps of the baseline (GAP-01 critical, GAP-02 and GAP-03
   high, GAP-11 medium, GAP-12 low) are closed, each detected by its strict expected failure
   turning into an unexpected pass. GAP-01 was closed on 2026-12-11 and the other four on

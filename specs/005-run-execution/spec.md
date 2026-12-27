@@ -503,15 +503,16 @@ invariant of this context covers the story.
   cut off: its reader sees the piece and can ask for the rest. What a coding run does then is INV-COD-39 of
   [016](../016-coding-agent/spec.md).
 
-- (from dev at e0e16e4) Outside Agent Mode the turn count starts again with every inference request: the
-  limit (200; a research worker's: its Assistant's `max_turns`) bounds one request, so a run that is
-  resumed after a client's tool result has a whole budget again (whether that changes is M1 of
-  [014](../014-agent-harness/research.md)).
+- Every run counts its turns over all the calls that continue it: the limit (200; a research worker's:
+  its Assistant's `max_turns`) bounds the run, so a run that is resumed after a client's tool result goes
+  on from its count, not from a new budget (INV-RUN-20, since 2026-12-27; `dev` at e0e16e4 counted per
+  request outside Agent Mode).
 - (from dev at e0e16e4) The base workers whose files are named `DEPRECATED_` still serve their models
   (Llama on Together and Hyperbolic, every Ollama model, ServiceNow's). Every rule here holds for them.
-- (from dev at e0e16e4) The temporary supervisor Assistant of a research run is removed when the run has
-  ended, a worker's Assistant when the worker's run has; the worker's thread stays (T079). All of them
-  belong to the run's owner, so the erasure of the account takes them
+- The temporary supervisor Assistant of a research run is removed when the run has ended, a worker's
+  Assistant when the worker's run has; the worker's thread, and an Assistant that a run which ended
+  away from its engine left, are removed by the thread purge 24 hours later (FR-023, INV-RUN-19). All of
+  them belong to the run's owner, so the erasure of the account takes them
   ([002](../002-identity-access/spec.md); the erasure path was not examined for this pass).
 
 ## Requirements *(mandatory)*
@@ -703,11 +704,11 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 26 invariants of this context (21 aggregate, 5 process) are proved by at least
-  one test (119 test functions, some of them on a MySQL server); checked by
+  one test (121 test functions, some of them on a MySQL server); checked by
   `test_registry.py`. PI-19 is partial: its proofs for coding runs pass and its proof for ordinary
   runs is the strict expected failure of GAP-53.
-- **SC-002**: All 272 required run mutants are killed; checked by
-  `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45.
+- **SC-002**: All 274 required run mutants are killed; checked by
+  `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45 and M-RUN13-10.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
   turn with no reply and no tool call completed the run) was found while the rule PI-13 was
@@ -780,7 +781,7 @@ Full model: [data-model.md](data-model.md).
   code, and its Actions and its ledger attempt end in the transaction of its terminal status
   (PI-15, which this context takes part in). The statuses, the routes and the rules above are
   unchanged; `RunService._transition_with_artifact_recovery` calls the harness for such Runs
-  only, and the `Run` read model still has no `current_turn` (014 tasks, T018).
+  only, and the `Run` read model shows `current_turn`, the count of the Run's turns (INV-RUN-20).
 - The metadata of a Run is a field that a client writes, and the engine keeps some of its own
   bookkeeping in it. [015](../015-execution-authority/spec.md) reserves those keys (listed in its
   data model): a create, an update or a field patch that names one is refused with a 422 and

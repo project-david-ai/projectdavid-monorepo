@@ -62,7 +62,7 @@ thread.
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; convergence tasks
 change `apps/core` only where the maintainer approves (T008, 2026-12-11); offline; no secrets in tests
 
-**Scale/Scope**: 2 aggregates (Thread with Message, Scratchpad), 11 invariants, 6 gaps and a share of GAP-78 (all closed), 5 side findings fixed, 4 gaps proposed on 2026-12-26 (open)
+**Scale/Scope**: 2 aggregates (Thread with Message, Scratchpad), 13 invariants, 11 gaps (all closed)
 
 ## Constitution Check
 
@@ -78,7 +78,7 @@ v8.0.0, from dev at e0e16e4 (2026-12-26).*
 | V Secrets never leave, errors say nothing | Passes | no secret is handled; a thread update logs the names of the changed fields and none of their values |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes, one point | schemas come from `projectdavid_common`; `MessageCreate` allows list content that the store cannot keep (task T037) |
-| VIII Invariants are executable | Passes | 11 of 11 catalogued invariants proved, 41 of 41 mutants killed; INV-CNV-02 lost its mutation exemption when GAP-01's read check was added (M-CNV-12 to M-CNV-14); M-CNV-15 to M-CNV-22 guard the other four gaps, M-CNV-23 to M-CNV-29 the side findings, M-CNV-30 GAP-78, M-CNV10-01 to M-CNV10-06 GAP-89 and M-CNV-31 to M-CNV-35 INV-CNV-11 |
+| VIII Invariants are executable | Passes | 13 of 13 catalogued invariants proved, 48 required mutants |
 | IX to XI | Not applicable | no untrusted code, agent loop or tool authority in this context |
 
 The baseline may fail principles I to III here because it describes existing behaviour; each

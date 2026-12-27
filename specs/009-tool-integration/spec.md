@@ -314,7 +314,7 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   GAP-191 was closed). The program `daemons/reconcile_tool_invocations.py` does it: it closes a pending
   attempt whose Run or Action has ended or is gone, as failed and not billable, and asks again for every
   unconfirmed outcome, at once the first time and then after 1, 2, 4 ... minutes, at most 6 hours. The
-  operator schedules it where platform tool billing is on (`--serve` repeats it every 30 seconds).
+  API container runs it beside the API (`--serve`, a pass every 30 seconds).
 - **FR-013** (erasure): A quarantined account MUST NOT get a new hold, checked in the transaction that
   records the attempt (constitution II). Invariant: INV-TOL-08 (since 2026-12-26, when GAP-196 was closed).
 - **FR-014** (the evidence): `GET /v1/tool-invocations/{attempt_id}` MUST return the record to an
@@ -378,11 +378,10 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 8 invariants of this context (7 aggregate, 1 process) are proved by at least
-  one test (7 test functions at baseline, 10 since GAP-04 was closed, 24 since INV-TOL-06 and INV-TOL-07, with
-  the 6 of the outbound gateway); checked by `test_registry.py`.
-- **SC-002**: All required tooling mutants are killed (10 at baseline, 22 since GAP-04 was
-  closed, 50 since INV-TOL-06 and INV-TOL-07); checked by `python mutation/run_kill_list.py --context tooling`.
+- **SC-001**: All 17 invariants of this context (16 aggregate, 1 process) are proved by at least one test
+  (45 test functions); checked by `test_registry.py`.
+- **SC-002**: All 80 required tooling mutants are killed; checked by
+  `python mutation/run_kill_list.py --context tooling`.
 - **SC-003**: After remediation, GAP-04 (critical) is closed and detected by its strict expected
   failure turning into an unexpected pass, and the web reader has its own required mutants.
   Met on 2026-12-11 (M-TOL-11 to M-TOL-22).

@@ -82,8 +82,8 @@ minute on 4 cores
 change `apps/core` only where the maintainer approves (T007, 2026-12-11); strictly offline: no test opens
 a real socket or resolves a real name
 
-**Scale/Scope**: 3 aggregates (one a value object, one a session), 6 invariants (5 aggregate,
-1 process), 1 gap at baseline; 8 invariants and 3 gaps, all closed, since 2026-12-23
+**Scale/Scope**: 3 aggregates (one a value object, one a session), 17 invariants (16 aggregate,
+1 process), 14 gaps (all closed)
 
 ## Constitution Check
 
@@ -99,7 +99,7 @@ v1.0.0 at the baseline; rechecked on 2026-12-26 against v8.0.0 for the parts add
 | V Secrets never leave, errors say nothing | Passes | credentialed endpoints are rejected (INV-TOL-02); MCP secrets live in encrypted credentials ([007](../007-inference-accounting/spec.md)); the log names a server by its origin, whatever its owner put behind it (INV-TOL-06) |
 | VI Outbound access policy-gated | Passes | MCP traffic, favicons and, since GAP-04 (critical) was closed on 2026-12-11, every request of a web read pass the policy |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Partly | 8 of 8 invariants proved, 50 of 50 mutants killed (M-TOL-11 to M-TOL-22 guard the web reader, M-TOL06-01 to M-TOL06-16 the log, M-TOL07-01 to M-TOL07-10 the sessions); the billing ledger, the web read codes and the research budgets have Core unit tests and no invariant yet |
+| VIII Invariants are executable | Passes | 17 of 17 invariants proved, 80 required mutants; the research budgets of FR-020 are proved mainly by Core unit tests |
 | X Agent execution is explicit, bounded and durable | Partly | a research tree's retrieval is budgeted (FR-020); the reading of one page, one page search and one MCP result are not bounded (T024 to T026) |
 | XI Authority | Passes | the gate is [015](../015-execution-authority/spec.md); the billing decision is the operator's service, never the model's |
 

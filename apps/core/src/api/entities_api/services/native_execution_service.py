@@ -725,6 +725,9 @@ class NativeExecutionService:
     async def retrieve_run(self, run_id: str) -> Any:
         return await run_tracked_sync(self.run_svc.retrieve_run, run_id)
 
+    async def run_settings_of(self, run_id: str) -> dict:
+        return await run_tracked_sync(self.run_svc.run_settings_of, run_id)
+
     async def assert_execution_active(self, run_id: str) -> None:
         """Check durable lineage, never caller-supplied root metadata."""
 

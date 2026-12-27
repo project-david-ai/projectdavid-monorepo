@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 292 | 2 | 0 | 294 |
 
-1584 test functions prove them, 210 gaps are registered (3 open, 207 closed) and 3608 mutants are required to be killed.
+1588 test functions prove them, 210 gaps are registered (3 open, 207 closed) and 3611 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -555,12 +555,12 @@ A research Run ends with a report that cites pages that its tree read, or fails 
 
 ### INV-RUN-14: aggregate Run, enforced
 
-A setting that a Run request sets is applied to the Run's model calls and tools or refused with 422, and the Run records what its models are asked with: temperature and top_p replace the Assistant's, max_completion_tokens caps the completion of each model call, also a research worker's, and file search searches the vector stores of the Run's tool_resources. A value that a released SDK sends by itself is read as not set, and the SDK of this repository sends none.
+A setting that a Run request sets is applied to the Run's model calls and tools or refused with 422, and the Run records what its models are asked with: temperature and top_p replace the Assistant's, max_completion_tokens caps the completion of each model call, also a research worker's, and file search searches the vector stores of the Run's tool_resources. A value that a released SDK sends by itself is read as not set, and the SDK of this repository sends none. The engine asks with the row's values, not with those that the read model puts where the row has none, and a Run that had not ended when the engine began to apply its row keeps to its Assistant's values.
 
-- Code: `apps/core/src/api/entities_api/services/run_settings.py::run_settings`, `apps/core/src/api/entities_api/services/run_settings.py::sampling`, `apps/core/src/api/entities_api/services/run_settings.py::run_vector_stores`, `apps/core/src/api/entities_api/services/runs_service.py::create_run`, `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_completion_budget`, `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::create_ephemeral_run`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::_resolve_vector_store_ids`, `apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_stream_vllm_raw`, `packages/sdk/src/projectdavid/clients/runs.py::create_run`
-- Tests: `test_run_execution.py`: `test_a_run_records_what_its_models_are_asked_with`, `test_a_run_setting_that_core_cannot_apply_is_refused`, `test_a_runs_cap_bounds_its_research_workers_too`, `test_a_runs_file_search_searches_the_stores_that_it_records`, `test_every_worker_asks_its_model_with_the_runs_settings`, `test_sampling_is_refused_on_a_model_that_takes_none`
+- Code: `apps/core/src/api/entities_api/services/run_settings.py::run_settings`, `apps/core/src/api/entities_api/services/runs_service.py::run_settings_of`, `apps/core/migrations/versions/00f5cdadec88_runs_in_flight_keep_their_assistants_settings.py::upgrade`, `apps/core/src/api/entities_api/services/run_settings.py::sampling`, `apps/core/src/api/entities_api/services/run_settings.py::run_vector_stores`, `apps/core/src/api/entities_api/services/runs_service.py::create_run`, `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_completion_budget`, `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::create_ephemeral_run`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::_resolve_vector_store_ids`, `apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_stream_vllm_raw`, `packages/sdk/src/projectdavid/clients/runs.py::create_run`
+- Tests: `test_run_execution.py`: `test_a_run_records_what_its_models_are_asked_with`, `test_a_run_setting_that_core_cannot_apply_is_refused`, `test_a_run_under_way_at_the_upgrade_keeps_to_its_assistants_values`, `test_a_run_without_sampling_values_sends_none_of_the_read_models_fill_ins`, `test_a_runs_cap_bounds_its_research_workers_too`, `test_a_runs_file_search_searches_the_stores_that_it_records`, `test_every_worker_asks_its_model_with_the_runs_settings`, `test_sampling_is_refused_on_a_model_that_takes_none`
 - Closed gaps: GAP-163 (medium)
-- Mutants: M-RUN14-01 to M-RUN14-09
+- Mutants: M-RUN14-01 to M-RUN14-11
 
 ### INV-RUN-17: aggregate Run, enforced
 
@@ -896,7 +896,7 @@ A provider secret is released only for the owner's active key of the requested p
 What a provider key of a caller's costs Core is bounded by Core. A provider client holds the key that it was made with, and Core keeps at most 64 clients, dropping the one used longest ago, and none for long after its last use (five minutes, and at most one sweep more), whether or not another request arrives. A dropped client is closed once no exchange uses it. A request takes no key longer than a registered one may be (16,384 bytes).
 
 - Code: `apps/core/src/api/entities_api/clients/unified_async_client.py::get_cached_client`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_retire`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_expire_idle_clients`, `apps/core/src/api/entities_api/routers/inference_router.py::StatelessCompletionRequest`, `apps/core/src/api/entities_api/routers/inference_router.py::StatefulCompletionRequest`
-- Tests: `test_provider_clients.py`: `test_a_client_that_nothing_uses_is_dropped_without_another_request`, `test_a_dropped_client_stays_open_while_an_exchange_uses_it`, `test_a_request_takes_no_key_longer_than_a_registered_one_may_be`, `test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes`
+- Tests: `test_provider_clients.py`: `test_a_client_dropped_and_used_before_its_close_runs_serves_that_exchange`, `test_a_client_that_nothing_uses_is_dropped_without_another_request`, `test_a_dropped_client_stays_open_while_an_exchange_uses_it`, `test_a_request_takes_no_key_longer_than_a_registered_one_may_be`, `test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes`
 - Closed gaps: GAP-170 (high)
 - Mutants: M-INF19-01 to M-INF19-06
 
@@ -1231,9 +1231,9 @@ With platform tool billing on, nothing is retrieved without a committed admissio
 A settlement or release that the billing service has not confirmed is asked again until it is, and another process closes a pending attempt only on proof that its call cannot continue (its Run or its Action has ended or is gone), never because of its age.
 
 - Code: `apps/core/src/api/entities_api/daemons/reconcile_tool_invocations.py`, `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py::confirm`
-- Tests: `test_tooling.py`: `test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue`, `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed`
+- Tests: `test_tooling.py`: `test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue`, `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed`, `test_the_reconciler_of_metered_calls_starts_with_the_api`
 - Closed gaps: GAP-181 (high), GAP-191 (high)
-- Mutants: M-TOL09-01 to M-TOL09-03
+- Mutants: M-TOL09-01 to M-TOL09-04
 
 ### INV-TOL-10: aggregate WebRead, enforced
 

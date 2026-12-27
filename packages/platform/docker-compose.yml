@@ -288,6 +288,9 @@ services:
       - DATABASE_URL=${DATABASE_URL}
       - QDRANT_URL=http://qdrant:6333
       - QDRANT_API_KEY=${QDRANT_API_KEY:?pdavid generates it into .env}
+      # The limits of parsing one document, from .env where it sets them.
+      - INGESTION_PARSE_SECONDS
+      - INGESTION_PARSE_MEMORY_MB
       # Only the storage settings are shared. Never import the API env_file.
       - STORAGE_BACKEND=${STORAGE_BACKEND:?Set STORAGE_BACKEND in the runtime .env to samba, s3 or local}
       - STORAGE_LOCAL_ROOT=${STORAGE_LOCAL_ROOT:-/app/shared_data}
@@ -796,6 +799,11 @@ services:
       - SCRATCH_PATH
       - MIN_SAMBA_FREE_GB
       - MIN_SCRATCH_FREE_GB
+      # The limits of one tenant's training, from .env where it sets them.
+      - TRAINING_MAX_DATASET_BYTES
+      - TRAINING_MAX_DATASET_RECORDS
+      - TRAINING_MAX_UNFINISHED_JOBS
+      - TRAINING_MAX_PREPARATIONS
       - PYTHONUNBUFFERED=1
     ports:
       - "9001:9001"

@@ -814,8 +814,9 @@ server.
   which the stream that started the Run still gets whole; the request that started the Run is let
   go once it falls more than 8 MiB behind, and its client follows the buffer.
 - An owner starts many coding Runs that keep running and closes their streams (T080): each is bounded (its
-  turn budget, its buffer, the owner's sessions, admission before every managed call), but Core sets no bound
-  on how many of them an owner has at once (reverse engineered from `dev` at `e0e16e4`; task T239).
+  turn budget, its buffer, the owner's sessions, admission before every managed call), and an owner keeps at
+  most `CODING_KEPT_RUNS_PER_OWNER` (8) running at once: a further one is answered 429 and nothing runs
+  (T239, PI-21, since 2026-12-26).
 - The owner streams a Run that keeps running again, asking again that it keep running (T080):
   refused (409) while a worker executes it; once it is not executed, the new stream replaces the
   Run's buffer, and a follower of the old one is told that its stream is gone. Two such requests in

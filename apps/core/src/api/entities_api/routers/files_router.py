@@ -69,9 +69,14 @@ SHOWN_TYPES = frozenset(
 SHOWN_POLICY = "default-src 'none'; sandbox"
 
 
+#: The largest file that is sent as base64 where the operator sets nothing else. A client of an
+#: earlier release reads documents of up to this size this way to index them.
+DEFAULT_MAX_BASE64_BYTES = 100 * 1024 * 1024
+
+
 def _max_base64_bytes() -> int:
     value = os.getenv("FILE_BASE64_MAX_BYTES", "").strip()
-    return int(value) if value.isdigit() and int(value) > 0 else 32 * 1024 * 1024
+    return int(value) if value.isdigit() and int(value) > 0 else DEFAULT_MAX_BASE64_BYTES
 
 
 def _content_disposition(kind: str, name: str) -> str:

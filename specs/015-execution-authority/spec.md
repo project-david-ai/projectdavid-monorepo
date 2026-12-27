@@ -544,13 +544,10 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All twenty-two invariants of the context (`INV-AUT-01` to `INV-AUT-22`) are proved by
-  at least one test (47 test functions in `test_execution_authority.py` and
-  `test_execution_authority_boundaries.py`, which hold 48: the other proves GAP-36 under
-  INV-ARC-03; plus the route walk of `INV-IAM-08` in `test_iam.py`, none an expected failure);
-  checked by `test_registry.py`.
-- **SC-002**: All required mutants of the context (107 when it was delivered, 112 at e0e16e4) and the
-  one of INV-ARC-03 are killed, as an unprivileged user as in CI; checked by
-  `python mutation/run_kill_list.py --context authority`.
+  at least one test (51 test functions, most of them in `test_execution_authority.py` and
+  `test_execution_authority_boundaries.py`, none an expected failure); checked by `test_registry.py`.
+- **SC-002**: All 116 required mutants of the context are killed, as an unprivileged user as in CI;
+  checked by `python mutation/run_kill_list.py --context authority`.
 - **SC-003**: GAP-31 (medium), GAP-32 (high), GAP-33 (critical), GAP-34 to GAP-36 (low), GAP-37
   (high), GAP-38 to GAP-43 (low) and GAP-44 (medium) are closed with regression tests and required
   mutants; no gap of the context is open and none is encoded as a strict expected failure.

@@ -15,7 +15,7 @@ from fastapi import HTTPException
 
 from src.api.entities_api.services.file_search_limits import refuse_too_many_stores
 
-#: What the released SDKs (and the request schema) send by themselves.
+#: What the released SDKs send by themselves (the request schema's own defaults are not these).
 SDK_PLACEHOLDERS = {
     "temperature": 1.0,
     "top_p": 1.0,

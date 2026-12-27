@@ -4942,8 +4942,8 @@ gaps:
     remediation: End every admitted call with one outcome and finish what a call did not.
     encoded_by: []
     resolution: >-
-      Closed 2026-12-26 (spec 008 T024 and T025; spec 009 T022 and T023). The operator schedules
-      daemons/reconcile_tool_invocations.py where platform tool billing is on.
+      Closed 2026-12-26 (spec 008 T024 and T025; spec 009 T022 and T023). The API container runs
+      daemons/reconcile_tool_invocations.py beside the API (2026-12-27).
     regression_tests:
       - test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released
       - test_tooling.py::test_a_search_whose_stream_is_closed_at_the_first_event_is_released

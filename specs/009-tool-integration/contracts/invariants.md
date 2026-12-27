@@ -15,7 +15,7 @@ Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocation
 | process | 1 | 0 | 0 | 1 |
 | **all** | 17 | 0 | 0 | 17 |
 
-44 test functions prove them, 0 open gaps touch them (14 closed) and 79 mutants are required to be killed.
+45 test functions prove them, 0 open gaps touch them (14 closed) and 80 mutants are required to be killed.
 
 ## Verify
 
@@ -102,9 +102,9 @@ With platform tool billing on, nothing is retrieved without a committed admissio
 A settlement or release that the billing service has not confirmed is asked again until it is, and another process closes a pending attempt only on proof that its call cannot continue (its Run or its Action has ended or is gone), never because of its age.
 
 - Code: `apps/core/src/api/entities_api/daemons/reconcile_tool_invocations.py`, `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py::confirm`
-- Tests: `test_tooling.py`: `test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue`, `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed`
+- Tests: `test_tooling.py`: `test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue`, `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed`, `test_the_reconciler_of_metered_calls_starts_with_the_api`
 - Closed gaps: GAP-181 (high), GAP-191 (high)
-- Mutants: M-TOL09-01 to M-TOL09-03
+- Mutants: M-TOL09-01 to M-TOL09-04
 
 ### INV-TOL-10: aggregate WebRead, enforced
 
@@ -190,7 +190,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-60 | medium | INV-GWY-06, PI-06 | The web reader's browser shared the platform's network with its stores and had a route to the internet | Closed 2026-12-20 (spec 017): in every shipped compose file and generator the browser joins only web_render_network, internal with the isolated gateway modes, whose only other member is Core's API; it publishes no port. Its page's requests still pass Core's policy, and leave through the agent egress plane. | `test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`, `test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address` |
 | GAP-118 | medium | INV-TOL-06 | Core's log held what Runs searched for and opened, and the whole address of MCP servers | Closed 2026-12-23 (spec 009 T020, spec 016 T145). An operator who keeps the log of an earlier version keeps those keys with it. | `test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened`, `test_coding_outside.py::test_the_log_holds_nothing_that_a_research_worker_looked_up_or_handed_back`, `test_coding_outside.py::test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address` |
 | GAP-120 | medium | INV-TOL-07 | The session that a Run opened with an MCP server outlived the Run | Closed 2026-12-23 (spec 009 T021), found by counting the connections that were left after the whole stack had run. | `test_coding_outside.py::test_a_session_with_a_server_ends_with_the_run_that_opened_it`, `test_coding_outside.py::test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`, `test_coding_outside.py::test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while`, `test_coding_outside.py::test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions` |
-| GAP-181 | high | INV-TOL-08, INV-TOL-09 | An interrupted file_search leaves its billing attempt open | Closed 2026-12-26 (spec 008 T024 and T025; spec 009 T022 and T023). The operator schedules daemons/reconcile_tool_invocations.py where platform tool billing is on. | `test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released`, `test_tooling.py::test_a_search_whose_stream_is_closed_at_the_first_event_is_released`, `test_tooling.py::test_a_search_cancelled_while_it_is_settled_is_settled` |
+| GAP-181 | high | INV-TOL-08, INV-TOL-09 | An interrupted file_search leaves its billing attempt open | Closed 2026-12-26 (spec 008 T024 and T025; spec 009 T022 and T023). The API container runs daemons/reconcile_tool_invocations.py beside the API (2026-12-27). | `test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released`, `test_tooling.py::test_a_search_whose_stream_is_closed_at_the_first_event_is_released`, `test_tooling.py::test_a_search_cancelled_while_it_is_settled_is_settled` |
 | GAP-190 | high | INV-TOL-08 | A cancelled or closed metered call asked for no release | Closed 2026-12-26 (spec 009 T022): PlatformToolAttempt closes every call once, in tasks of their own. | `test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released`, `test_tooling.py::test_a_search_whose_stream_is_closed_at_the_first_event_is_released`, `test_tooling.py::test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing` |
 | GAP-191 | high | INV-TOL-09 | Nothing finished a metered call that did not finish itself | Closed 2026-12-26 (spec 009 T023; migration 7c49b44fd8b6 and daemons/reconcile_tool_invocations.py, which the operator schedules). | `test_tooling.py::test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed`, `test_tooling.py::test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue` |
 | GAP-196 | medium | INV-TOL-08 | A billing hold was asked for an account that is being erased | Closed 2026-12-26 (spec 009 T029). | `test_tooling.py::test_a_quarantined_account_gets_no_admission` |
@@ -237,6 +237,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL08-04 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | A cancel cuts the settlement of a search that was answered. | `test_a_search_cancelled_while_it_is_settled_is_settled` |
 | M-TOL08-05 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | A release is asked, for ever, for an admission that was refused. | `test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing` |
 | M-TOL09-01 | INV-TOL-09 | `apps/core/src/api/entities_api/daemons/reconcile_tool_invocations.py` | A call that may still be running is closed in its place. | `test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue` |
+| M-TOL09-04 | INV-TOL-09 | `apps/core/docker/api/supervisord.conf` | The pass runs once at the start and never again. | `test_the_reconciler_of_metered_calls_starts_with_the_api` |
 | M-TOL09-02 | INV-TOL-09 | `apps/core/src/api/entities_api/services/tool_invocation_service.py` | A settlement or release that failed once is never asked again. | `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed` |
 | M-TOL09-03 | INV-TOL-09 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | A failed request is recorded as confirmed. | `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed` |
 | M-TOL10-01 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | The conversion of one tenant's page holds the loop that serves every tenant. | `test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole` |

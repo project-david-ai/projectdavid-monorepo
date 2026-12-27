@@ -64,6 +64,16 @@ mutants:
       - test_tooling.py::test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue
     rationale: "A call that may still be running is closed in its place."
 
+  - id: M-TOL09-04
+    invariant: INV-TOL-09
+    file: apps/core/docker/api/supervisord.conf
+    edits:
+      - find: "command=python -m src.api.entities_api.daemons.reconcile_tool_invocations --serve\n"
+        replace: "command=python -m src.api.entities_api.daemons.reconcile_tool_invocations\n"
+    tests:
+      - test_tooling.py::test_the_reconciler_of_metered_calls_starts_with_the_api
+    rationale: "The pass runs once at the start and never again."
+
   - id: M-TOL09-02
     invariant: INV-TOL-09
     file: apps/core/src/api/entities_api/services/tool_invocation_service.py

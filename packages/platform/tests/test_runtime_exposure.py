@@ -107,6 +107,15 @@ def test_an_old_runtime_gets_the_passwords_and_closes_its_data_stores(tmp_path):
     assert reconcile(tmp_path, OLD)[0] == text
 
 
+def test_each_port_that_an_upgrade_moves_is_named(tmp_path, caplog):
+    reconcile(tmp_path, OLD)
+
+    for service, published in (("db", "127.0.0.1:3307:3306"), ("redis", "127.0.0.1:6379:6379")):
+        assert f"{service} was published beyond this host" in caplog.text
+        assert published in caplog.text
+    assert "packages/platform/docs/UPDATING.md" in caplog.text
+
+
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker is not installed")
 def test_compose_merges_the_upgraded_runtime_into_a_closed_stack(tmp_path):
     reconcile(tmp_path, OLD)

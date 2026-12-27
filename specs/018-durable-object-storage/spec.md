@@ -29,7 +29,7 @@ Date: 2026-12-22.
 ### Already decoupled / ephemeral working storage
 - **Sandbox execution workspaces:** Ephemeral local disk under account/run hash; durable outputs published over HTTP to `/v1/internal/sandbox/artifacts` and `/v1/internal/sandbox/execution-artifacts`.
 - **Portal & SDK:** HTTP `/v1/...` only (no direct share/S3 access).
-- **Unmounted legacy router:** `apps/core/src/api/entities_api/routers/samba_router.py` (remains unmounted).
+- **Legacy router:** the unmounted `apps/core/src/api/entities_api/routers/samba_router.py` was removed on 2026-12-26 (001 T044).
 
 ### Deferred (Phase 2 follow-up)
 - **Training LoRA adapter directories:** `models/{ftm_id}` written directly to `SHARED_PATH` by `apps/core/src/api/training/worker.py` and read directly as a filesystem directory by `apps/core/src/api/training/inference_worker.py` (`disk_preflight.py` checks `SHARED_PATH`).

@@ -6,6 +6,7 @@ DNS and the browser are replaced by in-process stand-ins; nothing leaves the mac
 from __future__ import annotations
 
 import asyncio
+import configparser
 import dataclasses
 import importlib
 import inspect
@@ -1318,6 +1319,20 @@ def test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed(
 
     assert ledger.bridge.completed.count(what) == 1
     assert ledger.rows()[0]["confirmed_at_us"] is not None
+
+
+@pytest.mark.invariant("INV-TOL-09")
+def test_the_reconciler_of_metered_calls_starts_with_the_api(code_root):
+    config = configparser.RawConfigParser()
+    config.read_string(
+        (code_root / "apps/core/docker/api/supervisord.conf").read_text("utf-8")
+    )
+    program = config["program:tool_invocation_reconciler"]
+    assert program["autostart"] == "true" and program["autorestart"] == "true"
+    words = program["command"].split()
+    assert words[-1] == "--serve"
+    module = words[words.index("-m") + 1].replace(".", "/") + ".py"
+    assert (code_root / "apps/core" / module).is_file()
 
 
 @pytest.mark.invariant("INV-TOL-09")

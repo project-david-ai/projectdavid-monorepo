@@ -1017,6 +1017,11 @@ def test_what_one_owner_stores_is_bounded(db, make, files, local_storage, monkey
         get_file_as_base64, held.id, db=db, auth_key=principal(owner.id)
     )
     assert status == 413
+    # Where the operator sets nothing, a document that a client of an earlier release indexes
+    # still comes back as base64: up to 100 MiB.
+    monkeypatch.delenv("FILE_BASE64_MAX_BYTES")
+    files_router = importlib.import_module("src.api.entities_api.routers.files_router")
+    assert files_router._max_base64_bytes() == 100 * 1024 * 1024
 
     runtime = MagicMock()
     monkeypatch.setattr(vectors_router, "get_vector_runtime", lambda: runtime)

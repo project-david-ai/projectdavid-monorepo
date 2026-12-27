@@ -47,7 +47,7 @@ minute on 4 cores
 **Constraints**: no edit under `apps/` or `packages/` for the baseline itself (T008 edited
 `apps/core` with the maintainer's approval); offline
 
-**Scale/Scope**: 1 aggregate, 5 invariants, no catalogued gap open (GAP-26 closed), 3 gaps proposed on 2026-12-26 (open)
+**Scale/Scope**: 1 aggregate, 7 invariants, 4 gaps (all closed)
 
 ## Constitution Check
 
@@ -63,7 +63,7 @@ v8.0.0, from dev at e0e16e4 (2026-12-26).*
 | V Secrets never leave, errors say nothing | Passes | no webhook secret is accepted any more (GAP-156); no finding |
 | VI Outbound access policy-gated | Not applicable | MCP connections belong to [009](../009-tool-integration/spec.md) |
 | VII One published language | Passes | managed models are published by their public ids; fields that nothing keeps are refused (INV-AGT-07, GAP-156 closed) |
-| VIII Invariants are executable | Passes | 5 of 5 catalogued invariants proved, 7 of 7 mutants killed; the proposed ones have no proof yet |
+| VIII Invariants are executable | Passes | 7 of 7 catalogued invariants proved, 17 required mutants |
 | IX to XI | Not applicable | the declaration of tools that 015 decides on is stored here and judged there |
 
 ## Project Structure

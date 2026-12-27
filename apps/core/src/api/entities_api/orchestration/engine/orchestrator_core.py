@@ -1015,15 +1015,6 @@ class OrchestratorCore(
                 None,
             )
             self._research_turn_state_loaded = True
-            self._run_settings = {
-                name: getattr(persisted_run, name, None)
-                for name in (
-                    "temperature",
-                    "top_p",
-                    "max_completion_tokens",
-                    "tool_resources",
-                )
-            }
 
         except Exception as lifecycle_exc:
             LOG.warning(
@@ -1034,6 +1025,16 @@ class OrchestratorCore(
 
             turn_count = 0
             started_at = None
+
+        # What the Run records for its model calls (INV-RUN-14). Without it the Assistant's
+        # values apply.
+        try:
+            self._run_settings = await self._native_exec.run_settings_of(run_id)
+        except Exception as settings_exc:
+            LOG.warning(
+                "ORCHESTRATOR ▸ Failed to read the Run's settings (non-fatal): %s",
+                settings_exc,
+            )
 
         current_message_id = message_id
 
@@ -1091,8 +1092,7 @@ class OrchestratorCore(
                         "attempt_superseded",
                         attempt_id=opened.superseded_attempt_id,
                     )
-                # The turn counter is the durable one: the Run's read model does not carry it,
-                # so the hydration above starts every call at 0.
+                # The durable turn counter: the Run's record, read above, may be behind it.
                 turn_count = max(turn_count, harness.turn)
                 if opened.kind == RECOVERED:
                     # A worker was lost mid-Action: the tools are not run again; the model

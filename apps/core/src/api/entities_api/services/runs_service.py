@@ -377,6 +377,18 @@ class RunService:
             self.logger.info("Run created successfully: %s", new_run.id)
             return self._to_read_model(new_run)
 
+    def run_settings_of(self, run_id: str) -> dict:
+        """The settings that the Run's admission recorded, as its row holds them, for the engine:
+        the read model puts a value where the row has none (INV-RUN-14)."""
+        with SessionLocal() as db:
+            run = self._get_run_or_404(run_id, db)
+            return {
+                "temperature": run.temperature,
+                "top_p": run.top_p,
+                "max_completion_tokens": run.max_completion_tokens,
+                "tool_resources": self._ensure_dict(run.tool_resources),
+            }
+
     def retrieve_run(
         self,
         run_id: str,

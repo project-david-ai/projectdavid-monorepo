@@ -219,10 +219,11 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 5 agent invariants are proved by at least one test (10 test functions); checked
-  by `test_registry.py`.
-- **SC-002**: All 7 required agent mutants are killed; checked by
-  `python mutation/run_kill_list.py --context agent`.
+- **SC-001**: All 7 invariants of this context (all aggregate) are proved by at least one test
+  (19 test functions); checked by `test_registry.py`.
+- **SC-002**: All 17 required agent mutants are killed; checked by
+  `python mutation/run_kill_list.py --context agent`, and with `--mysql`
+  for M-AGT03-01 and M-AGT03-02.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
   catalogued with a test.
 - **SC-004**: After any accepted create or update, the assistant and its owner's list are

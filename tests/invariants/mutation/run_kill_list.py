@@ -58,6 +58,8 @@ CATALOGUE = SUITE_DIR / "invariants.yaml"
 # The production trees the suite imports (see SOURCE_DIRS in ../conftest.py), copied as-is.
 CODE_TREES = (
     "apps/core/src",
+    # the data steps of an upgrade (INV-RUN-14)
+    "apps/core/migrations/versions",
     "packages/orm/src",
     "packages/common/src",
     "packages/services/src",

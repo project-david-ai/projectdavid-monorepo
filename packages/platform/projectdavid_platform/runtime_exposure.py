@@ -58,7 +58,11 @@ _UNAUTHENTICATED_UPSTREAMS = re.compile(
     r"\b(inference_worker|training_worker|jaeger_ui|ollama|vllm_server)\b"
 )
 
-UPGRADE_NOTES = "See the upgrade notes of specs/001-platform-baseline/plan.md."
+UPGRADE_NOTES = (
+    "See the upgrade notes: "
+    "https://github.com/project-david-ai/projectdavid-monorepo/blob/main/"
+    "packages/platform/docs/UPDATING.md"
+)
 
 
 class Override(list):
@@ -205,6 +209,11 @@ def _close_ports(
         if wanted and local == SHIPPED_OPEN_PORTS.get(name):
             if supports_override():
                 replacements.setdefault(name, {})["ports"] = Override(wanted)
+                warnings.append(
+                    f"{name} was published beyond this host ({', '.join(local)}) and is now "
+                    f"published as {', '.join(map(str, wanted))}. A client on another host "
+                    f"reaches it through an SSH tunnel. {UPGRADE_NOTES}"
+                )
             else:
                 warnings.append(
                     f"{name} is published beyond this host. Docker Compose older than "

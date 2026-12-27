@@ -113,6 +113,42 @@ def test_a_dropped_client_stays_open_while_an_exchange_uses_it(cache, monkeypatc
 
 
 @pytest.mark.invariant("INV-INF-19")
+def test_a_client_dropped_and_used_before_its_close_runs_serves_that_exchange(
+    cache, monkeypatch
+):
+    async def go():
+        release = asyncio.Event()
+
+        async def reply():
+            yield b'data: {"choices": [{"delta": {"content": "a"}}]}\n\n'
+            await release.wait()
+            yield b"data: [DONE]\n\n"
+
+        monkeypatch.setattr(
+            transport.AsyncUnifiedInferenceClient,
+            "_open_client",
+            lambda self: httpx.AsyncClient(
+                transport=httpx.MockTransport(
+                    lambda request: httpx.Response(200, content=reply())
+                )
+            ),
+        )
+        used = transport.get_cached_client("key-race", URL)
+        _many_other_keys()  # dropped while idle: its close is scheduled, not yet run
+        frames = used.stream_chat_completion(MESSAGES, "m")
+        assert await frames.__anext__()  # the exchange begins before the close runs
+        await _closed()
+        assert not used.client.is_closed
+
+        release.set()
+        async for _ in frames:
+            pass
+        assert used.client.is_closed  # the last exchange closed the dropped client
+
+    asyncio.run(go())
+
+
+@pytest.mark.invariant("INV-INF-19")
 def test_a_client_that_nothing_uses_is_dropped_without_another_request(
     cache, monkeypatch
 ):

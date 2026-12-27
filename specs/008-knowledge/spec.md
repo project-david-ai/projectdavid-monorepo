@@ -356,19 +356,19 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 7 invariants of this context (5 aggregate, 2 process) are proved by at least
-  one test (14 test functions in `tests/invariants/test_knowledge.py`, with 29 unit tests of
-  the services file service and 14 of Core's files router beside them; the file holds a 15th
-  function that proves INV-ARC-03 for the file service's error messages, GAP-16 of
-  [001](../001-platform-baseline/spec.md)); checked by `test_registry.py`.
-- **SC-002**: All 29 required knowledge mutants are killed (M-KNW-01 to M-KNW-15, M-PI08-01 to
-  M-PI08-03, M-PI10-01 to M-PI10-11); checked by
-  `python mutation/run_kill_list.py --context knowledge`.
+- **SC-001**: All 20 invariants of this context (18 aggregate, 2 process) are proved by at least one test
+  (42 test functions); checked by `test_registry.py`. The file also holds a function that proves
+  INV-ARC-03 for the file service's error messages, GAP-16 of
+  [001](../001-platform-baseline/spec.md).
+- **SC-002**: All 72 required knowledge mutants are killed; checked by
+  `python mutation/run_kill_list.py --context knowledge`, and with `--mysql`
+  for M-KNW06-05 and M-KNW06-06.
 - **SC-003**: The 3 gaps of this context registered before 2026-12-26 (GAP-06 high, GAP-07 and
   GAP-14 medium) are closed: each strict expected failure became a regression test, and a required
   mutant reopens each one.
 - **SC-004**: Each of GAP-180 to GAP-189 has a test that fails on e0e16e4 and passes, and the
-  inventory and storage billing requirements (FR-018, FR-019) are proved by tests that run in CI.
+  inventory and storage billing requirements (FR-018, FR-019) are proved by tests that run in CI
+  (not yet met: tasks T033 and T034 are open).
 
 ## Assumptions
 

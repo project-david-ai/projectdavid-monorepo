@@ -778,15 +778,20 @@ def get_cached_client(
 def _retire(client: AsyncUnifiedInferenceClient) -> None:
     """Close a client that the cache dropped, now or when its last exchange ends."""
     client.retired = True
-    if client.calls:
-        return
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return  # nothing is sent over a client outside an event loop
-    task = loop.create_task(client.aclose())
+    task = loop.create_task(_close_if_unused(client))
     _CLOSING.add(task)
     task.add_done_callback(_CLOSING.discard)
+
+
+async def _close_if_unused(client: AsyncUnifiedInferenceClient) -> None:
+    # Asked when the close runs, not when it was scheduled: an exchange that is under way, also
+    # one that began in between, closes the client as it ends.
+    if not client.calls:
+        await client.aclose()
 
 
 def _expire_idle_clients() -> None:

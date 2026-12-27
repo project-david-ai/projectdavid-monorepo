@@ -198,9 +198,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: Both licensing invariants are proved by at least one test (9 test functions);
-  checked by `test_registry.py`.
-- **SC-002**: All 13 required licensing mutants are killed; checked by
+- **SC-001**: All 4 invariants of this context (all aggregate) are proved by at least one test
+  (14 test functions); checked by `test_registry.py`.
+- **SC-002**: All 20 required licensing and distribution mutants are killed; checked by
   `python mutation/run_kill_list.py --context distribution`.
 - **SC-003**: GAP-08 (medium) is closed (2026-12-12): the anchor is pinned in code and a marker
   that cannot be read or is dated ahead gives no grace, both detected by their strict expected

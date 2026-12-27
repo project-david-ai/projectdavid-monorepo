@@ -90,9 +90,7 @@ in well under a minute on 4 cores
 changes land here); offline; encryption and fingerprint keys generated at test time (gitleaks runs
 on every commit)
 
-**Scale/Scope**: 3 aggregates, 31 invariants (28 aggregate, 3 process), no open registered gap
-(GAP-52, GAP-54, GAP-70, GAP-88 and GAP-90 closed, and this context's part of GAP-78); the reading of
-2026-12-26 proposes GAP-170 to GAP-179 (tasks.md, Phase 4)
+**Scale/Scope**: 3 aggregates, 32 invariants (29 aggregate, 3 process), 20 gaps (all closed)
 
 ## Constitution Check
 
@@ -109,7 +107,7 @@ against v6.2.0 on 2026-12-23, and the whole table against v8.0.0 on 2026-12-26.*
 | V Secrets never leave, errors say nothing | **Partial** | INV-INF-04, INV-INF-06, INV-INF-07, PI-09 enforced; keyed operations fail closed. A request that is refused as invalid is answered with the secret it carried (T033), and a revoked key stays in a provider client (T029) |
 | VI Outbound access policy-gated | Not applicable | provider calls are made by the run worker, outside this context |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | **Partial** | 21 of 21 invariants proved, 201 of 201 mutants required; the rules of FR-022 to FR-035 are proved by Core unit tests or not at all (T034) |
+| VIII Invariants are executable | Passes | 32 of 32 invariants proved, 245 required mutants; FR-035 is not met and waits for T040 |
 | X Agent execution is explicit, bounded and durable | Passes, with a note | what a host's cache served and stored is recorded with each call; the summaries show only what it served (T036), and a Kimi Run's history is asked not to be stored (FR-035, T040) |
 
 ## Project Structure

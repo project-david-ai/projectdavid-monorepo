@@ -294,7 +294,8 @@ named ([tasks.md](tasks.md), Phase 3).
   it and adds the standard imports above it (after a docstring and `from __future__` imports). A
   program that does not parse as sent may lose an indentation common to all of it, and typographic
   quotes outside a literal become plain ones, only if it then parses. A single expression is no
-  longer wrapped in `print()`: the program prints what it prints (FR-017).
+  longer wrapped in `print()`: the program prints what it prints (FR-017), and where it prints
+  nothing the model is told to use `print`.
 - **What a harvest or an upload returns.** Only regular files at the top of the workspace, at most
   100 of them, and of a computer shell only files of at most 50 MiB. Every other file, and every
   failed upload, is named to the client with its reason before the workspace is removed; a shell
