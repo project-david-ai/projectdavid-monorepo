@@ -1591,3 +1591,45 @@ def test_bytes_that_an_upload_left_behind_are_removed_a_day_later(
     later = datetime.utcnow() + timedelta(days=2)
     assert sweeping.sweep_orphaned_uploads(db, backend, now=later) == 1
     assert set(backend.list_keys("")) == {stored, "written-by-another-part.txt"}
+
+
+@pytest.mark.invariant("INV-KNW-17")
+def test_the_purge_program_removes_stopped_uploads_only_where_the_operator_says_so(
+    db, monkeypatch
+):
+    daemon = importlib.import_module(
+        "src.api.entities_api.daemons.purge_soft_deleted_files"
+    )
+    sweeping = importlib.import_module(
+        "src.api.entities_api.services.orphaned_uploads"
+    )
+    files = importlib.import_module("src.api.entities_api.services.file_service")
+    from types import SimpleNamespace
+
+    asked = []
+    monkeypatch.setattr(
+        sweeping,
+        "sweep_orphaned_uploads",
+        lambda session, backend, *, dry_run: asked.append(dry_run) or 1,
+    )
+    monkeypatch.setattr(
+        files.FileService,
+        "_resolve_write_backend",
+        lambda self: SimpleNamespace(close=lambda: None),
+    )
+
+    def sweep(remove, dry_run=False):
+        monkeypatch.setattr(daemon, "_swept_on", None)
+        monkeypatch.setattr(daemon, "DRY_RUN", dry_run)
+        if remove is None:
+            monkeypatch.delenv("PURGE_ORPHANED_UPLOADS", raising=False)
+        else:
+            monkeypatch.setenv("PURGE_ORPHANED_UPLOADS", remove)
+        daemon.sweep_uploads(db)
+        return asked.pop()
+
+    # A removal can't be undone: without the operator's word, what is found is only counted.
+    assert sweep(None) is True
+    assert sweep("false") is True
+    assert sweep("true") is False
+    assert sweep("true", dry_run=True) is True

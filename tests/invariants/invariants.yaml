@@ -1935,9 +1935,10 @@ invariants:
     context: knowledge
     aggregate: File
     rule: >-
-      Bytes that an upload left behind do not stay: an object whose upload stopped before its
-      records were committed is removed by the purge program a day or more later, and nothing that
-      the upload did not write, and no object that a record names, is touched.
+      Bytes that an upload left behind can be found and removed: the purge program counts the
+      objects of uploads that stopped before their records were committed, and removes them a day
+      or more later where the operator has said so. Nothing that the upload did not write, and no
+      object that a record names, is touched.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/orphaned_uploads.py::sweep_orphaned_uploads

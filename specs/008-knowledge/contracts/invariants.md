@@ -15,7 +15,7 @@ Aggregates: File, VectorStore.
 | process | 2 | 0 | 0 | 2 |
 | **all** | 19 | 0 | 0 | 19 |
 
-40 test functions prove them, 0 open gaps touch them (11 closed) and 68 mutants are required to be killed.
+41 test functions prove them, 0 open gaps touch them (11 closed) and 69 mutants are required to be killed.
 
 ## Verify
 
@@ -188,11 +188,11 @@ An owner of metered vector storage whose renewal was refused is told that credit
 
 ### INV-KNW-17: aggregate File, enforced
 
-Bytes that an upload left behind do not stay: an object whose upload stopped before its records were committed is removed by the purge program a day or more later, and nothing that the upload did not write, and no object that a record names, is touched.
+Bytes that an upload left behind can be found and removed: the purge program counts the objects of uploads that stopped before their records were committed, and removes them a day or more later where the operator has said so. Nothing that the upload did not write, and no object that a record names, is touched.
 
 - Code: `apps/core/src/api/entities_api/services/orphaned_uploads.py::sweep_orphaned_uploads`, `packages/services/src/projectdavid_services/services/file_service.py::upload_file`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py::sweep_uploads`
-- Tests: `test_knowledge.py`: `test_bytes_that_an_upload_left_behind_are_removed_a_day_later`
-- Mutants: M-KNW17-01 to M-KNW17-03
+- Tests: `test_knowledge.py`: `test_bytes_that_an_upload_left_behind_are_removed_a_day_later`, `test_the_purge_program_removes_stopped_uploads_only_where_the_operator_says_so`
+- Mutants: M-KNW17-01 to M-KNW17-04
 
 ## Gaps
 
@@ -288,5 +288,6 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW17-01 | INV-KNW-17 | `packages/services/src/projectdavid_services/services/file_service.py` | An upload's key does not say what wrote it or when, so bytes without a row stay for good. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
 | M-KNW17-02 | INV-KNW-17 | `apps/core/src/api/entities_api/services/orphaned_uploads.py` | The bytes of an upload that is still in flight are removed under it. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
 | M-KNW17-03 | INV-KNW-17 | `apps/core/src/api/entities_api/services/orphaned_uploads.py` | The bytes of a file that has its records are removed. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
+| M-KNW17-04 | INV-KNW-17 | `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py` | Objects without a record are removed unasked, also where another database still names them. | `test_the_purge_program_removes_stopped_uploads_only_where_the_operator_says_so` |
 | M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |

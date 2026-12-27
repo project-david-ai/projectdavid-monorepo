@@ -273,9 +273,11 @@ funded metering, and account erasure settles the storage account first.
   every stored copy from the place it was written to and confirm its absence before the rows go.
   A deletion that cannot be confirmed MUST keep the rows, and no stored copy may be left without
   a row that leads to it. Invariant: INV-KNW-07 (since 2026-12-26, when GAP-182 was closed). The
-  bytes of an upload that stopped before its commit MUST be removed (INV-KNW-17): the upload's key
-  carries the day of its write, and the purge program removes objects of that form and of an earlier
-  day that no row names.
+  bytes of an upload that stopped before its commit MUST be removable (INV-KNW-17): the upload's
+  key carries the day of its write, and the purge program counts the objects of that form and of an
+  earlier day that no row names, and removes them where the operator sets
+  `PURGE_ORPHANED_UPLOADS=true`. Removal is off by default: it can't be undone, and a bucket that
+  two databases write to, or a database restored from an older copy, would lose files.
 - **FR-009** (names and types): An upload MUST be accepted only for a supported file extension
   (400 otherwise, and 400 for a content type that contradicts it), stored under a server-made id,
   and refused with a 4xx where its name cannot be stored; a download under the real name MUST work

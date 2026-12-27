@@ -16,8 +16,11 @@ Deletion order (safest first):
   b. Delete FileStorage row  (or let CASCADE handle it)
   c. Delete File row
 
-Once a day it also removes the objects of uploads that stopped before their commit, which
-no row names (services/orphaned_uploads.py).
+Once a day it also looks for the objects of uploads that stopped before their commit, which
+no row names (services/orphaned_uploads.py). It only counts them, unless
+PURGE_ORPHANED_UPLOADS=true: a removal can't be undone, and where two databases write to one
+bucket and prefix, or the database was restored from an older copy, an object without a row
+here may be a file that is still wanted.
 
 Usage
   DRY_RUN=true python purge_soft_deleted_files.py --once
@@ -176,7 +179,8 @@ _swept_on = None  # the day whose sweep for orphaned uploads is complete
 
 
 def sweep_uploads(session) -> None:
-    """Once a day, remove the bytes of uploads that stopped before their commit."""
+    """Once a day, count the bytes of uploads that stopped before their commit, and remove them
+    where the operator has said so (PURGE_ORPHANED_UPLOADS)."""
     global _swept_on
     today = time.strftime("%Y%m%d", time.gmtime())
     if _swept_on == today:
@@ -187,10 +191,12 @@ def sweep_uploads(session) -> None:
         sweep_orphaned_uploads,
     )
 
+    remove = os.getenv("PURGE_ORPHANED_UPLOADS", "false").strip().lower() == "true"
+    report_only = DRY_RUN or not remove
     try:
         backend = FileService(session)._resolve_write_backend()
         try:
-            removed = sweep_orphaned_uploads(session, backend, dry_run=DRY_RUN)
+            found = sweep_orphaned_uploads(session, backend, dry_run=report_only)
         finally:
             backend.close()
     except Exception as exc:
@@ -198,8 +204,18 @@ def sweep_uploads(session) -> None:
         return
     finally:
         session.rollback()
-    log.info("Orphaned uploads removed: %d", removed)
-    if removed < BATCH:
+    if report_only:
+        if found:
+            log.warning(
+                "Uploads that no record names: %d%s. They are removed only with "
+                "PURGE_ORPHANED_UPLOADS=true (and DRY_RUN off).",
+                found,
+                " or more" if found >= BATCH else "",
+            )
+        _swept_on = today
+        return
+    log.info("Orphaned uploads removed: %d", found)
+    if found < BATCH:
         _swept_on = today
 
 

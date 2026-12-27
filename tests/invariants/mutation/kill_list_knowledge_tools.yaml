@@ -739,3 +739,13 @@ mutants:
     tests:
       - "test_knowledge.py::test_bytes_that_an_upload_left_behind_are_removed_a_day_later"
     rationale: "The bytes of a file that has its records are removed."
+
+  - id: M-KNW17-04
+    invariant: INV-KNW-17
+    file: apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py
+    edits:
+      - find: "    report_only = DRY_RUN or not remove\n"
+        replace: "    report_only = DRY_RUN\n"
+    tests:
+      - "test_knowledge.py::test_the_purge_program_removes_stopped_uploads_only_where_the_operator_says_so"
+    rationale: "Objects without a record are removed unasked, also where another database still names them."

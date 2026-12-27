@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 289 | 2 | 0 | 291 |
 
-1577 test functions prove them, 207 gaps are registered (3 open, 204 closed) and 3597 mutants are required to be killed.
+1578 test functions prove them, 207 gaps are registered (3 open, 204 closed) and 3598 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1121,11 +1121,11 @@ An owner of metered vector storage whose renewal was refused is told that credit
 
 ### INV-KNW-17: aggregate File, enforced
 
-Bytes that an upload left behind do not stay: an object whose upload stopped before its records were committed is removed by the purge program a day or more later, and nothing that the upload did not write, and no object that a record names, is touched.
+Bytes that an upload left behind can be found and removed: the purge program counts the objects of uploads that stopped before their records were committed, and removes them a day or more later where the operator has said so. Nothing that the upload did not write, and no object that a record names, is touched.
 
 - Code: `apps/core/src/api/entities_api/services/orphaned_uploads.py::sweep_orphaned_uploads`, `packages/services/src/projectdavid_services/services/file_service.py::upload_file`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py::sweep_uploads`
-- Tests: `test_knowledge.py`: `test_bytes_that_an_upload_left_behind_are_removed_a_day_later`
-- Mutants: M-KNW17-01 to M-KNW17-03
+- Tests: `test_knowledge.py`: `test_bytes_that_an_upload_left_behind_are_removed_a_day_later`, `test_the_purge_program_removes_stopped_uploads_only_where_the_operator_says_so`
+- Mutants: M-KNW17-01 to M-KNW17-04
 
 ## Tool integration and outbound network (`tooling`)
 
