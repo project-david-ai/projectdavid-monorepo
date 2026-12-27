@@ -4675,24 +4675,24 @@ gaps:
       - test_package_floors.py::test_every_shared_package_that_a_library_needs_has_a_floor
       - test_package_floors.py::test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it
   - id: GAP-223
-    severity: high
+    severity: medium
     status: open
-    title: Erasure keeps old versions of files on a versioned bucket
+    title: A file deleted before the erasure keeps its old versions on a versioned bucket
     invariants: [INV-IAM-17]
     observed:
-      - apps/core/src/api/entities_api/services/user_service.py::_erase_physical_files
       - apps/core/src/api/entities_api/services/ingestion/source_deletion.py::remove_storage_replicas
     impact: >-
       On an S3 bucket with versioning, with STORAGE_S3_HARD_DELETE_VERSIONS unset and no purge
-      service, a deletion leaves a delete marker over the old versions. Erasure then reports
-      completion while the bytes stay until the bucket's own rules remove them.
+      service, deleting a file leaves a delete marker over its old versions. An erasure removes
+      every version of the files the account still has, but no record names a file that was
+      deleted before, so those bytes stay until the bucket's own rules remove them.
     remediation: >-
-      Set STORAGE_S3_HARD_DELETE_VERSIONS=true (the storage guide does), or run workload identities,
-      whose purge service removes every version (spec 019). Open for the owner: purging by default
-      would fail on stores that do not list versions and destroy versions that an operator keeps on
-      purpose.
+      Give the bucket a lifecycle rule that expires noncurrent versions (the storage guide does),
+      set STORAGE_S3_HARD_DELETE_VERSIONS=true, or run workload identities, whose purge service
+      removes every version at each deletion (spec 019). Open: purging at every deletion by
+      default would end the protection that versioning gives against a mistaken deletion.
     encoded_by:
-      - test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings
+      - test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before
   - id: GAP-150
     severity: high
     status: closed

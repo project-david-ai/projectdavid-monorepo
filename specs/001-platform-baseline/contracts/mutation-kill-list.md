@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3634 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3638 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -999,6 +999,10 @@ The list has 3634 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-AGT03-01 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | Two accounts create under one id at once, and the second is answered by the database's error. | `test_two_create_an_assistant_under_one_id[two accounts]` |
 | M-AGT03-02 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | Two identical shares take no turns, and the second ends in the unique key's error. | `test_a_share_asked_for_twice_is_held_once` |
 | M-IAM-58 | INV-IAM-17 | `apps/core/src/api/entities_api/services/user_service.py` | An erased account's files stay in the bucket as old versions. | `test_erasure_removes_every_version_where_the_deployment_deletes_versions` |
+| M-IAM-91 | INV-IAM-17 | `apps/core/src/api/entities_api/services/storage_erasure.py` | An erasure keeps the versions wherever the operator has written nothing. | `test_erasure_leaves_no_version_with_the_default_settings` |
+| M-IAM-92 | INV-IAM-17 | `apps/core/src/api/entities_api/services/storage_erasure.py` | An operator who keeps versions on purpose loses them at an erasure. | `test_erasure_keeps_versions_where_the_operator_says_so` |
+| M-IAM-93 | INV-IAM-17 | `apps/core/src/api/entities_api/services/storage_erasure.py` | No account can be erased on a store that does not list versions. | `test_erasure_deletes_from_a_store_that_has_no_listing_of_versions` |
+| M-IAM-94 | INV-IAM-17 | `apps/core/src/api/entities_api/services/storage_erasure.py` | An erasure is reported complete while every version of the files remains. | `test_erasure_is_not_reported_while_the_versions_may_not_be_removed` |
 | M-TOL08-01 | INV-TOL-08 | `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py` | A cancelled or closed search leaves its attempt pending and its money held. | `test_a_search_whose_stream_is_closed_at_the_first_event_is_released`, `test_a_search_cancelled_while_it_is_admitted_is_released` |
 | M-TOL08-02 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | The release overtakes the admission, so the hold that follows it stays. | `test_a_search_cancelled_while_it_is_admitted_is_released` |
 | M-TOL08-03 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_service.py` | Money is held for an account that is being erased. | `test_a_quarantined_account_gets_no_admission` |

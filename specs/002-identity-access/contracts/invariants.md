@@ -15,7 +15,7 @@ Aggregates: User, ApiKey, AccountErasure.
 | process | 2 | 0 | 0 | 2 |
 | **all** | 18 | 1 | 0 | 19 |
 
-70 test functions prove them, 1 open gap touches them (11 closed) and 99 mutants are required to be killed.
+74 test functions prove them, 1 open gap touches them (11 closed) and 103 mutants are required to be killed.
 
 ## Verify
 
@@ -73,12 +73,12 @@ An erasure receipt is keyed by a domain-separated, versioned SHA-256 of the user
 
 ### INV-IAM-17: aggregate AccountErasure, partial
 
-Account erasure removes every stored copy of the owner's files, the versions of a versioned store included.
+Account erasure removes every stored copy of the owner's files, the versions of a versioned store included, also where the deployment keeps versions at other deletions. Only an operator who writes STORAGE_S3_HARD_DELETE_VERSIONS=false keeps them. It is not reported complete while a version may remain.
 
-- Code: `apps/core/src/api/entities_api/services/user_service.py::_erase_physical_files`
-- Tests: `test_knowledge.py`: `test_erasure_leaves_no_version_with_the_default_settings`, `test_erasure_removes_every_version_where_the_deployment_deletes_versions`
-- Gaps: GAP-223 (high)
-- Mutants: M-IAM-58
+- Code: `apps/core/src/api/entities_api/services/user_service.py::_erase_physical_files`, `apps/core/src/api/entities_api/services/storage_erasure.py::erase_object`
+- Tests: `test_knowledge.py`: `test_erasure_deletes_from_a_store_that_has_no_listing_of_versions`, `test_erasure_is_not_reported_while_the_versions_may_not_be_removed`, `test_erasure_keeps_versions_where_the_operator_says_so`, `test_erasure_leaves_no_version_of_a_file_that_was_deleted_before`, `test_erasure_leaves_no_version_with_the_default_settings`, `test_erasure_removes_every_version_where_the_deployment_deletes_versions`
+- Gaps: GAP-223 (medium)
+- Mutants: M-IAM-58, M-IAM-91 to M-IAM-94
 
 ### INV-IAM-06: aggregate User, enforced
 
@@ -216,7 +216,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 
 | Gap | Severity | Invariants | Title | Encoded by |
 |---|---|---|---|---|
-| GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
+| GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
 ### Closed gaps
 
@@ -333,6 +333,10 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-IAM04-06 | INV-IAM-04 | `apps/core/src/api/entities_api/services/threads_service.py` | An account under erasure is added to a new thread. | `test_an_account_under_erasure_is_not_named_by_another_accounts_write` |
 | M-IAM04-07 | INV-IAM-04 | `apps/core/src/api/entities_api/services/assistants_service.py` | An assistant is shared with an account under erasure. | `test_an_account_under_erasure_is_not_named_by_another_accounts_write` |
 | M-IAM-58 | INV-IAM-17 | `apps/core/src/api/entities_api/services/user_service.py` | An erased account's files stay in the bucket as old versions. | `test_erasure_removes_every_version_where_the_deployment_deletes_versions` |
+| M-IAM-91 | INV-IAM-17 | `apps/core/src/api/entities_api/services/storage_erasure.py` | An erasure keeps the versions wherever the operator has written nothing. | `test_erasure_leaves_no_version_with_the_default_settings` |
+| M-IAM-92 | INV-IAM-17 | `apps/core/src/api/entities_api/services/storage_erasure.py` | An operator who keeps versions on purpose loses them at an erasure. | `test_erasure_keeps_versions_where_the_operator_says_so` |
+| M-IAM-93 | INV-IAM-17 | `apps/core/src/api/entities_api/services/storage_erasure.py` | No account can be erased on a store that does not list versions. | `test_erasure_deletes_from_a_store_that_has_no_listing_of_versions` |
+| M-IAM-94 | INV-IAM-17 | `apps/core/src/api/entities_api/services/storage_erasure.py` | An erasure is reported complete while every version of the files remains. | `test_erasure_is_not_reported_while_the_versions_may_not_be_removed` |
 | M-IAM-90 | INV-IAM-08 | `apps/core/src/api/entities_api/routers/tool_invocations_router.py` | Anyone learns which tool invocations exist: the record is looked up before the administrator check. | `test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_one` |
 | M-IAM-44 | INV-IAM-04 | `apps/core/src/api/entities_api/services/erasure_state.py` | A key is issued while the deletion of its account begins, and outlives the revocation of all keys. | `test_a_deletion_begins_while_its_owner_works[a key is issued]` |
 | M-IAM-45 | INV-IAM-06 | `apps/core/src/api/entities_api/services/admin_provisioning_service.py` | Two accounts that an application asks for at the same moment lock the gap where the other one goes, and MySQL ends one of the two requests. | `test_an_application_asks_for_accounts_twice_at_a_time[two accounts-new]` |

@@ -15,6 +15,7 @@ import os
 import socket
 
 PURGE_SOCKET = "STORAGE_PURGE_SOCKET"
+VERSIONS_SETTING = "STORAGE_S3_HARD_DELETE_VERSIONS"
 TIMEOUT_SECONDS = 120.0
 MAX_REPLY = 4096
 
@@ -67,6 +68,40 @@ class _ErasingBackend:
             self._backend.delete(key, missing_ok=missing_ok, purge_versions=False)
         else:
             purge_through_service(self._backend, key)
+
+
+def erase_object(backend, path: str) -> None:
+    """Delete ``path`` as an account erasure does: no version of it may remain.
+
+    Versions are removed also where ``STORAGE_S3_HARD_DELETE_VERSIONS`` says nothing; an
+    operator who keeps versions on purpose writes ``false``. A store that answers that it has
+    no listing of versions keeps none, so the plain deletion is all there is. Any other failure
+    raises: an erasure is not reported while a version may remain.
+    """
+    if getattr(backend, "backend_name", None) != "s3" or _versions_are_kept():
+        backend.delete(path, missing_ok=True)
+        return
+    try:
+        backend.delete(path, missing_ok=True, purge_versions=True)
+    except Exception as error:
+        if _store_error_code(error) != "NotImplemented":
+            raise
+        backend.delete(path, missing_ok=True, purge_versions=False)
+
+
+def _versions_are_kept() -> bool:
+    return os.getenv(VERSIONS_SETTING, "").strip().lower() in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }
+
+
+def _store_error_code(error: BaseException):
+    """The code of the store's own answer behind ``error``, where there was one."""
+    response = getattr(error.__cause__, "response", None)
+    return (response or {}).get("Error", {}).get("Code")
 
 
 def purge_through_service(backend, path: str) -> bool:

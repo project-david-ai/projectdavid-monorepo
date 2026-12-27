@@ -670,8 +670,10 @@ class _VersionedBucket:
     class _Missing(Exception):
         response = {"Error": {"Code": "404"}}
 
-    def __init__(self) -> None:
+    def __init__(self, listing_answer: str = "") -> None:
         self.versions: dict[str, list[tuple[str, bool]]] = {}
+        #: The store's error code when its versions are asked for, "" when it lists them.
+        self.listing_answer = listing_answer
 
     def put(self, key: str) -> None:
         self.versions.setdefault(key, []).append(
@@ -690,6 +692,10 @@ class _VersionedBucket:
         return {}
 
     def list_object_versions(self, Bucket, Prefix, **_):
+        if self.listing_answer:
+            error = RuntimeError(self.listing_answer)
+            error.response = {"Error": {"Code": self.listing_answer}}
+            raise error
         rows = [
             (key, version)
             for key, history in self.versions.items()
@@ -722,13 +728,18 @@ class _VersionedBucket:
         ]
 
 
-def _erase_one_file_from_s3(db, make, monkeypatch, **settings) -> _VersionedBucket:
+def _erase_one_file_from_s3(
+    db, make, monkeypatch, bucket=None, **settings
+) -> _VersionedBucket:
     import projectdavid_services.storage as storage
     from projectdavid_orm import FileStorage
     from projectdavid_services.storage.s3_backend import S3StorageBackend
     from src.api.entities_api.services.user_service import UserService
 
     monkeypatch.delenv("STORAGE_PURGE_SOCKET", raising=False)
+    monkeypatch.delenv("STORAGE_S3_HARD_DELETE_VERSIONS", raising=False)
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
     config = storage.load_storage_config(
         {
             "STORAGE_BACKEND": "s3",
@@ -737,7 +748,7 @@ def _erase_one_file_from_s3(db, make, monkeypatch, **settings) -> _VersionedBuck
             **settings,
         }
     )
-    bucket = _VersionedBucket()
+    bucket = bucket or _VersionedBucket()
     backend = S3StorageBackend(config, client=bucket)
     bucket.put(backend._object_key("objects/file_a.txt")[1])
     owner = make.user()
@@ -764,13 +775,51 @@ def test_erasure_removes_every_version_where_the_deployment_deletes_versions(
 
 
 @pytest.mark.invariant("INV-IAM-17")
-@gap(
-    "GAP-223",
-    "on a versioned S3 bucket, with STORAGE_S3_HARD_DELETE_VERSIONS unset and no purge service, "
-    "erasure keeps the old versions behind a delete marker",
-)
 def test_erasure_leaves_no_version_with_the_default_settings(db, make, monkeypatch):
     bucket = _erase_one_file_from_s3(db, make, monkeypatch)
+    assert bucket.kept() == []
+
+
+@pytest.mark.invariant("INV-IAM-17")
+def test_erasure_keeps_versions_where_the_operator_says_so(db, make, monkeypatch):
+    bucket = _erase_one_file_from_s3(
+        db, make, monkeypatch, STORAGE_S3_HARD_DELETE_VERSIONS="false"
+    )
+    assert bucket.kept() != []
+
+
+@pytest.mark.invariant("INV-IAM-17")
+def test_erasure_deletes_from_a_store_that_has_no_listing_of_versions(
+    db, make, monkeypatch
+):
+    bucket = _VersionedBucket(listing_answer="NotImplemented")
+    _erase_one_file_from_s3(db, make, monkeypatch, bucket=bucket)
+    assert [history[-1][1] for history in bucket.versions.values()] == [True]
+
+
+@pytest.mark.invariant("INV-IAM-17")
+def test_erasure_is_not_reported_while_the_versions_may_not_be_removed(
+    db, make, monkeypatch
+):
+    bucket = _VersionedBucket(listing_answer="AccessDenied")
+    with pytest.raises(HTTPException) as refused:
+        _erase_one_file_from_s3(db, make, monkeypatch, bucket=bucket)
+    assert refused.value.status_code == 503
+
+
+@pytest.mark.invariant("INV-IAM-17")
+@gap(
+    "GAP-223",
+    "a file that was deleted for good before the erasure left its versions behind a delete "
+    "marker, and no record names them any more",
+)
+def test_erasure_leaves_no_version_of_a_file_that_was_deleted_before(
+    db, make, monkeypatch
+):
+    bucket = _VersionedBucket()
+    bucket.put("objects/earlier.txt")
+    bucket.delete_object(Bucket="bucket", Key="objects/earlier.txt")
+    _erase_one_file_from_s3(db, make, monkeypatch, bucket=bucket)
     assert bucket.kept() == []
 
 

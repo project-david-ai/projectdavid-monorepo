@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 296 | 2 | 0 | 298 |
 
-1641 test functions prove them, 211 gaps are registered (3 open, 208 closed) and 3634 mutants are required to be killed.
+1645 test functions prove them, 211 gaps are registered (3 open, 208 closed) and 3638 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -69,12 +69,12 @@ An erasure receipt is keyed by a domain-separated, versioned SHA-256 of the user
 
 ### INV-IAM-17: aggregate AccountErasure, partial
 
-Account erasure removes every stored copy of the owner's files, the versions of a versioned store included.
+Account erasure removes every stored copy of the owner's files, the versions of a versioned store included, also where the deployment keeps versions at other deletions. Only an operator who writes STORAGE_S3_HARD_DELETE_VERSIONS=false keeps them. It is not reported complete while a version may remain.
 
-- Code: `apps/core/src/api/entities_api/services/user_service.py::_erase_physical_files`
-- Tests: `test_knowledge.py`: `test_erasure_leaves_no_version_with_the_default_settings`, `test_erasure_removes_every_version_where_the_deployment_deletes_versions`
-- Gaps: GAP-223 (high)
-- Mutants: M-IAM-58
+- Code: `apps/core/src/api/entities_api/services/user_service.py::_erase_physical_files`, `apps/core/src/api/entities_api/services/storage_erasure.py::erase_object`
+- Tests: `test_knowledge.py`: `test_erasure_deletes_from_a_store_that_has_no_listing_of_versions`, `test_erasure_is_not_reported_while_the_versions_may_not_be_removed`, `test_erasure_keeps_versions_where_the_operator_says_so`, `test_erasure_leaves_no_version_of_a_file_that_was_deleted_before`, `test_erasure_leaves_no_version_with_the_default_settings`, `test_erasure_removes_every_version_where_the_deployment_deletes_versions`
+- Gaps: GAP-223 (medium)
+- Mutants: M-IAM-58, M-IAM-91 to M-IAM-94
 
 ### INV-IAM-06: aggregate User, enforced
 
@@ -2690,6 +2690,6 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 |---|---|---|---|---|
 | GAP-53 | medium | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange | `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges` |
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
-| GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
+| GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
 The 208 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

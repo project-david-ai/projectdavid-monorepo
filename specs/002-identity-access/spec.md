@@ -220,9 +220,10 @@ covers provisioning.
 
 ### Edge Cases
 
-- Erasure on a versioned bucket removes every version only where the deployment deletes
-  versions or runs a purge service (INV-IAM-17; with the default settings old versions stay,
-  GAP-223, open).
+- Erasure on a versioned bucket removes every version of the files the account still has,
+  unless the operator keeps versions (`STORAGE_S3_HARD_DELETE_VERSIONS=false`; INV-IAM-17). A
+  role that may not list or remove versions makes the erasure answer 503. Files deleted before
+  the erasure keep their versions until the bucket removes them (GAP-223, open).
 - Erasure while requests are in flight: quarantine admits no new request, and completion is
   refused (409) while already admitted requests are still counted, so the receipt stays pending
   and erasure can be retried.
@@ -408,9 +409,9 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 19 invariants of this context (17 aggregate, 2 process) are proved by at least one test
-  (70 test functions, some of them on a MySQL server); checked by `test_registry.py`. INV-IAM-17 is proved as far
+  (74 test functions, some of them on a MySQL server); checked by `test_registry.py`. INV-IAM-17 is proved as far
   as it is kept (GAP-223).
-- **SC-002**: All 99 required identity mutants are killed; checked by
+- **SC-002**: All 103 required identity mutants are killed; checked by
   `python mutation/run_kill_list.py --context identity`, and with `--mysql`
   for M-IAM-44, M-IAM-45, M-PI02-03, M-PI02-04 and M-PI18-08.
 - **SC-003**: After remediation, the 6 gaps of this context (GAP-05, GAP-10, GAP-50, GAP-77, GAP-78
@@ -421,7 +422,7 @@ Full model: [data-model.md](data-model.md).
   each call showed (its other part is that of [016](../016-coding-agent/spec.md)), followed on
   2026-12-23. The pass of 2026-12-26 raised GAP-150, GAP-154 and GAP-159, registered and closed
   the same day, as were GAP-157 and GAP-158; GAP-223 (old
-  versions of files) is open for the owner.
+  versions of files that were deleted before an erasure) stays open.
 - **SC-004**: Zero admission paths accept an account under erasure (PI-02 together with PI-01,
   PI-03 and INV-LED-08 in the contexts that own them).
 - **SC-005**: Every erasure that began can be completed by retrying it once the account's own

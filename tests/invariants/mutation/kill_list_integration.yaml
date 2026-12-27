@@ -5,7 +5,43 @@ mutants:
     invariant: INV-IAM-17
     file: apps/core/src/api/entities_api/services/user_service.py
     edits:
-      - find: "                        backend.delete(path, missing_ok=True)\n"
+      - find: "                        erase_object(backend, path)\n"
         replace: "                        backend.delete(path, missing_ok=True, purge_versions=False)\n"
     tests: [test_knowledge.py::test_erasure_removes_every_version_where_the_deployment_deletes_versions]
     rationale: "An erased account's files stay in the bucket as old versions."
+
+  - id: M-IAM-91
+    invariant: INV-IAM-17
+    file: apps/core/src/api/entities_api/services/storage_erasure.py
+    edits:
+      - find: "    if getattr(backend, \"backend_name\", None) != \"s3\" or _versions_are_kept():\n"
+        replace: "    if True:\n"
+    tests: [test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings]
+    rationale: "An erasure keeps the versions wherever the operator has written nothing."
+
+  - id: M-IAM-92
+    invariant: INV-IAM-17
+    file: apps/core/src/api/entities_api/services/storage_erasure.py
+    edits:
+      - find: "    if getattr(backend, \"backend_name\", None) != \"s3\" or _versions_are_kept():\n"
+        replace: "    if getattr(backend, \"backend_name\", None) != \"s3\":\n"
+    tests: [test_knowledge.py::test_erasure_keeps_versions_where_the_operator_says_so]
+    rationale: "An operator who keeps versions on purpose loses them at an erasure."
+
+  - id: M-IAM-93
+    invariant: INV-IAM-17
+    file: apps/core/src/api/entities_api/services/storage_erasure.py
+    edits:
+      - find: "        if _store_error_code(error) != \"NotImplemented\":\n            raise\n"
+        replace: "        raise\n"
+    tests: [test_knowledge.py::test_erasure_deletes_from_a_store_that_has_no_listing_of_versions]
+    rationale: "No account can be erased on a store that does not list versions."
+
+  - id: M-IAM-94
+    invariant: INV-IAM-17
+    file: apps/core/src/api/entities_api/services/storage_erasure.py
+    edits:
+      - find: "        if _store_error_code(error) != \"NotImplemented\":\n            raise\n"
+        replace: ""
+    tests: [test_knowledge.py::test_erasure_is_not_reported_while_the_versions_may_not_be_removed]
+    rationale: "An erasure is reported complete while every version of the files remains."

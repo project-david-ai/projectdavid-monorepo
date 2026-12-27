@@ -107,7 +107,7 @@ INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended befo
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 3634 required mutants is killed by the suite. The
+enforced in code, and each of its 3638 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -121,8 +121,7 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **58 high, 57 closed and one open**: GAP-223, on a versioned bucket with the default settings
-  erasure keeps old versions of files, which waits for the owner. 29 of the closed ones were found
+- **57 high, all closed**. 29 of them were found
   by the brownfield reading of `dev` on 2026-12-26 and 27 (the tables below); the others were
   (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
   2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20, three on 2026-12-21, two on
@@ -158,7 +157,8 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
-- **112 medium** and **34 low**, all closed but two medium: GAP-53, open by decision since 2026-12-19
+- **113 medium** and **34 low**, all closed but three medium: GAP-223, on a versioned bucket a file
+  deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
   completed on its model's word). The others were closed (GAP-126 on 2026-12-24, GAP-80 to GAP-94,
@@ -583,7 +583,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-47 | medium | closed 2026-12-18 | III | PI-17 | Two tool calls written back to back were lost |
 | GAP-50 | medium | closed 2026-12-18 | II | PI-18 | Erasure could delete the usage record of a call that had not ended |
 | GAP-51 | medium | closed 2026-12-19 | III | PI-17 | An Ollama model failed the turn after every tool call |
-| GAP-223 | high | open (2026-12-26) | II | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket with the default settings |
+| GAP-223 | medium | open (2026-12-26) | II | INV-IAM-17 | A file deleted before an erasure keeps its old versions on a versioned bucket |
 | GAP-53 | medium | open (2026-12-19) | III | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange |
 | GAP-55 | medium | closed 2026-12-19 | III, IX | INV-COD-11 | The cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves |
 | GAP-57 | medium | closed 2026-12-20 | III, IV | INV-COD-21, INV-COD-24 | A push whose answer was lost was sent to the host again and recorded as rejected although it had landed |
@@ -4051,14 +4051,16 @@ accept the name that was sent or the server's id.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 
-### GAP-223: erasure keeps old versions of files on a versioned bucket (high, open)
+### GAP-223: a file deleted before the erasure keeps its old versions (medium, open)
 
-With bucket versioning on, STORAGE_S3_HARD_DELETE_VERSIONS unset and no purge service, deleting a
-file leaves a delete marker over its versions. Account erasure then reports completion while the
-bytes stay until the bucket's own rules remove them (INV-IAM-17). Setting the variable to `true`,
-as the storage guide does, or running workload identities (spec 019) removes every version. It is
-open for the owner: purging by default would fail on a store that does not list versions and would
-destroy versions that an operator keeps on purpose.
+An account erasure removes every version of the files the account still has, unless
+`STORAGE_S3_HARD_DELETE_VERSIONS` is `false` (INV-IAM-17, 2026-12-27). With bucket versioning on,
+the variable unset and no purge service, deleting a file leaves a delete marker over its versions,
+and no record names a file that was deleted before the erasure, so those bytes stay until the
+bucket's own rules remove them. A lifecycle rule that expires noncurrent versions (the storage
+guide's), the variable set to `true`, or workload identities (spec 019) close it in a deployment.
+It stays open: purging at every deletion by default would end the protection that versioning gives
+against a mistaken deletion.
 
 ## What a run of the whole stack showed (closed on 2026-12-27)
 

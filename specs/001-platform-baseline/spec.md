@@ -366,7 +366,7 @@ Full model: [data-model.md](data-model.md).
 
 - **SC-001**: 100% of catalogued invariants (298) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (3634, 45 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (3638, 45 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
 - **SC-003**: Every registered gap (211) is either open, and then encoded as a strict expected
   failure or documented, or closed (208), and then guarded by its regression tests and at least one
@@ -460,8 +460,9 @@ Full model: [data-model.md](data-model.md).
   (GAP-127, a yes ran more of a long call than its owner was shown; GAP-128, a late yes ran a command in another
   folder than its owner had seen): zero
   critical and zero high gaps were open. GAP-97 was reopened on 2026-12-26 and accepted by the
-  maintainer. Today no critical gap is open and one high one is, GAP-223 (erasure keeps old versions
-  of files on a versioned bucket with the default settings), registered on 2026-12-26. The critical
+  maintainer. Today no critical or high gap is open. GAP-223 (old versions of files on a versioned
+  bucket), registered as high on 2026-12-26, is medium since an erasure removes them for every file
+  the account still has. The critical
   defects of this spec that the convergence of 2026-12-26 found are closed (T205 to T207; the fix of
   T207 reaches users with the next release of the inference image).
 - **SC-005**: The suite runs offline on a 4-core machine (the tests on MySQL against a server on it,

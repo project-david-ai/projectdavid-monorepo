@@ -160,4 +160,4 @@ GAP-154, GAP-157, GAP-158 and GAP-159 registered and closed.
 
 ## Phase 14: Erasure on versioned buckets (2026-12-26)
 
-- [ ] T041 HIGH [US3] GAP-223, INV-IAM-17: erasure keeps old versions of files on a versioned bucket unless STORAGE_S3_HARD_DELETE_VERSIONS is true or a purge service runs. Waits for the owner: purging by default fails on a store that does not list versions and destroys versions an operator keeps on purpose.
+- [X] T041 HIGH [US3] GAP-223, INV-IAM-17: erasure keeps old versions of files on a versioned bucket unless STORAGE_S3_HARD_DELETE_VERSIONS is true or a purge service runs. [done 2026-12-27: an erasure removes every version of the files the account still has, unless the variable is `false`; a store with no listing of versions gets the plain deletion, and any other refusal answers 503; M-IAM-91 to M-IAM-94. Decided: other deletions still follow the variable, so a file deleted before the erasure keeps its versions until the bucket removes them (GAP-223, now medium, open)]

@@ -114,6 +114,10 @@ file counts until it is destroyed, 48 hours later by default (`SOFT_DELETE_GRACE
   SELECT id FROM assistants WHERE owner_id IS NULL;
   UPDATE threads SET owner_id = '<user id>' WHERE id = '<thread id>';
   ```
+- An account erasure now removes every version of the account's files on a versioned S3 bucket.
+  The storage role needs `s3:ListBucketVersions` and `s3:DeleteObjectVersion` for that, or the
+  erasure answers 503 (the storage guide's policy has both). To keep versions, set
+  `STORAGE_S3_HARD_DELETE_VERSIONS=false`.
 
 **Training.** Let running jobs and dataset preparations finish first. The new release marks a job
 failed when its worker reports nothing for five minutes, and an earlier worker reports nothing.
