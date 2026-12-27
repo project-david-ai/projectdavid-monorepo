@@ -342,8 +342,8 @@ once an untrusted client calls MCP tools.
   MUST be unchanged; only the network path of the listed connections changes.
 - **FR-015** (from dev at e0e16e4): Refusals over a bound MUST be written at most once a second with
   the number that the line stands for (`INV-GWY-04`), and a line MUST NOT count one owner's refusals
-  under another owner's name, nor MUST the count of the last refusals of a burst be lost. Not met:
-  T028.
+  under another owner's name, nor MUST the count of the last refusals of a burst be lost
+  (GAP-231, closed 2026-12-27).
 
 ### Key Entities *(include if feature involves data)*
 

@@ -5463,3 +5463,22 @@ gaps:
       Closed 2026-12-27 (spec 009 T034). Both paths answer 502 with a fixed detail.
     regression_tests:
       - test_tooling.py::test_a_tool_list_that_cannot_be_used_is_the_servers_fault
+
+  - id: GAP-231
+    severity: low
+    status: closed
+    title: Refusals over a bound were counted under another owner or lost
+    invariants: [INV-GWY-04]
+    observed:
+      - apps/core/src/api/entities_api/agentegress/plane.py::AgentEgressPlane
+    impact: >-
+      One counter for each socket put one owner's burst on the next line with another owner's
+      name, and the last refusals of a burst were never written.
+    remediation: >-
+      Count per socket, owner and Run, and write a pending count when its second ends and at stop.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 017 T028). Each socket, owner and Run has its own counter, a pending
+      count is written after its second and when the plane stops.
+    regression_tests:
+      - test_outbound_gateway.py::test_each_owners_refusals_are_counted_apart_and_none_is_lost

@@ -5321,8 +5321,8 @@ invariants:
       positive bounds.
       Each tunnel is recorded once, when it ends or is refused, with its plane, purpose, owner
       pseudonym, Run, host name, address class, port, outcome, bytes and duration, and never with
-      a path, a query, a header or a body; refusals over a bound keep one line a second, with
-      their count.
+      a path, a query, a header or a body; refusals over a bound keep one line a second for each
+      socket, owner and Run, with their count, and none that was counted is left unwritten.
     status: enforced
     code:
       - apps/core/src/api/entities_api/agentegress/plane.py::Counts

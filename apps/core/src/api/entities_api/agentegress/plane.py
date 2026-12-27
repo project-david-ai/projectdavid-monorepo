@@ -118,6 +118,21 @@ def parse_target(value: str) -> Optional[tuple[str, int]]:
     return text, int(port)
 
 
+#: A pending count waits this long after the last line before a timer writes it, so that the
+#: next refusal of a burst carries it where there is one.
+_COUNT_WAITS_SECONDS = 1.5
+
+
+@dataclass
+class _Refusals:
+    """The refusals over a bound of one owner and Run on one socket."""
+
+    written: float = float("-inf")
+    pending: int = 0
+    line: Optional[dict] = None
+    timer: Optional[asyncio.TimerHandle] = None
+
+
 @dataclass(frozen=True)
 class CoreHead:
     """Core's head, well formed (section 3.1)."""
@@ -340,11 +355,8 @@ class AgentEgressPlane:
         self.counts = Counts(settings, clock)
         self.servers: list[asyncio.AbstractServer] = []
         self.tasks: set[asyncio.Task] = set()
-        #: Per socket: bound refusals not yet logged, and when the last line was written.
-        self.throttled: dict[str, list[float]] = {
-            CORE_SOCKET: [0, float("-inf")],
-            SEARCH_SOCKET: [0, float("-inf")],
-        }
+        #: Bound refusals per (socket, owner, Run): those not yet logged, and the last line.
+        self.throttled: dict[tuple[str, str, str], _Refusals] = {}
 
     async def start(self) -> None:
         self.servers.append(
@@ -362,6 +374,12 @@ class AgentEgressPlane:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         self.servers.clear()
+        # what was counted and not yet written
+        for state in self.throttled.values():
+            if state.timer is not None:
+                state.timer.cancel()
+            self._flush(state)
+        self.throttled.clear()
 
     async def _serve_core(self, reader: Any, writer: Any) -> None:
         await self._guard(self._core_tunnel(reader, writer), writer)
@@ -602,18 +620,43 @@ class AgentEgressPlane:
             await asyncio.gather(*pumps, *signals, return_exceptions=True)
         return outcome
 
-    def _throttle(self, socket_name: str, outcome: str) -> Optional[int]:
-        """Over a bound, the log keeps one line a second with the count; None skips one."""
-        if outcome != BOUND:
-            return 1
-        state = self.throttled[socket_name]
-        now = self.clock()
-        state[0] += 1
-        if now - state[1] < 1.0:
-            return None
-        count = int(state[0])
-        state[0], state[1] = 0, now
-        return count
+    def _emit(self, socket_name: str, line: dict[str, Any]) -> None:
+        """Write a tunnel's line. Refusals over a bound are counted for each owner and Run,
+        and each of those writes at most one line a second, with its count."""
+        if line["outcome"] != BOUND:
+            self._write(line, 1)
+            return
+        key = (socket_name, line["owner"], line["run"])
+        state = self.throttled.get(key)
+        if state is None:
+            state = self.throttled[key] = _Refusals()
+            self._later(key, state)
+        state.pending += 1
+        state.line = line
+        if self.clock() - state.written >= 1.0:
+            self._flush(state)
+
+    def _flush(self, state: _Refusals) -> None:
+        if state.pending:
+            self._write(state.line, state.pending)
+            state.pending, state.written = 0, self.clock()
+
+    def _later(self, key: tuple[str, str, str], state: _Refusals) -> None:
+        state.timer = asyncio.get_running_loop().call_later(
+            _COUNT_WAITS_SECONDS, self._settle, key
+        )
+
+    def _settle(self, key: tuple[str, str, str]) -> None:
+        """The second of a count has ended: write what is pending, or forget the counter."""
+        state = self.throttled.get(key)
+        if state is None:
+            return
+        if self.clock() - state.written >= _COUNT_WAITS_SECONDS:
+            if not state.pending:
+                del self.throttled[key]
+                return
+            self._flush(state)
+        self._later(key, state)
 
     def _write(self, line: dict[str, Any], count: int) -> None:
         if count != 1:
@@ -629,10 +672,8 @@ class AgentEgressPlane:
         counted: dict[str, int],
         started: float,
     ) -> None:
-        count = self._throttle(socket_name, outcome)
-        if count is None:
-            return
-        self._write(
+        self._emit(
+            socket_name,
             {
                 "event": "agent_egress_tunnel",
                 "plane": "agent",
@@ -647,7 +688,6 @@ class AgentEgressPlane:
                 "bytes_out": counted["out"],
                 "seconds": round(self.clock() - started, 3),
             },
-            count,
         )
 
     def _record_search(
@@ -658,10 +698,8 @@ class AgentEgressPlane:
         counted: dict[str, int],
         started: float,
     ) -> None:
-        count = self._throttle(SEARCH_SOCKET, outcome)
-        if count is None:
-            return
-        self._write(
+        self._emit(
+            SEARCH_SOCKET,
             {
                 "event": "agent_egress_tunnel",
                 "plane": "agent",
@@ -676,5 +714,4 @@ class AgentEgressPlane:
                 "bytes_out": counted["out"],
                 "seconds": round(self.clock() - started, 3),
             },
-            count,
         )

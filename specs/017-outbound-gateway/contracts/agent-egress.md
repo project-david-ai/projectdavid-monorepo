@@ -123,9 +123,10 @@ One JSON line per tunnel on the plane's standard output, when the tunnel ends or
 Never a path, a query, a header value other than the head's own fields, a body or a bearer token.
 The host is the origin's host name that Core sent (for search, the target name), cut to 253
 characters; the plane does not use it to decide anything for Core's tunnels. Refusals with the
-outcome `bound` are written at most once a second for each socket, and the line then carries `count`,
-the number it stands for, with the owner, Run and host of the last of them (from dev at e0e16e4;
-spec 017, FR-015 and T028).
+outcome `bound` are counted for each socket, owner and Run (`INV-GWY-04`): each of those writes at
+most one line a second, which carries `count`, the number it stands for (absent for one), and the
+host of the last of them. A count that is still pending is written when the second has passed, and
+when the plane stops.
 
 ## 7. Core's side (`INV-GWY-01`)
 

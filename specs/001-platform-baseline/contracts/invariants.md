@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 281 | 2 | 0 | 283 |
 
-1559 test functions prove them, 203 gaps are registered (3 open, 200 closed) and 3570 mutants are required to be killed.
+1560 test functions prove them, 204 gaps are registered (3 open, 201 closed) and 3572 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -2396,12 +2396,12 @@ The agent egress plane serves only on two Unix sockets, each in a volume that on
 
 ### INV-GWY-04: aggregate EgressTunnel, enforced
 
-Bounds per owner, per Run and in all (tunnels at once, an owner's tunnels per minute) are checked before a tunnel opens, and its purpose's bounds (bytes each way, lifetime, idle time with both sides open) while it lasts: a tunnel beyond one is refused with a fixed reason, which Core reports in a fixed text, to a model too, or cut. The operator can set only other positive bounds. Each tunnel is recorded once, when it ends or is refused, with its plane, purpose, owner pseudonym, Run, host name, address class, port, outcome, bytes and duration, and never with a path, a query, a header or a body; refusals over a bound keep one line a second, with their count.
+Bounds per owner, per Run and in all (tunnels at once, an owner's tunnels per minute) are checked before a tunnel opens, and its purpose's bounds (bytes each way, lifetime, idle time with both sides open) while it lasts: a tunnel beyond one is refused with a fixed reason, which Core reports in a fixed text, to a model too, or cut. The operator can set only other positive bounds. Each tunnel is recorded once, when it ends or is refused, with its plane, purpose, owner pseudonym, Run, host name, address class, port, outcome, bytes and duration, and never with a path, a query, a header or a body; refusals over a bound keep one line a second for each socket, owner and Run, with their count, and none that was counted is left unwritten.
 
 - Code: `apps/core/src/api/entities_api/agentegress/plane.py::Counts`, `apps/core/src/api/entities_api/agentegress/plane.py::AgentEgressPlane`, `apps/core/src/api/entities_api/agentegress/settings.py::PlaneBounds`, `apps/core/src/api/entities_api/agentegress/settings.py::TunnelLimits`, `apps/core/src/api/entities_api/agentegress/settings.py::_positive`, `apps/core/src/api/entities_api/outbound/record.py::shown_host`, `apps/core/src/api/entities_api/services/agent_egress_client.py::_backend_class`
-- Tests: `test_outbound_gateway.py::test_a_public_address_at_the_origins_port_is_forwarded_byte_for_byte`, `test_outbound_gateway.py::test_a_tunnel_past_its_bytes_its_life_or_its_idle_time_is_cut`, `test_outbound_gateway.py::test_an_owners_tunnels_per_minute_are_bounded`, `test_outbound_gateway.py::test_core_reports_each_refusal_of_the_plane_with_todays_class_and_text`, `test_outbound_gateway.py::test_each_tunnel_is_recorded_once_with_its_fields_and_nothing_it_carried`, `test_outbound_gateway.py::test_refusals_over_a_bound_keep_one_line_a_second_with_their_count`, `test_outbound_gateway.py::test_the_planes_settings_are_its_own_and_a_bad_one_is_named_never_quoted`, `test_outbound_gateway.py::test_tunnels_are_bounded_per_owner_per_run_and_in_all_before_they_open`, `test_tooling.py::test_a_bound_of_the_plane_reaches_the_model_in_one_text`
-- Closed gaps: GAP-62 (low), GAP-197 (medium)
-- Mutants: M-GWY04-01 to M-GWY04-17
+- Tests: `test_outbound_gateway.py::test_a_public_address_at_the_origins_port_is_forwarded_byte_for_byte`, `test_outbound_gateway.py::test_a_tunnel_past_its_bytes_its_life_or_its_idle_time_is_cut`, `test_outbound_gateway.py::test_an_owners_tunnels_per_minute_are_bounded`, `test_outbound_gateway.py::test_core_reports_each_refusal_of_the_plane_with_todays_class_and_text`, `test_outbound_gateway.py::test_each_owners_refusals_are_counted_apart_and_none_is_lost`, `test_outbound_gateway.py::test_each_tunnel_is_recorded_once_with_its_fields_and_nothing_it_carried`, `test_outbound_gateway.py::test_refusals_over_a_bound_keep_one_line_a_second_with_their_count`, `test_outbound_gateway.py::test_the_planes_settings_are_its_own_and_a_bad_one_is_named_never_quoted`, `test_outbound_gateway.py::test_tunnels_are_bounded_per_owner_per_run_and_in_all_before_they_open`, `test_tooling.py::test_a_bound_of_the_plane_reaches_the_model_in_one_text`
+- Closed gaps: GAP-62 (low), GAP-197 (medium), GAP-231 (low)
+- Mutants: M-GWY04-01 to M-GWY04-19
 
 ### INV-GWY-05: aggregate EgressTunnel, enforced
 
@@ -2566,4 +2566,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 200 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 201 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

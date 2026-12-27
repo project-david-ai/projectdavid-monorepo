@@ -557,6 +557,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-19 | medium | closed 2026-12-13 | III | PI-13 | A model turn that streamed only reasoning was saved as an empty wrapper and completed the run |
 | GAP-199 | low | closed 2026-12-27 | VI | INV-TOL-13 | A redirect from sec.gov handed the operator's contact to another host |
 | GAP-230 | low | closed 2026-12-27 | VI | INV-TOL-14 | A tenant server's malformed tool list answered 500 |
+| GAP-231 | low | closed 2026-12-27 | VI | INV-GWY-04 | Refusals over a bound were counted under another owner or lost |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
 | GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
@@ -4011,6 +4012,13 @@ hop.
 A tenant's MCP server that listed duplicate or empty tool names was answered with a 500 on look-up
 and on attach, because the list was adapted outside the handler that answers 502. Both paths now
 answer 502 with a fixed detail.
+
+### GAP-231: Refusal counts of the agent egress plane (closed)
+
+The plane kept one counter of bound refusals for each socket and wrote it on the next line with that
+refusal's owner, so one owner's burst was recorded as another's, and the last refusals of a burst
+were written nowhere. The counters are now kept for each socket, owner and Run, and a pending count
+is written when its second has passed and when the plane stops.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

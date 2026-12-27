@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import collections
 import dataclasses
 import datetime
 import hashlib
@@ -2031,6 +2032,32 @@ def test_refusals_over_a_bound_keep_one_line_a_second_with_their_count(
     lines = [line for line in wait_records(agent_log, 2) if line["outcome"] == "bound"]
     assert len(lines) == 2
     assert "count" not in lines[0] and lines[1]["count"] == 5
+
+
+@pytest.mark.invariant("INV-GWY-04")
+def test_each_owners_refusals_are_counted_apart_and_none_is_lost(
+    start_plane, agent_log
+):
+    plane = start_plane(
+        bounds=dataclasses.replace(PlaneBounds(), tunnels=1), clock=Clock()
+    )
+    plane.stand_in(PUBLIC, 443, hold=True)
+    sock, status, _early = open_tunnel(plane.core_socket, core_head(PUBLIC))
+    with sock:
+        assert status == ESTABLISHED
+        for owner in (OTHER_OWNER, THIRD_OWNER):
+            for _ in range(3):
+                assert ask(plane.core_socket, core_head(PUBLIC, owner=owner)) == (
+                    refusal(BOUND),
+                    b"",
+                )
+    # the second of the fixed clock never ends: the plane writes the rest as it stops
+    plane.run(plane.plane.stop())
+    counted = collections.Counter()
+    for line in records(agent_log):
+        if line["outcome"] == "bound":
+            counted[line["owner"]] += line.get("count", 1)
+    assert counted == {pseudonym(OTHER_OWNER): 3, pseudonym(THIRD_OWNER): 3}
 
 
 # ============================================================ INV-GWY-05: SearxNG's way out

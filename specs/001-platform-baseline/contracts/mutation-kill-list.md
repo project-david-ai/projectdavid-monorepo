@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3570 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3572 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1050,6 +1050,8 @@ The list has 3570 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-TOL13-01 | INV-TOL-13 | `apps/core/src/api/entities_api/services/web_reader.py` | The contact follows a redirect to any host. | `test_the_operators_contact_reaches_sec_gov_alone` |
 | M-TOL13-02 | INV-TOL-13 | `apps/core/src/api/entities_api/services/web_egress.py` | The headers chosen for a hop are not applied. | `test_the_operators_contact_reaches_sec_gov_alone` |
 | M-TOL14-01 | INV-TOL-14 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A server's bad list is the platform's 500 again. | `test_a_tool_list_that_cannot_be_used_is_the_servers_fault` |
+| M-GWY04-18 | INV-GWY-04 | `apps/core/src/api/entities_api/agentegress/plane.py` | One owner's refusals are recorded under another's name. | `test_each_owners_refusals_are_counted_apart_and_none_is_lost` |
+| M-GWY04-19 | INV-GWY-04 | `apps/core/src/api/entities_api/agentegress/plane.py` | The last refusals of a burst are written nowhere. | `test_each_owners_refusals_are_counted_apart_and_none_is_lost` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |

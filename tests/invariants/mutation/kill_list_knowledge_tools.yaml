@@ -575,3 +575,23 @@ mutants:
     tests:
       - "test_tooling.py::test_a_tool_list_that_cannot_be_used_is_the_servers_fault"
     rationale: "A server's bad list is the platform's 500 again."
+
+  - id: M-GWY04-18
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "        key = (socket_name, line[\"owner\"], line[\"run\"])\n"
+        replace: "        key = (socket_name, \"\", \"\")\n"
+    tests:
+      - "test_outbound_gateway.py::test_each_owners_refusals_are_counted_apart_and_none_is_lost"
+    rationale: "One owner's refusals are recorded under another's name."
+
+  - id: M-GWY04-19
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "                state.timer.cancel()\n            self._flush(state)\n"
+        replace: "                state.timer.cancel()\n"
+    tests:
+      - "test_outbound_gateway.py::test_each_owners_refusals_are_counted_apart_and_none_is_lost"
+    rationale: "The last refusals of a burst are written nowhere."
