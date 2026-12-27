@@ -5,7 +5,6 @@ checked by an independent copy of the verifier that Core's download route applie
 services signer is proved against the format Core accepts.
 """
 
-import base64
 import hashlib
 import hmac
 from datetime import datetime
@@ -99,14 +98,10 @@ def test_a_soft_deleted_file_is_not_found_by_every_content_read(service, read):
         assert error.value.status_code == 404
 
 
-def test_a_soft_deleted_file_has_no_metadata_and_no_trusted_content(service):
+def test_a_soft_deleted_file_has_no_metadata(service):
     assert service.get_file_by_id("file_live", user_id="owner")["id"] == "file_live"
     assert service.get_file_by_id("file_gone", user_id="owner") is None
     assert service.get_file_by_id("file_gone", user_id="stranger") is None
-    assert service.get_file_as_base64_internal("file_live") == base64.b64encode(
-        CONTENT
-    ).decode("ascii")
-    assert service.get_file_as_base64_internal("file_gone") is None
 
 
 def test_soft_deleting_stays_owner_only_and_happens_once(service):
@@ -116,13 +111,6 @@ def test_soft_deleting_stays_owner_only_and_happens_once(service):
     assert service.soft_delete_file_by_id("file_gone", user_id="owner") is False
     assert service.soft_delete_file_by_id("file_live", user_id="owner") is True
     assert service.get_file_by_id("file_live", user_id="owner") is None
-
-
-def test_hard_deletion_still_reaches_a_soft_deleted_file(service):
-    # Purging the bytes of a file the owner already deleted must stay possible.
-    assert service.delete_file_by_id("file_gone", user_id="owner") is True
-    assert service.db.get(File, "file_gone") is None
-    service.samba_client.delete_file.assert_called_once_with("file_gone_notes.txt")
 
 
 # --- fixed error messages -------------------------------------------------------------------
@@ -155,15 +143,11 @@ def test_a_storage_failure_reaches_the_client_as_a_fixed_message(service, read):
             "Failed to retrieve file.",
         ),
         (
-            lambda files: files.delete_file_by_id("file_live", user_id="owner"),
-            "Failed to delete file.",
-        ),
-        (
             lambda files: files.soft_delete_file_by_id("file_live", user_id="owner"),
             "Failed to soft-delete file.",
         ),
     ],
-    ids=["metadata", "delete", "soft_delete"],
+    ids=["metadata", "soft_delete"],
 )
 def test_a_database_failure_reaches_the_client_as_a_fixed_message(
     service, monkeypatch, read, message

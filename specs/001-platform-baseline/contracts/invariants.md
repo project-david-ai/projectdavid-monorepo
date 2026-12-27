@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 286 | 2 | 0 | 288 |
 
-1571 test functions prove them, 206 gaps are registered (3 open, 203 closed) and 3587 mutants are required to be killed.
+1572 test functions prove them, 206 gaps are registered (3 open, 203 closed) and 3587 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -968,8 +968,8 @@ Aggregates: File, VectorStore.
 File metadata and content are readable only by the owner.
 
 - Code: `packages/services/src/projectdavid_services/services/file_service.py::_owned_by`
-- Tests: `test_knowledge.py`: `test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_file_metadata_and_content_are_readable_only_by_the_owner`
-- Mutants: M-KNW-01
+- Tests: `test_knowledge.py`: `test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_every_way_of_the_file_service_to_a_file_asks_for_its_owner`, `test_file_metadata_and_content_are_readable_only_by_the_owner`
+- Mutants: M-KNW-01, M-KNW-13, M-KNW-18
 
 ### INV-KNW-02: aggregate File, enforced
 
@@ -978,7 +978,7 @@ Only the owner soft-deletes a file; a soft-deleted file is unreadable on every p
 - Code: `apps/core/src/api/entities_api/services/ingestion/source_deletion.py::soft_delete_source`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::download_file`, `packages/services/src/projectdavid_services/services/file_service.py::_live_file`
 - Tests: `test_knowledge.py`: `test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_soft_deletion_is_owner_only_and_stops_new_download_links`
 - Closed gaps: GAP-06 (high)
-- Mutants: M-KNW-02, M-KNW-03, M-KNW-08 to M-KNW-15
+- Mutants: M-KNW-02, M-KNW-03, M-KNW-08 to M-KNW-12, M-KNW-14, M-KNW-15
 
 ### INV-KNW-03: aggregate VectorStore, enforced
 
@@ -2553,7 +2553,7 @@ Errors that reach a client or a persisted public field are fixed messages; raw i
 - Code: `apps/core/src/api/entities_api/utilities/safe_errors.py`, `apps/core/src/api/training/services/safe_errors.py`, `apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::failure_result`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py`, `packages/services/src/projectdavid_services/services/file_service.py`
 - Tests: `test_coding_model_calls.py`: `test_a_chat_that_core_does_not_send_whole_to_a_vision_model_ends_with_the_reason`; `test_error_text.py`: `test_a_dataset_that_cannot_be_prepared_tells_its_owner_only_words_written_for_them`, `test_a_disk_check_that_fails_reports_no_text_of_the_system_error`, `test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words`, `test_a_failure_planned_for_the_caller_keeps_its_own_words`, `test_a_failure_that_is_logged_is_not_returned`, `test_a_run_fails_even_when_the_reason_it_failed_cannot_be_stored`, `test_a_run_that_reaches_its_turn_limit_fails_with_its_fixed_words`, `test_a_search_service_that_fails_is_not_named_in_what_the_tool_returns`, `test_an_action_that_cannot_be_created_answers_with_a_fixed_message`, `test_an_engine_failure_that_cannot_be_recorded_still_reaches_the_stream`, `test_an_mcp_tool_that_fails_names_its_failure_by_class_and_nothing_else`, `test_an_unexpected_failure_of_the_engine_reaches_the_run_and_its_stream_as_fixed_words`, `test_only_words_raised_for_the_caller_pass_through_public_text`, `test_the_api_key_routes_answer_an_unexpected_failure_with_a_fixed_message`, `test_the_inference_route_answers_an_unexpected_failure_with_a_fixed_message`, `test_the_run_list_route_answers_an_unexpected_failure_with_a_fixed_message`, `test_the_tool_routes_answer_an_unexpected_failure_with_a_fixed_message`, `test_the_training_services_answer_an_unexpected_failure_with_a_fixed_message`; `test_execution_authority.py`: `test_a_vector_store_that_fails_is_not_described_in_what_file_search_returns`; `test_inference_accounting.py`: `test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`; `test_knowledge.py`: `test_a_storage_failure_reaches_the_client_as_a_fixed_message`, `test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message`; `test_structure.py`: `test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught`, `test_the_training_application_imports_nothing_from_the_api_package`; `test_training.py`: `test_the_disk_preflight_tells_a_tenant_nothing_of_the_server`
 - Closed gaps: GAP-16 (medium), GAP-18 (medium), GAP-36 (low)
-- Mutants: M-ARC03-01 to M-ARC03-48, M-ARC03-90
+- Mutants: M-ARC03-01 to M-ARC03-05, M-ARC03-07 to M-ARC03-48, M-ARC03-90
 
 ### INV-ARC-04: architecture, enforced
 

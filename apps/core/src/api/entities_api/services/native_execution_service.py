@@ -213,8 +213,6 @@ class NativeExecutionService:
       - Assistant CRUD                         (create_assistant, retrieve_assistant,
                                                 delete_assistant)
       - Action and Message operations          (create, update, submit)
-      - File retrieval                         (get_file_as_base64_internal_sync,
-                                                get_file_as_base64_internal)
       - Vector store lookups                   (get_vector_store)
       - Web reading                            (read_url, scroll_url,
                                                 search_url)
@@ -399,45 +397,6 @@ class NativeExecutionService:
             user_id,
             permanent,
         )
-
-    # ------------------------------------------------------------------
-    # File retrieval  (trusted internal path — no ownership check)
-    # ------------------------------------------------------------------
-
-    def get_file_as_base64_internal_sync(self, file_id: str) -> Optional[str]:
-        """
-        Synchronous internal file retrieval — returns a BASE64 string or None.
-
-        Not for message attachment hydration; that path must use owner-scoped
-        FileService retrieval through MessageService.
-
-        FileService is lazy-imported here to avoid a circular import:
-          NativeExecutionService → MessageService → NativeExecutionService
-
-        Returns None (never raises) when the file is missing, expired, or the
-        Samba download fails.  Callers should treat None as "skip this attachment".
-        """
-        # Lazy import: FileService → SambaClient → heavy deps; also avoids
-        # the NativeExec → MessageService → NativeExec circular import chain.
-        from src.api.entities_api.services.file_service import FileService
-
-        try:
-            with SessionLocal() as db:
-                file_svc = FileService(db)
-                return file_svc.get_file_as_base64_internal(file_id)
-        except Exception as e:
-            LOG.warning(
-                "NativeExec ▸ get_file_as_base64_internal_sync: file_id=%s failed (%s).",
-                file_id,
-                str(e),
-            )
-            return None
-
-    async def get_file_as_base64_internal(self, file_id: str) -> Optional[str]:
-        """
-        Async wrapper — use this from async orchestrator contexts.
-        """
-        return await run_tracked_sync(self.get_file_as_base64_internal_sync, file_id)
 
     # ------------------------------------------------------------------
     # Vector Store

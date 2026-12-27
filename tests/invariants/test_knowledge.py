@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import importlib
+import inspect
 import io
 import itertools
 import re
@@ -168,9 +169,6 @@ def test_a_foreign_file_answers_exactly_like_a_missing_one(db, make, files, sign
         "soft deletion": lambda target, user: files.soft_delete_file_by_id(
             target, user_id=user.id
         ),
-        "hard deletion": lambda target, user: files.delete_file_by_id(
-            target, user_id=user.id
-        ),
     }
     for name, call in calls.items():
         # A stranger is told exactly what a missing file is told: the same refusal in the same
@@ -230,8 +228,6 @@ def test_a_soft_deleted_file_is_unreadable_on_every_path(db, make, files, signin
             leaks.append(f"a new link from the services signer ({role})")
         if _mint(db, asker, stored.id)[0] != 404:
             leaks.append(f"a new link from Core's signing route ({role})")
-    if files.get_file_as_base64_internal(stored.id) is not None:
-        leaks.append("attachment hydration (trusted internal path)")
     if _download(db, **_params(minted["signed_url"]))[0] != 404:
         leaks.append("signed download minted before the deletion")
     assert not leaks, f"soft-deleted file still served by: {', '.join(leaks)}"
@@ -644,7 +640,6 @@ def test_a_storage_failure_reaches_the_client_as_a_fixed_message(db, make, monke
     }
     broken_database = {
         "file metadata": (read(service.get_file_by_id), "retrieve"),
-        "hard deletion": (read(service.delete_file_by_id), "delete"),
         "soft deletion": (read(service.soft_delete_file_by_id), "soft-delete"),
     }
 
@@ -1382,3 +1377,28 @@ def test_no_published_text_promises_to_restore_a_deleted_store_or_file(code_root
         text = " ".join((daemons / name).read_text().split())
         assert "No route restores a deleted" in text, name
         assert "restore is possible" not in text, name
+
+
+@pytest.mark.invariant("INV-KNW-01")
+def test_every_way_of_the_file_service_to_a_file_asks_for_its_owner():
+    """No method reads or removes a file by its id alone, and the service drops no record."""
+    from projectdavid_services.services.file_service import FileService
+    from src.api.entities_api.services.native_execution_service import (
+        NativeExecutionService,
+    )
+
+    by_id = {}
+    for name in vars(FileService):
+        method = getattr(FileService, name)
+        if name.startswith("_") or not callable(method):
+            continue
+        parameters = inspect.signature(method).parameters
+        if "file_id" in parameters:
+            by_id[name] = parameters.get("user_id")
+    assert {"get_file_by_id", "soft_delete_file_by_id"} <= set(by_id)
+    for name, owner in by_id.items():
+        assert owner is not None, name
+        assert owner.kind is owner.KEYWORD_ONLY and owner.default is owner.empty, name
+    # records leave through the purge programs and account erasure, which remove the bytes first
+    assert "db.delete(" not in inspect.getsource(FileService)
+    assert not [name for name in vars(NativeExecutionService) if "base64" in name]

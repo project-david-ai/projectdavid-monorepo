@@ -317,60 +317,6 @@ class FileService:
             )
 
     # ──────────────────────────────────────────────────────────────────
-    # Delete  — ownership enforced
-    # ──────────────────────────────────────────────────────────────────
-
-    def delete_file_by_id(self, file_id: str, *, user_id: str) -> bool:
-        """
-        Delete a file by ID.
-        Returns False (→ 404 at router) if the file does not exist or is not
-        the caller's: another tenant's file answers like a missing one.
-        """
-        try:
-            file_record = self._owned_by(
-                self.db.query(File).filter(File.id == file_id).first(), user_id
-            )
-            if not file_record:
-                logging_utility.warning(
-                    f"File with ID {file_id} not found in database for this user"
-                )
-                return False
-
-            storage_locations = (
-                self.db.query(FileStorage).filter(FileStorage.file_id == file_id).all()
-            )
-            for storage_location in storage_locations:
-                try:
-                    legacy_client = getattr(self, "samba_client", None)
-                    if (
-                        storage_location.storage_system == "samba"
-                        and legacy_client is not None
-                    ):
-                        legacy_client.delete_file(storage_location.storage_path)
-                    else:
-                        backend = self._backend_for(storage_location.storage_system)
-                        try:
-                            backend.delete(
-                                storage_location.storage_path, missing_ok=True
-                            )
-                        finally:
-                            if backend is not getattr(self, "storage_backend", None):
-                                backend.close()
-                except Exception as e:
-                    logging_utility.error(
-                        f"Failed to delete file from storage ({storage_location.storage_system}): {type(e).__name__}"
-                    )
-            self.db.delete(file_record)
-            self.db.commit()
-            return True
-        except HTTPException:
-            raise
-        except Exception as e:
-            self.db.rollback()
-            logging_utility.error(f"Error deleting file with ID {file_id}: {str(e)}")
-            raise HTTPException(status_code=500, detail="Failed to delete file.") from e
-
-    # ──────────────────────────────────────────────────────────────────
     # Soft-delete  — ownership enforced, physical bytes preserved
     # ──────────────────────────────────────────────────────────────────
     def soft_delete_file_by_id(self, file_id: str, *, user_id: str) -> bool:
@@ -528,50 +474,6 @@ class FileService:
             raise HTTPException(
                 status_code=500, detail="Failed to retrieve file."
             ) from e
-
-    def get_file_as_base64_internal(self, file_id: str) -> Optional[str]:
-        """
-        Trusted internal retrieval — NO ownership check.
-        Called by NativeExecutionService on behalf of the orchestrator,
-        where the caller has already been authenticated upstream.
-        Returns None instead of raising so callers can silently skip
-        missing, soft-deleted or expired attachments.
-        """
-        try:
-            file_record = self._live_file(file_id)
-            if not file_record:
-                logging_utility.warning(
-                    "get_file_as_base64_internal: file_id=%s not found.", file_id
-                )
-                return None
-
-            file_storage = (
-                self.db.query(FileStorage)
-                .filter(FileStorage.file_id == file_id)
-                .first()
-            )
-            if not file_storage:
-                logging_utility.warning(
-                    "get_file_as_base64_internal: no storage record for file_id=%s.",
-                    file_id,
-                )
-                return None
-
-            backend = self._backend_for(getattr(file_storage, "storage_system", None))
-            try:
-                file_bytes = backend.get_bytes(file_storage.storage_path)
-            finally:
-                if backend is not getattr(self, "storage_backend", None):
-                    backend.close()
-            return base64.b64encode(file_bytes).decode("utf-8")
-
-        except Exception as e:
-            logging_utility.warning(
-                "get_file_as_base64_internal: failed for file_id=%s — %s",
-                file_id,
-                str(e),
-            )
-            return None
 
     def get_file_with_metadata(
         self, file_id: str, *, user_id: str
