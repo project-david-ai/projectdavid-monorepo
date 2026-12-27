@@ -5089,7 +5089,7 @@ mutants:
     edits:
       - find: "                turn_count = max(turn_count, harness.turn)\n"
         replace: "                turn_count = turn_count\n"
-    tests: [test_agent_harness.py::test_the_turn_budget_belongs_to_the_run_and_not_to_the_call]
+    tests: [test_agent_harness.py::test_the_turn_budget_is_the_one_read_with_the_lease]
     rationale: Every call of an Agent Mode Run counts its turns from zero, so a Run that waits for its client after every turn never reaches its limit.
 
   - id: M-HRN05-06
