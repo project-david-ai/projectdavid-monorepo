@@ -15,6 +15,7 @@ FIELDS = (
     "total_tokens",
     "cached_input_tokens",
     "reasoning_output_tokens",
+    "cache_write_input_tokens",
 )
 
 
@@ -57,11 +58,11 @@ def breakdown(attempts, counts=None):
 
 def usage_payload():
     return {
-        **breakdown(2, (20, 10, 30, 0, 4)),
+        **breakdown(2, (20, 10, 30, 0, 4, 8)),
         "scope": "run_and_root_descendants",
         "coverage_scope": "recorded_attempts_only",
-        "direct": breakdown(1, (10, 5, 15, 0, 2)),
-        "delegated": breakdown(1, (10, 5, 15, 0, 2)),
+        "direct": breakdown(1, (10, 5, 15, 0, 2, 4)),
+        "delegated": breakdown(1, (10, 5, 15, 0, 2, 4)),
     }
 
 
@@ -107,6 +108,7 @@ def test_sdk_retrieves_typed_usage():
     assert run.usage.total_tokens == 30
     assert run.usage.cached_input_tokens == 0
     assert run.usage.reasoning_output_tokens == 4
+    assert run.usage.cache_write_input_tokens == 8
     assert run.usage.direct.total_tokens == 15
     assert run.usage.delegated.total_tokens == 15
     assert run.usage.estimated.total_tokens is None

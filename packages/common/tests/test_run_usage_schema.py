@@ -16,6 +16,7 @@ FIELDS = (
     "total_tokens",
     "cached_input_tokens",
     "reasoning_output_tokens",
+    "cache_write_input_tokens",
 )
 
 
@@ -73,6 +74,21 @@ def test_typed_usage_preserves_zero_null_and_breakdowns():
     assert value.delegated.total_tokens is None
     assert value.provider_reported.coverage.total_tokens.final_attempts == 0
     assert value.model_dump(mode="json") == payload()
+
+
+def test_an_older_servers_usage_has_no_written_cache_count():
+    def older(node):
+        if isinstance(node, dict):
+            return {
+                key: older(item)
+                for key, item in node.items()
+                if key != "cache_write_input_tokens"
+            }
+        return node
+
+    value = TypeAdapter(RunUsageRead).validate_python(older(payload()))
+    assert value.cache_write_input_tokens is None
+    assert value.provider_reported.coverage.cache_write_input_tokens is None
 
 
 @pytest.mark.parametrize("invalid", [-1, True, "5"])

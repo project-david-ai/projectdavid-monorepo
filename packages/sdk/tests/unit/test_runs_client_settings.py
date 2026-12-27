@@ -5,9 +5,9 @@ override the Assistant's, or be refused.
 """
 
 import pytest
+from test_runs_client_reasoning_effort import _FakeHTTPClient
 
 from projectdavid.clients.runs import RunsClient
-from tests.unit.test_runs_client_reasoning_effort import _FakeHTTPClient
 
 SETTINGS = (
     "temperature",
