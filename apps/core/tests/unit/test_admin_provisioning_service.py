@@ -2,6 +2,7 @@ from unittest.mock import MagicMock, call
 
 import pytest
 from fastapi import HTTPException
+
 from src.api.entities_api.models.models import ApiKey, User
 from src.api.entities_api.services.admin_provisioning_service import (
     AdminProvisioningService,

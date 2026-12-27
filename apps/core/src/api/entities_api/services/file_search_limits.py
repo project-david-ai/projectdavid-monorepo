@@ -32,9 +32,7 @@ def too_many_stores(store_ids: Any) -> bool:
 def refuse_too_many_stores(tool_resources: Any) -> None:
     """422 for ``tool_resources`` that name more stores than a search takes."""
     file_search = (
-        tool_resources.get("file_search")
-        if isinstance(tool_resources, dict)
-        else None
+        tool_resources.get("file_search") if isinstance(tool_resources, dict) else None
     )
     if isinstance(file_search, dict) and too_many_stores(
         file_search.get("vector_store_ids")

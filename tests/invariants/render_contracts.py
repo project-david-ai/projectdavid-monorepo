@@ -62,6 +62,20 @@ def _code(items) -> str:
     return ", ".join(f"`{item}`" for item in items) if items else "none"
 
 
+def _tests(nodes: list[str]) -> str:
+    """The test functions under the name of their module, which each would otherwise repeat:
+    the whole catalogue has to stay below 500 KB.
+    """
+    modules: dict[str, list[str]] = {}
+    for node in nodes:
+        module, _, name = node.partition("::")
+        modules.setdefault(module, []).append(name)
+    return (
+        "; ".join(f"`{module}`: {_code(names)}" for module, names in modules.items())
+        or "none"
+    )
+
+
 def _runs(mutants: list[str]) -> str:
     """The mutants in the order of their numbers, three or more in a row by the first and the last:
     a kill list has a line for each, and the whole catalogue has to stay below 500 KB as well.
@@ -119,7 +133,7 @@ def _entry(inv: dict, index: Index, gaps: dict, by_invariant: dict) -> list[str]
     out = [f"### {inv['id']}: {scope}, {inv['status']}\n", _cell(inv["rule"]) + "\n"]
     tests = sorted(t.node for t in index.proving(inv["id"]))
     out.append(f"- Code: {_code(inv['code'])}")
-    out.append(f"- Tests: {_code(tests)}")
+    out.append(f"- Tests: {_tests(tests)}")
     if inv.get("gaps"):
         out.append(
             "- Gaps: " + ", ".join(f"{g} ({gaps[g]['severity']})" for g in inv["gaps"])

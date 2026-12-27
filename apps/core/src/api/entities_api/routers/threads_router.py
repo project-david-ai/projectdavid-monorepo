@@ -6,10 +6,7 @@ from sqlalchemy.orm import Session
 
 from src.api.entities_api.dependencies import get_api_key, get_db
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
-from src.api.entities_api.services.threads_service import (
-    THREAD_PAGE_MAX,
-    ThreadService,
-)
+from src.api.entities_api.services.threads_service import THREAD_PAGE_MAX, ThreadService
 
 router = APIRouter(
     prefix="/threads",

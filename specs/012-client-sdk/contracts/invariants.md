@@ -35,7 +35,7 @@ The first command runs the modules that hold this context's proofs, the second a
 The SDK run monitor recognises every status the server publishes, including action_required and each terminal status.
 
 - Code: `packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor`
-- Tests: `test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status`, `test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final`, `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`
+- Tests: `test_sdk.py`: `test_the_sdk_monitor_completes_on_every_terminal_status`, `test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final`, `test_the_sdk_monitor_observes_action_required_and_completion`
 - Closed gaps: GAP-09 (high)
 - Mutants: M-PI11-01 to M-PI11-10
 
@@ -44,7 +44,7 @@ The SDK run monitor recognises every status the server publishes, including acti
 The settings of the command-line client are its user's. `projectdavid-code`, in a terminal and as an editor's agent, takes the platform's address, the key and the model from its options, from the environment that it was started with and from what it remembers itself. It opens no `.env` file, wherever it is installed and whatever checkout it works on: what its user did not set is the default or is asked for. A program that imports the SDK as a library is not bound by this rule.
 
 - Code: `packages/sdk/src/projectdavid_code/__init__.py::main`, `packages/sdk/src/projectdavid/cli/code.py::open_deployment`, `packages/sdk/src/projectdavid/cli/code.py::main`
-- Tests: `test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one`, `test_coding_cli.py::test_a_start_that_has_imported_the_sdk_first_does_nothing`, `test_coding_cli.py::test_the_command_speaks_to_the_platform_that_its_user_named`, `test_coding_cli.py::test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file`
+- Tests: `test_coding_cli.py`: `test_a_key_without_an_address_goes_to_the_default_one`, `test_a_start_that_has_imported_the_sdk_first_does_nothing`, `test_the_command_speaks_to_the_platform_that_its_user_named`, `test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file`
 - Closed gaps: GAP-108 (high)
 - Mutants: M-SDK01-01 to M-SDK01-05
 
@@ -53,7 +53,7 @@ The settings of the command-line client are its user's. `projectdavid-code`, in 
 A library of this repository, the SDK first, names for each shared package that it needs a floor that holds every name it imports: with each installed at its floor, every module of the library imports, so an upgrade of one package alone cannot pass pip and fail at import.
 
 - Code: `tools/ci/floors.py::check`, `packages/sdk/pyproject.toml`, `.github/workflows/ci.yml`
-- Tests: `test_package_floors.py::test_a_name_that_the_floor_lacks_fails_the_import_of_the_whole_library`, `test_package_floors.py::test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it`, `test_package_floors.py::test_every_shared_package_that_a_library_needs_has_a_floor`, `test_package_floors.py::test_the_floor_that_is_installed_is_the_highest_that_the_closure_declares`, `test_package_floors.py::test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports`
+- Tests: `test_package_floors.py`: `test_a_name_that_the_floor_lacks_fails_the_import_of_the_whole_library`, `test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it`, `test_every_shared_package_that_a_library_needs_has_a_floor`, `test_the_floor_that_is_installed_is_the_highest_that_the_closure_declares`, `test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports`
 - Closed gaps: GAP-218 (high)
 - Mutants: M-SDK02-01 to M-SDK02-04
 

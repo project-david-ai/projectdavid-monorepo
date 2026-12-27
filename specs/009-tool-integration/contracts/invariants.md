@@ -35,7 +35,7 @@ The first command runs the modules that hold this context's proofs, the second a
 Only ordinary global unicast addresses are public (no private, shared, loopback, link-local, multicast, reserved, mapped, tunnelled or cloud wire-server addresses).
 
 - Code: `apps/core/src/api/entities_api/services/outbound_network_policy.py::public_address`
-- Tests: `test_tooling.py::test_only_ordinary_global_unicast_addresses_are_public`
+- Tests: `test_tooling.py`: `test_only_ordinary_global_unicast_addresses_are_public`
 - Mutants: M-TOL-01, M-TOL-02
 
 ### INV-TOL-02: aggregate OutboundOrigin, enforced
@@ -43,7 +43,7 @@ Only ordinary global unicast addresses are public (no private, shared, loopback,
 An outbound origin is unambiguous (http or https, a plain host, a valid port, no credentials, no encoded or control characters) and an MCP registration's identity is its canonical URL.
 
 - Code: `apps/core/src/api/entities_api/services/outbound_network_policy.py::origin`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_normalize_url`
-- Tests: `test_tooling.py::test_mcp_registration_identity_is_canonical`, `test_tooling.py::test_outbound_origins_reject_ambiguous_or_credentialed_endpoints`
+- Tests: `test_tooling.py`: `test_mcp_registration_identity_is_canonical`, `test_outbound_origins_reject_ambiguous_or_credentialed_endpoints`
 - Mutants: M-TOL-03 to M-TOL-05
 
 ### INV-TOL-03: aggregate McpServerRegistration, enforced
@@ -51,7 +51,7 @@ An outbound origin is unambiguous (http or https, a plain host, a valid port, no
 MCP registrations are owner-scoped.
 
 - Code: `apps/core/src/api/entities_api/services/mcp_registration_service.py::_owned_registration`
-- Tests: `test_tooling.py::test_mcp_registrations_are_owner_scoped`
+- Tests: `test_tooling.py`: `test_mcp_registrations_are_owner_scoped`
 - Mutants: M-TOL-06
 
 ### INV-TOL-04: aggregate McpServerRegistration, enforced
@@ -59,7 +59,7 @@ MCP registrations are owner-scoped.
 An MCP destination must use HTTPS and resolve only to public addresses, unless an operator allow-list names its exact origin and networks. The agent egress plane checks the pinned address again under the same rule (INV-GWY-02).
 
 - Code: `apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_mcp_destination`, `apps/core/src/api/entities_api/agentegress/plane.py::address_class`
-- Tests: `test_outbound_gateway.py::test_a_public_address_at_the_origins_port_is_forwarded_byte_for_byte`, `test_outbound_gateway.py::test_an_operators_mcp_origin_reaches_its_own_listed_networks_and_nothing_else`, `test_outbound_gateway.py::test_the_plane_refuses_every_address_that_is_not_public_for_each_purpose`, `test_tooling.py::test_an_mcp_destination_must_resolve_only_to_permitted_addresses`
+- Tests: `test_outbound_gateway.py`: `test_a_public_address_at_the_origins_port_is_forwarded_byte_for_byte`, `test_an_operators_mcp_origin_reaches_its_own_listed_networks_and_nothing_else`, `test_the_plane_refuses_every_address_that_is_not_public_for_each_purpose`; `test_tooling.py`: `test_an_mcp_destination_must_resolve_only_to_permitted_addresses`
 - Mutants: M-TOL-07, M-TOL-08
 
 ### INV-TOL-05: aggregate McpConnection, enforced
@@ -67,7 +67,7 @@ An MCP destination must use HTTPS and resolve only to public addresses, unless a
 An MCP connection is pinned to one authorised origin and one resolved address for its lifetime (one lookup, original Host and SNI kept, cross-origin requests blocked). In gateway mode the pinned connection is a tunnel of the agent egress plane; the lookup, the Host and the TLS name are unchanged.
 
 - Code: `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py`, `apps/core/src/api/entities_api/services/agent_egress_client.py::route`
-- Tests: `test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address`, `test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane`, `test_tooling.py::test_an_mcp_connection_is_pinned_to_one_authorised_origin_and_address`
+- Tests: `test_outbound_gateway.py`: `test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address`, `test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane`; `test_tooling.py`: `test_an_mcp_connection_is_pinned_to_one_authorised_origin_and_address`
 - Mutants: M-TOL-09, M-TOL-10, M-TOL-24
 
 ### INV-TOL-06: aggregate OutboundOrigin, enforced
@@ -75,7 +75,7 @@ An MCP connection is pinned to one authorised origin and one resolved address fo
 No log line of Core says what a Run searched the web for, which page it opened or what it looked for there, whether the call went well or failed, nor what a research worker noted and handed back, which names those pages. A line names the Run, the tool, numbers and the kind of a failure, and the lines that the HTTP library writes for such a request are left out. Of the address of an MCP server, in which its owner can have put a key, a line holds the origin and no more. What stays is the record of the connections that leave, the outbound gateway's or, where Core connects directly, its own: a purpose and a host, never a path or a query.
 
 - Code: `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py::SearxNGClient`, `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`, `apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress`, `apps/core/src/api/entities_api/services/native_execution_service.py::read_url`, `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::DelegationMixin`, `apps/core/src/api/entities_api/utilities/content_free_log.py::content_free`, `apps/core/src/api/entities_api/utilities/content_free_log.py::name_origins`
-- Tests: `test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened`, `test_coding_outside.py::test_the_log_holds_nothing_that_a_research_worker_looked_up_or_handed_back`, `test_coding_outside.py::test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address`
+- Tests: `test_coding_outside.py`: `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened`, `test_the_log_holds_nothing_that_a_research_worker_looked_up_or_handed_back`, `test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address`
 - Closed gaps: GAP-118 (medium)
 - Mutants: M-TOL06-01 to M-TOL06-16
 
@@ -84,7 +84,7 @@ No log line of Core says what a Run searched the web for, which page it opened o
 The session that a Run opened with an MCP server ends with the Run, whether the Run completed, failed or was cancelled, also when its client went away. A Run that waits for its caller keeps the session, until it has had no call for an hour; a call that comes later opens a new one. The end of a session takes 30 seconds at most and holds up no Run. Once a session has ended nothing of it is kept, and its account no longer counts as active for it, so that it can be erased.
 
 - Code: `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::McpRunSessionManager`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_end_mcp_run_sessions`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
-- Tests: `test_coding_outside.py::test_a_call_that_comes_as_the_time_is_up_is_still_served`, `test_coding_outside.py::test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`, `test_coding_outside.py::test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while`, `test_coding_outside.py::test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`, `test_coding_outside.py::test_a_session_with_a_server_ends_with_the_run_that_opened_it`
+- Tests: `test_coding_outside.py`: `test_a_call_that_comes_as_the_time_is_up_is_still_served`, `test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`, `test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while`, `test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`, `test_a_session_with_a_server_ends_with_the_run_that_opened_it`
 - Closed gaps: GAP-120 (medium)
 - Mutants: M-TOL07-01 to M-TOL07-10
 
@@ -93,7 +93,7 @@ The session that a Run opened with an MCP server ends with the Run, whether the 
 With platform tool billing on, nothing is retrieved without a committed admission, and every call whose row was written ends in one recorded outcome with one settlement or release request, whatever ends it: an answer, an error, a cancel or a closed stream. A release follows the admission that it releases, and an account that is being erased gets none.
 
 - Code: `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py::PlatformToolAttempt`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::FileSearchMixin`, `apps/core/src/api/entities_api/services/tool_invocation_service.py::ToolInvocationService`
-- Tests: `test_tooling.py::test_a_quarantined_account_gets_no_admission`, `test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released`, `test_tooling.py::test_a_search_cancelled_while_it_is_settled_is_settled`, `test_tooling.py::test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing`, `test_tooling.py::test_a_search_whose_stream_is_closed_at_the_first_event_is_released`
+- Tests: `test_tooling.py`: `test_a_quarantined_account_gets_no_admission`, `test_a_search_cancelled_while_it_is_admitted_is_released`, `test_a_search_cancelled_while_it_is_settled_is_settled`, `test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing`, `test_a_search_whose_stream_is_closed_at_the_first_event_is_released`
 - Closed gaps: GAP-181 (high), GAP-190 (high), GAP-196 (medium)
 - Mutants: M-TOL08-01 to M-TOL08-05
 
@@ -102,7 +102,7 @@ With platform tool billing on, nothing is retrieved without a committed admissio
 A settlement or release that the billing service has not confirmed is asked again until it is, and another process closes a pending attempt only on proof that its call cannot continue (its Run or its Action has ended or is gone), never because of its age.
 
 - Code: `apps/core/src/api/entities_api/daemons/reconcile_tool_invocations.py`, `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py::confirm`
-- Tests: `test_tooling.py::test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue`, `test_tooling.py::test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed`
+- Tests: `test_tooling.py`: `test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue`, `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed`
 - Closed gaps: GAP-181 (high), GAP-191 (high)
 - Mutants: M-TOL09-01 to M-TOL09-03
 
@@ -111,7 +111,7 @@ A settlement or release that the billing service has not confirmed is asked agai
 What a page that a Run opens may cost has a bound that the platform sets: the document is cut before it is converted, it is converted off the event loop that serves every tenant, what is written and kept of it has a stated size however the page is built, and a search of it takes a bounded query and runs off the loop too. One owner holds only a share of the browser's sessions.
 
 - Code: `apps/core/src/api/entities_api/services/web_reader.py::_page_markdown`, `apps/core/src/api/entities_api/services/web_reader.py::_PageMarkdown`
-- Tests: `test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole`, `test_tooling.py::test_a_page_search_is_bounded_and_runs_off_the_loop`, `test_tooling.py::test_one_tenants_reads_cannot_hold_every_browser_session`, `test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes`, `test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written`
+- Tests: `test_tooling.py`: `test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole`, `test_a_page_search_is_bounded_and_runs_off_the_loop`, `test_one_tenants_reads_cannot_hold_every_browser_session`, `test_the_document_is_cut_in_the_browser_whatever_its_page_changes`, `test_what_is_kept_of_a_page_is_bounded_however_it_is_written`
 - Closed gaps: GAP-192 (high), GAP-194 (medium)
 - Mutants: M-TOL10-01 to M-TOL10-09
 
@@ -120,7 +120,7 @@ What a page that a Run opens may cost has a bound that the platform sets: the do
 What the server of a tenant's registration sends has a bound that the platform sets: each response is bounded in bytes while it is read and is not decompressed, the tools that a server lists are bounded together, and what is past a bound is neither kept nor given to a model, which is told in a fixed line.
 
 - Code: `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::_BoundedStream`, `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpOutboundTransport`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::refused_result`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_discover_all_tools`
-- Tests: `test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so`, `test_tooling.py::test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read`, `test_tooling.py::test_a_tool_list_is_bounded_page_by_page_and_as_a_whole`
+- Tests: `test_tooling.py`: `test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so`, `test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read`, `test_a_tool_list_is_bounded_page_by_page_and_as_a_whole`
 - Closed gaps: GAP-193 (high)
 - Mutants: M-TOL11-01 to M-TOL11-05
 
@@ -129,7 +129,7 @@ What the server of a tenant's registration sends has a bound that the platform s
 Disabling a registration takes its tools from the calls that follow and leaves no Run without an outcome: a model is not offered them, a call that names one is refused like any tool the Assistant does not have, and the Run goes on without the server.
 
 - Code: `apps/core/src/api/entities_api/cache/assistant_cache.py::retrieve`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::build_runtime_executors`, `apps/core/src/api/entities_api/services/mcp_tool_config.py::disabled_mcp_tool_names`
-- Tests: `test_coding_outside.py::test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none`
+- Tests: `test_coding_outside.py`: `test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none`
 - Closed gaps: GAP-195 (medium)
 - Mutants: M-TOL12-01, M-TOL12-02
 
@@ -138,7 +138,7 @@ Disabling a registration takes its tools from the calls that follow and leaves n
 A model-directed web read passes the outbound policy on every request it makes, the first navigation, its redirects and the page's own requests included: it reaches only public addresses, each origin over connections pinned for the whole read to the address that was checked, and never internal, loopback or metadata addresses. The browser that renders the page has no network of its own and no UDP of its own either: the page gets neither WebRTC nor a window in which to find it, and no other page gets anything. In gateway mode each of those requests leaves through the agent egress plane (INV-GWY-01), and the browser shares a network only with Core's API (INV-GWY-06).
 
 - Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`, `apps/core/src/api/entities_api/services/agent_egress_client.py::route`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress`, `apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_public_destination`
-- Tests: `test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address`, `test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`, `test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane`, `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_page_cannot_send_udp_from_the_browser`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`
+- Tests: `test_outbound_gateway.py`: `test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address`, `test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`, `test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane`; `test_tooling.py`: `test_a_model_directed_web_read_passes_the_outbound_policy`, `test_a_page_cannot_send_udp_from_the_browser`, `test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_no_request_of_a_public_page_reaches_an_internal_address`
 - Closed gaps: GAP-04 (critical), GAP-60 (medium)
 - Mutants: M-TOL-11 to M-TOL-23
 
@@ -147,7 +147,7 @@ A model-directed web read passes the outbound policy on every request it makes, 
 The operator's contact that automated reads of sec.gov declare is sent to sec.gov hosts and to no other: the headers that depend on the host are chosen again for every hop of a redirect.
 
 - Code: `apps/core/src/api/entities_api/services/web_reader.py::_hop_headers`, `apps/core/src/api/entities_api/services/web_egress.py::fetch`
-- Tests: `test_tooling.py::test_the_operators_contact_reaches_sec_gov_alone`
+- Tests: `test_tooling.py`: `test_the_operators_contact_reaches_sec_gov_alone`
 - Closed gaps: GAP-199 (low)
 - Mutants: M-TOL13-01, M-TOL13-02
 
@@ -156,7 +156,7 @@ The operator's contact that automated reads of sec.gov declare is sent to sec.go
 A tool list of a tenant's server that cannot be used, such as one with duplicate or empty names, is answered as the server's fault (502 with a fixed text) on look-up and on attach, never as the platform's (500).
 
 - Code: `apps/core/src/api/entities_api/services/mcp_registration_service.py::_usable`
-- Tests: `test_tooling.py::test_a_tool_list_that_cannot_be_used_is_the_servers_fault`
+- Tests: `test_tooling.py`: `test_a_tool_list_that_cannot_be_used_is_the_servers_fault`
 - Closed gaps: GAP-230 (low)
 - Mutants: M-TOL14-01
 
@@ -165,7 +165,7 @@ A tool list of a tenant's server that cannot be used, such as one with duplicate
 A web search goes to the deployment's metasearch service, which takes the words as a parameter: no part of Core builds a search engine's address out of the words of a model.
 
 - Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`
-- Tests: `test_tooling.py::test_core_builds_no_search_engine_address_from_a_models_words`
+- Tests: `test_tooling.py`: `test_core_builds_no_search_engine_address_from_a_models_words`
 - Mutants: M-TOL15-01
 
 ### INV-TOL-16: aggregate WebRead, enforced
@@ -173,7 +173,7 @@ A web search goes to the deployment's metasearch service, which takes the words 
 Every setting that turns on charging for platform tools, names the contact for sec.gov or bounds the wait for a web search is listed, with its default and meaning, in each example environment file that the repository ships.
 
 - Code: `apps/core/.env.example`, `apps/core/env.example`, `packages/platform/projectdavid_platform/.env.example`
-- Tests: `test_tooling.py::test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file`
+- Tests: `test_tooling.py`: `test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file`
 - Mutants: M-TOL16-01
 
 ## Gaps

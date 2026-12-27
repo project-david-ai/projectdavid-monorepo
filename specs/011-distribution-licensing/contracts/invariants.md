@@ -34,7 +34,7 @@ The first command runs the modules that hold this context's proofs, the second a
 Only a license signed by the trust anchor and unexpired is valid, and the unlicensed grace period is finite.
 
 - Code: `packages/platform/projectdavid_platform/license_validator.py::validate_license`
-- Tests: `test_distribution.py::test_a_license_whose_expiry_has_no_time_zone_is_invalid`, `test_distribution.py::test_only_a_license_signed_by_the_trust_anchor_and_unexpired_is_valid`, `test_distribution.py::test_without_a_license_the_grace_period_is_finite`
+- Tests: `test_distribution.py`: `test_a_license_whose_expiry_has_no_time_zone_is_invalid`, `test_only_a_license_signed_by_the_trust_anchor_and_unexpired_is_valid`, `test_without_a_license_the_grace_period_is_finite`
 - Mutants: M-DST-01 to M-DST-03, M-DST-13
 
 ### INV-DST-02: aggregate License, enforced
@@ -42,7 +42,7 @@ Only a license signed by the trust anchor and unexpired is valid, and the unlice
 Runtime configuration cannot replace the trust anchor, and the grace marker cannot extend the grace period: a marker that cannot be read, or that is dated more than a day ahead of the clock, is no grace at all.
 
 - Code: `packages/platform/projectdavid_platform/license_validator.py::_get_public_key`, `packages/platform/projectdavid_platform/license_validator.py::_read_grace_start`, `packages/platform/projectdavid_platform/license_validator.py::validate_license`
-- Tests: `test_distribution.py::test_a_clock_corrected_by_hours_does_not_end_the_grace_period`, `test_distribution.py::test_a_grace_marker_dated_in_the_future_is_no_grace`, `test_distribution.py::test_a_grace_marker_in_the_past_counts_the_period_from_its_date`, `test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace`, `test_distribution.py::test_a_grace_marker_that_is_not_a_file_is_no_grace`, `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`
+- Tests: `test_distribution.py`: `test_a_clock_corrected_by_hours_does_not_end_the_grace_period`, `test_a_grace_marker_dated_in_the_future_is_no_grace`, `test_a_grace_marker_in_the_past_counts_the_period_from_its_date`, `test_a_grace_marker_that_cannot_be_read_is_no_grace`, `test_a_grace_marker_that_is_not_a_file_is_no_grace`, `test_runtime_configuration_cannot_replace_the_license_trust_anchor`
 - Closed gaps: GAP-08 (medium)
 - Mutants: M-DST-04 to M-DST-12
 
@@ -51,7 +51,7 @@ Runtime configuration cannot replace the trust anchor, and the grace marker cann
 The runtime's .env, which holds the deployment's secrets, is readable by its owner alone: it is written so, and one that an earlier release generated is made so. The CLI prints no secret that the operator did not ask to see; an operator's own .env is left as it is.
 
 - Code: `packages/platform/projectdavid_platform/start_orchestration.py::write_env_file`, `packages/platform/projectdavid_platform/start_orchestration.py::restrict_env_file`, `packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator`
-- Tests: `test_distribution.py::test_an_env_that_an_earlier_release_wrote_is_made_its_owners`, `test_distribution.py::test_configure_leaves_env_for_its_owner`, `test_distribution.py::test_the_first_run_writes_env_for_its_owner_and_prints_no_secret`
+- Tests: `test_distribution.py`: `test_an_env_that_an_earlier_release_wrote_is_made_its_owners`, `test_configure_leaves_env_for_its_owner`, `test_the_first_run_writes_env_for_its_owner_and_prints_no_secret`
 - Closed gaps: GAP-217 (medium)
 - Mutants: M-DST03-01 to M-DST03-04
 
@@ -60,7 +60,7 @@ The runtime's .env, which holds the deployment's secrets, is readable by its own
 Every address in a runtime that the platform package generates or upgrades parses, names a port that the stack's service listens on, and gives Core the address of its own API inside the stack.
 
 - Code: `packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator`, `packages/platform/projectdavid_platform/docker-compose.yml`
-- Tests: `test_distribution.py::test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote`, `test_distribution.py::test_every_address_in_a_generated_runtime_works`
+- Tests: `test_distribution.py`: `test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote`, `test_every_address_in_a_generated_runtime_works`
 - Closed gaps: GAP-216 (high)
 - Mutants: M-DST04-01 to M-DST04-03
 

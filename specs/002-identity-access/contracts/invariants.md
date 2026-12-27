@@ -35,7 +35,7 @@ The first command runs the modules that hold this context's proofs, the second a
 An API key secret is stored only as a salted, slow hash (bcrypt). The plaintext is returned once at creation and is never persisted or derivable from the stored row.
 
 - Code: `apps/core/src/api/entities_api/services/api_key_service.py::create_key`, `packages/orm/src/projectdavid_orm/projectdavid_orm/models.py::ApiKey`
-- Tests: `test_iam.py::test_api_key_secret_is_only_stored_as_a_salted_hash`
+- Tests: `test_iam.py`: `test_api_key_secret_is_only_stored_as_a_salted_hash`
 - Mutants: M-IAM-01, M-IAM-02
 
 ### INV-IAM-02: aggregate ApiKey, enforced
@@ -43,7 +43,7 @@ An API key secret is stored only as a salted, slow hash (bcrypt). The plaintext 
 Authentication admits only an active, unexpired key whose full secret verifies against its hash and whose owner has no erasure receipt; it resolves exactly that key's owner.
 
 - Code: `apps/core/src/api/entities_api/dependencies.py::get_api_key`
-- Tests: `test_iam.py::test_authentication_admits_a_valid_key_and_resolves_its_owner`, `test_iam.py::test_authentication_admits_only_active_unexpired_unquarantined_keys`, `test_mysql_meetings.py::test_the_revocation_of_a_key_meets`
+- Tests: `test_iam.py`: `test_authentication_admits_a_valid_key_and_resolves_its_owner`, `test_authentication_admits_only_active_unexpired_unquarantined_keys`; `test_mysql_meetings.py`: `test_the_revocation_of_a_key_meets`
 - Mutants: M-IAM-03 to M-IAM-06
 
 ### INV-IAM-03: aggregate ApiKey, enforced
@@ -51,7 +51,7 @@ Authentication admits only an active, unexpired key whose full secret verifies a
 Protected (service) keys are never created, listed, revealed or revoked through self-service key management.
 
 - Code: `apps/core/src/api/entities_api/services/api_key_service.py::ApiKeyService`
-- Tests: `test_iam.py::test_user_key_management_never_creates_lists_reveals_or_revokes_protected_keys`
+- Tests: `test_iam.py`: `test_user_key_management_never_creates_lists_reveals_or_revokes_protected_keys`
 - Mutants: M-IAM-07 to M-IAM-10
 
 ### INV-IAM-04: aggregate User, enforced
@@ -59,7 +59,7 @@ Protected (service) keys are never created, listed, revealed or revoked through 
 A user with an erasure receipt (pending or complete) admits no mutation (409), an unknown user is not found (404), and every mutation path takes this fence in its own transaction, also for a user that it names, as a thread participant or a share target. A scratchpad note, which Redis holds, is checked before and after its write. The engine's own write of a reply ends admitted work. The end of work admitted before the quarantine is not new work: an ingestion worker's acknowledgement and an inference attempt's terminal observation or proven recovery are still recorded while erasure is pending, and erasure waits for them (PI-18).
 
 - Code: `apps/core/src/api/entities_api/services/erasure_state.py::require_mutable_user`, `apps/core/src/api/entities_api/services/erasure_state.py::fence_write`, `apps/core/src/api/entities_api/services/scratchpad_service.py::_keep_unless_erasing`
-- Tests: `test_iam.py::test_a_user_with_an_erasure_receipt_admits_no_mutation`, `test_iam.py::test_an_account_under_erasure_is_not_named_by_another_accounts_write`, `test_iam.py::test_an_unknown_user_is_not_found_and_a_clean_user_is_mutable`, `test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted`, `test_iam.py::test_nothing_stays_that_is_written_to_a_scratchpad_of_an_account_under_erasure`, `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_mysql_meetings.py::test_a_deletion_begins_while_an_application_asks_for_the_account`, `test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works`
+- Tests: `test_iam.py`: `test_a_user_with_an_erasure_receipt_admits_no_mutation`, `test_an_account_under_erasure_is_not_named_by_another_accounts_write`, `test_an_unknown_user_is_not_found_and_a_clean_user_is_mutable`, `test_no_write_of_an_account_under_erasure_is_admitted`, `test_nothing_stays_that_is_written_to_a_scratchpad_of_an_account_under_erasure`; `test_inference_accounting.py`: `test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`; `test_mysql_meetings.py`: `test_a_deletion_begins_while_an_application_asks_for_the_account`, `test_a_deletion_begins_while_its_owner_works`
 - Closed gaps: GAP-157 (medium)
 - Mutants: M-IAM-11, M-IAM-12, M-IAM-44, M-IAM04-01 to M-IAM04-07
 
@@ -68,7 +68,7 @@ A user with an erasure receipt (pending or complete) admits no mutation (409), a
 An erasure receipt is keyed by a domain-separated, versioned SHA-256 of the user id and never stores the user id itself.
 
 - Code: `apps/core/src/api/entities_api/services/erasure_state.py::subject_hash`
-- Tests: `test_iam.py::test_erasure_receipt_key_is_a_domain_separated_sha256`
+- Tests: `test_iam.py`: `test_erasure_receipt_key_is_a_domain_separated_sha256`
 - Mutants: M-IAM-13
 
 ### INV-IAM-17: aggregate AccountErasure, partial
@@ -76,7 +76,7 @@ An erasure receipt is keyed by a domain-separated, versioned SHA-256 of the user
 Account erasure removes every stored copy of the owner's files, the versions of a versioned store included.
 
 - Code: `apps/core/src/api/entities_api/services/user_service.py::_erase_physical_files`
-- Tests: `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings`, `test_knowledge.py::test_erasure_removes_every_version_where_the_deployment_deletes_versions`
+- Tests: `test_knowledge.py`: `test_erasure_leaves_no_version_with_the_default_settings`, `test_erasure_removes_every_version_where_the_deployment_deletes_versions`
 - Gaps: GAP-223 (high)
 - Mutants: M-IAM-58
 
@@ -85,7 +85,7 @@ Account erasure removes every stored copy of the owner's files, the versions of 
 An external identity (provider, provider user id) maps to at most one user.
 
 - Code: `packages/orm/src/projectdavid_orm/projectdavid_orm/models.py::User`
-- Tests: `test_iam.py::test_an_external_identity_maps_to_at_most_one_user`, `test_mysql_meetings.py::test_an_application_asks_for_accounts_twice_at_a_time`
+- Tests: `test_iam.py`: `test_an_external_identity_maps_to_at_most_one_user`; `test_mysql_meetings.py`: `test_an_application_asks_for_accounts_twice_at_a_time`
 - Closed gaps: GAP-78 (medium)
 - Mutants: M-IAM-14, M-IAM-45
 
@@ -94,7 +94,7 @@ An external identity (provider, provider user id) maps to at most one user.
 Only an administrator changes another user, and verification and privilege flags never change through self-service.
 
 - Code: `apps/core/src/api/entities_api/routers/users_router.py::update_user`, `apps/core/src/api/entities_api/serializers.py::UserUpdate`
-- Tests: `test_iam.py::test_a_non_admin_cannot_update_another_user`, `test_iam.py::test_verification_and_privilege_never_change_through_self_service`
+- Tests: `test_iam.py`: `test_a_non_admin_cannot_update_another_user`, `test_verification_and_privilege_never_change_through_self_service`
 - Mutants: M-IAM-15, M-IAM-16, M-IAM-18 to M-IAM-21
 
 ### INV-IAM-08: aggregate User, enforced
@@ -102,7 +102,7 @@ Only an administrator changes another user, and verification and privilege flags
 A tenant cannot learn whether another tenant's resource exists: a foreign id answers exactly like a missing id (404, in the same words), on every read, change and use of it. Only someone who can already see the resource (a participant of a thread, a user an assistant is shared with) is told 403 when it is not theirs to change, and nobody who has not authenticated is told whether an id exists.
 
 - Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/runs_service.py::_assert_assistant_access`, `apps/core/src/api/entities_api/services/assistant_access.py::assert_assistant_access`, `apps/core/src/api/entities_api/services/message_service.py::_assert_may_name_assistant`, `apps/core/src/api/entities_api/services/threads_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/threads_service.py::_is_reader`, `apps/core/src/api/entities_api/services/message_service.py::_assert_thread_owner`, `apps/core/src/api/entities_api/services/message_service.py::_assert_message_owner`, `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/native_execution_service.py::assert_assistant_access`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_assert_assistant_owner`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/inference_router.py::completions`, `packages/services/src/projectdavid_services/services/file_service.py::_owned_by`
-- Tests: `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`, `test_coding_agent.py::test_only_the_runs_owner_follows_its_stream`, `test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_execution_authority_boundaries.py::test_a_message_names_only_an_assistant_its_writer_may_use`, `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id`, `test_iam.py::test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_one`, `test_iam.py::test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists`, `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`, `test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access`
+- Tests: `test_assistants.py`: `test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`; `test_coding_agent.py`: `test_only_the_runs_owner_follows_its_stream`; `test_conversation.py`: `test_messages_are_read_and_written_only_by_the_thread_owner`, `test_only_the_thread_owner_changes_or_deletes_a_thread`; `test_execution_authority_boundaries.py`: `test_a_message_names_only_an_assistant_its_writer_may_use`; `test_iam.py`: `test_cross_tenant_access_is_indistinguishable_from_a_missing_id`, `test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_one`, `test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists`; `test_knowledge.py`: `test_a_foreign_file_answers_exactly_like_a_missing_one`; `test_runs.py`: `test_every_run_route_acts_for_the_caller_it_authenticated`, `test_only_the_owner_reads_patches_or_cancels_a_run`, `test_run_admission_requires_thread_ownership_and_assistant_access`
 - Closed gaps: GAP-10 (medium)
 - Mutants: M-IAM-28 to M-IAM-43, M-IAM-90
 
@@ -111,7 +111,7 @@ A tenant cannot learn whether another tenant's resource exists: a foreign id ans
 A permitted profile update is persisted or rejected, never acknowledged and dropped.
 
 - Code: `apps/core/src/api/entities_api/routers/users_router.py::update_user`, `apps/core/src/api/entities_api/serializers.py::UserUpdate`, `apps/core/src/api/entities_api/services/user_service.py::update_user`
-- Tests: `test_iam.py::test_a_field_the_profile_does_not_have_is_refused_not_dropped`, `test_iam.py::test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped`, `test_iam.py::test_a_value_longer_than_its_column_is_refused_not_cut`, `test_iam.py::test_an_administrator_changes_an_email_and_a_new_address_is_unverified`, `test_iam.py::test_every_profile_field_a_user_may_send_is_stored`, `test_iam.py::test_the_service_refuses_a_field_that_is_not_a_profile_column`
+- Tests: `test_iam.py`: `test_a_field_the_profile_does_not_have_is_refused_not_dropped`, `test_a_permitted_profile_update_is_persisted_or_rejected_never_dropped`, `test_a_value_longer_than_its_column_is_refused_not_cut`, `test_an_administrator_changes_an_email_and_a_new_address_is_unverified`, `test_every_profile_field_a_user_may_send_is_stored`, `test_the_service_refuses_a_field_that_is_not_a_profile_column`
 - Closed gaps: GAP-05 (medium)
 - Mutants: M-IAM-17, M-IAM-22 to M-IAM-27
 
@@ -120,7 +120,7 @@ A permitted profile update is persisted or rejected, never acknowledged and drop
 A key sent as `Authorization: Bearer` is accepted only on the OpenAI-compatible routes, and there it passes the one key check (hash, expiry, the erasure fence, the kind of key); a request that sends a key in both headers must send the same key; every refused key gets one fixed answer, and a read-only key may list the models but not ask for a completion.
 
 - Code: `apps/core/src/api/entities_api/routers/openai_compat_router.py::presented_key`, `apps/core/src/api/entities_api/routers/openai_compat_router.py::authenticate`, `apps/core/src/api/entities_api/dependencies.py::get_api_key`
-- Tests: `test_openai_compat.py::test_a_bearer_is_read_only_on_the_new_routes_and_both_headers_must_agree`, `test_openai_compat.py::test_a_messages_request_is_checked_and_refused_like_a_completion`, `test_openai_compat.py::test_a_read_only_key_lists_models_and_is_refused_completions`, `test_openai_compat.py::test_every_refused_key_gets_the_same_answer`
+- Tests: `test_openai_compat.py`: `test_a_bearer_is_read_only_on_the_new_routes_and_both_headers_must_agree`, `test_a_messages_request_is_checked_and_refused_like_a_completion`, `test_a_read_only_key_lists_models_and_is_refused_completions`, `test_every_refused_key_gets_the_same_answer`
 - Mutants: M-IAM10-01 to M-IAM10-04
 
 ### INV-IAM-11: aggregate ApiKey, enforced
@@ -128,7 +128,7 @@ A key sent as `Authorization: Bearer` is accepted only on the OpenAI-compatible 
 The check of a presented key holds up no other request. Its hash and its statements run in a worker thread and never on the event loop, which serves every request and every stream of the process; no coroutine of Core computes the hash of a key. At most as many checks run at once as the host has processors, and never more than eight; a request that waits for its check holds no database connection and no place among the threads that routes and Runs share.
 
 - Code: `apps/core/src/api/entities_api/dependencies.py::get_api_key`, `apps/core/src/api/entities_api/dependencies.py::_check_api_key`, `apps/core/src/api/entities_api/dependencies.py::_key_check_limiter`
-- Tests: `test_iam.py::test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest`, `test_iam.py::test_another_request_is_answered_while_a_key_is_checked`, `test_iam.py::test_no_coroutine_of_core_computes_the_hash_of_a_key`, `test_iam.py::test_no_part_of_a_key_check_runs_on_the_event_loop`
+- Tests: `test_iam.py`: `test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest`, `test_another_request_is_answered_while_a_key_is_checked`, `test_no_coroutine_of_core_computes_the_hash_of_a_key`, `test_no_part_of_a_key_check_runs_on_the_event_loop`
 - Closed gaps: GAP-77 (medium)
 - Mutants: M-IAM11-01 to M-IAM11-06
 
@@ -137,7 +137,7 @@ The check of a presented key holds up no other request. Its hash and its stateme
 The hash of the service's own key is computed once. The one key that Core's own services present (`ADMIN_API_KEY`, which the sandbox service sends for every command of a coding Run) is compared with the value in the environment of the process once it was found to match the stored hash; when either of the two is replaced, the hash is computed again. Every other key is checked against its hash at every request, and nothing of it is kept. What else decides about a key is read from the database at every request, for the service's own key as for any other: the row behind its prefix, whether it is active, its expiry, the erasure fence and its kind (INV-IAM-02).
 
 - Code: `apps/core/src/api/entities_api/dependencies.py::_is_key_of`, `apps/core/src/api/entities_api/dependencies.py::_check_api_key`
-- Tests: `test_iam.py::test_a_change_of_the_services_own_key_counts_at_the_next_request`, `test_iam.py::test_nothing_but_the_services_own_key_is_let_in_without_its_hash`, `test_iam.py::test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time`
+- Tests: `test_iam.py`: `test_a_change_of_the_services_own_key_counts_at_the_next_request`, `test_nothing_but_the_services_own_key_is_let_in_without_its_hash`, `test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time`
 - Closed gaps: GAP-83 (medium)
 - Mutants: M-IAM12-01 to M-IAM12-08
 
@@ -146,7 +146,7 @@ The hash of the service's own key is computed once. The one key that Core's own 
 An erasure that began can complete once the account's own work has ended: no record of another account holds it open. A Run that another account made on an assistant or a thread of the erased account, also after the share was taken back, keeps its record, without the tool declarations and resources that it had copied from an assistant that goes.
 
 - Code: `apps/core/src/api/entities_api/services/account_erasure.py::erase_user`, `apps/core/src/api/entities_api/services/erasure_content.py::erase_shared_content`
-- Tests: `test_erasure_content.py::test_a_run_of_another_account_on_the_owners_thread_holds_no_erasure_open`, `test_erasure_content.py::test_an_erasure_completes_although_another_account_ran_the_shared_assistant`
+- Tests: `test_erasure_content.py`: `test_a_run_of_another_account_on_the_owners_thread_holds_no_erasure_open`, `test_an_erasure_completes_although_another_account_ran_the_shared_assistant`
 - Closed gaps: GAP-150 (high)
 - Mutants: M-IAM13-01 to M-IAM13-03
 
@@ -155,7 +155,7 @@ An erasure that began can complete once the account's own work has ended: no rec
 A read of a thread tells a caller no profile but their own: every other participant is shown by id alone, so naming a user's id in a thread tells nobody that user's email address or name.
 
 - Code: `apps/core/src/api/entities_api/services/threads_service.py::_create_thread_read_detailed`
-- Tests: `test_erasure_content.py::test_naming_a_user_in_a_thread_tells_nobody_their_email_or_name`
+- Tests: `test_erasure_content.py`: `test_naming_a_user_in_a_thread_tells_nobody_their_email_or_name`
 - Closed gaps: GAP-154 (high)
 - Mutants: M-IAM14-01
 
@@ -164,7 +164,7 @@ A read of a thread tells a caller no profile but their own: every other particip
 No flow that takes an external identity, a verified email address included, returns a credential of an administrator or changes an administrator's account: provisioning answers 409.
 
 - Code: `apps/core/src/api/entities_api/services/admin_provisioning_service.py::ensure_user_api_key`
-- Tests: `test_iam.py::test_provisioning_never_gives_the_credential_of_an_administrator`
+- Tests: `test_iam.py`: `test_provisioning_never_gives_the_credential_of_an_administrator`
 - Closed gaps: GAP-158 (medium)
 - Mutants: M-IAM15-01
 
@@ -173,7 +173,7 @@ No flow that takes an external identity, a verified email address included, retu
 After an erasure nobody can read, or send to a model, what only the erased account wrote. Its messages, the replies and tool outputs of its Runs, the metadata and tool resources of its threads and its assistants, shared or not, are removed. A thread that another account takes part in, wrote in or ran on is kept with the other accounts' messages, managed by nobody (INV-CNV-01), and the retention purge takes it a stated time after the erasure, not after the thread was made. No history of a thread that it took from is kept in Redis.
 
 - Code: `apps/core/src/api/entities_api/services/erasure_content.py::holdings`, `apps/core/src/api/entities_api/services/erasure_content.py::erase_shared_content`, `apps/core/src/api/entities_api/services/account_erasure.py::erase_user`, `apps/core/src/api/entities_api/services/message_service.py::submit_tool_output_internal`, `apps/core/src/api/entities_api/services/native_execution_service.py::submit_tool_output`, `apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_orphaned_threads`
-- Tests: `test_erasure_content.py::test_a_kept_thread_holds_nothing_that_only_the_erased_account_wrote`, `test_erasure_content.py::test_a_kept_thread_is_purged_a_stated_time_after_the_erasure`, `test_erasure_content.py::test_an_erasure_completes_although_another_account_ran_the_shared_assistant`, `test_erasure_content.py::test_the_purge_passes_over_batches_of_threads_that_are_not_due`, `test_erasure_content.py::test_the_tool_outputs_of_an_erased_accounts_runs_leave_another_accounts_thread`, `test_erasure_content.py::test_the_tool_outputs_that_core_writes_record_their_run`, `test_prompt_cache.py::test_a_tool_message_of_a_chat_records_its_run`, `test_prompt_cache.py::test_an_erasure_fences_the_histories_that_it_takes_from`
+- Tests: `test_erasure_content.py`: `test_a_kept_thread_holds_nothing_that_only_the_erased_account_wrote`, `test_a_kept_thread_is_purged_a_stated_time_after_the_erasure`, `test_an_erasure_completes_although_another_account_ran_the_shared_assistant`, `test_the_purge_passes_over_batches_of_threads_that_are_not_due`, `test_the_tool_outputs_of_an_erased_accounts_runs_leave_another_accounts_thread`, `test_the_tool_outputs_that_core_writes_record_their_run`; `test_prompt_cache.py`: `test_a_tool_message_of_a_chat_records_its_run`, `test_an_erasure_fences_the_histories_that_it_takes_from`
 - Closed gaps: GAP-159 (high)
 - Mutants: M-IAM16-01 to M-IAM16-10
 
@@ -182,7 +182,7 @@ After an erasure nobody can read, or send to a model, what only the erased accou
 Account erasure starts with a durable quarantine: one idempotent transaction writes the pending receipt and revokes every key (protected ones included) without deleting data, after which authentication, run admission, ledger admission and accounting all refuse new work for that account while other tenants are unaffected.
 
 - Code: `apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure`, `apps/core/src/api/entities_api/dependencies.py::get_api_key`
-- Tests: `test_iam.py::test_erasure_first_quarantines_the_account_and_fences_every_admission_path`, `test_mysql_meetings.py::test_a_deletion_begins_while_an_application_asks_for_the_account`, `test_mysql_meetings.py::test_a_deletion_begins_while_its_owner_works`, `test_mysql_meetings.py::test_a_deletion_meets_the_revocation_of_a_provider_key`, `test_mysql_meetings.py::test_a_deletion_that_was_asked_for_twice_begins`, `test_mysql_meetings.py::test_the_deletions_of_two_accounts_begin`, `test_mysql_meetings.py::test_two_deletions_meet`
+- Tests: `test_iam.py`: `test_erasure_first_quarantines_the_account_and_fences_every_admission_path`; `test_mysql_meetings.py`: `test_a_deletion_begins_while_an_application_asks_for_the_account`, `test_a_deletion_begins_while_its_owner_works`, `test_a_deletion_meets_the_revocation_of_a_provider_key`, `test_a_deletion_that_was_asked_for_twice_begins`, `test_the_deletions_of_two_accounts_begin`, `test_two_deletions_meet`
 - Closed gaps: GAP-78 (medium)
 - Mutants: M-PI02-01 to M-PI02-04
 
@@ -191,7 +191,7 @@ Account erasure starts with a durable quarantine: one idempotent transaction wri
 Account erasure deletes nothing while an inference call admitted before its quarantine has not ended. An attempt of the account that is reserved or streaming keeps the receipt pending (409), in any process; a managed call that runs on after its caller left keeps its owner active in its own process until it has recorded its end and its request to settle has returned. Such an attempt may record its terminal observation while erasure is pending, or be closed by an operator with proof that its call cannot run (PI-04); a retry then completes and the records go with the account. Other tenants' attempts neither block nor go.
 
 - Code: `apps/core/src/api/entities_api/services/inference_usage_service.py::require_inference_drain`, `apps/core/src/api/entities_api/services/inference_usage_service.py::InferenceUsageService`, `apps/core/src/api/entities_api/services/account_erasure.py::erase_user`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_ManagedCall`, `apps/core/src/api/entities_api/services/request_activity.py::RequestActivityRegistry`
-- Tests: `test_inference_accounting.py::test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`, `test_mysql_meetings.py::test_a_deletion_meets_the_end_of_a_model_call`, `test_openai_compat.py::test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence`, `test_openai_compat.py::test_erasure_waits_until_a_finished_managed_call_has_settled`
+- Tests: `test_inference_accounting.py`: `test_erasure_deletes_nothing_until_every_attempt_has_ended_or_is_closed_with_proof`; `test_mysql_meetings.py`: `test_a_deletion_meets_the_end_of_a_model_call`; `test_openai_compat.py`: `test_erasure_waits_for_a_managed_call_whose_caller_left_and_keeps_its_evidence`, `test_erasure_waits_until_a_finished_managed_call_has_settled`
 - Closed gaps: GAP-50 (medium)
 - Mutants: M-PI18-01 to M-PI18-08
 

@@ -94,8 +94,10 @@ def _ids(answer):
 
 @pytest.mark.parametrize(
     "order, pages",
-    [("asc", [["t_0", "t_1"], ["t_2", "t_3"], ["t_4"]]),
-     ("desc", [["t_4", "t_3"], ["t_2", "t_1"], ["t_0"]])],
+    [
+        ("asc", [["t_0", "t_1"], ["t_2", "t_3"], ["t_4"]]),
+        ("desc", [["t_4", "t_3"], ["t_2", "t_1"], ["t_0"]]),
+    ],
 )
 def test_the_message_list_is_paged_to_its_end(sessions, client, order, pages):
     _thread(sessions, "t", roles=["user"] * 5)

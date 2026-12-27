@@ -35,7 +35,7 @@ The first command runs the modules that hold this context's proofs, the second a
 Epochs are numbered per run, a terminal epoch is never reused (a new attempt is explicit), and a delegated run shares its root run's owner.
 
 - Code: `apps/core/src/api/entities_api/services/execution_ledger_service.py::reserve_epoch`
-- Tests: `test_execution_ledger.py::test_a_delegated_run_shares_its_roots_owner`, `test_execution_ledger.py::test_epochs_are_numbered_per_run_and_a_terminal_epoch_is_never_reused`
+- Tests: `test_execution_ledger.py`: `test_a_delegated_run_shares_its_roots_owner`, `test_epochs_are_numbered_per_run_and_a_terminal_epoch_is_never_reused`
 - Mutants: M-LED-01, M-LED-02
 
 ### INV-LED-02: aggregate ExecutionEpoch, enforced
@@ -43,7 +43,7 @@ Epochs are numbered per run, a terminal epoch is never reused (a new attempt is 
 An epoch's terminal outcome is written once; a different outcome is a conflict.
 
 - Code: `apps/core/src/api/entities_api/services/execution_ledger_service.py::ExecutionLedgerService`
-- Tests: `test_execution_ledger.py::test_an_epochs_terminal_outcome_is_written_once`
+- Tests: `test_execution_ledger.py`: `test_an_epochs_terminal_outcome_is_written_once`
 - Mutants: M-LED-03
 
 ### INV-LED-03: aggregate ExecutionActor, enforced
@@ -51,7 +51,7 @@ An epoch's terminal outcome is written once; a different outcome is a conflict.
 An actor slot has one role and one lifecycle policy, and a retired slot is never recycled.
 
 - Code: `apps/core/src/api/entities_api/services/execution_ledger_service.py::ExecutionLedgerService`
-- Tests: `test_execution_ledger.py::test_an_actor_slot_has_one_role_and_lifecycle_and_is_never_recycled`
+- Tests: `test_execution_ledger.py`: `test_an_actor_slot_has_one_role_and_lifecycle_and_is_never_recycled`
 - Mutants: M-LED-04, M-LED-05
 
 ### INV-LED-04: aggregate ExecutionActor, enforced
@@ -59,7 +59,7 @@ An actor slot has one role and one lifecycle policy, and a retired slot is never
 An actor's identity snapshot (assistant) is write-once.
 
 - Code: `apps/core/src/api/entities_api/services/execution_ledger_service.py::ExecutionLedgerService`
-- Tests: `test_execution_ledger.py::test_an_actors_identity_snapshot_is_write_once`
+- Tests: `test_execution_ledger.py`: `test_an_actors_identity_snapshot_is_write_once`
 - Mutants: M-LED-06
 
 ### INV-LED-05: aggregate ExecutionEvent, enforced
@@ -67,7 +67,7 @@ An actor's identity snapshot (assistant) is write-once.
 Events of an epoch form a hash chain: each record digest covers the event and its predecessor's digest, so any alteration is detectable against a trusted anchor. The product publishes the head of every active chain outside the database and ships a verifier that recomputes a chain and compares it with the anchors it collected.
 
 - Code: `apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event`, `apps/core/src/api/entities_api/services/execution_ledger_service.py::event_record_digest`, `apps/core/src/api/entities_api/services/execution_ledger_integrity.py::anchor_epoch_heads`, `apps/core/src/api/entities_api/services/execution_ledger_integrity.py::verify_epoch_chain`, `apps/core/src/api/entities_api/daemons/anchor_execution_ledger.py`, `apps/core/src/api/entities_api/daemons/verify_execution_ledger.py`, `apps/core/docker/api/supervisord.conf`
-- Tests: `test_execution_ledger.py::test_a_failed_publication_leaves_the_window_open_and_a_cycle_resumes_where_the_last_ended`, `test_execution_ledger.py::test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused`, `test_execution_ledger.py::test_anchoring_publishes_the_head_of_each_recently_active_epoch`, `test_execution_ledger.py::test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused`, `test_execution_ledger.py::test_events_form_a_verifiable_per_epoch_hash_chain`, `test_execution_ledger.py::test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short`, `test_execution_ledger.py::test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it`, `test_execution_ledger.py::test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer`, `test_execution_ledger.py::test_the_verifier_accepts_every_chain_the_service_writes`, `test_execution_ledger.py::test_the_verifier_names_the_event_that_was_edited_or_removed`, `test_execution_ledger.py::test_the_verify_command_reports_what_it_finds_and_exits_accordingly`
+- Tests: `test_execution_ledger.py`: `test_a_failed_publication_leaves_the_window_open_and_a_cycle_resumes_where_the_last_ended`, `test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused`, `test_anchoring_publishes_the_head_of_each_recently_active_epoch`, `test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused`, `test_events_form_a_verifiable_per_epoch_hash_chain`, `test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short`, `test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it`, `test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer`, `test_the_verifier_accepts_every_chain_the_service_writes`, `test_the_verifier_names_the_event_that_was_edited_or_removed`, `test_the_verify_command_reports_what_it_finds_and_exits_accordingly`
 - Closed gaps: GAP-17 (medium)
 - Mutants: M-LED-07, M-LED-08, M-LED-14 to M-LED-36
 
@@ -76,7 +76,7 @@ Events of an epoch form a hash chain: each record digest covers the event and it
 Events carry only allow-listed scalar details and opaque evidence references (no URLs or signed tokens), normalised and retained by evidence class.
 
 - Code: `apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event`
-- Tests: `test_execution_ledger.py::test_event_evidence_is_normalised_and_retained_by_class`, `test_execution_ledger.py::test_events_carry_only_allow_listed_scalar_evidence`
+- Tests: `test_execution_ledger.py`: `test_event_evidence_is_normalised_and_retained_by_class`, `test_events_carry_only_allow_listed_scalar_evidence`
 - Mutants: M-LED-09, M-LED-10
 
 ### INV-LED-07: aggregate RunDelegation, enforced
@@ -84,7 +84,7 @@ Events carry only allow-listed scalar details and opaque evidence references (no
 A delegation links an Action of the parent run to a different child run under the same root and owner.
 
 - Code: `apps/core/src/api/entities_api/services/execution_ledger_service.py::link_delegation`
-- Tests: `test_execution_ledger.py::test_a_delegation_links_a_parent_action_to_a_child_run_under_the_same_root`
+- Tests: `test_execution_ledger.py`: `test_a_delegation_links_a_parent_action_to_a_child_run_under_the_same_root`
 - Mutants: M-LED-11, M-LED-12
 
 ### INV-LED-08: aggregate ExecutionEpoch, enforced
@@ -92,7 +92,7 @@ A delegation links an Action of the parent run to a different child run under th
 New execution is refused for an owner under erasure.
 
 - Code: `apps/core/src/api/entities_api/services/execution_ledger_service.py::_require_admissible_owner`
-- Tests: `test_execution_ledger.py::test_new_execution_is_fenced_for_an_owner_under_erasure`
+- Tests: `test_execution_ledger.py`: `test_new_execution_is_fenced_for_an_owner_under_erasure`
 - Mutants: M-LED-13
 
 ### PI-05: process across runs, ledger, enforced
@@ -100,7 +100,7 @@ New execution is refused for an owner under erasure.
 Reconciliation classifies run and ledger state without treating inactivity as proof of termination, and repairs only runs whose canonical status is already terminal.
 
 - Code: `apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py::classify`, `apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py::reconcile_terminal`
-- Tests: `test_execution_ledger.py::test_reconciliation_classifies_without_treating_inactivity_as_proof`, `test_execution_ledger.py::test_reconciliation_repairs_only_terminal_runs_and_never_touches_live_ones`
+- Tests: `test_execution_ledger.py`: `test_reconciliation_classifies_without_treating_inactivity_as_proof`, `test_reconciliation_repairs_only_terminal_runs_and_never_touches_live_ones`
 - Mutants: M-PI05-01, M-PI05-02
 
 ### PI-07: process across identity, runs, ledger, enforced
@@ -108,7 +108,7 @@ Reconciliation classifies run and ledger state without treating inactivity as pr
 Execution lineage is readable only by the owner of the run, resolved to its root.
 
 - Code: `apps/core/src/api/entities_api/routers/runs_router.py::_ledger_owned_root`
-- Tests: `test_execution_ledger.py::test_execution_lineage_is_readable_only_by_its_owner`
+- Tests: `test_execution_ledger.py`: `test_execution_lineage_is_readable_only_by_its_owner`
 - Mutants: M-PI07-01
 
 ### PI-22: process across ledger, runs, harness, coding, accounting, enforced
@@ -116,7 +116,7 @@ Execution lineage is readable only by the owner of the run, resolved to its root
 The writers of one Run's record take turns at the Run's row, each from a process of its own: the engine (its turns, Actions and checkpoints), a client (an Action, an answer), the owner (a cancel, a decision), another worker that takes the Run over, the recovery program, the sandbox's reports, the claim of a model call and the workers of a research tree. Each first asks the database for what is committed, because MySQL's default shows a transaction the rows as they were at its first read, also after it has waited, and locks the gap where a row that it did not find would go. Each takes the rows it needs in one order, the owner's, the thread's, the Run's (a research worker's before its root's) and the attempt's, and any other only with the row above it in its hands; so no two wait for each other, and none fails because another Run's writer is at work. What a writer decides it decides once the Run's row is its own: two workers that ask for a Run get one attempt between them, the engine begins no Action in a Run that has ended, the same answer from two callers is recorded once and one that comes after the Run's end is not, a cancel ends the attempt and the Actions that began before it, and the budget of a research tree, counted under its root's row, holds whatever its workers do at one moment. The owner's write of a Run's metadata takes the Run's row the same way, so that it keeps what the engine wrote there.
 
 - Code: `apps/core/src/api/entities_api/db/isolation.py::read_committed`, `apps/core/src/api/entities_api/harness/recorder.py::lock_run`, `apps/core/src/api/entities_api/harness/hooks.py::lock_action`, `apps/core/src/api/entities_api/harness/hooks.py::action_created`, `apps/core/src/api/entities_api/harness/session.py::HarnessSession`, `apps/core/src/api/entities_api/harness/session.py::_open`, `apps/core/src/api/entities_api/services/execution_ledger_service.py::ExecutionLedgerService`, `apps/core/src/api/entities_api/services/actions_service.py::ActionService`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/services/coding_approval.py::decide`, `apps/core/src/api/entities_api/services/coding_approval.py::close_wait`, `apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService`, `apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py::ExecutionLifecycleReconciler`, `apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close`, `apps/core/src/api/entities_api/clients/inference_usage_persistence.py::DurableInferenceAccounting`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::record_coding_session_event`
-- Tests: `test_mysql_meetings.py::test_a_write_to_a_run_meets_itself`, `test_mysql_meetings.py::test_a_writer_of_a_run_meets_another_worker`, `test_mysql_meetings.py::test_a_writer_of_a_run_meets_the_owners_cancel`, `test_mysql_meetings.py::test_the_first_writes_of_two_runs_meet`, `test_mysql_meetings.py::test_two_workers_start_two_runs`, `test_mysql_run_claim.py::test_the_owners_metadata_write_keeps_what_the_engine_writes_meanwhile`, `test_run_record_locks.py::test_a_cancel_closes_the_action_that_began_while_it_waited`, `test_run_record_locks.py::test_a_cancel_ends_the_attempt_that_began_while_it_waited`, `test_run_record_locks.py::test_a_failure_that_waited_for_the_cancel_is_not_written`, `test_run_record_locks.py::test_a_session_that_opened_while_its_run_was_cancelled_is_not_recorded`, `test_run_record_locks.py::test_a_worker_that_starts_a_run_takes_its_row_first`, `test_run_record_locks.py::test_a_worker_that_waited_for_a_cancel_gets_no_session`, `test_run_record_locks.py::test_a_write_that_waited_for_a_takeover_is_refused`, `test_run_record_locks.py::test_an_answer_that_waited_for_the_cancel_is_not_recorded`, `test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order`, `test_run_record_locks.py::test_no_transaction_of_core_writes_to_a_runs_record_without_the_request`, `test_run_record_locks.py::test_one_answer_from_two_callers_is_recorded_once`, `test_run_record_locks.py::test_the_engine_begins_no_action_after_the_cancel_it_waited_for`, `test_run_record_locks.py::test_the_owners_metadata_write_takes_the_runs_row_first`, `test_run_record_locks.py::test_two_workers_that_ask_for_a_run_get_one_attempt`
+- Tests: `test_mysql_meetings.py`: `test_a_write_to_a_run_meets_itself`, `test_a_writer_of_a_run_meets_another_worker`, `test_a_writer_of_a_run_meets_the_owners_cancel`, `test_the_first_writes_of_two_runs_meet`, `test_two_workers_start_two_runs`; `test_mysql_run_claim.py`: `test_the_owners_metadata_write_keeps_what_the_engine_writes_meanwhile`; `test_run_record_locks.py`: `test_a_cancel_closes_the_action_that_began_while_it_waited`, `test_a_cancel_ends_the_attempt_that_began_while_it_waited`, `test_a_failure_that_waited_for_the_cancel_is_not_written`, `test_a_session_that_opened_while_its_run_was_cancelled_is_not_recorded`, `test_a_worker_that_starts_a_run_takes_its_row_first`, `test_a_worker_that_waited_for_a_cancel_gets_no_session`, `test_a_write_that_waited_for_a_takeover_is_refused`, `test_an_answer_that_waited_for_the_cancel_is_not_recorded`, `test_every_writer_of_a_run_takes_its_rows_in_the_same_order`, `test_no_transaction_of_core_writes_to_a_runs_record_without_the_request`, `test_one_answer_from_two_callers_is_recorded_once`, `test_the_engine_begins_no_action_after_the_cancel_it_waited_for`, `test_the_owners_metadata_write_takes_the_runs_row_first`, `test_two_workers_that_ask_for_a_run_get_one_attempt`
 - Closed gaps: GAP-73 (high), GAP-74 (high), GAP-75 (medium), GAP-78 (medium), GAP-166 (medium)
 - Mutants: M-PI22-01 to M-PI22-37, M-PI22-60, M-PI22-61
 

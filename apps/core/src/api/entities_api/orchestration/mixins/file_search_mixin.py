@@ -15,17 +15,17 @@ from src.api.entities_api.clients.platform_tool_billing_bridge import (
     PlatformToolBillingBridge,
     is_platform_tool_billing_enabled,
 )
+from src.api.entities_api.services.file_search_limits import (
+    TEXT_TOO_MANY_STORES,
+    max_searched_stores,
+    too_many_stores,
+)
 from src.api.entities_api.services.ingestion.text_search import (
     TextSearch,
     query_text_store,
 )
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
-from src.api.entities_api.services.file_search_limits import (
-    TEXT_TOO_MANY_STORES,
-    max_searched_stores,
-    too_many_stores,
-)
 from src.api.entities_api.services.run_settings import run_vector_stores
 from src.api.entities_api.services.tool_invocation_lifecycle import PlatformToolAttempt
 

@@ -34,7 +34,7 @@ The first command runs the modules that hold this context's proofs, the second a
 Only the owner reads, changes, shares or deletes an assistant; a soft-deleted assistant is gone for every user API. An assistant without an owner is managed by nobody and is in nobody's list: a share lets its users run it and never gives them its ownership.
 
 - Code: `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/assistants_service.py::summary_query`, `apps/core/src/api/entities_api/services/assistant_access.py::assert_assistant_access`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_assert_assistant_owner`, `apps/core/migrations/versions/5c2e9a1f7b34_backfill_resource_owners.py::backfill`
-- Tests: `test_assistants.py::test_a_soft_deleted_assistant_is_gone_for_every_user_api`, `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`, `test_erasure_content.py::test_an_assistant_without_an_owner_is_managed_by_nobody`, `test_erasure_content.py::test_the_migration_gives_an_owner_only_where_it_is_certain`
+- Tests: `test_assistants.py`: `test_a_soft_deleted_assistant_is_gone_for_every_user_api`, `test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`; `test_erasure_content.py`: `test_an_assistant_without_an_owner_is_managed_by_nobody`, `test_the_migration_gives_an_owner_only_where_it_is_certain`
 - Closed gaps: GAP-151 (high)
 - Mutants: M-AGT-01, M-AGT01-01, M-AGT01-02
 
@@ -43,7 +43,7 @@ Only the owner reads, changes, shares or deletes an assistant; a soft-deleted as
 A protected (playground) assistant carries its owner's derived id, is reachable only through its owner's protected key and is never manageable through ordinary user APIs.
 
 - Code: `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`
-- Tests: `test_assistants.py::test_a_protected_assistant_is_reachable_only_by_its_owners_protected_key`, `test_assistants.py::test_a_protected_assistant_must_carry_its_owners_derived_id`
+- Tests: `test_assistants.py`: `test_a_protected_assistant_is_reachable_only_by_its_owners_protected_key`, `test_a_protected_assistant_must_carry_its_owners_derived_id`
 - Mutants: M-AGT-02
 
 ### INV-AGT-03: aggregate Assistant, enforced
@@ -51,7 +51,7 @@ A protected (playground) assistant carries its owner's derived id, is reachable 
 Assistant ids are unique and the playground id namespace is reserved. Two requests that arrive together are answered as if one had come after the other: an id that the first took is refused to the second, and a share that both ask for is held once.
 
 - Code: `apps/core/src/api/entities_api/services/assistants_service.py::AssistantService`
-- Tests: `test_assistants.py::test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved`, `test_mysql_meetings.py::test_a_share_asked_for_twice_is_held_once`, `test_mysql_meetings.py::test_two_create_an_assistant_under_one_id`
+- Tests: `test_assistants.py`: `test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved`; `test_mysql_meetings.py`: `test_a_share_asked_for_twice_is_held_once`, `test_two_create_an_assistant_under_one_id`
 - Mutants: M-AGT-03, M-AGT-04, M-AGT03-01, M-AGT03-02
 
 ### INV-AGT-04: aggregate Assistant, enforced
@@ -59,7 +59,7 @@ Assistant ids are unique and the playground id namespace is reserved. Two reques
 MCP-managed tools change only through their MCP registration; a generic update can neither alter nor drop them.
 
 - Code: `apps/core/src/api/entities_api/services/mcp_tool_config.py::merge_user_tools_preserving_managed`
-- Tests: `test_assistants.py::test_a_generic_update_never_alters_or_drops_mcp_managed_tools`
+- Tests: `test_assistants.py`: `test_a_generic_update_never_alters_or_drops_mcp_managed_tools`
 - Mutants: M-AGT-05
 
 ### INV-AGT-05: aggregate Assistant, enforced
@@ -67,7 +67,7 @@ MCP-managed tools change only through their MCP registration; a generic update c
 Auto max tokens (no cap on a model turn) is stored as SQL NULL and never replaced by the column's default of 2048: the protected Playground assistant starts on Auto, an assistant created on Auto explicitly stays on it, and a cap that the owner sets is kept or cleared as the owner says. A cap counts the hidden reasoning of a thinking model as well, so a default cap can end a turn before its first word (PI-13).
 
 - Code: `apps/core/src/api/entities_api/services/assistants_service.py::bootstrap_playground_assistant`, `apps/core/src/api/entities_api/services/assistants_service.py::create_assistant`
-- Tests: `test_assistants.py::test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept`, `test_assistants.py::test_the_playground_assistant_starts_on_auto_max_tokens`
+- Tests: `test_assistants.py`: `test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept`, `test_the_playground_assistant_starts_on_auto_max_tokens`
 - Closed gaps: GAP-26 (medium)
 - Mutants: M-AGT-06, M-AGT-07
 
@@ -76,7 +76,7 @@ Auto max tokens (no cap on a model turn) is stored as SQL NULL and never replace
 An update that is accepted leaves the assistant readable by the API and by the engine: a field that must have a value is refused when it is sent as null (422, nothing is stored), and a row that holds such a null from before is read with the default.
 
 - Code: `apps/core/src/api/entities_api/services/assistants_service.py::update_assistant`, `apps/core/src/api/entities_api/services/assistants_service.py::map_to_read_model`
-- Tests: `test_assistants.py::test_a_null_that_an_earlier_update_stored_is_read_with_the_default`, `test_assistants.py::test_no_update_field_set_to_null_leaves_an_assistant_unreadable`
+- Tests: `test_assistants.py`: `test_a_null_that_an_earlier_update_stored_is_read_with_the_default`, `test_no_update_field_set_to_null_leaves_an_assistant_unreadable`
 - Closed gaps: GAP-152 (high)
 - Mutants: M-AGT06-01, M-AGT06-02
 
@@ -85,7 +85,7 @@ An update that is accepted leaves the assistant readable by the API and by the e
 A create or an update of an assistant stores what it accepts, or refuses the request and changes nothing: a webhook value, a users list that names an account that does not exist and a list of vector stores (none is kept) answer 422.
 
 - Code: `apps/core/src/api/entities_api/services/assistants_service.py::AssistantService`, `packages/common/src/projectdavid_common/schemas/assistants_schema.py::AssistantCreate`
-- Tests: `test_assistants.py::test_a_share_list_is_taken_whole_or_not_at_all`, `test_assistants.py::test_a_store_list_is_refused_and_never_dropped`, `test_assistants.py::test_no_webhook_is_accepted_and_dropped`
+- Tests: `test_assistants.py`: `test_a_share_list_is_taken_whole_or_not_at_all`, `test_a_store_list_is_refused_and_never_dropped`, `test_no_webhook_is_accepted_and_dropped`
 - Closed gaps: GAP-156 (medium)
 - Mutants: M-AGT07-01 to M-AGT07-04
 

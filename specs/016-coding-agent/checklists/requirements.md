@@ -93,4 +93,3 @@ or for a later phase.
 ## Reverse engineered from dev at e0e16e4 (2026-12-26)
 
 - [ ] CHK042 Reasoning effort on the route and in coding Runs (FR-113, FR-114, SC-033) is stated from the code as it is, with the one part that is not built marked (task T237); a maintainer confirms that this is the rule wanted
-

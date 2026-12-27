@@ -35,7 +35,7 @@ The first command runs the modules that hold this context's proofs, the second a
 File metadata and content are readable only by the owner.
 
 - Code: `packages/services/src/projectdavid_services/services/file_service.py::_owned_by`
-- Tests: `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_knowledge.py::test_file_metadata_and_content_are_readable_only_by_the_owner`
+- Tests: `test_knowledge.py`: `test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_file_metadata_and_content_are_readable_only_by_the_owner`
 - Mutants: M-KNW-01
 
 ### INV-KNW-02: aggregate File, enforced
@@ -43,7 +43,7 @@ File metadata and content are readable only by the owner.
 Only the owner soft-deletes a file; a soft-deleted file is unreadable on every path and gets no new download links.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/source_deletion.py::soft_delete_source`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::download_file`, `packages/services/src/projectdavid_services/services/file_service.py::_live_file`
-- Tests: `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links`
+- Tests: `test_knowledge.py`: `test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_soft_deletion_is_owner_only_and_stops_new_download_links`
 - Closed gaps: GAP-06 (high)
 - Mutants: M-KNW-02, M-KNW-03, M-KNW-08 to M-KNW-15
 
@@ -52,7 +52,7 @@ Only the owner soft-deletes a file; a soft-deleted file is unreadable on every p
 A vector store is usable only by its owner while it is active: no route lets an administrator who is not its owner read, change, search or delete it or its content.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/association_reconciliation.py::lock_active_store`
-- Tests: `test_knowledge.py::test_a_vector_store_is_usable_only_by_its_owner_while_active`, `test_knowledge.py::test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store`
+- Tests: `test_knowledge.py`: `test_a_vector_store_is_usable_only_by_its_owner_while_active`, `test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store`
 - Closed gaps: GAP-185 (high)
 - Mutants: M-KNW-04, M-KNW-16, M-KNW-17
 
@@ -61,7 +61,7 @@ A vector store is usable only by its owner while it is active: no route lets an 
 Search sees only published generations of live, owned sources; a caller filter can only narrow that set.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/visibility.py::query_visible_store`
-- Tests: `test_knowledge.py::test_search_sees_only_published_generations_of_live_owned_sources`
+- Tests: `test_knowledge.py`: `test_search_sees_only_published_generations_of_live_owned_sources`
 - Mutants: M-KNW-05, M-KNW-06
 
 ### INV-KNW-05: aggregate VectorStore, enforced
@@ -69,7 +69,7 @@ Search sees only published generations of live, owned sources; a caller filter c
 Only live, owned, size-bounded sources enter a managed store, and admission is idempotent.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/lifecycle.py::_eligible`
-- Tests: `test_knowledge.py::test_only_live_owned_sources_enter_a_managed_store_and_admission_is_idempotent`
+- Tests: `test_knowledge.py`: `test_only_live_owned_sources_enter_a_managed_store_and_admission_is_idempotent`
 - Mutants: M-KNW-07
 
 ### PI-08: process across identity, knowledge, enforced
@@ -77,7 +77,7 @@ Only live, owned, size-bounded sources enter a managed store, and admission is i
 Ingestion claims are fenced by generation and lease, a generation is published only with a verified chunk count, and failures retry with bounded backoff, then fail with a fixed public message.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/lifecycle.py`
-- Tests: `test_knowledge.py::test_ingestion_claims_are_fenced_by_generation_and_lease`, `test_knowledge.py::test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message`
+- Tests: `test_knowledge.py`: `test_ingestion_claims_are_fenced_by_generation_and_lease`, `test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message`
 - Mutants: M-PI08-01 to M-PI08-03
 
 ### PI-10: process across identity, knowledge, enforced
@@ -85,7 +85,7 @@ Ingestion claims are fenced by generation and lease, a generation is published o
 A download link is minted only by the owner of a live file, is signed with a configured secret in Core's format, cannot be altered, expires within a bounded lifetime, and every signer fails closed without its secret.
 
 - Code: `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::_verify_sig`, `packages/services/src/projectdavid_services/services/file_service.py::get_file_as_signed_url`
-- Tests: `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime`, `test_knowledge.py::test_a_signed_link_is_minted_only_by_the_owner_and_cannot_be_altered`, `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format`, `test_knowledge.py::test_signing_fails_closed_without_a_configured_secret`
+- Tests: `test_knowledge.py`: `test_a_signed_link_has_a_bounded_lifetime`, `test_a_signed_link_is_minted_only_by_the_owner_and_cannot_be_altered`, `test_every_link_signer_fails_closed_and_speaks_cores_format`, `test_signing_fails_closed_without_a_configured_secret`
 - Closed gaps: GAP-07 (medium), GAP-14 (medium)
 - Mutants: M-PI10-01 to M-PI10-11
 
@@ -94,7 +94,7 @@ A download link is minted only by the owner of a live file, is signed with a con
 Only work that could still write keeps an erasure waiting: a source read that fails or is refused keeps no activity record, and a record that its process can no longer acknowledge is removed only on proof that the process is gone (its database lock is free), never by its age.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/execution.py::execute_claim`, `apps/core/src/api/entities_api/services/ingestion/activity.py::recover_activities`, `apps/core/src/api/entities_api/services/ingestion/activity.py::ProcessLock`
-- Tests: `test_knowledge.py::test_a_process_that_does_not_hold_its_lock_records_no_work`, `test_knowledge.py::test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting`, `test_knowledge.py::test_a_write_that_may_still_land_keeps_its_record`, `test_knowledge.py::test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone`, `test_mysql_knowledge.py::test_a_killed_workers_record_stays_until_its_process_is_gone`, `test_mysql_knowledge.py::test_a_process_holds_its_lock_until_it_ends`
+- Tests: `test_knowledge.py`: `test_a_process_that_does_not_hold_its_lock_records_no_work`, `test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting`, `test_a_write_that_may_still_land_keeps_its_record`, `test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone`; `test_mysql_knowledge.py`: `test_a_killed_workers_record_stays_until_its_process_is_gone`, `test_a_process_holds_its_lock_until_it_ends`
 - Closed gaps: GAP-180 (high)
 - Mutants: M-KNW06-01 to M-KNW06-06
 
@@ -103,7 +103,7 @@ Only work that could still write keeps an erasure waiting: a source read that fa
 A purge removes a file's rows only after every copy is confirmed absent where it was written: a copy is looked for under the settings of its own backend, and only a legacy samba row under the mounted share.
 
 - Code: `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py`, `apps/core/src/api/entities_api/daemons/purge_expired_files.py`
-- Tests: `test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written`
+- Tests: `test_knowledge.py`: `test_a_purge_removes_the_bytes_where_they_were_written`
 - Closed gaps: GAP-182 (high)
 - Mutants: M-KNW07-01, M-KNW07-02
 
@@ -112,7 +112,7 @@ A purge removes a file's rows only after every copy is confirmed absent where it
 A download runs nothing on the platform's origin: a signed link shows only PNG, JPEG, GIF, WebP, PDF and plain text in the browser and saves every other file, and what it shows other than a PDF has no right of the origin.
 
 - Code: `apps/core/src/api/entities_api/routers/files_router.py::download_file`
-- Tests: `test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin`
+- Tests: `test_knowledge.py`: `test_a_download_runs_nothing_on_the_platforms_origin`
 - Closed gaps: GAP-183 (medium)
 - Mutants: M-KNW08-01, M-KNW08-02
 
@@ -121,7 +121,7 @@ A download runs nothing on the platform's origin: a signed link shows only PNG, 
 The signature of a download link is written to no log and no trace: the route that takes it gets no span, and no shipped proxy writes its requests to an access log.
 
 - Code: `apps/core/src/api/entities_api/observability/tracing.py::setup_tracing`, `packages/platform/projectdavid_platform/docker/nginx/nginx.conf`
-- Tests: `test_knowledge.py::test_a_download_link_reaches_no_trace`, `test_knowledge.py::test_no_shipped_proxy_writes_a_download_link_to_its_access_log`
+- Tests: `test_knowledge.py`: `test_a_download_link_reaches_no_trace`, `test_no_shipped_proxy_writes_a_download_link_to_its_access_log`
 - Closed gaps: GAP-184 (medium)
 - Mutants: M-KNW09-01, M-KNW09-02
 
@@ -130,7 +130,7 @@ The signature of a download link is written to no log and no trace: the route th
 A file's name is the client's text and reaches neither the file system nor a header as it is: the storage key is the file's id with a sanitised end of the name, a name longer than its column is refused with a 4xx before anything is written, and a download names the file in a header of ASCII with the real name encoded (RFC 5987).
 
 - Code: `packages/services/src/projectdavid_services/services/file_service.py::upload_file`, `apps/core/src/api/entities_api/routers/files_router.py::download_file`
-- Tests: `test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused`
+- Tests: `test_knowledge.py`: `test_any_name_is_stored_and_downloads_or_is_refused`
 - Closed gaps: GAP-189 (medium)
 - Mutants: M-KNW10-01, M-KNW10-02
 
@@ -139,7 +139,7 @@ A file's name is the client's text and reaches neither the file system nor a hea
 One file_search searches at most FILE_SEARCH_MAX_STORES vector stores (10) and encodes its query once for each embedding model: a longer list is refused with a 422 where an Assistant or a Run is written, and where the tool runs before anything is searched or charged.
 
 - Code: `apps/core/src/api/entities_api/services/file_search_limits.py::refuse_too_many_stores`, `apps/core/src/api/entities_api/services/ingestion/text_search.py::query_text_store`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::handle_file_search`
-- Tests: `test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores`, `test_tooling.py::test_the_stores_of_one_search_cost_one_encoding`
+- Tests: `test_tooling.py`: `test_one_file_search_takes_a_bounded_number_of_stores`, `test_the_stores_of_one_search_cost_one_encoding`
 - Closed gaps: GAP-186 (medium)
 - Mutants: M-KNW11-01 to M-KNW11-03
 
@@ -148,7 +148,7 @@ One file_search searches at most FILE_SEARCH_MAX_STORES vector stores (10) and e
 One document does not stop ingestion for everyone: each is parsed in a process of its own that has a bounded time and memory, whose failure fails that file alone, and the worker takes the owners who have files due in turn.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/parse_process.py::parse_apart`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py::due_candidates`
-- Tests: `test_knowledge.py::test_a_parser_has_a_bounded_memory`, `test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other`, `test_knowledge.py::test_ingestion_takes_owners_in_turn`
+- Tests: `test_knowledge.py`: `test_a_parser_has_a_bounded_memory`, `test_a_parser_that_never_returns_fails_its_file_and_holds_no_other`, `test_ingestion_takes_owners_in_turn`
 - Closed gaps: GAP-186 (medium)
 - Mutants: M-KNW12-01 to M-KNW12-04
 
@@ -157,7 +157,7 @@ One document does not stop ingestion for everyone: each is parsed in a process o
 What one owner stores is bounded and a read does not take its size into memory: an upload beyond FILE_MAX_UPLOAD_BYTES is a 413 and one that would take its owner past the files or bytes allowed a 409, before anything is stored; an owner at VECTOR_STORE_MAX_PER_OWNER gets no further store and no collection; a download is read as it is sent, and a file above FILE_BASE64_MAX_BYTES is not sent as base64.
 
 - Code: `packages/services/src/projectdavid_services/services/file_service.py::upload_file`, `packages/services/src/projectdavid_services/services/file_service.py::get_file_with_metadata`, `apps/core/src/api/entities_api/routers/vectors_router.py::create_vector_store`, `apps/core/src/api/entities_api/routers/files_router.py::get_file_as_base64`
-- Tests: `test_knowledge.py::test_a_download_reads_the_object_as_it_sends_it`, `test_knowledge.py::test_what_one_owner_stores_is_bounded`
+- Tests: `test_knowledge.py`: `test_a_download_reads_the_object_as_it_sends_it`, `test_what_one_owner_stores_is_bounded`
 - Closed gaps: GAP-186 (medium)
 - Mutants: M-KNW13-01 to M-KNW13-04
 
@@ -166,7 +166,7 @@ What one owner stores is bounded and a read does not take its size into memory: 
 What the platform publishes about a deletion is true: no route restores a soft-deleted vector store or file, both are destroyed after the grace period, and neither the published API description nor the purge programs say that a restore is possible.
 
 - Code: `apps/core/src/api/entities_api/routers/vectors_router.py::delete_vector_store`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_vector_stores.py`
-- Tests: `test_knowledge.py::test_no_published_text_promises_to_restore_a_deleted_store_or_file`
+- Tests: `test_knowledge.py`: `test_no_published_text_promises_to_restore_a_deleted_store_or_file`
 - Mutants: M-KNW14-01
 
 ## Gaps
