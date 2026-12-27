@@ -1536,7 +1536,9 @@ def test_output_past_the_cap_stops_the_stream():
     assert stopped.value.limit == "output_bytes"
     assert stopped.value.message == "Execution stopped: it printed more than 1 MiB."
     delivered = "".join(frame["content"] for frame in sent)
-    assert delivered == "x" * 600_000 + "\n", "the output under the cap, nothing past it"
+    assert (
+        delivered == "x" * 600_000 + "\n"
+    ), "the output under the cap, nothing past it"
     # Exactly at the cap is allowed.
     lines = iter([b"x" * (MIB // 2 - 1) + b"\n"] * 2 + [b""])
 
@@ -1546,9 +1548,10 @@ def test_output_past_the_cap_stops_the_stream():
     handler, process, socket, sent = streaming(ResourceLimits(output_bytes=MIB), exact)
     assert stream(handler, process, socket) == 0
     assert sent[-1]["status"] == "process_complete"
-    assert "".join(frame["content"] for frame in sent[:-1]) == (
-        "x" * (MIB // 2 - 1) + "\n"
-    ) * 2
+    assert (
+        "".join(frame["content"] for frame in sent[:-1])
+        == ("x" * (MIB // 2 - 1) + "\n") * 2
+    )
 
 
 @pytest.mark.invariant("INV-SBX-06")
@@ -3307,7 +3310,10 @@ def test_a_shell_of_the_drained_account_is_waited_for_and_another_ones_is_not(ro
         v1 = routes.v1
         a_shell, b_shell = Route(), Route()
         tasks = []
-        for socket, owner, room in ((a_shell, OWNER, "room-a"), (b_shell, OTHER, "room-b")):
+        for socket, owner, room in (
+            (a_shell, OWNER, "room-a"),
+            (b_shell, OTHER, "room-b"),
+        ):
             tasks.append(
                 asyncio.create_task(
                     v1.websocket_endpoint(socket, room, False, owner, "executor")
@@ -3370,10 +3376,14 @@ def test_an_admission_answered_after_the_drain_began_starts_nothing(routes):
         tasks = [
             asyncio.create_task(v1.websocket_execute(late_run, f"late:{OWNER}")),
             asyncio.create_task(
-                v1.websocket_endpoint(late_shell, "room-a", False, f"late:{OWNER}", "executor")
+                v1.websocket_endpoint(
+                    late_shell, "room-a", False, f"late:{OWNER}", "executor"
+                )
             ),
             asyncio.create_task(
-                v1.websocket_endpoint(late_viewer, "room-a", False, f"late:{OWNER}", "viewer")
+                v1.websocket_endpoint(
+                    late_viewer, "room-a", False, f"late:{OWNER}", "viewer"
+                )
             ),
         ]
         await asyncio.sleep(0.05)
@@ -3412,7 +3422,10 @@ def test_a_socket_that_sends_no_code_is_closed_and_holds_nothing(routes, monkeyp
     "sent,printed",
     [
         ("print(5 ^ 3)", "6\n"),
-        ('print("caf\u00e9 \u6771\u4eac \u00d7\u00b2\u00f7")', "caf\u00e9 \u6771\u4eac \u00d7\u00b2\u00f7\n"),
+        (
+            'print("caf\u00e9 \u6771\u4eac \u00d7\u00b2\u00f7")',
+            "caf\u00e9 \u6771\u4eac \u00d7\u00b2\u00f7\n",
+        ),
         ('import re\nprint(re.sub(r"^ab", "X", "abab"))', "Xab\n"),
         ('print("""```\nfenced\n```""")', "```\nfenced\n```\n"),
         ('print("it\u2019s \u201cquoted\u201d")', "it\u2019s \u201cquoted\u201d\n"),
@@ -3880,7 +3893,9 @@ class _NoKeys:
 
 
 @pytest.mark.invariant("INV-SBX-17")
-def test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else(monkeypatch):
+def test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else(
+    monkeypatch,
+):
     from fastapi import HTTPException
 
     from src.api.entities_api import dependencies
@@ -3899,7 +3914,9 @@ def test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else(
     assert asyncio.run(caller(SERVICE_KEY)) is dependencies.SANDBOX_SERVICE
     assert dependencies.is_sandbox_or_admin(None, dependencies.SANDBOX_SERVICE)
     # A key of a user who is no administrator opens no sandbox route.
-    assert not dependencies.is_sandbox_or_admin(_NoKeys(), SimpleNamespace(user_id="u1"))
+    assert not dependencies.is_sandbox_or_admin(
+        _NoKeys(), SimpleNamespace(user_id="u1")
+    )
     # Every other route asks for an API key, and the sandbox's key is none.
     with pytest.raises(HTTPException) as refused:
         asyncio.run(dependencies.get_api_key(SERVICE_KEY, db=_NoKeys(), request=None))
@@ -3924,7 +3941,9 @@ def test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else(
 
 
 @pytest.mark.invariant("INV-SBX-17")
-def test_the_api_presents_the_sandboxes_key_and_confirms_only_what_it_presents(monkeypatch):
+def test_the_api_presents_the_sandboxes_key_and_confirms_only_what_it_presents(
+    monkeypatch,
+):
     from fastapi import HTTPException
 
     from src.api.entities_api import dependencies
@@ -3974,7 +3993,9 @@ def test_the_sandbox_needs_no_other_key_than_its_own(monkeypatch):
 
     def api(request):
         asked.append((request.headers["X-API-Key"], request.url.path, request.content))
-        right = json.loads(request.content or b"{}").get("key") == "other-" + SERVICE_KEY
+        right = (
+            json.loads(request.content or b"{}").get("key") == "other-" + SERVICE_KEY
+        )
         return httpx.Response(200 if right else 403, json={"confirmed": right})
 
     real = httpx.AsyncClient
@@ -3995,7 +4016,9 @@ def test_the_sandbox_needs_no_other_key_than_its_own(monkeypatch):
 
 
 @pytest.mark.invariant("INV-SBX-17")
-def test_a_container_that_holds_the_administrators_key_still_serves_the_api(monkeypatch):
+def test_a_container_that_holds_the_administrators_key_still_serves_the_api(
+    monkeypatch,
+):
     # An older compose file passes ADMIN_API_KEY only; the API may have been given a key of the
     # sandbox's own meanwhile, and presents it.
     monkeypatch.delenv("SANDBOX_SERVICE_KEY", raising=False)
@@ -4103,7 +4126,12 @@ def test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on(viewe
         "s" * 40,
         algorithm="HS256",
     )
-    for bad in (_ticket(OWNER, "room-b"), _ticket(OWNER, "room-a", scopes=[]), run_token, "x"):
+    for bad in (
+        _ticket(OWNER, "room-b"),
+        _ticket(OWNER, "room-a", scopes=[]),
+        run_token,
+        "x",
+    ):
         with pytest.raises(WebSocketDisconnect):
             with viewers.client.websocket_connect(
                 f"/ws/computer?room=room-a&token={bad}"
@@ -4118,7 +4146,9 @@ def test_an_owner_relays_a_bounded_number_of_viewers(viewers, monkeypatch):
 
     monkeypatch.setenv("SHELL_VIEWERS_PER_OWNER", "1")
     address = "/ws/computer?room=room-a&token={}"
-    with viewers.client.websocket_connect(address.format(_ticket(OWNER, "room-a"))) as first:
+    with viewers.client.websocket_connect(
+        address.format(_ticket(OWNER, "room-a"))
+    ) as first:
         first.receive_text()
         with pytest.raises(WebSocketDisconnect) as turned_away:
             with viewers.client.websocket_connect(
@@ -4152,6 +4182,10 @@ def test_no_shipped_default_sends_a_browser_to_the_sandboxes_port(code_root):
     ):
         text = (code_root / relative).read_text(encoding="utf-8")
         urls = re.findall(r"SHELL_SERVER_EXTERNAL_URL\W{1,4}(ws://[^\s\"',)]+)", text)
-        assert urls and not [url for url in urls if ":8000/" in url], f"{relative}: {urls}"
-    proxy = code_root / "packages/platform/projectdavid_platform/docker/nginx/nginx.conf"
+        assert urls and not [
+            url for url in urls if ":8000/" in url
+        ], f"{relative}: {urls}"
+    proxy = (
+        code_root / "packages/platform/projectdavid_platform/docker/nginx/nginx.conf"
+    )
     assert "location /ws/ {" in proxy.read_text(encoding="utf-8")

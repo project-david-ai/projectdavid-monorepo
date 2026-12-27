@@ -312,7 +312,9 @@ def test_no_shipped_proxy_passes_a_caller_to_what_asks_for_no_credential(code_ro
 
 
 @pytest.mark.invariant("INV-ARC-05")
-def test_the_setup_tool_and_a_joining_worker_publish_to_this_host(monkeypatch, tmp_path):
+def test_the_setup_tool_and_a_joining_worker_publish_to_this_host(
+    monkeypatch, tmp_path
+):
     from projectdavid_platform import start_orchestration
     from src.api.entities_api.cli.docker_manager import DockerManager
 
@@ -439,9 +441,7 @@ def test_the_model_server_serves_an_adapter_only_under_its_own_id(
 
 
 @pytest.mark.invariant("INV-TRN-03")
-def test_the_model_server_takes_a_deleted_models_deployment_down(
-    db, make, monkeypatch
-):
+def test_the_model_server_takes_a_deleted_models_deployment_down(db, make, monkeypatch):
     from projectdavid_orm.projectdavid_orm.models import (
         BaseModel,
         FineTunedModel,
@@ -530,7 +530,9 @@ def test_no_shipped_service_takes_more_of_the_host_than_its_job_needs(code_root)
     found, checked = [], set()
     for relative, name, service in every_service(code_root):
         checked.add(name)
-        found += [f"{relative}: {name} {what}" for what in takes_of_the_host(name, service)]
+        found += [
+            f"{relative}: {name} {what}" for what in takes_of_the_host(name, service)
+        ]
     assert {"inference-worker", "training-worker", "training-api"} <= checked, checked
     assert not found, "\n".join(found)
 
