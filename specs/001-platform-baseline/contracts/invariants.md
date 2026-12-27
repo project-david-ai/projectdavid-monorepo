@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 231 | 1 | 0 | 232 |
+| aggregate | 232 | 1 | 0 | 233 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 260 | 2 | 0 | 262 |
+| **all** | 261 | 2 | 0 | 263 |
 
-1499 test functions prove them, 192 gaps are registered (3 open, 189 closed) and 3477 mutants are required to be killed.
+1501 test functions prove them, 193 gaps are registered (3 open, 190 closed) and 3480 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -460,7 +460,7 @@ A model is asked for its tool calls in the one form that its worker reads. The w
 A Run whose call to its model failed is never completed. A worker of the engine raises what fails, whoever serves its model: a server that cannot be reached or breaks the connection off, one that answers with an error or sends one in its stream, a provider's key that is missing, and a fault of the worker's own. The engine alone decides then how the Run ends and what its client is told: the Run fails in fixed words and with a reason code, after a coding Run has asked again where that may help (INV-COD-36). A client that asked for a buffered reply is told the same words and code as a stream's error frame, with 402 for a lack of credit. Nothing that a server or a connection said of the failure is stored as the model's reply or sent to a client. And before a worker saves anything of a turn whose stream has ended, it asks the engine what that turn was (PI-13, INV-COD-39). A model that Core does not serve is refused at Run admission and at the completions route, before anything is written, so that no Run of it waits for a call that cannot be made.
 
 - Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/clients/call_faults.py::http_fault`, `apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_sse_frames`, `apps/core/src/api/entities_api/clients/ollama_client.py::stream_ollama_raw`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py::DeepSeekBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py::HermesDefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py::LlamaBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py::NvidiaBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::OllamaDefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py::ServiceNowBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker`, `apps/core/src/api/entities_api/services/unserved_models.py::unserved_reason`, `apps/core/src/api/entities_api/routers/inference_router.py::completions`
-- Tests: `test_coding_reply_ends.py::test_a_refusal_ends_a_coding_run_at_once`, `test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed`, `test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed`, `test_coding_reply_ends.py::test_every_worker_asks_the_engine_what_its_turn_was_and_raises_what_fails`, `test_coding_reply_ends.py::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal`, `test_coding_reply_ends.py::test_the_ollama_client_hands_over_how_a_reply_ended`, `test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended`, `test_run_execution.py::test_a_buffered_reply_says_why_the_run_failed`, `test_run_execution.py::test_a_model_that_is_not_served_is_refused_before_anything_runs`
+- Tests: `test_coding_reply_ends.py::test_a_refusal_ends_a_coding_run_at_once`, `test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed`, `test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed`, `test_coding_reply_ends.py::test_every_worker_asks_the_engine_what_its_turn_was_and_raises_what_fails`, `test_coding_reply_ends.py::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal`, `test_coding_reply_ends.py::test_the_ollama_client_hands_over_how_a_reply_ended`, `test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended`, `test_run_execution.py::test_a_buffered_reply_says_why_the_run_failed`, `test_run_execution.py::test_a_model_that_is_not_served_is_refused_before_anything_runs`, `test_run_execution.py::test_a_timeout_outside_research_is_not_told_as_a_research_deadline`
 - Closed gaps: GAP-93 (medium), GAP-160 (high), GAP-164 (medium)
 - Mutants: M-RUN10-01 to M-RUN10-24, M-RUN10-60, M-RUN10-61
 
@@ -543,6 +543,15 @@ Every context that a Run sends its model keeps the thread's first user message (
 - Gaps: GAP-53 (medium)
 - Closed gaps: GAP-162 (high)
 - Mutants: M-PI19-01, M-PI19-60 to M-PI19-62
+
+### INV-RUN-15: aggregate Run, enforced
+
+A deadline of a research Run closes its research and never cancels the Run: it bounds the wait for the next part of a model's reply or of a tool's work, not the time that the reader of the stream takes.
+
+- Code: `apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_bounded_tool_calls`, `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas`
+- Tests: `test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research`
+- Closed gaps: GAP-165 (medium)
+- Mutants: M-RUN15-01 to M-RUN15-03
 
 ## Execution ledger (`ledger`)
 
@@ -2387,4 +2396,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 189 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 190 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

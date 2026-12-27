@@ -112,6 +112,7 @@ from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_ma
 from src.api.entities_api.services import coding_progress, coding_together, coding_tool
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
+from src.api.entities_api.utilities.deadlines import before_deadline
 from src.api.entities_api.utilities.safe_errors import (
     BILLING_AWAY,
     EMPTY_REPLY,
@@ -1250,7 +1251,9 @@ class OrchestratorCore(
                     break
 
                 except TimeoutError:
-                    if self._research_output_role and not self._research_finalizing:
+                    if not self._research_output_role:
+                        raise
+                    if not self._research_finalizing:
                         self._research_force_synthesis = True
                         current_message_id = None
                         continue
@@ -2005,12 +2008,9 @@ class OrchestratorCore(
             else None
         )
         try:
-            async with asyncio.timeout(
-                max(0, deadline - time.time()) if deadline else None
-            ):
-                async with aclosing(self.process_tool_calls(**kwargs)) as execution:
-                    async for chunk in execution:
-                        yield chunk
+            async with aclosing(self.process_tool_calls(**kwargs)) as execution:
+                async for chunk in before_deadline(execution, deadline):
+                    yield chunk
         except TimeoutError:
             if not budget:
                 raise

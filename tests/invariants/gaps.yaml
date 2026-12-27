@@ -3947,6 +3947,29 @@ gaps:
     regression_tests:
       - test_run_execution.py::test_a_buffered_reply_says_why_the_run_failed
 
+  - id: GAP-165
+    severity: medium
+    status: closed
+    title: A research deadline could cancel the Run instead of closing research
+    invariants: [INV-RUN-15]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_bounded_tool_calls
+      - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
+    impact: >-
+      Both the tool deadline and the model deadline of a research Run were held by a timeout around a
+      stream that yields. When one passed while the reader of the stream was busy, as with a slow
+      client, it cancelled the reader, the engine took that for a client that left and cancelled the
+      whole run tree instead of synthesising a report.
+    remediation: >-
+      Bound only the wait for the next item of a stream, never across its yield.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 005 T071): utilities/deadlines.py awaits each item under the deadline and
+      yields outside it; the tool batch and the model stream both use it, and a TimeoutError of a Run
+      that is no research Run is no longer reported as a research deadline.
+    regression_tests:
+      - test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research
+
   - id: GAP-166
     severity: medium
     status: closed

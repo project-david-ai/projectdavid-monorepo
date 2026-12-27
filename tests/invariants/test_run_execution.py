@@ -16,6 +16,7 @@ import importlib
 import json
 import threading
 import time
+from contextlib import aclosing
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -557,3 +558,133 @@ def test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop(
     assert [event["event"] for event in events] == [ended]
     assert json.loads(events[0]["data"]) == {"run_id": route.run, "status": ended}
     assert threads and all(t is not threading.main_thread() for t in threads)
+
+
+# --- INV-RUN-15: a research deadline closes research and never cancels the Run --------------------
+
+
+def _research_engine(kind, closed):
+    """The real engine with a scripted research supervisor. Its deadline passes while the reader
+    holds a frame: of a tool that goes on for ever, or of a model that does."""
+    from test_agent_harness import _engine_class
+
+    class Supervisor(_engine_class()):
+        real_tools = True  # the engine's own _bounded_tool_calls
+
+        async def stream(
+            self, thread_id, message_id, run_id, assistant_id, model, **kwargs
+        ):
+            closed.append(self._research_force_synthesis)
+            if len(closed) > 1:
+                yield json.dumps({"type": "content", "content": "report"})
+                yield json.dumps({"type": "status", "status": "complete"})
+                return
+            # what a research supervisor's worker sets when it builds the context
+            self._research_output_role = "supervisor"
+            soon = time.time() + 0.2
+            self._research_budget = {
+                # the tool batch of a supervisor has 90 seconds past the research deadline
+                "deadline": soon - (90 if kind == "tool" else 0),
+                "hard_deadline": soon + 210,
+            }
+            if kind == "tool":
+                call = {"id": "call_1", "name": "perform_web_search", "arguments": {}}
+                self.set_tool_response_state(True)
+                self.set_function_call_state([call])
+                return
+
+            async def provider():
+                yield {
+                    "choices": [
+                        {"index": 0, "delta": {"content": "so"}, "finish_reason": None}
+                    ]
+                }
+                await asyncio.Event().wait()
+
+            async for chunk in self._provider_deltas(provider(), run_id):
+                yield json.dumps(chunk)
+
+        async def process_tool_calls(self, **kwargs):
+            yield json.dumps({"type": "status", "status": "searching"})
+            await asyncio.Event().wait()  # goes on past the deadline
+
+    return Supervisor
+
+
+@pytest.mark.invariant("INV-RUN-15")
+@pytest.mark.parametrize("kind", ["tool", "model"])
+def test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research(
+    db, make, kind
+):
+    """A timeout held around a yield cancelled whatever the task did: here the reader, so the
+    engine cancelled the whole Run."""
+    from test_agent_harness import _Cache
+
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    run = make.run(owner, thread, assistant)
+    closed = []  # whether research was closed when each model call began
+    engine = _research_engine(kind, closed)(
+        assistant_id=assistant.id,
+        thread_id=thread.id,
+        assistant_cache_service=_Cache(False),
+        assistant_config={},
+    )
+    engine.assistant_id = assistant.id
+    frames = []
+
+    async def go():
+        async with aclosing(
+            engine.process_conversation(
+                thread.id, None, run.id, assistant.id, "model-x"
+            )
+        ) as stream:
+            async for frame in stream:
+                frame = json.loads(frame)
+                frames.append(frame)
+                if frame.get("status") == "searching" or frame.get("content") == "so":
+                    await asyncio.sleep(0.5)  # a slow client, past the deadline
+
+    asyncio.run(asyncio.wait_for(go(), 15))
+
+    assert closed == [False, True]  # the next call synthesises
+    assert frames[-1]["status"] == "complete"
+    db.expire_all()
+    assert db.get(Run, run.id).status == StatusEnum.completed
+
+
+@pytest.mark.invariant("INV-RUN-10")
+def test_a_timeout_outside_research_is_not_told_as_a_research_deadline(db, make):
+    """A provider's timeout of any Run was reported as "Research synthesis deadline exceeded"."""
+    from test_agent_harness import _Cache, _engine_class
+
+    class Timed(_engine_class()):
+        async def stream(self, *args, **kwargs):
+            raise TimeoutError("socket timed out")
+            yield
+
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    run = make.run(owner, thread, assistant)
+    engine = Timed(
+        assistant_id=assistant.id,
+        thread_id=thread.id,
+        assistant_cache_service=_Cache(False),
+        assistant_config={},
+    )
+    engine.assistant_id = assistant.id
+
+    async def go():
+        return [
+            json.loads(frame)
+            async for frame in engine.process_conversation(
+                thread.id, None, run.id, assistant.id, "model-x"
+            )
+        ]
+
+    frames = asyncio.run(go())
+
+    errors = [frame for frame in frames if frame.get("type") == "error"]
+    assert errors and "research" not in errors[0]["content"].lower()
+    db.expire_all()
+    assert db.get(Run, run.id).status == StatusEnum.failed

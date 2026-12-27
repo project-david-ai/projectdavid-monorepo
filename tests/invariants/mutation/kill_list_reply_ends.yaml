@@ -391,7 +391,7 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py
     edits:
-      - find: "                            self._calls_begun = chunk.get(\"calls\") or 0\n"
+      - find: "                        self._calls_begun = chunk.get(\"calls\") or 0\n"
         replace: ""
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[kimi]"

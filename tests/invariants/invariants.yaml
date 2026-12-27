@@ -934,6 +934,19 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::CondensationMixin
       - apps/core/src/api/entities_api/utilities/conversation_truncator.py::ConversationTruncator
+  - id: INV-RUN-15
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A deadline of a research Run closes its research and never cancels the Run: it bounds the wait
+      for the next part of a model's reply or of a tool's work, not the time that the reader of the
+      stream takes.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_bounded_tool_calls
+      - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
   # ------------------------------------------------------------------ ledger
   - id: INV-LED-01
     kind: aggregate

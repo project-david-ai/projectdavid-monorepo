@@ -351,12 +351,15 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   drives a failing provider through it per FR-025, INV-RUN-10 (contradicts). Verified: probe. [done
   2026-12-26: `routers/inference_router.py` reads `content` and `code`, 402 for `insufficient_credit`;
   `test_run_execution.py`; M-RUN10-61; GAP-164 closed. The same defect as 007 T031]
-- [ ] T071 MEDIUM [US12] GAP-165: the research tool deadline can cancel the run instead of closing research.
+- [x] T071 MEDIUM [US12] GAP-165: the research tool deadline can cancel the run instead of closing research.
   `orchestration/engine/orchestrator_core.py:1990-2016` holds an `asyncio.timeout` around a generator that
   yields; when it expires while the consumer is busy (a slow client), `CancelledError` leaves the engine,
   whose close handler cancels the run tree. Done when: the deadline is applied to the tool work alone (not
   across a yield), a test with a slow reader reaches synthesis, and no deadline ends a run as `cancelled`
-  per FR-024, proposed INV-RUN-15 (contradicts). Verified: probe.
+  per FR-024, proposed INV-RUN-15 (contradicts). Verified: probe. [done 2026-12-27:
+  `utilities/deadlines.py::before_deadline` for the tool batch and for the model stream (the same defect
+  was in `_provider_deltas`); INV-RUN-15, M-RUN15-01 to M-RUN15-03; `test_run_execution.py`; GAP-165
+  closed]
 - [x] T072 MEDIUM [US3] GAP-167: `GET /v1/runs/{run_id}/events` never ends for a run that has ended and reads
   the database every half second on the event loop for as long as the client stays
   (`routers/runs_router.py:261-300`): any owner can hold many such streams. Done when: a terminal run gets

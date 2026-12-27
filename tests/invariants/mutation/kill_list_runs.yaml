@@ -245,3 +245,31 @@ mutants:
         replace: "                run = run_svc.retrieve_run(run_id)\n"
     tests: ["test_run_execution.py::test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop[completed]"]
     rationale: Every held stream reads the database twice a second on the event loop.
+
+  # ---------------------------------------------------------------- INV-RUN-15: research deadlines
+  - id: M-RUN15-01
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/utilities/deadlines.py
+    edits:
+      - find: "    while True:\n        try:\n            async with asyncio.timeout(\n                None if deadline is None else max(0, deadline - time.time())\n            ):\n                item = await anext(stream)\n        except StopAsyncIteration:\n            return\n        yield item\n"
+        replace: "    async with asyncio.timeout(\n        None if deadline is None else max(0, deadline - time.time())\n    ):\n        async for item in stream:\n            yield item\n"
+    tests: [test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research]
+    rationale: The timeout is held around the yield and cancels the reader, which cancels the Run.
+
+  - id: M-RUN15-02
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                async for chunk in before_deadline(execution, deadline):\n"
+        replace: "                async for chunk in before_deadline(execution, None):\n"
+    tests: ["test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research[tool]"]
+    rationale: A tool batch is not bounded by the research deadline, which then closes nothing.
+
+  - id: M-RUN15-03
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py
+    edits:
+      - find: "                async for chunk in before_deadline(normalized, deadline):\n"
+        replace: "                async for chunk in before_deadline(normalized, None):\n"
+    tests: ["test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research[model]"]
+    rationale: A model's reply is not bounded by the research deadline, which then closes nothing.

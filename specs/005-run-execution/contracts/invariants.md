@@ -11,11 +11,11 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 14 | 0 | 0 | 14 |
+| aggregate | 15 | 0 | 0 | 15 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 18 | 1 | 0 | 19 |
+| **all** | 19 | 1 | 0 | 20 |
 
-92 test functions prove them, 1 open gap touches them (17 closed) and 227 mutants are required to be killed.
+94 test functions prove them, 1 open gap touches them (18 closed) and 230 mutants are required to be killed.
 
 ## Verify
 
@@ -110,7 +110,7 @@ A model is asked for its tool calls in the one form that its worker reads. The w
 A Run whose call to its model failed is never completed. A worker of the engine raises what fails, whoever serves its model: a server that cannot be reached or breaks the connection off, one that answers with an error or sends one in its stream, a provider's key that is missing, and a fault of the worker's own. The engine alone decides then how the Run ends and what its client is told: the Run fails in fixed words and with a reason code, after a coding Run has asked again where that may help (INV-COD-36). A client that asked for a buffered reply is told the same words and code as a stream's error frame, with 402 for a lack of credit. Nothing that a server or a connection said of the failure is stored as the model's reply or sent to a client. And before a worker saves anything of a turn whose stream has ended, it asks the engine what that turn was (PI-13, INV-COD-39). A model that Core does not serve is refused at Run admission and at the completions route, before anything is written, so that no Run of it waits for a call that cannot be made.
 
 - Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_judge_turn`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/clients/call_faults.py::http_fault`, `apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_sse_frames`, `apps/core/src/api/entities_api/clients/ollama_client.py::stream_ollama_raw`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py::DeepSeekBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py::HermesDefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py::LlamaBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py::NvidiaBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::OllamaDefaultBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py::ServiceNowBaseWorker`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py::VLLMDefaultBaseWorker`, `apps/core/src/api/entities_api/services/unserved_models.py::unserved_reason`, `apps/core/src/api/entities_api/routers/inference_router.py::completions`
-- Tests: `test_coding_reply_ends.py::test_a_refusal_ends_a_coding_run_at_once`, `test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed`, `test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed`, `test_coding_reply_ends.py::test_every_worker_asks_the_engine_what_its_turn_was_and_raises_what_fails`, `test_coding_reply_ends.py::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal`, `test_coding_reply_ends.py::test_the_ollama_client_hands_over_how_a_reply_ended`, `test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended`, `test_run_execution.py::test_a_buffered_reply_says_why_the_run_failed`, `test_run_execution.py::test_a_model_that_is_not_served_is_refused_before_anything_runs`
+- Tests: `test_coding_reply_ends.py::test_a_refusal_ends_a_coding_run_at_once`, `test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed`, `test_coding_reply_ends.py::test_a_run_without_the_key_of_its_provider_is_never_completed`, `test_coding_reply_ends.py::test_every_worker_asks_the_engine_what_its_turn_was_and_raises_what_fails`, `test_coding_reply_ends.py::test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal`, `test_coding_reply_ends.py::test_the_ollama_client_hands_over_how_a_reply_ended`, `test_coding_reply_ends.py::test_the_vllm_client_hands_over_how_a_reply_ended`, `test_run_execution.py::test_a_buffered_reply_says_why_the_run_failed`, `test_run_execution.py::test_a_model_that_is_not_served_is_refused_before_anything_runs`, `test_run_execution.py::test_a_timeout_outside_research_is_not_told_as_a_research_deadline`
 - Closed gaps: GAP-93 (medium), GAP-160 (high), GAP-164 (medium)
 - Mutants: M-RUN10-01 to M-RUN10-24, M-RUN10-60, M-RUN10-61
 
@@ -194,6 +194,15 @@ Every context that a Run sends its model keeps the thread's first user message (
 - Closed gaps: GAP-162 (high)
 - Mutants: M-PI19-01, M-PI19-60 to M-PI19-62
 
+### INV-RUN-15: aggregate Run, enforced
+
+A deadline of a research Run closes its research and never cancels the Run: it bounds the wait for the next part of a model's reply or of a tool's work, not the time that the reader of the stream takes.
+
+- Code: `apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_bounded_tool_calls`, `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas`
+- Tests: `test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research`
+- Closed gaps: GAP-165 (medium)
+- Mutants: M-RUN15-01 to M-RUN15-03
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -241,6 +250,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-161 | high | INV-RUN-13 | Two inference requests for one Run both executed it | Closed 2026-12-26 (spec 005 T067 and T074): the route takes a claim of the Run under its row lock, renews it while the request executes and drops it at the end; a second request, and one for an ended Run, is refused with 409 before any model call. | `test_run_execution.py::test_a_second_request_for_a_run_is_refused_before_it_calls_a_model`, `test_run_execution.py::test_a_run_that_has_ended_is_not_executed_again` |
 | GAP-162 | high | PI-19 | A call without a result stayed alone in every later context of its thread | Closed 2026-12-26 (spec 005 T068): the context builder answers every call directly after it, in the fixed words that recovery stores where no result was written, and a delegation that is stopped writes its result. Nothing stored is rewritten. That the legacy truncation may cut through an exchange stays open (GAP-53). | `test_run_execution.py::test_the_context_answers_the_call_that_a_cancelled_run_left_in_its_thread`, `test_run_execution.py::test_each_call_is_answered_once_and_directly_after_the_message_that_made_it`, `test_run_execution.py::test_a_delegation_that_the_research_deadline_stops_records_its_result` |
 | GAP-164 | medium | INV-RUN-10 | A buffered reply lost why its Run failed | Closed 2026-12-26 (spec 005 T070 and spec 007 T031): the buffered reply reads content and code, answers 402 with the fixed words for insufficient_credit, else 500 with the words and the code. | `test_run_execution.py::test_a_buffered_reply_says_why_the_run_failed` |
+| GAP-165 | medium | INV-RUN-15 | A research deadline could cancel the Run instead of closing research | Closed 2026-12-27 (spec 005 T071): utilities/deadlines.py awaits each item under the deadline and yields outside it; the tool batch and the model stream both use it, and a TimeoutError of a Run that is no research Run is no longer reported as a research deadline. | `test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research` |
 | GAP-167 | medium | INV-RUN-16 | The events stream of an ended Run never ended and read on the event loop | Closed 2026-12-26 (spec 005 T072): a Run that has ended gets one last event named after its status and the stream ends, and every read runs in a worker thread. | `test_run_execution.py::test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop` |
 
 ## Required mutants
@@ -458,6 +468,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN10-61 | INV-RUN-10 | `apps/core/src/api/entities_api/routers/inference_router.py` | A buffered reply loses the words of the failure and answers Unknown error. | `test_a_buffered_reply_says_why_the_run_failed` |
 | M-RUN16-01 | INV-RUN-16 | `apps/core/src/api/entities_api/routers/runs_router.py` | The stream of an ended Run stays open for as long as its client does. | `test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop[completed]` |
 | M-RUN16-02 | INV-RUN-16 | `apps/core/src/api/entities_api/routers/runs_router.py` | Every held stream reads the database twice a second on the event loop. | `test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop[completed]` |
+| M-RUN15-01 | INV-RUN-15 | `apps/core/src/api/entities_api/utilities/deadlines.py` | The timeout is held around the yield and cancels the reader, which cancels the Run. | `test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research` |
+| M-RUN15-02 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A tool batch is not bounded by the research deadline, which then closes nothing. | `test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research[tool]` |
+| M-RUN15-03 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py` | A model's reply is not bounded by the research deadline, which then closes nothing. | `test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research[model]` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

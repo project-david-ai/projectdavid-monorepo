@@ -29,6 +29,7 @@ from src.api.entities_api.services.request_activity import (
     run_tracked_sync,
     start_tracked_thread,
 )
+from src.api.entities_api.utilities.deadlines import before_deadline
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 LOG = LoggingUtility()
@@ -143,22 +144,19 @@ class StreamingMixin:
             # the cut-off rule's text instead of failing the Run (INV-COD-11).
             normalizer_options["cut_off_calls"] = True
         async with aclosing(raw_stream):
-            async with asyncio.timeout(
-                max(0, deadline - time.time()) if deadline else None
-            ):
-                async with aclosing(
-                    DeltaNormalizer.async_iter_deltas(
-                        raw_stream,
-                        run_id,
-                        **normalizer_options,
-                    )
-                ) as normalized:
-                    async for chunk in normalized:
-                        if chunk.get("type") == "provider_finish":
-                            self._provider_finish_reason = chunk.get("reason")
-                            self._calls_begun = chunk.get("calls") or 0
-                            continue
-                        yield chunk
+            async with aclosing(
+                DeltaNormalizer.async_iter_deltas(
+                    raw_stream,
+                    run_id,
+                    **normalizer_options,
+                )
+            ) as normalized:
+                async for chunk in before_deadline(normalized, deadline):
+                    if chunk.get("type") == "provider_finish":
+                        self._provider_finish_reason = chunk.get("reason")
+                        self._calls_begun = chunk.get("calls") or 0
+                        continue
+                    yield chunk
         if getattr(
             self, "_research_output_role", None
         ) and self._provider_finish_reason not in {"stop", "tool_calls"}:

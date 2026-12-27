@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3477 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3480 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1324,6 +1324,9 @@ The list has 3477 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-INF11-60 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | Ergo and GPT-OSS are sent efforts that they do not take. | `test_a_model_that_lists_no_efforts_takes_the_plain_three` |
 | M-RUN16-01 | INV-RUN-16 | `apps/core/src/api/entities_api/routers/runs_router.py` | The stream of an ended Run stays open for as long as its client does. | `test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop[completed]` |
 | M-RUN16-02 | INV-RUN-16 | `apps/core/src/api/entities_api/routers/runs_router.py` | Every held stream reads the database twice a second on the event loop. | `test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop[completed]` |
+| M-RUN15-01 | INV-RUN-15 | `apps/core/src/api/entities_api/utilities/deadlines.py` | The timeout is held around the yield and cancels the reader, which cancels the Run. | `test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research` |
+| M-RUN15-02 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A tool batch is not bounded by the research deadline, which then closes nothing. | `test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research[tool]` |
+| M-RUN15-03 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py` | A model's reply is not bounded by the research deadline, which then closes nothing. | `test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research[model]` |
 | M-SBX12-01 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Every account's erasure waits for any tenant's open viewer again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-02 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | Any open socket of any owner holds the drain again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-03 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | The drained account's own sandbox is removed from under it. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |

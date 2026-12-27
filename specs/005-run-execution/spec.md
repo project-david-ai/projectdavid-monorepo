@@ -18,7 +18,7 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-13` and `INV-RUN-16`, and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-13`, `INV-RUN-15` and `INV-RUN-16`, and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
@@ -446,8 +446,8 @@ invariant of this context covers the story.
 5. **Given** the first run of a tree is cancelled, **Then** its workers stop at their next turn or
    tool call (FR-023).
 6. **Given** the tool deadline passes while a delegation runs, **Then** the worker's run is cancelled,
-   the delegate call still gets a result and the supervisor goes on to its report (FR-022, FR-024). Not
-   met at e0e16e4: T068, T071.
+   the delegate call still gets a result and the supervisor goes on to its report (FR-022, FR-024), also
+   when the client reads slowly (INV-RUN-15). Met since 2026-12-27.
 
 ### Edge Cases
 
@@ -648,7 +648,9 @@ invariant of this context covers the story.
   12 of a worker) and MUST complete only with a report that cites pages read successfully (the
   supervisor's: by any run of the tree; a worker's: by itself). A report without citations or with other
   addresses gets one correction call and then fails the run, as does a run that read no source. Progress
-  commentary and text-protocol markup are no report. Not met on every worker: T073, T076. Proof:
+  commentary and text-protocol markup are no report. A research deadline closes research and never cancels
+  the run: it bounds the wait for the next part of a model's reply or of a tool's work, not the time that
+  the reader of the stream takes (INV-RUN-15, met since 2026-12-27). Not met on every worker: T073, T076. Proof:
   `apps/core/tests/unit/test_research_contract_v2.py`.
 - **FR-025** (failure codes and the buffered reply, from dev at e0e16e4): The error frame of a failed
   run MUST carry a code when the failure is one of `insufficient_credit`, `output_limit_exceeded`,
