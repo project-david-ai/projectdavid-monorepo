@@ -33,13 +33,30 @@ from vector_billing_support import (  # noqa: F401 (the fixtures are used by nam
 pytestmark = pytest.mark.mysql
 
 
-def total(api):
-    from src.api.entities_api.services.erasure_state import require_mutable_user
-    from src.api.entities_api.services.ingestion import inventory
+KEPT = sa.text(
+    "SELECT to_bytes FROM pd_native_events WHERE store_id='store' "
+    "ORDER BY store_seq DESC LIMIT 1"
+)
+HELD = sa.text(
+    "SELECT COALESCE(SUM(held.nbytes), 0) FROM ("
+    " SELECT 'raw' AS kind, point_id AS unit, nbytes FROM pd_raw_bytes WHERE store_id='store'"
+    " UNION ALL"
+    " SELECT 'native', assoc, nbytes FROM pd_native_bytes WHERE store_id='store'"
+    ") held LEFT JOIN pd_inventory_pauses p ON p.unit_kind=held.kind AND p.unit_id=held.unit "
+    "WHERE p.unit_id IS NULL"
+)
 
+
+def stored(db):
+    """The store's running total, which the ledger keeps, checked against a sum of the rows."""
+    total = db.execute(KEPT).scalar() or 0
+    assert total == int(db.execute(HELD).scalar())
+    return total
+
+
+def total(api):
     with api.sessions.begin() as db:
-        require_mutable_user(db, "owner")
-        return inventory.store_bytes(db, "owner", "store")
+        return stored(db)
 
 
 def delete_store(db, permanent=False):
@@ -63,7 +80,7 @@ def test_a_soft_deleted_store_is_paused_and_its_purge_detaches_it(api):
     assert total(api) == 13
     with api.sessions() as db:
         assert delete_store(db)
-        assert inventory.store_bytes(db, "owner", "store") == 0
+        assert stored(db) == 0
         db.rollback()
     assert total(api) == 13
     assert len(api.search()) == 1

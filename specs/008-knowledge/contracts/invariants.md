@@ -11,17 +11,17 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 21 | 0 | 0 | 21 |
+| aggregate | 22 | 0 | 0 | 22 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 23 | 0 | 0 | 23 |
+| **all** | 24 | 0 | 0 | 24 |
 
-93 test functions prove them, 0 open gaps touch them (12 closed) and 88 mutants are required to be killed.
+95 test functions prove them, 0 open gaps touch them (13 closed) and 95 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_knowledge.py test_mysql_knowledge.py test_mysql_vector_billing.py test_mysql_vector_lifecycle.py test_mysql_vector_publication.py test_mysql_vector_reconciliation.py test_tooling.py
+python -m pytest test_knowledge.py test_mysql_knowledge.py test_mysql_vector_billing.py test_mysql_vector_cost.py test_mysql_vector_lifecycle.py test_mysql_vector_publication.py test_mysql_vector_reconciliation.py test_tooling.py
 python mutation/run_kill_list.py --context knowledge
 python -m pytest test_registry.py
 ```
@@ -61,8 +61,8 @@ A vector store is usable only by its owner while it is active: no route lets an 
 Search sees only published generations of live, owned sources; a caller filter can only narrow that set.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/visibility.py::query_visible_store`
-- Tests: `test_knowledge.py`: `test_search_sees_only_published_generations_of_live_owned_sources`; `test_mysql_vector_publication.py`: `test_a_native_generation_is_published_and_detached_with_its_bytes`, `test_search_shows_published_and_legacy_points_and_no_orphan`, `test_the_platforms_own_payload_keys_are_refused_in_raw_metadata`
-- Mutants: M-KNW-05, M-KNW-06
+- Tests: `test_knowledge.py`: `test_search_sees_only_published_generations_of_live_owned_sources`; `test_mysql_vector_publication.py`: `test_a_native_generation_is_published_and_detached_with_its_bytes`, `test_points_that_failed_uploads_left_take_no_place_from_published_ones`, `test_search_shows_published_and_legacy_points_and_no_orphan`, `test_the_platforms_own_payload_keys_are_refused_in_raw_metadata`
+- Mutants: M-KNW-05, M-KNW-06, M-KNW04-01
 
 ### INV-KNW-05: aggregate VectorStore, enforced
 
@@ -209,7 +209,7 @@ With the shadow inventory on, every publication, detach, suspension, resumption 
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/inventory.py::record`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::_record_raw`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::suspend_inventory`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::flush_due_expiries`, `apps/core/src/api/entities_api/services/ingestion/physical_reconciliation.py::reconcile_page`, `apps/core/migrations/versions/9c71e4b8d205_vector_inventory.py::downgrade`
 - Tests: `test_mysql_vector_lifecycle.py`: `test_a_deletion_that_is_not_committed_removes_nothing`, `test_a_deletion_whose_acknowledgement_is_lost_can_be_repeated`, `test_a_failed_legacy_cleanup_keeps_the_locator_and_not_the_metered_points`, `test_a_permanent_delete_detaches_every_raw_point_before_the_collection_goes`, `test_a_soft_deleted_store_is_paused_and_its_purge_detaches_it`, `test_an_expiry_takes_effect_at_its_deadline_and_before_what_follows`, `test_an_idle_expiry_is_recorded_before_the_bytes_are_removed`, `test_deleting_a_path_detaches_exactly_its_raw_points`, `test_each_pause_resumes_on_its_own_and_counts_once`, `test_evidence_that_arrives_late_is_refused_and_no_history_is_made_up`, `test_the_points_are_removed_only_after_the_deletion_is_committed`; `test_mysql_vector_publication.py`: `test_a_keyed_retry_never_restores_detached_points`, `test_a_native_generation_is_published_and_detached_with_its_bytes`, `test_a_publication_writes_the_point_its_event_and_its_file_record`, `test_a_raw_detach_is_recorded_once_or_not_at_all`, `test_a_replayed_sql_receipt_adds_no_event_and_another_is_refused`, `test_a_stored_vector_of_384_dimensions_is_counted_in_full`, `test_native_and_raw_bytes_share_one_ledger`, `test_no_downgrade_of_the_ledger_discards_what_it_holds`, `test_nothing_is_recorded_or_visible_before_the_commit`; `test_mysql_vector_reconciliation.py`: `test_a_point_of_another_owner_stops_the_whole_page`, `test_a_published_point_that_is_missing_stops_the_sweep`, `test_a_source_that_is_gone_is_never_turned_into_a_detach`, `test_an_expiry_that_is_due_comes_before_the_cut_off`, `test_an_inventory_row_that_the_ledger_names_and_sql_lacks_stops_the_sweep`, `test_the_quarantine_closes_the_inventory_before_anything_is_drained`, `test_the_report_of_rows_without_an_owner_changes_nothing`, `test_the_sweep_keeps_the_generation_that_is_published_or_being_built`, `test_the_sweep_removes_orphans_and_keeps_paused_and_legacy_points`
-- Mutants: M-KNW19-01 to M-KNW19-06
+- Mutants: M-KNW19-01 to M-KNW19-07
 
 ### INV-KNW-20: aggregate VectorStore, enforced
 
@@ -224,8 +224,17 @@ For an owner enrolled into storage billing, vector content is read or added only
 A raw upload is published whole or not at all, and once for its Idempotency-Key: a write that the vector database did not confirm or the SQL database did not commit leaves nothing visible, a retried key gets the first answer back, and the same key with other content is refused (409).
 
 - Code: `apps/core/src/api/entities_api/routers/vectors_router.py::upsert_vectors`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::raw_request_identity`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::raw_receipt`
-- Tests: `test_mysql_vector_billing.py`: `test_a_funded_batch_is_charged_once_however_often_it_is_sent`; `test_mysql_vector_publication.py`: `test_a_batch_is_counted_once_by_its_key_and_again_without_one`, `test_a_file_the_store_has_is_refused_before_anything_is_written`, `test_a_key_belongs_to_its_store_and_to_its_collection`, `test_a_keyed_retry_never_restores_detached_points`, `test_a_keyed_retry_replays_the_file_and_another_request_is_refused`, `test_a_retry_after_a_lost_acknowledgement_counts_nothing_twice`, `test_a_write_that_the_vector_database_did_not_confirm_publishes_nothing`, `test_an_invalid_key_is_refused_before_anything_is_written`, `test_two_retries_that_meet_publish_once`
-- Mutants: M-KNW21-01 to M-KNW21-04
+- Tests: `test_mysql_vector_billing.py`: `test_a_funded_batch_is_charged_once_however_often_it_is_sent`; `test_mysql_vector_publication.py`: `test_a_batch_is_counted_once_by_its_key_and_again_without_one`, `test_a_file_the_store_has_is_refused_before_anything_is_written`, `test_a_key_belongs_to_its_store_and_to_its_collection`, `test_a_keyed_retry_never_restores_detached_points`, `test_a_keyed_retry_replays_the_file_and_another_request_is_refused`, `test_a_retry_after_a_lost_acknowledgement_counts_nothing_twice`, `test_a_write_that_the_vector_database_did_not_confirm_publishes_nothing`, `test_an_invalid_key_is_refused_before_anything_is_written`, `test_points_that_failed_uploads_left_take_no_place_from_published_ones`, `test_two_retries_that_meet_publish_once`
+- Mutants: M-KNW21-01 to M-KNW21-05
+
+### INV-KNW-22: aggregate VectorStore, enforced
+
+What one search and one raw upload read does not grow with what the store already holds: a search reads one row for each hit that it checks, and one for each processed file of the store (which FILE_MAX_COUNT_PER_OWNER bounds); an upload reads the ledger's last entries, not a sum of the stored rows.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/visibility.py::query_visible_store`, `apps/core/src/api/entities_api/services/ingestion/visibility.py::published_generations`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::flush_due_expiries`, `apps/core/migrations/versions/b3e7c1a9d204_index_files_by_owner_and_expiry.py::upgrade`
+- Tests: `test_mysql_vector_cost.py`: `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store`
+- Closed gaps: GAP-187 (medium)
+- Mutants: M-KNW22-01 to M-KNW22-04
 
 ## Gaps
 
@@ -247,6 +256,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-184 | medium | INV-KNW-09 | Download links were written to traces and to the proxy's access log | Closed 2026-12-26 (spec 008 T029). The download route gets no span, the three shipped nginx.conf turn their access log off for it, and the route's print and error-level lines are gone. A runtime that already has its own nginx.conf keeps it: its operator adds the same lines. | `test_knowledge.py::test_a_download_link_reaches_no_trace`, `test_knowledge.py::test_no_shipped_proxy_writes_a_download_link_to_its_access_log` |
 | GAP-189 | medium | INV-KNW-10 | Some names could not be stored or sent and answered 500 | Closed 2026-12-27 (spec 008 T035). The key keeps only letters, digits, dot, underscore and hyphen of the end of the name, a name over 256 characters is a 400, and a download sends filename* beside a plain name where the two differ. | `test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused` |
 | GAP-186 | medium | INV-KNW-11, INV-KNW-12, INV-KNW-13 | Nothing bounded what one owner stores, what one search costs or what one document holds | Closed 2026-12-27 (spec 008 T030, T031, T032). Limits with defaults refuse with a 4xx, downloads stream, a query is encoded once per model, each document is parsed in a child with a time and a memory limit, and owners take turns. | `test_knowledge.py::test_what_one_owner_stores_is_bounded`, `test_knowledge.py::test_a_download_reads_the_object_as_it_sends_it`, `test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores`, `test_tooling.py::test_the_stores_of_one_search_cost_one_encoding`, `test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other`, `test_knowledge.py::test_a_parser_has_a_bounded_memory`, `test_knowledge.py::test_ingestion_takes_owners_in_turn` |
+| GAP-187 | medium | INV-KNW-22 | One search and one raw upload read everything a store already held | Closed 2026-12-27 (spec 008 T033). A search reads one row for each hit that it checks and asks again past hidden points, the total is the ledger's last entry, and an index on files by owner and expiry finds the expired ones. | `test_mysql_vector_cost.py::test_what_a_search_and_an_upload_read_does_not_grow_with_the_store` |
 | GAP-188 | low | INV-KNW-15 | A chosen store or record id said whether another tenant had it | The id of a new store and of a raw file's record is made by the server of the owner, or the store, and the name that the caller sent, without a schema change; records made before keep their ids and are reached as before. | `test_knowledge.py::test_a_chosen_id_says_nothing_about_another_tenant` |
 | GAP-239 | high | INV-KNW-18 | Uploads on local storage could not be indexed | Closed 2026-12-27, found by a run of the whole stack. Stored files are 0640, the platform compose files give the ingestion worker the group, and the update guide says how to open the uploads that an earlier release stored. | `test_knowledge.py::test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
 
@@ -344,3 +354,10 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW21-02 | INV-KNW-21 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | A retried upload is published again and counted twice. | `test_a_retry_after_a_lost_acknowledgement_counts_nothing_twice` |
 | M-KNW21-03 | INV-KNW-21 | `apps/core/src/api/entities_api/services/vector_runtime/vector_store_manager.py` | A write that was only acknowledged is committed to the record, although its points may never exist. | `test_a_write_that_the_vector_database_did_not_confirm_publishes_nothing` |
 | M-KNW21-04 | INV-KNW-21 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | A retry after the store's collection was replaced is answered as done, although nothing is in the new one. | `test_a_key_belongs_to_its_store_and_to_its_collection` |
+| M-KNW22-01 | INV-KNW-22 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | A search reads every raw point's row to learn that the store has one. | `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store` |
+| M-KNW22-02 | INV-KNW-22 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | A search reads and locks the record of every raw upload, none of which can be published. | `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store` |
+| M-KNW22-03 | INV-KNW-22 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | Every recorded point reads the store's whole ledger for its total. | `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store` |
+| M-KNW22-04 | INV-KNW-22 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | Every recorded point reads every file of the owner to find the expired ones. | `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store` |
+| M-KNW21-05 | INV-KNW-21 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | Points that a failed upload left behind take the places of published ones, and a search finds nothing. | `test_points_that_failed_uploads_left_take_no_place_from_published_ones` |
+| M-KNW04-01 | INV-KNW-04 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | A search shows points that no committed upload recorded. | `test_search_shows_published_and_legacy_points_and_no_orphan` |
+| M-KNW19-07 | INV-KNW-19 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | A search shows raw points that are suspended. | `test_each_pause_resumes_on_its_own_and_counts_once` |

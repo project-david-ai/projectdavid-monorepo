@@ -76,7 +76,9 @@ DEFAULT_MAX_BASE64_BYTES = 100 * 1024 * 1024
 
 def _max_base64_bytes() -> int:
     value = os.getenv("FILE_BASE64_MAX_BYTES", "").strip()
-    return int(value) if value.isdigit() and int(value) > 0 else DEFAULT_MAX_BASE64_BYTES
+    return (
+        int(value) if value.isdigit() and int(value) > 0 else DEFAULT_MAX_BASE64_BYTES
+    )
 
 
 def _content_disposition(kind: str, name: str) -> str:

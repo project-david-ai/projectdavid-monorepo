@@ -20,13 +20,13 @@ that index them and the ingestion pipeline between the two. It takes the owner a
 fence from Identity and access ([002](../002-identity-access/spec.md)), supplies attachments to
 Conversation ([003](../003-conversation/spec.md)) and retrieval to Run execution
 ([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-KNW-01` to
-`INV-KNW-21` and the process invariants `PI-08` and `PI-10` in
+`INV-KNW-22` and the process invariants `PI-08` and `PI-10` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_knowledge.py` and, for the raw uploads, the inventory and storage billing,
 in the `test_mysql_vector_*.py` modules. Where the code does not keep a rule, the rule still stands
-and the shortfall is a registered gap. The requirements FR-008 to FR-019 and the gap ids GAP-180
-to GAP-189 named below are new: those that are still open are not yet in the catalogue, so no
-invariant proves them (Phase 6 of [tasks.md](tasks.md)).
+and the shortfall is a registered gap. The requirements FR-008 to FR-019 and the gaps GAP-180 to
+GAP-189 named below date from 2026-12-26; those gaps are now closed and in the catalogue (Phase 6 of
+[tasks.md](tasks.md)).
 
 The storage backends themselves (local, S3, Samba) are specified in
 [018](../018-durable-object-storage/spec.md).
@@ -322,8 +322,10 @@ with `INVARIANTS_MYSQL_URL` set.
 - **FR-017** (bounds): What one tenant can make the platform store or do MUST be bounded per
   owner and per request (stores, files and bytes, the size of an upload and of a download held in
   memory, the stores one call searches) by limits that an operator can set and that have safe
-  defaults, and the cost of one search or one upload MUST NOT grow with everything already stored.
-  INV-KNW-11 to INV-KNW-13 (GAP-186, closed 2026-12-27) and GAP-187.
+  defaults, and the cost of one search or one upload MUST NOT grow with everything already stored;
+  a search still reads one row for each processed file of the store, which the file limit bounds.
+  INV-KNW-11 to INV-KNW-13 (GAP-186, closed 2026-12-27) and INV-KNW-22 (GAP-187, closed
+  2026-12-27).
 - **FR-018** (shadow inventory): With `VECTOR_INVENTORY_SHADOW=1`, each publication, detach,
   suspension, resumption and expiry of vector content MUST be recorded as an append-only event
   with its byte change, in the transaction that changes the state. Invariant: INV-KNW-19.
@@ -358,19 +360,19 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 23 invariants of this context (21 aggregate, 2 process) are proved by at least one test
-  (93 test functions); checked by `test_registry.py`. The file also holds a function that proves
+- **SC-001**: All 24 invariants of this context (22 aggregate, 2 process) are proved by at least one test
+  (95 test functions); checked by `test_registry.py`. The file also holds a function that proves
   INV-ARC-03 for the file service's error messages, GAP-16 of
   [001](../001-platform-baseline/spec.md).
-- **SC-002**: All 88 required knowledge mutants are killed; checked by
+- **SC-002**: All 95 required knowledge mutants are killed; checked by
   `python mutation/run_kill_list.py --context knowledge`, and with `--mysql`
-  for the 18 that need MySQL (M-KNW06-05, M-KNW06-06 and M-KNW19-01 to M-KNW21-04).
+  for the 25 that need MySQL (M-KNW04-01, M-KNW06-05, M-KNW06-06 and M-KNW19-01 to M-KNW22-04).
 - **SC-003**: The 3 gaps of this context registered before 2026-12-26 (GAP-06 high, GAP-07 and
   GAP-14 medium) are closed: each strict expected failure became a regression test, and a required
   mutant reopens each one.
 - **SC-004**: Each of GAP-180 to GAP-189 has a test that fails on e0e16e4 and passes, and the
   inventory and storage billing requirements (FR-018, FR-019) are proved by tests that run in CI
-  (the proofs run since 2026-12-27; not yet met: task T033 is open).
+  (met 2026-12-27).
 
 ## Assumptions
 

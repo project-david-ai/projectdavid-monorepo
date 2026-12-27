@@ -211,8 +211,8 @@ mutants:
     invariant: INV-KNW-19
     file: apps/core/src/api/entities_api/services/ingestion/inventory.py
     edits:
-      - find: "            if (\"raw\", row[0]) not in paused\n"
-        replace: "            if True\n"
+      - find: "    after = before + (-row.nbytes if paused else row.nbytes)\n"
+        replace: "    after = before if paused else before + row.nbytes\n"
     tests: ["test_mysql_vector_lifecycle.py::test_a_soft_deleted_store_is_paused_and_its_purge_detaches_it"]
     rationale: A store that is soft-deleted keeps counting its paused bytes, so the record says they are stored and served.
 
@@ -352,3 +352,68 @@ mutants:
         replace: "    request_digest = digest([data.model_dump(mode=\"json\")])\n"
     tests: ["test_mysql_vector_publication.py::test_a_key_belongs_to_its_store_and_to_its_collection"]
     rationale: A retry after the store's collection was replaced is answered as done, although nothing is in the new one.
+
+  # ---------------------------------------------------------------- INV-KNW-22: the cost of one search and upload
+  - id: M-KNW22-01
+    invariant: INV-KNW-22
+    file: apps/core/src/api/entities_api/services/ingestion/visibility.py
+    edits:
+      - find: "            .limit(1)\n        ).first()\n        is not None\n"
+        replace: "        ).first()\n        is not None\n"
+    tests: ["test_mysql_vector_cost.py::test_what_a_search_and_an_upload_read_does_not_grow_with_the_store"]
+    rationale: A search reads every raw point's row to learn that the store has one.
+
+  - id: M-KNW22-02
+    invariant: INV-KNW-22
+    file: apps/core/src/api/entities_api/services/ingestion/visibility.py
+    edits:
+      - find: "            VectorStoreFile.source_file_id.is_not(None),\n"
+        replace: ""
+    tests: ["test_mysql_vector_cost.py::test_what_a_search_and_an_upload_read_does_not_grow_with_the_store"]
+    rationale: A search reads and locks the record of every raw upload, none of which can be published.
+
+  - id: M-KNW22-03
+    invariant: INV-KNW-22
+    file: apps/core/src/api/entities_api/services/ingestion/inventory.py
+    edits:
+      - find: "\"ORDER BY store_seq DESC LIMIT 1 FOR UPDATE\"\n        ),\n        {\"s\": store_id},\n    ).one_or_none()\n"
+        replace: "\"ORDER BY store_seq DESC FOR UPDATE\"\n        ),\n        {\"s\": store_id},\n    ).first()\n"
+    tests: ["test_mysql_vector_cost.py::test_what_a_search_and_an_upload_read_does_not_grow_with_the_store"]
+    rationale: Every recorded point reads the store's whole ledger for its total.
+
+  - id: M-KNW22-04
+    invariant: INV-KNW-22
+    file: apps/core/src/api/entities_api/services/ingestion/inventory.py
+    edits:
+      - find: "select(File.id).where(File.user_id == payer, File.expires_at <= cutoff)"
+        replace: "select(File.id).where(File.user_id == payer)"
+    tests: ["test_mysql_vector_cost.py::test_what_a_search_and_an_upload_read_does_not_grow_with_the_store"]
+    rationale: Every recorded point reads every file of the owner to find the expired ones.
+
+  # ---------------------------------------------------------------- the check of each raw hit
+  - id: M-KNW21-05
+    invariant: INV-KNW-21
+    file: apps/core/src/api/entities_api/services/ingestion/visibility.py
+    edits:
+      - find: "        if len(visible) >= wanted or len(hits) < limit:\n"
+        replace: "        if True:\n"
+    tests: ["test_mysql_vector_publication.py::test_points_that_failed_uploads_left_take_no_place_from_published_ones"]
+    rationale: Points that a failed upload left behind take the places of published ones, and a search finds nothing.
+
+  - id: M-KNW04-01
+    invariant: INV-KNW-04
+    file: apps/core/src/api/entities_api/services/ingestion/visibility.py
+    edits:
+      - find: "    if not point_ids:\n        return set()\n"
+        replace: "    return set(point_ids)\n"
+    tests: ["test_mysql_vector_publication.py::test_search_shows_published_and_legacy_points_and_no_orphan"]
+    rationale: A search shows points that no committed upload recorded.
+
+  - id: M-KNW19-07
+    invariant: INV-KNW-19
+    file: apps/core/src/api/entities_api/services/ingestion/visibility.py
+    edits:
+      - find: "    if shown and inspect(db.connection()).has_table(\"pd_inventory_pauses\"):\n"
+        replace: "    if False:\n"
+    tests: ["test_mysql_vector_lifecycle.py::test_each_pause_resumes_on_its_own_and_counts_once"]
+    rationale: A search shows raw points that are suspended.

@@ -282,6 +282,25 @@ def test_search_shows_published_and_legacy_points_and_no_orphan(api, monkeypatch
         assert api.state() == before
 
 
+@pytest.mark.invariant("INV-KNW-21", "INV-KNW-04")
+def test_points_that_failed_uploads_left_take_no_place_from_published_ones(api):
+    """The vector database is not given the ids of the raw points, so hidden ones are among
+    its hits until they are checked: however many rank first, the search asks past them."""
+    for _ in range(6):
+        api.manager.add_to_store(
+            "collection", ["orphan"], [[1.0, 0.0]], [{}], metered=True
+        )
+    body = dict(
+        texts=["first", "second", "third"],
+        vectors=[[0.9, 0.1], [0.8, 0.2], [0.7, 0.3]],
+        metadata=[{}, {}, {}],
+    )
+    assert api.upload(body).status_code == 200
+    assert list(api.search(top_k=2).values()) == ["first", "second"]
+    assert list(api.search(top_k=1, offset=2).values()) == ["third"]
+    assert list(api.search(top_k=5).values()) == ["first", "second", "third"]
+
+
 @pytest.mark.invariant("INV-KNW-21")
 def test_a_write_that_the_vector_database_did_not_confirm_publishes_nothing(api):
     client = api.manager.client

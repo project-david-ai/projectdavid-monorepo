@@ -167,14 +167,15 @@ def api(sessions, monkeypatch):
                 f"/vector-stores/{store_id}/vectors", json=body, headers=headers
             )
 
-        def search(dim=2, filters=None, *, query=None):
+        def search(dim=2, filters=None, *, query=None, top_k=100, offset=0):
             response = client.post(
                 URL + "search",
                 json=dict(
                     query_vector=(
                         query if query is not None else [1.0] + [0.0] * (dim - 1)
                     ),
-                    top_k=100,
+                    top_k=top_k,
+                    offset=offset,
                     filters=filters,
                 ),
             )

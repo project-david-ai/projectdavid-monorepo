@@ -2036,6 +2036,21 @@ invariants:
       - apps/core/src/api/entities_api/routers/vectors_router.py::upsert_vectors
       - apps/core/src/api/entities_api/services/ingestion/inventory.py::raw_request_identity
       - apps/core/src/api/entities_api/services/ingestion/inventory.py::raw_receipt
+  - id: INV-KNW-22
+    kind: aggregate
+    context: knowledge
+    aggregate: VectorStore
+    rule: >-
+      What one search and one raw upload read does not grow with what the store already holds: a
+      search reads one row for each hit that it checks, and one for each processed file of the
+      store (which FILE_MAX_COUNT_PER_OWNER bounds); an upload reads the ledger's last entries,
+      not a sum of the stored rows.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/ingestion/visibility.py::query_visible_store
+      - apps/core/src/api/entities_api/services/ingestion/visibility.py::published_generations
+      - apps/core/src/api/entities_api/services/ingestion/inventory.py::flush_due_expiries
+      - apps/core/migrations/versions/b3e7c1a9d204_index_files_by_owner_and_expiry.py::upgrade
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate

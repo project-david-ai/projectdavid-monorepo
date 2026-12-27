@@ -78,7 +78,7 @@ v8.0.0 (2026-12-26).*
 | V Secrets never leave, errors say nothing | **Fails** | GAP-07, GAP-14, GAP-16 and GAP-18 closed 2026-12-12; a download link's signature is written to the traces (GAP-184) |
 | VI Outbound access policy-gated | Not applicable | storage, vector database, encoder and billing bridges are operator-configured; no tenant or model chooses a destination |
 | VII One published language | Passes | GAP-14 closed: the services signer signs the payload Core verifies |
-| VIII Invariants are executable | Passes | 23 of 23 invariants proved, 88 required mutants (since 2026-12-27 FR-018 and FR-019 have theirs, INV-KNW-19 and INV-KNW-20) |
+| VIII Invariants are executable | Passes | 24 of 24 invariants proved, 95 required mutants (since 2026-12-27 FR-018 and FR-019 have theirs, INV-KNW-19 and INV-KNW-20, and FR-017's cost rule INV-KNW-22) |
 | IX to XI (sandbox, agent execution, authority) | Passes | `file_search` searches only stores of the Run's owner that the Assistant names; a model supplies the query and its options (`top_k`, filters), never a store |
 
 No principle names two rules that this context needs: that money held for work is always settled

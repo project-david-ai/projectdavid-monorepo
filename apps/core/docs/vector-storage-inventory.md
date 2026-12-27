@@ -2,7 +2,7 @@
 
 Both are off by default. Nothing enrolls automatically, and production does not turn them on.
 Their tests are `tests/invariants/test_mysql_vector_*.py` (MySQL and an in-memory Qdrant), and the
-rules they prove are INV-KNW-19 to INV-KNW-21.
+rules they prove are INV-KNW-19 to INV-KNW-22.
 
 ## Settings
 
@@ -19,6 +19,12 @@ Send one nonblank `Idempotency-Key` of at most 255 characters with a metered upl
 retry of it, and a new key for a new upload. A matching retry gets the first answer back without
 writing again, even if the inventory was turned off or the points were detached meanwhile. The same
 key with other content, or for a store whose collection was replaced, is answered 409.
+
+## What a search and an upload read
+
+Neither reads everything that a store holds. A search checks each raw hit against its row and asks
+the vector database again past a hidden one, and reads one row for each processed file of the store.
+An upload takes the store's byte total from the ledger's last entry.
 
 ## What a deletion does
 
