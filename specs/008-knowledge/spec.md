@@ -245,8 +245,9 @@ with `INVARIANTS_MYSQL_URL` set.
 - A hard delete of a file marks its associations deleted and removes the source; the chunk text
   in the vector database goes when the ingestion worker reclaims it.
 - Records of tool invocations, raw upload receipts, inventory events and storage billing are kept
-  after account erasure; they hold ids, sizes and digests, not content. How long they are kept is
-  not yet decided.
+  after account erasure with the owner's id; they hold ids, sizes and digests, not content. They
+  are the evidence of billed work (Constitution II): the platform sets no period for them and does
+  not replace the id, so they stay as long as the operator keeps them.
 
 ## Requirements *(mandatory)*
 

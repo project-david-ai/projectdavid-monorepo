@@ -235,8 +235,9 @@ Full model: [data-model.md](data-model.md).
   (AGENTS.md forbade edits under `apps/` until the cutover); since Core releases from this
   monorepo, changes land here (the legacy `projectdavid-core` repository is archived).
 - A playground assistant created before GAP-26 was closed (2026-12-14) keeps the cap of 2048 that
-  was stored for it until its owner clears it (Setup, Parameters). The fix changes new rows only;
-  moving the stored ones to Auto is a data migration, which is the maintainer's decision.
+  was stored for it until its owner clears it (Setup, Parameters). The fix changes new rows only:
+  no data migration moves the stored ones to Auto, because a stored 2048 may be the owner's own
+  choice (decided 2026-12-27).
 - For an assistant on Auto, the DeepSeek and Qwen workers send no `max_tokens` and the provider's
   own limit applies; the Bedrock managed Qwen worker keeps its own default (the smaller of 2048
   and the model's completion cap), so Auto means no cap of the assistant's, not no cap anywhere.

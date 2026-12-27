@@ -12,8 +12,8 @@ required mutants (M-IAM-34 to M-IAM-39 of the identity context guard the
 non-disclosure of assistants). The baseline registered no gap
 for this context; one was registered and closed afterwards (GAP-26, 2026-12-14: the
 Playground assistant was created with the 2048-token default of the ORM column, task T008), and
-one decision stays with the maintainer (T009: whether Playground assistants stored with 2048
-move to Auto). The plan is to keep the rules held as the code changes. The shared method is
+the Playground assistants stored with 2048 before it keep that value (T009, decided
+2026-12-27). The plan is to keep the rules held as the code changes. The shared method is
 recorded in [001 research](../001-platform-baseline/research.md).
 
 On 2026-12-26 a brownfield pass read the code again (`dev` at e0e16e4) and described what the
