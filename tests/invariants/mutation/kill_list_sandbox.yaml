@@ -439,3 +439,102 @@ mutants:
         replace: "            except ZeroDivisionError as exc:\n"
     tests: [test_agent_harness.py::test_the_recovery_program_starts_with_the_api_and_a_failed_pass_does_not_stop_it]
     rationale: One pass that fails ends the program's loop, and no lost Run is failed after it.
+
+  - id: M-SBX17-01
+    invariant: INV-SBX-17
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if is_service_key(api_key_header):\n"
+        replace: "    if False:\n"
+    tests: [test_sandbox.py::test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else]
+    rationale: The sandbox's own key opens nothing, so the container needs the administrator's.
+
+  - id: M-SBX17-02
+    invariant: INV-SBX-17
+    file: apps/core/src/api/entities_api/services/sandbox_key.py
+    edits:
+      - find: "    if key and len(key) < MINIMUM_LENGTH:\n"
+        replace: "    if False:\n"
+    tests: [test_sandbox.py::test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else]
+    rationale: A key that can be guessed opens the sandbox routes on the public port.
+
+  - id: M-SBX17-03
+    invariant: INV-SBX-17
+    file: apps/core/src/api/entities_api/services/sandbox_key.py
+    edits:
+      - find: "    return service_key() or os.getenv(\"ADMIN_API_KEY\", \"\")\n"
+        replace: "    return os.getenv(\"ADMIN_API_KEY\", \"\")\n"
+    tests: [test_sandbox.py::test_the_api_presents_the_sandboxes_key_and_confirms_only_what_it_presents]
+    rationale: The API shows the sandbox the administrator's key although the sandbox has its own.
+
+  - id: M-SBX17-04
+    invariant: INV-SBX-17
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: " or not is_sent_to_the_sandbox(request.key):\n"
+        replace: ":\n"
+    tests: [test_sandbox.py::test_the_api_presents_the_sandboxes_key_and_confirms_only_what_it_presents]
+    rationale: The API confirms any key, so the sandbox takes any caller for the API.
+
+  - id: M-SBX17-05
+    invariant: INV-SBX-17
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "    return os.getenv(\"SANDBOX_SERVICE_KEY\") or os.getenv(\"ADMIN_API_KEY\") or None\n"
+        replace: "    return os.getenv(\"ADMIN_API_KEY\") or None\n"
+    tests: [test_sandbox.py::test_the_sandbox_needs_no_other_key_than_its_own]
+    rationale: The sandbox cannot call the API without the administrator's key.
+
+  - id: M-SBX17-06
+    invariant: INV-SBX-17
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "    except Exception:  # no answer is a refusal\n        return False\n"
+        replace: "    except Exception:  # no answer is a refusal\n        return True\n"
+    tests: [test_sandbox.py::test_the_sandbox_needs_no_other_key_than_its_own]
+    rationale: A key that the API refuses is taken for the API's.
+
+  - id: M-SBX17-07
+    invariant: INV-SBX-17
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - SANDBOX_SERVICE_KEY\n"
+        replace: "      - ADMIN_API_KEY\n      - SANDBOX_SERVICE_KEY\n"
+    tests: [test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads]
+    rationale: The container is handed the administrator's key beside its own.
+
+  - id: M-SBX18-01
+    invariant: INV-SBX-18
+    file: apps/core/src/api/entities_api/routers/computer_viewer_router.py
+    edits:
+      - find: "\"role\": \"viewer\""
+        replace: "\"role\": \"executor\""
+    tests: [test_sandbox.py::test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on]
+    rationale: A browser is given the role that runs commands.
+
+  - id: M-SBX18-02
+    invariant: INV-SBX-18
+    file: apps/core/src/api/entities_api/routers/computer_viewer_router.py
+    edits:
+      - find: "        or claims.get(\"room\") != room\n"
+        replace: ""
+    tests: [test_sandbox.py::test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on]
+    rationale: A ticket for one room reaches the sandbox for another.
+
+  - id: M-SBX18-03
+    invariant: INV-SBX-18
+    file: apps/core/src/api/entities_api/routers/computer_viewer_router.py
+    edits:
+      - find: "    if _watching[owner] >= viewers_per_owner():\n"
+        replace: "    if False:\n"
+    tests: [test_sandbox.py::test_an_owner_relays_a_bounded_number_of_viewers]
+    rationale: One account opens as many relays as it likes.
+
+  - id: M-SBX18-04
+    invariant: INV-SBX-18
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "    app.include_router(computer_viewer_router)\n"
+        replace: ""
+    tests: [test_sandbox.py::test_the_api_serves_the_viewers_way_to_a_shell]
+    rationale: The API serves no way to a shell, and the sandbox publishes none.

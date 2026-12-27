@@ -12,9 +12,9 @@ never weakened silently. Three runtimes sit behind it: `gvisor`, the default and
 that separates tenants and hides the host, hardened by default; `firejail`, the legacy wrapper,
 repaired so that it can start; and `none`. The last two do not separate tenants or hide the host, so
 generated code runs in them only behind an explicit, loudly named acknowledgement meant for local
-development. Make the rules of the sandbox executable: 17 invariants (16 on the three aggregates, 1
-process), proved by 104 test functions and guarded by 179 required mutants, with every registered gap
-of the context closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207). The computer shell runs through the same seam
+development. Make the rules of the sandbox executable: 19 invariants (18 on the three aggregates, 1
+process), proved by 112 test functions and guarded by 190 required mutants, with every registered gap
+of the context closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207, GAP-236, GAP-237). The computer shell runs through the same seam
 (INV-SBX-10), and the container of the sandbox service holds only the settings that the service
 reads and shares a network with the API alone (INV-SBX-11); both were added on 2026-12-18 at the
 maintainer's request. The default changed in this work (on the maintainer's decision
@@ -54,14 +54,14 @@ the sandbox service container
 **Project Type**: service inside a web application
 
 **Performance Goals**: a trivial execution under gVisor in under 0.1 s (measured 0.071 s p50 on the
-benchmark machine); the context's 184 invariant cases in about a minute and its 179 mutants in
+benchmark machine); the context's 192 invariant cases in about two minutes and its 190 mutants in
 about a minute (79 s was measured for 125 of them, as an unprivileged user on four cores).
 
 **Constraints**: preserve the WebSocket protocol and the file infrastructure; no dedicated compute
 per tenant; no permanent VM per customer; a runtime that cannot start refuses executions and never
 falls back to a weaker one; no real credential in a test (canary values only)
 
-**Scale/Scope**: 3 aggregates, 3 runtimes, 9 limits, 17 invariants, 18 gaps (all closed), 179
+**Scale/Scope**: 3 aggregates, 3 runtimes, 9 limits, 19 invariants, 20 gaps (all closed), 190
 mutants; two surfaces run untrusted code through the seam (the Code Interpreter and the computer
 shell)
 
@@ -90,8 +90,8 @@ made tasks of [tasks.md](tasks.md), Phase 3, and are built since.*
 | V Secrets never leave, errors say nothing | Passes | INV-SBX-01 (allowlist), PI-14 (fixed words), INV-SBX-09 (the generated configuration selects an isolating runtime; GAP-21 closed), INV-SBX-10 (the computer shell gets the allowlist too) and INV-SBX-11 (the container holds only what the sandbox reads) enforced |
 | VI Outbound access policy-gated | Not applicable here | the sandbox has no network (principle IX); the outbound policy governs the platform's own fetches |
 | VII One published language | Passes | the WebSocket frames are unchanged |
-| VIII Invariants are executable | Passes | 17 of 17 invariants proved, 179 required mutants (all killed on 2026-12-26). A release build's arguments are read from the workflows (FR-014, T054) |
-| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to 11, 14 and 15 and PI-14 hold as catalogued and the registered gaps are closed (a shell's limits, a client that does not read, uploads: T046, T047, T051). Hardening still open: the two `unconfined` profiles (T024) and the sandbox's own credential (T027) |
+| VIII Invariants are executable | Passes | 19 of 19 invariants proved, 190 required mutants (the 179 of 2026-12-26 killed that day, the 11 of INV-SBX-17 and INV-SBX-18 on 2026-12-27). A release build's arguments are read from the workflows (FR-014, T054) |
+| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to 11, 14 and 15 and PI-14 hold as catalogued and the registered gaps are closed (a shell's limits, a client that does not read, uploads: T046, T047, T051). Hardening still open: the two `unconfined` profiles (T024) |
 
 Version 1.6.0 adds two rules to IX: the computer shell's commands run in the same sandbox, with no
 elevated shell, and the sandbox's container holds only what the service reads and shares a network
@@ -230,7 +230,7 @@ live with the sandbox's own tests so that they run where `runsc` and Firejail ca
 | Edits under `apps/core` and `packages/platform` although the root `AGENTS.md` still says `apps/` and `packages/` are not edited | the legacy repositories are archived and this monorepo is the source of truth since the cutover; earlier convergence work (the gap-closure and the empty-turn fix) edited these directories the same way. The rule in `AGENTS.md` and the matching line in the constitution's workflow section are stale and are left for the maintainer to correct |
 | A new workflow `sandbox-isolation.yml` instead of a job in `ci.yml` | a change to `ci.yml` runs every package's CI including all core image builds; the probes need `runsc` and Firejail installed and a sysctl, which no other job needs |
 | A new principle IX in the constitution, widened once | see the Constitution Check above |
-| The computer shell lost its network and its elevated mode, and the development compose file its published sandbox port, in the pull request that closed GAP-48 and GAP-49 | the maintainer asked for the exposure to be fixed at once (2026-12-18); downloads come back with the coding agent's egress allow-list (T028) and the viewer with a route through the API or the proxy (T030) |
+| The computer shell lost its network and its elevated mode, and the development compose file its published sandbox port, in the pull request that closed GAP-48 and GAP-49 | the maintainer asked for the exposure to be fixed at once (2026-12-18); downloads come back with the coding agent's egress allow-list (T028); the viewer came back through the API's relay (T030, 2026-12-27) |
 | The default behaviour changed in one pull request, not in steps | the first version of this work kept the default and left GAP-21 to GAP-24 open by decision; the maintainer then decided (2026-12-14) that open gaps of that severity made no sense and asked for the default to change. The upgrade guide and the rollback are therefore part of the change |
 
 Beyond those, the shared decisions in [001 plan](../001-platform-baseline/plan.md#complexity-tracking)

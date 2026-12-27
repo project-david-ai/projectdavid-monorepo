@@ -5333,6 +5333,54 @@ gaps:
       - test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served
       - test_sandbox.py::test_an_accounts_saved_run_workspaces_are_bounded_on_disk
       - test_sandbox.py::test_a_setting_that_is_no_bound_leaves_the_default_bound
+  - id: GAP-236
+    severity: medium
+    status: closed
+    title: The sandbox container held the platform's administrator key
+    invariants: [INV-SBX-17]
+    observed:
+      - apps/core/src/api/sandbox/services/core_artifacts.py::_connection
+      - packages/platform/docker-compose.yml
+    impact: >-
+      The one credential of the sandbox's container was an administrator's API key, which opens
+      every route of the API. Code that broke out of its sandbox into the container held the
+      platform.
+    remediation: >-
+      Give the sandbox a key of its own that the API accepts for the internal sandbox routes and
+      nothing else, with a fallback that keeps an existing deployment working.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 013 T027): SANDBOX_SERVICE_KEY, generated with the other secrets
+      and handed to the sandbox in place of ADMIN_API_KEY; a deployment whose own compose file
+      still passes the administrator's key works as before.
+    regression_tests:
+      - test_sandbox.py::test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else
+      - test_sandbox.py::test_the_api_presents_the_sandboxes_key_and_confirms_only_what_it_presents
+      - test_sandbox.py::test_the_sandbox_needs_no_other_key_than_its_own
+      - test_sandbox.py::test_a_container_that_holds_the_administrators_key_still_serves_the_api
+  - id: GAP-237
+    severity: low
+    status: closed
+    title: A browser could not watch a computer shell
+    invariants: [INV-SBX-18]
+    observed:
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::get_sandbox_connection_ticket
+    impact: >-
+      The session route sent a browser to the sandbox's port, which no compose file has published
+      since the sandbox got a network of its own, so no shipped deployment could show a shell.
+    remediation: >-
+      Route the viewer through the API, which shares the sandbox's network, and send browsers
+      there by default.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 013 T030): the API relays /ws/computer for a viewer's ticket, and
+      the shipped defaults of SHELL_SERVER_EXTERNAL_URL name the API or its proxy. A .env of an
+      earlier release keeps its address until its operator changes it.
+    regression_tests:
+      - test_sandbox.py::test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on
+      - test_sandbox.py::test_an_owner_relays_a_bounded_number_of_viewers
+      - test_sandbox.py::test_the_api_serves_the_viewers_way_to_a_shell
+      - test_sandbox.py::test_no_shipped_default_sends_a_browser_to_the_sandboxes_port
   - id: GAP-221
     severity: low
     status: closed

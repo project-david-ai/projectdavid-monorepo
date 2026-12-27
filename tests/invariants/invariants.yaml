@@ -2628,8 +2628,8 @@ invariants:
       Every compose file that the platform ships puts the sandbox on a network of its own that
       only the API shares, that has no route out (internal) and whose bridge has no gateway
       address on the host (the isolated gateway mode), publishes no port of it, and hands it, in place of the
-      whole .env, exactly the variables that the sandbox's source reads, of which the API's admin
-      key is the only credential. No other compose file of the repository defines the sandbox
+      whole .env, exactly the variables that the sandbox's source reads, of which the sandbox's own
+      key (INV-SBX-17) is the only credential. No other compose file of the repository defines the sandbox
       service or that network, runs the sandbox's image or puts a service other than the API on that
       network; the suite finds those files and the generators by itself, not from a list.
     status: enforced
@@ -2726,6 +2726,39 @@ invariants:
       - apps/core/src/api/sandbox/routers/v1.py::websocket_execute
       - apps/core/src/api/sandbox/routers/v1.py::websocket_endpoint
       - apps/core/src/api/sandbox/routers/v1.py::_serve_execution
+  - id: INV-SBX-17
+    kind: aggregate
+    context: sandbox
+    aggregate: IsolationPolicy
+    rule: >-
+      The sandbox service needs one credential of the platform, a key of its own
+      (SANDBOX_SERVICE_KEY), which the API accepts for its internal sandbox routes and for nothing
+      else, and which the API presents to the service in turn. A key too short to be safe on the
+      public port is not taken. The compose files that the repository ships give the container that
+      key and no administrator's key; a container whose compose file is older holds the
+      administrator's key and works as before.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/dependencies.py::get_sandbox_caller
+      - apps/core/src/api/entities_api/services/sandbox_key.py::service_key
+      - apps/core/src/api/entities_api/services/sandbox_key.py::key_for_sandbox
+      - apps/core/src/api/sandbox/services/core_artifacts.py::own_key
+      - apps/core/src/api/sandbox/services/core_artifacts.py::from_the_api
+  - id: INV-SBX-18
+    kind: aggregate
+    context: sandbox
+    aggregate: IsolationPolicy
+    rule: >-
+      A browser watches a computer shell through the API, since the sandbox publishes no port. The
+      relay takes a viewer's ticket for the room it names and nothing else, asks the sandbox for
+      the viewer's role, passes on what the sandbox sends and nothing that the viewer sends, and
+      holds at most a set number of viewers for one owner, with a default that an operator may
+      replace. No default of the platform sends a browser to the sandbox's port.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/computer_viewer_router.py::watch_computer
+      - apps/core/src/api/entities_api/routers/computer_viewer_router.py::viewers_per_owner
+      - apps/core/src/api/entities_api/app.py::create_app
   - id: PI-14
     kind: process
     context: sandbox

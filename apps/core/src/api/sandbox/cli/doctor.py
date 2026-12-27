@@ -49,7 +49,7 @@ from sandbox.services.isolation.selection import (
 #: service reads (a test keeps this list equal to them).
 LISTED_SETTINGS = frozenset(
     """
-ADMIN_API_KEY SANDBOX_API_BASE_URL SANDBOX_RUNTIME SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE
+ADMIN_API_KEY SANDBOX_SERVICE_KEY SANDBOX_API_BASE_URL SANDBOX_RUNTIME SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE
 SANDBOX_EXECUTIONS_PER_OWNER SANDBOX_SHELLS_PER_OWNER SANDBOX_RUN_WORKSPACE_BYTES_PER_OWNER
 SANDBOX_GVISOR_CGROUPS SANDBOX_GVISOR_DEBUG_LOG SANDBOX_GVISOR_PLATFORM
 SANDBOX_GVISOR_PYTHONPATH SANDBOX_GVISOR_RO_PATHS SANDBOX_GVISOR_RUNSC SANDBOX_GVISOR_STATE_DIR
@@ -126,13 +126,21 @@ def boundary_report(
     environ: Mapping[str, str], *, resolve=socket.getaddrinfo, proc_root: str = "/proc"
 ) -> dict[str, list[str]]:
     """What the sandbox container can see and reach, by names only (INV-SBX-11)."""
-    return {
+    report = {
         "settings_beyond_the_listed_ones": sorted(
             set(environ) - LISTED_SETTINGS - IMAGE_NAMES
         ),
         "services_that_resolve": _resolving(OTHER_SERVICES, resolve),
         "routes_beyond_its_network": _routes_beyond(proc_root),
     }
+    # A key of a user of the platform, which has a two-letter prefix, is more than the
+    # sandbox needs: it needs ``SANDBOX_SERVICE_KEY`` and no other (INV-SBX-17).
+    wider = ["ADMIN_API_KEY"] if environ.get("ADMIN_API_KEY") else []
+    if re.match(r"[a-z]{2}_", environ.get("SANDBOX_SERVICE_KEY") or ""):
+        wider.append("SANDBOX_SERVICE_KEY")
+    if wider:
+        report["platform_api_key_held_as"] = wider
+    return report
 
 
 def _read(path: str) -> str | None:

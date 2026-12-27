@@ -281,7 +281,8 @@ a product that was not run here is marked "documentation".
   so both services would change); hosts of its own for the sandbox (the end state at scale, D9 and
   [migration-plan.md](migration-plan.md) section 8; not needed to close the gap).
 - **Cost**: a deployment needs Docker Engine 28.0 or later; the development compose file no longer
-  publishes the sandbox's port (T030); the one credential is still the platform's admin key (T027).
+  publishes the sandbox's port (T030); the one credential was the platform's admin key until T027
+  (2026-12-27) gave the sandbox a key of its own.
 
 ### D16. A deployment's own compose file gets the control by hand, checked where it lands
 
@@ -342,7 +343,7 @@ Recorded on 2026-12-26 from `dev` at e0e16e4; the changes were made without a sp
 - Does each deployment with a compose file of its own run Docker Engine 28.0 or later, and has it moved
   to the boundary of D15 (T029)?
 - Which network should the computer shell get once the coding agent's egress proxy exists (T028), and
-  which credential should the sandbox hold in place of the admin key (T027)?
+  which credential should the sandbox hold in place of the admin key (T027)? Answered (2026-12-27): `SANDBOX_SERVICE_KEY`, a shared secret, not an API key in the database, so that no route but the internal sandbox ones can accept it.
 - Answered (T052, 2026-12-26): this context owns what one owner holds at a time, with defaults an
   operator may replace (8 programs, 4 computer shells, 10 GiB of saved run workspaces; INV-SBX-16).
   Are those the right numbers for the hosted deployment, and does the host need a bound over all

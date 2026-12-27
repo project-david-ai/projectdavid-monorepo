@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 255 | 1 | 0 | 256 |
+| aggregate | 257 | 1 | 0 | 258 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 284 | 2 | 0 | 286 |
+| **all** | 286 | 2 | 0 | 288 |
 
-1563 test functions prove them, 204 gaps are registered (3 open, 201 closed) and 3576 mutants are required to be killed.
+1571 test functions prove them, 206 gaps are registered (3 open, 203 closed) and 3587 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1524,7 +1524,7 @@ The computer shell is untrusted code of the same kind as generated code and runs
 
 ### INV-SBX-11: aggregate IsolationPolicy, enforced
 
-The sandbox container reaches only the API and holds only what the sandbox service reads. Every compose file that the platform ships puts the sandbox on a network of its own that only the API shares, that has no route out (internal) and whose bridge has no gateway address on the host (the isolated gateway mode), publishes no port of it, and hands it, in place of the whole .env, exactly the variables that the sandbox's source reads, of which the API's admin key is the only credential. No other compose file of the repository defines the sandbox service or that network, runs the sandbox's image or puts a service other than the API on that network; the suite finds those files and the generators by itself, not from a list.
+The sandbox container reaches only the API and holds only what the sandbox service reads. Every compose file that the platform ships puts the sandbox on a network of its own that only the API shares, that has no route out (internal) and whose bridge has no gateway address on the host (the isolated gateway mode), publishes no port of it, and hands it, in place of the whole .env, exactly the variables that the sandbox's source reads, of which the sandbox's own key (INV-SBX-17) is the only credential. No other compose file of the repository defines the sandbox service or that network, runs the sandbox's image or puts a service other than the API on that network; the suite finds those files and the generators by itself, not from a list.
 
 - Code: `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
 - Tests: `test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone`, `test_sandbox.py::test_the_doctor_knows_every_setting_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`
@@ -1575,6 +1575,24 @@ One account holds a bounded share of the sandbox service, and another is served 
 - Tests: `test_sandbox.py::test_a_setting_that_is_no_bound_leaves_the_default_bound`, `test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served`, `test_sandbox.py::test_an_account_runs_a_bounded_number_of_programs_and_another_is_served`, `test_sandbox.py::test_an_accounts_saved_run_workspaces_are_bounded_on_disk`
 - Closed gaps: GAP-206 (medium)
 - Mutants: M-SBX16-01 to M-SBX16-06
+
+### INV-SBX-17: aggregate IsolationPolicy, enforced
+
+The sandbox service needs one credential of the platform, a key of its own (SANDBOX_SERVICE_KEY), which the API accepts for its internal sandbox routes and for nothing else, and which the API presents to the service in turn. A key too short to be safe on the public port is not taken. The compose files that the repository ships give the container that key and no administrator's key; a container whose compose file is older holds the administrator's key and works as before.
+
+- Code: `apps/core/src/api/entities_api/dependencies.py::get_sandbox_caller`, `apps/core/src/api/entities_api/services/sandbox_key.py::service_key`, `apps/core/src/api/entities_api/services/sandbox_key.py::key_for_sandbox`, `apps/core/src/api/sandbox/services/core_artifacts.py::own_key`, `apps/core/src/api/sandbox/services/core_artifacts.py::from_the_api`
+- Tests: `test_sandbox.py::test_a_container_that_holds_the_administrators_key_still_serves_the_api`, `test_sandbox.py::test_the_api_presents_the_sandboxes_key_and_confirms_only_what_it_presents`, `test_sandbox.py::test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else`, `test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`, `test_sandbox.py::test_the_sandbox_needs_no_other_key_than_its_own`
+- Closed gaps: GAP-236 (medium)
+- Mutants: M-SBX17-01 to M-SBX17-07
+
+### INV-SBX-18: aggregate IsolationPolicy, enforced
+
+A browser watches a computer shell through the API, since the sandbox publishes no port. The relay takes a viewer's ticket for the room it names and nothing else, asks the sandbox for the viewer's role, passes on what the sandbox sends and nothing that the viewer sends, and holds at most a set number of viewers for one owner, with a default that an operator may replace. No default of the platform sends a browser to the sandbox's port.
+
+- Code: `apps/core/src/api/entities_api/routers/computer_viewer_router.py::watch_computer`, `apps/core/src/api/entities_api/routers/computer_viewer_router.py::viewers_per_owner`, `apps/core/src/api/entities_api/app.py::create_app`
+- Tests: `test_sandbox.py::test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on`, `test_sandbox.py::test_an_owner_relays_a_bounded_number_of_viewers`, `test_sandbox.py::test_no_shipped_default_sends_a_browser_to_the_sandboxes_port`, `test_sandbox.py::test_the_api_serves_the_viewers_way_to_a_shell`
+- Closed gaps: GAP-237 (low)
+- Mutants: M-SBX18-01 to M-SBX18-04
 
 ### PI-14: process across runs, sandbox, enforced
 
@@ -2590,4 +2608,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 201 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 203 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

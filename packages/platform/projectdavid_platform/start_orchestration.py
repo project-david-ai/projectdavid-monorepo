@@ -415,6 +415,7 @@ class Orchestrator:
         "SECRET_KEY",
         "DEFAULT_SECRET_KEY",
         "SANDBOX_AUTH_SECRET",
+        "SANDBOX_SERVICE_KEY",
         "PROJECT_DAVID_CREDENTIAL_KEY",
         "PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY",
         "SMBCLIENT_PASSWORD",
@@ -427,7 +428,7 @@ class Orchestrator:
 
     # Secrets that a newer release added: an existing .env gets them on its next run, so
     # selecting a profile does not ask the operator to restore them.
-    _BACKFILLED_SECRETS = {"REDIS_PASSWORD", "QDRANT_API_KEY"}
+    _BACKFILLED_SECRETS = {"REDIS_PASSWORD", "QDRANT_API_KEY", "SANDBOX_SERVICE_KEY"}
 
     _GENERATED_TOOL_IDS = [
         "TOOL_CODE_INTERPRETER",
@@ -459,6 +460,7 @@ class Orchestrator:
         "DEFAULT_SECRET_KEY",
         "SIGNED_URL_SECRET",
         "SANDBOX_AUTH_SECRET",
+        "SANDBOX_SERVICE_KEY",
         "SEARXNG_SECRET_KEY",
         "ADMIN_API_KEY",
         "INGESTION_QUERY_TOKEN",
@@ -492,7 +494,7 @@ class Orchestrator:
         "HF_CACHE_PATH": "",
         "BASE_URL_HEALTH": "http://localhost:80/v1/health",
         "SHELL_SERVER_URL": "ws://sandbox:8000/ws/computer",
-        "SHELL_SERVER_EXTERNAL_URL": "ws://localhost:8000/ws/computer",
+        "SHELL_SERVER_EXTERNAL_URL": "ws://localhost/ws/computer",
         "CODE_EXECUTION_URL": "ws://sandbox:8000/ws/execute",
         # Where generated code and the computer shell run. gVisor separates tenants
         # and hides the host; "none" and "firejail" need an explicit, loudly named
@@ -566,6 +568,7 @@ class Orchestrator:
             "ADMIN_API_KEY",
             "SIGNED_URL_SECRET",
             "SANDBOX_AUTH_SECRET",
+            "SANDBOX_SERVICE_KEY",
             "PROJECT_DAVID_CREDENTIAL_KEY",
             "PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY",
             "SECRET_KEY",

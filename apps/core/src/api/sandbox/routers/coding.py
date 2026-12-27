@@ -16,9 +16,7 @@
 from __future__ import annotations
 
 import asyncio
-import hmac
 import json
-import os
 import tempfile
 from typing import Any, AsyncIterator, Awaitable, Callable, Literal, TypeVar
 
@@ -31,7 +29,11 @@ from sandbox.services.coding.installed import service
 from sandbox.services.coding.service import CallAdmission, CodingService
 from sandbox.services.coding.session import TEXT_UNAVAILABLE
 from sandbox.services.coding.workspaces import WorkspaceError
-from sandbox.services.core_artifacts import CodingRefusal, admit_coding_call
+from sandbox.services.core_artifacts import (
+    CodingRefusal,
+    admit_coding_call,
+    from_the_api,
+)
 from sandbox.services.logging_service import LoggingUtility
 
 logging_utility = LoggingUtility()
@@ -41,9 +43,8 @@ MAX_CALL_BODY = 4 * 1024 * 1024
 Asked = TypeVar("Asked", bound=BaseModel)
 
 
-def _admin(x_api_key: str) -> None:
-    key = os.getenv("ADMIN_API_KEY")
-    if not key or not hmac.compare_digest(key.encode(), x_api_key.encode()):
+async def _admin(x_api_key: str) -> None:
+    if not await from_the_api(x_api_key):
         raise HTTPException(status_code=403, detail="Coding route denied.")
 
 
@@ -289,7 +290,7 @@ def _workspace_error(error: WorkspaceError) -> HTTPException:
 
 @coding_router.post("/internal/coding/sessions/close", include_in_schema=False)
 async def close_sessions(request: CloseRequest, x_api_key: str = Header(default="")):
-    _admin(x_api_key)
+    await _admin(x_api_key)
     coding = service()
     closed = 0
     if coding is not None:
@@ -301,7 +302,7 @@ async def close_sessions(request: CloseRequest, x_api_key: str = Header(default=
 
 @coding_router.post("/internal/coding/workspace/status", include_in_schema=False)
 async def workspace_status(request: WorkspaceRef, x_api_key: str = Header(default="")):
-    _admin(x_api_key)
+    await _admin(x_api_key)
     coding = _available(sandbox=False)
     assert coding.store is not None
     found = coding.store.status(
@@ -316,7 +317,7 @@ async def workspace_status(request: WorkspaceRef, x_api_key: str = Header(defaul
 
 @coding_router.post("/internal/coding/workspace/create", include_in_schema=False)
 async def workspace_create(request: WorkspaceRef, x_api_key: str = Header(default="")):
-    _admin(x_api_key)
+    await _admin(x_api_key)
     coding = _available()
     try:
         return await coding.create(request.owner_id, request.thread_id)
@@ -331,7 +332,7 @@ async def workspace_import(
     thread_id: str = Query(min_length=1, max_length=256),
     x_api_key: str = Header(default=""),
 ):
-    _admin(x_api_key)
+    await _admin(x_api_key)
     coding = _available()
     assert coding.settings is not None
     limit = coding.settings.workspace_bytes
@@ -351,7 +352,7 @@ async def workspace_import(
 @coding_router.post("/internal/coding/workspace/clone", include_in_schema=False)
 async def workspace_clone(request: CloneRequest, x_api_key: str = Header(default="")):
     """The workspace cloned from its repository, through the clone's own git socket."""
-    _admin(x_api_key)
+    await _admin(x_api_key)
     coding = _available()
     try:
         return await coding.clone_workspace(
@@ -371,7 +372,7 @@ async def workspace_clone(request: CloneRequest, x_api_key: str = Header(default
 
 @coding_router.post("/internal/coding/workspace/export", include_in_schema=False)
 async def workspace_export(request: ExportRequest, x_api_key: str = Header(default="")):
-    _admin(x_api_key)
+    await _admin(x_api_key)
     coding = _available()
     output = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
     try:
@@ -396,7 +397,7 @@ async def workspace_export(request: ExportRequest, x_api_key: str = Header(defau
 
 @coding_router.post("/internal/coding/workspace/delete", include_in_schema=False)
 async def workspace_delete(request: WorkspaceRef, x_api_key: str = Header(default="")):
-    _admin(x_api_key)
+    await _admin(x_api_key)
     coding = _available(sandbox=False)
     try:
         deleted = await coding.delete(request.owner_id, request.thread_id)

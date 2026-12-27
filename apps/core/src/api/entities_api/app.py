@@ -12,6 +12,9 @@ from src.api.entities_api.routers import api_router
 from src.api.entities_api.routers.anthropic_compat_router import (
     router as anthropic_compat_router,
 )
+from src.api.entities_api.routers.computer_viewer_router import (
+    router as computer_viewer_router,
+)
 from src.api.entities_api.routers.openai_compat_router import (
     router as openai_compat_router,
 )
@@ -72,6 +75,8 @@ def create_app(init_db: bool = True) -> FastAPI:
     app.add_event_handler("startup", agent_egress_client.check_routing)
 
     app.include_router(api_router, prefix="/v1")
+    # A browser watches a computer shell here: the sandbox publishes no port (spec 013 T030).
+    app.include_router(computer_viewer_router)
 
     # The OpenAI-compatible routes (spec 016) exist only when the operator turns them on; when
     # off they answer like any unknown path.

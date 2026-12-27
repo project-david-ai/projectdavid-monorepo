@@ -122,14 +122,15 @@ provided** cell is a property of a development runtime and no longer a registere
 - **R6 The computer shell has no network and no elevated mode.** Since 2026-12-18 it runs one
   `bash` per session through the runtime (INV-SBX-10; GAP-48 closed), and its own Firejail call,
   its network filter and `sudo` are gone. Commands that download fail until the coding agent's
-  egress allow-list exists (T028), and a viewer outside the stack needs a route through the API or
-  the reverse proxy (T030). Under the unsafe runtimes the shell has what generated code has there
+  egress allow-list exists (T028), and a viewer watches through the API's relay, which asks the
+  sandbox for the viewer's role only (INV-SBX-18). Under the unsafe runtimes the shell has what generated code has there
   (T20).
-- **R13 The sandbox's one credential is an admin key.** The service calls the API's internal sandbox
-  routes with `ADMIN_API_KEY`, and those routes accept an admin key, so a process that escaped
-  gVisor in the container could use it against the API, the one service it reaches. The code in the
-  sandbox never sees it (INV-SBX-01). A credential that the API accepts for those routes alone is
-  T027.
+- **R13 What the sandbox's one credential opens.** `SANDBOX_SERVICE_KEY` opens the API's internal
+  sandbox routes and no other (INV-SBX-17): a process that escaped gVisor in the container could
+  admit a session for a signed token it holds, report coding events and store files as any owner it
+  names, and nothing more. The code in the sandbox never sees the key (INV-SBX-01). A deployment
+  whose own compose file passes `ADMIN_API_KEY` instead holds a key that opens every route until
+  its operator replaces it; the doctor reports it.
 - **R14 The network boundary depends on the engine.** The isolated gateway mode needs Docker Engine
   28.0 or later: with `internal: true` alone, a container still reached the host's own services
   through its bridge's address (measured on Docker Engine 29). The migration plan makes the engine

@@ -17,6 +17,8 @@ from typing import Any, BinaryIO, Iterator, Mapping, Optional
 
 import httpx
 
+from src.api.entities_api.services.sandbox_key import key_for_sandbox
+
 log = logging.getLogger(__name__)
 
 #: The fields of a workspace's status (contracts, section 2): sizes and times, no path.
@@ -78,12 +80,12 @@ def configured(environ: Mapping[str, str] | None = None) -> bool:
     """
     environ = os.environ if environ is None else environ
     return bool(environ.get("SANDBOX_SERVER_URL")) and bool(
-        environ.get("ADMIN_API_KEY")
+        environ.get("SANDBOX_SERVICE_KEY") or environ.get("ADMIN_API_KEY")
     )
 
 
 def _endpoint(path: str) -> tuple[str, dict[str, str]]:
-    base, key = os.getenv("SANDBOX_SERVER_URL"), os.getenv("ADMIN_API_KEY")
+    base, key = os.getenv("SANDBOX_SERVER_URL"), key_for_sandbox()
     if not base or not key:
         raise WorkspaceFailure(503, TEXT_UNAVAILABLE)
     return base.rstrip("/") + "/ws/internal/coding/workspace/" + path, {

@@ -186,6 +186,7 @@ def route_harness(drain, monkeypatch):
                 side_effect=AssertionError("Drain must not admit an execution")
             ),
             verify_pending_erasure=verify,
+            from_the_api=AsyncMock(side_effect=lambda key: key == "test-only-key"),
         ),
         "sandbox.services.code_execution_service": SimpleNamespace(
             StreamingCodeExecutionHandler=Mock()

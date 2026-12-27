@@ -293,12 +293,24 @@ NO_DEFAULT += " ffffffff 00000001 00000000 00200200 lo\n"
 
 def test_the_doctor_finds_nothing_in_a_container_that_reaches_the_api_only(tmp_path):
     proc = _network(tmp_path, OWN_NETWORK, LINK_LOCAL + NO_DEFAULT)
-    environ = {"ADMIN_API_KEY": "secret", "SANDBOX_RUNTIME": "gvisor", "PATH": "/bin"}
-    assert boundary_report(environ, resolve=_unknown, proc_root=proc) == {
+    environ = {
+        "SANDBOX_SERVICE_KEY": "0f" * 32,
+        "SANDBOX_RUNTIME": "gvisor",
+        "PATH": "/bin",
+    }
+    clean = {
         "settings_beyond_the_listed_ones": [],
         "services_that_resolve": [],
         "routes_beyond_its_network": [],
     }
+    assert boundary_report(environ, resolve=_unknown, proc_root=proc) == clean
+    # The platform's own key is reported, by the name it came under and never by value.
+    for name in ("ADMIN_API_KEY", "SANDBOX_SERVICE_KEY"):
+        held = dict(environ, **{name: "ad_secret"})
+        found = boundary_report(held, resolve=_unknown, proc_root=proc)
+        assert found == dict(clean, platform_api_key_held_as=[name])
+        text = "\n".join(_boundary_lines({"boundary": found}))
+        assert "CHECK:" in text and "ad_secret" not in text
 
 
 def test_the_doctor_names_what_the_container_should_not_hold_or_reach(tmp_path):

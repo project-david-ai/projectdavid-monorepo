@@ -341,9 +341,11 @@ services:
       - coding_git:/run/coding-git:ro
     # Only the names that the sandbox service reads, never the whole .env (INV-SBX-11). A name
     # with no value takes it from .env or the shell, and stays unset when neither has it.
-    # ADMIN_API_KEY is the one credential: the service calls the API's internal routes with it.
+    # SANDBOX_SERVICE_KEY is the one credential: the API accepts it for its internal sandbox
+    # routes and nothing else (INV-SBX-17). The setup tools write it into .env; a .env that
+    # you keep by hand needs it (openssl rand -hex 32).
     environment:
-      - ADMIN_API_KEY
+      - SANDBOX_SERVICE_KEY
       - SANDBOX_API_BASE_URL
       - SANDBOX_RUNTIME
       - SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE

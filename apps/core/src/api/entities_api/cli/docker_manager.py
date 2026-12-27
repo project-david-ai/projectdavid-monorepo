@@ -107,6 +107,8 @@ class DockerManager:
         "PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY": (lambda: secrets.token_hex(32)),
         "INGESTION_QUERY_TOKEN": (lambda: secrets.token_hex(32)),
         "SEARXNG_SECRET_KEY": (lambda: secrets.token_hex(32)),
+        # All that the sandbox's container holds of the platform (INV-SBX-17).
+        "SANDBOX_SERVICE_KEY": (lambda: secrets.token_hex(32)),
         # The stack's own Redis and Qdrant answer only with these (INV-ARC-05).
         "REDIS_PASSWORD": (lambda: secrets.token_hex(32)),
         "QDRANT_API_KEY": (lambda: secrets.token_hex(32)),
@@ -139,6 +141,7 @@ class DockerManager:
         "MYSQL_PASSWORD",
         "SECRET_KEY",
         "SANDBOX_AUTH_SECRET",
+        "SANDBOX_SERVICE_KEY",
         "PROJECT_DAVID_CREDENTIAL_KEY",
         "PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY",
         "DEFAULT_SECRET_KEY",
@@ -198,7 +201,7 @@ class DockerManager:
         "DEEP_SEEK_API_KEY": "",
         "BASE_URL_HEALTH": "http://localhost:9000/v1/health",
         "SHELL_SERVER_URL": "ws://sandbox_api:8000/ws/computer",
-        "SHELL_SERVER_EXTERNAL_URL": "ws://localhost:8000/ws/computer",
+        "SHELL_SERVER_EXTERNAL_URL": "ws://localhost:9000/ws/computer",
         "CODE_EXECUTION_URL": "ws://sandbox_api:8000/ws/execute",
         # Where generated code and the computer shell run. gVisor separates tenants
         # and hides the host; "none" and "firejail" need an explicit, loudly named
@@ -273,6 +276,7 @@ class DockerManager:
             "CODE_EXECUTION_URL",
             "SIGNED_URL_SECRET",
             "SANDBOX_AUTH_SECRET",
+            "SANDBOX_SERVICE_KEY",
             "PROJECT_DAVID_CREDENTIAL_KEY",
             "PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY",
             "SEARXNG_SECRET_KEY",

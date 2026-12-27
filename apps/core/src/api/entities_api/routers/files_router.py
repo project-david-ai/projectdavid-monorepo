@@ -22,7 +22,12 @@ from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
-from src.api.entities_api.dependencies import get_api_key, get_db
+from src.api.entities_api.dependencies import (
+    get_api_key,
+    get_db,
+    get_sandbox_caller,
+    is_sandbox_or_admin,
+)
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import File as FileModel
 from src.api.entities_api.models.models import User
@@ -194,11 +199,10 @@ def upload_sandbox_artifact(
     owner_id: str = Form(...),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    auth_key: ApiKeyModel = Depends(get_api_key),
+    auth_key: ApiKeyModel = Depends(get_sandbox_caller),
 ):
     """Trusted sandbox service delegates ownership, not the socket client."""
-    admin = db.get(User, auth_key.user_id)
-    if admin is None or not admin.is_admin:
+    if not is_sandbox_or_admin(db, auth_key):
         raise HTTPException(403, "Admin privileges required.")
     track_authenticated_request(owner_id)
     with SessionLocal() as admission_db:
@@ -229,11 +233,10 @@ def upload_execution_artifact(
     upload_token: str = Form(...),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    auth_key: ApiKeyModel = Depends(get_api_key),
+    auth_key: ApiKeyModel = Depends(get_sandbox_caller),
 ):
     """Register a generated file using only Core-issued execution provenance."""
-    admin = db.get(User, auth_key.user_id)
-    if admin is None or not admin.is_admin:
+    if not is_sandbox_or_admin(db, auth_key):
         raise HTTPException(403, "Admin privileges required.")
     execution = decode_artifact_upload_token(upload_token)
     track_authenticated_request(execution.owner_id)
