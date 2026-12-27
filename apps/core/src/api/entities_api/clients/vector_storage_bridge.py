@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from src.api.entities_api.utilities.trust_store import internal_trust_store
+
 MAX_INT = 2**63 - 1
 HOUR_US = 3_600_000_000
 TARIFF = "vector-storage-dev-v1"
@@ -89,6 +91,7 @@ class VectorStorageBridge:
             if inference:
                 with Path(inference).open("rb") as handle:
                     require(secret.encode() != handle.read(129).strip())
+            internal_trust_store()
             return cls(url, secret)
         except (KeyError, OSError, ValueError, UnicodeError):
             raise StorageBridgeUnavailable(
@@ -99,6 +102,7 @@ class VectorStorageBridge:
         try:
             with httpx.Client(
                 timeout=httpx.Timeout(15.0, connect=5.0),
+                verify=internal_trust_store(),
                 follow_redirects=False,
                 trust_env=False,
             ) as client:

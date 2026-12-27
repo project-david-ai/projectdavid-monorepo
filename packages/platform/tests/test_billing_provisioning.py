@@ -75,10 +75,16 @@ def test_provision_local_billing_is_idempotent_and_isolated(tmp_path):
     api_env = overlay["services"]["api"]["environment"]
     worker_env = overlay["services"]["ingestion-worker"]["environment"]
     assert "MANAGED_BILLING_TRANSPORT_ENABLED=true" in api_env
+    assert "MANAGED_BILLING_BRIDGE_URL=https://platform.local" in api_env
+    assert "MANAGED_BILLING_ALLOW_DEV_HTTP=true" not in api_env
     assert "VECTOR_STORAGE_BILLING_TRANSPORT=1" in api_env
+    assert "VECTOR_STORAGE_BRIDGE_URL=https://platform.local" in api_env
+    assert "VECTOR_STORAGE_ALLOW_DEV_HTTP=1" not in api_env
     assert "VECTOR_STORAGE_BILLING_AUTOMATION=1" in api_env
     assert "VECTOR_INVENTORY_SHADOW=1" in api_env
     assert "VECTOR_STORAGE_BILLING_TRANSPORT=1" in worker_env
+    assert "VECTOR_STORAGE_BRIDGE_URL=https://platform.local" in worker_env
+    assert "VECTOR_STORAGE_ALLOW_DEV_HTTP=1" not in worker_env
     assert "MANAGED_BILLING_TRANSPORT_ENABLED=true" not in worker_env
     assert len(overlay["services"]["api"]["volumes"]) == 2
     assert len(overlay["services"]["ingestion-worker"]["volumes"]) == 1

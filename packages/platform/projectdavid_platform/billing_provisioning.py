@@ -43,7 +43,9 @@ TOOL_MOUNT = "/run/secrets/platform_tool_bridge_secret"  # nosec B105
 TOOL_ENABLED = "PLATFORM_TOOL_BILLING_TRANSPORT_ENABLED=true"
 CORE_MANAGED_SECRET_MOUNT = "/run/secrets/managed_bridge_secret"  # nosec B105
 CORE_VECTOR_SECRET_MOUNT = "/run/secrets/vector_storage_secret"  # nosec B105
-PORTAL_BRIDGE_URL = "http://portal-backend:8000"
+PORTAL_BRIDGE_URL = "https://platform.local"
+INTERNAL_TLS_CA_ENV = "INTERNAL_TLS_CA_FILE"
+CORE_INTERNAL_CA_MOUNT = "/run/secrets/internal_tls_ca.pem"
 
 _HEX_SECRET_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -268,7 +270,12 @@ def resolve_core_network_name(
     return f"{project_name}_my_custom_network"
 
 
-def _build_core_billing_overlay(*, platform_tools: bool = False) -> dict[str, Any]:
+def _build_core_billing_overlay(
+    *,
+    platform_tools: bool = False,
+    portal_bridge_url: str = PORTAL_BRIDGE_URL,
+    tls_ca_file: Path | None = None,
+) -> dict[str, Any]:
     managed_mount = {
         "type": "bind",
         "source": f"./{CREDENTIALS_DIRNAME}/{MANAGED_SECRET_FILENAME}",
@@ -288,12 +295,10 @@ def _build_core_billing_overlay(*, platform_tools: bool = False) -> dict[str, An
             "api": {
                 "environment": [
                     "MANAGED_BILLING_TRANSPORT_ENABLED=true",
-                    "MANAGED_BILLING_ALLOW_DEV_HTTP=true",
-                    f"MANAGED_BILLING_BRIDGE_URL={PORTAL_BRIDGE_URL}",
+                    f"MANAGED_BILLING_BRIDGE_URL={portal_bridge_url}",
                     f"MANAGED_BILLING_BRIDGE_SECRET_FILE={CORE_MANAGED_SECRET_MOUNT}",
                     "VECTOR_STORAGE_BILLING_TRANSPORT=1",
-                    "VECTOR_STORAGE_ALLOW_DEV_HTTP=1",
-                    f"VECTOR_STORAGE_BRIDGE_URL={PORTAL_BRIDGE_URL}",
+                    f"VECTOR_STORAGE_BRIDGE_URL={portal_bridge_url}",
                     f"VECTOR_STORAGE_BRIDGE_SECRET_FILE={CORE_VECTOR_SECRET_MOUNT}",
                     "VECTOR_INVENTORY_SHADOW=1",
                     "VECTOR_STORAGE_BILLING_AUTOMATION=1",
@@ -303,8 +308,7 @@ def _build_core_billing_overlay(*, platform_tools: bool = False) -> dict[str, An
             "ingestion-worker": {
                 "environment": [
                     "VECTOR_STORAGE_BILLING_TRANSPORT=1",
-                    "VECTOR_STORAGE_ALLOW_DEV_HTTP=1",
-                    f"VECTOR_STORAGE_BRIDGE_URL={PORTAL_BRIDGE_URL}",
+                    f"VECTOR_STORAGE_BRIDGE_URL={portal_bridge_url}",
                     f"VECTOR_STORAGE_BRIDGE_SECRET_FILE={CORE_VECTOR_SECRET_MOUNT}",
                     "VECTOR_INVENTORY_SHADOW=1",
                 ],
@@ -313,13 +317,26 @@ def _build_core_billing_overlay(*, platform_tools: bool = False) -> dict[str, An
         }
     }
 
+    if tls_ca_file is not None:
+        ca_mount = {
+            "type": "bind",
+            "source": tls_ca_file.resolve().as_posix(),
+            "target": CORE_INTERNAL_CA_MOUNT,
+            "read_only": True,
+            "bind": {"create_host_path": False},
+        }
+        for service_name in ("api", "ingestion-worker"):
+            model["services"][service_name]["environment"].append(
+                f"{INTERNAL_TLS_CA_ENV}={CORE_INTERNAL_CA_MOUNT}"
+            )
+            model["services"][service_name]["volumes"].append(ca_mount)
+
     if platform_tools:
         api = model["services"]["api"]
         api["environment"].extend(
             [
                 TOOL_ENABLED,
-                "PLATFORM_TOOL_BILLING_ALLOW_DEV_HTTP=true",
-                f"PLATFORM_TOOL_BILLING_BRIDGE_URL={PORTAL_BRIDGE_URL}",
+                f"PLATFORM_TOOL_BILLING_BRIDGE_URL={portal_bridge_url}",
                 f"PLATFORM_TOOL_BILLING_BRIDGE_SECRET_FILE={TOOL_MOUNT}",
             ]
         )
