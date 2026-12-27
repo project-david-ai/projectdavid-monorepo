@@ -672,7 +672,9 @@ class _VersionedBucket:
         self.versions: dict[str, list[tuple[str, bool]]] = {}
 
     def put(self, key: str) -> None:
-        self.versions.setdefault(key, []).append((f"v{len(self.versions.get(key, []))}", False))
+        self.versions.setdefault(key, []).append(
+            (f"v{len(self.versions.get(key, []))}", False)
+        )
 
     def head_object(self, Bucket, Key):
         history = self.versions.get(Key)
@@ -693,18 +695,29 @@ class _VersionedBucket:
             for version in history
         ]
         return {
-            "Versions": [{"Key": k, "VersionId": v} for k, (v, marker) in rows if not marker],
-            "DeleteMarkers": [{"Key": k, "VersionId": v} for k, (v, marker) in rows if marker],
+            "Versions": [
+                {"Key": k, "VersionId": v} for k, (v, marker) in rows if not marker
+            ],
+            "DeleteMarkers": [
+                {"Key": k, "VersionId": v} for k, (v, marker) in rows if marker
+            ],
         }
 
     def delete_objects(self, Bucket, Delete):
         for target in Delete["Objects"]:
             history = self.versions.get(target["Key"], [])
-            self.versions[target["Key"]] = [v for v in history if v[0] != target["VersionId"]]
+            self.versions[target["Key"]] = [
+                v for v in history if v[0] != target["VersionId"]
+            ]
         return {}
 
     def kept(self) -> list[str]:
-        return [v for history in self.versions.values() for v, marker in history if not marker]
+        return [
+            v
+            for history in self.versions.values()
+            for v, marker in history
+            if not marker
+        ]
 
 
 def _erase_one_file_from_s3(db, make, monkeypatch, **settings) -> _VersionedBucket:
@@ -727,7 +740,11 @@ def _erase_one_file_from_s3(db, make, monkeypatch, **settings) -> _VersionedBuck
     bucket.put(backend._object_key("objects/file_a.txt")[1])
     owner = make.user()
     file = make.file(owner)
-    db.add(FileStorage(file_id=file.id, storage_system="s3", storage_path="objects/file_a.txt"))
+    db.add(
+        FileStorage(
+            file_id=file.id, storage_system="s3", storage_path="objects/file_a.txt"
+        )
+    )
     db.commit()
     monkeypatch.setattr(storage, "get_storage_backend", lambda *args, **kwargs: backend)
     UserService()._erase_physical_files(db, owner.id)
@@ -863,7 +880,10 @@ def test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting(
         if what == "detached":
             with session_factory.begin() as session:
                 assert detach_association(
-                    session, scene["s"].owner.id, scene["s"].store.id, claim.association_id
+                    session,
+                    scene["s"].owner.id,
+                    scene["s"].store.id,
+                    claim.association_id,
                 )
         else:
             make.receipt(scene["s"].owner)
@@ -919,12 +939,17 @@ def test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone(
     )
 
     assert removed == 1
-    assert sorted(worker for _, worker in _records(session_factory)) == ["alive", "back"]
+    assert sorted(worker for _, worker in _records(session_factory)) == [
+        "alive",
+        "back",
+    ]
     assert waited and waited[0] >= 10
 
 
 @pytest.mark.invariant("INV-KNW-06")
-def test_a_process_that_does_not_hold_its_lock_records_no_work(db, make, session_factory):
+def test_a_process_that_does_not_hold_its_lock_records_no_work(
+    db, make, session_factory
+):
     from types import SimpleNamespace
 
     state = _ingestion(db, make, session_factory)
@@ -963,9 +988,7 @@ def local_storage(monkeypatch, tmp_path):
 
 
 @pytest.mark.invariant("INV-KNW-13")
-def test_what_one_owner_stores_is_bounded(
-    db, make, files, local_storage, monkeypatch
-):
+def test_what_one_owner_stores_is_bounded(db, make, files, local_storage, monkeypatch):
     from unittest.mock import MagicMock
 
     from src.api.entities_api.routers.files_router import get_file_as_base64
@@ -1085,7 +1108,14 @@ def test_a_parser_has_a_bounded_memory(monkeypatch, tmp_path):
     monkeypatch.setattr(
         parse_process,
         "_command",
-        lambda path, out, mb: [sys.executable, "-c", hungry, str(path), str(out), str(mb)],
+        lambda path, out, mb: [
+            sys.executable,
+            "-c",
+            hungry,
+            str(path),
+            str(out),
+            str(mb),
+        ],
     )
     source = tmp_path / "document.txt"
     source.write_text("hello", encoding="utf-8")
@@ -1189,7 +1219,9 @@ def test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store(db, mak
     owner, administrator = make.user(), make.user(is_admin=True)
     store = _store(db, owner)
     shapes = {
-        ("POST", "/files"): {"json": {"file_id": "f", "file_name": "n", "file_path": "p"}},
+        ("POST", "/files"): {
+            "json": {"file_id": "f", "file_name": "n", "file_path": "p"}
+        },
         ("PATCH", "/files/{file_id}"): {"json": {"status": "completed"}},
         ("POST", "/vectors"): {
             "json": {"texts": ["x"], "vectors": [[0.5]], "meta_data": [{}]}
@@ -1314,6 +1346,7 @@ def test_a_download_link_reaches_no_trace(db, monkeypatch, signing, capsys, capl
         InMemorySpanExporter,
     )
     from src.api.entities_api.observability import tracing
+
     monkeypatch.delenv("OTEL_SDK_DISABLED", raising=False)  # this test reads the spans
     exporter = InMemorySpanExporter()
     monkeypatch.setattr(tracing, "OTLPSpanExporter", lambda: exporter)
@@ -1329,7 +1362,9 @@ def test_a_download_link_reaches_no_trace(db, monkeypatch, signing, capsys, capl
 
     client = TestClient(app)
     signature = "5e1f" * 16
-    address = f"/v1/files/download?file_id=file_x&expires=99999999999&signature={signature}"
+    address = (
+        f"/v1/files/download?file_id=file_x&expires=99999999999&signature={signature}"
+    )
     assert client.get(address).status_code == 403
     assert client.get("/v1/other?page=2").status_code == 200
 
@@ -1472,7 +1507,9 @@ def test_the_vector_runtime_is_made_once_and_the_store_cap_is_read_each_time(
     routes = importlib.import_module("src.api.entities_api.routers.vectors_router")
 
     made = []
-    monkeypatch.setattr(routes, "VectorStoreManager", lambda: made.append(1) or len(made))
+    monkeypatch.setattr(
+        routes, "VectorStoreManager", lambda: made.append(1) or len(made)
+    )
     routes.get_vector_runtime.cache_clear()
     try:
         assert routes.get_vector_runtime() == routes.get_vector_runtime() == 1
@@ -1487,7 +1524,9 @@ def _enrolled(db, payer, **state):
     """An owner of metered vector storage whose renewal was refused, unless told otherwise."""
     from projectdavid_orm.projectdavid_orm.models import User
 
-    row = dict(payer=payer, enrolled_at_us=1, enrollment_digest="0" * 64, phase="closed")
+    row = dict(
+        payer=payer, enrolled_at_us=1, enrollment_digest="0" * 64, phase="closed"
+    )
     row |= dict(funded_until_us=1, ack_seq=0, indexed_bytes=0, cursor_us=1)
     row |= dict(settled_through_us=0, last_cutoff_us=0, quoted_at_us=1) | state
     db.execute(User.metadata.tables["pd_storage_billing_owners"].insert().values(**row))
@@ -1565,9 +1604,7 @@ def test_bytes_that_an_upload_left_behind_are_removed_a_day_later(
     """Stopped between the write and the commit, then found by the key that the upload writes."""
     from projectdavid_services.storage import get_storage_backend
 
-    sweeping = importlib.import_module(
-        "src.api.entities_api.services.orphaned_uploads"
-    )
+    sweeping = importlib.import_module("src.api.entities_api.services.orphaned_uploads")
     monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(tmp_path / "objects"))
     (tmp_path / "objects").mkdir()
     (tmp_path / "objects" / "written-by-another-part.txt").write_bytes(b"x")
@@ -1600,9 +1637,7 @@ def test_the_purge_program_removes_stopped_uploads_only_where_the_operator_says_
     daemon = importlib.import_module(
         "src.api.entities_api.daemons.purge_soft_deleted_files"
     )
-    sweeping = importlib.import_module(
-        "src.api.entities_api.services.orphaned_uploads"
-    )
+    sweeping = importlib.import_module("src.api.entities_api.services.orphaned_uploads")
     files = importlib.import_module("src.api.entities_api.services.file_service")
     from types import SimpleNamespace
 
