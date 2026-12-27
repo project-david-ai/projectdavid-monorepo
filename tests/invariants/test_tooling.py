@@ -1437,7 +1437,7 @@ def _page_reader(monkeypatch, browser):
         async def __aexit__(self, *exc):
             return None
 
-        async def fetch(self, method, url, headers=None, body=None):
+        async def fetch(self, method, url, headers=None, body=None, per_hop=None):
             return EgressResponse(url, 200, {}, b"<html></html>")
 
     monkeypatch.setenv("WEB_FAVICONS_ENABLED", "false")
