@@ -23,7 +23,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import HTTPException
-from projectdavid_orm import Message, Run, User
+from projectdavid_orm import Action, Message, Run, User
 from projectdavid_common import ValidationInterface
 from projectdavid_orm.enums import StatusEnum
 from redis import Redis
@@ -1093,3 +1093,137 @@ def test_the_managed_gpt_oss_worker_runs_research_with_cores_credential(
     assert stored == [f"It is 42, see {read}"]
     db.expire_all()
     assert db.get(Run, seen.bundle.run.id).meta_data["delegated_model"] == managed.GPT_OSS
+
+
+# --- INV-RUN-18: a call that Core runs is not the client's ----------------------------------------
+
+
+@pytest.mark.invariant("INV-RUN-18")
+def test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it(
+    db, make, session_factory
+):
+    """The pending list offered it, so a polling client could run and answer it too."""
+    from projectdavid_orm.projectdavid_orm.models import AssistantMcpTool
+    from src.api.entities_api.orchestration.mixins.consumer_tool_handlers_mixin import (
+        ConsumerToolHandlersMixin,
+    )
+    from src.api.entities_api.services.actions_service import (
+        TEXT_CORE_RUNS_IT,
+        ActionService,
+    )
+    from src.api.entities_api.services.mcp_registration_service import (
+        McpRegistrationService,
+    )
+    from src.api.entities_api.services.message_service import MessageService
+    from src.api.entities_api.orchestration.tool_abi import ToolResultEnvelope
+
+    owner = make.user()
+    thread = make.thread(owner)
+    assistant = make.assistant(owner)
+    run = make.run(owner, thread, assistant, status="in_progress")
+    server = McpRegistrationService(session_factory=session_factory).register_server(
+        validator.McpServerRegistrationCreate(
+            name="tools", url="https://mcp.example.com/mcp"
+        ),
+        user_id=owner.id,
+    )
+    db.add(
+        AssistantMcpTool(
+            id="amt_core00001",
+            assistant_id=assistant.id,
+            registration_id=server.id,
+            remote_name="lookup",
+            canonical_id=f"{server.id}:lookup",
+            provider_name="mcp_lookup",
+            enabled=True,
+        )
+    )
+    db.commit()
+    refused: list = []
+    listed: list = []
+
+    def tool_output(**named):
+        return MessageService().submit_tool_output(
+            validator.MessageCreate(
+                thread_id=thread.id,
+                assistant_id=assistant.id,
+                role="tool",
+                content="the client's answer",
+                **named,
+            ),
+            user_id=owner.id,
+        )
+
+    class Sessions:
+        async def execute(self, **_):
+            # While Core runs the tool, a client does what it does with its own calls.
+            (action,) = ActionService().get_actions_by_status(run.id, "processing")
+            listed.extend(
+                ActionService().get_pending_actions(run.id, user_id=owner.id)
+            )
+            for write in (
+                lambda: ActionService().update_action_status(
+                    action.id,
+                    validator.ActionUpdate(status="completed", result={}),
+                    user_id=owner.id,
+                ),
+                lambda: ActionService().delete_action(action.id, user_id=owner.id),
+                lambda: tool_output(tool_call_id="call_1"),
+                lambda: tool_output(tool_id=action.id),
+            ):
+                with pytest.raises(HTTPException) as refusal:
+                    write()
+                refused.append((refusal.value.status_code, refusal.value.detail))
+            return ToolResultEnvelope.from_legacy_result("three issues")
+
+    class Engine(ConsumerToolHandlersMixin):
+        _native_exec = NativeExecutionService()
+
+        async def _resolve_authorized_consumer_tool_names(self, assistant_id):
+            return {"mcp_lookup", "f"}
+
+        def _get_mcp_tool_executor(self, name):
+            return object() if name == "mcp_lookup" else None
+
+        def _mcp_run_session_manager(self):
+            return Sessions()
+
+    def hand_over(name, call_id):
+        async def go():
+            return [
+                item
+                async for item in Engine()._handover_to_consumer(
+                    thread.id,
+                    assistant.id,
+                    {"name": name, "arguments": {}},
+                    run.id,
+                    tool_call_id=call_id,
+                )
+            ]
+
+        return asyncio.run(go())
+
+    assert hand_over("mcp_lookup", "call_1") == []
+
+    assert listed == []
+    assert refused == [(409, TEXT_CORE_RUNS_IT)] * 4
+    db.expire_all()
+    (done,) = db.query(Action).filter(Action.run_id == run.id).all()
+    assert done.status == "completed"
+    outputs = [m.content for m in db.query(Message).filter_by(thread_id=thread.id)]
+    assert outputs == ["three issues"]
+
+    # A call of the client's own is listed, and its owner marks and answers it as before.
+    hand_over("f", "call_2")
+    (mine,) = ActionService().get_pending_actions(run.id, user_id=owner.id)
+    ActionService().update_action_status(
+        mine["action_id"],
+        validator.ActionUpdate(status="processing"),
+        user_id=owner.id,
+    )
+    tool_output(tool_id=mine["action_id"], tool_call_id="call_2")
+    ActionService().update_action_status(
+        mine["action_id"],
+        validator.ActionUpdate(status="completed"),
+        user_id=owner.id,
+    )

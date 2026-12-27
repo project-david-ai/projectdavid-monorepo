@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 243 | 1 | 0 | 244 |
+| aggregate | 244 | 1 | 0 | 245 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 272 | 2 | 0 | 274 |
+| **all** | 273 | 2 | 0 | 275 |
 
-1531 test functions prove them, 196 gaps are registered (3 open, 193 closed) and 3520 mutants are required to be killed.
+1532 test functions prove them, 196 gaps are registered (3 open, 193 closed) and 3524 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -570,6 +570,14 @@ The error frame of a failed Run carries one of four codes where the type of the 
 - Tests: `test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call`, `test_inference_accounting.py::test_a_managed_refusal_of_a_context_that_is_too_long_carries_its_code`, `test_run_execution.py::test_a_providers_refusal_carries_the_code_that_its_status_says`, `test_run_execution.py::test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so`, `test_run_execution.py::test_no_code_is_read_off_the_words_of_an_exception`
 - Closed gaps: GAP-169 (low)
 - Mutants: M-RUN17-01 to M-RUN17-06
+
+### INV-RUN-18: aggregate Run, enforced
+
+A tool call that Core runs itself (an MCP server's) is never the client's to answer: its Action is marked processing from the start, so no list of pending actions offers it, and while Core runs it an owner's write to the Action and a tool output for the call over HTTP get 409 with fixed words. A call of the client's own function is listed and answered as before.
+
+- Code: `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_handover_to_consumer`, `apps/core/src/api/entities_api/services/actions_service.py::core_runs`, `apps/core/src/api/entities_api/services/actions_service.py::_refuse_a_write_of_what_core_runs`, `apps/core/src/api/entities_api/services/message_service.py::_refuse_an_answer_to_what_core_runs`, `apps/core/src/api/entities_api/services/native_execution_service.py::create_action`
+- Tests: `test_run_execution.py::test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it`
+- Mutants: M-RUN18-01 to M-RUN18-04
 
 ## Execution ledger (`ledger`)
 

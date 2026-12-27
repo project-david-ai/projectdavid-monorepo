@@ -11,11 +11,11 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 17 | 0 | 0 | 17 |
+| aggregate | 18 | 0 | 0 | 18 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 21 | 1 | 0 | 22 |
+| **all** | 22 | 1 | 0 | 23 |
 
-108 test functions prove them, 1 open gap touches them (21 closed) and 250 mutants are required to be killed.
+109 test functions prove them, 1 open gap touches them (21 closed) and 254 mutants are required to be killed.
 
 ## Verify
 
@@ -220,6 +220,14 @@ The error frame of a failed Run carries one of four codes where the type of the 
 - Tests: `test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call`, `test_inference_accounting.py::test_a_managed_refusal_of_a_context_that_is_too_long_carries_its_code`, `test_run_execution.py::test_a_providers_refusal_carries_the_code_that_its_status_says`, `test_run_execution.py::test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so`, `test_run_execution.py::test_no_code_is_read_off_the_words_of_an_exception`
 - Closed gaps: GAP-169 (low)
 - Mutants: M-RUN17-01 to M-RUN17-06
+
+### INV-RUN-18: aggregate Run, enforced
+
+A tool call that Core runs itself (an MCP server's) is never the client's to answer: its Action is marked processing from the start, so no list of pending actions offers it, and while Core runs it an owner's write to the Action and a tool output for the call over HTTP get 409 with fixed words. A call of the client's own function is listed and answered as before.
+
+- Code: `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_handover_to_consumer`, `apps/core/src/api/entities_api/services/actions_service.py::core_runs`, `apps/core/src/api/entities_api/services/actions_service.py::_refuse_a_write_of_what_core_runs`, `apps/core/src/api/entities_api/services/message_service.py::_refuse_an_answer_to_what_core_runs`, `apps/core/src/api/entities_api/services/native_execution_service.py::create_action`
+- Tests: `test_run_execution.py::test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it`
+- Mutants: M-RUN18-01 to M-RUN18-04
 
 ## Process invariants owned by other contexts
 
@@ -512,6 +520,10 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN17-04 | INV-RUN-17 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A coding Run whose replies are cut off fails without the code. | `test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[True-REPLY_CUT_OFF]` |
 | M-RUN17-05 | INV-RUN-17 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A reply that its thoughts filled up to the limit fails without the code. | `test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[False-EMPTY_REPLY]` |
 | M-RUN17-06 | INV-RUN-17 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | The engine's last guard drops the failure's code. | `test_a_run_whose_context_cannot_fit_ends_before_any_call`, `test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[True-REPLY_CUT_OFF]` |
+| M-RUN18-01 | INV-RUN-18 | `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py` | A call of an MCP server waits as pending, so it is listed as the client's to run. | `test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it` |
+| M-RUN18-02 | INV-RUN-18 | `apps/core/src/api/entities_api/services/actions_service.py` | An owner writes or removes the Action of a call while Core runs it. | `test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it` |
+| M-RUN18-03 | INV-RUN-18 | `apps/core/src/api/entities_api/services/message_service.py` | A client's tool output answers a call that Core is running. | `test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it` |
+| M-RUN18-04 | INV-RUN-18 | `apps/core/src/api/entities_api/services/actions_service.py` | Every Action that is being worked on counts as Core's, so a client cannot finish its own. | `test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

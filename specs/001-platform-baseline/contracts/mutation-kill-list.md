@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3520 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3524 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1367,6 +1367,10 @@ The list has 3520 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-RUN17-04 | INV-RUN-17 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A coding Run whose replies are cut off fails without the code. | `test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[True-REPLY_CUT_OFF]` |
 | M-RUN17-05 | INV-RUN-17 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A reply that its thoughts filled up to the limit fails without the code. | `test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[False-EMPTY_REPLY]` |
 | M-RUN17-06 | INV-RUN-17 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | The engine's last guard drops the failure's code. | `test_a_run_whose_context_cannot_fit_ends_before_any_call`, `test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[True-REPLY_CUT_OFF]` |
+| M-RUN18-01 | INV-RUN-18 | `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py` | A call of an MCP server waits as pending, so it is listed as the client's to run. | `test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it` |
+| M-RUN18-02 | INV-RUN-18 | `apps/core/src/api/entities_api/services/actions_service.py` | An owner writes or removes the Action of a call while Core runs it. | `test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it` |
+| M-RUN18-03 | INV-RUN-18 | `apps/core/src/api/entities_api/services/message_service.py` | A client's tool output answers a call that Core is running. | `test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it` |
+| M-RUN18-04 | INV-RUN-18 | `apps/core/src/api/entities_api/services/actions_service.py` | Every Action that is being worked on counts as Core's, so a client cannot finish its own. | `test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it` |
 | M-SBX12-01 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Every account's erasure waits for any tenant's open viewer again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-02 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | Any open socket of any owner holds the drain again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-03 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | The drained account's own sandbox is removed from under it. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |

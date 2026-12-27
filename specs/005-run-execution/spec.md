@@ -18,7 +18,7 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-17`, and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-18`, and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
@@ -634,8 +634,9 @@ invariant of this context covers the story.
   Assistant declares, the engine MUST record one Action, send one `tool_call_manifest` frame, set the run
   to `action_required` and end the stream. A call of a function that is not declared is answered with an
   error result and handed to nobody (INV-AUT-09 of [015](../015-execution-authority/spec.md)). A call
-  that Core executes itself (an MCP server's) MUST NOT be offered as the client's pending action (not
-  met: T077).
+  that Core executes itself (an MCP server's) MUST NOT be offered as the client's pending action, and
+  while Core runs it the client MUST NOT be able to submit its result or write its Action (INV-RUN-18,
+  met since 2026-12-27).
 - **FR-022** (every call is answered, from dev at e0e16e4): Every tool call that Core keeps in a thread
   MUST reach each later model call with a result: what the tool returned, or fixed words that say that
   none came (the run was cancelled or removed, or its time ran out). Invariant: PI-19 (only whole

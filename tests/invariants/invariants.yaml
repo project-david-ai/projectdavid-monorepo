@@ -995,6 +995,22 @@ invariants:
       - apps/core/src/api/entities_api/clients/unified_async_client.py::ManagedContextLengthExceeded
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
+  - id: INV-RUN-18
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A tool call that Core runs itself (an MCP server's) is never the client's to answer: its
+      Action is marked processing from the start, so no list of pending actions offers it, and while
+      Core runs it an owner's write to the Action and a tool output for the call over HTTP get 409
+      with fixed words. A call of the client's own function is listed and answered as before.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_handover_to_consumer
+      - apps/core/src/api/entities_api/services/actions_service.py::core_runs
+      - apps/core/src/api/entities_api/services/actions_service.py::_refuse_a_write_of_what_core_runs
+      - apps/core/src/api/entities_api/services/message_service.py::_refuse_an_answer_to_what_core_runs
+      - apps/core/src/api/entities_api/services/native_execution_service.py::create_action
   # ------------------------------------------------------------------ ledger
   - id: INV-LED-01
     kind: aggregate

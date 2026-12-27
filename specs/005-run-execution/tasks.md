@@ -400,11 +400,13 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   probe (no model call; Ergo, Kimi and Qwen make theirs). [done 2026-12-27: it takes the managed
   credential under the Run's own admission, as the other families do; `test_run_execution.py`;
   M-RUN15-08]
-- [ ] T077 LOW [US11] While Core runs a tool of an MCP server the run is `action_required` with a pending
+- [X] T077 LOW [US11] While Core runs a tool of an MCP server the run is `action_required` with a pending
   Action (`orchestration/mixins/consumer_tool_handlers_mixin.py:619-655`), which
   `GET` of the pending actions offers to the client, so a polling client may answer it too. Done when: a
   call that Core executes is not listed as the client's and its result cannot be submitted over HTTP while
-  Core runs it per FR-021 (partial). Verified: read.
+  Core runs it per FR-021 (partial). Verified: read. [done 2026-12-27: INV-RUN-18 (the Action is
+  `processing` from the start, as a delegation's is; 409 on a write of it and on a tool output for it);
+  `test_run_execution.py`; M-RUN18-01 to M-RUN18-04]
 - [ ] T078 LOW [US3] `GET /v1/runs` and `/v1/threads/{thread_id}/runs` answer `has_more` but take no cursor
   (`routers/runs_router.py:304` and `:380`), so the rest cannot be read. Done when: both take `after` as
   the assistant's list does, scoped to the caller, with a test per FR-026 (missing). Verified: read.
