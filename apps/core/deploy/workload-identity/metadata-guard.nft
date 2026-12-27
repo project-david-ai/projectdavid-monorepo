@@ -1,0 +1,13 @@
+#!/usr/sbin/nft -f
+# No container reaches a cloud metadata service (spec 019). Only traffic that the host forwards
+# for containers passes prerouting: the host's own, the SSM agent's and the broker's, does not,
+# and keeps IMDSv2. Loading this file replaces the table in one step, however often it runs.
+table inet pd_imds
+delete table inet pd_imds
+table inet pd_imds {
+    chain prerouting {
+        type filter hook prerouting priority raw - 10; policy accept;
+        ip daddr { 169.254.169.254, 169.254.170.2, 169.254.170.23 } counter drop
+        ip6 daddr { fd00:ec2::254, fd00:ec2::23 } counter drop
+    }
+}

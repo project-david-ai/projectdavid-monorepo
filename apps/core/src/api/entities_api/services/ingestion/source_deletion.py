@@ -213,6 +213,11 @@ def remove_storage_replicas(
         normalize_storage_key,
     )
 
+    from src.api.entities_api.services.storage_erasure import (
+        object_present,
+        purge_through_service,
+    )
+
     validated = []
     for storage_system, path in targets:
         if storage_system not in SUPPORTED_STORAGE_BACKENDS:
@@ -236,9 +241,12 @@ def remove_storage_replicas(
         backend = backend_factory(storage_system)
         try:
             for path in paths:
-                if backend.exists(path):
+                # The purge service confirms by itself that no version remains (spec 019).
+                if purge_through_service(backend, path):
+                    continue
+                if object_present(backend, path):
                     backend.delete(path, missing_ok=True)
-                if backend.exists(path):
+                if object_present(backend, path):
                     raise SourceDeletionError("Source deletion was not confirmed.")
         except SourceDeletionError:
             raise

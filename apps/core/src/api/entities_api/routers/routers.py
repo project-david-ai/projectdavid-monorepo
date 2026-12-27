@@ -11,6 +11,29 @@ logging_utility = LoggingUtility()
 router = APIRouter()
 
 
+def _storage_health() -> tuple[bool, str]:
+    """Whether the active write backend answers, and its name.
+
+    S3 is asked to list one name under the deployment's own prefix: a role scoped to that
+    prefix may do that, and may not ask for the whole bucket (spec 019).
+    """
+    from projectdavid_services.storage import (
+        check_storage_health,
+        load_storage_config,
+        resolve_write_backend,
+    )
+
+    config = load_storage_config()
+    if config.backend != "s3":
+        return check_storage_health(config=config)
+    backend = resolve_write_backend(config)
+    try:
+        backend.list_keys("_health")
+    finally:
+        backend.close()
+    return True, config.backend
+
+
 @router.get("/health", tags=["Health"])
 def health_check(
     check_storage: bool = Query(
@@ -38,10 +61,8 @@ def health_check(
             "status": "healthy",
         }
 
-    from projectdavid_services.storage import check_storage_health
-
     try:
-        storage_ok, backend_name = check_storage_health()
+        storage_ok, backend_name = _storage_health()
     except Exception as exc:
         logging_utility.error("Storage health check failed: %s", type(exc).__name__)
         raise HTTPException(

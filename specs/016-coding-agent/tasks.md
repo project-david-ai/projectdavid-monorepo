@@ -588,6 +588,11 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
   INV-COD-43, INV-COD-46 and INV-COD-55, the requirements, the contracts, the planted faults and the records (FR-112)
   [done 2026-12-26]
 
+## Phase 37: a coding Run's change is read only where that is switched on (built on 2026-12-26)
+
+- [X] T236 MEDIUM [US4] Read a coding Run's change only where the operator switches that on (`CODING_REVIEW`), and name
+  no leftover file to the model where it is off (research E130, D153; FR-107; INV-COD-55) [done 2026-12-26]
+
 ## Dependencies
 
 - Phase 1 depends on nothing and can start at once. Phase 2a needs spec 014 (merged) and uses spec
@@ -608,6 +613,7 @@ A Run ends one paid call sooner when a summary and the reply behind it are both 
   T224 need phase 3, and T227 needs all five.
 - Inside phase 35: T228 to T230 are one change of the engine; T231 and T232 follow them.
 - Inside phase 36: T233 first; T234 and T235 follow it.
+- Phase 37 is one task and follows phase 36.
 
 ## Follow-ups for the maintainer (research.md, section 7)
 

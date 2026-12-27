@@ -1,0 +1,18 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListVersionsOfOwnPrefix",
+      "Effect": "Allow",
+      "Action": "s3:ListBucketVersions",
+      "Resource": "${bucket_arn}",
+      "Condition": {"StringLike": {"s3:prefix": "${list_prefix}"}}
+    },
+    {
+      "Sid": "RemoveVersionsOfOwnObjects",
+      "Effect": "Allow",
+      "Action": "s3:DeleteObjectVersion",
+      "Resource": "${object_arn}"
+    }
+  ]
+}

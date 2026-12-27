@@ -1,0 +1,14 @@
+#!/usr/sbin/nft -f
+# The interim arrangement and the rollback of spec 019: only the API and the ingestion worker,
+# alone on the bridge pd-imds0, still take the instance's credentials from the metadata service.
+# Every other container is refused, as in the enforced arrangement.
+table inet pd_imds
+delete table inet pd_imds
+table inet pd_imds {
+    chain prerouting {
+        type filter hook prerouting priority raw - 10; policy accept;
+        iifname "pd-imds0" ip daddr 169.254.169.254 counter accept
+        ip daddr { 169.254.169.254, 169.254.170.2, 169.254.170.23 } counter drop
+        ip6 daddr { fd00:ec2::254, fd00:ec2::23 } counter drop
+    }
+}

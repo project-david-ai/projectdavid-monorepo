@@ -126,7 +126,8 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
   characters, head and tail kept, coding-tools.md section 3). So is what a `coding_call` shows of a call
   that nobody decides on; one that waits for a yes is shown whole (T157).
 - **The end of a coding Run (tasks T119, T233, [work-check.md](work-check.md)).** The platform's look at what was
-  changed sends the client nothing. The one reading of the change shows as a `coding_call` of `terminal` whose
+  changed sends the client nothing. The one reading of the change, where the operator switched it on
+  (`CODING_REVIEW`, T236), shows as a `coding_call` of `terminal` whose
   `operation` is `check`, with its note beside it, then what was found in `coding_output`, and a `coding_result`
   without an exit code, whose `told` (tasks T170; the SDK's `CodingResultEvent.told`) is what the model was told of
   it. The platform's line that names left-out files comes as one more `content` frame after the last reply. A thread

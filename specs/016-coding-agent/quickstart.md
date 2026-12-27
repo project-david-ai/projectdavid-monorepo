@@ -175,11 +175,12 @@ declaration, and the model is told it:
 tools=[{"type": "coding", "mode": "build", "test_command": "python -m pytest -q tests"}]
 ```
 
-Once before a Run ends, while at least eight steps are left, the platform has the change read by a call of the model
-that sees only what you asked for and the change (tasks T222 and T227, [contracts/work-check.md](contracts/work-check.md),
-section 8). Where that finds a fault, or a new file looks like a leftover, the stream shows a `CodingCallEvent` whose
-command is `# the platform has the change read once before the task ends`, and the model acts on it. It is one more
-model call of the Run; the operator switches it off with `CODING_REVIEW=off`. Where a `.gitignore` leaves new files of
+With `CODING_REVIEW=on` (off by default, T236), once before a Run ends, while at least eight steps are left, the
+platform has the change read by a call of the model that sees only what you asked for and the change (tasks T222 and
+T227, [contracts/work-check.md](contracts/work-check.md), section 8). Where that finds a fault, or a new file looks like
+a leftover, the stream shows a `CodingCallEvent` whose command is
+`# the platform has the change read once before the task ends`, and the model acts on it. It is one more model call of
+the Run. Where a `.gitignore` leaves new files of
 code or of test settings out of a download of the work, the reply ends with a line that names them.
 
 For a review without changes, use an Assistant with `{"type": "coding", "mode": "plan"}` on the same
