@@ -21,6 +21,7 @@ from src.api.entities_api.services.ingestion.text_search import (
 )
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
+from src.api.entities_api.services.run_settings import run_vector_stores
 from src.api.entities_api.services.tool_invocation_lifecycle import PlatformToolAttempt
 
 # Server-side native DB manager
@@ -64,8 +65,11 @@ class FileSearchMixin:
 
     async def _resolve_vector_store_ids(self, assistant_id: str) -> list[str]:
         try:
-            config = await self.assistant_cache.retrieve(assistant_id)
-            tool_resources: dict = config.get("tool_resources") or {}
+            # The Run's own, which its admission recorded (INV-RUN-14), else the Assistant's.
+            tool_resources = run_vector_stores(self)
+            if tool_resources is None:
+                config = await self.assistant_cache.retrieve(assistant_id)
+                tool_resources = config.get("tool_resources") or {}
             ids: list = tool_resources.get("file_search", {}).get(
                 "vector_store_ids", []
             )

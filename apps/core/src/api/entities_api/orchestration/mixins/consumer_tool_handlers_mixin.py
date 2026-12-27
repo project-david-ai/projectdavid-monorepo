@@ -633,6 +633,12 @@ class ConsumerToolHandlersMixin:
             tool_call_id=call.tool_call_id,
             function_args=call.arguments,
             decision=decision,
+            # A call that Core runs itself is never the client's to answer (FR-021).
+            **(
+                {"status": StatusEnum.processing.value}
+                if mcp_executor is not None
+                else {}
+            ),
         )
 
         if mcp_executor is not None:

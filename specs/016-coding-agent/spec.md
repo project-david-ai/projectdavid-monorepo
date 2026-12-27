@@ -1657,7 +1657,7 @@ Reasoning effort (reverse engineered from `dev` at `e0e16e4`; built by commit 42
 
 - **FR-113** (reasoning effort on the route): The route MUST take `reasoning_effort` (Chat Completions),
   `reasoning.effort` (Responses) as `none`, `low`, `medium`, `high`, `xhigh` or `max`, and `output_config.effort`
-  (Messages) as `low`, `medium`, `high`, `xhigh` or `max`, where `xhigh` and `max` are sent as `high`, and MUST
+  (Messages) as `low`, `medium`, `high`, `xhigh` or `max`, where `xhigh` and `max` are sent as `high` to a model that does not list them (on Messages; Chat Completions and Responses refuse them), and MUST
   refuse any other value. For a model that takes no reasoning effort an explicit value MUST be refused before
   anything is claimed, but the Messages dialect's, which MUST be accepted and named as not applied. Where a model's
   registry entry lists the values that it takes, another value MUST be refused before anything is claimed, and

@@ -71,8 +71,8 @@ registers anew.
   counts are the provider's reports. A count that nothing reported is null, not zero.
 - An attempt with conflicting provider response ids shows no counts.
 - Coverage is of recorded attempts only ([data-model.md](../data-model.md), "Which calls are recorded").
-- More than 1,000 groups, a bad filter or cursor: 422. `INFERENCE_USAGE_PERSISTENCE` not `1`: 503, and
-  a Run shows no `usage` (tasks T037).
+- More than 1,000 groups, a bad filter or cursor: 422. Where `INFERENCE_USAGE_PERSISTENCE` is not `1`
+  and `MANAGED_BILLING_TRANSPORT_ENABLED` is not `true`: 503, and a Run shows no `usage`.
 - A Run's `usage` (owner's read of a Run) sums its direct and delegated attempts.
 - Summaries carry input, output, total, cache read and reasoning tokens; attempts carry the written
   cache tokens too (tasks T036).

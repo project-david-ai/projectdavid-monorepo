@@ -3837,7 +3837,7 @@ mutants:
     invariant: INV-INF-16
     file: apps/core/src/api/entities_api/services/anthropic_messages_service.py
     edits:
-      - find: "    return _EFFORTS[effort]\n"
+      - find: "    return effort\n"
         replace: "    return None\n"
     tests: [test_openai_compat.py::test_everything_a_message_accepts_without_applying_is_named]
     rationale: The effort a caller asks for never reaches a model that takes one.

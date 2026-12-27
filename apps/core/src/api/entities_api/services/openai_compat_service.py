@@ -947,6 +947,14 @@ def check_for_model(request: ChatRequest, entry: CatalogueEntry) -> int:
             raise unsupported(request.effort_param)
         request.reasoning_effort = None
         request.ignored = tuple(sorted({*request.ignored, request.effort_param}))
+    # Anthropic's two highest levels ask for the most there is: the model's `high` where it
+    # lists neither.
+    if (
+        request.effort_hint
+        and request.reasoning_effort in ("xhigh", "max")
+        and request.reasoning_effort not in entry.efforts()
+    ):
+        request.reasoning_effort = "high"
     if (
         request.reasoning_effort is not None
         and request.reasoning_effort not in entry.efforts()

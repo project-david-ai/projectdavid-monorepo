@@ -112,6 +112,7 @@ from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_ma
 from src.api.entities_api.services import coding_progress, coding_together, coding_tool
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
+from src.api.entities_api.utilities.deadlines import before_deadline
 from src.api.entities_api.utilities.safe_errors import (
     BILLING_AWAY,
     EMPTY_REPLY,
@@ -119,11 +120,13 @@ from src.api.entities_api.utilities.safe_errors import (
     REPLY_BROKEN,
     REPLY_CUT_OFF,
     REPLY_WITHHELD,
+    RESEARCH_NOT_AVAILABLE,
     RUN_ALREADY_EXECUTING,
     RUN_FAILED,
     RUN_SUPERSEDED,
     STREAM_FAILED,
     InsufficientManagedCredit,
+    OutputLimitExceeded,
     SafeError,
     fail_run,
     public_text,
@@ -952,6 +955,8 @@ class OrchestratorCore(
         # The context builder resolves the effective role after the provider
         # has loaded the Assistant. Keep the turn policy request-scoped.
         self._research_turn_number = None
+        # The Run's own settings, as its admission recorded them (INV-RUN-14).
+        self._run_settings = {}
         self._research_turn_ceiling = max_turns
         self._research_turn_state_loaded = False
         self._research_turn_state_persisted = False
@@ -1010,6 +1015,15 @@ class OrchestratorCore(
                 None,
             )
             self._research_turn_state_loaded = True
+            self._run_settings = {
+                name: getattr(persisted_run, name, None)
+                for name in (
+                    "temperature",
+                    "top_p",
+                    "max_completion_tokens",
+                    "tool_resources",
+                )
+            }
 
         except Exception as lifecycle_exc:
             LOG.warning(
@@ -1096,6 +1110,15 @@ class OrchestratorCore(
                             authorized_consumer_tool_names=authorized,
                         ),
                     )
+
+            # A research report is judged by this engine, on the workers that leave it the
+            # reply to store. On any other the Run is refused before a model is asked
+            # (INV-RUN-15). An engineer's Assistant is no research Run.
+            if self.assistant_config.get("deep_research") and not (
+                getattr(self, "_core_owns_research_output", False)
+                or self.assistant_config.get("is_engineer")
+            ):
+                raise SafeError(RESEARCH_NOT_AVAILABLE)
 
             while turn_count < max_turns or self._research_synthesis_retry_pending:
                 await self._native_exec.assert_execution_active(run_id)
@@ -1250,7 +1273,9 @@ class OrchestratorCore(
                     break
 
                 except TimeoutError:
-                    if self._research_output_role and not self._research_finalizing:
+                    if not self._research_output_role:
+                        raise
+                    if not self._research_finalizing:
                         self._research_force_synthesis = True
                         current_message_id = None
                         continue
@@ -1326,7 +1351,9 @@ class OrchestratorCore(
                 if self._goes_on is not None:
                     if not self._ask_for_another_reply():
                         cut = self._goes_on == coding_tool.CUT_OFF
-                        raise SafeError(REPLY_CUT_OFF if cut else REPLY_BROKEN)
+                        if cut:
+                            raise OutputLimitExceeded(REPLY_CUT_OFF)
+                        raise SafeError(REPLY_BROKEN)
                     # A coding Run's reply of which nothing is kept and that does not end the Run:
                     # the model is asked again, a turn of the budget, and its context says why
                     # (INV-COD-39).
@@ -1486,6 +1513,8 @@ class OrchestratorCore(
                             run_id,
                             turn_count,
                         )
+                        if self._provider_finish_reason == "length":
+                            raise OutputLimitExceeded(EMPTY_REPLY)
                         raise SafeError(EMPTY_REPLY)
 
                     LOG.warning(
@@ -1782,15 +1811,12 @@ class OrchestratorCore(
             authored = public_text(exc, "")
             await fail_run(self._native_exec, run_id, authored or RUN_FAILED)
 
+            code = terminal_error_code(exc)
             yield json.dumps(
                 {
                     "type": "error",
                     "content": authored or STREAM_FAILED,
-                    **(
-                        {"code": exc.code}
-                        if isinstance(exc, InsufficientManagedCredit)
-                        else {}
-                    ),
+                    **({"code": code} if code is not None else {}),
                     "run_id": run_id,
                 }
             )
@@ -2005,12 +2031,9 @@ class OrchestratorCore(
             else None
         )
         try:
-            async with asyncio.timeout(
-                max(0, deadline - time.time()) if deadline else None
-            ):
-                async with aclosing(self.process_tool_calls(**kwargs)) as execution:
-                    async for chunk in execution:
-                        yield chunk
+            async with aclosing(self.process_tool_calls(**kwargs)) as execution:
+                async for chunk in before_deadline(execution, deadline):
+                    yield chunk
         except TimeoutError:
             if not budget:
                 raise

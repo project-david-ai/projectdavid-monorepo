@@ -1,6 +1,5 @@
 """Authenticated read-only access to the inference attempt ledger."""
 
-import os
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -12,6 +11,7 @@ from projectdavid_common.schemas.usage_schema import (
 )
 from sqlalchemy.orm import Session
 
+from src.api.entities_api.clients.inference_accounting_context import usage_readable
 from src.api.entities_api.dependencies import get_api_key, get_db
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.services import inference_usage_query_service as usage_query
@@ -31,7 +31,7 @@ _MAX_TIMESTAMP = 2**63 - 1
 def _require_accounting_owner(auth_key: ApiKeyModel = Depends(get_api_key)) -> str:
     # The same deployment gate as authenticated Run usage retrieval. Never
     # return a misleading empty ledger before the accounting migration is ready.
-    if os.getenv("INFERENCE_USAGE_PERSISTENCE", "0") != "1":
+    if not usage_readable():
         raise HTTPException(status_code=503, detail="Inference accounting is disabled")
     return auth_key.user_id
 

@@ -494,6 +494,7 @@ class NativeExecutionService:
         tool_call_id: Optional[str] = None,
         function_args: Optional[Any] = None,
         decision: Optional[Dict] = None,
+        status: Optional[str] = None,
     ) -> Any:
         normalised_args = self._coerce_function_args(function_args)
         harness = self.harness
@@ -503,6 +504,7 @@ class NativeExecutionService:
             tool_call_id=tool_call_id,
             function_args=normalised_args,
             decision=decision,
+            **({"status": status} if status else {}),
             # The turn that asked for the tool is recorded for an Agent Mode Run only.
             **({"turn_index": harness.turn} if harness is not None else {}),
         )
@@ -557,6 +559,7 @@ class NativeExecutionService:
         model: Optional[str] = None,
         *,
         trusted_metadata: bool = False,
+        max_completion_tokens: Optional[int] = None,
     ) -> Any:
         import types
 
@@ -569,6 +572,7 @@ class NativeExecutionService:
             tools=None,
             temperature=None,
             top_p=None,
+            max_completion_tokens=max_completion_tokens,
             tool_resources=None,
             parallel_tool_calls=True,
             response_format="text",

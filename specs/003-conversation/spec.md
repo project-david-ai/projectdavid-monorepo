@@ -222,7 +222,8 @@ that thread's owner.
   (`ABANDONED_THREAD_RETENTION_DAYS`), and a thread without an owner, with its messages, thirty
   days after it was created (`ORPHAN_THREAD_RETENTION_DAYS`). A thread that an erasure kept is
   such a thread, and its thirty days run from the erasure (INV-IAM-16 of
-  [002](../002-identity-access/spec.md)).
+  [002](../002-identity-access/spec.md)). Since 2026-12-27 it also removes the threads of ended
+  deep research workers (INV-RUN-19 of [005](../005-run-execution/spec.md)).
 - (from dev at e0e16e4) `MessageCreate` allows `content` to be a list of parts, but the column is
   text: a list answers 422 on every message write (INV-CNV-13). The SDK sends a string with
   attachments.

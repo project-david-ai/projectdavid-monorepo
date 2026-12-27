@@ -986,7 +986,7 @@ def test_a_client_cannot_write_the_reserved_condensation_key(db, make, route):
 # --- INV-COD-13: the explicit end -----------------------------------------------------------------
 
 
-@pytest.mark.invariant("INV-COD-13")
+@pytest.mark.invariant("INV-COD-13", "INV-RUN-17")
 @pytest.mark.parametrize("too_big", ["task", "newest_exchange"])
 def test_a_run_whose_context_cannot_fit_ends_before_any_call(
     db, make, monkeypatch, too_big
@@ -1042,6 +1042,7 @@ def test_a_run_whose_context_cannot_fit_ends_before_any_call(
     assert {
         "type": "error",
         "content": f"Stream failure: {safe_errors.CONTEXT_EXHAUSTED}",
+        "code": "context_window_exceeded",
         "run_id": run.id,
     } in frames
 

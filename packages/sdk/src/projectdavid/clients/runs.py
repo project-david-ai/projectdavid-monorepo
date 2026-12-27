@@ -141,6 +141,17 @@ class AgentRunProgress(_LedgerReadModel):
     resumable: bool = False
 
 
+#: Settings of a Run that are sent only when the caller sets them.
+_LEFT_TO_CORE = (
+    "temperature",
+    "top_p",
+    "tool_choice",
+    "max_completion_tokens",
+    "max_prompt_tokens",
+    "parallel_tool_calls",
+)
+
+
 class RunsClient(BaseAPIClient):
     def __init__(
         self,
@@ -171,14 +182,25 @@ class RunsClient(BaseAPIClient):
         model: Optional[str] = None,
         response_format: str = "text",
         tool_choice: Optional[str] = None,
-        temperature: float = 1.0,
-        top_p: float = 1.0,
+        temperature: Optional[float] = None,
+        top_p: Optional[float] = None,
         truncation_strategy: Optional[TruncationStrategy] = None,
         reasoning_effort: Optional[Union[str, ReasoningEffort]] = None,
     ) -> Any:
+        """Create a Run. A setting that is left out is left to Core: the Assistant's
+        ``temperature`` and ``top_p``, and no cap."""
         meta_data = meta_data or {}
-        tool_choice = tool_choice or "none"
         now = int(time.time())
+        # Only what the caller set is sent: Core applies a Run's settings or refuses them.
+        settings = {
+            name: value
+            for name, value in (
+                ("tool_choice", tool_choice),
+                ("temperature", temperature),
+                ("top_p", top_p),
+            )
+            if value is not None
+        }
 
         run_payload = ent_validator.RunCreate(
             id=UtilsInterface.IdentifierService.generate_run_id(),
@@ -194,21 +216,16 @@ class RunsClient(BaseAPIClient):
             failed_at=None,
             incomplete_details=None,
             last_error=None,
-            max_completion_tokens=1000,
-            max_prompt_tokens=500,
             model=model,
             object="run",
-            parallel_tool_calls=False,
             required_action=None,
             response_format=response_format,
             started_at=None,
             status=ent_validator.RunStatus.pending,
-            tool_choice=tool_choice,
             usage=None,
-            temperature=temperature,
-            top_p=top_p,
             truncation_strategy=truncation_strategy,
             reasoning_effort=reasoning_effort,
+            **settings,
         )
 
         logging_utility.info(
@@ -219,6 +236,10 @@ class RunsClient(BaseAPIClient):
 
         try:
             payload_dict = run_payload.model_dump(mode="json", exclude_none=True)
+            # The schema's own values of these are not the caller's: they are not sent.
+            for name in _LEFT_TO_CORE:
+                if name not in settings:
+                    payload_dict.pop(name, None)
             resp = self.client.post("/v1/runs", json=payload_dict)
             resp.raise_for_status()
             run_out = ent_validator.Run(**resp.json())

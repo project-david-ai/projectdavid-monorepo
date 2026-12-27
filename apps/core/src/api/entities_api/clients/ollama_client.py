@@ -7,15 +7,37 @@ import os
 from typing import Any, AsyncGenerator, Dict, List
 
 import httpx
+from httpx import TimeoutException
 from projectdavid_common.utilities.logging_service import LoggingUtility
 
-from src.api.entities_api.clients.call_faults import http_fault, server_words
+from src.api.entities_api.clients.call_faults import (
+    PassingFault,
+    http_fault,
+    server_words,
+)
+from src.api.entities_api.utilities.safe_errors import SafeError
 
 LOG = LoggingUtility()
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").removesuffix(
     "/v1"
 )
+
+# How long Core waits for the server to connect or to send the next part of its answer,
+# where OLLAMA_READ_TIMEOUT_SECONDS says nothing: a model's first load can take minutes.
+DEFAULT_READ_TIMEOUT_SECONDS = 600.0
+
+
+class ModelServerSilent(SafeError, PassingFault):
+    """The Ollama server sent nothing for the read timeout (spec 005 FR-015)."""
+
+
+def _read_timeout() -> float:
+    try:
+        seconds = float(os.getenv("OLLAMA_READ_TIMEOUT_SECONDS", ""))
+    except ValueError:
+        return DEFAULT_READ_TIMEOUT_SECONDS
+    return seconds if 0 < seconds < float("inf") else DEFAULT_READ_TIMEOUT_SECONDS
 
 
 # ── Multimodal normalisation ──────────────────────────────────────────────────
@@ -240,38 +262,43 @@ async def stream_ollama_raw(
     if tools:
         payload["tools"] = tools
 
-    # — streaming requires no timeout
-    async with httpx.AsyncClient(timeout=None) as client:  # nosec B113
-        async with client.stream("POST", url, json=payload) as response:
-            if response.status_code != 200:
-                body = await response.aread()
-                LOG.error(
-                    "Ollama: HTTP %d: %s",
-                    response.status_code,
-                    server_words(body.decode(errors="replace")),
-                )
-                raise http_fault("Ollama", response.status_code)
-
-            async for raw_line in response.aiter_lines():
-                raw_line = raw_line.strip()
-                if not raw_line:
-                    continue
-
-                try:
-                    chunk = json.loads(raw_line)
-                except json.JSONDecodeError as exc:
-                    LOG.warning(
-                        "Ollama: malformed JSON line of %d characters (%s)",
-                        len(raw_line),
-                        exc,
+    seconds = _read_timeout()
+    try:
+        async with httpx.AsyncClient(timeout=seconds) as client:
+            async with client.stream("POST", url, json=payload) as response:
+                if response.status_code != 200:
+                    body = await response.aread()
+                    LOG.error(
+                        "Ollama: HTTP %d: %s",
+                        response.status_code,
+                        server_words(body.decode(errors="replace")),
                     )
-                    # DeltaNormalizer's mark of a frame that could not be read.
-                    yield {"_projectdavid_sse_malformed": True}
-                    continue
+                    raise http_fault("Ollama", response.status_code)
 
-                yield chunk
-                if chunk.get("done"):
-                    return
+                async for raw_line in response.aiter_lines():
+                    raw_line = raw_line.strip()
+                    if not raw_line:
+                        continue
+
+                    try:
+                        chunk = json.loads(raw_line)
+                    except json.JSONDecodeError as exc:
+                        LOG.warning(
+                            "Ollama: malformed JSON line of %d characters (%s)",
+                            len(raw_line),
+                            exc,
+                        )
+                        # DeltaNormalizer's mark of a frame that could not be read.
+                        yield {"_projectdavid_sse_malformed": True}
+                        continue
+
+                    yield chunk
+                    if chunk.get("done"):
+                        return
+    except TimeoutException as exc:
+        raise ModelServerSilent(
+            f"The Ollama server sent nothing for {seconds:g} seconds."
+        ) from exc
 
 
 class OllamaNativeStream:

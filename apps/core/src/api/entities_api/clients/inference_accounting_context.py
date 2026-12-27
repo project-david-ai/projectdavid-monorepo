@@ -22,6 +22,16 @@ _SUPPORTED = frozenset({"hyperbolic", "together-ai", "bedrock"})
 _REQUIRED_DURABILITY = frozenset({"bedrock"})
 
 
+def usage_readable() -> bool:
+    """Whether the usage routes and a Run's ``usage`` answer: where calls are recorded for every
+    owner, by the operator's switch or because managed calls run, which are always recorded and
+    are charged (spec 007 FR-029)."""
+    return (
+        os.getenv("INFERENCE_USAGE_PERSISTENCE", "0") == "1"
+        or os.getenv("MANAGED_BILLING_TRANSPORT_ENABLED") == "true"
+    )
+
+
 @dataclass(frozen=True)
 class InferenceIdentity:
     owner_user_id: str

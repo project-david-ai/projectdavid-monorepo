@@ -3,7 +3,8 @@
 """
 purge_orphaned_threads.py
 ─────────────────────────
-GDPR / housekeeping daemon — two complementary thread cleanup passes.
+GDPR / housekeeping daemon — two complementary thread cleanup passes, and one over
+what ended deep research left behind.
 
 Pass 1 — Orphaned threads  (GDPR)
   Threads without an owner: owner_id IS NULL, such as those that an erasure kept for
@@ -20,6 +21,11 @@ Pass 2 — Abandoned threads  (housekeeping)
   Retained for ABANDONED_THREAD_RETENTION_DAYS before deletion (default: 7).
   thread_participants rows cascade automatically (FK ondelete=CASCADE).
   No messages to delete by definition.
+
+Pass 3 — Research leftovers  (spec 005 FR-023)
+  The threads of deep research workers and the temporary research Assistants whose Runs all
+  ended RESEARCH_LEFTOVER_RETENTION_HOURS ago (default: 24) and that no evidence retention
+  hold needs. Their Runs, Actions and execution ledger stay (services/research_cleanup.py).
 
 Key schema facts (from models.py)
 ──────────────────────────────────
@@ -38,6 +44,7 @@ Environment variables  (same .env the API uses)
   DATABASE_URL                    — resolved automatically via database.py
   ORPHAN_THREAD_RETENTION_DAYS    — orphan retention in days      (default: 30)
   ABANDONED_THREAD_RETENTION_DAYS — abandoned retention in days   (default: 7)
+  RESEARCH_LEFTOVER_RETENTION_HOURS — research leftovers, hours   (default: 24)
   CHECK_INTERVAL_SECONDS          — daemon polling interval        (default: 3600)
   PURGE_BATCH_SIZE                — rows per batch deletion        (default: 200)
   DRY_RUN                         — "true" to log without deleting (default: false)
@@ -101,6 +108,9 @@ log = logging.getLogger("purge-orphaned-threads")
 
 ORPHAN_RETENTION_DAYS: int = int(os.getenv("ORPHAN_THREAD_RETENTION_DAYS", "30"))
 ABANDONED_RETENTION_DAYS: int = int(os.getenv("ABANDONED_THREAD_RETENTION_DAYS", "7"))
+RESEARCH_RETENTION_HOURS: int = int(
+    os.getenv("RESEARCH_LEFTOVER_RETENTION_HOURS", "24")
+)
 CHECK_INTERVAL: int = int(os.getenv("CHECK_INTERVAL_SECONDS", "3600"))
 BATCH_SIZE: int = int(os.getenv("PURGE_BATCH_SIZE", "200"))
 DRY_RUN: bool = os.getenv("DRY_RUN", "false").lower() == "true"
@@ -334,11 +344,31 @@ def purge_abandoned_threads(session) -> int:
     return threads_deleted
 
 
+# ── Pass 3: Research leftovers ───────────────────────────────────────────────
+
+
+def purge_research_leftovers() -> tuple[int, int]:
+    """Threads and temporary Assistants of deep research whose Runs ended long enough ago."""
+    from src.api.entities_api.services.research_cleanup import remove_research_leftovers
+
+    threads, assistants = remove_research_leftovers(
+        before=int(time.time()) - RESEARCH_RETENTION_HOURS * 3600, dry_run=DRY_RUN
+    )
+    log.info(
+        "[research]%s Ended %d hour(s) ago — threads: %d  assistants: %d",
+        "[DRY_RUN] would delete." if DRY_RUN else "",
+        RESEARCH_RETENTION_HOURS,
+        threads,
+        assistants,
+    )
+    return threads, assistants
+
+
 # ── Combined cycle ────────────────────────────────────────────────────────────
 
 
 def run_cycle() -> None:
-    """Run both passes inside a single DB session lifecycle."""
+    """Run the passes, the first two inside a single DB session lifecycle."""
     db = SessionLocal()
     try:
         log.info("── Pass 1: orphaned threads ──────────────────────────────")
@@ -346,6 +376,9 @@ def run_cycle() -> None:
 
         log.info("── Pass 2: abandoned threads ─────────────────────────────")
         abandoned_t = purge_abandoned_threads(db)
+
+        log.info("── Pass 3: research leftovers ────────────────────────────")
+        purge_research_leftovers()
 
         log.info(
             "Cycle summary — orphaned: %d threads / %d messages  |  abandoned: %d threads",

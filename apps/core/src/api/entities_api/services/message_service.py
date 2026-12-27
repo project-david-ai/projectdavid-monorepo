@@ -6,12 +6,13 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_orm import File
+from sqlalchemy import or_
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.harness import hooks as harness_hooks
 from src.api.entities_api.harness.errors import HarnessFenced
-from src.api.entities_api.models.models import Assistant, Message, Run, Thread
+from src.api.entities_api.models.models import Action, Assistant, Message, Run, Thread
 from src.api.entities_api.services.assistant_access import assert_assistant_access
 from src.api.entities_api.services.erasure_state import fence_write
 from src.api.entities_api.services.logging_service import LoggingUtility
@@ -1175,6 +1176,7 @@ class MessageService:
         with SessionLocal() as db:
             fence_write(db, user_id)
             self._assert_thread_owner(db, message.thread_id, user_id)
+            self._refuse_an_answer_to_what_core_runs(db, message)
             self._reject_parts(message.content)
             self._assert_may_name_assistant(
                 db, message.assistant_id, user_id, is_protected_key
@@ -1206,6 +1208,33 @@ class MessageService:
             return validator.MessageRead.model_validate(
                 self._prepare_for_read(db_message)
             )
+
+    @staticmethod
+    def _refuse_an_answer_to_what_core_runs(
+        db: Any, message: validator.MessageCreate
+    ) -> None:
+        """A tool output over HTTP never answers a call that Core runs itself (FR-021)."""
+        from src.api.entities_api.services.actions_service import (
+            TEXT_CORE_RUNS_IT,
+            core_runs,
+        )
+
+        named = [Action.id == message.tool_id] if message.tool_id else []
+        if message.tool_call_id:
+            named.append(Action.tool_call_id == message.tool_call_id)
+        if not named:
+            return
+        running = (
+            db.query(Action)
+            .join(Run, Action.run_id == Run.id)
+            .filter(
+                Run.thread_id == message.thread_id,
+                Action.status == "processing",
+                or_(*named),
+            )
+        )
+        if any(core_runs(db, action) for action in running.all()):
+            raise HTTPException(status_code=409, detail=TEXT_CORE_RUNS_IT)
 
     def delete_message(self, message_id: str, user_id: str) -> validator.MessageDeleted:
         from src.api.entities_api.cache import message_cache

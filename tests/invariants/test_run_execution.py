@@ -12,31 +12,54 @@ the worker that would call a model is a double that says what it is told to say.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import importlib
 import json
 import threading
 import time
+from contextlib import aclosing
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from fastapi import HTTPException
-from projectdavid_orm import Message, Run, User
+from projectdavid_orm import Action, Assistant, Message, Run, Thread, User
+from projectdavid_common import ValidationInterface
 from projectdavid_orm.enums import StatusEnum
+from projectdavid_orm.projectdavid_orm.execution_ledger import (
+    ExecutionActor,
+    RunExecutionEpoch,
+)
 from redis import Redis
 
+from src.api.entities_api.clients import ollama_client
+from src.api.entities_api.clients.call_faults import is_passing
 from src.api.entities_api.harness import lease
 from src.api.entities_api.orchestration.mixins.delegation_mixin import (
     TEXT_DELEGATION_STOPPED,
     DelegationMixin,
 )
+from src.api.entities_api.orchestration.mixins.file_search_mixin import (
+    FileSearchMixin,
+)
 from src.api.entities_api.services import run_claim
 from src.api.entities_api.services.api_key_service import ApiKeyService
+from src.api.entities_api.services.execution_ledger_service import (
+    ExecutionLedgerService,
+)
+from src.api.entities_api.services.message_service import MessageService
+from src.api.entities_api.services.native_execution_service import (
+    NativeExecutionService,
+)
+from src.api.entities_api.services.research_cleanup import remove_research_leftovers
 from src.api.entities_api.services.run_metadata_policy import EXECUTION_CLAIM_KEY
 from src.api.entities_api.services.runs_service import RunService
 from src.api.entities_api.services.tool_exchanges import complete_tool_exchanges
+from src.api.entities_api.utilities import safe_errors
 from src.api.entities_api.utilities.safe_errors import (
     ACTION_OUTCOME_UNKNOWN,
+    RESEARCH_NOT_AVAILABLE,
     RUN_ALREADY_EXECUTING,
     InsufficientManagedCredit,
 )
@@ -52,6 +75,7 @@ from test_coding_condensation import (
 )
 
 ROUTER = "src.api.entities_api.routers.inference_router"
+validator = ValidationInterface()
 
 
 class _Worker:
@@ -557,3 +581,957 @@ def test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop(
     assert [event["event"] for event in events] == [ended]
     assert json.loads(events[0]["data"]) == {"run_id": route.run, "status": ended}
     assert threads and all(t is not threading.main_thread() for t in threads)
+
+
+# --- INV-RUN-15: a research deadline closes research and never cancels the Run --------------------
+
+
+def _research_engine(kind, closed):
+    """The real engine with a scripted research supervisor. Its deadline passes while the reader
+    holds a frame: of a tool that goes on for ever, or of a model that does."""
+    from test_agent_harness import _engine_class
+
+    class Supervisor(_engine_class()):
+        real_tools = True  # the engine's own _bounded_tool_calls
+
+        async def stream(
+            self, thread_id, message_id, run_id, assistant_id, model, **kwargs
+        ):
+            closed.append(self._research_force_synthesis)
+            if len(closed) > 1:
+                yield json.dumps({"type": "content", "content": "report"})
+                yield json.dumps({"type": "status", "status": "complete"})
+                return
+            # what a research supervisor's worker sets when it builds the context
+            self._research_output_role = "supervisor"
+            soon = time.time() + 0.2
+            self._research_budget = {
+                # the tool batch of a supervisor has 90 seconds past the research deadline
+                "deadline": soon - (90 if kind == "tool" else 0),
+                "hard_deadline": soon + 210,
+            }
+            if kind == "tool":
+                call = {"id": "call_1", "name": "perform_web_search", "arguments": {}}
+                self.set_tool_response_state(True)
+                self.set_function_call_state([call])
+                return
+
+            async def provider():
+                yield {
+                    "choices": [
+                        {"index": 0, "delta": {"content": "so"}, "finish_reason": None}
+                    ]
+                }
+                await asyncio.Event().wait()
+
+            async for chunk in self._provider_deltas(provider(), run_id):
+                yield json.dumps(chunk)
+
+        async def process_tool_calls(self, **kwargs):
+            yield json.dumps({"type": "status", "status": "searching"})
+            await asyncio.Event().wait()  # goes on past the deadline
+
+    return Supervisor
+
+
+@pytest.mark.invariant("INV-RUN-15")
+@pytest.mark.parametrize("kind", ["tool", "model"])
+def test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research(
+    db, make, kind
+):
+    """A timeout held around a yield cancelled whatever the task did: here the reader, so the
+    engine cancelled the whole Run."""
+    from test_agent_harness import _Cache
+
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    run = make.run(owner, thread, assistant)
+    closed = []  # whether research was closed when each model call began
+    engine = _research_engine(kind, closed)(
+        assistant_id=assistant.id,
+        thread_id=thread.id,
+        assistant_cache_service=_Cache(False),
+        assistant_config={},
+    )
+    engine.assistant_id = assistant.id
+    frames = []
+
+    async def go():
+        async with aclosing(
+            engine.process_conversation(
+                thread.id, None, run.id, assistant.id, "model-x"
+            )
+        ) as stream:
+            async for frame in stream:
+                frame = json.loads(frame)
+                frames.append(frame)
+                if frame.get("status") == "searching" or frame.get("content") == "so":
+                    await asyncio.sleep(0.5)  # a slow client, past the deadline
+
+    asyncio.run(asyncio.wait_for(go(), 15))
+
+    assert closed == [False, True]  # the next call synthesises
+    assert frames[-1]["status"] == "complete"
+    db.expire_all()
+    assert db.get(Run, run.id).status == StatusEnum.completed
+
+
+@pytest.mark.invariant("INV-RUN-10")
+def test_a_timeout_outside_research_is_not_told_as_a_research_deadline(db, make):
+    """A provider's timeout of any Run was reported as "Research synthesis deadline exceeded"."""
+    from test_agent_harness import _Cache, _engine_class
+
+    class Timed(_engine_class()):
+        async def stream(self, *args, **kwargs):
+            raise TimeoutError("socket timed out")
+            yield
+
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    run = make.run(owner, thread, assistant)
+    engine = Timed(
+        assistant_id=assistant.id,
+        thread_id=thread.id,
+        assistant_cache_service=_Cache(False),
+        assistant_config={},
+    )
+    engine.assistant_id = assistant.id
+
+    async def go():
+        return [
+            json.loads(frame)
+            async for frame in engine.process_conversation(
+                thread.id, None, run.id, assistant.id, "model-x"
+            )
+        ]
+
+    frames = asyncio.run(go())
+
+    errors = [frame for frame in frames if frame.get("type") == "error"]
+    assert errors and "research" not in errors[0]["content"].lower()
+    db.expire_all()
+    assert db.get(Run, run.id).status == StatusEnum.failed
+
+
+UNREAD = "https://nobody.example/never-read"
+#: Every worker, one model of each, as the proofs of the replies' ends play them; and those that
+#: cannot run research at all, which refuse it.
+replies = importlib.import_module("test_coding_reply_ends")
+UNJUDGED = {"nvidia", "servicenow", "vllm"}
+
+
+@pytest.mark.invariant("INV-RUN-15")
+@pytest.mark.parametrize("kind", sorted(replies.MODELS))
+def test_a_research_report_that_cites_nothing_read_never_completes_a_run(
+    db, make, monkeypatch, kind
+):
+    """On the Default, Hermes, Llama and Ollama workers an answer at once, with no delegation and
+    an address that nobody read, completed the Run; NVIDIA, ServiceNow and vLLM ran an ordinary
+    reply where research was asked for."""
+    made = replies.condensing._bundle
+
+    def bundle(*args, **kwargs):
+        research = made(*args, **kwargs)
+        research.assistant.deep_research = True
+        return research
+
+    monkeypatch.setattr(replies.condensing, "_bundle", bundle)
+    # The research supervisor is asked with its caller's key, on a local server too.
+    monkeypatch.setattr(replies, "LOCAL", set())
+    script = [replies.said(f"It is 42, see {UNREAD}")] * 8
+
+    seen = replies.play(db, make, monkeypatch, kind, script, coding=False)
+
+    assert seen.run.status == "failed"
+    assert UNREAD not in replies.model_calls._words(seen.said)
+    assert [m for m in seen.thread if m.role == "assistant"] == []
+    if kind in UNJUDGED:
+        assert seen.calls == []
+        assert seen.run.error == RESEARCH_NOT_AVAILABLE
+    else:
+        assert seen.run.error == "Research made no usable progress after two recovery attempts"
+
+
+@pytest.mark.invariant("INV-RUN-15")
+@pytest.mark.parametrize("kind", ["default", "hermes", "llama", "ollama"])
+def test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once(
+    db, make, monkeypatch, kind
+):
+    """The workers that now leave their report to the engine still finish a good one."""
+    read = "https://read.example/page"
+    made = replies.condensing._bundle
+
+    def bundle(*args, **kwargs):
+        research = made(*args, **kwargs)
+        research.assistant.deep_research = True
+        return research
+
+    async def research_control(self, run_id, **kwargs):
+        now = time.time()
+        return {
+            "cancelled": False,
+            "closed": False,
+            "reason": None,
+            "deadline": now + 300,
+            "hard_deadline": now + 510,
+            "evidence": [hashlib.sha256(read.encode()).hexdigest()],
+            "inventory": [],
+        }
+
+    native = importlib.import_module(
+        "src.api.entities_api.services.native_execution_service"
+    )
+    monkeypatch.setattr(
+        native.NativeExecutionService, "research_control", research_control
+    )
+    monkeypatch.setattr(replies.condensing, "_bundle", bundle)
+    monkeypatch.setattr(replies, "LOCAL", set())
+    script = [replies.said(f"It is 42, see {read}")] * 8
+
+    seen = replies.play(db, make, monkeypatch, kind, script, coding=False)
+
+    assert seen.run.status == "completed", seen.run.error
+    assert len(seen.calls) == 2  # the draft, then the synthesis without tools
+    stored = [m.content for m in seen.thread if m.role == "assistant"]
+    assert stored == [f"It is 42, see {read}"]
+    assert replies.model_calls._words(seen.said) == f"It is 42, see {read}"
+
+
+# --- INV-RUN-14: a Run's own settings are applied or refused -------------------------------------
+
+
+def _admit(db, make, *, model="together-ai/some-lab/coder-1", assistant_of=None, **asked):
+    owner = make.user()
+    thread = make.thread(owner)
+    assistant = make.assistant(owner, model=model)
+    for name, value in (assistant_of or {}).items():
+        setattr(assistant, name, value)
+    db.commit()
+    request = validator.RunCreate(
+        id="run_chosen_by_client",
+        assistant_id=assistant.id,
+        thread_id=thread.id,
+        created_at=0,
+        expires_at=0,
+        **asked,
+    )
+    created = RunService().create_run(request, user_id=owner.id)
+    db.expire_all()
+    return db.get(Run, created.id), created
+
+
+def _refused(db, make, **kwargs):
+    before = db.query(Run).count()
+    with pytest.raises(HTTPException) as refusal:
+        _admit(db, make, **kwargs)
+    assert refusal.value.status_code == 422
+    assert db.query(Run).count() == before
+    return refusal.value.detail
+
+
+@pytest.mark.invariant("INV-RUN-14")
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"max_prompt_tokens": 2000},
+        {"tool_choice": "required"},
+        {"response_format": "json_object"},
+        {"truncation_strategy": "disabled"},
+        {"tool_resources": {"code_interpreter": {"file_ids": ["file_x"]}}},
+        {"temperature": 3.0},
+        {"top_p": -0.1},
+        {"max_completion_tokens": 0},
+    ],
+    ids=lambda asked: next(iter(asked)),
+)
+def test_a_run_setting_that_core_cannot_apply_is_refused(db, make, asked):
+    """Each was accepted and had no effect."""
+    assert next(iter(asked)) in _refused(db, make, **asked)
+
+
+@pytest.mark.invariant("INV-RUN-14")
+@pytest.mark.parametrize("name", ["temperature", "top_p"])
+def test_sampling_is_refused_on_a_model_that_takes_none(db, make, name):
+    model = "bedrock/qwen.qwen3-next-80b-a3b"
+
+    assert name in _refused(db, make, model=model, **{name: 0.2})
+
+
+@pytest.mark.invariant("INV-RUN-14")
+def test_a_run_records_what_its_models_are_asked_with(db, make):
+    """It recorded 0.7 and 0.9 whatever the Assistant said, and a cap that nothing applied."""
+    own = {"temperature": 0.4, "top_p": 0.8}
+
+    # what the released SDKs send whether or not their caller set it
+    row, read = _admit(
+        db,
+        make,
+        assistant_of=own,
+        temperature=1.0,
+        top_p=1.0,
+        tool_choice="none",
+        max_completion_tokens=1000,
+        max_prompt_tokens=500,
+        parallel_tool_calls=False,
+    )
+
+    assert (row.temperature, row.top_p) == (0.4, 0.8)
+    assert (row.max_completion_tokens, row.max_prompt_tokens) == (None, None)
+    assert (row.tool_choice, row.parallel_tool_calls) == ("auto", True)
+    assert (read.temperature, read.tool_choice) == (0.4, "auto")
+
+    row, _ = _admit(db, make, assistant_of=own)  # nothing named: the Assistant's
+    assert (row.temperature, row.top_p) == (0.4, 0.8)
+
+    row, read = _admit(
+        db, make, assistant_of=own, temperature=0.2, max_completion_tokens=64
+    )
+    assert (row.temperature, row.top_p, row.max_completion_tokens) == (0.2, 0.8, 64)
+    assert read.max_completion_tokens == 64
+
+
+@pytest.mark.invariant("INV-RUN-14")
+@pytest.mark.parametrize("kind", sorted(replies.MODELS))
+def test_every_worker_asks_its_model_with_the_runs_settings(
+    db, make, monkeypatch, kind
+):
+    """The workers took the Assistant's sampling and asked for the model's own cap, so a caller
+    could not bound what a Run costs."""
+    made = replies.condensing._bundle
+
+    def bundle(*args, **kwargs):
+        own = made(*args, **kwargs)
+        own.run.temperature, own.run.top_p = 0.3, 0.5
+        own.run.max_completion_tokens = 64
+        return own
+
+    monkeypatch.setattr(replies.condensing, "_bundle", bundle)
+
+    seen = replies.play(db, make, monkeypatch, kind, [], coding=False)
+
+    body = seen.calls[0]
+    options = body.get("options") or body
+    sent = {
+        "temperature": options.get("temperature"),
+        "top_p": options.get("top_p"),
+        "cap": options.get("max_tokens")
+        or options.get("max_completion_tokens")
+        or options.get("num_predict"),
+    }
+    assert sent == {"temperature": 0.3, "top_p": 0.5, "cap": 64}
+
+
+@pytest.mark.invariant("INV-RUN-14")
+def test_a_runs_file_search_searches_the_stores_that_it_records(db, make):
+    """``tool_resources`` were stored and read by nothing."""
+    own = {"file_search": {"vector_store_ids": ["vs_own"]}}
+    named = {"file_search": {"vector_store_ids": ["vs_run"]}}
+    cases = [
+        ({}, own),
+        ({"tool_resources": named}, named),
+        ({"tool_resources": {}}, {"file_search": {"vector_store_ids": []}}),
+    ]
+    for asked, recorded in cases:
+        row, _ = _admit(db, make, assistant_of={"tool_resources": own}, **asked)
+        assert row.tool_resources == recorded
+
+        searched = asyncio.run(
+            FileSearchMixin._resolve_vector_store_ids(
+                SimpleNamespace(
+                    _run_settings={"tool_resources": row.tool_resources},
+                    assistant_cache=SimpleNamespace(
+                        retrieve=AsyncMock(return_value={"tool_resources": own})
+                    ),
+                ),
+                row.assistant_id,
+            )
+        )
+
+        assert searched == recorded["file_search"]["vector_store_ids"]
+    malformed = {"file_search": {"vector_store_ids": "vs_run"}}
+    assert "tool_resources" in _refused(db, make, tool_resources=malformed)
+
+
+@pytest.mark.invariant("INV-RUN-14")
+def test_a_runs_cap_bounds_its_research_workers_too(db, make):
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    supervisor = SimpleNamespace(
+        _batfish_owner_user_id=owner.id,
+        _run_settings={"max_completion_tokens": 64},
+        _native_exec=NativeExecutionService(),
+    )
+
+    child = asyncio.run(
+        DelegationMixin.create_ephemeral_run(supervisor, assistant.id, thread.id)
+    )
+
+    db.expire_all()
+    assert db.get(Run, child.id).max_completion_tokens == 64
+
+
+# --- INV-RUN-17: a failure's code follows from its type ----------------------------------------
+
+
+def _errors(said):
+    frames = [json.loads(f[6:]) for f in said.split("\n") if f.startswith("data: {")]
+    return [(f["content"], f.get("code")) for f in frames if f.get("type") == "error"]
+
+
+@pytest.mark.invariant("INV-RUN-17")
+@pytest.mark.parametrize(
+    "status,body,code",
+    [
+        (401, "", "provider_config_error"),
+        (403, "", "provider_config_error"),
+        (404, "", "provider_config_error"),
+        (
+            400,
+            '{"error": {"code": "context_length_exceeded"}}',
+            "context_window_exceeded",
+        ),
+        # What a server writes is no code.
+        (400, '{"error": {"message": "max_tokens over the context window"}}', None),
+        (500, '{"error": {"code": "context_length_exceeded"}}', None),
+    ],
+    ids=["401", "403", "404", "too-long", "words", "500"],
+)
+def test_a_providers_refusal_carries_the_code_that_its_status_says(
+    db, make, monkeypatch, status, body, code
+):
+    refusal = replies.said(status=status, text=body)
+
+    seen = replies.play(db, make, monkeypatch, "default", [refusal], coding=False)
+
+    ((words, given),) = _errors(seen.said)
+    assert given == code, words
+    assert seen.run.status == "failed"
+    assert "over the context window" not in words + str(seen.run.error)
+
+
+@pytest.mark.invariant("INV-RUN-17")
+@pytest.mark.parametrize(
+    "coding,words", [(True, "REPLY_CUT_OFF"), (False, "EMPTY_REPLY")]
+)
+def test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so(
+    db, make, monkeypatch, coding, words
+):
+    cut = replies.said(thinks="Let me think", finish="length")
+
+    seen = replies.play(
+        db, make, monkeypatch, "default", [cut, cut], coding=coding
+    )
+
+    assert _errors(seen.said) == [
+        (getattr(safe_errors, words), "output_limit_exceeded")
+    ]
+    assert seen.run.error == getattr(safe_errors, words)
+
+
+@pytest.mark.invariant("INV-RUN-17")
+def test_no_code_is_read_off_the_words_of_an_exception(db, make, monkeypatch):
+    # An empty reply that ended as it should is no lack of output budget.
+    empty = replies.said(thinks="Let me think", finish="stop")
+    seen = replies.play(db, make, monkeypatch, "default", [empty, empty], coding=False)
+
+    assert _errors(seen.said) == [(safe_errors.EMPTY_REPLY, None)]
+    for text in ("max_tokens", "(length)", "context_window", "model_length"):
+        assert safe_errors.terminal_error_code(RuntimeError(text)) is None, text
+
+
+@pytest.mark.invariant("INV-RUN-15")
+def test_the_managed_gpt_oss_worker_runs_research_with_cores_credential(
+    db, make, monkeypatch, tmp_path
+):
+    """It asked for the caller's provider key, which a managed route never has, so the Run failed
+    before its first model call."""
+    managed = importlib.import_module("test_inference_accounting")
+    read = "https://read.example/page"
+    made = replies.condensing._bundle
+
+    def bundle(*args, **kwargs):
+        research = made(*args, **kwargs)
+        research.assistant.deep_research = True
+        return research
+
+    async def research_control(self, run_id, **kwargs):
+        now = time.time()
+        return {
+            "cancelled": False,
+            "closed": False,
+            "reason": None,
+            "deadline": now + 300,
+            "hard_deadline": now + 510,
+            "evidence": [hashlib.sha256(read.encode()).hexdigest()],
+            "inventory": [],
+        }
+
+    native = importlib.import_module(
+        "src.api.entities_api.services.native_execution_service"
+    )
+    monkeypatch.setattr(
+        native.NativeExecutionService, "research_control", research_control
+    )
+    monkeypatch.setattr(replies.condensing, "_bundle", bundle)
+    # A managed reply is delivered only with the provider's final usage.
+    whole = replies._frames
+    usage = {
+        "prompt_tokens": 90,
+        "completion_tokens": 9,
+        "total_tokens": 99,
+        "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
+        "completion_tokens_details": {"reasoning_tokens": 0},
+    }
+    final = {"id": "resp-1", "object": "chat.completion.chunk", "choices": []}
+    frame = f"data: {json.dumps(final | {'usage': usage})}\n\n"
+    monkeypatch.setattr(
+        replies,
+        "_frames",
+        lambda *args: whole(*args).replace("data: [DONE]", frame + "data: [DONE]"),
+    )
+
+    seen = managed._managed_run(
+        db,
+        make,
+        monkeypatch,
+        tmp_path,
+        model=managed.GPT_OSS,
+        script=[replies.said(f"It is 42, see {read}")] * 8,
+    )
+
+    assert seen.run.status == "completed", seen.run.error
+    assert len(seen.calls) == 2  # the draft, then the synthesis without tools
+    stored = [m.content for m in seen.thread if m.role == "assistant"]
+    assert stored == [f"It is 42, see {read}"]
+    db.expire_all()
+    assert db.get(Run, seen.bundle.run.id).meta_data["delegated_model"] == managed.GPT_OSS
+
+
+# --- INV-RUN-18: a call that Core runs is not the client's ----------------------------------------
+
+
+@pytest.mark.invariant("INV-RUN-18")
+def test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it(
+    db, make, session_factory
+):
+    """The pending list offered it, so a polling client could run and answer it too."""
+    from projectdavid_orm.projectdavid_orm.models import AssistantMcpTool
+    from src.api.entities_api.orchestration.mixins.consumer_tool_handlers_mixin import (
+        ConsumerToolHandlersMixin,
+    )
+    from src.api.entities_api.services.actions_service import (
+        TEXT_CORE_RUNS_IT,
+        ActionService,
+    )
+    from src.api.entities_api.services.mcp_registration_service import (
+        McpRegistrationService,
+    )
+    from src.api.entities_api.services.message_service import MessageService
+    from src.api.entities_api.orchestration.tool_abi import ToolResultEnvelope
+
+    owner = make.user()
+    thread = make.thread(owner)
+    assistant = make.assistant(owner)
+    run = make.run(owner, thread, assistant, status="in_progress")
+    server = McpRegistrationService(session_factory=session_factory).register_server(
+        validator.McpServerRegistrationCreate(
+            name="tools", url="https://mcp.example.com/mcp"
+        ),
+        user_id=owner.id,
+    )
+    db.add(
+        AssistantMcpTool(
+            id="amt_core00001",
+            assistant_id=assistant.id,
+            registration_id=server.id,
+            remote_name="lookup",
+            canonical_id=f"{server.id}:lookup",
+            provider_name="mcp_lookup",
+            enabled=True,
+        )
+    )
+    db.commit()
+    refused: list = []
+    listed: list = []
+
+    def tool_output(**named):
+        return MessageService().submit_tool_output(
+            validator.MessageCreate(
+                thread_id=thread.id,
+                assistant_id=assistant.id,
+                role="tool",
+                content="the client's answer",
+                **named,
+            ),
+            user_id=owner.id,
+        )
+
+    class Sessions:
+        async def execute(self, **_):
+            # While Core runs the tool, a client does what it does with its own calls.
+            (action,) = ActionService().get_actions_by_status(run.id, "processing")
+            listed.extend(
+                ActionService().get_pending_actions(run.id, user_id=owner.id)
+            )
+            for write in (
+                lambda: ActionService().update_action_status(
+                    action.id,
+                    validator.ActionUpdate(status="completed", result={}),
+                    user_id=owner.id,
+                ),
+                lambda: ActionService().delete_action(action.id, user_id=owner.id),
+                lambda: tool_output(tool_call_id="call_1"),
+                lambda: tool_output(tool_id=action.id),
+            ):
+                with pytest.raises(HTTPException) as refusal:
+                    write()
+                refused.append((refusal.value.status_code, refusal.value.detail))
+            return ToolResultEnvelope.from_legacy_result("three issues")
+
+    class Engine(ConsumerToolHandlersMixin):
+        _native_exec = NativeExecutionService()
+
+        async def _resolve_authorized_consumer_tool_names(self, assistant_id):
+            return {"mcp_lookup", "f"}
+
+        def _get_mcp_tool_executor(self, name):
+            return object() if name == "mcp_lookup" else None
+
+        def _mcp_run_session_manager(self):
+            return Sessions()
+
+    def hand_over(name, call_id):
+        async def go():
+            return [
+                item
+                async for item in Engine()._handover_to_consumer(
+                    thread.id,
+                    assistant.id,
+                    {"name": name, "arguments": {}},
+                    run.id,
+                    tool_call_id=call_id,
+                )
+            ]
+
+        return asyncio.run(go())
+
+    assert hand_over("mcp_lookup", "call_1") == []
+
+    assert listed == []
+    assert refused == [(409, TEXT_CORE_RUNS_IT)] * 4
+    db.expire_all()
+    (done,) = db.query(Action).filter(Action.run_id == run.id).all()
+    assert done.status == "completed"
+    outputs = [m.content for m in db.query(Message).filter_by(thread_id=thread.id)]
+    assert outputs == ["three issues"]
+
+    # A call of the client's own is listed, and its owner marks and answers it as before.
+    hand_over("f", "call_2")
+    (mine,) = ActionService().get_pending_actions(run.id, user_id=owner.id)
+    ActionService().update_action_status(
+        mine["action_id"],
+        validator.ActionUpdate(status="processing"),
+        user_id=owner.id,
+    )
+    tool_output(tool_id=mine["action_id"], tool_call_id="call_2")
+    ActionService().update_action_status(
+        mine["action_id"],
+        validator.ActionUpdate(status="completed"),
+        user_id=owner.id,
+    )
+
+
+@pytest.mark.invariant("INV-RUN-06")
+@pytest.mark.parametrize("order", ["asc", "desc"])
+def test_a_run_list_that_has_more_is_read_on_from_its_last_run(db, make, order):
+    """``GET /v1/runs`` and a thread's runs answered ``has_more`` and took no cursor."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from src.api.entities_api.dependencies import get_api_key, get_db
+    from src.api.entities_api.routers import api_router
+
+    owner, other = make.user(), make.user()
+    thread, elsewhere = make.thread(owner), make.thread(owner)
+    assistant = make.assistant(owner)
+
+    def run_at(second, *, of=thread):
+        return make.run(
+            owner, of, assistant, status="completed", created_at=second
+        ).id
+
+    # Two Runs of one second, so their ids decide which comes first.
+    here = {run_at(second): second for second in (10, 20, 20, 30, 40)}
+    there = {run_at(20, of=elsewhere): 20}
+    foreign = make.run(other, make.thread(other), make.assistant(other)).id
+
+    app = FastAPI()
+    app.include_router(api_router, prefix="/v1")
+    app.dependency_overrides[get_api_key] = lambda: SimpleNamespace(user_id=owner.id)
+    app.dependency_overrides[get_db] = lambda: db
+    client = TestClient(app)
+
+    def listed(path, **params):
+        return client.get(path, params={"order": order, **params})
+
+    def read(path, **params):
+        seen, after = [], {}
+        # Bounded, so a list that answers its first page again fails instead of spinning.
+        for _ in range(len(here | there)):
+            page = listed(path, limit=2, **params, **after)
+            assert page.status_code == 200, page.text
+            seen += [run["id"] for run in page.json()["data"]]
+            if not page.json()["has_more"]:
+                break
+            after = {"after": page.json()["last_id"]}
+        return seen
+
+    def ordered(runs):
+        return sorted(runs, key=lambda i: (runs[i], i), reverse=order == "desc")
+
+    of_thread = f"/v1/threads/{thread.id}/runs"
+    assert read("/v1/runs") == ordered(here | there)
+    assert read(of_thread) == ordered(here)
+    assert read("/v1/runs", thread_id=thread.id) == ordered(here)
+    # A cursor that is not a Run of the caller's list is refused, another's like a made-up one.
+    for path, cursor in (
+        ("/v1/runs", foreign),
+        ("/v1/runs", "run_nobody"),
+        (of_thread, next(iter(there))),
+    ):
+        assert listed(path, after=cursor).status_code == 422, (path, cursor)
+    # The list of a status goes on although its cursor has left that status since.
+    first = listed("/v1/runs", limit=2, status="completed").json()
+    db.get(Run, first["last_id"]).status = StatusEnum.failed
+    db.commit()
+    rest = listed("/v1/runs", limit=100, status="completed", after=first["last_id"])
+    assert rest.status_code == 200, rest.text
+    assert [run["id"] for run in rest.json()["data"]] == ordered(here | there)[2:]
+
+
+# --- INV-RUN-19: what ended research left behind goes ---------------------------------------------
+
+
+def _research(db, make, *, root_status="completed", ended=1_000, hold=False):
+    """A research tree as the engine records it: the caller's root Run, its temporary
+    supervisor, and a worker with a thread and a Run of its own."""
+    ledger = ExecutionLedgerService()
+    owner = make.user()
+    thread = make.thread(owner)
+    assistant = make.assistant(owner)
+    made = []
+    for _ in ("supervisor", "worker"):
+        temporary = make.assistant(owner)
+        temporary.meta_data = {"is_research_ephemeral": "true"}
+        made.append(temporary)
+    supervisor, worker = made
+    worker_thread = make.thread(owner)
+    root = make.run(owner, thread, assistant, status=root_status, created_at=ended)
+    child = make.run(owner, worker_thread, worker, status="completed", created_at=ended)
+    db.commit()
+    for run, role, actor_of, root_id in (
+        (root, "research_supervisor", supervisor, None),
+        (child, "research_worker", worker, root.id),
+    ):
+        epoch = ledger.reserve_epoch(db, run_id=run.id, root_run_id=root_id)
+        actor = ledger.reserve_actor(
+            db, epoch_id=epoch.id, slot=role, execution_role=role, ephemeral=True
+        )
+        ledger.activate_actor(db, actor_id=actor.id, assistant_id=actor_of.id)
+        db.commit()
+    MessageService().submit_tool_output(
+        validator.MessageCreate(
+            thread_id=worker_thread.id,
+            assistant_id=worker.id,
+            role="tool",
+            content="a finding",
+        ),
+        user_id=owner.id,
+    )
+    if hold:
+        ledger.create_retention_hold(
+            db,
+            root_run_id=root.id,
+            case_reference="case-1",
+            reason_code="investigation",
+            authorised_by=owner.id,
+        )
+        db.commit()
+    rows = dict(
+        thread=thread,
+        assistant=assistant,
+        supervisor=supervisor,
+        worker=worker,
+        worker_thread=worker_thread,
+        root=root,
+        child=child,
+    )
+    # The ids are kept apart: a removed row can no longer be asked for its own.
+    ids = SimpleNamespace(**{name: row.id for name, row in rows.items()})
+    return SimpleNamespace(owner=owner, ids=ids, **rows)
+
+
+def _left(db, tree):
+    """Which of the tree's threads and Assistants are still there."""
+    db.expire_all()
+    there = {
+        "worker thread": db.get(Thread, tree.ids.worker_thread),
+        "supervisor": db.get(Assistant, tree.ids.supervisor),
+        "worker": db.get(Assistant, tree.ids.worker),
+    }
+    # What is never removed: the caller's own, the Runs and the ledger.
+    assert db.get(Thread, tree.ids.thread) is not None
+    assert db.get(Assistant, tree.ids.assistant) is not None
+    assert db.get(Run, tree.ids.root) is not None and db.get(Run, tree.ids.child)
+    ids = [tree.ids.root, tree.ids.child]
+    epochs = db.query(RunExecutionEpoch).filter(RunExecutionEpoch.run_id.in_(ids))
+    assert epochs.count() == 2
+    return {name for name, row in there.items() if row is not None}
+
+
+EVERYTHING = {"worker thread", "supervisor", "worker"}
+
+
+@pytest.mark.invariant("INV-RUN-19")
+def test_the_temporary_assistants_and_worker_threads_of_ended_research_go(db, make):
+    """A worker's thread stayed for good, and a supervisor whose Run ended away from its engine
+    stayed with it."""
+    ended = _research(db, make, root_status="cancelled")  # cancelled while nothing ran it
+
+    assert remove_research_leftovers(before=2_000, dry_run=True) == (1, 2)
+    assert _left(db, ended) == EVERYTHING
+    assert remove_research_leftovers(before=2_000) == (1, 2)
+
+    assert _left(db, ended) == set()
+    assert db.query(Message).filter_by(thread_id=ended.ids.worker_thread).count() == 0
+    # The ledger closed each actor before its Assistant went, and keeps which it was.
+    actors = db.query(ExecutionActor).order_by(ExecutionActor.execution_role).all()
+    assert [(a.execution_role, a.state, a.assistant_id_snapshot) for a in actors] == [
+        ("research_supervisor", "retired", ended.ids.supervisor),
+        ("research_worker", "retired", ended.ids.worker),
+    ]
+    assert remove_research_leftovers(before=2_000) == (0, 0)
+
+
+@pytest.mark.invariant("INV-RUN-19")
+@pytest.mark.parametrize(
+    "why",
+    ["the root run goes on", "a retention hold", "ended lately", "a run of the owner's"],
+)
+def test_what_research_still_needs_stays(db, make, why):
+    tree = _research(
+        db,
+        make,
+        root_status="in_progress" if why == "the root run goes on" else "completed",
+        ended=3_000 if why == "ended lately" else 1_000,
+        hold=why == "a retention hold",
+    )
+    kept = EVERYTHING
+    if why == "a run of the owner's":
+        # The owner used the worker's thread: it is theirs now; the temporary ones still go.
+        make.run(
+            tree.owner,
+            tree.worker_thread,
+            tree.assistant,
+            status="completed",
+            created_at=1_000,
+        )
+        kept = {"worker thread"}
+
+    remove_research_leftovers(before=2_000)
+
+    assert _left(db, tree) == kept
+
+
+@pytest.mark.invariant("INV-RUN-19")
+def test_the_thread_purge_removes_what_research_left(db, make, monkeypatch):
+    from src.api.entities_api.daemons import purge_orphaned_threads as purge
+
+    tree = _research(db, make)
+    monkeypatch.setattr(purge, "DRY_RUN", False)
+
+    purge.run_cycle()
+
+    assert _left(db, tree) == set()
+
+
+@pytest.mark.invariant("INV-AUT-09")
+@pytest.mark.parametrize("web_access", [False, True])
+@pytest.mark.parametrize("kind", ["nvidia", "servicenow"])
+def test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in(
+    db, make, monkeypatch, kind, web_access
+):
+    """The NVIDIA and ServiceNow workers read ``decision_telemetry`` for web access, so the
+    prompt offered web tools that each call of was then refused."""
+    made = replies.condensing._bundle
+
+    def bundle(*args, **kwargs):
+        own = made(*args, **kwargs)
+        own.assistant.decision_telemetry = True
+        own.assistant.web_access = web_access
+        return own
+
+    monkeypatch.setattr(replies.condensing, "_bundle", bundle)
+
+    seen = replies.play(db, make, monkeypatch, kind, [], coding=False)
+
+    system = seen.calls[0]["messages"][0]["content"]
+    assert ("perform_web_search" in system) is web_access
+
+
+@pytest.mark.invariant("INV-RUN-10")
+def test_an_ollama_server_that_stops_answering_fails_the_call(monkeypatch):
+    """The call had no timeout, so a server that went silent held its Run until its owner
+    cancelled it."""
+    for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("OLLAMA_READ_TIMEOUT_SECONDS", "0.5")
+
+    async def go():
+        async def half_an_answer(reader, writer):
+            await reader.read(65536)
+            line = b'{"message": {"role": "assistant", "content": "It"}, "done": false}\n'
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                + b"%x\r\n%s\r\n" % (len(line), line)
+            )
+            await writer.drain()
+            await asyncio.sleep(30)
+
+        server = await asyncio.start_server(half_an_answer, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        said = []
+
+        async def read():
+            async for chunk in ollama_client.stream_ollama_raw(
+                [{"role": "user", "content": "hi"}],
+                base_url=f"http://127.0.0.1:{port}",
+            ):
+                said.append(chunk)
+
+        try:
+            with pytest.raises(ollama_client.ModelServerSilent) as silent:
+                await asyncio.wait_for(read(), 10)
+        finally:
+            server.close()
+        return said, silent.value
+
+    said, fault = asyncio.run(go())
+
+    assert [chunk["message"]["content"] for chunk in said] == ["It"]
+    assert str(fault) == "The Ollama server sent nothing for 0.5 seconds."
+    assert is_passing(fault)  # a coding Run asks once more before it says so
+
+
+@pytest.mark.invariant("INV-RUN-10")
+def test_a_run_whose_ollama_server_goes_silent_fails_with_that_reason(
+    db, make, monkeypatch
+):
+    monkeypatch.delenv("OLLAMA_READ_TIMEOUT_SECONDS", raising=False)
+    silent = replies.said(raises=httpx.ReadTimeout("h-31 is quiet"))
+
+    seen = replies.play(db, make, monkeypatch, "ollama", [silent], coding=False)
+
+    words = "The Ollama server sent nothing for 600 seconds."
+    assert (seen.run.status, seen.run.error) == ("failed", words)
+    assert f"Stream failure: {words}" in seen.said
+    assert "h-31" not in seen.said

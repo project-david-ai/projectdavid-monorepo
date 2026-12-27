@@ -304,6 +304,8 @@ def test_router_executes_bound_mcp_tool_inside_existing_action_lifecycle():
                 "tool_call_id": "call_mcp_1",
                 "function_args": {"query": "bug"},
                 "decision": None,
+                # Core runs it, so it is never the client's to answer (spec 005 FR-021).
+                "status": "processing",
             },
         ),
         (

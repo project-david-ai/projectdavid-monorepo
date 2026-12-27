@@ -445,6 +445,8 @@ class DelegationMixin:
                 "create_ephemeral_run: _batfish_owner_user_id has not been "
                 "resolved yet  ensure it is set before calling this method."
             )
+        # A cap that the caller set on this Run bounds its workers' calls too (INV-RUN-14).
+        cap = (getattr(self, "_run_settings", None) or {}).get("max_completion_tokens")
         return await self._native_exec.create_run(
             assistant_id=assistant_id,
             thread_id=thread_id,
@@ -452,6 +454,7 @@ class DelegationMixin:
             meta_data=meta_data,
             model=model,
             trusted_metadata=trusted_metadata,
+            **({"max_completion_tokens": cap} if cap else {}),
         )
 
     async def _fetch_worker_final_report(

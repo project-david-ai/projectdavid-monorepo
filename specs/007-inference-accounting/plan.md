@@ -90,7 +90,7 @@ in well under a minute on 4 cores
 changes land here); offline; encryption and fingerprint keys generated at test time (gitleaks runs
 on every commit)
 
-**Scale/Scope**: 3 aggregates, 21 invariants (18 aggregate, 3 process), no open registered gap
+**Scale/Scope**: 3 aggregates, 31 invariants (28 aggregate, 3 process), no open registered gap
 (GAP-52, GAP-54, GAP-70, GAP-88 and GAP-90 closed, and this context's part of GAP-78); the reading of
 2026-12-26 proposes GAP-170 to GAP-179 (tasks.md, Phase 4)
 

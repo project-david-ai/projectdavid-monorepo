@@ -44,7 +44,7 @@ from src.api.entities_api.services import (
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.conversation_truncator import ConversationTruncator
-from src.api.entities_api.utilities.safe_errors import SafeError
+from src.api.entities_api.utilities.safe_errors import ContextWindowExceeded
 
 LOG = LoggingUtility()
 
@@ -216,7 +216,7 @@ class CondensationMixin:
                 budget,
                 minimal,
             )
-            raise SafeError(condensation.TEXT_EXHAUSTED)
+            raise ContextWindowExceeded(condensation.TEXT_EXHAUSTED)
         working = condensation.working_budget(budget, minimal, config)
         if size > config.condense_at * working:
             conversation, size = await self._condense(
@@ -383,7 +383,7 @@ class CondensationMixin:
                 budget,
                 size,
             )
-            raise SafeError(condensation.TEXT_EXHAUSTED)
+            raise ContextWindowExceeded(condensation.TEXT_EXHAUSTED)
         boundary, estimate = cut
         after = estimate + delta
         event_id = await self._record_boundary(

@@ -18,7 +18,7 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-13` and `INV-RUN-16`, and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-19`, and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
@@ -32,7 +32,7 @@ failure.
 at e0e16e4 (the model of a queued run, a run's own settings, a client's tool call, deep research,
 failure codes and the buffered reply, the event stream and the lists: stories 11 and 12, FR-018 to
 FR-026). The same pass found behaviour that breaks these requirements or a rule. The proposed
-GAP-160 to GAP-169 are not in the catalogue yet; the tasks are in [tasks.md](tasks.md), Phase 25.
+GAP-160 to GAP-169 are catalogued and closed since; the tasks are in [tasks.md](tasks.md), Phase 25.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -441,13 +441,12 @@ invariant of this context covers the story.
    or 12 of a worker), **Then** the role makes one synthesis call without tools (FR-024).
 4. **Given** a synthesis, **Then** the run completes only when its report cites pages that were read; a
    first report that does not gets one correction call, a second fails the run, and so does a run that
-   read no source (FR-024). Not met at e0e16e4 on the workers that do not leave their output to the
-   engine (T073), and the managed GPT-OSS worker cannot run research at all (T076).
+   read no source (FR-024). Met on every worker since 2026-12-27 (INV-RUN-15, T073, T076).
 5. **Given** the first run of a tree is cancelled, **Then** its workers stop at their next turn or
    tool call (FR-023).
 6. **Given** the tool deadline passes while a delegation runs, **Then** the worker's run is cancelled,
-   the delegate call still gets a result and the supervisor goes on to its report (FR-022, FR-024). Not
-   met at e0e16e4: T068, T071.
+   the delegate call still gets a result and the supervisor goes on to its report (FR-022, FR-024), also
+   when the client reads slowly (INV-RUN-15). Met since 2026-12-27.
 
 ### Edge Cases
 
@@ -592,7 +591,9 @@ invariant of this context covers the story.
   reason code and one error frame, after a coding run has asked again where that may help (FR-065 of
   [016](../016-coding-agent/spec.md)). Nothing that a server or a connection said of the failure may be
   stored as the model's reply or sent to a client. Before a worker saves anything of a turn it MUST ask the
-  engine what the turn was. Invariant: INV-RUN-10.
+  engine what the turn was. An Ollama server that sends nothing for the read timeout
+  (`OLLAMA_READ_TIMEOUT_SECONDS`, 600 by default) has failed the call, and the Run says so. Invariant:
+  INV-RUN-10.
 - **FR-016** (what is said in a run is not in the log): No line of Core's log may hold what a run's model is
   sent or what it says, thinks, decides or calls, also where Core cannot read that, nor the commands and the code
   that its tools run, what those print, or the ticket of their room, on whichever worker and whether the run is a
@@ -619,16 +620,25 @@ invariant of this context covers the story.
   Assistant's for the run (the research supervisor takes its own). An explicit reasoning effort MUST be
   one that the run's model supports (422), an inherited one that is not is dropped, and the effort of a
   call is the request's, else the run's, else the Assistant's, else the model's default
-  ([004](../004-agent-configuration/spec.md), story 4). Every other setting of a run request
-  (`temperature`, `top_p`, `max_completion_tokens`, `max_prompt_tokens`, `tool_choice`,
-  `response_format`, `truncation_strategy`, `parallel_tool_calls`, `tool_resources`) MUST be applied to
-  the run's model calls and tools, or refused. Not met at e0e16e4: T069.
+  ([004](../004-agent-configuration/spec.md), story 4). Every other setting of a run request MUST be
+  applied to the run's model calls and tools, or refused with 422, and the run MUST record what its models
+  are asked with: `temperature` (0 to 2) and `top_p` (0 to 1) replace the Assistant's for the run (refused
+  on a managed model, which takes none); `max_completion_tokens` caps the completion of each model call of
+  the run and of its research workers; `tool_resources.file_search` names the vector stores that file
+  search searches, `{}` none; `tool_choice` `auto`, `response_format` `text` or `auto` and
+  `truncation_strategy` `auto` keep what Core does, and another value is refused, as is
+  `max_prompt_tokens` and another tool resource. A value that the released SDKs send by themselves
+  (`temperature` 1.0, `top_p` 1.0, `tool_choice` `none`, `max_completion_tokens` 1000,
+  `max_prompt_tokens` 500) is read as not set; `parallel_tool_calls` is what Core does, `true`, whatever
+  is sent. Invariant: INV-RUN-14 (met since 2026-12-27). The SDK of this repository no longer sends such
+  values.
 - **FR-021** (a client's tool call, from dev at e0e16e4): For a call of a client's function that the
   Assistant declares, the engine MUST record one Action, send one `tool_call_manifest` frame, set the run
   to `action_required` and end the stream. A call of a function that is not declared is answered with an
   error result and handed to nobody (INV-AUT-09 of [015](../015-execution-authority/spec.md)). A call
-  that Core executes itself (an MCP server's) MUST NOT be offered as the client's pending action (not
-  met: T077).
+  that Core executes itself (an MCP server's) MUST NOT be offered as the client's pending action, and
+  while Core runs it the client MUST NOT be able to submit its result or write its Action (INV-RUN-18,
+  met since 2026-12-27).
 - **FR-022** (every call is answered, from dev at e0e16e4): Every tool call that Core keeps in a thread
   MUST reach each later model call with a result: what the tool returned, or fixed words that say that
   none came (the run was cancelled or removed, or its time ran out). Invariant: PI-19 (only whole
@@ -642,24 +652,33 @@ invariant of this context covers the story.
   owner with the run's delegated model (a managed model only as the parent's own, and then never with a
   caller's provider key), relay the worker's output and give its report, or fixed words of its failure,
   as the result of the call. A cancel of the tree's first run MUST stop its workers at their next turn or
-  tool call. The tree's budgets are FR-020 of [009](../009-tool-integration/spec.md).
+  tool call. The tree's budgets are FR-020 of [009](../009-tool-integration/spec.md). Once the runs of a
+  worker's thread or of a temporary Assistant have ended, the thread purge removes it (24 hours later
+  by default, `RESEARCH_LEFTOVER_RETENTION_HOURS`), unless an evidence retention hold names the tree
+  or the owner used the thread; the runs, their actions and the ledger stay (INV-RUN-19, since
+  2026-12-27).
 - **FR-024** (research reports, from dev at e0e16e4): A research role MUST end with one synthesis call
   without tools when its tool phase closes (a budget of 009 FR-020, or 8 research turns of a supervisor,
   12 of a worker) and MUST complete only with a report that cites pages read successfully (the
   supervisor's: by any run of the tree; a worker's: by itself). A report without citations or with other
   addresses gets one correction call and then fails the run, as does a run that read no source. Progress
-  commentary and text-protocol markup are no report. Not met on every worker: T073, T076. Proof:
-  `apps/core/tests/unit/test_research_contract_v2.py`.
+  commentary and text-protocol markup are no report. A research deadline closes research and never cancels
+  the run: it bounds the wait for the next part of a model's reply or of a tool's work, not the time that
+  the reader of the stream takes. On every worker the engine judges the report and alone stores it and
+  completes the run; a worker that cannot run research (NVIDIA, ServiceNow, vLLM) refuses such a run in
+  fixed words before a model is asked. Invariant: INV-RUN-15 (met since 2026-12-27; the managed GPT-OSS
+  worker runs research with Core's own credential since T076). Proof: `apps/core/tests/unit/test_research_contract_v2.py`.
 - **FR-025** (failure codes and the buffered reply, from dev at e0e16e4): The error frame of a failed
   run MUST carry a code when the failure is one of `insufficient_credit`, `output_limit_exceeded`,
   `context_window_exceeded` or `provider_config_error`, and the code MUST follow from what failed, not
   from words of a server's message. A client that asked for a buffered reply MUST get the same words and
   code. The run stores the words alone. The buffered reply meets it since 2026-12-26 (GAP-164); codes
-  from typed causes only do not yet (T075).
+  from typed causes only since 2026-12-27 (GAP-169, INV-RUN-17).
 - **FR-026** (events and lists, from dev at e0e16e4): `GET /v1/runs/{run_id}/events` MUST send the pending
   calls of a run that waits for its client once and end, and MUST end for a run that has ended
   (INV-RUN-16, met since 2026-12-26). The run lists MUST be owner-scoped (FR-006) and limited (1 to 100, 20 by default) with
-  `has_more`, and a list that has more MUST take a cursor (not met by two of the three: T078).
+  `has_more`, and a list that has more MUST take a cursor (INV-RUN-06; all three lists take `after`
+  since 2026-12-27).
 
 ### Key Entities *(include if feature involves data)*
 

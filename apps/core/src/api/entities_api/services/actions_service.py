@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_common.utilities.logging_service import LoggingUtility
+from projectdavid_orm.projectdavid_orm.models import AssistantMcpTool
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
@@ -15,6 +16,7 @@ from src.api.entities_api.harness import vocabulary as harness_vocabulary
 from src.api.entities_api.harness.errors import HarnessError
 from src.api.entities_api.models.models import Action, Run
 from src.api.entities_api.services import coding_explore, coding_outside
+from src.api.entities_api.services.run_claim import ENDED_STATUSES
 from src.api.entities_api.utilities.conversion_utils import datetime_to_iso
 from src.api.entities_api.utilities.safe_errors import internal_error
 
@@ -28,6 +30,25 @@ TEXT_CODING_CALL = (
     "A coding call's Action is written only by the engine that runs it; decide a call "
     "that waits with POST /v1/actions/{action_id}/decision."
 )
+# A call of a tool of an MCP server is Core's to run (spec 005 FR-021).
+TEXT_CORE_RUNS_IT = "Core runs this tool call; its result comes from Core."
+
+
+def core_runs(db, action: Action) -> bool:
+    """Whether Core runs ``action`` at this moment: a call of a tool of an MCP server that the
+    Run's Assistant has attached, which the engine marks as processing, of a Run that goes on.
+    """
+    run = action.run
+    if run is None or action.status != "processing":
+        return False
+    if getattr(run.status, "value", run.status) in ENDED_STATUSES:
+        return False
+    attached = db.query(AssistantMcpTool.id).filter(
+        AssistantMcpTool.assistant_id == run.assistant_id,
+        AssistantMcpTool.provider_name == action.tool_name,
+        AssistantMcpTool.enabled.is_(True),
+    )
+    return attached.first() is not None
 
 
 def _is_engine_call(action: Action, run: Any) -> bool:
@@ -64,6 +85,13 @@ class ActionService:
             raise HTTPException(status_code=409, detail=TEXT_CODING_CALL)
         if user_id is not None and coding_explore.is_explore_call(action, action.run):
             raise HTTPException(status_code=409, detail=coding_explore.TEXT_ENGINE_ONLY)
+
+    @staticmethod
+    def _refuse_a_write_of_what_core_runs(
+        db, action: Action, user_id: Optional[str]
+    ) -> None:
+        if user_id is not None and core_runs(db, action):
+            raise HTTPException(status_code=409, detail=TEXT_CORE_RUNS_IT)
 
     @staticmethod
     def _get_action_or_404(db, action_id: str, user_id: Optional[str] = None) -> Action:
@@ -278,6 +306,7 @@ class ActionService:
             read_committed(db)
             action = self._get_action_or_404(db, action_id, user_id)
             self._refuse_an_owners_coding_call(action, user_id)
+            self._refuse_a_write_of_what_core_runs(db, action, user_id)
 
             harness_hooks.lock_action(db, action)
             previous_status = action.status
@@ -389,5 +418,6 @@ class ActionService:
         with SessionLocal() as db:
             action = self._get_action_or_404(db, action_id, user_id)
             self._refuse_an_owners_coding_call(action, user_id)
+            self._refuse_a_write_of_what_core_runs(db, action, user_id)
             db.delete(action)
             db.commit()

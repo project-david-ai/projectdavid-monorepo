@@ -5,11 +5,14 @@ Every key and secret here is generated at run time; none is written in the sourc
 
 from __future__ import annotations
 
+import asyncio
 import importlib
+import pkgutil
 import secrets
 
 import pytest
 from cryptography.fernet import Fernet
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from projectdavid_common import ValidationInterface
 from projectdavid_orm.projectdavid_orm.models import Credential
@@ -299,3 +302,99 @@ def test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back(db, m
     # where and why are still told
     assert refused[0].json()["detail"][0]["loc"] == ["body", "api_key"]
     assert refused[0].json()["detail"][0]["type"] == "missing"
+
+
+#: What an operator's own provider accounts could be configured as; Core reads none of them.
+OPERATOR_KEYS = (
+    "HYPERBOLIC_API_KEY",
+    "TOGETHER_API_KEY",
+    "TOGETHERAI_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "OPENAI_API_KEY",
+    "NVIDIA_API_KEY",
+    "ADMIN_API_KEY",
+)
+
+
+@pytest.mark.invariant("INV-INF-21")
+def test_a_providers_model_is_called_only_with_a_key_of_the_callers_own(
+    db, make, monkeypatch, fernet_key
+):
+    router = importlib.import_module("src.api.entities_api.routers.inference_router")
+    monkeypatch.setenv("PROJECT_DAVID_CREDENTIAL_KEY", fernet_key)
+    monkeypatch.setenv("PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY", secrets.token_hex(32))
+    for name in OPERATOR_KEYS:
+        monkeypatch.setenv(name, "operator-key")
+    owner, other = make.user(), make.user()
+    secret = _secret()
+    key, _ = ProviderKeyService().register(
+        _create(provider="together-ai", api_key=secret), user_id=owner.id
+    )
+
+    def resolve(model, *, user=owner, key_id=None, raw=None):
+        return asyncio.run(
+            router._resolve_provider_api_key(
+                model=model,
+                user_id=user.id,
+                provider_key_id=key_id,
+                raw_api_key=raw,
+            )
+        )
+
+    assert resolve("together-ai/some/model", key_id=key.id) == secret
+    # A caller who names no key gets none: no key of the operator's stands in.
+    for model in ("together-ai/m", "deepseek-ai/deepseek-flash", "some-lab/m"):
+        assert resolve(model) is None, model
+    assert resolve("together-ai/m", raw="sk-of-the-caller") == "sk-of-the-caller"
+    for status, model, kwargs in (
+        (404, "together-ai/m", {"user": other, "key_id": key.id}),  # not theirs
+        (404, "hyperbolic/m", {"key_id": key.id}),  # another provider's
+        (422, "hyperbolic/m", {}),  # needs a registered key
+        (422, "hyperbolic/m", {"raw": "sk-of-the-caller"}),
+        (422, "together-ai/m", {"key_id": key.id, "raw": "sk-of-the-caller"}),
+        (422, "some-lab/m", {"key_id": key.id}),
+    ):
+        with pytest.raises(HTTPException) as refusal:
+            resolve(model, **kwargs)
+        assert refusal.value.status_code == status, (model, kwargs)
+
+
+def _provider_workers():
+    """Every worker that calls a provider with a client of its own."""
+    base = "src.api.entities_api.orchestration.workers"
+    found = []
+    for provider in ("hyperbolic", "togeterai"):
+        package = importlib.import_module(f"{base}.{provider}")
+        for module in pkgutil.iter_modules(package.__path__):
+            loaded = importlib.import_module(f"{package.__name__}.{module.name}")
+            found += [
+                value
+                for value in vars(loaded).values()
+                if isinstance(value, type)
+                and value.__module__ == loaded.__name__
+                and "_get_client_instance" in vars(value)
+            ]
+    return found
+
+
+@pytest.mark.invariant("INV-INF-21")
+def test_a_provider_worker_calls_with_the_key_of_the_request_or_not_at_all(
+    monkeypatch,
+):
+    client = importlib.import_module(
+        "src.api.entities_api.clients.unified_async_client"
+    )
+    monkeypatch.setattr(client, "_ACTIVE_CLIENTS", {})
+    for name in OPERATOR_KEYS:
+        monkeypatch.setenv(name, "operator-key")
+    for name in ("TOGETHER_BASE_URL", "HYPERBOLIC_BASE_URL"):
+        monkeypatch.setenv(name, "https://provider.example.invalid/v1")
+    workers = _provider_workers()
+    assert len(workers) > 10
+
+    for worker in workers:
+        made = worker._get_client_instance(object(), "key-of-the-caller")
+        assert made.api_key == "key-of-the-caller", worker.__name__
+        with pytest.raises(Exception):
+            worker._get_client_instance(object(), None)
+            pytest.fail(worker.__name__)

@@ -670,12 +670,15 @@ invariants:
       service and through every route (each route hands the caller's id to the service, which
       checks it only when it gets one); only lifecycle fields are writable (the turn counter
       only by the engine, INV-AUT-14) and usage is read-only (it comes from the attempt ledger).
+      A list that has more is read on with its last Run's id as ``after``, and a cursor that is
+      not a Run of the caller's list is refused.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::_assert_owner
       - apps/core/src/api/entities_api/services/runs_service.py::update_run_fields
       - apps/core/src/api/entities_api/services/runs_service.py::list_runs
       - apps/core/src/api/entities_api/services/runs_service.py::list_runs_by_assistant_id
+      - apps/core/src/api/entities_api/services/runs_service.py::_page
       - apps/core/src/api/entities_api/routers/runs_router.py
   - id: INV-RUN-07
     kind: aggregate
@@ -740,7 +743,8 @@ invariants:
     rule: >-
       A Run whose call to its model failed is never completed. A worker of the engine raises what
       fails, whoever serves its model: a server that cannot be reached or breaks the connection off,
-      one that answers with an error or sends one in its stream, a provider's key that is missing, and
+      an Ollama server that goes silent for the read timeout that an operator may set, one that
+      answers with an error or sends one in its stream, a provider's key that is missing, and
       a fault of the worker's own. The engine alone decides then how the Run ends and what its client
       is told: the Run fails in fixed words and with a reason code, after a coding Run has asked again
       where that may help (INV-COD-36). A client that asked for a buffered reply is told the same words
@@ -756,6 +760,7 @@ invariants:
       - apps/core/src/api/entities_api/clients/call_faults.py::http_fault
       - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_sse_frames
       - apps/core/src/api/entities_api/clients/ollama_client.py::stream_ollama_raw
+      - apps/core/src/api/entities_api/clients/ollama_client.py::ModelServerSilent
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py::DeepSeekBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py::HermesDefaultBaseWorker
@@ -937,6 +942,101 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
       - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::CondensationMixin
       - apps/core/src/api/entities_api/utilities/conversation_truncator.py::ConversationTruncator
+  - id: INV-RUN-15
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A research Run ends with a report that cites pages that its tree read, or fails in fixed words.
+      On every worker the engine judges the report and alone stores it and completes the Run; a
+      worker that cannot run research refuses the Run before a model is asked. A deadline of a
+      research Run closes its research and never cancels the Run: it bounds the wait for the next
+      part of a model's reply or of a tool's work, not the time that the reader of the stream takes.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_research_citation_failure
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::stream
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py::stream
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py::stream
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::stream
+      - apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_bounded_tool_calls
+      - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
+  - id: INV-RUN-14
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A setting that a Run request sets is applied to the Run's model calls and tools or refused with
+      422, and the Run records what its models are asked with: temperature and top_p replace the
+      Assistant's, max_completion_tokens caps the completion of each model call, also a research
+      worker's, and file search searches the vector stores of the Run's tool_resources. A value that
+      a released SDK sends by itself is read as not set, and the SDK of this repository sends none.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/run_settings.py::run_settings
+      - apps/core/src/api/entities_api/services/run_settings.py::sampling
+      - apps/core/src/api/entities_api/services/run_settings.py::run_vector_stores
+      - apps/core/src/api/entities_api/services/runs_service.py::create_run
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_completion_budget
+      - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::create_ephemeral_run
+      - apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::_resolve_vector_store_ids
+      - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_stream_vllm_raw
+      - packages/sdk/src/projectdavid/clients/runs.py::create_run
+  - id: INV-RUN-17
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      The error frame of a failed Run carries one of four codes where the type of the failure says
+      its cause, and none that is read off the words of an exception or of a server:
+      `insufficient_credit` (the billing service's refusal), `output_limit_exceeded` (a Run that
+      ends because its replies were cut off at their limit of output tokens),
+      `context_window_exceeded` (a context that no longer fits, or a refusal of it that the
+      provider's status and machine code confirm) and `provider_config_error` (a provider that
+      answers the caller's key or model with 401, 403 or 404).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/utilities/safe_errors.py::terminal_error_code
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_refusal_cause
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::ManagedContextLengthExceeded
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
+  - id: INV-RUN-18
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A tool call that Core runs itself (an MCP server's) is never the client's to answer: its
+      Action is marked processing from the start, so no list of pending actions offers it, and while
+      Core runs it an owner's write to the Action and a tool output for the call over HTTP get 409
+      with fixed words. A call of the client's own function is listed and answered as before.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_handover_to_consumer
+      - apps/core/src/api/entities_api/services/actions_service.py::core_runs
+      - apps/core/src/api/entities_api/services/actions_service.py::_refuse_a_write_of_what_core_runs
+      - apps/core/src/api/entities_api/services/message_service.py::_refuse_an_answer_to_what_core_runs
+      - apps/core/src/api/entities_api/services/native_execution_service.py::create_action
+  - id: INV-RUN-19
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      What deep research made for itself goes once it has ended: the thread of a research worker
+      and the temporary Assistants of a supervisor and a worker, once every Run of them and of
+      their research trees has ended some time ago, also where the Run ended away from its engine,
+      and unless an evidence retention hold names the tree or the owner used the thread. A
+      temporary actor is retired in the ledger before its Assistant goes. The Runs, their Actions
+      and the ledger stay.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/research_cleanup.py::remove_research_leftovers
+      - apps/core/src/api/entities_api/services/research_cleanup.py::_needed
+      - apps/core/src/api/entities_api/services/research_cleanup.py::_worker_thread_owner
+      - apps/core/src/api/entities_api/services/research_cleanup.py::_assistant_owner
+      - apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_research_leftovers
   # ------------------------------------------------------------------ ledger
   - id: INV-LED-01
     kind: aggregate
@@ -1475,6 +1575,142 @@ invariants:
       - apps/core/src/api/entities_api/clients/unified_async_client.py::_expire_idle_clients
       - apps/core/src/api/entities_api/routers/inference_router.py::StatelessCompletionRequest
       - apps/core/src/api/entities_api/routers/inference_router.py::StatefulCompletionRequest
+  - id: INV-INF-20
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      A caller reads of usage (`GET /v1/usage`, its attempts and one attempt) their own attempts
+      only: a filter that names another owner's Run, thread or key finds nothing, and a foreign
+      attempt is answered like a missing one. What is unknown stays null, an attempt with
+      conflicting response ids counts as unavailable and shows no counts, a page holds at most 100
+      attempts and a summary at most 1,000 groups. Those reads and a Run's `usage` answer
+      wherever calls are recorded for every owner: where the operator records usage, and where
+      managed calls can be sent, which are always recorded and are charged.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/inference_usage_query_service.py::_tenant_conditions
+      - apps/core/src/api/entities_api/clients/inference_accounting_context.py::usage_readable
+      - apps/core/src/api/entities_api/services/inference_usage_query_service.py::retrieve_usage_attempt
+      - apps/core/src/api/entities_api/services/inference_usage_query_service.py::summarize_usage
+      - apps/core/src/api/entities_api/routers/usage_router.py::_require_accounting_owner
+  - id: INV-INF-21
+    kind: aggregate
+    context: accounting
+    aggregate: ProviderKey
+    rule: >-
+      A provider's model is called with a credential of the caller's own or with none: a
+      registered key resolves only for its owner and its provider (else 404, `Provider key
+      unavailable`), Hyperbolic needs one, only Together AI and DeepSeek still take an `api_key`
+      of the request's (never beside a key id), another provider takes no key id, and no worker
+      puts a credential of the operator's in the place of a missing one.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/inference_router.py::_resolve_provider_api_key
+      - apps/core/src/api/entities_api/services/provider_key_service.py::ProviderKeyService
+  - id: INV-INF-22
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      Only a model that lists efforts is sent a caller's: a Run sends such a model the first of
+      the efforts that its request, itself and its Assistant name (its own no longer once it was
+      handed to another Assistant), else `low`. An effort asked for a model that takes none is
+      refused (422) before anything is claimed, an Assistant's stored one that the Run's model
+      cannot take is left out, and Ergo and GPT-OSS are sent `medium`, Qwen none.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/bedrock_models.py::resolve_reasoning_effort
+      - apps/core/src/api/entities_api/clients/bedrock_models.py::validate_reasoning_effort
+      - apps/core/src/api/entities_api/services/runs_service.py::create_run
+      - apps/core/src/api/entities_api/routers/inference_router.py::completions
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::stream
+  - id: INV-INF-23
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      A managed call of a Run that names no maximum asks admission for the model's completion cap
+      and sends it, one above the cap fails the Run before anything is claimed, and a call that
+      the billing service refuses for lack of credit is never sent to the provider: the Run's
+      stream carries the fixed words with `code: insufficient_credit`, which the Run records.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py::_managed_request_options
+      - apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_gpt_oss.py::_managed_request_options
+      - apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_qwen.py::_managed_request_options
+      - apps/core/src/api/entities_api/utilities/safe_errors.py::terminal_error_code
+  - id: INV-INF-24
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      A managed vision model is sent images only as PNG or JPEG data URIs in user messages: at
+      most 4, each at most 5 MiB, 10 MiB in all, 16 million pixels, 8,192 pixels a side and one
+      frame. Core fetches no image from a URL, and a Run's images are read from the thread owner's
+      own live files: a missing, deleted or foreign one fails the Run. The images are checked off
+      the event loop, before the attempt is claimed.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/managed_vision.py::normalise_managed_for_chat
+      - apps/core/src/api/entities_api/clients/managed_vision.py::_validated_image
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::AsyncUnifiedInferenceClient
+      - apps/core/src/api/entities_api/services/message_service.py::_vision_attachment_limits
+  - id: INV-INF-25
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      A managed model is stored and billed under its internal `bedrock/` name and shown to its
+      owner under its public `projectdavid/` id (Runs, Assistants, usage), with the provider
+      `projectdavid`. Either name filters usage, and the upstream name of a managed attempt is
+      never shown.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/bedrock_models.py::to_public_model_id
+      - apps/core/src/api/entities_api/services/runs_service.py::_to_read_model
+      - apps/core/src/api/entities_api/services/assistants_service.py::map_to_read_model
+      - apps/core/src/api/entities_api/services/inference_usage_query_service.py::_project_attempt
+  - id: INV-INF-27
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      A managed model is served on the Run route only while `BEDROCK_ENABLED`,
+      `MANAGED_BILLING_TRANSPORT_ENABLED` and `MANAGED_BILLING_ROUTING_ENABLED` are `true` and the
+      endpoint, the operator's key file and the billing bridge are configured, else a fixed 503.
+      It takes no provider key and no `api_key` (422), and a stateless completion never serves
+      one.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/inference_router.py::_resolve_provider_api_key
+      - apps/core/src/api/entities_api/clients/bedrock_runtime_config.py::BedrockRuntimeConfig
+      - apps/core/src/api/entities_api/clients/managed_billing_bridge.py::ManagedBillingBridge
+  - id: INV-INF-28
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      Core asks the billing service for each step once: it does not retry after an unclear answer,
+      follows no redirect and takes no proxy of the environment, reads the bridge's secret from
+      its file, sends it only as the bearer and never logs it. A 402 on admission is a lack of
+      credit.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/managed_billing_bridge.py::ManagedBillingBridge
+  - id: INV-INF-29
+    kind: aggregate
+    context: accounting
+    aggregate: Credential
+    rule: >-
+      The local billing bridge that `pdavid provision-billing` sets up keeps two independent
+      256-bit secrets in files that only their owner reads, never replaces them on a later run,
+      mounts them read-only and never turns managed routing on.
+    status: enforced
+    code:
+      - packages/platform/projectdavid_platform/billing_provisioning.py::provision_local_billing
+      - packages/platform/projectdavid_platform/billing_provisioning.py::_ensure_bridge_secret
+      - packages/platform/projectdavid_platform/billing_provisioning.py::_build_core_billing_overlay
   # ------------------------------------------------------------------ knowledge
   - id: INV-KNW-01
     kind: aggregate

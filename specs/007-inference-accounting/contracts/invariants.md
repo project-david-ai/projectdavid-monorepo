@@ -11,11 +11,11 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 20 | 0 | 0 | 20 |
+| aggregate | 29 | 0 | 0 | 29 |
 | process | 3 | 0 | 0 | 3 |
-| **all** | 23 | 0 | 0 | 23 |
+| **all** | 32 | 0 | 0 | 32 |
 
-108 test functions prove them, 0 open gaps touch them (17 closed) and 221 mutants are required to be killed.
+128 test functions prove them, 0 open gaps touch them (20 closed) and 244 mutants are required to be killed.
 
 ## Verify
 
@@ -162,9 +162,9 @@ The route's Responses API is the same completion as its Chat Completions in anot
 The route's Anthropic Messages API, mounted only when its own switch is on and under a prefix of its own (never in place of Core's own messages route), is the same completion as its Chat Completions in a third dialect: each message goes through the same key check, catalogue, checks before anything is spent, owner's slot and accounted attempt, keeps no state and runs no tool, so what only Anthropic's own service does (a code container, its MCP connector, a thread, fallbacks, server tools, stored files, structured output, a tool loaded on demand by a tool reference) is refused by name and a deferred tool is never offered. The system text and the caller's messages reach the model in their order, each result answering a call of the closest preceding assistant turn under the caller's own id; the model's calls come back whole, each input the JSON object the model wrote and never one the route makes up; reasoning is shown only when thinking is asked for and not hidden; nothing else is left out unless the header names it (earlier thinking, an effort the model cannot take, the sampling controls). The stop reason, the usage and `message_stop`, and the body that is not streamed, follow the final usage and the request to settle (INV-INF-09); a failure after the stream began is one `error` event with a fixed text.
 
 - Code: `apps/core/src/api/entities_api/services/anthropic_messages_service.py::parse_messages_request`, `apps/core/src/api/entities_api/services/anthropic_messages_service.py::_messages`, `apps/core/src/api/entities_api/services/anthropic_messages_service.py::_tools`, `apps/core/src/api/entities_api/services/anthropic_messages_service.py::MessageReply`, `apps/core/src/api/entities_api/services/openai_compat_service.py::check_for_model`, `apps/core/src/api/entities_api/routers/anthropic_compat_router.py::create_message`, `apps/core/src/api/entities_api/app.py::create_app`
-- Tests: `test_openai_compat.py::test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500`, `test_openai_compat.py::test_a_caller_who_leaves_a_message_never_cuts_the_managed_call_short`, `test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back`, `test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_never_cuts_a_managed_call_short`, `test_openai_compat.py::test_a_caller_who_stays_gets_the_whole_reply_of_a_model_slower_than_the_route_looks`, `test_openai_compat.py::test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once`, `test_openai_compat.py::test_a_local_models_message_is_served_without_billing`, `test_openai_compat.py::test_a_message_cut_off_or_left_unfinished_never_ends_as_finished`, `test_openai_compat.py::test_a_message_is_one_accounted_attempt_whose_end_follows_settlement`, `test_openai_compat.py::test_a_messages_request_is_checked_and_refused_like_a_completion`, `test_openai_compat.py::test_an_anthropic_parameter_the_route_cannot_honour_is_refused_by_name`, `test_openai_compat.py::test_everything_a_message_accepts_without_applying_is_named`, `test_openai_compat.py::test_reasoning_is_shown_only_when_thinking_is_asked_for_and_not_hidden`, `test_openai_compat.py::test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_whole`, `test_openai_compat.py::test_the_dialect_is_mounted_only_when_switched_on_and_never_in_place_of_cores_own`, `test_openai_compat.py::test_the_messages_route_runs_nothing_and_stores_or_logs_no_text`, `test_openai_compat.py::test_what_no_reply_could_repeat_is_refused_before_anything_is_spent`
-- Closed gaps: GAP-70 (low), GAP-114 (medium)
-- Mutants: M-INF16-01 to M-INF16-39
+- Tests: `test_openai_compat.py::test_a_body_with_any_json_anywhere_gets_the_dialects_refusal_and_never_a_plain_500`, `test_openai_compat.py::test_a_caller_who_leaves_a_message_never_cuts_the_managed_call_short`, `test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back`, `test_openai_compat.py::test_a_caller_who_leaves_a_whole_reply_never_cuts_a_managed_call_short`, `test_openai_compat.py::test_a_caller_who_stays_gets_the_whole_reply_of_a_model_slower_than_the_route_looks`, `test_openai_compat.py::test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once`, `test_openai_compat.py::test_a_local_models_message_is_served_without_billing`, `test_openai_compat.py::test_a_message_cut_off_or_left_unfinished_never_ends_as_finished`, `test_openai_compat.py::test_a_message_is_one_accounted_attempt_whose_end_follows_settlement`, `test_openai_compat.py::test_a_messages_request_is_checked_and_refused_like_a_completion`, `test_openai_compat.py::test_a_model_that_takes_the_highest_efforts_is_sent_them`, `test_openai_compat.py::test_an_anthropic_parameter_the_route_cannot_honour_is_refused_by_name`, `test_openai_compat.py::test_everything_a_message_accepts_without_applying_is_named`, `test_openai_compat.py::test_reasoning_is_shown_only_when_thinking_is_asked_for_and_not_hidden`, `test_openai_compat.py::test_the_callers_messages_reach_the_model_in_order_and_its_calls_come_back_whole`, `test_openai_compat.py::test_the_dialect_is_mounted_only_when_switched_on_and_never_in_place_of_cores_own`, `test_openai_compat.py::test_the_messages_route_runs_nothing_and_stores_or_logs_no_text`, `test_openai_compat.py::test_what_no_reply_could_repeat_is_refused_before_anything_is_spent`
+- Closed gaps: GAP-70 (low), GAP-114 (medium), GAP-176 (low)
+- Mutants: M-INF16-01 to M-INF16-39, M-INF16-70
 
 ### INV-INF-17: aggregate InferenceUsageAttempt, enforced
 
@@ -224,6 +224,80 @@ What a provider key of a caller's costs Core is bounded by Core. A provider clie
 - Closed gaps: GAP-170 (high)
 - Mutants: M-INF19-01 to M-INF19-06
 
+### INV-INF-20: aggregate InferenceUsageAttempt, enforced
+
+A caller reads of usage (`GET /v1/usage`, its attempts and one attempt) their own attempts only: a filter that names another owner's Run, thread or key finds nothing, and a foreign attempt is answered like a missing one. What is unknown stays null, an attempt with conflicting response ids counts as unavailable and shows no counts, a page holds at most 100 attempts and a summary at most 1,000 groups. Those reads and a Run's `usage` answer wherever calls are recorded for every owner: where the operator records usage, and where managed calls can be sent, which are always recorded and are charged.
+
+- Code: `apps/core/src/api/entities_api/services/inference_usage_query_service.py::_tenant_conditions`, `apps/core/src/api/entities_api/clients/inference_accounting_context.py::usage_readable`, `apps/core/src/api/entities_api/services/inference_usage_query_service.py::retrieve_usage_attempt`, `apps/core/src/api/entities_api/services/inference_usage_query_service.py::summarize_usage`, `apps/core/src/api/entities_api/routers/usage_router.py::_require_accounting_owner`
+- Tests: `test_inference_accounting.py::test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch`, `test_inference_accounting.py::test_usage_is_grouped_by_at_most_a_thousand_keys`, `test_inference_accounting.py::test_usage_reads_show_the_callers_own_attempts_only`
+- Closed gaps: GAP-178 (low)
+- Mutants: M-INF20-01, M-INF20-02, M-INF20-70
+
+### INV-INF-21: aggregate ProviderKey, enforced
+
+A provider's model is called with a credential of the caller's own or with none: a registered key resolves only for its owner and its provider (else 404, `Provider key unavailable`), Hyperbolic needs one, only Together AI and DeepSeek still take an `api_key` of the request's (never beside a key id), another provider takes no key id, and no worker puts a credential of the operator's in the place of a missing one.
+
+- Code: `apps/core/src/api/entities_api/routers/inference_router.py::_resolve_provider_api_key`, `apps/core/src/api/entities_api/services/provider_key_service.py::ProviderKeyService`
+- Tests: `test_credentials.py::test_a_provider_worker_calls_with_the_key_of_the_request_or_not_at_all`, `test_credentials.py::test_a_providers_model_is_called_only_with_a_key_of_the_callers_own`
+- Mutants: M-INF21-01, M-INF21-02
+
+### INV-INF-22: aggregate InferenceUsageAttempt, enforced
+
+Only a model that lists efforts is sent a caller's: a Run sends such a model the first of the efforts that its request, itself and its Assistant name (its own no longer once it was handed to another Assistant), else `low`. An effort asked for a model that takes none is refused (422) before anything is claimed, an Assistant's stored one that the Run's model cannot take is left out, and Ergo and GPT-OSS are sent `medium`, Qwen none.
+
+- Code: `apps/core/src/api/entities_api/clients/bedrock_models.py::resolve_reasoning_effort`, `apps/core/src/api/entities_api/clients/bedrock_models.py::validate_reasoning_effort`, `apps/core/src/api/entities_api/services/runs_service.py::create_run`, `apps/core/src/api/entities_api/routers/inference_router.py::completions`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::stream`
+- Tests: `test_inference_accounting.py::test_a_run_sends_kimi_the_first_effort_of_its_request_run_and_assistant`, `test_inference_accounting.py::test_a_run_sends_the_other_managed_models_no_effort_of_a_callers`, `test_inference_accounting.py::test_a_run_that_was_handed_over_takes_the_other_assistants_effort`, `test_inference_accounting.py::test_an_effort_that_a_runs_model_does_not_take_is_refused_before_anything`
+- Mutants: M-INF22-01 to M-INF22-03
+
+### INV-INF-23: aggregate InferenceUsageAttempt, enforced
+
+A managed call of a Run that names no maximum asks admission for the model's completion cap and sends it, one above the cap fails the Run before anything is claimed, and a call that the billing service refuses for lack of credit is never sent to the provider: the Run's stream carries the fixed words with `code: insufficient_credit`, which the Run records.
+
+- Code: `apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py::_managed_request_options`, `apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_gpt_oss.py::_managed_request_options`, `apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_qwen.py::_managed_request_options`, `apps/core/src/api/entities_api/utilities/safe_errors.py::terminal_error_code`
+- Tests: `test_inference_accounting.py::test_a_run_on_auto_asks_admission_for_the_models_whole_cap`, `test_inference_accounting.py::test_a_run_without_credit_never_reaches_the_provider_and_says_why`, `test_inference_accounting.py::test_a_runs_budget_above_the_cap_is_refused_before_anything_is_claimed`
+- Mutants: M-INF23-01, M-INF23-02
+
+### INV-INF-24: aggregate InferenceUsageAttempt, enforced
+
+A managed vision model is sent images only as PNG or JPEG data URIs in user messages: at most 4, each at most 5 MiB, 10 MiB in all, 16 million pixels, 8,192 pixels a side and one frame. Core fetches no image from a URL, and a Run's images are read from the thread owner's own live files: a missing, deleted or foreign one fails the Run. The images are checked off the event loop, before the attempt is claimed.
+
+- Code: `apps/core/src/api/entities_api/clients/managed_vision.py::normalise_managed_for_chat`, `apps/core/src/api/entities_api/clients/managed_vision.py::_validated_image`, `apps/core/src/api/entities_api/clients/unified_async_client.py::AsyncUnifiedInferenceClient`, `apps/core/src/api/entities_api/services/message_service.py::_vision_attachment_limits`
+- Tests: `test_inference_accounting.py::test_a_managed_vision_model_is_sent_small_png_and_jpeg_data_of_the_user_only`, `test_inference_accounting.py::test_a_runs_images_are_checked_off_the_event_loop_before_the_claim`, `test_inference_accounting.py::test_a_runs_images_are_read_from_the_thread_owners_own_files_only`
+- Closed gaps: GAP-179 (low)
+- Mutants: M-INF24-01 to M-INF24-03, M-INF24-70
+
+### INV-INF-25: aggregate InferenceUsageAttempt, enforced
+
+A managed model is stored and billed under its internal `bedrock/` name and shown to its owner under its public `projectdavid/` id (Runs, Assistants, usage), with the provider `projectdavid`. Either name filters usage, and the upstream name of a managed attempt is never shown.
+
+- Code: `apps/core/src/api/entities_api/clients/bedrock_models.py::to_public_model_id`, `apps/core/src/api/entities_api/services/runs_service.py::_to_read_model`, `apps/core/src/api/entities_api/services/assistants_service.py::map_to_read_model`, `apps/core/src/api/entities_api/services/inference_usage_query_service.py::_project_attempt`
+- Tests: `test_inference_accounting.py::test_a_managed_model_is_stored_under_its_internal_name_and_shown_under_its_public_one`
+- Mutants: M-INF25-01, M-INF25-02
+
+### INV-INF-27: aggregate InferenceUsageAttempt, enforced
+
+A managed model is served on the Run route only while `BEDROCK_ENABLED`, `MANAGED_BILLING_TRANSPORT_ENABLED` and `MANAGED_BILLING_ROUTING_ENABLED` are `true` and the endpoint, the operator's key file and the billing bridge are configured, else a fixed 503. It takes no provider key and no `api_key` (422), and a stateless completion never serves one.
+
+- Code: `apps/core/src/api/entities_api/routers/inference_router.py::_resolve_provider_api_key`, `apps/core/src/api/entities_api/clients/bedrock_runtime_config.py::BedrockRuntimeConfig`, `apps/core/src/api/entities_api/clients/managed_billing_bridge.py::ManagedBillingBridge`
+- Tests: `test_inference_accounting.py::test_a_managed_model_is_served_only_while_switched_on_and_takes_no_key`
+- Mutants: M-INF27-01, M-INF27-02
+
+### INV-INF-28: aggregate InferenceUsageAttempt, enforced
+
+Core asks the billing service for each step once: it does not retry after an unclear answer, follows no redirect and takes no proxy of the environment, reads the bridge's secret from its file, sends it only as the bearer and never logs it. A 402 on admission is a lack of credit.
+
+- Code: `apps/core/src/api/entities_api/clients/managed_billing_bridge.py::ManagedBillingBridge`
+- Tests: `test_inference_accounting.py::test_the_billing_service_is_asked_once_with_the_secret_and_no_proxy_or_redirect`
+- Mutants: M-INF28-01, M-INF28-02
+
+### INV-INF-29: aggregate Credential, enforced
+
+The local billing bridge that `pdavid provision-billing` sets up keeps two independent 256-bit secrets in files that only their owner reads, never replaces them on a later run, mounts them read-only and never turns managed routing on.
+
+- Code: `packages/platform/projectdavid_platform/billing_provisioning.py::provision_local_billing`, `packages/platform/projectdavid_platform/billing_provisioning.py::_ensure_bridge_secret`, `packages/platform/projectdavid_platform/billing_provisioning.py::_build_core_billing_overlay`
+- Tests: `test_managed_bridge_policy.py::test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on`
+- Mutants: M-INF29-01, M-INF29-02
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -262,6 +336,9 @@ No open gap: the code upholds every invariant of this context.
 | GAP-171 | medium | INV-INF-11 | Ergo and GPT-OSS were sent reasoning efforts that they do not take | Closed 2026-12-26 (spec 007 T030 and spec 016 T237): a model that takes an effort and lists none takes low, medium and high; any other value is 400 invalid_value before anything is claimed, and the model list names the three. | `test_openai_compat.py::test_a_model_that_lists_no_efforts_takes_the_plain_three` |
 | GAP-173 | medium | INV-INF-09 | A call that the provider would not serve kept its owner's hold | Closed 2026-12-26 (spec 007 T032): those four statuses release once, as a 429 or a server error before a reply does; every other failure still keeps the hold. | `test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once` |
 | GAP-174 | medium | INV-INF-07 | A 422 reply repeated the request, the provider secret in it | Closed 2026-12-26 (spec 007 T033): every 422 of Core names loc, msg and type and no longer input or ctx. | `test_credentials.py::test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back` |
+| GAP-176 | low | INV-INF-16 | Kimi was sent high where a caller of Anthropic's dialect asked for xhigh or max | Closed 2026-12-27 (spec 007 T035): the dialect keeps the level that was asked for, and the model's check steps it down to high only where the model does not list it. | `test_openai_compat.py::test_a_model_that_takes_the_highest_efforts_is_sent_them` |
+| GAP-178 | low | INV-INF-20 | Owners could not read the usage that they were charged for | Closed 2026-12-27 (spec 007 T037): the usage routes and a Run's usage answer where INFERENCE_USAGE_PERSISTENCE=1 or the managed transport is on. | `test_inference_accounting.py::test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch` |
+| GAP-179 | low | INV-INF-24 | A vision request's images were decoded on the event loop | Closed 2026-12-27 (spec 007 T038): the managed transport checks a vision request's images in a worker thread before it claims the attempt. | `test_inference_accounting.py::test_a_runs_images_are_checked_off_the_event_loop_before_the_claim` |
 
 ## Required mutants
 
@@ -446,6 +523,29 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-INF07-60 | INV-INF-07 | `apps/core/src/api/entities_api/app.py` | FastAPI's 422 sends the provider secret that the request carried back to the caller. | `test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back` |
 | M-INF09-60 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | An expired provider key holds the credit of the longest reply of every owner who tries. | `test_a_call_that_was_not_served_gives_its_hold_back_at_once[the key is not taken]` |
 | M-INF11-60 | INV-INF-11 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | Ergo and GPT-OSS are sent efforts that they do not take. | `test_a_model_that_lists_no_efforts_takes_the_plain_three` |
+| M-INF20-01 | INV-INF-20 | `apps/core/src/api/entities_api/services/inference_usage_query_service.py` | Usage summaries and lists show every owner's attempts. | `test_usage_reads_show_the_callers_own_attempts_only` |
+| M-INF20-02 | INV-INF-20 | `apps/core/src/api/entities_api/services/inference_usage_query_service.py` | Any owner's attempt can be read by its id. | `test_usage_reads_show_the_callers_own_attempts_only` |
+| M-INF21-01 | INV-INF-21 | `apps/core/src/api/entities_api/routers/inference_router.py` | An operator's key stands in for a caller who names none. | `test_a_providers_model_is_called_only_with_a_key_of_the_callers_own` |
+| M-INF21-02 | INV-INF-21 | `apps/core/src/api/entities_api/orchestration/workers/togeterai/together_default.py` | A worker calls the provider with the operator's key when the request has none. | `test_a_provider_worker_calls_with_the_key_of_the_request_or_not_at_all` |
+| M-INF22-01 | INV-INF-22 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py` | A Run that was handed over sends the first Assistant's effort to the second's calls. | `test_a_run_that_was_handed_over_takes_the_other_assistants_effort` |
+| M-INF22-02 | INV-INF-22 | `apps/core/src/api/entities_api/clients/bedrock_models.py` | The Run's stored effort overrides the request's. | `test_a_run_sends_kimi_the_first_effort_of_its_request_run_and_assistant[request]` |
+| M-INF22-03 | INV-INF-22 | `apps/core/src/api/entities_api/services/runs_service.py` | A Run records an effort that its model does not take. | `test_an_effort_that_a_runs_model_does_not_take_is_refused_before_anything` |
+| M-INF23-01 | INV-INF-23 | `apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py` | A Run on Auto is cut off at a legacy default far below the model's cap. | `test_a_run_on_auto_asks_admission_for_the_models_whole_cap` |
+| M-INF23-02 | INV-INF-23 | `apps/core/src/api/entities_api/utilities/safe_errors.py` | A lack of credit reaches the caller without its code. | `test_a_run_without_credit_never_reaches_the_provider_and_says_why` |
+| M-INF24-01 | INV-INF-24 | `apps/core/src/api/entities_api/clients/managed_vision.py` | Five images go to the model. | `test_a_managed_vision_model_is_sent_small_png_and_jpeg_data_of_the_user_only` |
+| M-INF24-02 | INV-INF-24 | `apps/core/src/api/entities_api/clients/managed_vision.py` | An image of four times the pixel bound is decoded and sent. | `test_a_managed_vision_model_is_sent_small_png_and_jpeg_data_of_the_user_only` |
+| M-INF24-03 | INV-INF-24 | `apps/core/src/api/entities_api/services/message_service.py` | Another owner's file is authorised as a Run's image. | `test_a_runs_images_are_read_from_the_thread_owners_own_files_only` |
+| M-INF25-01 | INV-INF-25 | `apps/core/src/api/entities_api/services/inference_usage_query_service.py` | Usage shows the upstream name of a managed attempt. | `test_a_managed_model_is_stored_under_its_internal_name_and_shown_under_its_public_one` |
+| M-INF25-02 | INV-INF-25 | `apps/core/src/api/entities_api/services/runs_service.py` | A Run shows its owner the internal route. | `test_a_managed_model_is_stored_under_its_internal_name_and_shown_under_its_public_one` |
+| M-INF27-01 | INV-INF-27 | `apps/core/src/api/entities_api/routers/inference_router.py` | A managed model takes a caller's key. | `test_a_managed_model_is_served_only_while_switched_on_and_takes_no_key` |
+| M-INF27-02 | INV-INF-27 | `apps/core/src/api/entities_api/routers/inference_router.py` | A stateless completion serves a managed model. | `test_a_managed_model_is_served_only_while_switched_on_and_takes_no_key` |
+| M-INF28-01 | INV-INF-28 | `apps/core/src/api/entities_api/clients/managed_billing_bridge.py` | A redirect of the billing service is followed with its secret. | `test_the_billing_service_is_asked_once_with_the_secret_and_no_proxy_or_redirect` |
+| M-INF28-02 | INV-INF-28 | `apps/core/src/api/entities_api/clients/managed_billing_bridge.py` | The bridge's secret is printed with the object. | `test_the_billing_service_is_asked_once_with_the_secret_and_no_proxy_or_redirect` |
+| M-INF29-01 | INV-INF-29 | `packages/platform/projectdavid_platform/billing_provisioning.py` | A later run replaces the bridge's secrets. | `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on` |
+| M-INF29-02 | INV-INF-29 | `packages/platform/projectdavid_platform/billing_provisioning.py` | Local provisioning turns managed routing on. | `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on` |
+| M-INF16-70 | INV-INF-16 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | Kimi is sent high where its caller asked for xhigh or max. | `test_a_model_that_takes_the_highest_efforts_is_sent_them` |
+| M-INF24-70 | INV-INF-24 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Large images are decoded on the event loop and hold up every other request. | `test_a_runs_images_are_checked_off_the_event_loop_before_the_claim` |
+| M-INF20-70 | INV-INF-20 | `apps/core/src/api/entities_api/clients/inference_accounting_context.py` | An owner is charged for calls that the usage routes then refuse to show. | `test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch` |
 | M-INF09-24 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Credit stays held for a call that the provider failed before it began a reply. | `test_a_call_that_was_not_served_gives_its_hold_back_at_once[away]` |
 | M-INF09-25 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A call of which nobody knows whether it was served gives its hold back. | `test_a_failed_or_unfinished_reply_is_held_and_never_done` |
 | M-INF09-26 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A whole reply is thrown away because the billing service did not answer. | `test_a_reply_whose_settlement_fails_goes_out_and_stays_held[is away]` |

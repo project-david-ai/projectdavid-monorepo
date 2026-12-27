@@ -50,7 +50,7 @@ attempt is claimed, so a refused request spends nothing.
 | `stream` | `true` or `false` (default `false`) |
 | `stop_sequences` | at most four non-empty strings, for a model whose family honours them, as `stop` on Chat Completions |
 | `thinking` | `adaptive` or `enabled` asks for reasoning to be shown (below); `display` `summarized` (or none) shows it and `omitted` hides it |
-| `output_config.effort` | `low`, `medium` or `high`, checked for the model as on Chat Completions; `xhigh` and `max` are sent as `high`, also to a model that lists them (spec.md, FR-113). For a model without reasoning effort it is accepted and not applied (below) |
+| `output_config.effort` | `low`, `medium` or `high`, checked for the model as on Chat Completions; `xhigh` and `max` are sent as they are to a model that lists them and as `high` to one that takes the plain three (spec.md, FR-113). For a model without reasoning effort it is accepted and not applied (below) |
 | `context_management` | only the edit `clear_thinking_20251015`, which holds already: the route never sends earlier thinking to a model |
 
 ### Accepted and not applied

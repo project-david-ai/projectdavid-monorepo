@@ -3927,6 +3927,34 @@ gaps:
       - test_run_execution.py::test_each_call_is_answered_once_and_directly_after_the_message_that_made_it
       - test_run_execution.py::test_a_delegation_that_the_research_deadline_stops_records_its_result
 
+  - id: GAP-163
+    severity: medium
+    status: closed
+    title: A Run's settings were accepted and had no effect
+    invariants: [INV-RUN-14]
+    observed:
+      - apps/core/src/api/entities_api/services/runs_service.py::create_run
+      - apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_completion_budget
+      - packages/sdk/src/projectdavid/clients/runs.py::create_run
+    impact: >-
+      Admission dropped max_completion_tokens, max_prompt_tokens and tool_choice and stored temperature,
+      top_p, response_format, truncation_strategy, parallel_tool_calls and tool_resources that nothing
+      read: a caller could not bound what a Run costs, and the record said 0.7 and 0.9 where the models
+      were asked with the Assistant's values.
+    remediation: >-
+      Apply each setting or refuse it, record what the models are asked with, and stop the SDK sending
+      values of its own.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 005 T069): services/run_settings.py applies temperature, top_p (every
+      worker), max_completion_tokens (every model call, research workers included) and
+      tool_resources.file_search, refuses with 422 what Core does not do, and reads the released SDKs'
+      fixed values as not set; the SDK sends only what its caller sets.
+    regression_tests:
+      - test_run_execution.py::test_a_run_setting_that_core_cannot_apply_is_refused
+      - test_run_execution.py::test_a_run_records_what_its_models_are_asked_with
+      - test_run_execution.py::test_every_worker_asks_its_model_with_the_runs_settings
+
   - id: GAP-164
     severity: medium
     status: closed
@@ -3946,6 +3974,29 @@ gaps:
       answers 402 with the fixed words for insufficient_credit, else 500 with the words and the code.
     regression_tests:
       - test_run_execution.py::test_a_buffered_reply_says_why_the_run_failed
+
+  - id: GAP-165
+    severity: medium
+    status: closed
+    title: A research deadline could cancel the Run instead of closing research
+    invariants: [INV-RUN-15]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_bounded_tool_calls
+      - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
+    impact: >-
+      Both the tool deadline and the model deadline of a research Run were held by a timeout around a
+      stream that yields. When one passed while the reader of the stream was busy, as with a slow
+      client, it cancelled the reader, the engine took that for a client that left and cancelled the
+      whole run tree instead of synthesising a report.
+    remediation: >-
+      Bound only the wait for the next item of a stream, never across its yield.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 005 T071): utilities/deadlines.py awaits each item under the deadline and
+      yields outside it; the tool batch and the model stream both use it, and a TimeoutError of a Run
+      that is no research Run is no longer reported as a research deadline.
+    regression_tests:
+      - test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research
 
   - id: GAP-166
     severity: medium
@@ -3987,6 +4038,59 @@ gaps:
       and the stream ends, and every read runs in a worker thread.
     regression_tests:
       - test_run_execution.py::test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop
+
+  - id: GAP-168
+    severity: medium
+    status: closed
+    title: A research report was not checked on seven of the workers
+    invariants: [INV-RUN-15]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::stream
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py::stream
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py::stream
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+    impact: >-
+      On the Default, Hermes, Llama and Ollama workers a research role stored its own reply and
+      completed the Run: a supervisor that answered at once, with no delegation and an address nobody
+      read, completed. On the NVIDIA, ServiceNow and vLLM workers deep research was ignored and an
+      ordinary reply was stored as if it were a report.
+    remediation: >-
+      Judge every research report in the engine, and refuse research where a worker cannot run it.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 005 T073): the Default, Hermes, Llama and Ollama workers leave a research
+      report to the engine, which stores it once it has judged it, and the engine refuses a deep
+      research Assistant on any worker that does not (NVIDIA, ServiceNow, vLLM) in fixed words before a
+      model is asked.
+    regression_tests:
+      - test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run
+      - test_run_execution.py::test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once
+
+  - id: GAP-169
+    severity: low
+    status: closed
+    title: The code of a failed reply was guessed from the words of an exception
+    invariants: [INV-RUN-17]
+    observed:
+      - apps/core/src/api/entities_api/utilities/safe_errors.py::terminal_error_code
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::AsyncUnifiedInferenceClient
+    impact: >-
+      An exception whose text held max_tokens or "context window" was reported as output_limit_exceeded
+      or context_window_exceeded, whatever had failed, and no code path raised the typed errors: a
+      provider that refused the caller's key or model never sent provider_config_error, and a Run that
+      ended on replies cut off at their limit carried no code.
+    remediation: >-
+      Take each code from a typed failure that the engine or the client raises.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 005 T075, spec 007 T039): the code comes from the exception's type alone.
+      The engine raises the output limit where a Run ends on cut-off replies, the context builder the
+      exhausted context, the managed transport the confirmed context length, and the provider client the
+      refusal that its status or error code says (401, 403, 404, context_length_exceeded).
+    regression_tests:
+      - test_run_execution.py::test_a_providers_refusal_carries_the_code_that_its_status_says
+      - test_run_execution.py::test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so
+      - test_run_execution.py::test_no_code_is_read_off_the_words_of_an_exception
 
   - id: GAP-170
     severity: high
@@ -4075,6 +4179,67 @@ gaps:
       or ctx.
     regression_tests:
       - test_credentials.py::test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back
+  - id: GAP-176
+    severity: low
+    status: closed
+    title: Kimi was sent high where a caller of Anthropic's dialect asked for xhigh or max
+    invariants: [INV-INF-16]
+    observed:
+      - apps/core/src/api/entities_api/services/anthropic_messages_service.py::_output_config
+    impact: >-
+      The Messages route mapped xhigh and max to high for every model, also for Kimi, which takes both,
+      and nothing named the change.
+    remediation: >-
+      Pass the caller's level on where the model lists it; keep the step down to high for the models
+      that take low, medium and high.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 007 T035): the dialect keeps the level that was asked for, and the model's
+      check steps it down to high only where the model does not list it.
+    regression_tests:
+      - test_openai_compat.py::test_a_model_that_takes_the_highest_efforts_is_sent_them
+
+  - id: GAP-178
+    severity: low
+    status: closed
+    title: Owners could not read the usage that they were charged for
+    invariants: [INV-INF-20]
+    observed:
+      - apps/core/src/api/entities_api/routers/usage_router.py::_require_accounting_owner
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+    impact: >-
+      Managed calls are always recorded and charged, yet the usage routes answered 503 and Runs showed
+      no usage unless the operator also set INFERENCE_USAGE_PERSISTENCE=1, which provisioning does not
+      set.
+    remediation: >-
+      Answer the usage reads wherever calls are recorded for every owner.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 007 T037): the usage routes and a Run's usage answer where
+      INFERENCE_USAGE_PERSISTENCE=1 or the managed transport is on.
+    regression_tests:
+      - test_inference_accounting.py::test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch
+
+  - id: GAP-179
+    severity: low
+    status: closed
+    title: A vision request's images were decoded on the event loop
+    invariants: [INV-INF-24]
+    observed:
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::AsyncUnifiedInferenceClient
+      - apps/core/src/api/entities_api/clients/managed_vision.py::_validated_image
+    impact: >-
+      Four images of 4,000 by 4,000 pixels, within the limits, held up every other request for about 0.3
+      s while one request was checked.
+    remediation: >-
+      Run the check in a worker thread, still before the attempt is claimed.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 007 T038): the managed transport checks a vision request's images in a
+      worker thread before it claims the attempt.
+    regression_tests:
+      - test_inference_accounting.py::test_a_runs_images_are_checked_off_the_event_loop_before_the_claim
+
   - id: GAP-200
     severity: high
     status: closed

@@ -17,6 +17,7 @@ import pytest
 from src.api.entities_api.clients.call_faults import UnreadCall
 from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
 from src.api.entities_api.services.coding_condensation import turn_note
+from src.api.entities_api.services.run_settings import sampling
 
 ROOT = Path(__file__).resolve().parents[2] / "src/api/entities_api/orchestration"
 HISTORY = runpy.run_path(str(ROOT / "mixins/g97_native_history.py"))
@@ -142,6 +143,7 @@ def worker_factory(monkeypatch):
             ),
             "is_multimodal": lambda ctx: False,
             "turn_note": turn_note,
+            "sampling": sampling,
         },
     )
     update_stream_state = load_method(
