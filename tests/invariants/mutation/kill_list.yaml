@@ -5092,6 +5092,17 @@ mutants:
     tests: [test_agent_harness.py::test_the_turn_budget_is_the_one_read_with_the_lease]
     rationale: Every call of an Agent Mode Run counts its turns from zero, so a Run that waits for its client after every turn never reaches its limit.
 
+  - id: M-HRN05-16
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                turn_count = max(turn_count, harness.turn)\n"
+        replace: "                turn_count = turn_count\n"
+      - find: "            turn_count = int(\n                getattr(\n                    persisted_run,\n                    \"current_turn\",\n                    0,\n                )\n                or 0\n            )\n"
+        replace: "            turn_count = 0\n"
+    tests: [test_agent_harness.py::test_the_turn_budget_belongs_to_the_run_and_not_to_the_call]
+    rationale: Neither the Run's read model nor the lease gives the count, so every call of the Run counts its turns from zero.
+
   - id: M-HRN05-06
     invariant: INV-HRN-05
     file: apps/core/src/api/entities_api/harness/session.py

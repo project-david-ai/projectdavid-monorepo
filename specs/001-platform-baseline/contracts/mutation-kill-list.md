@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3640 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3641 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -571,6 +571,7 @@ The list has 3640 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-HRN05-03 | INV-HRN-05 | `apps/core/src/api/entities_api/harness/recorder.py` | A Run that used its turn budget carries the generic reason code. | `test_every_way_an_agent_run_fails_is_an_explicit_status_with_a_reason_code` |
 | M-HRN05-04 | INV-HRN-05 | `apps/core/src/api/entities_api/harness/recorder.py` | A Run whose worker was lost carries the generic reason code, so nobody can tell it from a failure of the model. | `test_a_run_whose_worker_was_lost_and_that_nobody_continues_is_failed_with_its_reason` |
 | M-HRN05-05 | INV-HRN-05 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | Every call of an Agent Mode Run counts its turns from zero, so a Run that waits for its client after every turn never reaches its limit. | `test_the_turn_budget_is_the_one_read_with_the_lease` |
+| M-HRN05-16 | INV-HRN-05 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | Neither the Run's read model nor the lease gives the count, so every call of the Run counts its turns from zero. | `test_the_turn_budget_belongs_to_the_run_and_not_to_the_call` |
 | M-HRN05-06 | INV-HRN-05 | `apps/core/src/api/entities_api/harness/session.py` | The session starts at turn zero whatever the Run has already used. | `test_the_turn_budget_is_the_one_read_with_the_lease` |
 | M-HRN05-07 | INV-HRN-05 | `apps/core/src/api/entities_api/daemons/agent_run_recovery.py` | The recovery program fails a Run without saying why. | `test_a_run_whose_worker_was_lost_and_that_nobody_continues_is_failed_with_its_reason` |
 | M-HRN05-08 | INV-HRN-05 | `apps/core/src/api/entities_api/daemons/agent_run_recovery.py` | The recovery program ends a lost Run as expired, which is a verdict about time, not a failure. | `test_a_run_whose_worker_was_lost_and_that_nobody_continues_is_failed_with_its_reason` |

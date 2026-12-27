@@ -15,7 +15,7 @@ Aggregates: AgentSession, ExecutionLease, AgentCheckpoint.
 | process | 1 | 0 | 0 | 1 |
 | **all** | 11 | 0 | 0 | 11 |
 
-86 test functions prove them, 0 open gaps touch them (11 closed) and 119 mutants are required to be killed.
+86 test functions prove them, 0 open gaps touch them (11 closed) and 120 mutants are required to be killed.
 
 ## Verify
 
@@ -72,7 +72,7 @@ No Agent Mode Run ends silently. Whichever way the engine stops (an answer, an e
 - Code: `apps/core/src/api/entities_api/harness/hooks.py::run_transitioned`, `apps/core/src/api/entities_api/harness/hooks.py::_close_unresolved`, `apps/core/src/api/entities_api/harness/recorder.py::failure_code`, `apps/core/src/api/entities_api/harness/session.py::_open`, `apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close`, `apps/core/src/api/entities_api/daemons/agent_run_recovery.py::scan`, `apps/core/src/api/entities_api/daemons/agent_run_recovery.py::serve`, `apps/core/docker/api/supervisord.conf`, `apps/core/src/api/entities_api/utilities/safe_errors.py`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore`
 - Tests: `test_agent_harness.py`: `test_a_run_whose_worker_was_lost_and_that_nobody_continues_is_failed_with_its_reason`, `test_an_action_that_a_dead_tool_left_open_is_closed_with_its_run`, `test_an_agent_run_that_the_engine_has_left_is_ended_or_waits_for_its_client`, `test_every_way_an_agent_run_fails_is_an_explicit_status_with_a_reason_code`, `test_runs_that_wait_for_their_clients_do_not_hide_a_lost_worker`, `test_the_recovery_program_only_lists_until_it_is_told_to_apply`, `test_the_recovery_program_starts_with_the_api_and_a_failed_pass_does_not_stop_it`, `test_the_turn_budget_belongs_to_the_run_and_not_to_the_call`, `test_the_turn_budget_is_the_one_read_with_the_lease`, `test_what_the_provider_or_a_tool_said_reaches_neither_the_client_nor_the_record`
 - Closed gaps: GAP-29 (medium), GAP-30 (medium), GAP-209 (medium)
-- Mutants: M-HRN05-01 to M-HRN05-15
+- Mutants: M-HRN05-01 to M-HRN05-16
 
 ### INV-HRN-06: aggregate AgentSession, enforced
 
@@ -201,6 +201,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-HRN05-03 | INV-HRN-05 | `apps/core/src/api/entities_api/harness/recorder.py` | A Run that used its turn budget carries the generic reason code. | `test_every_way_an_agent_run_fails_is_an_explicit_status_with_a_reason_code` |
 | M-HRN05-04 | INV-HRN-05 | `apps/core/src/api/entities_api/harness/recorder.py` | A Run whose worker was lost carries the generic reason code, so nobody can tell it from a failure of the model. | `test_a_run_whose_worker_was_lost_and_that_nobody_continues_is_failed_with_its_reason` |
 | M-HRN05-05 | INV-HRN-05 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | Every call of an Agent Mode Run counts its turns from zero, so a Run that waits for its client after every turn never reaches its limit. | `test_the_turn_budget_is_the_one_read_with_the_lease` |
+| M-HRN05-16 | INV-HRN-05 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | Neither the Run's read model nor the lease gives the count, so every call of the Run counts its turns from zero. | `test_the_turn_budget_belongs_to_the_run_and_not_to_the_call` |
 | M-HRN05-06 | INV-HRN-05 | `apps/core/src/api/entities_api/harness/session.py` | The session starts at turn zero whatever the Run has already used. | `test_the_turn_budget_is_the_one_read_with_the_lease` |
 | M-HRN05-07 | INV-HRN-05 | `apps/core/src/api/entities_api/daemons/agent_run_recovery.py` | The recovery program fails a Run without saying why. | `test_a_run_whose_worker_was_lost_and_that_nobody_continues_is_failed_with_its_reason` |
 | M-HRN05-08 | INV-HRN-05 | `apps/core/src/api/entities_api/daemons/agent_run_recovery.py` | The recovery program ends a lost Run as expired, which is a verdict about time, not a failure. | `test_a_run_whose_worker_was_lost_and_that_nobody_continues_is_failed_with_its_reason` |

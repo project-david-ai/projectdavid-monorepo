@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 296 | 2 | 0 | 298 |
 
-1646 test functions prove them, 211 gaps are registered (3 open, 208 closed) and 3640 mutants are required to be killed.
+1646 test functions prove them, 211 gaps are registered (3 open, 208 closed) and 3641 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1734,7 +1734,7 @@ No Agent Mode Run ends silently. Whichever way the engine stops (an answer, an e
 - Code: `apps/core/src/api/entities_api/harness/hooks.py::run_transitioned`, `apps/core/src/api/entities_api/harness/hooks.py::_close_unresolved`, `apps/core/src/api/entities_api/harness/recorder.py::failure_code`, `apps/core/src/api/entities_api/harness/session.py::_open`, `apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close`, `apps/core/src/api/entities_api/daemons/agent_run_recovery.py::scan`, `apps/core/src/api/entities_api/daemons/agent_run_recovery.py::serve`, `apps/core/docker/api/supervisord.conf`, `apps/core/src/api/entities_api/utilities/safe_errors.py`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::OrchestratorCore`
 - Tests: `test_agent_harness.py`: `test_a_run_whose_worker_was_lost_and_that_nobody_continues_is_failed_with_its_reason`, `test_an_action_that_a_dead_tool_left_open_is_closed_with_its_run`, `test_an_agent_run_that_the_engine_has_left_is_ended_or_waits_for_its_client`, `test_every_way_an_agent_run_fails_is_an_explicit_status_with_a_reason_code`, `test_runs_that_wait_for_their_clients_do_not_hide_a_lost_worker`, `test_the_recovery_program_only_lists_until_it_is_told_to_apply`, `test_the_recovery_program_starts_with_the_api_and_a_failed_pass_does_not_stop_it`, `test_the_turn_budget_belongs_to_the_run_and_not_to_the_call`, `test_the_turn_budget_is_the_one_read_with_the_lease`, `test_what_the_provider_or_a_tool_said_reaches_neither_the_client_nor_the_record`
 - Closed gaps: GAP-29 (medium), GAP-30 (medium), GAP-209 (medium)
-- Mutants: M-HRN05-01 to M-HRN05-15
+- Mutants: M-HRN05-01 to M-HRN05-16
 
 ### INV-HRN-06: aggregate AgentSession, enforced
 
