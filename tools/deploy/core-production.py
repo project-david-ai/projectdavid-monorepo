@@ -24,6 +24,13 @@ API_IMAGE = re.compile(re.escape(REPO) + r'api:[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:@sh
 # The agent egress plane's socket for Core, as the API's container mounts it.
 PLANE = 'agent-egress'
 PLANE_SOCKET = '/run/agent-egress/core.sock'
+# Workload identities and the metadata firewall (spec 019): a Compose file beside the others
+# turns them on, and the host's preflight decides whether a deployment may go ahead.
+IDENTITY_OVERLAYS = ('docker-compose.workload-identity.yml',
+                     'docker-compose.workload-identity-interim.yml')
+IDENTITY_CONFIG = Path('/etc/projectdavid/workload-identity.json')
+IDENTITY_PREFLIGHT = Path('/usr/local/lib/projectdavid/workload_preflight.py')
+IDENTITY_SOCKETS = '/run/projectdavid/workload-credentials'
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
 REVISION = re.compile(r'^([0-9a-f]+)(?: \(head\))?$', re.M)
@@ -47,9 +54,10 @@ def run(*args, timeout=300):
 
 
 def compose(*args, timeout=300):
+    overlays = [arg for name in IDENTITY_OVERLAYS if (ROOT / name).is_file() for arg in ('-f', name)]
     return run('docker', 'compose', '-p', 'projectdavid-runtime', '-f', 'docker-compose.yml',
                '-f', '.projectdavid-billing.yml',
-               '-f', 'docker-compose.production.yml', *args, timeout=timeout)
+               '-f', 'docker-compose.production.yml', *overlays, *args, timeout=timeout)
 
 
 def image_id(ref):
@@ -208,12 +216,38 @@ def validate_platform_storage(model):
     print("Platform 1.54.0 storage validation passed", flush=True)
 
 
+def identity_expected(model):
+    """Whether this host is set up for workload identities: any sign of it means all of it."""
+    if IDENTITY_CONFIG.exists() or any((ROOT / name).is_file() for name in IDENTITY_OVERLAYS):
+        return True
+    return any(str(mount.get('source', '')).startswith(IDENTITY_SOCKETS)
+               for service in (model.get('services') or {}).values()
+               for mount in service.get('volumes') or [])
+
+
+def validate_workload_identity(model):
+    """The host's preflight of spec 019: identities, sockets, firewall and containers."""
+    if not identity_expected(model):
+        return
+    if not IDENTITY_PREFLIGHT.is_file():
+        raise RuntimeError('Workload identity is set up but its preflight is not installed')
+    result = subprocess.run(
+        ['/usr/bin/python3', '-I', str(IDENTITY_PREFLIGHT)],
+        cwd=ROOT, input=json.dumps(model), text=True, capture_output=True, timeout=600, check=False,
+    )
+    # The preflight prints the names of its checks and reasons, never a setting's value.
+    print(result.stdout, end='', flush=True)
+    if result.returncode:
+        raise RuntimeError('Workload identity preflight failed')
+
+
 def deploy(version, digests, apply=False):
     target = refs(version, digests)
     base = ROOT / 'docker-compose.yml'
     original = base.read_bytes()
     before = config()
     validate_platform_storage(before)
+    validate_workload_identity(before)
     others = companions(before)
     proposed = replace_images(original.decode(), target, others).encode()
     moving = SERVICES + others
@@ -270,6 +304,7 @@ def deploy(version, digests, apply=False):
             attempted.append(s)
             recreate(s)
         wait_healthy(new)
+        validate_workload_identity(expected_config)
         if db_revision() != revision:
             raise RuntimeError('Database revision unexpectedly changed')
     except Exception:

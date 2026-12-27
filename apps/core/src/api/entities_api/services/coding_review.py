@@ -1,9 +1,10 @@
 """The one reading of a coding Run's change before the Run ends (spec 016, INV-COD-55).
 
-Before a coding Run may end, a call of the Run's model that has seen nothing of the Run reads what
-the owner asked for and the change, once. What it finds, and any new file that looks like a
-leftover, is told to the Run's model in a message of the platform's, and the Run goes on. A reading
-decides nothing: it informs. A Run whose change could not be read ends as it would have.
+It is off unless the operator switches it on (``CODING_REVIEW``). Then, before a coding Run may
+end, a call of the Run's model that has seen nothing of the Run reads what the owner asked for and
+the change, once. What it finds, and any new file that looks like a leftover, is told to the Run's
+model in a message of the platform's, and the Run goes on. A reading decides nothing: it informs. A
+Run whose change could not be read ends as it would have.
 """
 
 from __future__ import annotations
@@ -14,8 +15,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from src.api.entities_api.services.coding_condensation import SUMMARY_PREFIX, calls_of
 
-#: ``CODING_REVIEW`` values that switch the reading off.
-OFF = frozenset({"0", "false", "off", "no"})
+#: ``CODING_REVIEW`` values that switch the reading on.
+ON = frozenset({"1", "true", "on", "yes"})
 #: What the reading may say at most: how many faults, and how long each.
 FINDINGS_MOST, FINDING_CHARS = 3, 600
 #: How much of what the owner asked for the reading is sent, in characters, and how much of the
@@ -61,9 +62,9 @@ _PASSED = re.compile(r"^(?:(?i:verdict)\s*[:\-]\s*)?PASS\b")
 
 
 def enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
-    """Whether the operator lets a change be read before its Run ends: yes, unless switched off."""
+    """Whether the operator has a change read before its Run ends: no, unless switched on."""
     env = os.environ if environ is None else environ
-    return str(env.get("CODING_REVIEW") or "").strip().lower() not in OFF
+    return str(env.get("CODING_REVIEW") or "").strip().lower() in ON
 
 
 def due(plan: Mapping[str, Any], read: bool, steps: int, turn: int) -> bool:

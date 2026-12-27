@@ -164,6 +164,15 @@ def test_large_text_only_kimi_context_above_131k_is_accepted():
     assert vision.prepare_managed_vision_request(big) == big
 
 
+def test_the_vision_gate_takes_a_million_token_text_and_stops_at_four_megabytes():
+    big = [{"role": "user", "content": "x" * 1_200_000}]
+    assert vision.prepare_managed_vision_request(big) == big
+    with pytest.raises(vision.ManagedVisionTooLong):
+        vision.prepare_managed_vision_request(
+            [{"role": "user", "content": "x" * 4_000_000}]
+        )
+
+
 def test_storage_preflight_counts_duplicate_occurrences_and_limits_each_read():
     from src.api.entities_api.services.message_service import MessageService
 

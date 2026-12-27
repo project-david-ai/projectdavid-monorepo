@@ -25,7 +25,11 @@ terraform plan \
 ```
 
 Attach the output `workload_iam_policy_arn` to the production workload IAM role
-(do **not** create static IAM access keys). Then configure:
+(do **not** create static IAM access keys). On EC2, do not attach it to the instance's role:
+every container that can reach the metadata service would get its rights. Use
+[workload identity](../workload-identity/README.md) instead, whose roles give each workload only
+its own rights; it replaces this policy and sets `STORAGE_S3_HARD_DELETE_VERSIONS=false`, because
+its purge service removes versions. Then configure:
 
 ```env
 STORAGE_BACKEND=s3

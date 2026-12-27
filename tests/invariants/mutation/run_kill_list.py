@@ -71,6 +71,8 @@ CODE_TREES = (
     "apps/core/docker/sandbox",
     # SearxNG's settings beside Core's compose files: its only way out (INV-GWY-06)
     "apps/core/docker/searxng",
+    # the broker, the preflight, the firewall rules and the IAM policies (spec 019)
+    "apps/core/deploy/workload-identity",
 )
 # The pre-flight also proves that the copy, not the checkout, is what the suite imports.
 PREFLIGHT_TESTS = (

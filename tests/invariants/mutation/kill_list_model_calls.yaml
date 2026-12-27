@@ -579,7 +579,7 @@ mutants:
     invariant: INV-COD-37
     file: apps/core/src/api/entities_api/clients/managed_billing_bridge.py
     edits:
-      - find: "                verify=trust_store(),\n"
+      - find: "                verify=internal_trust_store(),\n"
         replace: ""
     tests: [test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process]
     rationale: "Each admission and each settlement reads the certificate authorities again, on the event loop."

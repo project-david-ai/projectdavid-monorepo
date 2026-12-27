@@ -46,6 +46,76 @@ class DeploymentTests(unittest.TestCase):
             'config', '--format', 'json', timeout=60,
         )
 
+    def test_identity_overlay_joins_the_compose_files_when_present(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'docker-compose.workload-identity.yml').write_text('services: {}\n')
+            with patch.object(host, 'ROOT', root), patch.object(host, 'run') as run:
+                host.compose('config', '--format', 'json', timeout=60)
+        self.assertEqual(
+            run.call_args.args[-7:],
+            ('-f', 'docker-compose.production.yml',
+             '-f', 'docker-compose.workload-identity.yml', 'config', '--format', 'json'),
+        )
+
+    def test_identity_is_expected_from_any_sign_of_it(self):
+        mounted = {'services': {'api': {'volumes': [
+            {'type': 'bind', 'source': '/run/projectdavid/workload-credentials/core-api'}]}}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(host, 'ROOT', root), \
+                 patch.object(host, 'IDENTITY_CONFIG', root / 'workload-identity.json'):
+                self.assertFalse(host.identity_expected({'services': {'api': {}}}))
+                self.assertTrue(host.identity_expected(mounted))
+                (root / 'docker-compose.workload-identity-interim.yml').write_text('x\n')
+                self.assertTrue(host.identity_expected({'services': {}}))
+                (root / 'docker-compose.workload-identity-interim.yml').unlink()
+                (root / 'workload-identity.json').write_text('{}')
+                self.assertTrue(host.identity_expected({'services': {}}))
+
+    def test_identity_preflight_refuses_when_missing_or_failing(self):
+        model = {'services': {}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'workload-identity.json').write_text('{}')
+            with patch.object(host, 'ROOT', root), \
+                 patch.object(host, 'IDENTITY_CONFIG', root / 'workload-identity.json'):
+                with patch.object(host, 'IDENTITY_PREFLIGHT', root / 'absent.py'):
+                    with self.assertRaisesRegex(RuntimeError, 'not installed'):
+                        host.validate_workload_identity(model)
+                (root / 'preflight.py').write_text('')
+                with patch.object(host, 'IDENTITY_PREFLIGHT', root / 'preflight.py'), \
+                     patch.object(host.subprocess, 'run') as run, patch('builtins.print'):
+                    run.return_value.returncode, run.return_value.stdout = 1, 'FAIL probe: reached\n'
+                    with self.assertRaisesRegex(RuntimeError, 'preflight failed'):
+                        host.validate_workload_identity(model)
+                    self.assertEqual(json.loads(run.call_args.kwargs['input']), model)
+                    self.assertEqual(run.call_args.args[0][:2], ['/usr/bin/python3', '-I'])
+                    run.return_value.returncode = 0
+                    host.validate_workload_identity(model)
+
+    def test_failed_identity_preflight_blocks_deployment_before_side_effects(self):
+        for apply in (False, True):
+            with self.subTest(apply=apply), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                base = root / 'docker-compose.yml'
+                base.write_bytes(BASE.encode())
+                with (
+                    patch.object(host, 'ROOT', root),
+                    patch.object(host, 'config', return_value={'services': {}}),
+                    patch.object(host, 'validate_platform_storage'),
+                    patch.object(host, 'validate_workload_identity',
+                                 side_effect=RuntimeError('Workload identity preflight failed')),
+                    patch.object(host, 'run') as run,
+                    patch.object(host, 'atomic_write') as write,
+                    patch.object(host, 'recreate') as recreate,
+                ):
+                    with self.assertRaisesRegex(RuntimeError, 'preflight failed'):
+                        host.deploy('1.74.1', DIGESTS, apply=apply)
+                    run.assert_not_called()
+                    write.assert_not_called()
+                    recreate.assert_not_called()
+
     def test_platform_storage_validation_contract(self):
         model = {'services': {}}
         with patch.object(host.subprocess, 'run') as run:
@@ -320,6 +390,40 @@ class DeploymentTests(unittest.TestCase):
                               'ingestion-worker': 'new-ingestion-worker',
                               'agent-egress': 'new-api', 'searxng-relay': 'new-api'})
 
+    def test_identity_failure_after_recreation_restores_the_previous_pins(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = root / 'docker-compose.yml'
+            base.write_bytes(BASE.encode())
+            targets = host.refs('1.74.1', DIGESTS)
+            before = {'services': {s: {'image': f'{host.REPO}{s}:1.72.0'} for s in host.SERVICES}}
+            after = {'services': {s: {'image': ref} for s, ref in targets.items()}}
+            old = {s: f'old-{s}' for s in host.SERVICES}
+            ids = {**{f'{host.REPO}{s}:1.72.0': f'old-{s}' for s in host.SERVICES},
+                   **{ref: f'new-{s}' for s, ref in targets.items()}}
+            recreated = []
+            with (patch.object(host, 'ROOT', root), patch.object(host, 'STATE', root),
+                  patch.object(host, 'config', side_effect=lambda: before if base.read_text() == BASE else after),
+                  patch.object(host, 'validate_platform_storage'),
+                  patch.object(host, 'validate_workload_identity',
+                               side_effect=[None, RuntimeError('Workload identity preflight failed')]),
+                  patch.object(host, 'live_id', side_effect=old.__getitem__),
+                  patch.object(host, 'image_id', side_effect=ids.__getitem__),
+                  patch.object(host, 'container', return_value='cid'), patch.object(host, 'healthy'),
+                  patch.object(host, 'db_revision', return_value='f2b7c91e4a63'),
+                  patch.object(host.shutil, 'disk_usage', return_value=type('Disk', (), {'free': 20 * 1024**3})()),
+                  # A drift check for each service, the old hash, four pulls, the new hash and head.
+                  patch.object(host, 'run', side_effect=['', '', '', '', 'hash', '', '', '', '', 'hash',
+                                                         'f2b7c91e4a63 (head)']),
+                  patch.object(host, 'recreate', side_effect=recreated.append),
+                  patch.object(host, 'atomic_write', side_effect=lambda path, data: path.write_bytes(data)),
+                  patch.object(host, 'wait_healthy'), patch('builtins.print')):
+                with self.assertRaisesRegex(RuntimeError, 'preflight failed'):
+                    host.deploy('1.74.1', DIGESTS, apply=True)
+            self.assertEqual(base.read_text(), BASE)
+            # Every service that was recreated is recreated once more from the previous pins.
+            self.assertEqual(recreated, list(host.SERVICES) * 2)
+
     def test_readiness_checks_the_plane_socket_only_where_the_plane_runs(self):
         commands = []
 
@@ -367,6 +471,16 @@ class DeploymentTests(unittest.TestCase):
         policy = json.loads((ROOT / 'tools/deploy/core-iam-policy.json').read_text())
         self.assertEqual(policy['Statement'][0]['Action'], 'ssm:SendCommand')
         self.assertNotIn('*', policy['Statement'][0]['Resource'])
+
+    def test_deploy_workflow_checks_metadata_options_for_workload_identity(self):
+        step = yaml.safe_load((ROOT / '.github/workflows/deploy-core.yml').read_text())['jobs']['deploy']['steps'][0]
+        self.assertEqual(step['env']['WORKLOAD_IDENTITY'], '${{ vars.CORE_WORKLOAD_IDENTITY }}')
+        run = step['run']
+        self.assertIn('HttpPutResponseHopLimit <= $hops', run)
+        self.assertIn('enforced) hops=1', run)
+        self.assertLess(run.index('describe-instances'), run.index('ssm send-command'))
+        policy = json.loads((ROOT / 'tools/deploy/core-iam-policy.json').read_text())
+        self.assertIn('ec2:DescribeInstances', [s['Action'] for s in policy['Statement']])
 
 
 if __name__ == '__main__':

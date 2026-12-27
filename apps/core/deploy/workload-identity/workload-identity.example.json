@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "mode": "enforced",
+  "region": "us-east-1",
+  "compose_project": "projectdavid-runtime",
+  "workloads": {
+    "core-api": {
+      "service": "api",
+      "uid": 0,
+      "gid": 0,
+      "role_arn": "arn:aws:iam::123456789012:role/projectdavid-core-api"
+    },
+    "ingestion": {
+      "service": "ingestion-worker",
+      "uid": 10001,
+      "gid": 10001,
+      "role_arn": "arn:aws:iam::123456789012:role/projectdavid-core-ingestion"
+    }
+  },
+  "purge": {
+    "workload": "core-api",
+    "role_arn": "arn:aws:iam::123456789012:role/projectdavid-storage-purger",
+    "bucket": "example-bucket",
+    "prefix": "objects"
+  }
+}

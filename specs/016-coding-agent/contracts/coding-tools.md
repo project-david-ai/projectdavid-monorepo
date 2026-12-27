@@ -584,8 +584,8 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   session it ran in is closed with its attempt.
 - **Before the end (INV-COD-41 to INV-COD-43 and INV-COD-55, tasks T118 to T120, T222 and T228 to T235).** In
   `build` and `approve` mode, before a reply without a tool call ends the Run, the platform looks at what the Run
-  changed, has the change read once and names below the reply the new files that a download would leave out. It runs
-  nothing of the project: [work-check.md](work-check.md).
+  changed, has the change read once where the operator switched that on (T236), and names below the reply the new files
+  that a download would leave out. It runs nothing of the project: [work-check.md](work-check.md).
 - **Names (research D12, M3).** `terminal` and `file_editor` join the routed names of spec 015
   (`services/tool_authority.py`), and `coding` joins Core's platform tool types (research E41). A
   Run that does not declare the coding tool and calls either name is refused by the gate that

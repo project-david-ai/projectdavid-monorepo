@@ -1,0 +1,108 @@
+# Required mutation kill list: a managed call buys nothing that its hold does not cover
+# (INV-INF-26). Same schema as kill_list.yaml, whose header describes it; read with the other
+# `kill_list_*.yaml` files.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-INF-26
+  - id: M-INF26-01
+    invariant: INV-INF-26
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "    return min(context_window, max(1, estimate))\n"
+        replace: "    return min(context_window, max(1, estimate // 4))\n"
+    tests:
+      - test_managed_hold.py::test_the_input_held_for_is_no_less_than_the_request_sent_can_count
+      - test_managed_hold.py::test_a_request_longer_than_the_window_is_held_for_the_whole_window
+    rationale: "Four bytes are taken for a token, as for English prose: a request of numbers, code or other languages counts more than is held."
+
+  - id: M-INF26-02
+    invariant: INV-INF-26
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "        \"tools\": payload.get(\"tools\") or [],\n"
+        replace: "        \"tools\": [],\n"
+    tests: [test_managed_hold.py::test_the_input_held_for_is_no_less_than_the_request_sent_can_count]
+    rationale: "The tool definitions are sent and billed as input, but nothing is held for them."
+
+  - id: M-INF26-03
+    invariant: INV-INF-26
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "    return len(json.dumps(value, ensure_ascii=True, separators=(\",\", \":\")))\n"
+        replace: "    return len(json.dumps(value, ensure_ascii=False, separators=(\",\", \":\")))\n"
+    tests: [test_managed_hold.py::test_the_input_held_for_is_no_less_than_the_request_sent_can_count]
+    rationale: "Characters are counted for bytes: Chinese text is held for a third of what it can count."
+
+  - id: M-INF26-04
+    invariant: INV-INF-26
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "        + INPUT_TOKEN_TEMPLATE_OVERHEAD\n"
+        replace: "        + 0\n"
+    tests: [test_managed_hold.py::test_the_input_held_for_is_no_less_than_the_request_sent_can_count]
+    rationale: "Nothing is held for the marks and instructions that the provider adds around a request."
+
+  - id: M-INF26-05
+    invariant: INV-INF-26
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "    return _json_bytes(message) + images * ESTIMATED_TOKENS_PER_IMAGE\n"
+        replace: "    return _json_bytes(message) + images\n"
+    tests: [test_managed_hold.py::test_every_image_is_held_for]
+    rationale: "An image is held for as one token."
+
+  - id: M-INF26-06
+    invariant: INV-INF-26
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "    return min(context_window, max(1, estimate))\n"
+        replace: "    return min(context_window // 2, max(1, estimate))\n"
+    tests: [test_managed_hold.py::test_a_request_longer_than_the_window_is_held_for_the_whole_window]
+    rationale: "The held figure is cut below the window that the provider accepts."
+
+  - id: M-INF26-07
+    invariant: INV-INF-26
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                    payload[\"max_completion_tokens\"] = (\n                        receipt.authorized_max_completion_tokens\n                    )\n"
+        replace: "                    pass\n"
+    tests: [test_managed_hold.py::test_the_completion_budget_sent_is_the_one_held_for]
+    rationale: "The billing service holds for a smaller budget than was asked, and the call is sent with the one that was asked."
+
+  - id: M-INF26-08
+    invariant: INV-INF-26
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                    \"prompt_cache_options\",\n                }\n"
+        replace: "                    \"prompt_cache_options\",\n                    \"n\",\n                }\n"
+    tests: [test_managed_hold.py::test_nothing_is_sent_that_the_hold_does_not_price]
+    rationale: "A caller asks for several replies, which are all billed, and one is held for."
+
+  - id: M-INF26-09
+    invariant: INV-INF-26
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                    \"prompt_cache_options\",\n                }\n"
+        replace: "                    \"prompt_cache_options\",\n                    \"service_tier\",\n                }\n"
+    tests: [test_managed_hold.py::test_nothing_is_sent_that_the_hold_does_not_price]
+    rationale: "A caller asks for a service tier that the provider bills above the price that is held for."
+
+  - id: M-INF26-10
+    invariant: INV-INF-26
+    file: apps/core/src/api/entities_api/clients/bedrock_models.py
+    edits:
+      - find: "value.get(\"ttl\") == \"30m\""
+        replace: "value.get(\"ttl\") in (\"30m\", \"1h\")"
+    tests: [test_managed_hold.py::test_nothing_is_sent_that_the_hold_does_not_price]
+    rationale: "A cache is asked to keep a prompt longer than the price that is held for covers."
+
+  - id: M-INF26-11
+    invariant: INV-INF-26
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "    return min(context_window, max(1, estimate))\n"
+        replace: "    from transformers import AutoTokenizer\n\n    counter = AutoTokenizer.from_pretrained(\"gpt2\").backend_tokenizer\n    estimate = len(counter.encode(json.dumps(payload)).ids) + INPUT_TOKEN_TEMPLATE_OVERHEAD\n    return min(context_window, max(1, estimate))\n"
+    tests:
+      - test_managed_hold.py::test_the_input_held_for_is_no_less_than_the_request_sent_can_count
+      - test_managed_hold.py::test_a_request_longer_than_the_window_is_held_for_the_whole_window
+    rationale: "The bytes are replaced by the count of a tokenizer that is not the model's own, which can be half of what the model counts."

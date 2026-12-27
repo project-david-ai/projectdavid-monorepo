@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from src.api.entities_api.utilities.safe_errors import InsufficientManagedCredit
-from src.api.entities_api.utilities.trust_store import trust_store
+from src.api.entities_api.utilities.trust_store import internal_trust_store
 
 from .bedrock_models import MODELS
 from .call_faults import ProviderFault, is_passing_status
@@ -75,6 +75,7 @@ class ManagedBillingBridge:
                 secret = handle.read(129).decode("ascii").strip()
             if not re.fullmatch(r"[0-9a-f]{64}", secret):
                 raise ValueError
+            internal_trust_store()
         except (KeyError, OSError, UnicodeError, ValueError):
             raise RuntimeError(_UNAVAILABLE) from None
         return cls(url, secret)
@@ -85,7 +86,7 @@ class ManagedBillingBridge:
         try:
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(15.0, connect=5.0),
-                verify=trust_store(),
+                verify=internal_trust_store(),
                 trust_env=False,
                 follow_redirects=False,
             ) as client:
