@@ -1,6 +1,6 @@
 import hmac
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional, Tuple
 
 import redis.asyncio as aioredis
@@ -8,8 +8,12 @@ from anyio import CapacityLimiter, to_thread
 from anyio.lowlevel import RunVar
 from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader
+from projectdavid_common import UtilsInterface
 from redis.asyncio import Redis
+from sqlalchemy import or_, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 # --- CACHE IMPORTS ---
 from src.api.entities_api.cache.assistant_cache import AssistantCache
@@ -28,6 +32,8 @@ from src.api.entities_api.services.request_activity import track_authenticated_r
 # --- SERVICE IMPORTS ---
 from src.api.entities_api.services.scratchpad_service import ScratchpadService
 from src.api.entities_api.services.web_reader import UniversalWebReader
+
+logging_utility = UtilsInterface.LoggingUtility()
 
 API_KEY_NAME = "X-API-Key"
 _api_key_scheme = APIKeyHeader(name=API_KEY_NAME, auto_error=False)
@@ -147,6 +153,41 @@ def _is_key_of(key: ApiKey, presented: str) -> bool:
     return True
 
 
+#: How long a recorded use of a key stands before the next one is written.
+LAST_USE_INTERVAL = timedelta(minutes=5)
+
+
+def _record_use(db: Session, key: ApiKey) -> None:
+    """Write when an admitted key was last used, at most once in ``LAST_USE_INTERVAL``.
+
+    In a transaction of its own, so that no request holds the row while it runs, and only over
+    a stored time older than the interval, so that requests that arrive together write once. A
+    write that fails refuses nothing: the request was admitted. The training application keeps
+    a copy (``src/api/training/dependencies.py``).
+    """
+    now = datetime.utcnow()
+    due = now - LAST_USE_INTERVAL
+    if key.last_used_at is not None and key.last_used_at > due:
+        return
+    try:
+        with Session(bind=db.get_bind()) as own:
+            own.execute(
+                update(ApiKey)
+                .where(
+                    ApiKey.id == key.id,
+                    or_(ApiKey.last_used_at.is_(None), ApiKey.last_used_at <= due),
+                )
+                .values(last_used_at=now)
+            )
+            own.commit()
+    except SQLAlchemyError as exc:
+        logging_utility.warning(
+            "The use of key %s was not recorded (%s).", key.prefix, type(exc).__name__
+        )
+        return
+    set_committed_value(key, "last_used_at", now)
+
+
 def _check_api_key(
     api_key_header: str, prefix: str, db: Session, request: Optional[Request]
 ) -> ApiKey:
@@ -197,6 +238,7 @@ def _check_api_key(
     # read-only key is refused there.
     enforce_key_kind(key.prefix, getattr(request, "method", None))
 
+    _record_use(db, key)
     return key
 
 

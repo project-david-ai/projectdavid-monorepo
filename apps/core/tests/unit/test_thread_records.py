@@ -42,6 +42,8 @@ def _session_for_threads(threads):
     query = db.query.return_value
     query.join.return_value = query
     query.filter.return_value = query
+    query.order_by.return_value = query
+    query.limit.return_value = query
     query.all.return_value = threads
 
     context = MagicMock()

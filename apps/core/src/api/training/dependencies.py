@@ -1,12 +1,14 @@
 # src/api/training/dependencies.py
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from projectdavid_common import UtilsInterface
 from projectdavid_orm.projectdavid_orm.models import ApiKey
+from sqlalchemy import or_, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from src.api.training.db.database import get_db
@@ -17,6 +19,37 @@ logging_utility = UtilsInterface.LoggingUtility()
 API_KEY_NAME = "X-API-Key"
 _api_key_header_scheme = APIKeyHeader(name=API_KEY_NAME, auto_error=False)
 _bearer_scheme = HTTPBearer(auto_error=False)
+
+
+#: How long a recorded use of a key stands before the next one is written.
+LAST_USE_INTERVAL = timedelta(minutes=5)
+
+
+def _record_use(db: Session, key: ApiKey) -> None:
+    """Write when an admitted key was last used, at most once in ``LAST_USE_INTERVAL``.
+
+    A copy of the main API's (``src/api/entities_api/dependencies.py``): the training image
+    ships without that package. A write that fails refuses nothing.
+    """
+    now = datetime.utcnow()
+    due = now - LAST_USE_INTERVAL
+    if key.last_used_at is not None and key.last_used_at > due:
+        return
+    try:
+        with Session(bind=db.get_bind()) as own:
+            own.execute(
+                update(ApiKey)
+                .where(
+                    ApiKey.id == key.id,
+                    or_(ApiKey.last_used_at.is_(None), ApiKey.last_used_at <= due),
+                )
+                .values(last_used_at=now)
+            )
+            own.commit()
+    except SQLAlchemyError as exc:
+        logging_utility.warning(
+            "The use of key %s was not recorded (%s).", key.prefix, type(exc).__name__
+        )
 
 
 def get_current_user_id(
@@ -114,6 +147,7 @@ def get_current_user_id(
         )
     enforce_key_kind(key_record.prefix, getattr(request, "method", None))
 
+    _record_use(db, key_record)
     logging_utility.info(
         "Training API — Direct Auth Successful: %s", key_record.user_id
     )

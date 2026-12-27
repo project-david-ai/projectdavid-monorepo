@@ -54,7 +54,9 @@ the platform's most direct data breach (GAP-01 was critical; closed 2026-12-11).
 5. (from dev at e0e16e4) **Given** A's own user id, **When** A calls
    `GET /v1/threads/user/{id}` or `.../records`, **Then** the first returns the ids of the threads
    A takes part in (the owned ones among them), the second their records, each with its owner and
-   `materialized` (whether it holds a user message). Neither route is paged.
+   `materialized` (whether it holds a user message). Both are paged: the newest first, at most
+   `limit` of them (10000, the most, by default), from behind the thread that `after` names,
+   which is one of the caller's own list (else 404).
 6. (from dev at e0e16e4) **Given** any user id, **When** A creates a thread with it as a
    participant, **Then** the thread appears in that user's list, and the answer to A carries that
    user's id alone (INV-IAM-14 of [002](../002-identity-access/spec.md)).
@@ -140,8 +142,10 @@ deletes messages by sender (GAP-03 was high; closed 2026-12-12).
    and attachments are stored, under the checks of `POST /v1/messages` (INV-CNV-13).
 10. (from dev at e0e16e4) **Given** A's thread, **When** A lists its messages, **Then** they come
     in persistence order, or its reverse with `order=desc`, at most `limit` of them (20 by
-    default), with `has_more` when the limit was reached; no cursor names the rest and no upper
-    bound holds `limit` (task T038). `.../formatted_messages` returns the whole thread.
+    default, 1 to 1000, else 422), with `has_more` when there are more; `after` names the last
+    message of the page before (404 for one that is not of the thread).
+    `.../formatted_messages` returns the newest `limit` messages in persistence order (10000,
+    the most, by default), without a tool result whose call the page cut off.
 
 ---
 
@@ -165,7 +169,8 @@ that thread's owner.
    or lists its entries, clears it or deletes it (`/v1/scratchpads/{id}/...`), **Then** only A
    may; the content and the ledger of entries live in Redis for
    `REDIS_SCRATCHPAD_TTL_SECONDS` (a day) after their last write, and deleting the scratchpad
-   purges them. Neither has a size limit (task T039).
+   purges them. The content holds at most 100 000 characters, an entry at most 20 000 and the
+   ledger at most 500 entries; a write past a limit answers 422.
 
 ### Edge Cases
 
@@ -223,8 +228,9 @@ that thread's owner.
   attachments.
 - Every write of a thread, a message or a scratchpad takes the erasure fence (INV-IAM-04 of
   [002](../002-identity-access/spec.md)).
-- (from dev at e0e16e4) Deleting a thread leaves its scratchpad's keys in Redis until they
-  expire, and the thread update logs the whole body, metadata included (tasks T039, T040).
+- (from dev at e0e16e4) Deleting a thread removes the keys of its scratchpad and its notebook;
+  if Redis does not answer, they expire with their TTL. A thread update logs the thread's id and the names of the changed fields,
+  never their values.
 
 ## Requirements *(mandatory)*
 
@@ -278,14 +284,14 @@ that thread's owner.
   to read it. Invariant: INV-CNV-01.
 - **FR-014** (cost by the thread, from dev at e0e16e4): Reading, listing and deleting a thread's
   history MUST cost in proportion to that thread, not to all threads, and one call of a list route
-  MUST return a bounded number of rows. Invariant: INV-CNV-12 (the cost of a history). Not kept:
-  the list routes that no bound limits (task T038).
+  MUST return a bounded number of rows. Invariant: INV-CNV-12 (the cost of a history).
 - **FR-015** (kept or refused, from dev at e0e16e4): A message route MUST store every field it
   accepts, or refuse it with 4xx; a body it cannot store MUST NOT answer 500 (INV-CNV-13,
   GAP-156 closed).
 - **FR-016** (scratchpad data, from dev at e0e16e4): The content and entries of a scratchpad MUST
-  be readable and writable by its owner alone, MUST expire a stated time after the last write and
-  MUST be purged with the scratchpad.
+  be readable and writable by its owner alone, MUST expire a stated time after the last write,
+  MUST stay within the stated limits of size and count and MUST be purged with the scratchpad
+  and with its thread.
 - **FR-017** (retention, from dev at e0e16e4): A thread MUST NOT be removed by housekeeping
   except as stated: never used for seven days, or without an owner for thirty days, counted from
   the erasure that left it without one.

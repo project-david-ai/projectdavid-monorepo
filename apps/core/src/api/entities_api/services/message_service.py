@@ -31,6 +31,11 @@ logging_utility = LoggingUtility()
 # passes (INV-CNV-11).
 _SAVE_WAITS = (0.5, 2.0)
 
+#: The most messages one page of the message list holds.
+MESSAGE_PAGE_MAX = 1000
+#: The most messages the formatted view answers, and what it answers without ``limit``.
+FORMATTED_PAGE_MAX = 10_000
+
 
 def _passes(exc: Exception) -> bool:
     """A fault of the database that the next try may not meet."""
@@ -839,22 +844,39 @@ class MessageService:
         user_id: str,
         limit: int = 20,
         order: str = "asc",
+        after: Optional[str] = None,
     ) -> validator.MessagesList:
+        """One page of a thread's messages; ``after`` names the last one of the page before."""
         with SessionLocal() as db:
             self._assert_thread_owner(db, thread_id, user_id)
             query = db.query(Message).filter(Message.thread_id == thread_id)
+            if after is not None:
+                cursor = (
+                    db.query(Message.sequence_no)
+                    .filter(Message.id == after, Message.thread_id == thread_id)
+                    .first()
+                )
+                if cursor is None:
+                    raise HTTPException(status_code=404, detail="Message not found")
+                query = query.filter(
+                    Message.sequence_no > cursor.sequence_no
+                    if order == "asc"
+                    else Message.sequence_no < cursor.sequence_no
+                )
             query = (
                 query.order_by(Message.sequence_no.asc())
                 if order == "asc"
                 else query.order_by(Message.sequence_no.desc())
             )
-            db_messages = query.limit(limit).all()
+            db_messages = query.limit(limit + 1).all()
+            has_more = len(db_messages) > limit
+            db_messages = db_messages[:limit]
             messages = self._project_message_reads(db, db_messages, thread_id, user_id)
             return validator.MessagesList(
                 data=messages,
                 first_id=messages[0].id if messages else None,
                 last_id=messages[-1].id if messages else None,
-                has_more=len(db_messages) >= limit,
+                has_more=has_more,
             )
 
     def _resolve_reply_media(
@@ -1115,16 +1137,26 @@ class MessageService:
         self,
         thread_id: str,
         user_id: str,
+        limit: int = FORMATTED_PAGE_MAX,
     ) -> List[Dict[str, Any]]:
-        """Public API — ownership enforced. Hydrates images for LLM consumption."""
+        """Public API — ownership enforced. Hydrates images for LLM consumption.
+
+        The newest ``limit`` messages, oldest first; the message list pages the older ones.
+        """
         with SessionLocal() as db:
             self._assert_thread_owner(db, thread_id, user_id)
-            messages = (
+            newest = (
                 db.query(Message)
                 .filter(Message.thread_id == thread_id)
-                .order_by(Message.sequence_no.asc())
+                .order_by(Message.sequence_no.desc())
+                .limit(limit + 1)
                 .all()
             )
+            messages = newest[:limit][::-1]
+            if len(newest) > limit:
+                # A model refuses a tool result whose call is not there.
+                while messages and messages[0].role == "tool":
+                    messages.pop(0)
             return self._format_messages_from_db(
                 messages,
                 hydrate_images=True,

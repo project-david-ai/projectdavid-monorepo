@@ -14,13 +14,13 @@ Aggregates: Assistant.
 | aggregate | 7 | 0 | 0 | 7 |
 | **all** | 7 | 0 | 0 | 7 |
 
-17 test functions prove them, 0 open gaps touch them (4 closed) and 15 mutants are required to be killed.
+19 test functions prove them, 0 open gaps touch them (4 closed) and 17 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_assistants.py test_erasure_content.py
+python -m pytest test_assistants.py test_erasure_content.py test_mysql_meetings.py
 python mutation/run_kill_list.py --context agent
 python -m pytest test_registry.py
 ```
@@ -48,11 +48,11 @@ A protected (playground) assistant carries its owner's derived id, is reachable 
 
 ### INV-AGT-03: aggregate Assistant, enforced
 
-Assistant ids are unique and the playground id namespace is reserved.
+Assistant ids are unique and the playground id namespace is reserved. Two requests that arrive together are answered as if one had come after the other: an id that the first took is refused to the second, and a share that both ask for is held once.
 
 - Code: `apps/core/src/api/entities_api/services/assistants_service.py::AssistantService`
-- Tests: `test_assistants.py::test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved`
-- Mutants: M-AGT-03, M-AGT-04
+- Tests: `test_assistants.py::test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved`, `test_mysql_meetings.py::test_a_share_asked_for_twice_is_held_once`, `test_mysql_meetings.py::test_two_create_an_assistant_under_one_id`
+- Mutants: M-AGT-03, M-AGT-04, M-AGT03-01, M-AGT03-02
 
 ### INV-AGT-04: aggregate Assistant, enforced
 
@@ -113,7 +113,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AGT-01 | INV-AGT-01 | `apps/core/src/api/entities_api/services/assistants_service.py` | Users an assistant is shared with may change or delete it. | `test_only_the_owner_reads_changes_shares_or_deletes_an_assistant` |
 | M-AGT-02 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | The protected playground assistant becomes manageable through ordinary user APIs. | `test_a_protected_assistant_is_reachable_only_by_its_owners_protected_key` |
 | M-AGT-03 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | A user may claim an id in the reserved playground namespace. | `test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved` |
-| M-AGT-04 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | A client-chosen assistant id may collide with an existing one. | `test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved` |
+| M-AGT-04 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | A client-chosen assistant id may collide with an existing one; the unique key's error answers it only as a server error. | `test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved` |
 | M-AGT-05 | INV-AGT-04 | `apps/core/src/api/entities_api/services/mcp_tool_config.py` | A generic assistant update may rewrite an MCP-managed tool. | `test_a_generic_update_never_alters_or_drops_mcp_managed_tools` |
 | M-AGT-06 | INV-AGT-05 | `apps/core/src/api/entities_api/services/assistants_service.py` | The Playground row is created with a plain None, which becomes the column default of 2048, so every Playground answer is capped and a thinking model can spend the cap before its first word. | `test_the_playground_assistant_starts_on_auto_max_tokens` |
 | M-AGT-07 | INV-AGT-05 | `apps/core/src/api/entities_api/services/assistants_service.py` | An assistant created on Auto explicitly is stored with the column default instead, so the cap that its owner declined is back. | `test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept` |
@@ -125,3 +125,5 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AGT07-02 | INV-AGT-07 | `apps/core/src/api/entities_api/services/assistants_service.py` | A mistyped id removes the shares the list meant to keep. | `test_a_share_list_is_taken_whole_or_not_at_all` |
 | M-AGT07-03 | INV-AGT-07 | `apps/core/src/api/entities_api/services/assistants_service.py` | A list of stores is accepted and nothing keeps it. | `test_a_store_list_is_refused_and_never_dropped` |
 | M-AGT07-04 | INV-AGT-07 | `packages/common/src/projectdavid_common/schemas/assistants_schema.py` | The create schema takes a webhook and drops it. | `test_no_webhook_is_accepted_and_dropped` |
+| M-AGT03-01 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | Two accounts create under one id at once, and the second is answered by the database's error. | `test_two_create_an_assistant_under_one_id[two accounts]` |
+| M-AGT03-02 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | Two identical shares take no turns, and the second ends in the unique key's error. | `test_a_share_asked_for_twice_is_held_once` |

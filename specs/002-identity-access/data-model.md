@@ -35,10 +35,10 @@ before and after their write (INV-IAM-04). Provisioning reads the receipt itself
 | `prefix` | 8-character lookup prefix | lookup only; never proof of possession; a key begins `ea_`, a read-only one `ro_` |
 | `hashed_key` | bcrypt hash of the full secret | the only stored form of the secret (INV-IAM-01) |
 | `user_id` | owner | resolved by authentication (INV-IAM-02) |
-| `is_active`, `expires_at` | revocation and expiry | admission requires active and unexpired (INV-IAM-02); `expires_at` is now plus the lifetime in days that the request names (at least 1; no upper bound, task T028), or empty for a key that never expires |
+| `is_active`, `expires_at` | revocation and expiry | admission requires active and unexpired (INV-IAM-02); `expires_at` is now plus the lifetime in days that the request names (from 1 to 36500, else 422), or empty for a key that never expires |
 | `is_protected` | platform service key | outside self-service management (INV-IAM-03); set only by the administrator route |
 | `key_name` (at most 100 characters), `created_at` | descriptive | |
-| `last_used_at` | published by the key routes | never written (task T029); revoking sets it empty |
+| `last_used_at` | published by the key routes | the last admitted request, written by the admission at most every five minutes, in a transaction of its own (T029); a refused request and a failed write leave it; revoking keeps it |
 
 Admission (`get_api_key`): find by prefix, verify the full secret against the hash, require
 active and unexpired, require no erasure receipt for the owner, resolve the owner.

@@ -63,9 +63,10 @@ unique constraint on `scratchpads`. Mutant M-CNV-11 removes both.
 
 **Working data** (from dev at e0e16e4, no entity of its own; `cache/scratchpad_cache.py`): the
 `content` string and the ledger of `entries` live in Redis as `scratchpad:<owner>:<id>:content` and
-`:entries`, for `REDIS_SCRATCHPAD_TTL_SECONDS` (86400) after the last write; no size limit. Deep
+`:entries`, for `REDIS_SCRATCHPAD_TTL_SECONDS` (86400) after the last write. The content holds at
+most 100 000 characters, one entry at most 20 000 and the ledger at most 500 entries. Deep
 Research still writes a notebook under `scratchpad:<thread id>:notebook`. Deleting the scratchpad
-purges the first two; deleting the thread cascades to the row and leaves the keys to their TTL.
+purges the first two; deleting the thread cascades to the row and purges all three.
 
 ## Routes (from dev at e0e16e4)
 

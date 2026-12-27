@@ -7,6 +7,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+#: Characters that the body of a Scratchpad and one entry of its ledger take at most.
+SCRATCHPAD_CONTENT_MAX = 100_000
+SCRATCHPAD_ENTRY_MAX = 20_000
+
 
 class ScratchpadCreate(BaseModel):
     """Create the single Scratchpad associated with an owned Thread."""
@@ -68,7 +72,7 @@ __all__ = [
 class ScratchpadContentUpdate(BaseModel):
     """Replace the mutable working body for a Scratchpad."""
 
-    content: str
+    content: str = Field(..., max_length=SCRATCHPAD_CONTENT_MAX)
 
     model_config = ConfigDict(extra="forbid")
 
@@ -86,7 +90,7 @@ class ScratchpadContentRead(BaseModel):
 class ScratchpadEntryCreate(BaseModel):
     """Append one immutable entry to a Scratchpad ledger."""
 
-    content: str = Field(..., min_length=1)
+    content: str = Field(..., min_length=1, max_length=SCRATCHPAD_ENTRY_MAX)
 
     model_config = ConfigDict(extra="forbid")
 

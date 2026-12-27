@@ -462,7 +462,9 @@ maintainer's review of 2026-12-17:**
   the migration tool's configuration carried stays in the history of this repository and in the
   published releases of the common package (D16, GAP-37). Rotating it belongs to whoever owns the
   database; nothing in this change can do it.
-- **M12. The SDK.** Key creation takes the optional parameter `read_only`; the SDK does not send it.
+- **M12. The SDK.** Key creation takes the optional parameter `read_only`; the SDK sends it
+  (`client.keys.create_key(..., read_only=True)`) since T041, and revokes what it gets back if
+  that is not a read-only key.
   Adding a method or an argument is a release of the SDK.
 - **M13. The common package's webhook fields and reserved names.** Removing the two webhook fields
   from the Assistant schemas, or reserving the orchestration names there as well, are releases of

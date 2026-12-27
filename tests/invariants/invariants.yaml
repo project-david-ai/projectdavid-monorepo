@@ -545,7 +545,10 @@ invariants:
     kind: aggregate
     context: agent
     aggregate: Assistant
-    rule: Assistant ids are unique and the playground id namespace is reserved.
+    rule: >-
+      Assistant ids are unique and the playground id namespace is reserved. Two requests that
+      arrive together are answered as if one had come after the other: an id that the first took
+      is refused to the second, and a share that both ask for is held once.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/assistants_service.py::AssistantService
