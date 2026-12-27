@@ -1081,6 +1081,7 @@ def test_a_download_link_reaches_no_trace(db, monkeypatch, signing, capsys, capl
         InMemorySpanExporter,
     )
     from src.api.entities_api.observability import tracing
+    monkeypatch.delenv("OTEL_SDK_DISABLED", raising=False)  # this test reads the spans
     exporter = InMemorySpanExporter()
     monkeypatch.setattr(tracing, "OTLPSpanExporter", lambda: exporter)
     monkeypatch.setattr(tracing, "BatchSpanProcessor", SimpleSpanProcessor)
