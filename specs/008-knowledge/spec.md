@@ -20,7 +20,7 @@ that index them and the ingestion pipeline between the two. It takes the owner a
 fence from Identity and access ([002](../002-identity-access/spec.md)), supplies attachments to
 Conversation ([003](../003-conversation/spec.md)) and retrieval to Run execution
 ([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-KNW-01` to
-`INV-KNW-12` and the process invariants `PI-08` and `PI-10` in
+`INV-KNW-13` and the process invariants `PI-08` and `PI-10` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_knowledge.py`. Where the code does not keep a rule, the rule still stands
 and the shortfall is a registered gap. The requirements FR-008 to FR-019 and the gap ids GAP-180
@@ -312,7 +312,7 @@ funded metering, and account erasure settles the storage account first.
   owner and per request (stores, files and bytes, the size of an upload and of a download held in
   memory, the stores one call searches) by limits that an operator can set and that have safe
   defaults, and the cost of one search or one upload MUST NOT grow with everything already stored.
-  GAP-186 and GAP-187.
+  INV-KNW-11 to INV-KNW-13 (GAP-186, closed 2026-12-27) and GAP-187.
 - **FR-018** (shadow inventory): With `VECTOR_INVENTORY_SHADOW=1`, each publication, detach,
   suspension, resumption and expiry of vector content MUST be recorded as an append-only event
   with its byte change, in the transaction that changes the state.

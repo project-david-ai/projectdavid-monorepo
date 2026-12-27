@@ -1873,6 +1873,22 @@ invariants:
     code:
       - apps/core/src/api/entities_api/services/ingestion/parse_process.py::parse_apart
       - apps/core/src/api/entities_api/services/ingestion/lifecycle.py::due_candidates
+  - id: INV-KNW-13
+    kind: aggregate
+    context: knowledge
+    aggregate: File
+    rule: >-
+      What one owner stores is bounded and a read does not take its size into memory: an upload
+      beyond FILE_MAX_UPLOAD_BYTES is a 413 and one that would take its owner past the files or
+      bytes allowed a 409, before anything is stored; an owner at VECTOR_STORE_MAX_PER_OWNER gets
+      no further store and no collection; a download is read as it is sent, and a file above
+      FILE_BASE64_MAX_BYTES is not sent as base64.
+    status: enforced
+    code:
+      - packages/services/src/projectdavid_services/services/file_service.py::upload_file
+      - packages/services/src/projectdavid_services/services/file_service.py::get_file_with_metadata
+      - apps/core/src/api/entities_api/routers/vectors_router.py::create_vector_store
+      - apps/core/src/api/entities_api/routers/files_router.py::get_file_as_base64
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate

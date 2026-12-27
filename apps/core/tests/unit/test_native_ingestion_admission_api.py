@@ -276,6 +276,7 @@ def test_http_create_persists_native_model(state, monkeypatch):
     routes = import_module("src.api.entities_api.routers.vectors_router")
     service = Mock()
     service.get_vector_store_by_id.return_value = None
+    service.count_stores.return_value = 0
     monkeypatch.setattr(routes, "VectorStoreDBService", lambda _: service)
     monkeypatch.setattr(routes, "require_mutable_user", Mock())
     runtime = Mock()

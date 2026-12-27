@@ -250,6 +250,7 @@ def test_http_create_passes_physical_name_not_public_id(monkeypatch):
     routes = import_module("src.api.entities_api.routers.vectors_router")
     service = Mock()
     service.get_vector_store_by_id.return_value = None
+    service.count_stores.return_value = 0
     runtime = Mock()
     monkeypatch.setattr(routes, "VectorStoreDBService", lambda _: service)
     monkeypatch.setattr(routes, "get_vector_runtime", lambda: runtime)

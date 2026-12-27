@@ -10,6 +10,7 @@ import time
 from typing import List, Optional
 
 from projectdavid_common import UtilsInterface, ValidationInterface
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -163,6 +164,18 @@ class VectorStoreDBService:
             .first()
         )
         return StoreRead.model_validate(store) if store else None
+
+    def count_stores(self, user_id: str) -> int:
+        """The stores of ``user_id`` that are not deleted."""
+        return (
+            self.db.query(func.count(VectorStore.id))
+            .filter(
+                VectorStore.user_id == user_id,
+                VectorStore.status != StatusEnum.deleted,
+                VectorStore.deleted_at.is_(None),
+            )
+            .scalar()
+        )
 
     def get_stores_by_user(
         self, user_id: str

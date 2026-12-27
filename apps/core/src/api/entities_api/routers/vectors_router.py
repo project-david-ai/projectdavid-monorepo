@@ -88,6 +88,11 @@ log = UtilsInterface.LoggingUtility()
 
 
 @lru_cache(maxsize=1)
+def max_stores_per_owner() -> int:
+    value = os.getenv("VECTOR_STORE_MAX_PER_OWNER", "").strip()
+    return int(value) if value.isdigit() and int(value) > 0 else 100
+
+
 def get_vector_runtime():
     return VectorStoreManager()
 
@@ -192,6 +197,12 @@ def create_vector_store(
     service = VectorStoreDBService(db)
     if service.get_vector_store_by_id(data.shared_id) is not None:
         raise HTTPException(status_code=409, detail="Vector store already exists.")
+    # Each store is a collection of the vector database (specs/008-knowledge, FR-017).
+    if service.count_stores(owner_id) >= max_stores_per_owner():
+        raise HTTPException(
+            status_code=409,
+            detail="Vector store limit reached: delete a vector store first.",
+        )
     runtime = get_vector_runtime()
     collection_name = new_collection_name()
     log.info("Allocating collection %s for store %s", collection_name, data.shared_id)

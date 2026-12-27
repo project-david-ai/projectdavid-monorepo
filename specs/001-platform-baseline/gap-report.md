@@ -542,6 +542,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-197 | medium | closed 2026-12-26 | VI | INV-GWY-04 | A bound of the egress plane reached the model as a refused address, or as a class name |
 | GAP-198 | medium | closed 2026-12-26 | XI | INV-AUT-02 | The dispatcher routed three names that neither the registry nor its proof knew |
 | GAP-189 | medium | closed 2026-12-27 | XII | INV-KNW-10 | Some names could not be stored or sent and answered 500 |
+| GAP-186 | medium | closed 2026-12-27 | XII | INV-KNW-11, INV-KNW-12, INV-KNW-13 | Nothing bounded what one owner stores, what one search costs or what one document holds |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -3988,6 +3989,13 @@ The storage key held the client's file name, and the download header held it as 
 refuses some characters and a file system a long name, so an upload answered 500, and a name outside
 Latin-1 could not be put in a header. The key is now the file's id with a sanitised end of the name,
 a name longer than its column is refused, and a download encodes the real name (RFC 5987).
+
+### GAP-186: Unbounded storage, search and ingestion (closed)
+
+Nothing limited the stores or bytes of an owner, the stores one search call searched or the time and
+memory of one document, and a download held the whole object in memory. Each now has a limit with a
+default that an operator can set, downloads are read as they are sent, each document is parsed in a
+bounded child process and owners with files due take turns.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

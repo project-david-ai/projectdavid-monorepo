@@ -5,6 +5,7 @@ Samba is replaced by an in-memory stand-in and the signing secret is generated a
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import importlib
 import io
@@ -938,6 +939,108 @@ def test_a_process_that_does_not_hold_its_lock_records_no_work(db, make, session
 
     assert _records(session_factory) == []
     assert state.worker.writer.written == []
+
+
+# ---------------------------------------------------- what one owner stores (INV-KNW-13)
+
+
+def _upload(db, owner, size, name="notes.txt"):
+    from starlette.datastructures import Headers, UploadFile
+
+    sent = UploadFile(
+        file=io.BytesIO(b"x" * size),
+        filename=name,
+        headers=Headers({"content-type": "text/plain"}),
+    )
+    return outcome(
+        upload_file_endpoint,
+        purpose="assistants",
+        file=sent,
+        db=db,
+        auth_key=principal(owner.id),
+    )
+
+
+@pytest.fixture
+def local_storage(monkeypatch, tmp_path):
+    monkeypatch.setenv("STORAGE_BACKEND", "local")
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(tmp_path))
+
+
+@pytest.mark.invariant("INV-KNW-13")
+def test_what_one_owner_stores_is_bounded(
+    db, make, files, local_storage, monkeypatch
+):
+    from unittest.mock import MagicMock
+
+    from src.api.entities_api.routers.files_router import get_file_as_base64
+
+    vectors_router = importlib.import_module(
+        "src.api.entities_api.routers.vectors_router"
+    )
+
+    owner, other = make.user(), make.user()
+    monkeypatch.setenv("FILE_MAX_UPLOAD_BYTES", "10")
+    assert _upload(db, owner, 11)[0] == 413
+    status, held = _upload(db, owner, 10)
+    assert status is None
+    monkeypatch.setenv("FILE_MAX_COUNT_PER_OWNER", "1")
+    assert _upload(db, owner, 1)[0] == 409
+    assert _upload(db, other, 1)[0] is None
+    monkeypatch.setenv("FILE_MAX_COUNT_PER_OWNER", "100")
+    monkeypatch.setenv("FILE_MAX_BYTES_PER_OWNER", "15")
+    assert _upload(db, owner, 6)[0] == 409
+    assert _upload(db, owner, 5)[0] is None
+
+    monkeypatch.setenv("FILE_BASE64_MAX_BYTES", "9")
+    status, _ = outcome(
+        get_file_as_base64, held.id, db=db, auth_key=principal(owner.id)
+    )
+    assert status == 413
+
+    runtime = MagicMock()
+    monkeypatch.setattr(vectors_router, "get_vector_runtime", lambda: runtime)
+    monkeypatch.setenv("VECTOR_STORE_MAX_PER_OWNER", "1")
+
+    def create(name):
+        data = vectors_router.StoreCreate(
+            shared_id=name, name=name, vector_size=4, distance_metric="COSINE"
+        )
+        return outcome(
+            vectors_router.create_vector_store,
+            data,
+            owner_id=None,
+            db=db,
+            auth_key=principal(owner.id),
+        )[0]
+
+    assert create("vs_first") is None
+    assert create("vs_second") == 409
+    assert runtime.create_store.call_count == 1
+
+
+@pytest.mark.invariant("INV-KNW-13")
+def test_a_download_reads_the_object_as_it_sends_it(
+    db, make, files, local_storage, signing, monkeypatch
+):
+    from projectdavid_services.storage.local_backend import LocalStorageBackend
+
+    owner = make.user()
+    status, stored = _upload(db, owner, 3_000_000)
+    assert status is None
+
+    def whole(self, key):
+        raise AssertionError("the object was read whole")
+
+    monkeypatch.setattr(LocalStorageBackend, "get_bytes", whole)
+    _, minted = _mint(db, owner, stored.id)
+    answered = download_file(db=db, **_params(minted["signed_url"]))
+
+    async def sent():
+        return [len(chunk) async for chunk in answered.body_iterator]
+
+    chunks = asyncio.run(sent())
+    assert sum(chunks) == 3_000_000 and len(chunks) > 1
 
 
 # ------------------------------------------------ one document, one owner (INV-KNW-12)

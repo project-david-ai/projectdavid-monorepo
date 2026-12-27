@@ -64,6 +64,11 @@ SHOWN_TYPES = frozenset(
 SHOWN_POLICY = "default-src 'none'; sandbox"
 
 
+def _max_base64_bytes() -> int:
+    value = os.getenv("FILE_BASE64_MAX_BYTES", "").strip()
+    return int(value) if value.isdigit() and int(value) > 0 else 32 * 1024 * 1024
+
+
 def _content_disposition(kind: str, name: str) -> str:
     """``Content-Disposition`` for a name in any script: a header of ASCII, with the real name
     encoded beside a plain one where the two differ (RFC 5987)."""
@@ -581,7 +586,15 @@ def get_file_as_base64(
         file_id,
     )
 
-    b64 = FileService(db).get_file_as_base64(
+    service = FileService(db)
+    # The whole object, and a third more as text, is held to answer this: a larger one is
+    # fetched by a download link, which streams it.
+    record = service.get_file_by_id(file_id, user_id=user_id)
+    if record and record["bytes"] > _max_base64_bytes():
+        raise HTTPException(
+            413, "The file is too large to send as base64: use a download link."
+        )
+    b64 = service.get_file_as_base64(
         file_id,
         user_id=user_id,
     )

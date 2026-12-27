@@ -5394,3 +5394,34 @@ gaps:
       filename* beside a plain name where the two differ.
     regression_tests:
       - test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused
+
+  - id: GAP-186
+    severity: medium
+    status: closed
+    title: Nothing bounded what one owner stores, what one search costs or what one document holds
+    invariants: [INV-KNW-11, INV-KNW-12, INV-KNW-13]
+    observed:
+      - packages/services/src/projectdavid_services/services/file_service.py::upload_file
+      - apps/core/src/api/entities_api/routers/vectors_router.py::create_vector_store
+      - apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::handle_file_search
+      - apps/core/src/api/entities_api/services/ingestion/worker.py::run_candidate
+    impact: >-
+      An owner could create any number of stores and upload any number of bytes, one search could
+      hold the single encoder for every store named, a download held the whole object, and one
+      slow document or one owner's backlog held every other owner's ingestion.
+    remediation: >-
+      Bound stores, files, bytes and the stores of a search per owner and per call, stream
+      downloads, parse each document in a bounded process and take owners in turn.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 008 T030, T031, T032). Limits with defaults refuse with a 4xx,
+      downloads stream, a query is encoded once per model, each document is parsed in a child with
+      a time and a memory limit, and owners take turns.
+    regression_tests:
+      - test_knowledge.py::test_what_one_owner_stores_is_bounded
+      - test_knowledge.py::test_a_download_reads_the_object_as_it_sends_it
+      - test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores
+      - test_tooling.py::test_the_stores_of_one_search_cost_one_encoding
+      - test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other
+      - test_knowledge.py::test_a_parser_has_a_bounded_memory
+      - test_knowledge.py::test_ingestion_takes_owners_in_turn

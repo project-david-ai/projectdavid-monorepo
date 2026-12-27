@@ -11,11 +11,11 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 12 | 0 | 0 | 12 |
+| aggregate | 13 | 0 | 0 | 13 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 14 | 0 | 0 | 14 |
+| **all** | 15 | 0 | 0 | 15 |
 
-31 test functions prove them, 0 open gaps touch them (9 closed) and 52 mutants are required to be killed.
+33 test functions prove them, 0 open gaps touch them (10 closed) and 56 mutants are required to be killed.
 
 ## Verify
 
@@ -140,6 +140,7 @@ One file_search searches at most FILE_SEARCH_MAX_STORES vector stores (10) and e
 
 - Code: `apps/core/src/api/entities_api/services/file_search_limits.py::refuse_too_many_stores`, `apps/core/src/api/entities_api/services/ingestion/text_search.py::query_text_store`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::handle_file_search`
 - Tests: `test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores`, `test_tooling.py::test_the_stores_of_one_search_cost_one_encoding`
+- Closed gaps: GAP-186 (medium)
 - Mutants: M-KNW11-01 to M-KNW11-03
 
 ### INV-KNW-12: aggregate IngestionWork, enforced
@@ -148,7 +149,17 @@ One document does not stop ingestion for everyone: each is parsed in a process o
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/parse_process.py::parse_apart`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py::due_candidates`
 - Tests: `test_knowledge.py::test_a_parser_has_a_bounded_memory`, `test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other`, `test_knowledge.py::test_ingestion_takes_owners_in_turn`
+- Closed gaps: GAP-186 (medium)
 - Mutants: M-KNW12-01 to M-KNW12-04
+
+### INV-KNW-13: aggregate File, enforced
+
+What one owner stores is bounded and a read does not take its size into memory: an upload beyond FILE_MAX_UPLOAD_BYTES is a 413 and one that would take its owner past the files or bytes allowed a 409, before anything is stored; an owner at VECTOR_STORE_MAX_PER_OWNER gets no further store and no collection; a download is read as it is sent, and a file above FILE_BASE64_MAX_BYTES is not sent as base64.
+
+- Code: `packages/services/src/projectdavid_services/services/file_service.py::upload_file`, `packages/services/src/projectdavid_services/services/file_service.py::get_file_with_metadata`, `apps/core/src/api/entities_api/routers/vectors_router.py::create_vector_store`, `apps/core/src/api/entities_api/routers/files_router.py::get_file_as_base64`
+- Tests: `test_knowledge.py::test_a_download_reads_the_object_as_it_sends_it`, `test_knowledge.py::test_what_one_owner_stores_is_bounded`
+- Closed gaps: GAP-186 (medium)
+- Mutants: M-KNW13-01 to M-KNW13-04
 
 ## Gaps
 
@@ -169,6 +180,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-183 | medium | INV-KNW-08 | A download link ran a tenant's or a model's file on the API's origin | Closed 2026-12-26 (spec 008 T028). Only PNG, JPEG, GIF, WebP, PDF and plain text are sent inline; every other file is an attachment; an inline answer other than a PDF carries Content-Security-Policy default-src 'none'; sandbox. A Markdown or code file now downloads instead of opening. | `test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin` |
 | GAP-184 | medium | INV-KNW-09 | Download links were written to traces and to the proxy's access log | Closed 2026-12-26 (spec 008 T029). The download route gets no span, the three shipped nginx.conf turn their access log off for it, and the route's print and error-level lines are gone. A runtime that already has its own nginx.conf keeps it: its operator adds the same lines. | `test_knowledge.py::test_a_download_link_reaches_no_trace`, `test_knowledge.py::test_no_shipped_proxy_writes_a_download_link_to_its_access_log` |
 | GAP-189 | medium | INV-KNW-10 | Some names could not be stored or sent and answered 500 | Closed 2026-12-27 (spec 008 T035). The key keeps only letters, digits, dot, underscore and hyphen of the end of the name, a name over 256 characters is a 400, and a download sends filename* beside a plain name where the two differ. | `test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused` |
+| GAP-186 | medium | INV-KNW-11, INV-KNW-12, INV-KNW-13 | Nothing bounded what one owner stores, what one search costs or what one document holds | Closed 2026-12-27 (spec 008 T030, T031, T032). Limits with defaults refuse with a 4xx, downloads stream, a query is encoded once per model, each document is parsed in a child with a time and a memory limit, and owners take turns. | `test_knowledge.py::test_what_one_owner_stores_is_bounded`, `test_knowledge.py::test_a_download_reads_the_object_as_it_sends_it`, `test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores`, `test_tooling.py::test_the_stores_of_one_search_cost_one_encoding`, `test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other`, `test_knowledge.py::test_a_parser_has_a_bounded_memory`, `test_knowledge.py::test_ingestion_takes_owners_in_turn` |
 
 ## Required mutants
 
@@ -226,5 +238,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW12-02 | INV-KNW-12 | `apps/core/src/api/entities_api/services/ingestion/parse_process.py` | The operator's time limit is not read, so a parser holds the worker far longer. | `test_a_parser_that_never_returns_fails_its_file_and_holds_no_other` |
 | M-KNW12-03 | INV-KNW-12 | `apps/core/src/api/entities_api/services/ingestion/parse_process.py` | A document takes all of the host's memory. | `test_a_parser_has_a_bounded_memory` |
 | M-KNW12-04 | INV-KNW-12 | `apps/core/src/api/entities_api/services/ingestion/lifecycle.py` | One owner's backlog is processed before anyone else's file. | `test_ingestion_takes_owners_in_turn` |
+| M-KNW13-01 | INV-KNW-13 | `packages/services/src/projectdavid_services/services/file_service.py` | An owner uploads any size and any amount. | `test_what_one_owner_stores_is_bounded` |
+| M-KNW13-02 | INV-KNW-13 | `apps/core/src/api/entities_api/routers/vectors_router.py` | An owner creates any number of collections. | `test_what_one_owner_stores_is_bounded` |
+| M-KNW13-03 | INV-KNW-13 | `apps/core/src/api/entities_api/routers/files_router.py` | One request holds a large file and its text in memory. | `test_what_one_owner_stores_is_bounded` |
+| M-KNW13-04 | INV-KNW-13 | `packages/services/src/projectdavid_services/services/file_service.py` | A download holds the whole object in memory. | `test_a_download_reads_the_object_as_it_sends_it` |
 | M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |

@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 249 | 1 | 0 | 250 |
+| aggregate | 250 | 1 | 0 | 251 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 278 | 2 | 0 | 280 |
+| **all** | 279 | 2 | 0 | 281 |
 
-1555 test functions prove them, 200 gaps are registered (3 open, 197 closed) and 3563 mutants are required to be killed.
+1557 test functions prove them, 201 gaps are registered (3 open, 198 closed) and 3567 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1073,6 +1073,7 @@ One file_search searches at most FILE_SEARCH_MAX_STORES vector stores (10) and e
 
 - Code: `apps/core/src/api/entities_api/services/file_search_limits.py::refuse_too_many_stores`, `apps/core/src/api/entities_api/services/ingestion/text_search.py::query_text_store`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::handle_file_search`
 - Tests: `test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores`, `test_tooling.py::test_the_stores_of_one_search_cost_one_encoding`
+- Closed gaps: GAP-186 (medium)
 - Mutants: M-KNW11-01 to M-KNW11-03
 
 ### INV-KNW-12: aggregate IngestionWork, enforced
@@ -1081,7 +1082,17 @@ One document does not stop ingestion for everyone: each is parsed in a process o
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/parse_process.py::parse_apart`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py::due_candidates`
 - Tests: `test_knowledge.py::test_a_parser_has_a_bounded_memory`, `test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other`, `test_knowledge.py::test_ingestion_takes_owners_in_turn`
+- Closed gaps: GAP-186 (medium)
 - Mutants: M-KNW12-01 to M-KNW12-04
+
+### INV-KNW-13: aggregate File, enforced
+
+What one owner stores is bounded and a read does not take its size into memory: an upload beyond FILE_MAX_UPLOAD_BYTES is a 413 and one that would take its owner past the files or bytes allowed a 409, before anything is stored; an owner at VECTOR_STORE_MAX_PER_OWNER gets no further store and no collection; a download is read as it is sent, and a file above FILE_BASE64_MAX_BYTES is not sent as base64.
+
+- Code: `packages/services/src/projectdavid_services/services/file_service.py::upload_file`, `packages/services/src/projectdavid_services/services/file_service.py::get_file_with_metadata`, `apps/core/src/api/entities_api/routers/vectors_router.py::create_vector_store`, `apps/core/src/api/entities_api/routers/files_router.py::get_file_as_base64`
+- Tests: `test_knowledge.py::test_a_download_reads_the_object_as_it_sends_it`, `test_knowledge.py::test_what_one_owner_stores_is_bounded`
+- Closed gaps: GAP-186 (medium)
+- Mutants: M-KNW13-01 to M-KNW13-04
 
 ## Tool integration and outbound network (`tooling`)
 
@@ -2537,4 +2548,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 197 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 198 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

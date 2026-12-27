@@ -505,3 +505,43 @@ mutants:
     tests:
       - "test_knowledge.py::test_ingestion_takes_owners_in_turn"
     rationale: "One owner's backlog is processed before anyone else's file."
+
+  - id: M-KNW13-01
+    invariant: INV-KNW-13
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "                self._require_room(request.user_id, file_size)\n"
+        replace: "                pass\n"
+    tests:
+      - "test_knowledge.py::test_what_one_owner_stores_is_bounded"
+    rationale: "An owner uploads any size and any amount."
+
+  - id: M-KNW13-02
+    invariant: INV-KNW-13
+    file: apps/core/src/api/entities_api/routers/vectors_router.py
+    edits:
+      - find: "    if service.count_stores(owner_id) >= max_stores_per_owner():\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_knowledge.py::test_what_one_owner_stores_is_bounded"
+    rationale: "An owner creates any number of collections."
+
+  - id: M-KNW13-03
+    invariant: INV-KNW-13
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "    if record and record[\"bytes\"] > _max_base64_bytes():\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_knowledge.py::test_what_one_owner_stores_is_bounded"
+    rationale: "One request holds a large file and its text in memory."
+
+  - id: M-KNW13-04
+    invariant: INV-KNW-13
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "            chunks = backend.open_stream(file_storage.storage_path)\n"
+        replace: "            chunks = iter([backend.get_bytes(file_storage.storage_path)])\n"
+    tests:
+      - "test_knowledge.py::test_a_download_reads_the_object_as_it_sends_it"
+    rationale: "A download holds the whole object in memory."
