@@ -30,6 +30,13 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.92.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.91.0...core-v1.92.0) (2026-12-27)
+
+
+### Features
+
+* **core:** workload identity and metadata isolation; Kimi cache on, change reading off by default ([e00dbba](https://github.com/project-david-ai/projectdavid-monorepo/commit/e00dbbaa0a5e9e029bd58df4293c5e44e05ebe45))
+
 ## [1.91.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.90.1...core-v1.91.0) (2026-12-27)
 
 
