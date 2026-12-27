@@ -419,11 +419,12 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   Verified: read. [done 2026-12-27: INV-RUN-19; a third pass of the thread purge
   (`services/research_cleanup.py`), 24 hours after the runs ended; `test_run_execution.py`; M-RUN19-01
   to M-RUN19-06]
-- [ ] T080 LOW [US9] The NVIDIA and ServiceNow workers take web access from `decision_telemetry`
+- [X] T080 LOW [US9] The NVIDIA and ServiceNow workers take web access from `decision_telemetry`
   (`orchestration/workers/base_workers/nvidia_base.py:151`,
   `DEPRECATED_service_now_base.py:153`): web tools are offered in the prompt to an Assistant that did not
   opt in, and each use is refused. Done when: they read `web_access` as the other workers do, with a test
-  per INV-AUT-09 of 015 (contradicts). Verified: read.
+  per INV-AUT-09 of 015 (contradicts). Verified: read. [done
+  2026-12-27: they read `web_access`; `test_run_execution.py`; M-AUT09-05, M-AUT09-06]
 - [ ] T081 LOW [US5] The Ollama call has no read timeout (`clients/ollama_client.py:244`, `timeout=None`): a
   server that stops answering holds the run `in_progress` until its owner cancels it. Done when: the call
   has a read timeout that an operator can set and a silent server fails the run with its reason, per FR-015

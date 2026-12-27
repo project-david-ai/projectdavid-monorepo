@@ -149,7 +149,7 @@ class NvidiaBaseWorker(
             self._run_user_id = self._batfish_owner_user_id = run.user_id
             agent_mode_setting = self.assistant_config.get("agent_mode", False)
             decision_telemetry = self.assistant_config.get("decision_telemetry", True)
-            web_access_setting = self.assistant_config.get("decision_telemetry", False)
+            web_access_setting = self.assistant_config.get("web_access", False)
 
             LOG.debug(
                 f"Test_cache -> Agent: {agent_mode_setting}, Telemetry: {decision_telemetry}"

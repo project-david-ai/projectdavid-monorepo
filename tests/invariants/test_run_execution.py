@@ -1449,3 +1449,27 @@ def test_the_thread_purge_removes_what_research_left(db, make, monkeypatch):
     purge.run_cycle()
 
     assert _left(db, tree) == set()
+
+
+@pytest.mark.invariant("INV-AUT-09")
+@pytest.mark.parametrize("web_access", [False, True])
+@pytest.mark.parametrize("kind", ["nvidia", "servicenow"])
+def test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in(
+    db, make, monkeypatch, kind, web_access
+):
+    """The NVIDIA and ServiceNow workers read ``decision_telemetry`` for web access, so the
+    prompt offered web tools that each call of was then refused."""
+    made = replies.condensing._bundle
+
+    def bundle(*args, **kwargs):
+        own = made(*args, **kwargs)
+        own.assistant.decision_telemetry = True
+        own.assistant.web_access = web_access
+        return own
+
+    monkeypatch.setattr(replies.condensing, "_bundle", bundle)
+
+    seen = replies.play(db, make, monkeypatch, kind, [], coding=False)
+
+    system = seen.calls[0]["messages"][0]["content"]
+    assert ("perform_web_search" in system) is web_access

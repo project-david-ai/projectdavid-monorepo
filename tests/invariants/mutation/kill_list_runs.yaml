@@ -769,3 +769,22 @@ mutants:
         replace: "        finding = reconciler.reconcile_terminal(actor.id, dry_run=True)\n"
     tests: ["test_run_execution.py::test_the_temporary_assistants_and_worker_threads_of_ended_research_go"]
     rationale: A supervisor whose Run ended away from its engine is never retired, so it stays.
+
+  # ------------------------------------------------------- INV-AUT-09: web tools on opt-in
+  - id: M-AUT09-05
+    invariant: INV-AUT-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
+    edits:
+      - find: "            web_access_setting = self.assistant_config.get(\"web_access\", False)\n"
+        replace: "            web_access_setting = self.assistant_config.get(\"decision_telemetry\", False)\n"
+    tests: ["test_run_execution.py::test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in[nvidia-False]"]
+    rationale: The NVIDIA worker offers web tools to an Assistant that did not opt in.
+
+  - id: M-AUT09-06
+    invariant: INV-AUT-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py
+    edits:
+      - find: "            web_access_setting = self.assistant_config.get(\"web_access\", False)\n"
+        replace: "            web_access_setting = self.assistant_config.get(\"decision_telemetry\", False)\n"
+    tests: ["test_run_execution.py::test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in[servicenow-False]"]
+    rationale: The ServiceNow worker offers web tools to an Assistant that did not opt in.

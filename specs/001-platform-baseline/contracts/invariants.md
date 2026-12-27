@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 274 | 2 | 0 | 276 |
 
-1536 test functions prove them, 196 gaps are registered (3 open, 193 closed) and 3534 mutants are required to be killed.
+1537 test functions prove them, 196 gaps are registered (3 open, 193 closed) and 3536 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1680,8 +1680,8 @@ Every route authenticates its caller or is on a closed list of open routes. The 
 A function that a consumer or an MCP integration provides runs only if the Assistant declared it. The call is authorised by the Assistant's function definitions and by nothing else (not by a platform tool type, not by another type that carries a function, not by the model's wording), and a malformed declaration authorises nothing. A refused call is answered to the model in fixed words that name only the tool, and nothing runs: no Action is created, no MCP executor is looked up, no call is handed to a client and the Run keeps its status. An Assistant whose declaration cannot be read authorises no call.
 
 - Code: `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_resolve_authorized_consumer_tool_names`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_handover_to_consumer`
-- Tests: `test_execution_authority.py::test_a_consumer_or_mcp_call_runs_only_when_the_assistant_declared_that_function`, `test_execution_authority.py::test_an_assistant_whose_declaration_cannot_be_read_gets_no_consumer_call_through`
-- Mutants: M-AUT09-01 to M-AUT09-04
+- Tests: `test_execution_authority.py::test_a_consumer_or_mcp_call_runs_only_when_the_assistant_declared_that_function`, `test_execution_authority.py::test_an_assistant_whose_declaration_cannot_be_read_gets_no_consumer_call_through`, `test_run_execution.py::test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in`
+- Mutants: M-AUT09-01 to M-AUT09-06
 
 ### INV-AUT-10: aggregate ExecutionBoundary, enforced
 

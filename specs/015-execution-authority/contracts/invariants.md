@@ -14,13 +14,13 @@ Aggregates: ToolAuthority, RunBookkeeping, ExecutionBoundary.
 | aggregate | 22 | 0 | 0 | 22 |
 | **all** | 22 | 0 | 0 | 22 |
 
-50 test functions prove them, 0 open gaps touch them (15 closed) and 114 mutants are required to be killed.
+51 test functions prove them, 0 open gaps touch them (15 closed) and 116 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_execution_authority.py test_execution_authority_boundaries.py test_outbound_gateway.py test_training.py
+python -m pytest test_execution_authority.py test_execution_authority_boundaries.py test_outbound_gateway.py test_run_execution.py test_training.py
 python mutation/run_kill_list.py --context authority
 python -m pytest test_registry.py
 ```
@@ -105,8 +105,8 @@ Every route authenticates its caller or is on a closed list of open routes. The 
 A function that a consumer or an MCP integration provides runs only if the Assistant declared it. The call is authorised by the Assistant's function definitions and by nothing else (not by a platform tool type, not by another type that carries a function, not by the model's wording), and a malformed declaration authorises nothing. A refused call is answered to the model in fixed words that name only the tool, and nothing runs: no Action is created, no MCP executor is looked up, no call is handed to a client and the Run keeps its status. An Assistant whose declaration cannot be read authorises no call.
 
 - Code: `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_resolve_authorized_consumer_tool_names`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_handover_to_consumer`
-- Tests: `test_execution_authority.py::test_a_consumer_or_mcp_call_runs_only_when_the_assistant_declared_that_function`, `test_execution_authority.py::test_an_assistant_whose_declaration_cannot_be_read_gets_no_consumer_call_through`
-- Mutants: M-AUT09-01 to M-AUT09-04
+- Tests: `test_execution_authority.py::test_a_consumer_or_mcp_call_runs_only_when_the_assistant_declared_that_function`, `test_execution_authority.py::test_an_assistant_whose_declaration_cannot_be_read_gets_no_consumer_call_through`, `test_run_execution.py::test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in`
+- Mutants: M-AUT09-01 to M-AUT09-06
 
 ### INV-AUT-10: aggregate ExecutionBoundary, enforced
 
@@ -365,3 +365,5 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AUT18-05 | INV-AUT-18 | `apps/core/src/api/entities_api/cli/docker_manager.py` | Core's setup tool stops generating SearxNG's key for a new deployment. | `test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file` |
 | M-AUT02-05 | INV-AUT-02 | `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py` | A conditional branch loses its condition, so every Assistant's function named explore starts explorer sub-runs under the caller's account. | `test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names`, `test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition` |
 | M-AUT02-06 | INV-AUT-02 | `apps/core/src/api/entities_api/services/tool_authority.py` | The registry's condition of invoke_skill is removed, so an Assistant's own function of that name runs the platform's handler. | `test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition` |
+| M-AUT09-05 | INV-AUT-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py` | The NVIDIA worker offers web tools to an Assistant that did not opt in. | `test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in[nvidia-False]` |
+| M-AUT09-06 | INV-AUT-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py` | The ServiceNow worker offers web tools to an Assistant that did not opt in. | `test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in[servicenow-False]` |
