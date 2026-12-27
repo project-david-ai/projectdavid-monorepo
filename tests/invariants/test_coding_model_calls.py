@@ -26,6 +26,7 @@ import importlib
 import json
 import re
 import ssl
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -1850,12 +1851,13 @@ def test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once(
     from src.api.entities_api.clients import managed_vision as mv
 
     monkeypatch.setattr(mv, "MAX_ESTIMATED_INPUT_TOKENS", 131_072)
+    # Only the bound is pinned: how a message is counted stays the module's own choice.
     monkeypatch.setattr(
         condensation,
         "VISION",
-        condensation.Measure(
-            condensation.vision_estimate,
-            131_072 // condensation.CHARS_PER_TOKEN - condensation.MIN_MARGIN,
+        replace(
+            condensation.VISION,
+            most=131_072 // condensation.CHARS_PER_TOKEN - condensation.MIN_MARGIN,
         ),
     )
     words = "Ж" * 3_000  # 18,000 bytes in a request, and 1,000 tokens where characters are counted
