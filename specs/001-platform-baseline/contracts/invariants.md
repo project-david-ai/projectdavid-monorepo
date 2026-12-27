@@ -1076,7 +1076,7 @@ One file_search searches at most FILE_SEARCH_MAX_STORES vector stores (10) and e
 - Closed gaps: GAP-186 (medium)
 - Mutants: M-KNW11-01 to M-KNW11-03
 
-### INV-KNW-12: aggregate IngestionWork, enforced
+### INV-KNW-12: aggregate File, enforced
 
 One document does not stop ingestion for everyone: each is parsed in a process of its own that has a bounded time and memory, whose failure fails that file alone, and the worker takes the owners who have files due in turn.
 
@@ -1238,7 +1238,7 @@ A web search goes to the deployment's metasearch service, which takes the words 
 - Tests: `test_tooling.py::test_core_builds_no_search_engine_address_from_a_models_words`
 - Mutants: M-TOL15-01
 
-### INV-TOL-16: aggregate ToolSettings, enforced
+### INV-TOL-16: aggregate WebRead, enforced
 
 Every setting that turns on charging for platform tools, names the contact for sec.gov or bounds the wait for a web search is listed, with its default and meaning, in each example environment file that the repository ships.
 

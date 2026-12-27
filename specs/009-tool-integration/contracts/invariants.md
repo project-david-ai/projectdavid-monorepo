@@ -168,7 +168,7 @@ A web search goes to the deployment's metasearch service, which takes the words 
 - Tests: `test_tooling.py::test_core_builds_no_search_engine_address_from_a_models_words`
 - Mutants: M-TOL15-01
 
-### INV-TOL-16: aggregate ToolSettings, enforced
+### INV-TOL-16: aggregate WebRead, enforced
 
 Every setting that turns on charging for platform tools, names the contact for sec.gov or bounds the wait for a web search is listed, with its default and meaning, in each example environment file that the repository ships.
 

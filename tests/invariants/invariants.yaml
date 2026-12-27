@@ -1864,7 +1864,7 @@ invariants:
   - id: INV-KNW-12
     kind: aggregate
     context: knowledge
-    aggregate: IngestionWork
+    aggregate: File
     rule: >-
       One document does not stop ingestion for everyone: each is parsed in a process of its own
       that has a bounded time and memory, whose failure fails that file alone, and the worker
@@ -2105,7 +2105,7 @@ invariants:
   - id: INV-TOL-16
     kind: aggregate
     context: tooling
-    aggregate: ToolSettings
+    aggregate: WebRead
     rule: >-
       Every setting that turns on charging for platform tools, names the contact for sec.gov or
       bounds the wait for a web search is listed, with its default and meaning, in each example

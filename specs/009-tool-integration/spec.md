@@ -281,7 +281,9 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
 - **FR-006** (web reads): Every request of a model-directed web read, its redirects and the
   page's own requests included, MUST pass the outbound policy, go to the address checked for
   its origin, and MUST NOT reach internal, loopback or metadata addresses. Invariant: PI-06
-  (enforced since GAP-04 was closed).
+  (enforced since GAP-04 was closed). A web search MUST go to the deployment's metasearch service,
+  which takes the words as a parameter; Core MUST build no search engine's address from a model's
+  words (INV-TOL-15).
 - **FR-007** (the log): No log line of Core MUST say what a Run searched the web for, which page it opened or
   what it looked for there, nor what a research worker noted and handed back, and of the address of an MCP
   server a line MUST hold the origin at most, a library's own lines included. Invariant: INV-TOL-06 (since
@@ -337,7 +339,9 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   at 4 MiB while it is read (`MCP_MAX_RESPONSE_BYTES`) and is asked for uncompressed, a compressed one is
   not read, and the tools of all pages are bounded at 4 MiB together (`MCP_MAX_TOOL_LIST_BYTES`);
   discovery also stops after 100 pages and at a repeated cursor. A call past the bound answers the model
-  with a fixed line and stores nothing of the response. Invariant: INV-TOL-11.
+  with a fixed line and stores nothing of the response. Invariant: INV-TOL-11. A list of tools that cannot
+  be used, such as one with duplicate or empty names, MUST be answered as the server's fault (502 with a
+  fixed text) on look-up and on attach (INV-TOL-14).
 - **FR-018** (a registration's life): An update MUST take only a name, a timeout and the enabled flag; a
   bearer token MUST be replaced only by its own route (409 for another authentication type or a shared
   credential); deletion MUST remove the attachments, their tool definitions and the credential that
