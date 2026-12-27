@@ -165,7 +165,7 @@ class ThreadsClient(BaseAPIClient):
         page = {k: v for k, v in (("limit", limit), ("after", after)) if v is not None}
         try:
             response = self.client.get(
-                f"/v1/threads/user/{user_id}", **({"params": page} if page else {})
+                f"/v1/threads/user/{user_id}", params=page or None
             )
             response.raise_for_status()
             # backend returns JSON array directly, e.g. ["t1","t2"]
