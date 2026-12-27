@@ -4,7 +4,7 @@ A settlement or a release that failed, and a row that a dead process left pendin
 finished later from the row (daemons/reconcile_tool_invocations.py).
 
 Revision ID: 7c49b44fd8b6
-Revises: d4e7f8a9b102
+Revises: 8d41b6c0f2a9
 """
 
 import sqlalchemy as sa
@@ -12,7 +12,7 @@ from alembic import op
 from sqlalchemy.dialects.mysql import BIGINT
 
 revision = "7c49b44fd8b6"
-down_revision = "d4e7f8a9b102"
+down_revision = "8d41b6c0f2a9"
 branch_labels = None
 depends_on = None
 
