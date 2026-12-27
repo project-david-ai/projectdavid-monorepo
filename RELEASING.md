@@ -158,7 +158,9 @@ patch release changes nothing, and nothing moves until the base Compose files pr
 `deploy-core.yml` runs after a Release run on `main`, or by hand for one, when
 `CORE_DEPLOY_ENABLED` is `true`, in the `core-production` environment. It deploys a Core release by
 the image digests that `core-verified` recorded, so only a release of the candidate flow can be
-deployed this way. The workflow and `tools/deploy/` say what it does.
+deployed this way. The workflow and `tools/deploy/` say what it does. Before it changes anything, it
+reports what the sandbox's container boundary lacks on the host (`Sandbox boundary: …` in the log);
+it goes on either way.
 
 ## If something goes wrong
 

@@ -41,8 +41,8 @@ tools/ci/                 which packages a change touches, per-package lint/test
 tools/release/            release candidates, the tags to publish, core image pins
 tools/deploy/             deployment of a released Core (used by deploy-core.yml)
 tools/migration/          history import, catch-up sync, tag push, verification
-tools/eval/, tools/sandbox-bench/, tools/vector_billing/
-                          evaluation, the sandbox benchmark, storage billing proofs
+tools/eval/, tools/sandbox-bench/
+                          evaluation and the sandbox benchmark
 tools/tests/              tests for the tooling (standard library, no pytest needed)
 release-please-config.json, .release-please-manifest.json
 AGENTS.md  ARCHITECTURE.md  RELEASING.md  MIGRATION.md  LOCAL_DEV_SETUP.md

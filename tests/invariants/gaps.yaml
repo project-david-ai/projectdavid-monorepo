@@ -5473,7 +5473,30 @@ gaps:
       - test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other
       - test_knowledge.py::test_a_parser_has_a_bounded_memory
       - test_knowledge.py::test_ingestion_takes_owners_in_turn
-
+  - id: GAP-187
+    severity: medium
+    status: closed
+    title: One search and one raw upload read everything a store already held
+    invariants: [INV-KNW-22]
+    observed:
+      - apps/core/src/api/entities_api/services/ingestion/visibility.py::query_visible_store
+      - apps/core/src/api/entities_api/services/ingestion/inventory.py::record_raw
+      - apps/core/src/api/entities_api/services/ingestion/inventory.py::flush_due_expiries
+    impact: >-
+      Each raw search locked every raw point of the store and sent their ids to the vector database,
+      and each recorded point read every inventory row of the store under the owner's lock, so both
+      slowed as the store grew and a large batch held the lock for a long time.
+    remediation: >-
+      Check each hit against its row instead of listing the visible points, keep the store's total in
+      the ledger, ask the files by owner and expiry, and read no record of a raw upload when looking
+      for published files.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 008 T033). A search reads one row for each hit that it checks and asks
+      again past hidden points, the total is the ledger's last entry, and an index on files by owner
+      and expiry finds the expired ones.
+    regression_tests:
+      - test_mysql_vector_cost.py::test_what_a_search_and_an_upload_read_does_not_grow_with_the_store
   - id: GAP-199
     severity: low
     status: closed

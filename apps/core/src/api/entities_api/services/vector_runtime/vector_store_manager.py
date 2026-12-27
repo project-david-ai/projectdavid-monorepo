@@ -229,12 +229,14 @@ class VectorStoreManager(BaseVectorStore):
         score_threshold: float = 0.0,
         offset: int = 0,
         limit: Optional[int] = None,
+        mark_raw: bool = False,
     ) -> List[dict]:
         """
         Run a similarity search against *store_name*.
 
         • Handles both modern Qdrant (v1.10+ using query_points) and legacy clients (using search).
         • `vector_field` lets you target a non-default vector column.
+        • `mark_raw` adds ``raw`` to each hit: whether its point carries the raw-upload marker.
         """
 
         limit = limit or top_k
@@ -275,6 +277,7 @@ class VectorStoreManager(BaseVectorStore):
                     for k, v in (p.payload or {}).items()
                     if k not in ("text", RAW_MARKER)
                 },
+                **({"raw": RAW_MARKER in (p.payload or {})} if mark_raw else {}),
             }
             for p in res
         ]

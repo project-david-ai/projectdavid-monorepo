@@ -398,8 +398,8 @@ validate with `docker compose config --quiet` and read the merged result as name
 pins and nothing else never brings this change. The governed Core deployment of this repository
 (`tools/deploy/core-production.py`) is such a tool: it refuses any other change of the effective
 configuration, so the change is made once, by hand, by the person who owns the deployment, and later
-upgrades keep it because they change only the pins (T031 would make such an upgrade check the
-boundary). The order there:
+upgrades keep it because they change only the pins. Each such upgrade reports what the boundary
+lacks (T031). The order there:
 
 1. The new sandbox image through that tool, as for any release. From then on the shell runs in the
    runtime (INV-SBX-10), while the container still holds what it held.

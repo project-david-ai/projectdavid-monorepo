@@ -101,13 +101,13 @@ decides nothing: INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 restated, ame
 platform runs no test before a coding Run ends: INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and
 INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended before its release) |
 **Constitution**: v8.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (294 invariants, 210 gaps: 3 open, 207 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (298 invariants, 211 gaps: 3 open, 208 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 3611 required mutants is killed by the suite. The
+enforced in code, and each of its 3634 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -158,7 +158,7 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
-- **111 medium** and **34 low**, all closed but two medium: GAP-53, open by decision since 2026-12-19
+- **112 medium** and **34 low**, all closed but two medium: GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
   completed on its model's word). The others were closed (GAP-126 on 2026-12-24, GAP-80 to GAP-94,
@@ -550,6 +550,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-198 | medium | closed 2026-12-26 | XI | INV-AUT-02 | The dispatcher routed three names that neither the registry nor its proof knew |
 | GAP-189 | medium | closed 2026-12-27 | XII | INV-KNW-10 | Some names could not be stored or sent and answered 500 |
 | GAP-186 | medium | closed 2026-12-27 | XII | INV-KNW-11, INV-KNW-12, INV-KNW-13 | Nothing bounded what one owner stores, what one search costs or what one document holds |
+| GAP-187 | medium | closed 2026-12-27 | XII | INV-KNW-22 | One search and one raw upload read everything a store already held |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -4012,6 +4013,14 @@ memory of one document, and a download held the whole object in memory. Each now
 default that an operator can set, downloads are read as they are sent, each document is parsed in a
 bounded child process and owners with files due take turns.
 
+### GAP-187: A search and an upload read all that a store held (closed)
+
+Each raw search locked every raw point of the store and sent their ids to the vector database, and
+each recorded point summed every inventory row of the store under the owner's lock. A search now
+checks each hit against its row and asks again past hidden ones, the ledger keeps the store's
+total, and an index on files by owner and expiry finds the expired ones. A search still reads one
+row for each processed file of the store.
+
 ### GAP-199: The operator's contact on a redirect (closed)
 
 The reader chose the User-Agent for the first address and the egress followed a redirect to another
@@ -4324,9 +4333,9 @@ counted its own cleanup as failed. A tracked stream is now closed by one of the 
 
 ## What was verified and what was not
 
-- **Verified offline** (2026-12-27): 3667 invariant test cases against the real production code (294
-  invariants, 18 contexts), 3611 required mutants, registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. 166 of the cases and 22 of the mutants need a MySQL server
+- **Verified offline** (2026-12-27): 3725 invariant test cases against the real production code (298
+  invariants, 18 contexts), 3634 required mutants, registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. 224 of the cases and 45 of the mutants need a MySQL server
   on the same machine. Earlier measurements: about 13 minutes and 2 minutes for those, and about 2 to 13
   minutes on 4 cores for the other tests
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server

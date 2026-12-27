@@ -53,9 +53,8 @@ mutants:
 A process invariant belongs to the context that owns its flow and is listed in the contract of
 every context it spans. `tests/invariants/invariants.yaml` names each context's spec, and
 `test_registry.py` checks that each spec names its invariants, gaps and aggregates. Durable object
-storage (018) has a spec and no catalogued invariant yet. The convergence of 2026-12-26 found
-defects that are not registered yet; each context lists its own in the last phase of its
-`tasks.md`.
+storage (018) has a spec and no catalogued invariant yet. Each context lists the work that the
+convergence of 2026-12-26 found in the last phase of its `tasks.md`.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -365,14 +364,14 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (294) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (298) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (3611, 22 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (3634, 45 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (134) is either open, and then encoded as a strict expected
-  failure or documented, or closed (132), and then guarded by its regression tests and at least one
-  required mutant; fixing an encoded open gap is detected automatically. Two are open today: GAP-53
-  (strict expected failure) and GAP-97 (documented, accepted by the maintainer).
+- **SC-003**: Every registered gap (211) is either open, and then encoded as a strict expected
+  failure or documented, or closed (208), and then guarded by its regression tests and at least one
+  required mutant; fixing an encoded open gap is detected automatically. Three are open today: GAP-53
+  and GAP-223 (strict expected failures) and GAP-97 (documented, accepted by the maintainer).
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
   (at baseline: 2 critical, 4 high; GAP-01 and GAP-04 closed on 2026-12-11 and GAP-02, GAP-03,
   GAP-06 and GAP-09 on 2026-12-12). The execution sandbox context registered on 2026-12-14 added
@@ -460,9 +459,11 @@ Full model: [data-model.md](data-model.md).
   (GAP-126, beside a long task text a Run paid for a summary at nearly every step), and two more
   (GAP-127, a yes ran more of a long call than its owner was shown; GAP-128, a late yes ran a command in another
   folder than its owner had seen): zero
-  critical and zero high gaps are open. GAP-97 was reopened on 2026-12-26 and accepted by the
-  maintainer. These counts speak of registered gaps: the convergence of 2026-12-26 found critical
-  and high defects that are not registered yet (those of this spec are T205 to T207).
+  critical and zero high gaps were open. GAP-97 was reopened on 2026-12-26 and accepted by the
+  maintainer. Today no critical gap is open and one high one is, GAP-223 (erasure keeps old versions
+  of files on a versioned bucket with the default settings), registered on 2026-12-26. The critical
+  defects of this spec that the convergence of 2026-12-26 found are closed (T205 to T207; the fix of
+  T207 reaches users with the next release of the inference image).
 - **SC-005**: The suite runs offline on a 4-core machine (the tests on MySQL against a server on it,
   in about 13 minutes more): the tests in about 12 minutes and the
   whole suite, kill list included, in about 80 (the baseline's 5 minutes ended with the mutants that
