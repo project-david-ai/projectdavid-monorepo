@@ -677,3 +677,40 @@ mutants:
         replace: "    return True\n"
     tests: ["test_run_execution.py::test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it"]
     rationale: Every Action that is being worked on counts as Core's, so a client cannot finish its own.
+
+  # ---------------------------------------------------------------- INV-RUN-06: paging a run list
+  - id: M-RUN06-01
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "            status_filter=status_filter,\n            after=after,\n"
+        replace: "            status_filter=status_filter,\n"
+    tests: ["test_run_execution.py::test_a_run_list_that_has_more_is_read_on_from_its_last_run"]
+    rationale: The list of all runs ignores the cursor and answers its first page again.
+
+  - id: M-RUN06-02
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "            thread_id=thread_id,\n            after=after,\n"
+        replace: "            thread_id=thread_id,\n"
+    tests: ["test_run_execution.py::test_a_run_list_that_has_more_is_read_on_from_its_last_run"]
+    rationale: A thread's run list ignores the cursor, so the rest cannot be read.
+
+  - id: M-RUN06-03
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            return self._page(listed, q, limit=limit, order=order, after=after)\n"
+        replace: "            return self._page(listed, listed, limit=limit, order=order, after=after)\n"
+    tests: ["test_run_execution.py::test_a_run_list_that_has_more_is_read_on_from_its_last_run"]
+    rationale: A list filtered by status refuses its own cursor once that run has changed status.
+
+  - id: M-RUN06-04
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                    | ((Run.created_at == cursor.created_at) & (Run.id > cursor.id))\n"
+        replace: ""
+    tests: ["test_run_execution.py::test_a_run_list_that_has_more_is_read_on_from_its_last_run"]
+    rationale: A run of the same second as the last one of a page is never listed.

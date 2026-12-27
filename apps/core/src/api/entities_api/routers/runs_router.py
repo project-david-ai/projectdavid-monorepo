@@ -314,6 +314,7 @@ def list_runs(
     limit: int = Query(20, ge=1, le=100),
     order: Literal["asc", "desc"] = Query("asc"),
     thread_id: Optional[str] = Query(None),
+    after: Optional[str] = Query(None, min_length=1, max_length=64),
     auth_key: ApiKeyModel = Depends(get_api_key),
     status_filter: Optional[StatusEnum] = Query(None, alias="status"),
 ):
@@ -333,6 +334,7 @@ def list_runs(
             order=order,
             thread_id=thread_id,
             status_filter=status_filter,
+            after=after,
         )
         return {
             "object": "list",
@@ -393,6 +395,7 @@ def list_runs_for_thread(
     thread_id: str,
     limit: int = Query(20, ge=1, le=100),
     order: Literal["asc", "desc"] = Query("asc"),
+    after: Optional[str] = Query(None, min_length=1, max_length=64),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     user_id = auth_key.user_id
@@ -406,7 +409,11 @@ def list_runs_for_thread(
     svc = RunService()
     try:
         runs, has_more = svc.list_runs(
-            user_id=user_id, limit=limit, order=order, thread_id=thread_id
+            user_id=user_id,
+            limit=limit,
+            order=order,
+            thread_id=thread_id,
+            after=after,
         )
         return {
             "object": "list",
@@ -415,6 +422,8 @@ def list_runs_for_thread(
             "last_id": runs[-1].id if runs else None,
             "has_more": has_more,
         }
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=500, detail="An unexpected error occurred.")
 

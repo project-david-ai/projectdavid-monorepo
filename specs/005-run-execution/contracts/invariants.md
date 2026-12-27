@@ -15,7 +15,7 @@ Aggregates: Run.
 | process | 4 | 1 | 0 | 5 |
 | **all** | 22 | 1 | 0 | 23 |
 
-109 test functions prove them, 1 open gap touches them (21 closed) and 254 mutants are required to be killed.
+110 test functions prove them, 1 open gap touches them (21 closed) and 258 mutants are required to be killed.
 
 ## Verify
 
@@ -73,11 +73,11 @@ The owner's cancellation refuses a finished run, and cancellation is irreversibl
 
 ### INV-RUN-06: aggregate Run, enforced
 
-Only the owner reads (a run or a list of runs), patches or cancels a run, through the service and through every route (each route hands the caller's id to the service, which checks it only when it gets one); only lifecycle fields are writable (the turn counter only by the engine, INV-AUT-14) and usage is read-only (it comes from the attempt ledger).
+Only the owner reads (a run or a list of runs), patches or cancels a run, through the service and through every route (each route hands the caller's id to the service, which checks it only when it gets one); only lifecycle fields are writable (the turn counter only by the engine, INV-AUT-14) and usage is read-only (it comes from the attempt ledger). A list that has more is read on with its last Run's id as ``after``, and a cursor that is not a Run of the caller's list is refused.
 
-- Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs_by_assistant_id`, `apps/core/src/api/entities_api/routers/runs_router.py`
-- Tests: `test_runs.py::test_a_run_list_holds_only_the_callers_own_runs`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_only_lifecycle_fields_are_writable_and_usage_is_read_only`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`
-- Mutants: M-RUN-11 to M-RUN-13, M-RUN-30 to M-RUN-36
+- Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs_by_assistant_id`, `apps/core/src/api/entities_api/services/runs_service.py::_page`, `apps/core/src/api/entities_api/routers/runs_router.py`
+- Tests: `test_run_execution.py::test_a_run_list_that_has_more_is_read_on_from_its_last_run`, `test_runs.py::test_a_run_list_holds_only_the_callers_own_runs`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_only_lifecycle_fields_are_writable_and_usage_is_read_only`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`
+- Mutants: M-RUN-11 to M-RUN-13, M-RUN-30 to M-RUN-36, M-RUN06-01 to M-RUN06-04
 
 ### INV-RUN-07: aggregate Run, enforced
 
@@ -524,6 +524,10 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN18-02 | INV-RUN-18 | `apps/core/src/api/entities_api/services/actions_service.py` | An owner writes or removes the Action of a call while Core runs it. | `test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it` |
 | M-RUN18-03 | INV-RUN-18 | `apps/core/src/api/entities_api/services/message_service.py` | A client's tool output answers a call that Core is running. | `test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it` |
 | M-RUN18-04 | INV-RUN-18 | `apps/core/src/api/entities_api/services/actions_service.py` | Every Action that is being worked on counts as Core's, so a client cannot finish its own. | `test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it` |
+| M-RUN06-01 | INV-RUN-06 | `apps/core/src/api/entities_api/routers/runs_router.py` | The list of all runs ignores the cursor and answers its first page again. | `test_a_run_list_that_has_more_is_read_on_from_its_last_run` |
+| M-RUN06-02 | INV-RUN-06 | `apps/core/src/api/entities_api/routers/runs_router.py` | A thread's run list ignores the cursor, so the rest cannot be read. | `test_a_run_list_that_has_more_is_read_on_from_its_last_run` |
+| M-RUN06-03 | INV-RUN-06 | `apps/core/src/api/entities_api/services/runs_service.py` | A list filtered by status refuses its own cursor once that run has changed status. | `test_a_run_list_that_has_more_is_read_on_from_its_last_run` |
+| M-RUN06-04 | INV-RUN-06 | `apps/core/src/api/entities_api/services/runs_service.py` | A run of the same second as the last one of a page is never listed. | `test_a_run_list_that_has_more_is_read_on_from_its_last_run` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

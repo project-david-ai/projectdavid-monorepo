@@ -1227,3 +1227,70 @@ def test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it
         validator.ActionUpdate(status="completed"),
         user_id=owner.id,
     )
+
+
+@pytest.mark.invariant("INV-RUN-06")
+@pytest.mark.parametrize("order", ["asc", "desc"])
+def test_a_run_list_that_has_more_is_read_on_from_its_last_run(db, make, order):
+    """``GET /v1/runs`` and a thread's runs answered ``has_more`` and took no cursor."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from src.api.entities_api.dependencies import get_api_key, get_db
+    from src.api.entities_api.routers import api_router
+
+    owner, other = make.user(), make.user()
+    thread, elsewhere = make.thread(owner), make.thread(owner)
+    assistant = make.assistant(owner)
+
+    def run_at(second, *, of=thread):
+        return make.run(
+            owner, of, assistant, status="completed", created_at=second
+        ).id
+
+    # Two Runs of one second, so their ids decide which comes first.
+    here = {run_at(second): second for second in (10, 20, 20, 30, 40)}
+    there = {run_at(20, of=elsewhere): 20}
+    foreign = make.run(other, make.thread(other), make.assistant(other)).id
+
+    app = FastAPI()
+    app.include_router(api_router, prefix="/v1")
+    app.dependency_overrides[get_api_key] = lambda: SimpleNamespace(user_id=owner.id)
+    app.dependency_overrides[get_db] = lambda: db
+    client = TestClient(app)
+
+    def listed(path, **params):
+        return client.get(path, params={"order": order, **params})
+
+    def read(path, **params):
+        seen, after = [], {}
+        # Bounded, so a list that answers its first page again fails instead of spinning.
+        for _ in range(len(here | there)):
+            page = listed(path, limit=2, **params, **after)
+            assert page.status_code == 200, page.text
+            seen += [run["id"] for run in page.json()["data"]]
+            if not page.json()["has_more"]:
+                break
+            after = {"after": page.json()["last_id"]}
+        return seen
+
+    def ordered(runs):
+        return sorted(runs, key=lambda i: (runs[i], i), reverse=order == "desc")
+
+    of_thread = f"/v1/threads/{thread.id}/runs"
+    assert read("/v1/runs") == ordered(here | there)
+    assert read(of_thread) == ordered(here)
+    assert read("/v1/runs", thread_id=thread.id) == ordered(here)
+    # A cursor that is not a Run of the caller's list is refused, another's like a made-up one.
+    for path, cursor in (
+        ("/v1/runs", foreign),
+        ("/v1/runs", "run_nobody"),
+        (of_thread, next(iter(there))),
+    ):
+        assert listed(path, after=cursor).status_code == 422, (path, cursor)
+    # The list of a status goes on although its cursor has left that status since.
+    first = listed("/v1/runs", limit=2, status="completed").json()
+    db.get(Run, first["last_id"]).status = StatusEnum.failed
+    db.commit()
+    rest = listed("/v1/runs", limit=100, status="completed", after=first["last_id"])
+    assert rest.status_code == 200, rest.text
+    assert [run["id"] for run in rest.json()["data"]] == ordered(here | there)[2:]

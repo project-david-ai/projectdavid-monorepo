@@ -151,9 +151,11 @@ a tool's work, not the time that the reader of the stream takes (INV-RUN-15).
 
 `GET /v1/runs/{run_id}/events` polls the run every half second, off the event loop, and ends: with one
 `action_required` event per pending call once the run waits for its client, or with one last event
-named after the run's status once the run has ended (INV-RUN-16). `GET /v1/runs` and
-`/v1/threads/{thread_id}/runs` take `limit` (1 to 100, 20) and `order` and answer `has_more` without a
-cursor; `/v1/assistants/{assistant_id}/runs` takes `after` too.
+named after the run's status once the run has ended (INV-RUN-16). `GET /v1/runs`,
+`/v1/threads/{thread_id}/runs` and `/v1/assistants/{assistant_id}/runs` take `limit` (1 to 100, 20),
+`order` and `after`, the id of the last run of the page before, and answer `has_more`; a cursor that
+is not a run of the list is 422 (INV-RUN-06). The status filter of `/v1/runs` may leave out the
+cursor's run by then: the cursor only marks the place.
 
 ## Failure codes (from dev at e0e16e4)
 

@@ -667,12 +667,15 @@ invariants:
       service and through every route (each route hands the caller's id to the service, which
       checks it only when it gets one); only lifecycle fields are writable (the turn counter
       only by the engine, INV-AUT-14) and usage is read-only (it comes from the attempt ledger).
+      A list that has more is read on with its last Run's id as ``after``, and a cursor that is
+      not a Run of the caller's list is refused.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/runs_service.py::_assert_owner
       - apps/core/src/api/entities_api/services/runs_service.py::update_run_fields
       - apps/core/src/api/entities_api/services/runs_service.py::list_runs
       - apps/core/src/api/entities_api/services/runs_service.py::list_runs_by_assistant_id
+      - apps/core/src/api/entities_api/services/runs_service.py::_page
       - apps/core/src/api/entities_api/routers/runs_router.py
   - id: INV-RUN-07
     kind: aggregate

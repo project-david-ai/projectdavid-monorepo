@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3524 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3528 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1371,6 +1371,10 @@ The list has 3524 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-RUN18-02 | INV-RUN-18 | `apps/core/src/api/entities_api/services/actions_service.py` | An owner writes or removes the Action of a call while Core runs it. | `test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it` |
 | M-RUN18-03 | INV-RUN-18 | `apps/core/src/api/entities_api/services/message_service.py` | A client's tool output answers a call that Core is running. | `test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it` |
 | M-RUN18-04 | INV-RUN-18 | `apps/core/src/api/entities_api/services/actions_service.py` | Every Action that is being worked on counts as Core's, so a client cannot finish its own. | `test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it` |
+| M-RUN06-01 | INV-RUN-06 | `apps/core/src/api/entities_api/routers/runs_router.py` | The list of all runs ignores the cursor and answers its first page again. | `test_a_run_list_that_has_more_is_read_on_from_its_last_run` |
+| M-RUN06-02 | INV-RUN-06 | `apps/core/src/api/entities_api/routers/runs_router.py` | A thread's run list ignores the cursor, so the rest cannot be read. | `test_a_run_list_that_has_more_is_read_on_from_its_last_run` |
+| M-RUN06-03 | INV-RUN-06 | `apps/core/src/api/entities_api/services/runs_service.py` | A list filtered by status refuses its own cursor once that run has changed status. | `test_a_run_list_that_has_more_is_read_on_from_its_last_run` |
+| M-RUN06-04 | INV-RUN-06 | `apps/core/src/api/entities_api/services/runs_service.py` | A run of the same second as the last one of a page is never listed. | `test_a_run_list_that_has_more_is_read_on_from_its_last_run` |
 | M-SBX12-01 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Every account's erasure waits for any tenant's open viewer again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-02 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | Any open socket of any owner holds the drain again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-03 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | The drained account's own sandbox is removed from under it. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |

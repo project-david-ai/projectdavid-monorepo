@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 273 | 2 | 0 | 275 |
 
-1532 test functions prove them, 196 gaps are registered (3 open, 193 closed) and 3524 mutants are required to be killed.
+1533 test functions prove them, 196 gaps are registered (3 open, 193 closed) and 3528 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -423,11 +423,11 @@ The owner's cancellation refuses a finished run, and cancellation is irreversibl
 
 ### INV-RUN-06: aggregate Run, enforced
 
-Only the owner reads (a run or a list of runs), patches or cancels a run, through the service and through every route (each route hands the caller's id to the service, which checks it only when it gets one); only lifecycle fields are writable (the turn counter only by the engine, INV-AUT-14) and usage is read-only (it comes from the attempt ledger).
+Only the owner reads (a run or a list of runs), patches or cancels a run, through the service and through every route (each route hands the caller's id to the service, which checks it only when it gets one); only lifecycle fields are writable (the turn counter only by the engine, INV-AUT-14) and usage is read-only (it comes from the attempt ledger). A list that has more is read on with its last Run's id as ``after``, and a cursor that is not a Run of the caller's list is refused.
 
-- Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs_by_assistant_id`, `apps/core/src/api/entities_api/routers/runs_router.py`
-- Tests: `test_runs.py::test_a_run_list_holds_only_the_callers_own_runs`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_only_lifecycle_fields_are_writable_and_usage_is_read_only`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`
-- Mutants: M-RUN-11 to M-RUN-13, M-RUN-30 to M-RUN-36
+- Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/runs_service.py::update_run_fields`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs`, `apps/core/src/api/entities_api/services/runs_service.py::list_runs_by_assistant_id`, `apps/core/src/api/entities_api/services/runs_service.py::_page`, `apps/core/src/api/entities_api/routers/runs_router.py`
+- Tests: `test_run_execution.py::test_a_run_list_that_has_more_is_read_on_from_its_last_run`, `test_runs.py::test_a_run_list_holds_only_the_callers_own_runs`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_only_lifecycle_fields_are_writable_and_usage_is_read_only`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`
+- Mutants: M-RUN-11 to M-RUN-13, M-RUN-30 to M-RUN-36, M-RUN06-01 to M-RUN06-04
 
 ### INV-RUN-07: aggregate Run, enforced
 

@@ -723,24 +723,19 @@ class RunService:
         order: str = "asc",
         thread_id: Optional[str] = None,
         status_filter: Optional[StatusEnum] = None,
+        after: Optional[str] = None,
     ) -> Tuple[List[validator.Run], bool]:
+        """List this user's runs, also of one thread or status; use the last ID as `after`."""
         with SessionLocal() as db:
             q = db.query(Run).filter(Run.user_id == user_id)
             if thread_id:
                 q = q.filter(Run.thread_id == thread_id)
-
+            listed = q
             if status_filter is not None:
-                q = q.filter(Run.status == status_filter)
+                listed = q.filter(Run.status == status_filter)
 
-            q = q.order_by(
-                Run.created_at.asc() if order == "asc" else Run.created_at.desc()
-            )
-
-            rows = q.limit(limit + 1).all()
-            has_more = len(rows) > limit
-            rows = rows[:limit]
-
-            return [self._to_read_model(r) for r in rows], has_more
+            # The cursor may have left the status since its page was read.
+            return self._page(listed, q, limit=limit, order=order, after=after)
 
     def list_runs_by_assistant_id(
         self,
@@ -763,40 +758,46 @@ class RunService:
                 Run.user_id == user_id,
                 Run.assistant_id == assistant_id,
             )
+            return self._page(query, query, limit=limit, order=order, after=after)
 
-            if after is not None:
-                cursor = (
-                    query.with_entities(Run.id, Run.created_at)
-                    .filter(Run.id == after)
-                    .first()
+    def _page(
+        self, listed, cursors, *, limit: int, order: str, after: Optional[str]
+    ) -> Tuple[List[validator.Run], bool]:
+        """One page of ``listed`` in ``order``, from after the Run ``after``, which must be one
+        of ``cursors``, and whether there is more."""
+        if after is not None:
+            cursor = (
+                cursors.with_entities(Run.id, Run.created_at)
+                .filter(Run.id == after)
+                .first()
+            )
+
+            if cursor is None or cursor.created_at is None:
+                raise HTTPException(422, "Invalid pagination cursor")
+
+            if order == "asc":
+                listed = listed.filter(
+                    (Run.created_at > cursor.created_at)
+                    | ((Run.created_at == cursor.created_at) & (Run.id > cursor.id))
+                )
+            else:
+                listed = listed.filter(
+                    (Run.created_at < cursor.created_at)
+                    | ((Run.created_at == cursor.created_at) & (Run.id < cursor.id))
                 )
 
-                if cursor is None or cursor.created_at is None:
-                    raise HTTPException(422, "Invalid pagination cursor")
+        ordering = (
+            (Run.created_at.asc(), Run.id.asc())
+            if order == "asc"
+            else (Run.created_at.desc(), Run.id.desc())
+        )
 
-                if order == "asc":
-                    query = query.filter(
-                        (Run.created_at > cursor.created_at)
-                        | ((Run.created_at == cursor.created_at) & (Run.id > cursor.id))
-                    )
-                else:
-                    query = query.filter(
-                        (Run.created_at < cursor.created_at)
-                        | ((Run.created_at == cursor.created_at) & (Run.id < cursor.id))
-                    )
+        rows = listed.order_by(*ordering).limit(limit + 1).all()
 
-            ordering = (
-                (Run.created_at.asc(), Run.id.asc())
-                if order == "asc"
-                else (Run.created_at.desc(), Run.id.desc())
-            )
-
-            rows = query.order_by(*ordering).limit(limit + 1).all()
-
-            return (
-                [self._to_read_model(run) for run in rows[:limit]],
-                len(rows) > limit,
-            )
+        return (
+            [self._to_read_model(run) for run in rows[:limit]],
+            len(rows) > limit,
+        )
 
     def cancel_run(self, run_id: str, *, user_id: str) -> validator.Run:
         with SessionLocal() as db:

@@ -407,9 +407,11 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   Core runs it per FR-021 (partial). Verified: read. [done 2026-12-27: INV-RUN-18 (the Action is
   `processing` from the start, as a delegation's is; 409 on a write of it and on a tool output for it);
   `test_run_execution.py`; M-RUN18-01 to M-RUN18-04]
-- [ ] T078 LOW [US3] `GET /v1/runs` and `/v1/threads/{thread_id}/runs` answer `has_more` but take no cursor
+- [X] T078 LOW [US3] `GET /v1/runs` and `/v1/threads/{thread_id}/runs` answer `has_more` but take no cursor
   (`routers/runs_router.py:304` and `:380`), so the rest cannot be read. Done when: both take `after` as
   the assistant's list does, scoped to the caller, with a test per FR-026 (missing). Verified: read.
+  [done 2026-12-27: both take `after` (a status filter does not refuse its own cursor); INV-RUN-06 says
+  so; `test_run_execution.py`; M-RUN06-01 to M-RUN06-04]
 - [ ] T079 LOW [US12] The thread of every research worker stays for good
   (`orchestration/mixins/delegation_mixin.py:192`), and a supervisor's temporary Assistant stays when its
   run ends away from its engine (cancel while nothing runs it, a killed process). Done when: a daemon or the

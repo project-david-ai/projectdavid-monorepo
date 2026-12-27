@@ -671,7 +671,8 @@ invariant of this context covers the story.
 - **FR-026** (events and lists, from dev at e0e16e4): `GET /v1/runs/{run_id}/events` MUST send the pending
   calls of a run that waits for its client once and end, and MUST end for a run that has ended
   (INV-RUN-16, met since 2026-12-26). The run lists MUST be owner-scoped (FR-006) and limited (1 to 100, 20 by default) with
-  `has_more`, and a list that has more MUST take a cursor (not met by two of the three: T078).
+  `has_more`, and a list that has more MUST take a cursor (INV-RUN-06; all three lists take `after`
+  since 2026-12-27).
 
 ### Key Entities *(include if feature involves data)*
 
