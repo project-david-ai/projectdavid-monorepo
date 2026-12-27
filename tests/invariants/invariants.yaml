@@ -2053,6 +2053,8 @@ invariants:
       - apps/core/src/api/entities_api/services/ingestion/visibility.py::query_visible_store
       - apps/core/src/api/entities_api/services/ingestion/visibility.py::published_generations
       - apps/core/src/api/entities_api/services/ingestion/inventory.py::flush_due_expiries
+      - apps/core/src/api/entities_api/services/ingestion/inventory.py::_store_tail
+      - apps/core/src/api/entities_api/services/ingestion/inventory.py::_owner_tail
       - apps/core/migrations/versions/b3e7c1a9d204_index_files_by_owner_and_expiry.py::upgrade
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01

@@ -390,6 +390,24 @@ mutants:
     tests: ["test_mysql_vector_cost.py::test_what_a_search_and_an_upload_read_does_not_grow_with_the_store"]
     rationale: Every recorded point reads every file of the owner to find the expired ones.
 
+  - id: M-KNW22-05
+    invariant: INV-KNW-22
+    file: apps/core/src/api/entities_api/services/ingestion/inventory.py
+    edits:
+      - find: "\"FORCE INDEX (uq_pde_store_seq) WHERE store_id=:s \""
+        replace: "\"WHERE store_id=:s \""
+    tests: ["test_mysql_vector_cost.py::test_an_upload_reads_the_end_of_the_ledger_while_its_statistics_are_stale"]
+    rationale: While the statistics are stale an upload scans, and locks, the whole ledger for a store's total.
+
+  - id: M-KNW22-06
+    invariant: INV-KNW-22
+    file: apps/core/src/api/entities_api/services/ingestion/inventory.py
+    edits:
+      - find: "\"FORCE INDEX (uq_pde_owner_seq) WHERE payer=:p \""
+        replace: "\"WHERE payer=:p \""
+    tests: ["test_mysql_vector_cost.py::test_an_upload_reads_the_end_of_the_ledger_while_its_statistics_are_stale"]
+    rationale: While the statistics are stale an upload scans, and locks, the whole ledger for a payer's last entry.
+
   # ---------------------------------------------------------------- the check of each raw hit
   - id: M-KNW21-05
     invariant: INV-KNW-21

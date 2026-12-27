@@ -106,3 +106,32 @@ def test_what_a_search_and_an_upload_read_does_not_grow_with_the_store(
     assert upload_rows["pd_native_events"] <= 3, upload_rows
     assert upload_rows["pd_raw_bytes"] <= 1, upload_rows
     assert upload_rows["files"] <= 1, upload_rows
+
+
+@pytest.mark.invariant("INV-KNW-22")
+def test_an_upload_reads_the_end_of_the_ledger_while_its_statistics_are_stale(
+    api, vector_engine
+):
+    """MySQL takes a table for small for as long as its statistics say so, and then scans it.
+    A locking scan of the ledger would read, and lock, the entries of every payer and store.
+    """
+
+    def statistics(recalculate):
+        with vector_engine.begin() as db:
+            db.exec_driver_sql(
+                f"ALTER TABLE pd_native_events STATS_AUTO_RECALC={recalculate}"
+            )
+            db.exec_driver_sql("ANALYZE TABLE pd_native_events")
+
+    def upload():
+        assert api.upload(RAW).status_code == 200
+
+    statistics(0)  # of the empty ledger, and they stay
+    try:
+        seed_native(api)
+        fill(api, 0, 50)
+        upload_rows = rows_read(vector_engine, upload)
+    finally:
+        statistics("DEFAULT")
+
+    assert upload_rows["pd_native_events"] <= 3, upload_rows

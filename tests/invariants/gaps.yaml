@@ -5494,9 +5494,11 @@ gaps:
     resolution: >-
       Closed 2026-12-27 (spec 008 T033). A search reads one row for each hit that it checks and asks
       again past hidden points, the total is the ledger's last entry, and an index on files by owner
-      and expiry finds the expired ones.
+      and expiry finds the expired ones. The reads of the ledger's end name their index, so that
+      stale table statistics cannot turn them into a locking scan of every payer's entries.
     regression_tests:
       - test_mysql_vector_cost.py::test_what_a_search_and_an_upload_read_does_not_grow_with_the_store
+      - test_mysql_vector_cost.py::test_an_upload_reads_the_end_of_the_ledger_while_its_statistics_are_stale
   - id: GAP-199
     severity: low
     status: closed

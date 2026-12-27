@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3641 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3643 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1130,6 +1130,8 @@ The list has 3641 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-KNW22-02 | INV-KNW-22 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | A search reads and locks the record of every raw upload, none of which can be published. | `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store` |
 | M-KNW22-03 | INV-KNW-22 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | Every recorded point reads the store's whole ledger for its total. | `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store` |
 | M-KNW22-04 | INV-KNW-22 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | Every recorded point reads every file of the owner to find the expired ones. | `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store` |
+| M-KNW22-05 | INV-KNW-22 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | While the statistics are stale an upload scans, and locks, the whole ledger for a store's total. | `test_an_upload_reads_the_end_of_the_ledger_while_its_statistics_are_stale` |
+| M-KNW22-06 | INV-KNW-22 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | While the statistics are stale an upload scans, and locks, the whole ledger for a payer's last entry. | `test_an_upload_reads_the_end_of_the_ledger_while_its_statistics_are_stale` |
 | M-KNW21-05 | INV-KNW-21 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | Points that a failed upload left behind take the places of published ones, and a search finds nothing. | `test_points_that_failed_uploads_left_take_no_place_from_published_ones` |
 | M-KNW04-01 | INV-KNW-04 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | A search shows points that no committed upload recorded. | `test_search_shows_published_and_legacy_points_and_no_orphan` |
 | M-KNW19-07 | INV-KNW-19 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | A search shows raw points that are suspended. | `test_each_pause_resumes_on_its_own_and_counts_once` |

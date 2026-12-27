@@ -47,13 +47,29 @@ def clock_us(db):
 def _store_tail(db, store_id):
     """The store's last ledger entry, which holds its version and its current byte total:
     every change of what a store holds appends one, so no row of the store has to be summed.
+
+    The index is named: while the ledger's statistics are stale, MySQL takes the table for
+    small and scans it, and a locking scan locks the entries of every payer and store.
     """
     return db.execute(
         text(
-            "SELECT store_seq,to_bytes FROM pd_native_events WHERE store_id=:s "
+            "SELECT store_seq,to_bytes FROM pd_native_events "
+            "FORCE INDEX (uq_pde_store_seq) WHERE store_id=:s "
             "ORDER BY store_seq DESC LIMIT 1 FOR UPDATE"
         ),
         {"s": store_id},
+    ).one_or_none()
+
+
+def _owner_tail(db, payer):
+    """The payer's last ledger entry, read by its index for the same reason."""
+    return db.execute(
+        text(
+            "SELECT owner_seq,at_us FROM pd_native_events "
+            "FORCE INDEX (uq_pde_owner_seq) WHERE payer=:p "
+            "ORDER BY owner_seq DESC LIMIT 1 FOR UPDATE"
+        ),
+        {"p": payer},
     ).one_or_none()
 
 
@@ -118,11 +134,7 @@ def record(db, claim, kind, evidence=None, *, stamp=None):
                  FROM pd_native_bytes WHERE assoc=:a FOR UPDATE""",
         key,
     ).fetchone()
-    owner_tail = sql(
-        """SELECT owner_seq,at_us FROM pd_native_events
-                        WHERE payer=:p ORDER BY owner_seq DESC LIMIT 1 FOR UPDATE""",
-        key,
-    ).fetchone()
+    owner_tail = _owner_tail(db, key["p"])
     seq, latest = owner_tail if owner_tail else (0, 0)
     store_tail = _store_tail(db, key["s"])
     version, before = store_tail if store_tail else (0, 0)
@@ -443,11 +455,7 @@ def _record_raw(
             and int(published[2] - published[1]) == nbytes,
             "raw publication evidence missing",
         )
-    owner_tail = sql(
-        """SELECT owner_seq,at_us FROM pd_native_events WHERE payer=:p
-                        ORDER BY owner_seq DESC LIMIT 1 FOR UPDATE""",
-        key,
-    ).fetchone()
+    owner_tail = _owner_tail(db, key["p"])
     seq, latest = owner_tail if owner_tail else (0, 0)
     store_tail = _store_tail(db, store_id)
     version, before = store_tail if store_tail else (0, 0)
@@ -641,13 +649,7 @@ def _transition(db, row, *, raw, paused, stamp):
         found and found[0] == receipt and found[2] - found[1] == row.nbytes,
         "lifecycle publication evidence missing",
     )
-    tail = db.execute(
-        text(
-            "SELECT owner_seq,at_us FROM pd_native_events WHERE payer=:p "
-            "ORDER BY owner_seq DESC LIMIT 1 FOR UPDATE"
-        ),
-        key,
-    ).one_or_none()
+    tail = _owner_tail(db, p)
     store_tail = _store_tail(db, s)
     require(
         tail and store_tail and stamp >= tail.at_us,

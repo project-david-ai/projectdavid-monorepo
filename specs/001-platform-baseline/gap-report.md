@@ -107,7 +107,7 @@ INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended befo
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 3641 required mutants is killed by the suite. The
+enforced in code, and each of its 3643 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -4335,8 +4335,8 @@ counted its own cleanup as failed. A tracked stream is now closed by one of the 
 
 ## What was verified and what was not
 
-- **Verified offline** (2026-12-27): 3732 invariant test cases against the real production code (298
-  invariants, 18 contexts), 3641 required mutants, registry checks for catalogue, markers, kill
+- **Verified offline** (2026-12-27): 3733 invariant test cases against the real production code (298
+  invariants, 18 contexts), 3643 required mutants, registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 224 of the cases and 45 of the mutants need a MySQL server
   on the same machine. Earlier measurements: about 13 minutes and 2 minutes for those, and about 2 to 13
   minutes on 4 cores for the other tests

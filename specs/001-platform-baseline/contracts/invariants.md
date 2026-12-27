@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 296 | 2 | 0 | 298 |
 
-1648 test functions prove them, 211 gaps are registered (3 open, 208 closed) and 3641 mutants are required to be killed.
+1649 test functions prove them, 211 gaps are registered (3 open, 208 closed) and 3643 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1181,10 +1181,10 @@ A raw upload is published whole or not at all, and once for its Idempotency-Key:
 
 What one search and one raw upload read does not grow with what the store already holds: a search reads one row for each hit that it checks, and one for each processed file of the store (which FILE_MAX_COUNT_PER_OWNER bounds); an upload reads the ledger's last entries, not a sum of the stored rows.
 
-- Code: `apps/core/src/api/entities_api/services/ingestion/visibility.py::query_visible_store`, `apps/core/src/api/entities_api/services/ingestion/visibility.py::published_generations`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::flush_due_expiries`, `apps/core/migrations/versions/b3e7c1a9d204_index_files_by_owner_and_expiry.py::upgrade`
-- Tests: `test_mysql_vector_cost.py`: `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store`
+- Code: `apps/core/src/api/entities_api/services/ingestion/visibility.py::query_visible_store`, `apps/core/src/api/entities_api/services/ingestion/visibility.py::published_generations`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::flush_due_expiries`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::_store_tail`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::_owner_tail`, `apps/core/migrations/versions/b3e7c1a9d204_index_files_by_owner_and_expiry.py::upgrade`
+- Tests: `test_mysql_vector_cost.py`: `test_an_upload_reads_the_end_of_the_ledger_while_its_statistics_are_stale`, `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store`
 - Closed gaps: GAP-187 (medium)
-- Mutants: M-KNW22-01 to M-KNW22-04
+- Mutants: M-KNW22-01 to M-KNW22-06
 
 ## Tool integration and outbound network (`tooling`)
 
