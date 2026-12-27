@@ -31,7 +31,8 @@ Messages API, as a third dialect under a prefix and a switch of its own (INV-INF
 managed models' hosts: why they matter, which models have one and what a request must look like to be
 served from it are in [contracts/prompt-caching.md](contracts/prompt-caching.md), and INV-INF-18 keeps
 the owners apart who share such a cache and counts what it served and stored. Its rules
-are the invariants `INV-INF-01` to `INV-INF-19` and the process invariants `PI-03`, `PI-04` and `PI-09` in
+are the invariants `INV-INF-01` to `INV-INF-25` and `INV-INF-27` to `INV-INF-29` and the process
+invariants `PI-03`, `PI-04` and `PI-09` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py`,
 `tests/invariants/test_openai_compat.py`, `tests/invariants/test_managed_bridge_policy.py` and
@@ -450,8 +451,8 @@ tests/unit/test_managed_billing_transport.py`.
   a model of which the catalogue does not say so, and of written tokens for a model that has no price for
   them, MUST NOT be settled. Contract: contracts/prompt-caching.md. Invariant: INV-INF-18.
 
-FR-022 to FR-035 were reverse engineered from `dev` at `e0e16e4` (2026-12-26). Where a proof is a Core
-unit test and no invariant, the rule is not yet in the catalogue (tasks T034); where a requirement says
+FR-022 to FR-035 were reverse engineered from `dev` at `e0e16e4` (2026-12-26). Since 2026-12-27 the
+catalogue holds their rules (tasks T034), all but FR-035, which is not met; where a requirement says
 that it is not met, the task it names closes the difference.
 
 - **FR-022** (names of the managed models): The managed models are those of Core's registry
@@ -460,7 +461,7 @@ that it is not met, the task it names closes the difference.
   a public model either way; Core MUST store and bill the internal name, MUST show the public id and the
   provider `projectdavid` on the owner's reads of Runs, Assistants, usage and replies, MUST NOT show
   the upstream name of a managed attempt, and MUST take either name as a usage filter. Proof:
-  `apps/core/tests/unit/test_managed_model_whitelabel.py`.
+  `apps/core/tests/unit/test_managed_model_whitelabel.py`. Invariant: INV-INF-25.
 - **FR-023** (the managed path): A managed model MUST be served only while `BEDROCK_ENABLED`,
   `MANAGED_BILLING_TRANSPORT_ENABLED` and `MANAGED_BILLING_ROUTING_ENABLED` are `true` and the Bedrock
   endpoint, the operator's key file and the billing bridge are configured, and only through the managed
@@ -468,7 +469,7 @@ that it is not met, the task it names closes the difference.
   compatible routes list and serve no managed model. A provider key or an `api_key` for a managed model
   MUST be refused (422), a stateless completion MUST NOT serve one, and Core MUST NOT obtain a
   credential of the provider by itself. Proofs: `apps/core/tests/unit/test_managed_model_routing.py`,
-  `test_bedrock_runtime_config.py`; INV-INF-08, INV-INF-09.
+  `test_bedrock_runtime_config.py`; INV-INF-08, INV-INF-09, INV-INF-27.
 - **FR-024** (the owner's own keys): On the Run route and in the stateless mode Hyperbolic needs a
   registered `provider_key_id`; Together AI and DeepSeek take a `provider_key_id` or, for older
   callers, an `api_key` in the request, never both; any other provider takes no `provider_key_id` (422)
@@ -478,7 +479,7 @@ that it is not met, the task it names closes the difference.
   of these calls. Calls to Hyperbolic and Together AI are recorded as usage attempts only while
   `INFERENCE_USAGE_PERSISTENCE=1` (otherwise one log line), calls to DeepSeek not at all, and the
   stateless mode does not serve DeepSeek. Proofs: `apps/core/tests/unit/test_hyperbolic_byok_resolution.py`,
-  `test_provider_key_routing_contract.py`; PI-09.
+  `test_provider_key_routing_contract.py`; PI-09, INV-INF-21.
 - **FR-025** (reasoning effort): Of the managed models only Kimi K3.1 and K3 take a caller's effort,
   one of `none`, `low`, `medium`, `high`, `xhigh` and `max`, by default `low`. On the Run route the
   first of the request's, the Run's and the Assistant's effort MUST be sent (the Run's no longer once
@@ -491,14 +492,16 @@ that it is not met, the task it names closes the difference.
   none, INV-INF-16), and the model list MUST name the efforts. Proofs:
   `apps/core/tests/unit/test_bedrock_reasoning_effort.py`, `test_reasoning_effort_orchestration.py`,
   `test_reasoning_effort_services.py`; `tests/invariants/test_openai_compat.py` for the compatible
-  routes (GAP-171 closed 2026-12-26). Not met for Kimi in Anthropic's dialect (T035).
+  routes (GAP-171 closed 2026-12-26). Invariants: INV-INF-11, INV-INF-22. Not met for Kimi in
+  Anthropic's dialect (T035).
 - **FR-026** (output budgets): A managed call that names no maximum MUST ask admission for the model's
-  completion cap (Ergo 131,072, GPT-OSS 16,000, Qwen3 Coder Next 16,384, Qwen3 Next 8,192, Kimi and
-  Qwen3 VL 2,048), on the Run path (since 2026-12-26) as on the compatible routes: the billing service
-  holds for the longest reply that the call may get. On the Run path the maximum is the Assistant's: it
-  names none only when it is set to Auto (`max_tokens: null`), and one created without the field gets
-  2,048. A maximum above the cap MUST be refused before the attempt is claimed. Proofs:
-  `apps/core/tests/unit/test_wallet_output_budgets.py`; INV-INF-12, INV-INF-17.
+  completion cap (Ergo 131,072, Kimi 262,144, GPT-OSS 16,000, Qwen3 Coder Next 16,384, Qwen3 Next
+  8,192, Qwen3 VL 2,048), on the Run path (since 2026-12-26) as on the compatible routes: the billing
+  service holds for the longest reply that the call may get. On the Run path the maximum is the
+  Assistant's, bounded by the Run's `max_completion_tokens`: it names none when both are unset, and an
+  Assistant created without the field is on Auto (`max_tokens: null`). A maximum above the cap MUST be
+  refused before the attempt is claimed. Proofs:
+  `apps/core/tests/unit/test_wallet_output_budgets.py`; INV-INF-12, INV-INF-17, INV-INF-23.
 - **FR-027** (credit and error codes): When the billing service refuses a call for lack of credit, the
   provider MUST NOT be asked: a compatible route answers 402 (`insufficient_quota`, Anthropic's
   `billing_error`), and a Run's stream carries fixed words with `code: insufficient_credit`, which the
@@ -506,14 +509,15 @@ that it is not met, the task it names closes the difference.
   (`insufficient_credit`, `output_limit_exceeded`, `context_window_exceeded`, `provider_config_error`),
   its error event MUST carry that code, never the text of the exception. A reply that is not streamed
   MUST say what the stream would have said. Proofs: `apps/core/tests/unit/test_wallet_output_budgets.py`,
-  `test_managed_billing_transport.py`. The last sentence is met since
+  `test_managed_billing_transport.py`; INV-INF-23. The last sentence is met since
   2026-12-26 (GAP-164): a buffered reply of a failed Run carries the words and the code, with 402 for a
   lack of credit.
 - **FR-028** (the billing bridge): Core MUST hold, settle and release a managed call's credit only
   through the operator's billing service, as [contracts/managed-billing.md](contracts/managed-billing.md)
   states: one admission before the provider is asked, then at most one settlement or release, no retry
   after an unclear answer, no redirect and no proxy, the secret read from its file and never logged.
-  Core holds no price. Proofs: `apps/core/tests/unit/test_managed_billing_transport.py`; INV-INF-09.
+  Core holds no price. Proofs: `apps/core/tests/unit/test_managed_billing_transport.py`; INV-INF-09,
+  INV-INF-28.
 - **FR-029** (reading usage): `GET /v1/usage`, `GET /v1/usage/attempts`,
   `GET /v1/usage/attempts/{id}` and a Run's `usage` MUST show the caller's own attempts only (a foreign
   id is answered like a missing one), MUST keep unknown counts null, MUST count an attempt with
@@ -522,7 +526,7 @@ that it is not met, the task it names closes the difference.
   managed calls MUST let their owners read them. Contract:
   [contracts/models-keys-and-usage.md](contracts/models-keys-and-usage.md). Proofs:
   `apps/core/tests/unit/test_usage_router.py`, `test_tenant_usage_queries.py`,
-  `test_run_usage_summary.py`; INV-INF-03. Not met: written cache tokens are missing from summaries
+  `test_run_usage_summary.py`; INV-INF-03, INV-INF-20. Not met: written cache tokens are missing from summaries
   (T036), and reads need `INFERENCE_USAGE_PERSISTENCE=1` while managed calls are recorded without it
   (T037).
 - **FR-030** (provider key API): An owner MUST be able to register (`POST /v1/provider-keys`: 201, or
@@ -537,14 +541,14 @@ that it is not met, the task it names closes the difference.
   included, whole or not at all. On the Run path an image is read from the thread owner's own files,
   and a missing, foreign or invalid one fails the Run. Checking images MUST NOT hold up other requests
   (not met, T038). Proofs: `apps/core/tests/unit/test_managed_vision_candidate.py`,
-  `test_managed_vision_hardening.py`, `test_managed_vision_storage.py`; INV-INF-12.
+  `test_managed_vision_hardening.py`, `test_managed_vision_storage.py`; INV-INF-12, INV-INF-24.
 - **FR-032** (local billing bridge): `pdavid provision-billing` MAY set up the billing bridge of a local
   deployment: independent 256-bit secrets in files that only their owner can read, never rotated or
   replaced by a later run; the shipped policy (FR-020), or the one that is already there; and a Compose
   overlay that mounts the secrets read-only into the API (the storage secret into the ingestion worker
   too) and turns the billing transports on, over plain HTTP on the private Compose network, which is for
   local development only. It MUST NOT turn managed routing on. Proof:
-  `packages/platform/tests/test_billing_provisioning.py`.
+  `packages/platform/tests/test_billing_provisioning.py`. Invariant: INV-INF-29.
 - **FR-033** (bounded clients): Core MUST keep a bounded number of provider clients whatever keys
   callers send, MUST take an `api_key` of at most 16,384 bytes, and MUST NOT go on holding the key of a
   revoked provider key or an erased account in a client. Met since 2026-12-26 (GAP-170): a client is
@@ -577,15 +581,16 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 22 invariants of this context (19 aggregate, 3 process) are proved by at least
-  one test (103 test functions: 4 in `test_provider_clients.py`, 9 in `test_inference_accounting.py`, 7 in `test_credentials.py`, 62
-  in `test_openai_compat.py`, 3 in `test_coding_condensation.py`, 4 in `test_coding_model_calls.py`, 3 in
+- **SC-001**: All 31 invariants of this context (28 aggregate, 3 process) are proved by at least
+  one test (120 test functions: 4 in `test_provider_clients.py`, 23 in `test_inference_accounting.py`, 9 in `test_credentials.py`, 62
+  in `test_openai_compat.py`, 3 in `test_coding_condensation.py`, 4 in `test_coding_model_calls.py`, 4 in
   `test_managed_bridge_policy.py`, 4 in `test_mysql_meetings.py` and 7 in `test_prompt_cache.py`);
   checked by `test_registry.py`.
-- **SC-002**: All 210 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
+- **SC-002**: All 230 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
   M-PI03-02, M-PI04-01, M-PI09-01, M-INF02-01 to M-INF02-04, all of M-INF08 to M-INF13, M-INF14-01
   to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39, M-INF17-01 to M-INF17-06 M-INF18-01 to
-  M-INF18-20, and M-INF07-60, M-INF09-60, M-INF11-60 and M-INF19-01 to M-INF19-06);
+  M-INF18-20, and M-INF07-60, M-INF09-60, M-INF11-60, M-INF19-01 to M-INF19-06 and those of
+  INV-INF-20 to INV-INF-25 and INV-INF-27 to INV-INF-29);
   checked by `python mutation/run_kill_list.py --context accounting`, and with `--mysql` for M-INF-13
   and M-INF02-04.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is

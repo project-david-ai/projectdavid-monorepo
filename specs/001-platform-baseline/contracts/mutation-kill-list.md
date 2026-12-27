@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3493 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3513 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1340,6 +1340,26 @@ The list has 3493 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-RUN14-07 | INV-RUN-14 | `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py` | A research worker's calls are not bounded by the cap of the Run it works for. | `test_a_runs_cap_bounds_its_research_workers_too` |
 | M-RUN14-08 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A Run that clears its tool resources searches the Assistant's stores all the same. | `test_a_runs_file_search_searches_the_stores_that_it_records` |
 | M-RUN14-09 | INV-RUN-14 | `apps/core/src/api/entities_api/clients/vllm_raw_stream.py` | The vLLM path drops the Run's top_p. | `test_every_worker_asks_its_model_with_the_runs_settings[vllm]` |
+| M-INF20-01 | INV-INF-20 | `apps/core/src/api/entities_api/services/inference_usage_query_service.py` | Usage summaries and lists show every owner's attempts. | `test_usage_reads_show_the_callers_own_attempts_only` |
+| M-INF20-02 | INV-INF-20 | `apps/core/src/api/entities_api/services/inference_usage_query_service.py` | Any owner's attempt can be read by its id. | `test_usage_reads_show_the_callers_own_attempts_only` |
+| M-INF21-01 | INV-INF-21 | `apps/core/src/api/entities_api/routers/inference_router.py` | An operator's key stands in for a caller who names none. | `test_a_providers_model_is_called_only_with_a_key_of_the_callers_own` |
+| M-INF21-02 | INV-INF-21 | `apps/core/src/api/entities_api/orchestration/workers/togeterai/together_default.py` | A worker calls the provider with the operator's key when the request has none. | `test_a_provider_worker_calls_with_the_key_of_the_request_or_not_at_all` |
+| M-INF22-01 | INV-INF-22 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py` | A Run that was handed over sends the first Assistant's effort to the second's calls. | `test_a_run_that_was_handed_over_takes_the_other_assistants_effort` |
+| M-INF22-02 | INV-INF-22 | `apps/core/src/api/entities_api/clients/bedrock_models.py` | The Run's stored effort overrides the request's. | `test_a_run_sends_kimi_the_first_effort_of_its_request_run_and_assistant[request]` |
+| M-INF22-03 | INV-INF-22 | `apps/core/src/api/entities_api/services/runs_service.py` | A Run records an effort that its model does not take. | `test_an_effort_that_a_runs_model_does_not_take_is_refused_before_anything` |
+| M-INF23-01 | INV-INF-23 | `apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py` | A Run on Auto is cut off at a legacy default far below the model's cap. | `test_a_run_on_auto_asks_admission_for_the_models_whole_cap` |
+| M-INF23-02 | INV-INF-23 | `apps/core/src/api/entities_api/utilities/safe_errors.py` | A lack of credit reaches the caller without its code. | `test_a_run_without_credit_never_reaches_the_provider_and_says_why` |
+| M-INF24-01 | INV-INF-24 | `apps/core/src/api/entities_api/clients/managed_vision.py` | Five images go to the model. | `test_a_managed_vision_model_is_sent_small_png_and_jpeg_data_of_the_user_only` |
+| M-INF24-02 | INV-INF-24 | `apps/core/src/api/entities_api/clients/managed_vision.py` | An image of four times the pixel bound is decoded and sent. | `test_a_managed_vision_model_is_sent_small_png_and_jpeg_data_of_the_user_only` |
+| M-INF24-03 | INV-INF-24 | `apps/core/src/api/entities_api/services/message_service.py` | Another owner's file is authorised as a Run's image. | `test_a_runs_images_are_read_from_the_thread_owners_own_files_only` |
+| M-INF25-01 | INV-INF-25 | `apps/core/src/api/entities_api/services/inference_usage_query_service.py` | Usage shows the upstream name of a managed attempt. | `test_a_managed_model_is_stored_under_its_internal_name_and_shown_under_its_public_one` |
+| M-INF25-02 | INV-INF-25 | `apps/core/src/api/entities_api/services/runs_service.py` | A Run shows its owner the internal route. | `test_a_managed_model_is_stored_under_its_internal_name_and_shown_under_its_public_one` |
+| M-INF27-01 | INV-INF-27 | `apps/core/src/api/entities_api/routers/inference_router.py` | A managed model takes a caller's key. | `test_a_managed_model_is_served_only_while_switched_on_and_takes_no_key` |
+| M-INF27-02 | INV-INF-27 | `apps/core/src/api/entities_api/routers/inference_router.py` | A stateless completion serves a managed model. | `test_a_managed_model_is_served_only_while_switched_on_and_takes_no_key` |
+| M-INF28-01 | INV-INF-28 | `apps/core/src/api/entities_api/clients/managed_billing_bridge.py` | A redirect of the billing service is followed with its secret. | `test_the_billing_service_is_asked_once_with_the_secret_and_no_proxy_or_redirect` |
+| M-INF28-02 | INV-INF-28 | `apps/core/src/api/entities_api/clients/managed_billing_bridge.py` | The bridge's secret is printed with the object. | `test_the_billing_service_is_asked_once_with_the_secret_and_no_proxy_or_redirect` |
+| M-INF29-01 | INV-INF-29 | `packages/platform/projectdavid_platform/billing_provisioning.py` | A later run replaces the bridge's secrets. | `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on` |
+| M-INF29-02 | INV-INF-29 | `packages/platform/projectdavid_platform/billing_provisioning.py` | Local provisioning turns managed routing on. | `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on` |
 | M-SBX12-01 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Every account's erasure waits for any tenant's open viewer again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-02 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | Any open socket of any owner holds the drain again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-03 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | The drained account's own sandbox is removed from under it. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |

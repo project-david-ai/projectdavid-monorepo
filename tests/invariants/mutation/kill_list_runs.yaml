@@ -393,3 +393,185 @@ mutants:
         replace: "        sampled = {}\n"
     tests: ["test_run_execution.py::test_every_worker_asks_its_model_with_the_runs_settings[vllm]"]
     rationale: The vLLM path drops the Run's top_p.
+
+  # ---------------------------------------------------------- spec 007 FR-022 to FR-032
+
+  - id: M-INF20-01
+    invariant: INV-INF-20
+    file: apps/core/src/api/entities_api/services/inference_usage_query_service.py
+    edits:
+      - find: "    conditions = [attempt.owner_user_id == owner_user_id]\n"
+        replace: "    conditions = [attempt.owner_user_id.is_not(None)]\n"
+    tests: ["test_inference_accounting.py::test_usage_reads_show_the_callers_own_attempts_only"]
+    rationale: Usage summaries and lists show every owner's attempts.
+
+  - id: M-INF20-02
+    invariant: INV-INF-20
+    file: apps/core/src/api/entities_api/services/inference_usage_query_service.py
+    edits:
+      - find: "                *conditions, InferenceUsageAttempt.attempt_id == attempt_id\n"
+        replace: "                InferenceUsageAttempt.attempt_id == attempt_id\n"
+    tests: ["test_inference_accounting.py::test_usage_reads_show_the_callers_own_attempts_only"]
+    rationale: Any owner's attempt can be read by its id.
+
+  - id: M-INF21-01
+    invariant: INV-INF-21
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "        return raw_api_key  # Transitional compatibility for non-Hyperbolic providers.\n"
+        replace: "        return raw_api_key or os.getenv(\"TOGETHER_API_KEY\")\n"
+    tests: ["test_credentials.py::test_a_providers_model_is_called_only_with_a_key_of_the_callers_own"]
+    rationale: An operator's key stands in for a caller who names none.
+
+  - id: M-INF21-02
+    invariant: INV-INF-21
+    file: apps/core/src/api/entities_api/orchestration/workers/togeterai/together_default.py
+    edits:
+      - find: "            api_key=api_key,\n"
+        replace: "            api_key=api_key or os.getenv(\"TOGETHER_API_KEY\"),\n"
+    tests: ["test_credentials.py::test_a_provider_worker_calls_with_the_key_of_the_request_or_not_at_all"]
+    rationale: A worker calls the provider with the operator's key when the request has none.
+
+  - id: M-INF22-01
+    invariant: INV-INF-22
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
+    edits:
+      - find: "                    run_effort=(\n                        run_reasoning_effort\n                        if self.assistant_id == _original_assistant_id\n                        else None\n                    ),\n"
+        replace: "                    run_effort=run_reasoning_effort,\n"
+    tests: ["test_inference_accounting.py::test_a_run_that_was_handed_over_takes_the_other_assistants_effort"]
+    rationale: A Run that was handed over sends the first Assistant's effort to the second's calls.
+
+  - id: M-INF22-02
+    invariant: INV-INF-22
+    file: apps/core/src/api/entities_api/clients/bedrock_models.py
+    edits:
+      - find: "    for candidate in (request_effort, run_effort, assistant_effort):\n"
+        replace: "    for candidate in (run_effort, request_effort, assistant_effort):\n"
+    tests: ["test_inference_accounting.py::test_a_run_sends_kimi_the_first_effort_of_its_request_run_and_assistant[request]"]
+    rationale: The Run's stored effort overrides the request's.
+
+  - id: M-INF22-03
+    invariant: INV-INF-22
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                    effective_reasoning_effort = validate_reasoning_effort(\n                        effective_model, requested_effort\n                    )\n"
+        replace: "                    effective_reasoning_effort = requested_effort\n"
+    tests: ["test_inference_accounting.py::test_an_effort_that_a_runs_model_does_not_take_is_refused_before_anything"]
+    rationale: A Run records an effort that its model does not take.
+
+  - id: M-INF23-01
+    invariant: INV-INF-23
+    file: apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py
+    edits:
+      - find: "        limit = spec.completion_cap if max_tokens is None else max_tokens\n"
+        replace: "        limit = 2048 if max_tokens is None else max_tokens\n"
+    tests: ["test_inference_accounting.py::test_a_run_on_auto_asks_admission_for_the_models_whole_cap"]
+    rationale: A Run on Auto is cut off at a legacy default far below the model's cap.
+
+  - id: M-INF23-02
+    invariant: INV-INF-23
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "        return code\n    text = str(exc).lower()\n"
+        replace: "        return None\n    text = str(exc).lower()\n"
+    tests: ["test_inference_accounting.py::test_a_run_without_credit_never_reaches_the_provider_and_says_why"]
+    rationale: A lack of credit reaches the caller without its code.
+
+  - id: M-INF24-01
+    invariant: INV-INF-24
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "            if count > MAX_IMAGES:\n"
+        replace: "            if count > MAX_IMAGES + 1:\n"
+    tests: ["test_inference_accounting.py::test_a_managed_vision_model_is_sent_small_png_and_jpeg_data_of_the_user_only"]
+    rationale: Five images go to the model.
+
+  - id: M-INF24-02
+    invariant: INV-INF-24
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "                or width * height > MAX_PIXELS\n"
+        replace: "                or width * height > 4 * MAX_PIXELS\n"
+    tests: ["test_inference_accounting.py::test_a_managed_vision_model_is_sent_small_png_and_jpeg_data_of_the_user_only"]
+    rationale: An image of four times the pixel bound is decoded and sent.
+
+  - id: M-INF24-03
+    invariant: INV-INF-24
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                            File.user_id == user_id,\n"
+        replace: ""
+    tests: ["test_inference_accounting.py::test_a_runs_images_are_read_from_the_thread_owners_own_files_only"]
+    rationale: Another owner's file is authorised as a Run's image.
+
+  - id: M-INF25-01
+    invariant: INV-INF-25
+    file: apps/core/src/api/entities_api/services/inference_usage_query_service.py
+    edits:
+      - find: "        result[\"upstream_model\"] = None\n"
+        replace: ""
+    tests: ["test_inference_accounting.py::test_a_managed_model_is_stored_under_its_internal_name_and_shown_under_its_public_one"]
+    rationale: Usage shows the upstream name of a managed attempt.
+
+  - id: M-INF25-02
+    invariant: INV-INF-25
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            model=to_public_model_id(r.model or \"\") if public else (r.model or \"\"),\n"
+        replace: "            model=r.model or \"\",\n"
+    tests: ["test_inference_accounting.py::test_a_managed_model_is_stored_under_its_internal_name_and_shown_under_its_public_one"]
+    rationale: A Run shows its owner the internal route.
+
+  - id: M-INF27-01
+    invariant: INV-INF-27
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "        if provider_key_id is not None or raw_api_key is not None:\n            raise HTTPException(\n                status_code=422,\n                detail=\"Managed inference does not accept provider credentials.\",\n"
+        replace: "        if False:\n            raise HTTPException(\n                status_code=422,\n                detail=\"Managed inference does not accept provider credentials.\",\n"
+    tests: ["test_inference_accounting.py::test_a_managed_model_is_served_only_while_switched_on_and_takes_no_key"]
+    rationale: A managed model takes a caller's key.
+
+  - id: M-INF27-02
+    invariant: INV-INF-27
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "            not allow_managed\n            or os.getenv("
+        replace: "            os.getenv("
+    tests: ["test_inference_accounting.py::test_a_managed_model_is_served_only_while_switched_on_and_takes_no_key"]
+    rationale: A stateless completion serves a managed model.
+
+  - id: M-INF28-01
+    invariant: INV-INF-28
+    file: apps/core/src/api/entities_api/clients/managed_billing_bridge.py
+    edits:
+      - find: "                follow_redirects=False,\n"
+        replace: "                follow_redirects=True,\n"
+    tests: ["test_inference_accounting.py::test_the_billing_service_is_asked_once_with_the_secret_and_no_proxy_or_redirect"]
+    rationale: A redirect of the billing service is followed with its secret.
+
+  - id: M-INF28-02
+    invariant: INV-INF-28
+    file: apps/core/src/api/entities_api/clients/managed_billing_bridge.py
+    edits:
+      - find: "    secret: str = field(repr=False)\n"
+        replace: "    secret: str = field()\n"
+    tests: ["test_inference_accounting.py::test_the_billing_service_is_asked_once_with_the_secret_and_no_proxy_or_redirect"]
+    rationale: The bridge's secret is printed with the object.
+
+  - id: M-INF29-01
+    invariant: INV-INF-29
+    file: packages/platform/projectdavid_platform/billing_provisioning.py
+    edits:
+      - find: "    if path.exists():\n        if not path.is_file():\n"
+        replace: "    if False:\n        if not path.is_file():\n"
+    tests: ["test_managed_bridge_policy.py::test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on"]
+    rationale: A later run replaces the bridge's secrets.
+
+  - id: M-INF29-02
+    invariant: INV-INF-29
+    file: packages/platform/projectdavid_platform/billing_provisioning.py
+    edits:
+      - find: "                    f\"MANAGED_BILLING_BRIDGE_SECRET_FILE={CORE_MANAGED_SECRET_MOUNT}\",\n"
+        replace: "                    f\"MANAGED_BILLING_BRIDGE_SECRET_FILE={CORE_MANAGED_SECRET_MOUNT}\",\n                    \"MANAGED_BILLING_ROUTING_ENABLED=true\",\n"
+    tests: ["test_managed_bridge_policy.py::test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on"]
+    rationale: Local provisioning turns managed routing on.

@@ -1495,6 +1495,137 @@ invariants:
       - apps/core/src/api/entities_api/clients/unified_async_client.py::_expire_idle_clients
       - apps/core/src/api/entities_api/routers/inference_router.py::StatelessCompletionRequest
       - apps/core/src/api/entities_api/routers/inference_router.py::StatefulCompletionRequest
+  - id: INV-INF-20
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      A caller reads of usage (`GET /v1/usage`, its attempts and one attempt) their own attempts
+      only: a filter that names another owner's Run, thread or key finds nothing, and a foreign
+      attempt is answered like a missing one. What is unknown stays null, an attempt with
+      conflicting response ids counts as unavailable and shows no counts, a page holds at most 100
+      attempts and a summary at most 1,000 groups.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/inference_usage_query_service.py::_tenant_conditions
+      - apps/core/src/api/entities_api/services/inference_usage_query_service.py::retrieve_usage_attempt
+      - apps/core/src/api/entities_api/services/inference_usage_query_service.py::summarize_usage
+      - apps/core/src/api/entities_api/routers/usage_router.py::_require_accounting_owner
+  - id: INV-INF-21
+    kind: aggregate
+    context: accounting
+    aggregate: ProviderKey
+    rule: >-
+      A provider's model is called with a credential of the caller's own or with none: a
+      registered key resolves only for its owner and its provider (else 404, `Provider key
+      unavailable`), Hyperbolic needs one, only Together AI and DeepSeek still take an `api_key`
+      of the request's (never beside a key id), another provider takes no key id, and no worker
+      puts a credential of the operator's in the place of a missing one.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/inference_router.py::_resolve_provider_api_key
+      - apps/core/src/api/entities_api/services/provider_key_service.py::ProviderKeyService
+  - id: INV-INF-22
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      Only a model that lists efforts is sent a caller's: a Run sends such a model the first of
+      the efforts that its request, itself and its Assistant name (its own no longer once it was
+      handed to another Assistant), else `low`. An effort asked for a model that takes none is
+      refused (422) before anything is claimed, an Assistant's stored one that the Run's model
+      cannot take is left out, and Ergo and GPT-OSS are sent `medium`, Qwen none.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/bedrock_models.py::resolve_reasoning_effort
+      - apps/core/src/api/entities_api/clients/bedrock_models.py::validate_reasoning_effort
+      - apps/core/src/api/entities_api/services/runs_service.py::create_run
+      - apps/core/src/api/entities_api/routers/inference_router.py::completions
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::stream
+  - id: INV-INF-23
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      A managed call of a Run that names no maximum asks admission for the model's completion cap
+      and sends it, one above the cap fails the Run before anything is claimed, and a call that
+      the billing service refuses for lack of credit is never sent to the provider: the Run's
+      stream carries the fixed words with `code: insufficient_credit`, which the Run records.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py::_managed_request_options
+      - apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_gpt_oss.py::_managed_request_options
+      - apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_qwen.py::_managed_request_options
+      - apps/core/src/api/entities_api/utilities/safe_errors.py::terminal_error_code
+  - id: INV-INF-24
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      A managed vision model is sent images only as PNG or JPEG data URIs in user messages: at
+      most 4, each at most 5 MiB, 10 MiB in all, 16 million pixels, 8,192 pixels a side and one
+      frame. Core fetches no image from a URL, and a Run's images are read from the thread owner's
+      own live files: a missing, deleted or foreign one fails the Run.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/managed_vision.py::normalise_managed_for_chat
+      - apps/core/src/api/entities_api/clients/managed_vision.py::_validated_image
+      - apps/core/src/api/entities_api/services/message_service.py::_vision_attachment_limits
+  - id: INV-INF-25
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      A managed model is stored and billed under its internal `bedrock/` name and shown to its
+      owner under its public `projectdavid/` id (Runs, Assistants, usage), with the provider
+      `projectdavid`. Either name filters usage, and the upstream name of a managed attempt is
+      never shown.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/bedrock_models.py::to_public_model_id
+      - apps/core/src/api/entities_api/services/runs_service.py::_to_read_model
+      - apps/core/src/api/entities_api/services/assistants_service.py::map_to_read_model
+      - apps/core/src/api/entities_api/services/inference_usage_query_service.py::_project_attempt
+  - id: INV-INF-27
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      A managed model is served on the Run route only while `BEDROCK_ENABLED`,
+      `MANAGED_BILLING_TRANSPORT_ENABLED` and `MANAGED_BILLING_ROUTING_ENABLED` are `true` and the
+      endpoint, the operator's key file and the billing bridge are configured, else a fixed 503.
+      It takes no provider key and no `api_key` (422), and a stateless completion never serves
+      one.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/inference_router.py::_resolve_provider_api_key
+      - apps/core/src/api/entities_api/clients/bedrock_runtime_config.py::BedrockRuntimeConfig
+      - apps/core/src/api/entities_api/clients/managed_billing_bridge.py::ManagedBillingBridge
+  - id: INV-INF-28
+    kind: aggregate
+    context: accounting
+    aggregate: InferenceUsageAttempt
+    rule: >-
+      Core asks the billing service for each step once: it does not retry after an unclear answer,
+      follows no redirect and takes no proxy of the environment, reads the bridge's secret from
+      its file, sends it only as the bearer and never logs it. A 402 on admission is a lack of
+      credit.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/managed_billing_bridge.py::ManagedBillingBridge
+  - id: INV-INF-29
+    kind: aggregate
+    context: accounting
+    aggregate: Credential
+    rule: >-
+      The local billing bridge that `pdavid provision-billing` sets up keeps two independent
+      256-bit secrets in files that only their owner reads, never replaces them on a later run,
+      mounts them read-only and never turns managed routing on.
+    status: enforced
+    code:
+      - packages/platform/projectdavid_platform/billing_provisioning.py::provision_local_billing
+      - packages/platform/projectdavid_platform/billing_provisioning.py::_ensure_bridge_secret
+      - packages/platform/projectdavid_platform/billing_provisioning.py::_build_core_billing_overlay
   # ------------------------------------------------------------------ knowledge
   - id: INV-KNW-01
     kind: aggregate

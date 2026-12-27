@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 233 | 1 | 0 | 234 |
+| aggregate | 242 | 1 | 0 | 243 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 262 | 2 | 0 | 264 |
+| **all** | 271 | 2 | 0 | 273 |
 
-1509 test functions prove them, 195 gaps are registered (3 open, 192 closed) and 3493 mutants are required to be killed.
+1526 test functions prove them, 195 gaps are registered (3 open, 192 closed) and 3513 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -849,6 +849,78 @@ What a provider key of a caller's costs Core is bounded by Core. A provider clie
 - Tests: `test_provider_clients.py::test_a_client_that_nothing_uses_is_dropped_without_another_request`, `test_provider_clients.py::test_a_dropped_client_stays_open_while_an_exchange_uses_it`, `test_provider_clients.py::test_a_request_takes_no_key_longer_than_a_registered_one_may_be`, `test_provider_clients.py::test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes`
 - Closed gaps: GAP-170 (high)
 - Mutants: M-INF19-01 to M-INF19-06
+
+### INV-INF-20: aggregate InferenceUsageAttempt, enforced
+
+A caller reads of usage (`GET /v1/usage`, its attempts and one attempt) their own attempts only: a filter that names another owner's Run, thread or key finds nothing, and a foreign attempt is answered like a missing one. What is unknown stays null, an attempt with conflicting response ids counts as unavailable and shows no counts, a page holds at most 100 attempts and a summary at most 1,000 groups.
+
+- Code: `apps/core/src/api/entities_api/services/inference_usage_query_service.py::_tenant_conditions`, `apps/core/src/api/entities_api/services/inference_usage_query_service.py::retrieve_usage_attempt`, `apps/core/src/api/entities_api/services/inference_usage_query_service.py::summarize_usage`, `apps/core/src/api/entities_api/routers/usage_router.py::_require_accounting_owner`
+- Tests: `test_inference_accounting.py::test_usage_is_grouped_by_at_most_a_thousand_keys`, `test_inference_accounting.py::test_usage_reads_show_the_callers_own_attempts_only`
+- Mutants: M-INF20-01, M-INF20-02
+
+### INV-INF-21: aggregate ProviderKey, enforced
+
+A provider's model is called with a credential of the caller's own or with none: a registered key resolves only for its owner and its provider (else 404, `Provider key unavailable`), Hyperbolic needs one, only Together AI and DeepSeek still take an `api_key` of the request's (never beside a key id), another provider takes no key id, and no worker puts a credential of the operator's in the place of a missing one.
+
+- Code: `apps/core/src/api/entities_api/routers/inference_router.py::_resolve_provider_api_key`, `apps/core/src/api/entities_api/services/provider_key_service.py::ProviderKeyService`
+- Tests: `test_credentials.py::test_a_provider_worker_calls_with_the_key_of_the_request_or_not_at_all`, `test_credentials.py::test_a_providers_model_is_called_only_with_a_key_of_the_callers_own`
+- Mutants: M-INF21-01, M-INF21-02
+
+### INV-INF-22: aggregate InferenceUsageAttempt, enforced
+
+Only a model that lists efforts is sent a caller's: a Run sends such a model the first of the efforts that its request, itself and its Assistant name (its own no longer once it was handed to another Assistant), else `low`. An effort asked for a model that takes none is refused (422) before anything is claimed, an Assistant's stored one that the Run's model cannot take is left out, and Ergo and GPT-OSS are sent `medium`, Qwen none.
+
+- Code: `apps/core/src/api/entities_api/clients/bedrock_models.py::resolve_reasoning_effort`, `apps/core/src/api/entities_api/clients/bedrock_models.py::validate_reasoning_effort`, `apps/core/src/api/entities_api/services/runs_service.py::create_run`, `apps/core/src/api/entities_api/routers/inference_router.py::completions`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::stream`
+- Tests: `test_inference_accounting.py::test_a_run_sends_kimi_the_first_effort_of_its_request_run_and_assistant`, `test_inference_accounting.py::test_a_run_sends_the_other_managed_models_no_effort_of_a_callers`, `test_inference_accounting.py::test_a_run_that_was_handed_over_takes_the_other_assistants_effort`, `test_inference_accounting.py::test_an_effort_that_a_runs_model_does_not_take_is_refused_before_anything`
+- Mutants: M-INF22-01 to M-INF22-03
+
+### INV-INF-23: aggregate InferenceUsageAttempt, enforced
+
+A managed call of a Run that names no maximum asks admission for the model's completion cap and sends it, one above the cap fails the Run before anything is claimed, and a call that the billing service refuses for lack of credit is never sent to the provider: the Run's stream carries the fixed words with `code: insufficient_credit`, which the Run records.
+
+- Code: `apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py::_managed_request_options`, `apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_gpt_oss.py::_managed_request_options`, `apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_qwen.py::_managed_request_options`, `apps/core/src/api/entities_api/utilities/safe_errors.py::terminal_error_code`
+- Tests: `test_inference_accounting.py::test_a_run_on_auto_asks_admission_for_the_models_whole_cap`, `test_inference_accounting.py::test_a_run_without_credit_never_reaches_the_provider_and_says_why`, `test_inference_accounting.py::test_a_runs_budget_above_the_cap_is_refused_before_anything_is_claimed`
+- Mutants: M-INF23-01, M-INF23-02
+
+### INV-INF-24: aggregate InferenceUsageAttempt, enforced
+
+A managed vision model is sent images only as PNG or JPEG data URIs in user messages: at most 4, each at most 5 MiB, 10 MiB in all, 16 million pixels, 8,192 pixels a side and one frame. Core fetches no image from a URL, and a Run's images are read from the thread owner's own live files: a missing, deleted or foreign one fails the Run.
+
+- Code: `apps/core/src/api/entities_api/clients/managed_vision.py::normalise_managed_for_chat`, `apps/core/src/api/entities_api/clients/managed_vision.py::_validated_image`, `apps/core/src/api/entities_api/services/message_service.py::_vision_attachment_limits`
+- Tests: `test_inference_accounting.py::test_a_managed_vision_model_is_sent_small_png_and_jpeg_data_of_the_user_only`, `test_inference_accounting.py::test_a_runs_images_are_read_from_the_thread_owners_own_files_only`
+- Mutants: M-INF24-01 to M-INF24-03
+
+### INV-INF-25: aggregate InferenceUsageAttempt, enforced
+
+A managed model is stored and billed under its internal `bedrock/` name and shown to its owner under its public `projectdavid/` id (Runs, Assistants, usage), with the provider `projectdavid`. Either name filters usage, and the upstream name of a managed attempt is never shown.
+
+- Code: `apps/core/src/api/entities_api/clients/bedrock_models.py::to_public_model_id`, `apps/core/src/api/entities_api/services/runs_service.py::_to_read_model`, `apps/core/src/api/entities_api/services/assistants_service.py::map_to_read_model`, `apps/core/src/api/entities_api/services/inference_usage_query_service.py::_project_attempt`
+- Tests: `test_inference_accounting.py::test_a_managed_model_is_stored_under_its_internal_name_and_shown_under_its_public_one`
+- Mutants: M-INF25-01, M-INF25-02
+
+### INV-INF-27: aggregate InferenceUsageAttempt, enforced
+
+A managed model is served on the Run route only while `BEDROCK_ENABLED`, `MANAGED_BILLING_TRANSPORT_ENABLED` and `MANAGED_BILLING_ROUTING_ENABLED` are `true` and the endpoint, the operator's key file and the billing bridge are configured, else a fixed 503. It takes no provider key and no `api_key` (422), and a stateless completion never serves one.
+
+- Code: `apps/core/src/api/entities_api/routers/inference_router.py::_resolve_provider_api_key`, `apps/core/src/api/entities_api/clients/bedrock_runtime_config.py::BedrockRuntimeConfig`, `apps/core/src/api/entities_api/clients/managed_billing_bridge.py::ManagedBillingBridge`
+- Tests: `test_inference_accounting.py::test_a_managed_model_is_served_only_while_switched_on_and_takes_no_key`
+- Mutants: M-INF27-01, M-INF27-02
+
+### INV-INF-28: aggregate InferenceUsageAttempt, enforced
+
+Core asks the billing service for each step once: it does not retry after an unclear answer, follows no redirect and takes no proxy of the environment, reads the bridge's secret from its file, sends it only as the bearer and never logs it. A 402 on admission is a lack of credit.
+
+- Code: `apps/core/src/api/entities_api/clients/managed_billing_bridge.py::ManagedBillingBridge`
+- Tests: `test_inference_accounting.py::test_the_billing_service_is_asked_once_with_the_secret_and_no_proxy_or_redirect`
+- Mutants: M-INF28-01, M-INF28-02
+
+### INV-INF-29: aggregate Credential, enforced
+
+The local billing bridge that `pdavid provision-billing` sets up keeps two independent 256-bit secrets in files that only their owner reads, never replaces them on a later run, mounts them read-only and never turns managed routing on.
+
+- Code: `packages/platform/projectdavid_platform/billing_provisioning.py::provision_local_billing`, `packages/platform/projectdavid_platform/billing_provisioning.py::_ensure_bridge_secret`, `packages/platform/projectdavid_platform/billing_provisioning.py::_build_core_billing_overlay`
+- Tests: `test_managed_bridge_policy.py::test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on`
+- Mutants: M-INF29-01, M-INF29-02
 
 ## Knowledge (files, vector stores, ingestion) (`knowledge`)
 

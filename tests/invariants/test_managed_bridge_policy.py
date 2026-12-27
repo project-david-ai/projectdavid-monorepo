@@ -14,8 +14,11 @@ catalogue through Core's, so a change on one side that is not made on the other 
 from __future__ import annotations
 
 import json
+import re
+import stat
 
 import pytest
+import yaml
 from projectdavid_platform import billing_provisioning
 from src.api.entities_api.clients import bedrock_models
 from src.api.entities_api.services import coding_tool
@@ -70,3 +73,48 @@ def test_every_public_model_has_a_policy_and_no_policy_names_a_model_core_does_n
     assert public, "the catalogue has no public model"
     assert public <= set(policies), sorted(public - set(policies))
     assert set(bedrock_models.PUBLIC_MODELS) <= set(policies)
+
+
+# --- INV-INF-29: what the local provisioning of the billing bridge leaves behind ----------------
+
+
+def _portal(root):
+    """The files of a Portal checkout that the provisioning looks for."""
+    frontend = root / "apps" / "frontend"
+    backend = root / "apps" / "backend" / "app"
+    frontend.mkdir(parents=True)
+    backend.mkdir(parents=True)
+    (frontend / "docker-compose.dev.yml").write_text("services: {}\n")
+    (frontend / ".env.example").write_text("BACKEND_PORT=8001\n")
+    (backend / "billing_bridge.py").write_text("")
+    (backend / "billing_storage_bridge.py").write_text("")
+    return root
+
+
+@pytest.mark.invariant("INV-INF-29")
+def test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on(
+    tmp_path,
+):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    portal = _portal(tmp_path / "portal")
+
+    first = billing_provisioning.provision_local_billing(
+        runtime_dir=runtime, portal_dir=portal
+    )
+    files = [first.managed_secret.path, first.vector_secret.path]
+    values = [path.read_text().strip() for path in files]
+    billing_provisioning.provision_local_billing(
+        runtime_dir=runtime, portal_dir=portal
+    )
+
+    assert all(re.fullmatch("[0-9a-f]{64}", value) for value in values)
+    assert values[0] != values[1]
+    assert [stat.S_IMODE(path.stat().st_mode) for path in files] == [0o600, 0o600]
+    # A later run replaces neither.
+    assert [path.read_text().strip() for path in files] == values
+    overlay = yaml.safe_load(first.core_overlay_path.read_text())
+    for service in overlay["services"].values():
+        assert all(volume["read_only"] for volume in service["volumes"])
+        assert not any("ROUTING" in setting for setting in service["environment"])
+        assert not any(value in str(service) for value in values)
