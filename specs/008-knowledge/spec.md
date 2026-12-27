@@ -20,7 +20,7 @@ that index them and the ingestion pipeline between the two. It takes the owner a
 fence from Identity and access ([002](../002-identity-access/spec.md)), supplies attachments to
 Conversation ([003](../003-conversation/spec.md)) and retrieval to Run execution
 ([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-KNW-01` to
-`INV-KNW-09` and the process invariants `PI-08` and `PI-10` in
+`INV-KNW-11` and the process invariants `PI-08` and `PI-10` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_knowledge.py`. Where the code does not keep a rule, the rule still stands
 and the shortfall is a registered gap. The requirements FR-008 to FR-019 and the gap ids GAP-180

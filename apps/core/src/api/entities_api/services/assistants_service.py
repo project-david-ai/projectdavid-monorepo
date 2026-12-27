@@ -29,6 +29,7 @@ from src.api.entities_api.services.erasure_state import (
     refuse_erasing,
     require_mutable_user,
 )
+from src.api.entities_api.services.file_search_limits import refuse_too_many_stores
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.mcp_tool_config import (
     merge_user_tools_preserving_managed,
@@ -428,6 +429,7 @@ class AssistantService:
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+            refuse_too_many_stores(assistant.tool_resources)
             db_assistant = Assistant(
                 id=assistant_id,
                 object="assistant",
@@ -697,6 +699,7 @@ class AssistantService:
                     ),
                 )
 
+            refuse_too_many_stores(data.get("tool_resources"))
             for key, val in data.items():
                 if key not in self.RELATIONSHIP_FIELDS and key != "tools":
                     if key == "model" and isinstance(val, str):

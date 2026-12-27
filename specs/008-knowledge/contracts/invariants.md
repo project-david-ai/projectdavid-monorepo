@@ -11,17 +11,17 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 10 | 0 | 0 | 10 |
+| aggregate | 11 | 0 | 0 | 11 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 12 | 0 | 0 | 12 |
+| **all** | 13 | 0 | 0 | 13 |
 
-26 test functions prove them, 0 open gaps touch them (9 closed) and 45 mutants are required to be killed.
+28 test functions prove them, 0 open gaps touch them (9 closed) and 48 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_knowledge.py test_mysql_knowledge.py
+python -m pytest test_knowledge.py test_mysql_knowledge.py test_tooling.py
 python mutation/run_kill_list.py --context knowledge
 python -m pytest test_registry.py
 ```
@@ -134,6 +134,14 @@ A file's name is the client's text and reaches neither the file system nor a hea
 - Closed gaps: GAP-189 (medium)
 - Mutants: M-KNW10-01, M-KNW10-02
 
+### INV-KNW-11: aggregate VectorStore, enforced
+
+One file_search searches at most FILE_SEARCH_MAX_STORES vector stores (10) and encodes its query once for each embedding model: a longer list is refused with a 422 where an Assistant or a Run is written, and where the tool runs before anything is searched or charged.
+
+- Code: `apps/core/src/api/entities_api/services/file_search_limits.py::refuse_too_many_stores`, `apps/core/src/api/entities_api/services/ingestion/text_search.py::query_text_store`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::handle_file_search`
+- Tests: `test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores`, `test_tooling.py::test_the_stores_of_one_search_cost_one_encoding`
+- Mutants: M-KNW11-01 to M-KNW11-03
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -203,5 +211,8 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW09-02 | INV-KNW-09 | `packages/platform/projectdavid_platform/docker/nginx/nginx.conf` | The proxy writes a download link to its access log. | `test_no_shipped_proxy_writes_a_download_link_to_its_access_log` |
 | M-KNW10-01 | INV-KNW-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The client's name goes into the storage key, so a long or unusual name fails in storage. | `test_any_name_is_stored_and_downloads_or_is_refused` |
 | M-KNW10-02 | INV-KNW-10 | `apps/core/src/api/entities_api/routers/files_router.py` | The real name goes into the header as it is, so another script answers 500 and a quote adds parameters. | `test_any_name_is_stored_and_downloads_or_is_refused` |
+| M-KNW11-01 | INV-KNW-11 | `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py` | A list written before the bound is searched whole. | `test_one_file_search_takes_a_bounded_number_of_stores` |
+| M-KNW11-02 | INV-KNW-11 | `apps/core/src/api/entities_api/services/ingestion/text_search.py` | Each store takes its own turn of the one encoder slot, which answers 503 to every other tenant meanwhile. | `test_the_stores_of_one_search_cost_one_encoding` |
+| M-KNW11-03 | INV-KNW-11 | `apps/core/src/api/entities_api/services/assistants_service.py` | An Assistant is created with any number of stores. | `test_one_file_search_takes_a_bounded_number_of_stores` |
 | M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |

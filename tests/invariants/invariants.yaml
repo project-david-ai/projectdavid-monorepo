@@ -1848,6 +1848,19 @@ invariants:
     code:
       - packages/services/src/projectdavid_services/services/file_service.py::upload_file
       - apps/core/src/api/entities_api/routers/files_router.py::download_file
+  - id: INV-KNW-11
+    kind: aggregate
+    context: knowledge
+    aggregate: VectorStore
+    rule: >-
+      One file_search searches at most FILE_SEARCH_MAX_STORES vector stores (10) and encodes its
+      query once for each embedding model: a longer list is refused with a 422 where an Assistant
+      or a Run is written, and where the tool runs before anything is searched or charged.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/file_search_limits.py::refuse_too_many_stores
+      - apps/core/src/api/entities_api/services/ingestion/text_search.py::query_text_store
+      - apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::handle_file_search
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate

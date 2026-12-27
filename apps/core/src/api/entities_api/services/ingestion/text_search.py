@@ -40,6 +40,7 @@ def query_text_store(
     data: TextSearch,
     expected_collection=None,
     session_factory=SessionLocal,
+    encoded=None,
 ):
     """Authorize before encoding, release locks, then reauthorize before read.
 
@@ -68,9 +69,15 @@ def query_text_store(
                 status_code=503, detail="Unsupported store embedding model."
             ) from None
 
-    vector = encode_query(
-        owner_id=owner_id, embedding_model=model, text=data.query_text
-    )
+    # ``encoded`` keeps the vector of this query by model for a caller that searches several
+    # stores of one owner: they cost one turn of the encoder.
+    vector = None if encoded is None else encoded.get(model)
+    if vector is None:
+        vector = encode_query(
+            owner_id=owner_id, embedding_model=model, text=data.query_text
+        )
+        if encoded is not None:
+            encoded[model] = vector
     return query_visible_store(
         manager,
         owner_id=owner_id,

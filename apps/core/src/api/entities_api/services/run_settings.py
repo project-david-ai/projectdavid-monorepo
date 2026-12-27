@@ -13,6 +13,8 @@ from typing import Any, Optional
 
 from fastapi import HTTPException
 
+from src.api.entities_api.services.file_search_limits import refuse_too_many_stores
+
 #: What the released SDKs (and the request schema) send by themselves.
 SDK_PLACEHOLDERS = {
     "temperature": 1.0,
@@ -99,6 +101,7 @@ def run_settings(run_data: Any, assistant: Any, *, model: str) -> dict:
             for kind, value in resources.items()
         ) or not _names_stores(resources.get("file_search", {})):
             _refuse(TEXT_RESOURCES)
+        refuse_too_many_stores(resources)
         if "file_search" not in resources and "file_search" in own:
             # Recorded as the file search of no store: the Run searches none.
             resources = {**resources, "file_search": {"vector_store_ids": []}}

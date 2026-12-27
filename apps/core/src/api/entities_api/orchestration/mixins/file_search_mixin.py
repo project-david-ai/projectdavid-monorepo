@@ -21,6 +21,11 @@ from src.api.entities_api.services.ingestion.text_search import (
 )
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
+from src.api.entities_api.services.file_search_limits import (
+    TEXT_TOO_MANY_STORES,
+    max_searched_stores,
+    too_many_stores,
+)
 from src.api.entities_api.services.run_settings import run_vector_stores
 from src.api.entities_api.services.tool_invocation_lifecycle import PlatformToolAttempt
 
@@ -160,6 +165,21 @@ class FileSearchMixin:
                 assistant_id=assistant_id,
                 tool_call_id=tool_call_id,
                 error_message=self._format_tool_resources_error(query_text),
+                function_args=arguments_dict,
+                decision=decision,
+            )
+            return
+
+        # A list above the bound (written before there was one) is refused before anything
+        # is searched or charged.
+        if too_many_stores(vector_store_ids):
+            await self._native_exec.submit_failed_tool_execution(
+                tool_name="file_search",
+                run_id=run_id,
+                thread_id=thread_id,
+                assistant_id=assistant_id,
+                tool_call_id=tool_call_id,
+                error_message=TEXT_TOO_MANY_STORES.format(limit=max_searched_stores()),
                 function_args=arguments_dict,
                 decision=decision,
             )
@@ -321,6 +341,8 @@ class FileSearchMixin:
             )
 
             vector_manager = VectorStoreManager()
+            # The query's vector for each embedding model, encoded once for all the stores
+            encoded: Dict[str, list] = {}
 
             async def _search_one(
                 vid: str,
@@ -358,6 +380,7 @@ class FileSearchMixin:
                         owner_id=owner_id,
                         store_id=vid,
                         data=data,
+                        encoded=encoded,
                     )
 
                     for h in raw_hits:

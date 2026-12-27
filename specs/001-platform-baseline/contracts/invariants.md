@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 247 | 1 | 0 | 248 |
+| aggregate | 248 | 1 | 0 | 249 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 276 | 2 | 0 | 278 |
+| **all** | 277 | 2 | 0 | 279 |
 
-1550 test functions prove them, 200 gaps are registered (3 open, 197 closed) and 3556 mutants are required to be killed.
+1552 test functions prove them, 200 gaps are registered (3 open, 197 closed) and 3559 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1066,6 +1066,14 @@ A file's name is the client's text and reaches neither the file system nor a hea
 - Tests: `test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused`
 - Closed gaps: GAP-189 (medium)
 - Mutants: M-KNW10-01, M-KNW10-02
+
+### INV-KNW-11: aggregate VectorStore, enforced
+
+One file_search searches at most FILE_SEARCH_MAX_STORES vector stores (10) and encodes its query once for each embedding model: a longer list is refused with a 422 where an Assistant or a Run is written, and where the tool runs before anything is searched or charged.
+
+- Code: `apps/core/src/api/entities_api/services/file_search_limits.py::refuse_too_many_stores`, `apps/core/src/api/entities_api/services/ingestion/text_search.py::query_text_store`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::handle_file_search`
+- Tests: `test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores`, `test_tooling.py::test_the_stores_of_one_search_cost_one_encoding`
+- Mutants: M-KNW11-01 to M-KNW11-03
 
 ## Tool integration and outbound network (`tooling`)
 

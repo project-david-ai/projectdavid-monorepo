@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3556 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3559 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1036,6 +1036,9 @@ The list has 3556 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-AUT02-06 | INV-AUT-02 | `apps/core/src/api/entities_api/services/tool_authority.py` | The registry's condition of invoke_skill is removed, so an Assistant's own function of that name runs the platform's handler. | `test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition` |
 | M-KNW10-01 | INV-KNW-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The client's name goes into the storage key, so a long or unusual name fails in storage. | `test_any_name_is_stored_and_downloads_or_is_refused` |
 | M-KNW10-02 | INV-KNW-10 | `apps/core/src/api/entities_api/routers/files_router.py` | The real name goes into the header as it is, so another script answers 500 and a quote adds parameters. | `test_any_name_is_stored_and_downloads_or_is_refused` |
+| M-KNW11-01 | INV-KNW-11 | `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py` | A list written before the bound is searched whole. | `test_one_file_search_takes_a_bounded_number_of_stores` |
+| M-KNW11-02 | INV-KNW-11 | `apps/core/src/api/entities_api/services/ingestion/text_search.py` | Each store takes its own turn of the one encoder slot, which answers 503 to every other tenant meanwhile. | `test_the_stores_of_one_search_cost_one_encoding` |
+| M-KNW11-03 | INV-KNW-11 | `apps/core/src/api/entities_api/services/assistants_service.py` | An Assistant is created with any number of stores. | `test_one_file_search_takes_a_bounded_number_of_stores` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |

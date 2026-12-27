@@ -26,6 +26,8 @@ import sqlalchemy as sa
 import websockets
 from fastapi import HTTPException
 from projectdavid_common import ValidationInterface
+from projectdavid_orm import VectorStore
+from projectdavid_orm.enums import StatusEnum
 from sqlalchemy.orm import sessionmaker
 from src.api.entities_api.orchestration.mcp_outbound_transport import (
     McpOutboundTransport,
@@ -41,7 +43,7 @@ from src.api.entities_api.services.outbound_network_policy import (
     resolve_mcp_destination,
 )
 
-from invariant_support import http_status
+from invariant_support import http_status, outcome
 
 validator = ValidationInterface()
 
@@ -976,6 +978,86 @@ def _search_runner(make, monkeypatch, search=None):
 
 async def _drain(stream):
     return [event async for event in stream]
+
+
+@pytest.mark.invariant("INV-KNW-11")
+def test_one_file_search_takes_a_bounded_number_of_stores(db, make, monkeypatch):
+    """Each store costs a turn of the one encoder slot and a query, for one price."""
+    from src.api.entities_api.services.assistants_service import AssistantService
+    from src.api.entities_api.services.run_settings import run_settings
+
+    monkeypatch.setenv("FILE_SEARCH_MAX_STORES", "2")
+    owner = make.user()
+    three = {"file_search": {"vector_store_ids": ["vs_1", "vs_2", "vs_3"]}}
+    service, assistant = AssistantService(), make.assistant(owner)
+    new = ValidationInterface.AssistantCreate(
+        name="wide", model="model-x", tool_resources=three
+    )
+    change = ValidationInterface.AssistantUpdate(tool_resources=three)
+    run = SimpleNamespace(tool_resources=three, model_fields_set={"tool_resources"})
+    stored = SimpleNamespace(tool_resources={}, temperature=1, top_p=1)
+    for write in (
+        lambda: service.create_assistant(new, owner.id),
+        lambda: service.update_assistant(assistant.id, change, owner.id),
+        lambda: run_settings(run, stored, model="model-x"),
+    ):
+        status, _ = outcome(write)
+        assert status == 422
+
+    # a list that was written before the bound: the tool searches and charges nothing
+    searched = []
+    searching = _search_runner(
+        make, monkeypatch, search=lambda *a, **k: searched.append(k) or []
+    )
+    searching.runner.assistant_cache.retrieve.return_value = {"tool_resources": three}
+    asyncio.run(_drain(searching.runner.call()))
+    assert searched == []
+    searching.runner._native_exec.create_action.assert_not_called()
+    failed = searching.runner._native_exec.submit_failed_tool_execution
+    assert "at most 2" in failed.call_args.kwargs["error_message"]
+
+
+@pytest.mark.invariant("INV-KNW-11")
+def test_the_stores_of_one_search_cost_one_encoding(db, make, monkeypatch):
+    from src.api.entities_api.services.ingestion import text_search
+    from src.api.entities_api.services.ingestion.embeddings import (
+        MODEL_IDENTITY,
+        VECTOR_SIZE,
+    )
+
+    owner = make.user()
+    names = [f"vs_{owner.id}_{i}" for i in range(3)]
+    for name in names:
+        db.add(
+            VectorStore(
+                id=name,
+                name=name,
+                user_id=owner.id,
+                collection_name=name,
+                vector_size=VECTOR_SIZE,
+                distance_metric="Cosine",
+                embedding_model=MODEL_IDENTITY,
+                status=StatusEnum.active,
+                file_count=0,
+            )
+        )
+    db.commit()
+    encodings, queried = [], []
+    monkeypatch.setattr(
+        text_search, "encode_query", lambda **kw: encodings.append(kw) or [0.5]
+    )
+    monkeypatch.setattr(
+        text_search,
+        "query_visible_store",
+        lambda manager, **kw: queried.append(kw["query_vector"]) or [{"score": 1}],
+    )
+    searching = _search_runner(make, monkeypatch, search=text_search.query_text_store)
+    searching.runner._run_user_id = owner.id
+    searching.runner.assistant_cache.retrieve.return_value = {
+        "tool_resources": {"file_search": {"vector_store_ids": names}}
+    }
+    asyncio.run(_drain(searching.runner.call()))
+    assert len(encodings) == 1 and queried == [[0.5]] * 3
 
 
 def _one_outcome(ledger, outcome, request):

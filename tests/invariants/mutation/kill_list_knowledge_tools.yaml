@@ -435,3 +435,33 @@ mutants:
     tests:
       - "test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused"
     rationale: "The real name goes into the header as it is, so another script answers 500 and a quote adds parameters."
+
+  - id: M-KNW11-01
+    invariant: INV-KNW-11
+    file: apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py
+    edits:
+      - find: "        if too_many_stores(vector_store_ids):\n"
+        replace: "        if False:\n"
+    tests:
+      - "test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores"
+    rationale: "A list written before the bound is searched whole."
+
+  - id: M-KNW11-02
+    invariant: INV-KNW-11
+    file: apps/core/src/api/entities_api/services/ingestion/text_search.py
+    edits:
+      - find: "    vector = None if encoded is None else encoded.get(model)\n"
+        replace: "    vector = None\n"
+    tests:
+      - "test_tooling.py::test_the_stores_of_one_search_cost_one_encoding"
+    rationale: "Each store takes its own turn of the one encoder slot, which answers 503 to every other tenant meanwhile."
+
+  - id: M-KNW11-03
+    invariant: INV-KNW-11
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "            refuse_too_many_stores(assistant.tool_resources)\n"
+        replace: "            pass\n"
+    tests:
+      - "test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores"
+    rationale: "An Assistant is created with any number of stores."
