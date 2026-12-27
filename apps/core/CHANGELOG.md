@@ -30,6 +30,19 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.91.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.90.1...core-v1.91.0) (2026-12-27)
+
+
+### Features
+
+* **core:** use offline gpt2 tokenizer for conservative input_token_bound ([0d8965d](https://github.com/project-david-ai/projectdavid-monorepo/commit/0d8965d4ee12db58c92a00bac70fa1453910d1b3))
+* **core:** use offline gpt2 tokenizer for conservative input_token_bound ([9502b4b](https://github.com/project-david-ai/projectdavid-monorepo/commit/9502b4b9af9c4e8c430640314f01260bd890f853))
+
+
+### Bug Fixes
+
+* **core:** keep vision byte gate at 4M bytes instead of bypassing M-INF12-15 ([2471b88](https://github.com/project-david-ai/projectdavid-monorepo/commit/2471b8847803fbee5e078e2bd8f485a3aff1654d))
+
 ## [1.90.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.90.0...core-v1.90.1) (2026-12-26)
 
 
