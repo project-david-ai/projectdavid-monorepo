@@ -2102,6 +2102,19 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader
+  - id: INV-TOL-16
+    kind: aggregate
+    context: tooling
+    aggregate: ToolSettings
+    rule: >-
+      Every setting that turns on charging for platform tools, names the contact for sec.gov or
+      bounds the wait for a web search is listed, with its default and meaning, in each example
+      environment file that the repository ships.
+    status: enforced
+    code:
+      - apps/core/.env.example
+      - apps/core/env.example
+      - packages/platform/projectdavid_platform/.env.example
   # ------------------------------------------------------------------ training
   - id: INV-TRN-01
     kind: aggregate

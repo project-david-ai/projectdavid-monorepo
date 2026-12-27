@@ -11,11 +11,11 @@ Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocation
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 15 | 0 | 0 | 15 |
+| aggregate | 16 | 0 | 0 | 16 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 16 | 0 | 0 | 16 |
+| **all** | 17 | 0 | 0 | 17 |
 
-43 test functions prove them, 0 open gaps touch them (14 closed) and 78 mutants are required to be killed.
+44 test functions prove them, 0 open gaps touch them (14 closed) and 79 mutants are required to be killed.
 
 ## Verify
 
@@ -168,6 +168,14 @@ A web search goes to the deployment's metasearch service, which takes the words 
 - Tests: `test_tooling.py::test_core_builds_no_search_engine_address_from_a_models_words`
 - Mutants: M-TOL15-01
 
+### INV-TOL-16: aggregate ToolSettings, enforced
+
+Every setting that turns on charging for platform tools, names the contact for sec.gov or bounds the wait for a web search is listed, with its default and meaning, in each example environment file that the repository ships.
+
+- Code: `apps/core/.env.example`, `apps/core/env.example`, `packages/platform/projectdavid_platform/.env.example`
+- Tests: `test_tooling.py::test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file`
+- Mutants: M-TOL16-01
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -251,6 +259,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL13-02 | INV-TOL-13 | `apps/core/src/api/entities_api/services/web_egress.py` | The headers chosen for a hop are not applied. | `test_the_operators_contact_reaches_sec_gov_alone` |
 | M-TOL14-01 | INV-TOL-14 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A server's bad list is the platform's 500 again. | `test_a_tool_list_that_cannot_be_used_is_the_servers_fault` |
 | M-TOL15-01 | INV-TOL-15 | `apps/core/src/api/entities_api/services/web_reader.py` | A model's words are put into a search engine's address as they are. | `test_core_builds_no_search_engine_address_from_a_models_words` |
+| M-TOL16-01 | INV-TOL-16 | `packages/platform/projectdavid_platform/.env.example` | An operator does not learn that reads of sec.gov wait for a contact address. | `test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file` |
 | M-TOL06-01 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The log holds the words of every web search. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-02 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The HTTP library writes the whole address of each search, with its words, into the log. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-03 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | A search that fails stands in the log with its words. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |

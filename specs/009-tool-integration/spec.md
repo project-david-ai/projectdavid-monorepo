@@ -17,7 +17,7 @@ Tool integration is the anti-corruption layer between tenants, models and the ne
 the outbound network policy (which addresses and origins the platform may reach), tenants' MCP
 server registrations, and the pinned connections the platform opens to them; Run execution
 ([005](../005-run-execution/spec.md)) drives model-directed web reads through it. Its rules are
-the invariants `INV-TOL-01` to `INV-TOL-15` and the process invariant `PI-06` in
+the invariants `INV-TOL-01` to `INV-TOL-16` and the process invariant `PI-06` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_tooling.py`, and INV-TOL-06 and INV-TOL-07 in `test_coding_outside.py`. Where the code
 does not keep a rule, the rule still stands and the shortfall is a registered gap.
@@ -295,7 +295,8 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   be HTTPS (HTTP only with `PLATFORM_TOOL_BILLING_ALLOW_DEV_HTTP=true`), its secret a file of 64 hex
   characters that differs from the other bridges' secrets; a request follows no redirect, takes no proxy
   from the environment, times out (5 seconds to connect, 15 for a read or a write) and is not repeated
-  within the call. Core MUST hold no price and no balance.
+  within the call. Core MUST hold no price and no balance. These settings, the `sec.gov` contact and the
+  web search's wait are listed in every example environment file (INV-TOL-16).
 - **FR-010** (admission first): With billing on, Core MUST record a pending attempt and obtain the
   service's admission before it retrieves anything, and any failure of either MUST stop the retrieval. A
   402 MUST be told apart from every other failure.

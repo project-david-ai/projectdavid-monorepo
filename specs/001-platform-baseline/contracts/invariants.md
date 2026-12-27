@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 253 | 1 | 0 | 254 |
+| aggregate | 254 | 1 | 0 | 255 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 282 | 2 | 0 | 284 |
+| **all** | 283 | 2 | 0 | 285 |
 
-1561 test functions prove them, 204 gaps are registered (3 open, 201 closed) and 3573 mutants are required to be killed.
+1562 test functions prove them, 204 gaps are registered (3 open, 201 closed) and 3574 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1237,6 +1237,14 @@ A web search goes to the deployment's metasearch service, which takes the words 
 - Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`
 - Tests: `test_tooling.py::test_core_builds_no_search_engine_address_from_a_models_words`
 - Mutants: M-TOL15-01
+
+### INV-TOL-16: aggregate ToolSettings, enforced
+
+Every setting that turns on charging for platform tools, names the contact for sec.gov or bounds the wait for a web search is listed, with its default and meaning, in each example environment file that the repository ships.
+
+- Code: `apps/core/.env.example`, `apps/core/env.example`, `packages/platform/projectdavid_platform/.env.example`
+- Tests: `test_tooling.py::test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file`
+- Mutants: M-TOL16-01
 
 ## Training (`training`)
 

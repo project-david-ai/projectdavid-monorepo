@@ -605,3 +605,13 @@ mutants:
     tests:
       - "test_tooling.py::test_core_builds_no_search_engine_address_from_a_models_words"
     rationale: "A model's words are put into a search engine's address as they are."
+
+  - id: M-TOL16-01
+    invariant: INV-TOL-16
+    file: packages/platform/projectdavid_platform/.env.example
+    edits:
+      - find: "# PROJECTDAVID_SEC_CONTACT=\n"
+        replace: ""
+    tests:
+      - "test_tooling.py::test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file"
+    rationale: "An operator does not learn that reads of sec.gov wait for a contact address."
