@@ -110,7 +110,10 @@ def test_an_old_runtime_gets_the_passwords_and_closes_its_data_stores(tmp_path):
 def test_each_port_that_an_upgrade_moves_is_named(tmp_path, caplog):
     reconcile(tmp_path, OLD)
 
-    for service, published in (("db", "127.0.0.1:3307:3306"), ("redis", "127.0.0.1:6379:6379")):
+    for service, published in (
+        ("db", "127.0.0.1:3307:3306"),
+        ("redis", "127.0.0.1:6379:6379"),
+    ):
         assert f"{service} was published beyond this host" in caplog.text
         assert published in caplog.text
     assert "packages/platform/docs/UPDATING.md" in caplog.text

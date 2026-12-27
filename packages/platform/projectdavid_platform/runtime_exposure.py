@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, MutableMapping
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlsplit
@@ -83,7 +83,7 @@ def environment(service: Any) -> dict[str, str]:
 
 def _drop_environment(service: dict, name: str) -> None:
     values = service.get("environment")
-    if isinstance(values, Mapping):
+    if isinstance(values, MutableMapping):
         values.pop(name, None)
     elif isinstance(values, list):
         service["environment"] = [
@@ -93,7 +93,7 @@ def _drop_environment(service: dict, name: str) -> None:
 
 def _set_environment(service: dict, name: str, value: str) -> None:
     values = service.get("environment")
-    if isinstance(values, Mapping):
+    if isinstance(values, MutableMapping):
         values[name] = value
     else:
         _drop_environment(service, name)

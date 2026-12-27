@@ -777,7 +777,7 @@ class Orchestrator:
         except (OSError, subprocess.SubprocessError):
             return False
         found = re.match(r"v?(\d+)\.(\d+)\.(\d+)", (result.stdout or "").strip())
-        return bool(found) and tuple(map(int, found.groups())) >= (2, 24, 4)
+        return found is not None and tuple(map(int, found.groups())) >= (2, 24, 4)
 
     def _ensure_config_files(self) -> None:
         copied = []
@@ -2983,7 +2983,7 @@ def configure(
         pattern = re.compile(rf"^{re.escape(key)}=.*$", re.MULTILINE)
         if pattern.search(content):
             # A function, so that a backslash in the value is not read as a group reference.
-            content = pattern.sub(lambda _match, line=new_line: line, content)
+            content = pattern.sub(lambda _match: new_line, content)
         else:
             content += f"\n# Added by pdavid configure\n{new_line}\n"
 

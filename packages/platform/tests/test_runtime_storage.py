@@ -127,9 +127,15 @@ def test_canonical_storage_contract():
     "compose,service,names",
     [
         (compose, service, names)
-        for compose in ("docker-compose.yml", "projectdavid_platform/docker-compose.yml")
+        for compose in (
+            "docker-compose.yml",
+            "projectdavid_platform/docker-compose.yml",
+        )
         for service, names in (
-            ("ingestion-worker", ("INGESTION_PARSE_SECONDS", "INGESTION_PARSE_MEMORY_MB")),
+            (
+                "ingestion-worker",
+                ("INGESTION_PARSE_SECONDS", "INGESTION_PARSE_MEMORY_MB"),
+            ),
             (
                 "training-api",
                 (
@@ -142,7 +148,11 @@ def test_canonical_storage_contract():
         )
     ]
     + [
-        (compose, "training-api", ("TRAINING_MAX_DATASET_BYTES", "TRAINING_MAX_PREPARATIONS"))
+        (
+            compose,
+            "training-api",
+            ("TRAINING_MAX_DATASET_BYTES", "TRAINING_MAX_PREPARATIONS"),
+        )
         for compose in (
             "docker-compose.training.yml",
             "projectdavid_platform/docker-compose.training.yml",
@@ -164,7 +174,10 @@ def test_a_documented_limit_reaches_the_service_that_reads_it(compose, service, 
 
 def test_every_compose_file_pins_the_same_core_release():
     tags = set()
-    for path in [*ROOT.glob("docker-compose*.yml"), *ROOT.glob("projectdavid_platform/docker-compose*.yml")]:
+    for path in [
+        *ROOT.glob("docker-compose*.yml"),
+        *ROOT.glob("projectdavid_platform/docker-compose*.yml"),
+    ]:
         tags.update(
             re.findall(
                 r"thanosprime/projectdavid-core-[a-z-]+[:@]([^\s\"']+)",
