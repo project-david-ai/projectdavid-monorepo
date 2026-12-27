@@ -1,4 +1,5 @@
 import io
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -42,7 +43,8 @@ def upload_context():
         def upload(path, remote):
             paths.append(Path(path))
             assert Path(path).read_bytes() == b"id,total\n1,2\n"
-            assert remote == "file_test_sales.csv"
+            # the day of the write is part of the key (specs/008-knowledge, INV-KNW-17)
+            assert re.fullmatch(r"pd-up-\d{8}-file_test_sales\.csv", remote), remote
 
         service.samba_client.upload_file.side_effect = upload
         request = SimpleNamespace(user_id="user_test", purpose="assistants")
@@ -117,7 +119,8 @@ def test_storage_failure_rolls_back_all_rows(upload_context, return_false):
         service.upload_file(file, request, before_commit=stage_related)
     assert error.value.status_code == 500
     assert counts(service.db) == (0, 0, 0)
-    service.samba_client.delete_file.assert_called_once_with("file_test_sales.csv")
+    written = service.samba_client.upload_file.call_args.args[1]
+    service.samba_client.delete_file.assert_called_once_with(written)
     assert paths and not paths[0].exists()
     assert file.file.closed
 

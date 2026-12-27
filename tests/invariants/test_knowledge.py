@@ -1556,3 +1556,38 @@ def test_a_refused_renewal_is_told_apart_from_a_cut_off(db, make):
     assert (row.phase, row.quoted_at_us, row.renewal_id) == ("closed", 5, None)
     with pytest.raises(funding.StorageCreditUnavailable):
         funding.require_read(db, owner.id)
+
+
+@pytest.mark.invariant("INV-KNW-17")
+def test_bytes_that_an_upload_left_behind_are_removed_a_day_later(
+    db, make, local_storage, monkeypatch, tmp_path
+):
+    """Stopped between the write and the commit, then found by the key that the upload writes."""
+    from projectdavid_services.storage import get_storage_backend
+
+    sweeping = importlib.import_module(
+        "src.api.entities_api.services.orphaned_uploads"
+    )
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(tmp_path / "objects"))
+    (tmp_path / "objects").mkdir()
+    (tmp_path / "objects" / "written-by-another-part.txt").write_bytes(b"x")
+    owner = make.user()
+    status, kept = _upload(db, owner, 4)
+    assert status is None
+
+    def stop():
+        raise RuntimeError("the process stops before its commit")
+
+    monkeypatch.setattr(db, "commit", stop)
+    assert _upload(db, owner, 5, "lost.txt")[0] == 500
+    monkeypatch.undo()
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(tmp_path / "objects"))
+    monkeypatch.setenv("STORAGE_BACKEND", "local")
+    backend = get_storage_backend("local")
+    stored = db.query(FileStorage).filter_by(file_id=kept.id).one().storage_path
+    assert len(backend.list_keys("")) == 3 and db.query(FileStorage).count() == 1
+
+    assert sweeping.sweep_orphaned_uploads(db, backend) == 0  # may still be in flight
+    later = datetime.utcnow() + timedelta(days=2)
+    assert sweeping.sweep_orphaned_uploads(db, backend, now=later) == 1
+    assert set(backend.list_keys("")) == {stored, "written-by-another-part.txt"}

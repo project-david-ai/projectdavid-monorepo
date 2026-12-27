@@ -11,11 +11,11 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 16 | 0 | 0 | 16 |
+| aggregate | 17 | 0 | 0 | 17 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 18 | 0 | 0 | 18 |
+| **all** | 19 | 0 | 0 | 19 |
 
-39 test functions prove them, 0 open gaps touch them (11 closed) and 65 mutants are required to be killed.
+40 test functions prove them, 0 open gaps touch them (11 closed) and 68 mutants are required to be killed.
 
 ## Verify
 
@@ -186,6 +186,14 @@ An owner of metered vector storage whose renewal was refused is told that credit
 - Tests: `test_knowledge.py`: `test_a_refused_renewal_is_told_apart_from_a_cut_off`, `test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them`
 - Mutants: M-KNW16-01 to M-KNW16-04
 
+### INV-KNW-17: aggregate File, enforced
+
+Bytes that an upload left behind do not stay: an object whose upload stopped before its records were committed is removed by the purge program a day or more later, and nothing that the upload did not write, and no object that a record names, is touched.
+
+- Code: `apps/core/src/api/entities_api/services/orphaned_uploads.py::sweep_orphaned_uploads`, `packages/services/src/projectdavid_services/services/file_service.py::upload_file`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py::sweep_uploads`
+- Tests: `test_knowledge.py`: `test_bytes_that_an_upload_left_behind_are_removed_a_day_later`
+- Mutants: M-KNW17-01 to M-KNW17-03
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -277,5 +285,8 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW16-02 | INV-KNW-16 | `apps/core/src/api/entities_api/services/ingestion/lifecycle.py` | A file is embedded for an owner who cannot pay, on every attempt, and then fails. | `test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them` |
 | M-KNW16-03 | INV-KNW-16 | `apps/core/src/api/entities_api/services/ingestion/text_search.py` | The query is encoded before anyone asks whether the search may run. | `test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them` |
 | M-KNW16-04 | INV-KNW-16 | `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py` | A refusal leaves no trace, so it reads like a cut-off that waits for its renewal. | `test_a_refused_renewal_is_told_apart_from_a_cut_off` |
+| M-KNW17-01 | INV-KNW-17 | `packages/services/src/projectdavid_services/services/file_service.py` | An upload's key does not say what wrote it or when, so bytes without a row stay for good. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
+| M-KNW17-02 | INV-KNW-17 | `apps/core/src/api/entities_api/services/orphaned_uploads.py` | The bytes of an upload that is still in flight are removed under it. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
+| M-KNW17-03 | INV-KNW-17 | `apps/core/src/api/entities_api/services/orphaned_uploads.py` | The bytes of a file that has its records are removed. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
 | M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |

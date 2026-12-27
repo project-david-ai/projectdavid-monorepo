@@ -16,6 +16,9 @@ Deletion order (safest first):
   b. Delete FileStorage row  (or let CASCADE handle it)
   c. Delete File row
 
+Once a day it also removes the objects of uploads that stopped before their commit, which
+no row names (services/orphaned_uploads.py).
+
 Usage
   DRY_RUN=true python purge_soft_deleted_files.py --once
   python purge_soft_deleted_files.py --once
@@ -169,6 +172,37 @@ def purge_soft_deleted(session) -> tuple[int, int]:
     return attempted, deleted
 
 
+_swept_on = None  # the day whose sweep for orphaned uploads is complete
+
+
+def sweep_uploads(session) -> None:
+    """Once a day, remove the bytes of uploads that stopped before their commit."""
+    global _swept_on
+    today = time.strftime("%Y%m%d", time.gmtime())
+    if _swept_on == today:
+        return
+    from src.api.entities_api.services.file_service import FileService
+    from src.api.entities_api.services.orphaned_uploads import (
+        BATCH,
+        sweep_orphaned_uploads,
+    )
+
+    try:
+        backend = FileService(session)._resolve_write_backend()
+        try:
+            removed = sweep_orphaned_uploads(session, backend, dry_run=DRY_RUN)
+        finally:
+            backend.close()
+    except Exception as exc:
+        log.warning("Orphaned upload sweep failed | %s", type(exc).__name__)
+        return
+    finally:
+        session.rollback()
+    log.info("Orphaned uploads removed: %d", removed)
+    if removed < BATCH:
+        _swept_on = today
+
+
 # ─── Entry points ─────────────────────────────────────────────────────────────
 
 
@@ -182,6 +216,7 @@ def run_once() -> None:
     db = SessionLocal()
     try:
         attempted, deleted = purge_soft_deleted(db)
+        sweep_uploads(db)
     finally:
         db.close()
     log.info("Done. %d/%d files hard-purged.", deleted, attempted)
@@ -199,6 +234,7 @@ def run_daemon() -> None:
             db = SessionLocal()
             try:
                 attempted, deleted = purge_soft_deleted(db)
+                sweep_uploads(db)
             finally:
                 db.close()
             log.info("Cycle complete. %d/%d files hard-purged.", deleted, attempted)

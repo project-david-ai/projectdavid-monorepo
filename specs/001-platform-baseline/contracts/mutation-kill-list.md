@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3594 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3597 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1063,6 +1063,9 @@ The list has 3594 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-KNW16-02 | INV-KNW-16 | `apps/core/src/api/entities_api/services/ingestion/lifecycle.py` | A file is embedded for an owner who cannot pay, on every attempt, and then fails. | `test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them` |
 | M-KNW16-03 | INV-KNW-16 | `apps/core/src/api/entities_api/services/ingestion/text_search.py` | The query is encoded before anyone asks whether the search may run. | `test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them` |
 | M-KNW16-04 | INV-KNW-16 | `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py` | A refusal leaves no trace, so it reads like a cut-off that waits for its renewal. | `test_a_refused_renewal_is_told_apart_from_a_cut_off` |
+| M-KNW17-01 | INV-KNW-17 | `packages/services/src/projectdavid_services/services/file_service.py` | An upload's key does not say what wrote it or when, so bytes without a row stay for good. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
+| M-KNW17-02 | INV-KNW-17 | `apps/core/src/api/entities_api/services/orphaned_uploads.py` | The bytes of an upload that is still in flight are removed under it. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
+| M-KNW17-03 | INV-KNW-17 | `apps/core/src/api/entities_api/services/orphaned_uploads.py` | The bytes of a file that has its records are removed. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |

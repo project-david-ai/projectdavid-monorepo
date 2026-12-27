@@ -1930,6 +1930,19 @@ invariants:
       - apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_metered
       - apps/core/src/api/entities_api/services/ingestion/lifecycle.py::claim
       - apps/core/src/api/entities_api/services/ingestion/text_search.py::query_text_store
+  - id: INV-KNW-17
+    kind: aggregate
+    context: knowledge
+    aggregate: File
+    rule: >-
+      Bytes that an upload left behind do not stay: an object whose upload stopped before its
+      records were committed is removed by the purge program a day or more later, and nothing that
+      the upload did not write, and no object that a record names, is touched.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/orphaned_uploads.py::sweep_orphaned_uploads
+      - packages/services/src/projectdavid_services/services/file_service.py::upload_file
+      - apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py::sweep_uploads
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate

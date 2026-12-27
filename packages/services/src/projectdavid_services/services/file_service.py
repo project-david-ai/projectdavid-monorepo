@@ -231,7 +231,10 @@ class FileService:
                 )
                 self.db.add(file_metadata)
                 self.db.flush()
-                remote_path = f"{file_metadata.id}_{_key_name(filename)}"
+                # The day in the key lets Core's purge program find what an upload that
+                # stopped before its commit left behind (specs/008-knowledge).
+                day = datetime.utcnow().strftime("%Y%m%d")
+                remote_path = f"pd-up-{day}-{file_metadata.id}_{_key_name(filename)}"
                 self.db.add(
                     FileStorage(
                         file_id=file_metadata.id,

@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 259 | 1 | 0 | 260 |
+| aggregate | 260 | 1 | 0 | 261 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 288 | 2 | 0 | 290 |
+| **all** | 289 | 2 | 0 | 291 |
 
-1576 test functions prove them, 207 gaps are registered (3 open, 204 closed) and 3594 mutants are required to be killed.
+1577 test functions prove them, 207 gaps are registered (3 open, 204 closed) and 3597 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1118,6 +1118,14 @@ An owner of metered vector storage whose renewal was refused is told that credit
 - Code: `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_read`, `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_metered`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py::claim`, `apps/core/src/api/entities_api/services/ingestion/text_search.py::query_text_store`
 - Tests: `test_knowledge.py`: `test_a_refused_renewal_is_told_apart_from_a_cut_off`, `test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them`
 - Mutants: M-KNW16-01 to M-KNW16-04
+
+### INV-KNW-17: aggregate File, enforced
+
+Bytes that an upload left behind do not stay: an object whose upload stopped before its records were committed is removed by the purge program a day or more later, and nothing that the upload did not write, and no object that a record names, is touched.
+
+- Code: `apps/core/src/api/entities_api/services/orphaned_uploads.py::sweep_orphaned_uploads`, `packages/services/src/projectdavid_services/services/file_service.py::upload_file`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py::sweep_uploads`
+- Tests: `test_knowledge.py`: `test_bytes_that_an_upload_left_behind_are_removed_a_day_later`
+- Mutants: M-KNW17-01 to M-KNW17-03
 
 ## Tool integration and outbound network (`tooling`)
 

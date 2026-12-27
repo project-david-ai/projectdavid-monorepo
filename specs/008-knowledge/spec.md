@@ -20,7 +20,7 @@ that index them and the ingestion pipeline between the two. It takes the owner a
 fence from Identity and access ([002](../002-identity-access/spec.md)), supplies attachments to
 Conversation ([003](../003-conversation/spec.md)) and retrieval to Run execution
 ([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-KNW-01` to
-`INV-KNW-16` and the process invariants `PI-08` and `PI-10` in
+`INV-KNW-17` and the process invariants `PI-08` and `PI-10` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_knowledge.py`. Where the code does not keep a rule, the rule still stands
 and the shortfall is a registered gap. The requirements FR-008 to FR-019 and the gap ids GAP-180
@@ -272,7 +272,10 @@ funded metering, and account erasure settles the storage account first.
   file or vector store 48 hours after its soft deletion (`SOFT_DELETE_GRACE_HOURS`), MUST remove
   every stored copy from the place it was written to and confirm its absence before the rows go.
   A deletion that cannot be confirmed MUST keep the rows, and no stored copy may be left without
-  a row that leads to it. Invariant: INV-KNW-07 (since 2026-12-26, when GAP-182 was closed).
+  a row that leads to it. Invariant: INV-KNW-07 (since 2026-12-26, when GAP-182 was closed). The
+  bytes of an upload that stopped before its commit MUST be removed (INV-KNW-17): the upload's key
+  carries the day of its write, and the purge program removes objects of that form and of an earlier
+  day that no row names.
 - **FR-009** (names and types): An upload MUST be accepted only for a supported file extension
   (400 otherwise, and 400 for a content type that contradicts it), stored under a server-made id,
   and refused with a 4xx where its name cannot be stored; a download under the real name MUST work

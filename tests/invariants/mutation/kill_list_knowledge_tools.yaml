@@ -420,8 +420,8 @@ mutants:
     invariant: INV-KNW-10
     file: packages/services/src/projectdavid_services/services/file_service.py
     edits:
-      - find: "                remote_path = f\"{file_metadata.id}_{_key_name(filename)}\"\n"
-        replace: "                remote_path = f\"{file_metadata.id}_{filename}\"\n"
+      - find: "                remote_path = f\"pd-up-{day}-{file_metadata.id}_{_key_name(filename)}\"\n"
+        replace: "                remote_path = f\"pd-up-{day}-{file_metadata.id}_{filename}\"\n"
     tests:
       - "test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused"
     rationale: "The client's name goes into the storage key, so a long or unusual name fails in storage."
@@ -709,3 +709,33 @@ mutants:
     tests:
       - "test_knowledge.py::test_a_refused_renewal_is_told_apart_from_a_cut_off"
     rationale: "A refusal leaves no trace, so it reads like a cut-off that waits for its renewal."
+
+  - id: M-KNW17-01
+    invariant: INV-KNW-17
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "                remote_path = f\"pd-up-{day}-{file_metadata.id}_{_key_name(filename)}\"\n"
+        replace: "                remote_path = f\"{file_metadata.id}_{_key_name(filename)}\"\n"
+    tests:
+      - "test_knowledge.py::test_bytes_that_an_upload_left_behind_are_removed_a_day_later"
+    rationale: "An upload's key does not say what wrote it or when, so bytes without a row stay for good."
+
+  - id: M-KNW17-02
+    invariant: INV-KNW-17
+    file: apps/core/src/api/entities_api/services/orphaned_uploads.py
+    edits:
+      - find: "        if found and found.group(1) <= newest:\n"
+        replace: "        if found:\n"
+    tests:
+      - "test_knowledge.py::test_bytes_that_an_upload_left_behind_are_removed_a_day_later"
+    rationale: "The bytes of an upload that is still in flight are removed under it."
+
+  - id: M-KNW17-03
+    invariant: INV-KNW-17
+    file: apps/core/src/api/entities_api/services/orphaned_uploads.py
+    edits:
+      - find: "            if key in named:\n                continue\n"
+        replace: ""
+    tests:
+      - "test_knowledge.py::test_bytes_that_an_upload_left_behind_are_removed_a_day_later"
+    rationale: "The bytes of a file that has its records are removed."
