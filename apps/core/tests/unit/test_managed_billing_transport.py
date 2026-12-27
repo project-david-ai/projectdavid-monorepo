@@ -461,3 +461,228 @@ def test_managed_credit_error_is_admission_only(monkeypatch, action, status, exp
         if expected
         else "generic"
     )
+
+
+def test_admit_sends_allow_budget_clamp_and_applies_authorized_cap(
+    configured, monkeypatch
+):
+    captured = {}
+    original_client = httpx.AsyncClient
+
+    class Writer:
+        async def claim(self, identity, meter, logical_request_id):
+            return False
+
+        async def finalize(self, identity, meter):
+            return False
+
+    def portal(request):
+        body = json.loads(request.content)
+        if request.url.path.endswith("/admit"):
+            captured["admit"] = body
+            return httpx.Response(
+                200,
+                json={
+                    "attempt_id": body["attempt_id"],
+                    "model": IDENTITY.requested_model,
+                    "price_version": VERSION,
+                    "reserved_nanos": "5000",
+                    "authorized_max_completion_tokens": 17,
+                },
+            )
+        return httpx.Response(
+            200,
+            json={"attempt_id": body["attempt_id"], "charged_nanos": "200"},
+        )
+
+    def aws(request):
+        captured["aws"] = json.loads(request.content)
+        body = "data: " + json.dumps(FRAME) + "\n\ndata: [DONE]\n\n"
+        return httpx.Response(200, text=body)
+
+    async def run():
+        client = AsyncUnifiedInferenceClient(TOKEN, URL)
+        await client.client.aclose()
+        client.client = original_client(transport=httpx.MockTransport(aws))
+        monkeypatch.setattr(
+            httpx,
+            "AsyncClient",
+            lambda **kwargs: original_client(
+                transport=httpx.MockTransport(portal), **kwargs
+            ),
+        )
+        try:
+            async with inference_accounting_scope(
+                IDENTITY, writer=Writer(), sink=lambda *_: None
+            ):
+                async with aclosing(
+                    client.stream_chat_completion([], MODEL, max_completion_tokens=32)
+                ) as stream:
+                    async for _ in stream:
+                        pass
+        finally:
+            await client.aclose()
+
+    asyncio.run(run())
+    assert captured["admit"]["allow_budget_clamp"] is True
+    assert captured["admit"]["max_completion_tokens"] == 32
+    assert captured["aws"]["max_completion_tokens"] == 17
+
+
+@pytest.mark.parametrize("authorized", [0, -1, True, 33, "17"])
+def test_admit_rejects_invalid_authorized_max_completion_tokens(
+    monkeypatch, authorized
+):
+    original_client = httpx.AsyncClient
+    attempt_id = "c" * 32
+
+    def portal(request):
+        return httpx.Response(
+            200,
+            json={
+                "attempt_id": attempt_id,
+                "model": IDENTITY.requested_model,
+                "price_version": VERSION,
+                "reserved_nanos": "5000",
+                "authorized_max_completion_tokens": authorized,
+            },
+        )
+
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: original_client(
+            transport=httpx.MockTransport(portal), **kwargs
+        ),
+    )
+    with pytest.raises(RuntimeError, match="Managed billing unavailable"):
+        asyncio.run(
+            ManagedBillingBridge("https://portal.invalid", SECRET).admit(
+                IDENTITY, attempt_id, MODEL, 32
+            )
+        )
+
+
+def test_estimate_input_token_bound_is_conservative_and_clamped():
+    from src.api.entities_api.clients.managed_vision import (
+        ESTIMATED_TOKENS_PER_IMAGE,
+        INPUT_TOKEN_TEMPLATE_OVERHEAD,
+        estimate_input_token_bound,
+    )
+
+    short = estimate_input_token_bound(
+        {"messages": [{"role": "user", "content": "hi"}]}, context_window=1_000_000
+    )
+    assert INPUT_TOKEN_TEMPLATE_OVERHEAD < short < 2_000
+
+    with_tools = estimate_input_token_bound(
+        {
+            "messages": [{"role": "user", "content": "hi"}],
+            "tools": [{"type": "function", "function": {"name": "search"}}],
+            "tool_choice": "auto",
+            "response_format": {"type": "json_object"},
+        },
+        context_window=1_000_000,
+    )
+    assert with_tools > short
+
+    # Image URL base64 payload must count as ESTIMATED_TOKENS_PER_IMAGE, not raw bytes.
+    with_image = estimate_input_token_bound(
+        {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": "data:image/png;base64," + "A" * 100_000
+                            },
+                        }
+                    ],
+                }
+            ]
+        },
+        context_window=1_000_000,
+    )
+    assert ESTIMATED_TOKENS_PER_IMAGE < with_image < ESTIMATED_TOKENS_PER_IMAGE + 2_000
+
+    clamped = estimate_input_token_bound(
+        {"messages": [{"role": "user", "content": "x" * 20_000}]}, context_window=5_000
+    )
+    assert clamped == 5_000
+
+
+@pytest.mark.parametrize("bound", [0, -1, True, 1_048_569, "100"])
+def test_admit_rejects_invalid_input_token_bound(bound):
+    with pytest.raises(RuntimeError, match="Managed billing unavailable"):
+        asyncio.run(
+            ManagedBillingBridge("https://portal.invalid", SECRET).admit(
+                IDENTITY, "d" * 32, MODEL, 32, input_token_bound=bound
+            )
+        )
+
+
+def test_stream_sends_dynamic_input_token_bound_on_admit(configured, monkeypatch):
+    captured = {}
+    original_client = httpx.AsyncClient
+
+    class Writer:
+        async def claim(self, identity, meter, logical_request_id):
+            return False
+
+        async def finalize(self, identity, meter):
+            return False
+
+    def portal(request):
+        body = json.loads(request.content)
+        if request.url.path.endswith("/admit"):
+            captured["admit"] = body
+            return httpx.Response(
+                200,
+                json={
+                    "attempt_id": body["attempt_id"],
+                    "model": IDENTITY.requested_model,
+                    "price_version": VERSION,
+                    "reserved_nanos": "5000",
+                    "authorized_max_completion_tokens": 32,
+                },
+            )
+        return httpx.Response(
+            200,
+            json={"attempt_id": body["attempt_id"], "charged_nanos": "200"},
+        )
+
+    def aws(request):
+        body = "data: " + json.dumps(FRAME) + "\n\ndata: [DONE]\n\n"
+        return httpx.Response(200, text=body)
+
+    async def run():
+        client = AsyncUnifiedInferenceClient(TOKEN, URL)
+        await client.client.aclose()
+        client.client = original_client(transport=httpx.MockTransport(aws))
+        monkeypatch.setattr(
+            httpx,
+            "AsyncClient",
+            lambda **kwargs: original_client(
+                transport=httpx.MockTransport(portal), **kwargs
+            ),
+        )
+        try:
+            async with inference_accounting_scope(
+                IDENTITY, writer=Writer(), sink=lambda *_: None
+            ):
+                async with aclosing(
+                    client.stream_chat_completion(
+                        [{"role": "user", "content": "hi"}],
+                        MODEL,
+                        max_completion_tokens=32,
+                    )
+                ) as stream:
+                    async for _ in stream:
+                        pass
+        finally:
+            await client.aclose()
+
+    asyncio.run(run())
+    assert 1_024 < captured["admit"]["input_token_bound"] < 5_000

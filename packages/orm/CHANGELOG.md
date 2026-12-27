@@ -55,6 +55,14 @@
 
 * **orm:** add durable execution lineage and forensic audit models ([21f89d3](https://github.com/project-david-ai/projectdavid-orm/commit/21f89d385273d21e39fcc32911039fcde6457032))
 
+## [1.28.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.27.0...orm-v1.28.0) (2026-12-26)
+
+
+### Features
+
+* **orm,core,platform:** dynamic input/output wallet budgets, Kimi 262k cap, drop legacy defaults ([33713d6](https://github.com/project-david-ai/projectdavid-monorepo/commit/33713d6d5eee9678c780e9fe22d7b2fa93062a70))
+* **orm,core:** remove legacy 2048 and 8192 max_tokens defaults ([9b9a427](https://github.com/project-david-ai/projectdavid-monorepo/commit/9b9a4277eead9e1c38ed9b78ab21d6d87b4c529a))
+
 ## [1.27.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.26.0...orm-v1.27.0) (2026-12-25)
 
 

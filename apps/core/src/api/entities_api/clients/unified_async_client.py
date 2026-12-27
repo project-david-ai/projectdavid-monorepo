@@ -27,7 +27,7 @@ from .bedrock_runtime_config import BedrockRuntimeConfig, is_bedrock_runtime_url
 from .call_faults import ProviderFault, billing_step, is_passing_status, server_words
 from .inference_usage import ChatCompletionFinalUsageMeter, InferenceAttemptMeter
 from .managed_billing_bridge import ManagedBillingBridge
-from .managed_vision import prepare_managed_vision_request
+from .managed_vision import estimate_input_token_bound, prepare_managed_vision_request
 from .prompt_cache import mark_request
 
 # ------------------------------------------------------------------
@@ -456,6 +456,13 @@ class AsyncUnifiedInferenceClient:
                         usage_meter.attempt_id,
                         model,
                         payload["max_completion_tokens"],
+                        input_token_bound=estimate_input_token_bound(
+                            payload, context_window=spec.context_window
+                        ),
+                    )
+                if receipt.authorized_max_completion_tokens is not None:
+                    payload["max_completion_tokens"] = (
+                        receipt.authorized_max_completion_tokens
                     )
                 # Cancellation after a committed hold must not dispatch.
                 await checkpoint()

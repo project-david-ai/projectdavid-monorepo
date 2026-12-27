@@ -29,6 +29,8 @@ class ManagedVisionRefused(SafeError, ValueError):
 class ManagedVisionTooLong(ManagedVisionRefused):
     """More than Core sends to a vision model in one request (``MAX_ESTIMATED_INPUT_TOKENS``)."""
 
+    code = "context_window_exceeded"
+
 
 def _validated_image(uri):
     if not isinstance(uri, str):
@@ -137,8 +139,10 @@ def normalise_managed_for_chat(
 # Conservative local admission policy. These are not AWS tokenizer guarantees.
 # Public activation requires independent verification of the financial ceiling.
 # A token is at least a byte, so a request of so many bytes holds no more tokens.
-MAX_ESTIMATED_INPUT_TOKENS = 131_072
+MAX_ESTIMATED_INPUT_TOKENS = 4_000_000
 ESTIMATED_TOKENS_PER_IMAGE = 16_384
+# Reserve headroom for chat-template special tokens and provider wrapper framing.
+INPUT_TOKEN_TEMPLATE_OVERHEAD = 1_024
 #: The limit in words, for whoever meets it.
 LIMIT = (
     f"at most {MAX_ESTIMATED_INPUT_TOKENS:,} bytes of messages and tools, each image counting "
@@ -168,6 +172,33 @@ def message_size(message) -> int:
             blocks.append(block)
         message = {**message, "content": blocks}
     return _json_bytes(message) + images * ESTIMATED_TOKENS_PER_IMAGE
+
+
+def estimate_input_token_bound(payload: dict, *, context_window: int) -> int:
+    """Conservative upper bound on provider-reported input tokens for a request.
+
+    A token is at least one ASCII-escaped JSON byte. Images use the fixed
+    ``ESTIMATED_TOKENS_PER_IMAGE`` allowance rather than base64 length, and
+    ``INPUT_TOKEN_TEMPLATE_OVERHEAD`` covers chat-template/provider framing.
+    The result is clamped to ``context_window``, which the provider enforces.
+    """
+    messages = payload.get("messages") or []
+    envelope = {
+        "messages": [],
+        "tools": payload.get("tools") or [],
+    }
+    for key in ("tool_choice", "response_format"):
+        if key in payload:
+            envelope[key] = payload[key]
+    estimate = (
+        _json_bytes(envelope)
+        + sum(
+            message_size(m) if isinstance(m, dict) else _json_bytes(m) for m in messages
+        )
+        + max(0, len(messages) - 1)
+        + INPUT_TOKEN_TEMPLATE_OVERHEAD
+    )
+    return min(context_window, max(1, estimate))
 
 
 def prepare_managed_vision_request(

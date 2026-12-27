@@ -521,13 +521,11 @@ class Assistant(Base):
 
     response_format = Column(String(64))
 
-    # Added: max_tokens — bubbles up to inference at runtime
+    # Added: max_tokens — bubbles up to inference at runtime; NULL means Auto.
     max_tokens = Column(
         Integer,
         nullable=True,
-        default=2048,
-        server_default="2048",
-        comment="Maximum tokens to generate per inference pass. Overrides provider defaults at runtime.",
+        comment="Maximum tokens to generate per inference pass. NULL defers to model capacity.",
     )
     reasoning_effort = Column(
         String(16),

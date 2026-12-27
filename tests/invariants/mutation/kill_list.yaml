@@ -23,7 +23,8 @@
 # while it works; `kill_list_context.yaml`: what its context keeps where room is scarce, and what
 # making room may cost; `kill_list_together.yaml`: calls of one reply that run at the same time;
 # `kill_list_downloads.yaml`: what its session may send while it downloads;
-# `kill_list_gateway.yaml`: the outbound gateway's, spec 017; `kill_list_limits.yaml`:
+# `kill_list_gateway.yaml`: the outbound gateway's, spec 017; `kill_list_holds.yaml`: what a
+# managed call is held for before it is sent; `kill_list_limits.yaml`:
 # what a deployment offers and bounds for coding, and the shipped policy's ceilings;
 # `kill_list_model_calls.yaml`: the calls that a coding Run makes to its model, one after another;
 # `kill_list_outside.yaml`: what a coding Run asks outside its session, what the log says of any Run's
@@ -895,8 +896,8 @@ mutants:
     invariant: INV-AGT-05
     file: apps/core/src/api/entities_api/services/assistants_service.py
     edits:
-      - find: "                    null()\n                    if assistant.max_tokens is None\n"
-        replace: "                    None\n                    if assistant.max_tokens is None\n"
+      - find: "                    null() if assistant.max_tokens is None else assistant.max_tokens\n"
+        replace: "                    None if assistant.max_tokens is None else assistant.max_tokens\n"
     tests: [test_assistants.py::test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept]
     rationale: An assistant created on Auto explicitly is stored with the column default instead, so the cap that its owner declined is back.
 

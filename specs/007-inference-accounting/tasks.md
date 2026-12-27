@@ -122,3 +122,8 @@ accounting mutants killed; GAP-133 and GAP-134 are closed and the context has no
   `true`); prove the unset, `true` and `false` cases in Core's `tests/unit/test_managed_kimi_research.py`
   (contract [prompt caching](contracts/prompt-caching.md), section 4) [done 2026-12-26:
   `orchestration/workers/bedrock/bedrock_kimi.py`]
+
+- [X] T041 MEDIUM [US4] Nothing is bought that is not held for (asked by the maintainer on 2026-12-26): since the budgets follow the request's own input figure, a figure below what the provider counts lets a call cost more than its hold, and no test held the figure to the request. Catalogue INV-INF-26, prove it in `tests/invariants/test_managed_hold.py` (5 new test functions of 59 cases: the real transport with stand-ins for the provider and the billing service, the request that was sent set beside what was asked to be held, also with a tokenizer at hand that counts short) and require M-INF26-01 to M-INF26-11 [done 2026-12-26: the transport holds on the bytes of the request again; the count of another model's tokenizer (pull request 138) could be below what the model reads] (FR-036)
+
+**Checkpoint (2026-12-26, held before bought)**: 22 invariants proved by 102 test functions and 212 of 212
+accounting mutants killed; no gap open.

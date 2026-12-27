@@ -618,8 +618,8 @@ mutants:
     invariant: INV-INF-17
     file: packages/platform/projectdavid_platform/managed_bridge_policy.dev.json
     edits:
-      - find: "\"input_token_ceiling\": 1000000,\n      \"output_token_ceiling\": 2048\n    },\n    {\n      \"model\": \"bedrock/global.moonshotai.kimi-k3\","
-        replace: "\"input_token_ceiling\": 1000000,\n      \"output_token_ceiling\": 4096\n    },\n    {\n      \"model\": \"bedrock/global.moonshotai.kimi-k3\","
+      - find: "\"input_token_ceiling\": 1000000,\n      \"output_token_ceiling\": 262144\n    },\n    {\n      \"model\": \"bedrock/global.moonshotai.kimi-k3\","
+        replace: "\"input_token_ceiling\": 1000000,\n      \"output_token_ceiling\": 262145\n    },\n    {\n      \"model\": \"bedrock/global.moonshotai.kimi-k3\","
     tests: [test_managed_bridge_policy.py::test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it]
     rationale: "The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends."
 

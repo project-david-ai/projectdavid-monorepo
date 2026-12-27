@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3216 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3227 mutants. The 1947 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -942,6 +942,17 @@ The list has 3216 mutants. The 1947 of the context `coding` stand in [lists of i
 | M-ARC04-02 | INV-ARC-04 | `apps/core/src/api/entities_api/outbound/record.py` | The shared core imports a plane. | `test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another` |
 | M-ARC04-03 | INV-ARC-04 | `apps/core/src/api/entities_api/agentegress/relay.py` | A plane takes in an HTTP client library. | `test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another` |
 | M-ARC04-04 | INV-ARC-04 | `apps/core/src/api/entities_api/services/outbound_network_policy.py` | Principle VI's rules module, which every plane imports, takes in a third-party library. | `test_the_outbound_planes_share_one_core_and_import_nothing_of_one_another` |
+| M-INF26-01 | INV-INF-26 | `apps/core/src/api/entities_api/clients/managed_vision.py` | Four bytes are taken for a token, as for English prose: a request of numbers, code or other languages counts more than is held. | `test_the_input_held_for_is_no_less_than_the_request_sent_can_count`, `test_a_request_longer_than_the_window_is_held_for_the_whole_window` |
+| M-INF26-02 | INV-INF-26 | `apps/core/src/api/entities_api/clients/managed_vision.py` | The tool definitions are sent and billed as input, but nothing is held for them. | `test_the_input_held_for_is_no_less_than_the_request_sent_can_count` |
+| M-INF26-03 | INV-INF-26 | `apps/core/src/api/entities_api/clients/managed_vision.py` | Characters are counted for bytes: Chinese text is held for a third of what it can count. | `test_the_input_held_for_is_no_less_than_the_request_sent_can_count` |
+| M-INF26-04 | INV-INF-26 | `apps/core/src/api/entities_api/clients/managed_vision.py` | Nothing is held for the marks and instructions that the provider adds around a request. | `test_the_input_held_for_is_no_less_than_the_request_sent_can_count` |
+| M-INF26-05 | INV-INF-26 | `apps/core/src/api/entities_api/clients/managed_vision.py` | An image is held for as one token. | `test_every_image_is_held_for` |
+| M-INF26-06 | INV-INF-26 | `apps/core/src/api/entities_api/clients/managed_vision.py` | The held figure is cut below the window that the provider accepts. | `test_a_request_longer_than_the_window_is_held_for_the_whole_window` |
+| M-INF26-07 | INV-INF-26 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | The billing service holds for a smaller budget than was asked, and the call is sent with the one that was asked. | `test_the_completion_budget_sent_is_the_one_held_for` |
+| M-INF26-08 | INV-INF-26 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A caller asks for several replies, which are all billed, and one is held for. | `test_nothing_is_sent_that_the_hold_does_not_price` |
+| M-INF26-09 | INV-INF-26 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A caller asks for a service tier that the provider bills above the price that is held for. | `test_nothing_is_sent_that_the_hold_does_not_price` |
+| M-INF26-10 | INV-INF-26 | `apps/core/src/api/entities_api/clients/bedrock_models.py` | A cache is asked to keep a prompt longer than the price that is held for covers. | `test_nothing_is_sent_that_the_hold_does_not_price` |
+| M-INF26-11 | INV-INF-26 | `apps/core/src/api/entities_api/clients/managed_vision.py` | The bytes are replaced by the count of a tokenizer that is not the model's own, which can be half of what the model counts. | `test_the_input_held_for_is_no_less_than_the_request_sent_can_count`, `test_a_request_longer_than_the_window_is_held_for_the_whole_window` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |

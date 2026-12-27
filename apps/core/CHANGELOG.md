@@ -30,6 +30,21 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.90.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.90.0...core-v1.90.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **core:** raise managed vision byte cap to 1M, type error, fix file_search filter ([39f39d9](https://github.com/project-david-ai/projectdavid-monorepo/commit/39f39d96436bc5dd6126be23cc5e2c504cb9b990))
+* **core:** raise managed vision byte cap to 1M, type error, fix file_search filter ([7c30521](https://github.com/project-david-ai/projectdavid-monorepo/commit/7c305212cc6b8c6d0459c5b42330a9d80104753b))
+
+## [1.90.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.89.0...core-v1.90.0) (2026-12-26)
+
+
+### Features
+
+* **orm,core,platform:** dynamic input/output wallet budgets, Kimi 262k cap, drop legacy defaults ([33713d6](https://github.com/project-david-ai/projectdavid-monorepo/commit/33713d6d5eee9678c780e9fe22d7b2fa93062a70))
+
 ## [1.89.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.88.1...core-v1.89.0) (2026-12-26)
 
 

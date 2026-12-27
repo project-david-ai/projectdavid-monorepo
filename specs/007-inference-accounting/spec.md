@@ -28,12 +28,14 @@ Messages API, as a third dialect under a prefix and a switch of its own (INV-INF
 (INV-INF-17). Since 2026-12-23 it also holds what the platform does with the prompt caches of the
 managed models' hosts: why they matter, which models have one and what a request must look like to be
 served from it are in [contracts/prompt-caching.md](contracts/prompt-caching.md), and INV-INF-18 keeps
-the owners apart who share such a cache and counts what it served and stored. Its rules
-are the invariants `INV-INF-01` to `INV-INF-18` and the process invariants `PI-03`, `PI-04` and `PI-09` in
+the owners apart who share such a cache and counts what it served and stored. Since 2026-12-26 a
+managed call is held to buy nothing that its hold does not cover (INV-INF-26). Its rules
+are the invariants `INV-INF-01` to `INV-INF-18` and `INV-INF-26` and the process invariants `PI-03`, `PI-04` and `PI-09` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py`,
-`tests/invariants/test_openai_compat.py`, `tests/invariants/test_managed_bridge_policy.py` and
-`tests/invariants/test_prompt_cache.py`. The code keeps every rule today.
+`tests/invariants/test_openai_compat.py`, `tests/invariants/test_managed_bridge_policy.py`,
+`tests/invariants/test_prompt_cache.py` and `tests/invariants/test_managed_hold.py`. The code keeps
+every rule today.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -396,6 +398,16 @@ mark_stands or served_and_stored or every_managed_model"`.
   be recorded, settled and shown to the callers of the compatible routes as such; a report of either for
   a model of which the catalogue does not say so, and of written tokens for a model that has no price for
   them, MUST NOT be settled. Contract: contracts/prompt-caching.md. Invariant: INV-INF-18.
+- **FR-036** (nothing is bought that is not held for; asked by the maintainer on 2026-12-26): The
+  billing service holds an owner's credit before a managed call is sent, so what is held MUST cover
+  what is sent. The input that Core states with the admission MUST be no smaller than the request can
+  count: a token is at least a byte, so the bytes of its messages and tools, a fixed allowance for
+  each image and for what the provider adds around them, up to the model's context window. An
+  estimate by a tokenizer other than the model's own MUST NOT lower it: such a tokenizer counts some
+  text far shorter than the model does (one that groups digits, for a model that counts each digit).
+  The completion budget that is sent MUST be the one the billing service authorized, never more than
+  was asked, and nothing MUST be sent that raises the price or the number of replies. Invariant:
+  INV-INF-26.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -411,15 +423,15 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 21 invariants of this context (18 aggregate, 3 process) are proved by at least
-  one test (94 test functions: 9 in `test_inference_accounting.py`, 6 in `test_credentials.py`, 60
-  in `test_openai_compat.py`, 3 in `test_coding_condensation.py`, 3 in `test_coding_model_calls.py`, 3 in
-  `test_managed_bridge_policy.py`, 4 in `test_mysql_meetings.py` and 6 in `test_prompt_cache.py`);
-  checked by `test_registry.py`.
-- **SC-002**: All 195 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
+- **SC-001**: All 22 invariants of this context (19 aggregate, 3 process) are proved by at least
+  one test (102 test functions: 9 in `test_inference_accounting.py`, 6 in `test_credentials.py`, 61
+  in `test_openai_compat.py`, 3 in `test_coding_condensation.py`, 4 in `test_coding_model_calls.py`, 3 in
+  `test_managed_bridge_policy.py`, 4 in `test_mysql_meetings.py`, 7 in `test_prompt_cache.py` and
+  5 in `test_managed_hold.py`); checked by `test_registry.py`.
+- **SC-002**: All 212 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
   M-PI03-02, M-PI04-01, M-PI09-01, M-INF02-01 to M-INF02-04, all of M-INF08 to M-INF13, M-INF14-01
-  to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39, M-INF17-01 to M-INF17-06 and
-  M-INF18-01 to M-INF18-20);
+  to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39, M-INF17-01 to M-INF17-06,
+  M-INF18-01 to M-INF18-20 and M-INF26-01 to M-INF26-11);
   checked by `python mutation/run_kill_list.py --context accounting`, and with `--mysql` for M-INF-13
   and M-INF02-04.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is

@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 195 | 0 | 0 | 195 |
+| aggregate | 196 | 0 | 0 | 196 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 4 | 0 | 0 | 4 |
-| **all** | 220 | 1 | 0 | 221 |
+| **all** | 221 | 1 | 0 | 222 |
 
-1320 test functions prove them, 134 gaps are registered (2 open, 132 closed) and 3216 mutants are required to be killed.
+1325 test functions prove them, 134 gaps are registered (2 open, 132 closed) and 3227 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -695,6 +695,14 @@ No owner is served what another owner's request left in the prompt cache of a ma
 - Tests: `test_prompt_cache.py::test_a_callers_request_begins_with_the_mark_of_its_keys_owner`, `test_prompt_cache.py::test_a_request_with_an_explicit_cache_point_has_the_mark_before_it`, `test_prompt_cache.py::test_every_managed_model_says_what_its_host_does`, `test_prompt_cache.py::test_no_two_owners_requests_begin_alike_where_a_prompt_is_served_again`, `test_prompt_cache.py::test_the_call_that_writes_a_summary_has_its_owners_mark_too`, `test_prompt_cache.py::test_the_mark_stands_first_and_changes_nothing_else`, `test_prompt_cache.py::test_what_a_host_served_and_stored_is_settled_and_shown_apart`
 - Closed gaps: GAP-88 (medium), GAP-90 (low)
 - Mutants: M-INF18-01 to M-INF18-22
+
+### INV-INF-26: aggregate InferenceUsageAttempt, enforced
+
+A managed call buys nothing that its hold does not cover. The input that the admission is asked to hold for is no smaller than the request that is then sent can count: a token is at least a byte, so the bytes of its messages and tools, a fixed allowance for each image and for what the provider adds around them, up to the model's context window. No estimate by a tokenizer other than the model's own may lower it, since none says what the provider counts. The completion budget that is sent is the one the billing service authorized, never more than was asked, and nothing is sent that raises the price or the number of replies (more than one choice, a service tier, a longer cache).
+
+- Code: `apps/core/src/api/entities_api/clients/managed_vision.py::estimate_input_token_bound`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion`, `apps/core/src/api/entities_api/clients/managed_billing_bridge.py::ManagedBillingBridge`, `apps/core/src/api/entities_api/clients/bedrock_models.py::valid_prompt_cache_options`
+- Tests: `test_managed_hold.py::test_a_request_longer_than_the_window_is_held_for_the_whole_window`, `test_managed_hold.py::test_every_image_is_held_for`, `test_managed_hold.py::test_nothing_is_sent_that_the_hold_does_not_price`, `test_managed_hold.py::test_the_completion_budget_sent_is_the_one_held_for`, `test_managed_hold.py::test_the_input_held_for_is_no_less_than_the_request_sent_can_count`
+- Mutants: M-INF26-01 to M-INF26-11
 
 ### PI-03: process across identity, runs, accounting, enforced
 

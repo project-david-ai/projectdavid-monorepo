@@ -4,6 +4,17 @@
 
 * **platform:** pin Core images to :1.88 (Core 1.88.0)
 
+## [1.58.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.57.0...platform-v1.58.0) (2026-12-26)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.90 (Core 1.90.0)
+
+
+### Features
+
+* **orm,core,platform:** dynamic input/output wallet budgets, Kimi 262k cap, drop legacy defaults ([33713d6](https://github.com/project-david-ai/projectdavid-monorepo/commit/33713d6d5eee9678c780e9fe22d7b2fa93062a70))
+
 ## [1.57.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.56.1...platform-v1.57.0) (2026-12-26)
 
 ### Core image reconciliation
