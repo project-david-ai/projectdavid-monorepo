@@ -1835,6 +1835,19 @@ invariants:
     code:
       - apps/core/src/api/entities_api/observability/tracing.py::setup_tracing
       - packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+  - id: INV-KNW-10
+    kind: aggregate
+    context: knowledge
+    aggregate: File
+    rule: >-
+      A file's name is the client's text and reaches neither the file system nor a header as it
+      is: the storage key is the file's id with a sanitised end of the name, a name longer than
+      its column is refused with a 4xx before anything is written, and a download names the file
+      in a header of ASCII with the real name encoded (RFC 5987).
+    status: enforced
+    code:
+      - packages/services/src/projectdavid_services/services/file_service.py::upload_file
+      - apps/core/src/api/entities_api/routers/files_router.py::download_file
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate

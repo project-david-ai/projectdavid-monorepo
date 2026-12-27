@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 246 | 1 | 0 | 247 |
+| aggregate | 247 | 1 | 0 | 248 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 275 | 2 | 0 | 277 |
+| **all** | 276 | 2 | 0 | 278 |
 
-1549 test functions prove them, 199 gaps are registered (3 open, 196 closed) and 3554 mutants are required to be killed.
+1550 test functions prove them, 200 gaps are registered (3 open, 197 closed) and 3556 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1057,6 +1057,15 @@ The signature of a download link is written to no log and no trace: the route th
 - Tests: `test_knowledge.py::test_a_download_link_reaches_no_trace`, `test_knowledge.py::test_no_shipped_proxy_writes_a_download_link_to_its_access_log`
 - Closed gaps: GAP-184 (medium)
 - Mutants: M-KNW09-01, M-KNW09-02
+
+### INV-KNW-10: aggregate File, enforced
+
+A file's name is the client's text and reaches neither the file system nor a header as it is: the storage key is the file's id with a sanitised end of the name, a name longer than its column is refused with a 4xx before anything is written, and a download names the file in a header of ASCII with the real name encoded (RFC 5987).
+
+- Code: `packages/services/src/projectdavid_services/services/file_service.py::upload_file`, `apps/core/src/api/entities_api/routers/files_router.py::download_file`
+- Tests: `test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused`
+- Closed gaps: GAP-189 (medium)
+- Mutants: M-KNW10-01, M-KNW10-02
 
 ## Tool integration and outbound network (`tooling`)
 
@@ -2512,4 +2521,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 196 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 197 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

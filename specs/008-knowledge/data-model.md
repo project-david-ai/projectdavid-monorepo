@@ -16,7 +16,7 @@ Reverse-engineered from `packages/orm` (`models.py`, `vector_inventory.py`,
 | `filename`, `purpose`, `mime_type`, `bytes` | description | size bounds admission to stores (INV-KNW-05); the type follows the extension, and a name with a path separator or a control character is refused |
 | `deleted_at` | soft deletion, by the owner only, once | unreadable on every path, no new links, and the same 404 for the owner and for a stranger: `FileService._live_file` selects only live rows for every read in the services package, and Core's download, signing and list routes filter `deleted_at` in their own queries; only hard deletion still reaches the row, to purge its bytes (INV-KNW-02) |
 | `expires_at`, `created_at` | lifetime | Core sets no `expires_at` |
-| storage locations (`file_storage`) | `storage_system` (`local`, `s3` or `samba`), `storage_path` (`{file_id}_{filename}`), one primary | erasure keeps locators until physical deletion succeeds; a storage or database failure reaches the client as a fixed message such as `"Failed to retrieve file."` (INV-ARC-03); backends in [018](../018-durable-object-storage/spec.md) |
+| storage locations (`file_storage`) | `storage_system` (`local`, `s3` or `samba`), `storage_path` (`{file_id}_` and the end of the name with only letters, digits, `.`, `_` and `-`, INV-KNW-10), one primary | erasure keeps locators until physical deletion succeeds; a storage or database failure reaches the client as a fixed message such as `"Failed to retrieve file."` (INV-ARC-03); backends in [018](../018-durable-object-storage/spec.md) |
 
 ### Signed download link (value object)
 

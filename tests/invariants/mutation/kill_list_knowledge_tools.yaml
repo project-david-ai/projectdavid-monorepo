@@ -415,3 +415,23 @@ mutants:
     tests:
       - "test_execution_authority.py::test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition"
     rationale: "The registry's condition of invoke_skill is removed, so an Assistant's own function of that name runs the platform's handler."
+
+  - id: M-KNW10-01
+    invariant: INV-KNW-10
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "                remote_path = f\"{file_metadata.id}_{_key_name(filename)}\"\n"
+        replace: "                remote_path = f\"{file_metadata.id}_{filename}\"\n"
+    tests:
+      - "test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused"
+    rationale: "The client's name goes into the storage key, so a long or unusual name fails in storage."
+
+  - id: M-KNW10-02
+    invariant: INV-KNW-10
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "    plain = \"\".join(c if \" \" <= c <= \"~\" and c not in '\"\\\\' else \"_\" for c in name)\n"
+        replace: "    plain = name\n"
+    tests:
+      - "test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused"
+    rationale: "The real name goes into the header as it is, so another script answers 500 and a quote adds parameters."

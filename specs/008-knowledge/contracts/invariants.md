@@ -11,11 +11,11 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 9 | 0 | 0 | 9 |
+| aggregate | 10 | 0 | 0 | 10 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 11 | 0 | 0 | 11 |
+| **all** | 12 | 0 | 0 | 12 |
 
-25 test functions prove them, 0 open gaps touch them (8 closed) and 43 mutants are required to be killed.
+26 test functions prove them, 0 open gaps touch them (9 closed) and 45 mutants are required to be killed.
 
 ## Verify
 
@@ -125,6 +125,15 @@ The signature of a download link is written to no log and no trace: the route th
 - Closed gaps: GAP-184 (medium)
 - Mutants: M-KNW09-01, M-KNW09-02
 
+### INV-KNW-10: aggregate File, enforced
+
+A file's name is the client's text and reaches neither the file system nor a header as it is: the storage key is the file's id with a sanitised end of the name, a name longer than its column is refused with a 4xx before anything is written, and a download names the file in a header of ASCII with the real name encoded (RFC 5987).
+
+- Code: `packages/services/src/projectdavid_services/services/file_service.py::upload_file`, `apps/core/src/api/entities_api/routers/files_router.py::download_file`
+- Tests: `test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused`
+- Closed gaps: GAP-189 (medium)
+- Mutants: M-KNW10-01, M-KNW10-02
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -143,6 +152,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-185 | high | INV-KNW-03 | Administrators read and changed any owner's vector store | Closed 2026-12-26 (spec 008 T027). Creating a store for a user and listing a user's stores stay with the administrator (FR-015). A tool that used an administrator's key to change another account's store now gets 404 and needs that account's key. | `test_knowledge.py::test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store` |
 | GAP-183 | medium | INV-KNW-08 | A download link ran a tenant's or a model's file on the API's origin | Closed 2026-12-26 (spec 008 T028). Only PNG, JPEG, GIF, WebP, PDF and plain text are sent inline; every other file is an attachment; an inline answer other than a PDF carries Content-Security-Policy default-src 'none'; sandbox. A Markdown or code file now downloads instead of opening. | `test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin` |
 | GAP-184 | medium | INV-KNW-09 | Download links were written to traces and to the proxy's access log | Closed 2026-12-26 (spec 008 T029). The download route gets no span, the three shipped nginx.conf turn their access log off for it, and the route's print and error-level lines are gone. A runtime that already has its own nginx.conf keeps it: its operator adds the same lines. | `test_knowledge.py::test_a_download_link_reaches_no_trace`, `test_knowledge.py::test_no_shipped_proxy_writes_a_download_link_to_its_access_log` |
+| GAP-189 | medium | INV-KNW-10 | Some names could not be stored or sent and answered 500 | Closed 2026-12-27 (spec 008 T035). The key keeps only letters, digits, dot, underscore and hyphen of the end of the name, a name over 256 characters is a 400, and a download sends filename* beside a plain name where the two differ. | `test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused` |
 
 ## Required mutants
 
@@ -191,5 +201,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW08-02 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | What is shown keeps the rights of the origin. | `test_a_download_runs_nothing_on_the_platforms_origin` |
 | M-KNW09-01 | INV-KNW-09 | `apps/core/src/api/entities_api/observability/tracing.py` | The download route is traced with its whole address. | `test_a_download_link_reaches_no_trace` |
 | M-KNW09-02 | INV-KNW-09 | `packages/platform/projectdavid_platform/docker/nginx/nginx.conf` | The proxy writes a download link to its access log. | `test_no_shipped_proxy_writes_a_download_link_to_its_access_log` |
+| M-KNW10-01 | INV-KNW-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The client's name goes into the storage key, so a long or unusual name fails in storage. | `test_any_name_is_stored_and_downloads_or_is_refused` |
+| M-KNW10-02 | INV-KNW-10 | `apps/core/src/api/entities_api/routers/files_router.py` | The real name goes into the header as it is, so another script answers 500 and a quote adds parameters. | `test_any_name_is_stored_and_downloads_or_is_refused` |
 | M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |

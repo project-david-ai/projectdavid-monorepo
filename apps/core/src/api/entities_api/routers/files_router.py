@@ -2,7 +2,7 @@ import hashlib
 import hmac
 import os
 from datetime import datetime
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from dotenv import load_dotenv
 from fastapi import (
@@ -64,6 +64,16 @@ SHOWN_TYPES = frozenset(
 SHOWN_POLICY = "default-src 'none'; sandbox"
 
 
+def _content_disposition(kind: str, name: str) -> str:
+    """``Content-Disposition`` for a name in any script: a header of ASCII, with the real name
+    encoded beside a plain one where the two differ (RFC 5987)."""
+    plain = "".join(c if " " <= c <= "~" and c not in '"\\' else "_" for c in name)
+    value = f'{kind}; filename="{plain}"'
+    if plain != name:
+        value += f"; filename*=UTF-8''{quote(name, safe='')}"
+    return value
+
+
 # ----------------------------------------------------------------------
 # Signed URL download
 # ----------------------------------------------------------------------
@@ -122,7 +132,7 @@ def download_file(
     declared = media_type.split(";", 1)[0].strip().lower()
     disp = "inline" if declared in SHOWN_TYPES else "attachment"
     headers = {
-        "Content-Disposition": f'{disp}; filename="{fname}"',
+        "Content-Disposition": _content_disposition(disp, fname),
         "X-Content-Type-Options": "nosniff",
     }
     if disp == "inline" and declared != "application/pdf":

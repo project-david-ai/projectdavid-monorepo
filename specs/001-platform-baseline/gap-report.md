@@ -541,6 +541,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-195 | medium | closed 2026-12-26 | II | INV-TOL-12 | Disabling an MCP registration left the Runs of its Assistants queued, and their owner's erasure waiting |
 | GAP-197 | medium | closed 2026-12-26 | VI | INV-GWY-04 | A bound of the egress plane reached the model as a refused address, or as a class name |
 | GAP-198 | medium | closed 2026-12-26 | XI | INV-AUT-02 | The dispatcher routed three names that neither the registry nor its proof knew |
+| GAP-189 | medium | closed 2026-12-27 | XII | INV-KNW-10 | Some names could not be stored or sent and answered 500 |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -3980,6 +3981,13 @@ the Run. The registry of routed names did not list them and the proof read only 
 string literal. Each gate held, and nothing would have caught a handler added without one. The
 decision now lists each name with its condition, the dispatcher reads it from there, and the proof
 reads every branch.
+
+### GAP-189: Names that could not be stored or sent (closed)
+
+The storage key held the client's file name, and the download header held it as it was. A share
+refuses some characters and a file system a long name, so an upload answered 500, and a name outside
+Latin-1 could not be put in a header. The key is now the file's id with a sanitised end of the name,
+a name longer than its column is refused, and a download encodes the real name (RFC 5987).
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

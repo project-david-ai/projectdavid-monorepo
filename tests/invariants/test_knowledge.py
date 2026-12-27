@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import functools
 import importlib
+import io
 import re
 import secrets
 import time
 from datetime import datetime, timedelta
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import pytest
 from fastapi import HTTPException
@@ -26,6 +27,7 @@ from src.api.entities_api.routers.files_router import (
     _verify_sig,
     download_file,
     generate_signed_url,
+    upload_file_endpoint,
 )
 from src.api.entities_api.services.ingestion.association_reconciliation import (
     lock_active_store,
@@ -1069,6 +1071,51 @@ def test_a_download_runs_nothing_on_the_platforms_origin(db, make, files, signin
     active = ("text/html", "image/svg+xml", "text/javascript", "application/xhtml+xml")
     for mime_type in (*active, "text/xml", "application/xml", "text/markdown", None):
         assert served(mime_type) == ("attachment", None), mime_type
+
+
+@pytest.mark.invariant("INV-KNW-10")
+def test_any_name_is_stored_and_downloads_or_is_refused(
+    db, make, files, signing, monkeypatch, tmp_path
+):
+    """A name is the client's text: it must reach neither the file system nor a header raw."""
+    from starlette.datastructures import Headers, UploadFile
+
+    monkeypatch.setenv("STORAGE_BACKEND", "local")
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(tmp_path))
+    owner = make.user()
+
+    def upload(name):
+        sent = UploadFile(
+            file=io.BytesIO(CONTENT),
+            filename=name,
+            headers=Headers({"content-type": "text/plain"}),
+        )
+        return outcome(
+            upload_file_endpoint,
+            purpose="assistants",
+            file=sent,
+            db=db,
+            auth_key=principal(owner.id),
+        )
+
+    # characters that a share refuses, another script, and a name too long for a file system
+    for name in ('a:b*c?d<e>f"g|h.txt', "報告書.txt", "x" * 252 + ".txt"):
+        status, created = upload(name)
+        assert status is None, (name, status)
+        stored = db.query(FileStorage).filter_by(file_id=created.id).one()
+        assert re.fullmatch(r"[A-Za-z0-9._-]{1,150}", stored.storage_path), name
+
+        _, minted = _mint(db, owner, created.id, use_real_filename=True)
+        answered = download_file(db=db, **_params(minted["signed_url"]))
+        header = answered.headers["content-disposition"]
+        assert header.isascii() and header.count('"') == 2, header
+        real = header.partition("filename*=UTF-8''")[2]
+        assert (unquote(real) if real else header.split('"')[1]) == name
+
+    before = db.query(FileStorage).count()
+    status, refused = upload("x" * 253 + ".txt")
+    assert status == 400, refused
+    assert db.query(FileStorage).count() == before
 
 
 @pytest.mark.invariant("INV-KNW-09")

@@ -5372,3 +5372,25 @@ gaps:
       Closed 2026-12-26 (spec 016 T241).
     regression_tests:
       - test_coding_agent.py::test_a_thread_deleted_while_its_workspace_is_made_keeps_none
+
+  - id: GAP-189
+    severity: medium
+    status: closed
+    title: Some names could not be stored or sent and answered 500
+    invariants: [INV-KNW-10]
+    observed:
+      - packages/services/src/projectdavid_services/services/file_service.py::upload_file
+      - apps/core/src/api/entities_api/routers/files_router.py::download_file
+    impact: >-
+      A name with : * ? < > or a quote, or longer than a file system takes, made storage fail with
+      a 500, and a download under a real name outside Latin-1 answered 500.
+    remediation: >-
+      Build the storage key from the id and a sanitised name, refuse a name longer than its
+      column, and encode the name of a download.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 008 T035). The key keeps only letters, digits, dot, underscore and
+      hyphen of the end of the name, a name over 256 characters is a 400, and a download sends
+      filename* beside a plain name where the two differ.
+    regression_tests:
+      - test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused

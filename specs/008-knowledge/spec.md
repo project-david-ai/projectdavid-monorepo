@@ -60,7 +60,7 @@ or soft_delet"`.
    only then does the row go (FR-008, INV-KNW-07; GAP-182, closed 2026-12-26).
 5. **Given** an upload whose name the storage cannot hold (`: * ? < > "` or too long), **Then** it
    is refused with a 4xx; **Given** a name outside Latin-1, **When** it is downloaded under its
-   real name, **Then** it streams (FR-009). Today both answer 500 (GAP-189).
+   real name, **Then** it streams (FR-009, INV-KNW-10; GAP-189, closed 2026-12-27).
 
 ---
 
@@ -276,7 +276,7 @@ funded metering, and account erasure settles the storage account first.
 - **FR-009** (names and types): An upload MUST be accepted only for a supported file extension
   (400 otherwise, and 400 for a content type that contradicts it), stored under a server-made id,
   and refused with a 4xx where its name cannot be stored; a download under the real name MUST work
-  for every accepted name. GAP-189.
+  for every accepted name. INV-KNW-10; GAP-189, closed 2026-12-27.
 - **FR-010** (no active content): A download MUST NOT make a browser run what a tenant or a model
   put in a file on the platform's origin. Only PNG, JPEG, GIF, WebP, PDF and plain text are sent
   inline; every other file is an attachment; an inline answer other than a PDF carries

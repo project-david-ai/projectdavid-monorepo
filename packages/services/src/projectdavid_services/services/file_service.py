@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import io
 import os
+import re
 import shutil
 import tempfile
 from datetime import datetime
@@ -26,6 +27,16 @@ from ..storage.samba_backend import SambaStorageBackend
 from ..utilities.samba_client import SambaClient
 
 logging_utility = LoggingUtility()
+
+#: What of a file's name goes into its storage key: the characters that every file system and
+#: share takes, and no more of them than it takes.
+_NOT_IN_A_KEY = re.compile(r"[^A-Za-z0-9._-]+")
+_KEY_NAME_CHARS = 100
+
+
+def _key_name(filename: str) -> str:
+    """The end of a name, safe to store under (specs/008-knowledge, FR-009)."""
+    return _NOT_IN_A_KEY.sub("_", filename)[-_KEY_NAME_CHARS:]
 validator = ValidationInterface()
 
 # The longest lifetime a signed download link may be given: one day. Core's signed-url route
@@ -179,6 +190,8 @@ class FileService:
                 or any(ord(char) < 32 or ord(char) == 127 for char in filename)
             ):
                 raise HTTPException(status_code=400, detail="Invalid filename.")
+            if len(filename) > File.filename.type.length:
+                raise HTTPException(status_code=400, detail="Filename too long.")
             mime_type = self.validate_file_type(
                 filename, getattr(file, "content_type", None)
             )
@@ -203,7 +216,7 @@ class FileService:
                 )
                 self.db.add(file_metadata)
                 self.db.flush()
-                remote_path = f"{file_metadata.id}_{filename}"
+                remote_path = f"{file_metadata.id}_{_key_name(filename)}"
                 self.db.add(
                     FileStorage(
                         file_id=file_metadata.id,
