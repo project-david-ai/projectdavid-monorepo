@@ -4199,6 +4199,27 @@ gaps:
     regression_tests:
       - test_openai_compat.py::test_a_model_that_takes_the_highest_efforts_is_sent_them
 
+  - id: GAP-178
+    severity: low
+    status: closed
+    title: Owners could not read the usage that they were charged for
+    invariants: [INV-INF-20]
+    observed:
+      - apps/core/src/api/entities_api/routers/usage_router.py::_require_accounting_owner
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+    impact: >-
+      Managed calls are always recorded and charged, yet the usage routes answered 503 and Runs showed
+      no usage unless the operator also set INFERENCE_USAGE_PERSISTENCE=1, which provisioning does not
+      set.
+    remediation: >-
+      Answer the usage reads wherever calls are recorded for every owner.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 007 T037): the usage routes and a Run's usage answer where
+      INFERENCE_USAGE_PERSISTENCE=1 or the managed transport is on.
+    regression_tests:
+      - test_inference_accounting.py::test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch
+
   - id: GAP-179
     severity: low
     status: closed

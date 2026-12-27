@@ -827,3 +827,13 @@ mutants:
         replace: "                messages = prepare_managed_vision_request(\n"
     tests: ["test_inference_accounting.py::test_a_runs_images_are_checked_off_the_event_loop_before_the_claim"]
     rationale: Large images are decoded on the event loop and hold up every other request.
+
+  # ------------------------------------------------------- INV-INF-20: billed usage is readable
+  - id: M-INF20-70
+    invariant: INV-INF-20
+    file: apps/core/src/api/entities_api/clients/inference_accounting_context.py
+    edits:
+      - find: "        or os.getenv(\"MANAGED_BILLING_TRANSPORT_ENABLED\") == \"true\"\n"
+        replace: ""
+    tests: ["test_inference_accounting.py::test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch"]
+    rationale: An owner is charged for calls that the usage routes then refuse to show.

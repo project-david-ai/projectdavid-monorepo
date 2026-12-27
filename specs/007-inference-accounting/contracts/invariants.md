@@ -15,7 +15,7 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 | process | 3 | 0 | 0 | 3 |
 | **all** | 31 | 0 | 0 | 31 |
 
-122 test functions prove them, 0 open gaps touch them (19 closed) and 232 mutants are required to be killed.
+123 test functions prove them, 0 open gaps touch them (20 closed) and 233 mutants are required to be killed.
 
 ## Verify
 
@@ -218,11 +218,12 @@ What a provider key of a caller's costs Core is bounded by Core. A provider clie
 
 ### INV-INF-20: aggregate InferenceUsageAttempt, enforced
 
-A caller reads of usage (`GET /v1/usage`, its attempts and one attempt) their own attempts only: a filter that names another owner's Run, thread or key finds nothing, and a foreign attempt is answered like a missing one. What is unknown stays null, an attempt with conflicting response ids counts as unavailable and shows no counts, a page holds at most 100 attempts and a summary at most 1,000 groups.
+A caller reads of usage (`GET /v1/usage`, its attempts and one attempt) their own attempts only: a filter that names another owner's Run, thread or key finds nothing, and a foreign attempt is answered like a missing one. What is unknown stays null, an attempt with conflicting response ids counts as unavailable and shows no counts, a page holds at most 100 attempts and a summary at most 1,000 groups. Those reads and a Run's `usage` answer wherever calls are recorded for every owner: where the operator records usage, and where managed calls can be sent, which are always recorded and are charged.
 
-- Code: `apps/core/src/api/entities_api/services/inference_usage_query_service.py::_tenant_conditions`, `apps/core/src/api/entities_api/services/inference_usage_query_service.py::retrieve_usage_attempt`, `apps/core/src/api/entities_api/services/inference_usage_query_service.py::summarize_usage`, `apps/core/src/api/entities_api/routers/usage_router.py::_require_accounting_owner`
-- Tests: `test_inference_accounting.py::test_usage_is_grouped_by_at_most_a_thousand_keys`, `test_inference_accounting.py::test_usage_reads_show_the_callers_own_attempts_only`
-- Mutants: M-INF20-01, M-INF20-02
+- Code: `apps/core/src/api/entities_api/services/inference_usage_query_service.py::_tenant_conditions`, `apps/core/src/api/entities_api/clients/inference_accounting_context.py::usage_readable`, `apps/core/src/api/entities_api/services/inference_usage_query_service.py::retrieve_usage_attempt`, `apps/core/src/api/entities_api/services/inference_usage_query_service.py::summarize_usage`, `apps/core/src/api/entities_api/routers/usage_router.py::_require_accounting_owner`
+- Tests: `test_inference_accounting.py::test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch`, `test_inference_accounting.py::test_usage_is_grouped_by_at_most_a_thousand_keys`, `test_inference_accounting.py::test_usage_reads_show_the_callers_own_attempts_only`
+- Closed gaps: GAP-178 (low)
+- Mutants: M-INF20-01, M-INF20-02, M-INF20-70
 
 ### INV-INF-21: aggregate ProviderKey, enforced
 
@@ -328,6 +329,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-173 | medium | INV-INF-09 | A call that the provider would not serve kept its owner's hold | Closed 2026-12-26 (spec 007 T032): those four statuses release once, as a 429 or a server error before a reply does; every other failure still keeps the hold. | `test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once` |
 | GAP-174 | medium | INV-INF-07 | A 422 reply repeated the request, the provider secret in it | Closed 2026-12-26 (spec 007 T033): every 422 of Core names loc, msg and type and no longer input or ctx. | `test_credentials.py::test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back` |
 | GAP-176 | low | INV-INF-16 | Kimi was sent high where a caller of Anthropic's dialect asked for xhigh or max | Closed 2026-12-27 (spec 007 T035): the dialect keeps the level that was asked for, and the model's check steps it down to high only where the model does not list it. | `test_openai_compat.py::test_a_model_that_takes_the_highest_efforts_is_sent_them` |
+| GAP-178 | low | INV-INF-20 | Owners could not read the usage that they were charged for | Closed 2026-12-27 (spec 007 T037): the usage routes and a Run's usage answer where INFERENCE_USAGE_PERSISTENCE=1 or the managed transport is on. | `test_inference_accounting.py::test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch` |
 | GAP-179 | low | INV-INF-24 | A vision request's images were decoded on the event loop | Closed 2026-12-27 (spec 007 T038): the managed transport checks a vision request's images in a worker thread before it claims the attempt. | `test_inference_accounting.py::test_a_runs_images_are_checked_off_the_event_loop_before_the_claim` |
 
 ## Required mutants
@@ -524,6 +526,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-INF29-02 | INV-INF-29 | `packages/platform/projectdavid_platform/billing_provisioning.py` | Local provisioning turns managed routing on. | `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on` |
 | M-INF16-70 | INV-INF-16 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | Kimi is sent high where its caller asked for xhigh or max. | `test_a_model_that_takes_the_highest_efforts_is_sent_them` |
 | M-INF24-70 | INV-INF-24 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Large images are decoded on the event loop and hold up every other request. | `test_a_runs_images_are_checked_off_the_event_loop_before_the_claim` |
+| M-INF20-70 | INV-INF-20 | `apps/core/src/api/entities_api/clients/inference_accounting_context.py` | An owner is charged for calls that the usage routes then refuse to show. | `test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch` |
 | M-INF09-24 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Credit stays held for a call that the provider failed before it began a reply. | `test_a_call_that_was_not_served_gives_its_hold_back_at_once[away]` |
 | M-INF09-25 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A call of which nobody knows whether it was served gives its hold back. | `test_a_failed_or_unfinished_reply_is_held_and_never_done` |
 | M-INF09-26 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A whole reply is thrown away because the billing service did not answer. | `test_a_reply_whose_settlement_fails_goes_out_and_stays_held[is away]` |

@@ -756,6 +756,29 @@ def _managed_run(
     return seen
 
 
+@pytest.mark.invariant("INV-INF-20")
+def test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch(
+    db, make, monkeypatch, tmp_path
+):
+    from fastapi import FastAPI
+    from src.api.entities_api.dependencies import get_api_key, get_db
+    from src.api.entities_api.routers import api_router
+
+    monkeypatch.delenv("INFERENCE_USAGE_PERSISTENCE", raising=False)
+    seen = _managed_run(db, make, monkeypatch, tmp_path)
+    owner, run = seen.bundle.owner, seen.bundle.run
+    app = FastAPI()
+    app.include_router(api_router, prefix="/v1")
+    app.dependency_overrides[get_api_key] = lambda: SimpleNamespace(user_id=owner.id)
+    app.dependency_overrides[get_db] = lambda: db
+
+    listed = TestClient(app).get("/v1/usage/attempts")
+
+    assert listed.status_code == 200, listed.text
+    assert [attempt["run_id"] for attempt in listed.json()["data"]] == [run.id]
+    assert RunService().retrieve_run(run.id, user_id=owner.id).usage is not None
+
+
 @pytest.mark.invariant("INV-INF-22")
 @pytest.mark.parametrize(
     "asked,sent",

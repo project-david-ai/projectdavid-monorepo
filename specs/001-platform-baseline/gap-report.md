@@ -498,6 +498,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-169 | low | closed 2026-12-27 | VII | INV-RUN-17 | A failure's code was guessed from the words of an exception, and three of the four codes had no raiser |
 | GAP-176 | low | closed 2026-12-27 | VII | INV-INF-16 | Kimi was sent high where a caller of Anthropic's dialect asked for xhigh or max |
 | GAP-179 | low | closed 2026-12-27 | XII | INV-INF-24 | A vision request's images were decoded on the event loop, holding up every other request |
+| GAP-178 | low | closed 2026-12-27 | X | INV-INF-20 | Managed calls were charged and recorded, but the usage routes answered 503 unless the operator set a second switch |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |

@@ -1562,10 +1562,13 @@ invariants:
       only: a filter that names another owner's Run, thread or key finds nothing, and a foreign
       attempt is answered like a missing one. What is unknown stays null, an attempt with
       conflicting response ids counts as unavailable and shows no counts, a page holds at most 100
-      attempts and a summary at most 1,000 groups.
+      attempts and a summary at most 1,000 groups. Those reads and a Run's `usage` answer
+      wherever calls are recorded for every owner: where the operator records usage, and where
+      managed calls can be sent, which are always recorded and are charged.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/inference_usage_query_service.py::_tenant_conditions
+      - apps/core/src/api/entities_api/clients/inference_accounting_context.py::usage_readable
       - apps/core/src/api/entities_api/services/inference_usage_query_service.py::retrieve_usage_attempt
       - apps/core/src/api/entities_api/services/inference_usage_query_service.py::summarize_usage
       - apps/core/src/api/entities_api/routers/usage_router.py::_require_accounting_owner

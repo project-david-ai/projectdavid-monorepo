@@ -523,12 +523,12 @@ that it is not met, the task it names closes the difference.
   id is answered like a missing one), MUST keep unknown counts null, MUST count an attempt with
   conflicting response ids as unavailable, and MUST page at most 100 attempts and group at most 1,000
   keys. Every count that an attempt carries MUST be in the summaries too, and a deployment that records
-  managed calls MUST let their owners read them. Contract:
+  managed calls MUST let their owners read them: the reads answer where `INFERENCE_USAGE_PERSISTENCE=1`
+  or the managed transport is on. Contract:
   [contracts/models-keys-and-usage.md](contracts/models-keys-and-usage.md). Proofs:
   `apps/core/tests/unit/test_usage_router.py`, `test_tenant_usage_queries.py`,
-  `test_run_usage_summary.py`; INV-INF-03, INV-INF-20. Not met: written cache tokens are missing from summaries
-  (T036), and reads need `INFERENCE_USAGE_PERSISTENCE=1` while managed calls are recorded without it
-  (T037).
+  `test_run_usage_summary.py`; INV-INF-03, INV-INF-20. Not met: written cache tokens are missing from
+  summaries (T036).
 - **FR-030** (provider key API): An owner MUST be able to register (`POST /v1/provider-keys`: 201, or
   200 for a secret already registered), list, read, rename and revoke (204; 409 when the credential
   cannot be revoked) their provider keys. A foreign id is answered 404, the secret (at most 16,384

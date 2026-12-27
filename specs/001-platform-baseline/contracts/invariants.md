@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 274 | 2 | 0 | 276 |
 
-1541 test functions prove them, 198 gaps are registered (3 open, 195 closed) and 3540 mutants are required to be killed.
+1542 test functions prove them, 199 gaps are registered (3 open, 196 closed) and 3541 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -877,11 +877,12 @@ What a provider key of a caller's costs Core is bounded by Core. A provider clie
 
 ### INV-INF-20: aggregate InferenceUsageAttempt, enforced
 
-A caller reads of usage (`GET /v1/usage`, its attempts and one attempt) their own attempts only: a filter that names another owner's Run, thread or key finds nothing, and a foreign attempt is answered like a missing one. What is unknown stays null, an attempt with conflicting response ids counts as unavailable and shows no counts, a page holds at most 100 attempts and a summary at most 1,000 groups.
+A caller reads of usage (`GET /v1/usage`, its attempts and one attempt) their own attempts only: a filter that names another owner's Run, thread or key finds nothing, and a foreign attempt is answered like a missing one. What is unknown stays null, an attempt with conflicting response ids counts as unavailable and shows no counts, a page holds at most 100 attempts and a summary at most 1,000 groups. Those reads and a Run's `usage` answer wherever calls are recorded for every owner: where the operator records usage, and where managed calls can be sent, which are always recorded and are charged.
 
-- Code: `apps/core/src/api/entities_api/services/inference_usage_query_service.py::_tenant_conditions`, `apps/core/src/api/entities_api/services/inference_usage_query_service.py::retrieve_usage_attempt`, `apps/core/src/api/entities_api/services/inference_usage_query_service.py::summarize_usage`, `apps/core/src/api/entities_api/routers/usage_router.py::_require_accounting_owner`
-- Tests: `test_inference_accounting.py::test_usage_is_grouped_by_at_most_a_thousand_keys`, `test_inference_accounting.py::test_usage_reads_show_the_callers_own_attempts_only`
-- Mutants: M-INF20-01, M-INF20-02
+- Code: `apps/core/src/api/entities_api/services/inference_usage_query_service.py::_tenant_conditions`, `apps/core/src/api/entities_api/clients/inference_accounting_context.py::usage_readable`, `apps/core/src/api/entities_api/services/inference_usage_query_service.py::retrieve_usage_attempt`, `apps/core/src/api/entities_api/services/inference_usage_query_service.py::summarize_usage`, `apps/core/src/api/entities_api/routers/usage_router.py::_require_accounting_owner`
+- Tests: `test_inference_accounting.py::test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch`, `test_inference_accounting.py::test_usage_is_grouped_by_at_most_a_thousand_keys`, `test_inference_accounting.py::test_usage_reads_show_the_callers_own_attempts_only`
+- Closed gaps: GAP-178 (low)
+- Mutants: M-INF20-01, M-INF20-02, M-INF20-70
 
 ### INV-INF-21: aggregate ProviderKey, enforced
 
@@ -2503,4 +2504,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 195 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 196 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

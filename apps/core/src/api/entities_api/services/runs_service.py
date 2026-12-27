@@ -1,6 +1,5 @@
 # src/api/entities_api/services/runs_service.py
 import json
-import os
 import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -16,6 +15,7 @@ from src.api.entities_api.clients.bedrock_models import (
     to_public_model_id,
     validate_reasoning_effort,
 )
+from src.api.entities_api.clients.inference_accounting_context import usage_readable
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.harness import hooks as harness_hooks
@@ -399,10 +399,7 @@ class RunService:
                 self._assert_owner(run, user_id)
 
             base_data = self._to_read_model(run, public=user_id is not None).dict()
-            if (
-                user_id is not None
-                and os.getenv("INFERENCE_USAGE_PERSISTENCE", "0") == "1"
-            ):
+            if user_id is not None and usage_readable():
                 # Lazy import keeps disabled runtimes compatible with the old
                 # ORM wheel. Do not swallow a missing table or DB read failure.
                 from src.api.entities_api.services.inference_usage_query_service import (
