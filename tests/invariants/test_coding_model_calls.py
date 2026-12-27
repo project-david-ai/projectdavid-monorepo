@@ -595,7 +595,7 @@ FINAL = {
     ),
     "the context does not fit": (
         _refused("validation_error", "maximum context length is 9", None),
-        safe_errors.RUN_FAILED,
+        safe_errors.ContextWindowExceeded().public_message,
     ),
     "the provider refuses the key": (
         lambda body: httpx.Response(403, text="no"),

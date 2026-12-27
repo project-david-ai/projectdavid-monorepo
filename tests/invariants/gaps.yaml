@@ -4066,6 +4066,32 @@ gaps:
       - test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run
       - test_run_execution.py::test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once
 
+  - id: GAP-169
+    severity: low
+    status: closed
+    title: The code of a failed reply was guessed from the words of an exception
+    invariants: [INV-RUN-17]
+    observed:
+      - apps/core/src/api/entities_api/utilities/safe_errors.py::terminal_error_code
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::AsyncUnifiedInferenceClient
+    impact: >-
+      An exception whose text held max_tokens or "context window" was reported as output_limit_exceeded
+      or context_window_exceeded, whatever had failed, and no code path raised the typed errors: a
+      provider that refused the caller's key or model never sent provider_config_error, and a Run that
+      ended on replies cut off at their limit carried no code.
+    remediation: >-
+      Take each code from a typed failure that the engine or the client raises.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 005 T075, spec 007 T039): the code comes from the exception's type alone.
+      The engine raises the output limit where a Run ends on cut-off replies, the context builder the
+      exhausted context, the managed transport the confirmed context length, and the provider client the
+      refusal that its status or error code says (401, 403, 404, context_length_exceeded).
+    regression_tests:
+      - test_run_execution.py::test_a_providers_refusal_carries_the_code_that_its_status_says
+      - test_run_execution.py::test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so
+      - test_run_execution.py::test_no_code_is_read_off_the_words_of_an_exception
+
   - id: GAP-170
     severity: high
     status: closed

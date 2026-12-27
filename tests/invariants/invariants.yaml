@@ -976,6 +976,25 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::_resolve_vector_store_ids
       - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_stream_vllm_raw
       - packages/sdk/src/projectdavid/clients/runs.py::create_run
+  - id: INV-RUN-17
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      The error frame of a failed Run carries one of four codes where the type of the failure says
+      its cause, and none that is read off the words of an exception or of a server:
+      `insufficient_credit` (the billing service's refusal), `output_limit_exceeded` (a Run that
+      ends because its replies were cut off at their limit of output tokens),
+      `context_window_exceeded` (a context that no longer fits, or a refusal of it that the
+      provider's status and machine code confirm) and `provider_config_error` (a provider that
+      answers the caller's key or model with 401, 403 or 404).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/utilities/safe_errors.py::terminal_error_code
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_refusal_cause
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::ManagedContextLengthExceeded
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context
   # ------------------------------------------------------------------ ledger
   - id: INV-LED-01
     kind: aggregate

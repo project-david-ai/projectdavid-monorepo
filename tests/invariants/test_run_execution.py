@@ -44,6 +44,7 @@ from src.api.entities_api.services.native_execution_service import (
 from src.api.entities_api.services.run_metadata_policy import EXECUTION_CLAIM_KEY
 from src.api.entities_api.services.runs_service import RunService
 from src.api.entities_api.services.tool_exchanges import complete_tool_exchanges
+from src.api.entities_api.utilities import safe_errors
 from src.api.entities_api.utilities.safe_errors import (
     ACTION_OUTCOME_UNKNOWN,
     RESEARCH_NOT_AVAILABLE,
@@ -955,3 +956,72 @@ def test_a_runs_cap_bounds_its_research_workers_too(db, make):
 
     db.expire_all()
     assert db.get(Run, child.id).max_completion_tokens == 64
+
+
+# --- INV-RUN-17: a failure's code follows from its type ----------------------------------------
+
+
+def _errors(said):
+    frames = [json.loads(f[6:]) for f in said.split("\n") if f.startswith("data: {")]
+    return [(f["content"], f.get("code")) for f in frames if f.get("type") == "error"]
+
+
+@pytest.mark.invariant("INV-RUN-17")
+@pytest.mark.parametrize(
+    "status,body,code",
+    [
+        (401, "", "provider_config_error"),
+        (403, "", "provider_config_error"),
+        (404, "", "provider_config_error"),
+        (
+            400,
+            '{"error": {"code": "context_length_exceeded"}}',
+            "context_window_exceeded",
+        ),
+        # What a server writes is no code.
+        (400, '{"error": {"message": "max_tokens over the context window"}}', None),
+        (500, '{"error": {"code": "context_length_exceeded"}}', None),
+    ],
+    ids=["401", "403", "404", "too-long", "words", "500"],
+)
+def test_a_providers_refusal_carries_the_code_that_its_status_says(
+    db, make, monkeypatch, status, body, code
+):
+    refusal = replies.said(status=status, text=body)
+
+    seen = replies.play(db, make, monkeypatch, "default", [refusal], coding=False)
+
+    ((words, given),) = _errors(seen.said)
+    assert given == code, words
+    assert seen.run.status == "failed"
+    assert "over the context window" not in words + str(seen.run.error)
+
+
+@pytest.mark.invariant("INV-RUN-17")
+@pytest.mark.parametrize(
+    "coding,words", [(True, "REPLY_CUT_OFF"), (False, "EMPTY_REPLY")]
+)
+def test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so(
+    db, make, monkeypatch, coding, words
+):
+    cut = replies.said(thinks="Let me think", finish="length")
+
+    seen = replies.play(
+        db, make, monkeypatch, "default", [cut, cut], coding=coding
+    )
+
+    assert _errors(seen.said) == [
+        (getattr(safe_errors, words), "output_limit_exceeded")
+    ]
+    assert seen.run.error == getattr(safe_errors, words)
+
+
+@pytest.mark.invariant("INV-RUN-17")
+def test_no_code_is_read_off_the_words_of_an_exception(db, make, monkeypatch):
+    # An empty reply that ended as it should is no lack of output budget.
+    empty = replies.said(thinks="Let me think", finish="stop")
+    seen = replies.play(db, make, monkeypatch, "default", [empty, empty], coding=False)
+
+    assert _errors(seen.said) == [(safe_errors.EMPTY_REPLY, None)]
+    for text in ("max_tokens", "(length)", "context_window", "model_length"):
+        assert safe_errors.terminal_error_code(RuntimeError(text)) is None, text

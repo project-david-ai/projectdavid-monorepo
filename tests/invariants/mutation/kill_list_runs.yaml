@@ -472,8 +472,8 @@ mutants:
     invariant: INV-INF-23
     file: apps/core/src/api/entities_api/utilities/safe_errors.py
     edits:
-      - find: "        return code\n    text = str(exc).lower()\n"
-        replace: "        return None\n    text = str(exc).lower()\n"
+      - find: "        return code\n    return None\n"
+        replace: "        return None\n    return None\n"
     tests: ["test_inference_accounting.py::test_a_run_without_credit_never_reaches_the_provider_and_says_why"]
     rationale: A lack of credit reaches the caller without its code.
 
@@ -575,3 +575,59 @@ mutants:
         replace: "                    f\"MANAGED_BILLING_BRIDGE_SECRET_FILE={CORE_MANAGED_SECRET_MOUNT}\",\n                    \"MANAGED_BILLING_ROUTING_ENABLED=true\",\n"
     tests: ["test_managed_bridge_policy.py::test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on"]
     rationale: Local provisioning turns managed routing on.
+
+  # ---------------------------------------------------------- INV-RUN-17: typed failure codes
+
+  - id: M-RUN17-01
+    invariant: INV-RUN-17
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "        return ProviderConfigError\n"
+        replace: "        return None\n"
+    tests: ["test_run_execution.py::test_a_providers_refusal_carries_the_code_that_its_status_says[401]"]
+    rationale: A key that the provider refuses fails the Run without its code.
+
+  - id: M-RUN17-02
+    invariant: INV-RUN-17
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                return ContextWindowExceeded\n"
+        replace: "                return None\n"
+    tests: ["test_run_execution.py::test_a_providers_refusal_carries_the_code_that_its_status_says[too-long]"]
+    rationale: A provider's refusal of a context that is too long has no code.
+
+  - id: M-RUN17-03
+    invariant: INV-RUN-17
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "        return code\n    return None\n"
+        replace: "        return code\n    if \"max_tokens\" in str(exc):\n        return \"output_limit_exceeded\"\n    return None\n"
+    tests: ["test_run_execution.py::test_no_code_is_read_off_the_words_of_an_exception"]
+    rationale: A code is read off the words of an exception again.
+
+  - id: M-RUN17-04
+    invariant: INV-RUN-17
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                            raise OutputLimitExceeded(REPLY_CUT_OFF)\n"
+        replace: "                            raise SafeError(REPLY_CUT_OFF)\n"
+    tests: ["test_run_execution.py::test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[True-REPLY_CUT_OFF]"]
+    rationale: A coding Run whose replies are cut off fails without the code.
+
+  - id: M-RUN17-05
+    invariant: INV-RUN-17
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                        if self._provider_finish_reason == \"length\":\n"
+        replace: "                        if False:\n"
+    tests: ["test_run_execution.py::test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[False-EMPTY_REPLY]"]
+    rationale: A reply that its thoughts filled up to the limit fails without the code.
+
+  - id: M-RUN17-06
+    invariant: INV-RUN-17
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            code = terminal_error_code(exc)\n"
+        replace: "            code = None\n"
+    tests: ["test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call", "test_run_execution.py::test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[True-REPLY_CUT_OFF]"]
+    rationale: The engine's last guard drops the failure's code.

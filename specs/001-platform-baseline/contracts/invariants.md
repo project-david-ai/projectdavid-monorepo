@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 242 | 1 | 0 | 243 |
+| aggregate | 243 | 1 | 0 | 244 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 271 | 2 | 0 | 273 |
+| **all** | 272 | 2 | 0 | 274 |
 
-1526 test functions prove them, 195 gaps are registered (3 open, 192 closed) and 3513 mutants are required to be killed.
+1530 test functions prove them, 196 gaps are registered (3 open, 193 closed) and 3519 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -561,6 +561,15 @@ A setting that a Run request sets is applied to the Run's model calls and tools 
 - Tests: `test_run_execution.py::test_a_run_records_what_its_models_are_asked_with`, `test_run_execution.py::test_a_run_setting_that_core_cannot_apply_is_refused`, `test_run_execution.py::test_a_runs_cap_bounds_its_research_workers_too`, `test_run_execution.py::test_a_runs_file_search_searches_the_stores_that_it_records`, `test_run_execution.py::test_every_worker_asks_its_model_with_the_runs_settings`, `test_run_execution.py::test_sampling_is_refused_on_a_model_that_takes_none`
 - Closed gaps: GAP-163 (medium)
 - Mutants: M-RUN14-01 to M-RUN14-09
+
+### INV-RUN-17: aggregate Run, enforced
+
+The error frame of a failed Run carries one of four codes where the type of the failure says its cause, and none that is read off the words of an exception or of a server: `insufficient_credit` (the billing service's refusal), `output_limit_exceeded` (a Run that ends because its replies were cut off at their limit of output tokens), `context_window_exceeded` (a context that no longer fits, or a refusal of it that the provider's status and machine code confirm) and `provider_config_error` (a provider that answers the caller's key or model with 401, 403 or 404).
+
+- Code: `apps/core/src/api/entities_api/utilities/safe_errors.py::terminal_error_code`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_refusal_cause`, `apps/core/src/api/entities_api/clients/unified_async_client.py::ManagedContextLengthExceeded`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context`
+- Tests: `test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call`, `test_inference_accounting.py::test_a_managed_refusal_of_a_context_that_is_too_long_carries_its_code`, `test_run_execution.py::test_a_providers_refusal_carries_the_code_that_its_status_says`, `test_run_execution.py::test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so`, `test_run_execution.py::test_no_code_is_read_off_the_words_of_an_exception`
+- Closed gaps: GAP-169 (low)
+- Mutants: M-RUN17-01 to M-RUN17-06
 
 ## Execution ledger (`ledger`)
 
@@ -2477,4 +2486,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 192 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 193 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

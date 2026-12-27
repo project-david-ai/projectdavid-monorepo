@@ -18,7 +18,7 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-16`, and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-17`, and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
@@ -32,7 +32,7 @@ failure.
 at e0e16e4 (the model of a queued run, a run's own settings, a client's tool call, deep research,
 failure codes and the buffered reply, the event stream and the lists: stories 11 and 12, FR-018 to
 FR-026). The same pass found behaviour that breaks these requirements or a rule. The proposed
-GAP-160 to GAP-169 are not in the catalogue yet; the tasks are in [tasks.md](tasks.md), Phase 25.
+GAP-160 to GAP-169 are catalogued and closed since; the tasks are in [tasks.md](tasks.md), Phase 25.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -667,7 +667,7 @@ invariant of this context covers the story.
   `context_window_exceeded` or `provider_config_error`, and the code MUST follow from what failed, not
   from words of a server's message. A client that asked for a buffered reply MUST get the same words and
   code. The run stores the words alone. The buffered reply meets it since 2026-12-26 (GAP-164); codes
-  from typed causes only do not yet (T075).
+  from typed causes only since 2026-12-27 (GAP-169, INV-RUN-17).
 - **FR-026** (events and lists, from dev at e0e16e4): `GET /v1/runs/{run_id}/events` MUST send the pending
   calls of a run that waits for its client once and end, and MUST end for a run that has ended
   (INV-RUN-16, met since 2026-12-26). The run lists MUST be owner-scoped (FR-006) and limited (1 to 100, 20 by default) with

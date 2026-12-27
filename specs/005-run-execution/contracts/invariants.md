@@ -11,17 +11,17 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 16 | 0 | 0 | 16 |
+| aggregate | 17 | 0 | 0 | 17 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 20 | 1 | 0 | 21 |
+| **all** | 21 | 1 | 0 | 22 |
 
-102 test functions prove them, 1 open gap touches them (20 closed) and 243 mutants are required to be killed.
+107 test functions prove them, 1 open gap touches them (21 closed) and 249 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_agent_harness.py test_coding_agent.py test_coding_condensation.py test_coding_model_calls.py test_coding_reply_ends.py test_mysql_meetings.py test_mysql_run_claim.py test_prompt_cache.py test_run_completion.py test_run_execution.py test_run_record_locks.py test_runs.py test_tool_history.py test_tooling.py
+python -m pytest test_agent_harness.py test_coding_agent.py test_coding_condensation.py test_coding_model_calls.py test_coding_reply_ends.py test_inference_accounting.py test_mysql_meetings.py test_mysql_run_claim.py test_prompt_cache.py test_run_completion.py test_run_execution.py test_run_record_locks.py test_runs.py test_tool_history.py test_tooling.py
 python mutation/run_kill_list.py --context runs
 python -m pytest test_registry.py
 ```
@@ -212,6 +212,15 @@ A setting that a Run request sets is applied to the Run's model calls and tools 
 - Closed gaps: GAP-163 (medium)
 - Mutants: M-RUN14-01 to M-RUN14-09
 
+### INV-RUN-17: aggregate Run, enforced
+
+The error frame of a failed Run carries one of four codes where the type of the failure says its cause, and none that is read off the words of an exception or of a server: `insufficient_credit` (the billing service's refusal), `output_limit_exceeded` (a Run that ends because its replies were cut off at their limit of output tokens), `context_window_exceeded` (a context that no longer fits, or a refusal of it that the provider's status and machine code confirm) and `provider_config_error` (a provider that answers the caller's key or model with 401, 403 or 404).
+
+- Code: `apps/core/src/api/entities_api/utilities/safe_errors.py::terminal_error_code`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_refusal_cause`, `apps/core/src/api/entities_api/clients/unified_async_client.py::ManagedContextLengthExceeded`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py::_condensed_coding_context`
+- Tests: `test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call`, `test_inference_accounting.py::test_a_managed_refusal_of_a_context_that_is_too_long_carries_its_code`, `test_run_execution.py::test_a_providers_refusal_carries_the_code_that_its_status_says`, `test_run_execution.py::test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so`, `test_run_execution.py::test_no_code_is_read_off_the_words_of_an_exception`
+- Closed gaps: GAP-169 (low)
+- Mutants: M-RUN17-01 to M-RUN17-06
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -263,6 +272,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-165 | medium | INV-RUN-15 | A research deadline could cancel the Run instead of closing research | Closed 2026-12-27 (spec 005 T071): utilities/deadlines.py awaits each item under the deadline and yields outside it; the tool batch and the model stream both use it, and a TimeoutError of a Run that is no research Run is no longer reported as a research deadline. | `test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research` |
 | GAP-167 | medium | INV-RUN-16 | The events stream of an ended Run never ended and read on the event loop | Closed 2026-12-26 (spec 005 T072): a Run that has ended gets one last event named after its status and the stream ends, and every read runs in a worker thread. | `test_run_execution.py::test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop` |
 | GAP-168 | medium | INV-RUN-15 | A research report was not checked on seven of the workers | Closed 2026-12-27 (spec 005 T073): the Default, Hermes, Llama and Ollama workers leave a research report to the engine, which stores it once it has judged it, and the engine refuses a deep research Assistant on any worker that does not (NVIDIA, ServiceNow, vLLM) in fixed words before a model is asked. | `test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run`, `test_run_execution.py::test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once` |
+| GAP-169 | low | INV-RUN-17 | The code of a failed reply was guessed from the words of an exception | Closed 2026-12-27 (spec 005 T075, spec 007 T039): the code comes from the exception's type alone. The engine raises the output limit where a Run ends on cut-off replies, the context builder the exhausted context, the managed transport the confirmed context length, and the provider client the refusal that its status or error code says (401, 403, 404, context_length_exceeded). | `test_run_execution.py::test_a_providers_refusal_carries_the_code_that_its_status_says`, `test_run_execution.py::test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so`, `test_run_execution.py::test_no_code_is_read_off_the_words_of_an_exception` |
 
 ## Required mutants
 
@@ -495,6 +505,12 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN14-07 | INV-RUN-14 | `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py` | A research worker's calls are not bounded by the cap of the Run it works for. | `test_a_runs_cap_bounds_its_research_workers_too` |
 | M-RUN14-08 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A Run that clears its tool resources searches the Assistant's stores all the same. | `test_a_runs_file_search_searches_the_stores_that_it_records` |
 | M-RUN14-09 | INV-RUN-14 | `apps/core/src/api/entities_api/clients/vllm_raw_stream.py` | The vLLM path drops the Run's top_p. | `test_every_worker_asks_its_model_with_the_runs_settings[vllm]` |
+| M-RUN17-01 | INV-RUN-17 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A key that the provider refuses fails the Run without its code. | `test_a_providers_refusal_carries_the_code_that_its_status_says[401]` |
+| M-RUN17-02 | INV-RUN-17 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A provider's refusal of a context that is too long has no code. | `test_a_providers_refusal_carries_the_code_that_its_status_says[too-long]` |
+| M-RUN17-03 | INV-RUN-17 | `apps/core/src/api/entities_api/utilities/safe_errors.py` | A code is read off the words of an exception again. | `test_no_code_is_read_off_the_words_of_an_exception` |
+| M-RUN17-04 | INV-RUN-17 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A coding Run whose replies are cut off fails without the code. | `test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[True-REPLY_CUT_OFF]` |
+| M-RUN17-05 | INV-RUN-17 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A reply that its thoughts filled up to the limit fails without the code. | `test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[False-EMPTY_REPLY]` |
+| M-RUN17-06 | INV-RUN-17 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | The engine's last guard drops the failure's code. | `test_a_run_whose_context_cannot_fit_ends_before_any_call`, `test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[True-REPLY_CUT_OFF]` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

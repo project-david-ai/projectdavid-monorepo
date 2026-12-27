@@ -41,6 +41,7 @@ from src.api.entities_api.services.inference_usage_service import (
 )
 from src.api.entities_api.services.message_service import MessageService
 from src.api.entities_api.services.runs_service import RunService
+from src.api.entities_api.utilities import safe_errors
 from src.api.entities_api.utilities.safe_errors import InsufficientManagedCredit
 from test_coding_condensation import _ManagedBilling
 
@@ -712,6 +713,7 @@ def _managed_run(
     assistant_effort=None,
     max_tokens=None,
     billing=None,
+    script=(),
 ):
     """A Run on a managed model at the completions route: the managed transport, the usage ledger
     and the billing client are real; the provider's endpoint and the billing service are doubles.
@@ -747,7 +749,7 @@ def _managed_run(
         )
     monkeypatch.setitem(replies.MODELS, "managed", model)
     seen = replies.play(
-        db, make, monkeypatch, "managed", [], coding=False, key=None
+        db, make, monkeypatch, "managed", list(script), coding=False, key=None
     )
     seen.billing = billing
     return seen
@@ -906,6 +908,31 @@ def test_a_run_without_credit_never_reaches_the_provider_and_says_why(
     errors = [(f["content"], f.get("code")) for f in frames if f["type"] == "error"]
     assert errors == [(words, "insufficient_credit")]
     assert words in seen.run.error
+
+
+@pytest.mark.invariant("INV-RUN-17")
+def test_a_managed_refusal_of_a_context_that_is_too_long_carries_its_code(
+    db, make, monkeypatch, tmp_path
+):
+    over_long = {
+        "error": {
+            "message": "This model's maximum context length is 131072 tokens.",
+            "type": "invalid_request_error",
+            "param": None,
+            "code": "validation_error",
+        }
+    }
+    refusal = replies.said(status=400, text=json.dumps(over_long))
+
+    seen = _managed_run(db, make, monkeypatch, tmp_path, script=[refusal])
+
+    frames = [
+        json.loads(f[6:]) for f in seen.said.split("\n") if f.startswith("data: {")
+    ]
+    errors = [(f["content"], f.get("code")) for f in frames if f["type"] == "error"]
+    words = safe_errors.ContextWindowExceeded().public_message
+    assert errors == [(f"Stream failure: {words}", "context_window_exceeded")]
+    assert seen.run.error == words
 
 
 @pytest.mark.invariant("INV-INF-27")

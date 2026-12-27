@@ -18,6 +18,10 @@ from src.api.entities_api.clients.inference_accounting_context import (
     current_accounting_scope,
 )
 from src.api.entities_api.services.request_activity import request_activity
+from src.api.entities_api.utilities.safe_errors import (
+    ContextWindowExceeded,
+    ProviderConfigError,
+)
 
 from .bedrock_models import (
     MODELS,
@@ -61,9 +65,29 @@ class ManagedRequestRejected(RuntimeError):
     """
 
 
-class ManagedContextLengthExceeded(ManagedRequestRejected):
+class ManagedContextLengthExceeded(ManagedRequestRejected, ContextWindowExceeded):
     """The provider confirmed that the input and the requested output exceed the
-    model's context window (spec 016, research O22): released like any rejection."""
+    model's context window (spec 016, research O22): released like any rejection. Its text stays
+    the transport's; the words for the caller and the code are those of a context that does not
+    fit."""
+
+    def __init__(self, transport_words: str):
+        ContextWindowExceeded.__init__(self)
+        self.args = (transport_words,)
+
+
+def _refusal_cause(status: int, said: str) -> Optional[type]:
+    """What a provider's refusal of a caller's key or model says for certain (spec 005 FR-025):
+    its status, or the machine code of its error body. Its words are never read."""
+    if status in (401, 403, 404):
+        return ProviderConfigError
+    if status == 400:
+        try:
+            if json.loads(said)["error"]["code"] == "context_length_exceeded":
+                return ContextWindowExceeded
+        except (ValueError, KeyError, TypeError):
+            pass
+    return None
 
 
 # The verified refusals, by the fixed classification that the rejection log carries. One that is
@@ -551,6 +575,8 @@ class AsyncUnifiedInferenceClient:
                     )
                     if self.enable_chunk_logging:
                         self.file_logger.error("HTTP ERROR: %s", response.status_code)
+                    if cause := _refusal_cause(response.status_code, said):
+                        raise cause()
                     raise httpx.HTTPStatusError(
                         f"The provider answered with HTTP {response.status_code}.",
                         request=response.request,

@@ -157,10 +157,12 @@ cursor; `/v1/assistants/{assistant_id}/runs` takes `after` too.
 
 ## Failure codes (from dev at e0e16e4)
 
-`safe_errors.terminal_error_code` puts a `code` on the error frame: `insufficient_credit` from the typed
-refusal; `output_limit_exceeded` and `context_window_exceeded` from words in the exception's text. The
-classes `OutputLimitExceeded`, `ContextWindowExceeded` and `ProviderConfigError` are raised nowhere, so
-`provider_config_error` is never sent. No code is stored on the run. The buffered form of
+`safe_errors.terminal_error_code` puts a `code` on the error frame from the type of the failure alone,
+never from the words of an exception (INV-RUN-17): `insufficient_credit` from the billing service's
+refusal; `output_limit_exceeded` where the Run ends on replies cut off at their limit of output tokens;
+`context_window_exceeded` where its context no longer fits or a provider refuses it as too long;
+`provider_config_error` where a provider answers the caller's key or model with 401, 403 or 404. No code
+is stored on the run. The buffered form of
 `/v1/completions` answers the frame's words (`content`) and its `code`, with 402 for
 `insufficient_credit` (FR-025).
 

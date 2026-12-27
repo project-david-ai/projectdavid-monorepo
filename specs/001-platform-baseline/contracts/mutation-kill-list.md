@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3513 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3519 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1360,6 +1360,12 @@ The list has 3513 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-INF28-02 | INV-INF-28 | `apps/core/src/api/entities_api/clients/managed_billing_bridge.py` | The bridge's secret is printed with the object. | `test_the_billing_service_is_asked_once_with_the_secret_and_no_proxy_or_redirect` |
 | M-INF29-01 | INV-INF-29 | `packages/platform/projectdavid_platform/billing_provisioning.py` | A later run replaces the bridge's secrets. | `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on` |
 | M-INF29-02 | INV-INF-29 | `packages/platform/projectdavid_platform/billing_provisioning.py` | Local provisioning turns managed routing on. | `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on` |
+| M-RUN17-01 | INV-RUN-17 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A key that the provider refuses fails the Run without its code. | `test_a_providers_refusal_carries_the_code_that_its_status_says[401]` |
+| M-RUN17-02 | INV-RUN-17 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A provider's refusal of a context that is too long has no code. | `test_a_providers_refusal_carries_the_code_that_its_status_says[too-long]` |
+| M-RUN17-03 | INV-RUN-17 | `apps/core/src/api/entities_api/utilities/safe_errors.py` | A code is read off the words of an exception again. | `test_no_code_is_read_off_the_words_of_an_exception` |
+| M-RUN17-04 | INV-RUN-17 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A coding Run whose replies are cut off fails without the code. | `test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[True-REPLY_CUT_OFF]` |
+| M-RUN17-05 | INV-RUN-17 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A reply that its thoughts filled up to the limit fails without the code. | `test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[False-EMPTY_REPLY]` |
+| M-RUN17-06 | INV-RUN-17 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | The engine's last guard drops the failure's code. | `test_a_run_whose_context_cannot_fit_ends_before_any_call`, `test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[True-REPLY_CUT_OFF]` |
 | M-SBX12-01 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Every account's erasure waits for any tenant's open viewer again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-02 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | Any open socket of any owner holds the drain again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-03 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | The drained account's own sandbox is removed from under it. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |

@@ -385,12 +385,14 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   `CancelledError` out of the route (`routers/inference_router.py`; the engine refuses at
   `orchestrator_core.py:822`). Done when: both answer 409 before anything is opened, with a test per FR-019
   (missing). Verified: probe. [done 2026-12-26 with T067: 409 with fixed words before anything is opened]
-- [ ] T075 LOW [US2] GAP-169: the failure codes are guesses. `utilities/safe_errors.py:203`
+- [x] T075 LOW [US2] GAP-169: the failure codes are guesses. `utilities/safe_errors.py:203`
   (`terminal_error_code`) reads `max_tokens`, `(length)` or "context window" anywhere in an exception's
   text, so a provider's refusal of a request is reported as `output_limit_exceeded`; `OutputLimitExceeded`,
   `ContextWindowExceeded` and `ProviderConfigError` are raised nowhere, so `provider_config_error` is never
   sent. Done when: each code follows from a typed failure that the client raises and a test per code proves
-  it per FR-025 (partial). Verified: probe (substring), read (no raiser).
+  it per FR-025 (partial). Verified: probe (substring), read (no raiser). [done 2026-12-27: INV-RUN-17;
+  GAP-169 closed; `test_run_execution.py`, `test_inference_accounting.py`, `test_coding_condensation.py`;
+  M-RUN17-01 to M-RUN17-06]
 - [ ] T076 LOW [US12] The managed GPT-OSS worker cannot run deep research: it demands the caller's provider
   key (`orchestration/workers/base_workers/gpt_oss_base.py:241`), which a managed route never has, so the
   run fails before its first model call. Done when: the worker takes the managed credential as the other

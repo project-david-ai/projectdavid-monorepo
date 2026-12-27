@@ -126,6 +126,7 @@ from src.api.entities_api.utilities.safe_errors import (
     RUN_SUPERSEDED,
     STREAM_FAILED,
     InsufficientManagedCredit,
+    OutputLimitExceeded,
     SafeError,
     fail_run,
     public_text,
@@ -1350,7 +1351,9 @@ class OrchestratorCore(
                 if self._goes_on is not None:
                     if not self._ask_for_another_reply():
                         cut = self._goes_on == coding_tool.CUT_OFF
-                        raise SafeError(REPLY_CUT_OFF if cut else REPLY_BROKEN)
+                        if cut:
+                            raise OutputLimitExceeded(REPLY_CUT_OFF)
+                        raise SafeError(REPLY_BROKEN)
                     # A coding Run's reply of which nothing is kept and that does not end the Run:
                     # the model is asked again, a turn of the budget, and its context says why
                     # (INV-COD-39).
@@ -1510,6 +1513,8 @@ class OrchestratorCore(
                             run_id,
                             turn_count,
                         )
+                        if self._provider_finish_reason == "length":
+                            raise OutputLimitExceeded(EMPTY_REPLY)
                         raise SafeError(EMPTY_REPLY)
 
                     LOG.warning(
@@ -1806,15 +1811,12 @@ class OrchestratorCore(
             authored = public_text(exc, "")
             await fail_run(self._native_exec, run_id, authored or RUN_FAILED)
 
+            code = terminal_error_code(exc)
             yield json.dumps(
                 {
                     "type": "error",
                     "content": authored or STREAM_FAILED,
-                    **(
-                        {"code": exc.code}
-                        if isinstance(exc, InsufficientManagedCredit)
-                        else {}
-                    ),
+                    **({"code": code} if code is not None else {}),
                     "run_id": run_id,
                 }
             )
