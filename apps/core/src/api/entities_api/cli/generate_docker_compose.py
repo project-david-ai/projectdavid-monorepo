@@ -469,8 +469,17 @@ services:
       dockerfile: docker/sandbox/Dockerfile
     container_name: sandbox_api
     restart: always
-    # What gVisor, the default runtime, needs from the container and nothing more: no added
-    # capability and no device (measured, specs/013-execution-sandbox; INV-SBX-09).
+    # What gVisor, the default runtime, needs from the container and nothing more (measured,
+    # specs/013-execution-sandbox; INV-SBX-09): Docker's seccomp and AppArmor profiles off, no
+    # device, and of Docker's capabilities only the four that the image's supervisor, which
+    # runs as root, uses to run the service as its unprivileged user.
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+      - KILL
+      - SETGID
+      - SETUID
     security_opt:
       - seccomp:unconfined
       - apparmor:unconfined

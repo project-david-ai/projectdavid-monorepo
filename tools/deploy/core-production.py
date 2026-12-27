@@ -115,6 +115,9 @@ def config():
     return json.loads(compose('config', '--format', 'json'))
 
 
+SUPERVISOR_CAPABILITIES = frozenset({'DAC_OVERRIDE', 'KILL', 'SETGID', 'SETUID'})
+
+
 def sandbox_boundary(model, unresolved):
     """What the sandbox's container boundary lacks in the effective configuration (spec 013,
     INV-SBX-11): names of controls and services only, never a value, for the configuration holds
@@ -139,9 +142,15 @@ def sandbox_boundary(model, unresolved):
                         if other not in ('sandbox', 'api') and name in (service.get('networks') or {}))
         if others:
             missing.append(f'network {name} is shared with ' + ', '.join(others))
-    for key, what in (('privileged', 'the sandbox is privileged'),
-                      ('cap_add', 'the sandbox has added capabilities'),
-                      ('devices', 'the sandbox has devices'),
+    if sandbox.get('privileged'):
+        missing.append('the sandbox is privileged')
+    # Every capability dropped but the four of the image's supervisor (INV-SBX-09).
+    dropped = 'ALL' in (sandbox.get('cap_drop') or [])
+    if not dropped:
+        missing.append("the sandbox keeps Docker's default capabilities")
+    if set(sandbox.get('cap_add') or []) - (SUPERVISOR_CAPABILITIES if dropped else set()):
+        missing.append('the sandbox has added capabilities')
+    for key, what in (('devices', 'the sandbox has devices'),
                       ('device_cgroup_rules', 'the sandbox has device rules'),
                       ('ports', 'the sandbox publishes ports')):
         if sandbox.get(key):

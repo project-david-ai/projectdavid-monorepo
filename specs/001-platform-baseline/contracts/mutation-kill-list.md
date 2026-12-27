@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3638 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3640 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1003,6 +1003,8 @@ The list has 3638 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-IAM-92 | INV-IAM-17 | `apps/core/src/api/entities_api/services/storage_erasure.py` | An operator who keeps versions on purpose loses them at an erasure. | `test_erasure_keeps_versions_where_the_operator_says_so` |
 | M-IAM-93 | INV-IAM-17 | `apps/core/src/api/entities_api/services/storage_erasure.py` | No account can be erased on a store that does not list versions. | `test_erasure_deletes_from_a_store_that_has_no_listing_of_versions` |
 | M-IAM-94 | INV-IAM-17 | `apps/core/src/api/entities_api/services/storage_erasure.py` | An erasure is reported complete while every version of the files remains. | `test_erasure_is_not_reported_while_the_versions_may_not_be_removed` |
+| M-SBX09-32 | INV-SBX-09 | `packages/platform/projectdavid_platform/docker-compose.yml` | The sandbox container of the platform package keeps every capability of Docker's. | `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |
+| M-SBX09-33 | INV-SBX-09 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The generated sandbox container gets back the capability to mount and more. | `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |
 | M-TOL08-01 | INV-TOL-08 | `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py` | A cancelled or closed search leaves its attempt pending and its money held. | `test_a_search_whose_stream_is_closed_at_the_first_event_is_released`, `test_a_search_cancelled_while_it_is_admitted_is_released` |
 | M-TOL08-02 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | The release overtakes the admission, so the hold that follows it stays. | `test_a_search_cancelled_while_it_is_admitted_is_released` |
 | M-TOL08-03 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_service.py` | Money is held for an account that is being erased. | `test_a_quarantined_account_gets_no_admission` |

@@ -2250,11 +2250,14 @@ def compose_files(code_root: Path) -> dict[str, dict]:
 #: ``sandbox-isolation`` runs the image with. gVisor runs rootless inside it, as the service
 #: user, which needs user namespaces and mounts: Docker's default seccomp filter refuses the
 #: first and its default AppArmor profile (``deny mount``) the second, measured on a runner
-#: (the job prints the failing runsc stage for each setting that was tried). It needs no added
-#: capability and no device, measured too: SYS_ADMIN and /dev/fuse served only the computer
-#: shell's own Firejail call, which the shell no longer makes (INV-SBX-10).
+#: (the job prints the failing runsc stage for each setting that was tried). It needs no
+#: device, and no capability of the service or of runsc, measured too: SYS_ADMIN and /dev/fuse
+#: served only the computer shell's own Firejail call, which the shell no longer makes
+#: (INV-SBX-10). The four that stay are the image's supervisor's, which runs as root: it writes
+#: its log in a folder of the service user, starts the service as that user and stops it.
 SANDBOX_PRIVILEGES = {
-    "cap_add": set(),
+    "cap_drop": {"ALL"},
+    "cap_add": {"DAC_OVERRIDE", "KILL", "SETGID", "SETUID"},
     "security_opt": {"seccomp:unconfined", "apparmor:unconfined"},
     "devices": set(),
 }

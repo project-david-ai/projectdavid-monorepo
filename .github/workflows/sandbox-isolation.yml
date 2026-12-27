@@ -423,11 +423,12 @@ jobs:
 
       # The probes, inside the container: hostile programs against the gVisor sandbox that the
       # service itself starts. pytest is installed as root from the fetched wheels; the probes,
-      # the computer shell's among them, run as the service user.
+      # the computer shell's among them, run as the service user. CHOWN is for this step alone,
+      # to give the probes their folder: the compose file grants the container none.
       - name: Run the gVisor probes inside the container
         working-directory: apps/core
         run: |
-          docker compose run --rm --no-deps -T \
+          docker compose run --rm --no-deps -T --cap-add CHOWN \
             --volume "$PWD/tests:/app/tests:ro" \
             --volume "$RUNNER_TEMP/probe-wheels:/probe-wheels:ro" \
             --entrypoint sh sandbox -c '

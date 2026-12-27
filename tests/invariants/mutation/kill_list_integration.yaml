@@ -45,3 +45,21 @@ mutants:
         replace: ""
     tests: [test_knowledge.py::test_erasure_is_not_reported_while_the_versions_may_not_be_removed]
     rationale: "An erasure is reported complete while every version of the files remains."
+
+  - id: M-SBX09-32
+    invariant: INV-SBX-09
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    cap_drop:\n      - ALL\n    cap_add:\n      - DAC_OVERRIDE\n"
+        replace: "    cap_add:\n      - DAC_OVERRIDE\n"
+    tests: [test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured]
+    rationale: "The sandbox container of the platform package keeps every capability of Docker's."
+
+  - id: M-SBX09-33
+    invariant: INV-SBX-09
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - DAC_OVERRIDE\n      - KILL\n      - SETGID\n      - SETUID\n    security_opt:\n      - seccomp:unconfined\n"
+        replace: "      - DAC_OVERRIDE\n      - KILL\n      - SETGID\n      - SETUID\n      - SYS_ADMIN\n    security_opt:\n      - seccomp:unconfined\n"
+    tests: [test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured]
+    rationale: "The generated sandbox container gets back the capability to mount and more."

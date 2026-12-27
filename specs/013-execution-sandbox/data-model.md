@@ -106,7 +106,7 @@ INV-SBX-09):
 |---|---|
 | network | `sandbox_network` only: a bridge network that only the API also joins, `internal: true` (no route to another network or the internet) and the isolated gateway mode (its bridge has no gateway address on the host, so no service of the host answers either; Docker Engine 28.0 or later); no published port |
 | settings | the names that the service reads, listed without values: twenty-three of this context (`SANDBOX_SERVICE_KEY`, `SANDBOX_API_BASE_URL`, `SANDBOX_RUNTIME`, `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE`, seven `SANDBOX_GVISOR_*`, nine `SANDBOX_LIMIT_*` and the three `*_PER_OWNER` bounds) and the `CODING_*` names of [016](../016-coding-agent/spec.md), each taken from the configuration file or left unset; never the whole file. `SANDBOX_SERVICE_KEY` is the one credential: the API accepts it on its internal sandbox routes and nowhere else (INV-SBX-17); the service also reads `ADMIN_API_KEY`, which an older compose file passes in its place |
-| privileges | `seccomp:unconfined` and `apparmor:unconfined`, which gVisor needs, and nothing wider: no added capability, no device, not privileged, no host namespace, no engine socket |
+| privileges | `seccomp:unconfined` and `apparmor:unconfined`, which gVisor needs; every capability dropped but DAC_OVERRIDE, KILL, SETGID and SETUID, the image's supervisor's; nothing wider: no other capability, no device, not privileged, no host namespace, no engine socket |
 | image | the service and every shell run as the unprivileged `sandboxuser`; no `sudo` and no sudoers rule, no setuid, setgid or capability-carrying file and no network tool (INV-SBX-10) |
 
 ## What the client is told

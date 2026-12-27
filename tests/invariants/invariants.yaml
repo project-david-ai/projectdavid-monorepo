@@ -2726,8 +2726,10 @@ invariants:
       build argument that decides otherwise; and every compose file gives
       the sandbox container the privileges that were measured to run it (no AppArmor profile of
       Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user
-      namespace) and nothing wider (no added capability, no device, not privileged, no host
-      namespaces, no container-engine socket). The repository ships the AppArmor profile that lets runsc create a user namespace on
+      namespace; every capability dropped but DAC_OVERRIDE, KILL, SETGID and SETUID, which the
+      image's supervisor uses to run the service as its unprivileged user) and nothing wider (no
+      other capability, no device, not privileged, no host namespaces, no container-engine
+      socket). The repository ships the AppArmor profile that lets runsc create a user namespace on
       a host that restricts them, for the binary that the image installs and for nothing else.
     status: enforced
     code:

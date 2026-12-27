@@ -102,8 +102,10 @@ provided** cell is a property of a development runtime and no longer a registere
   (T026). The service and runsc run as an unprivileged user, and the container reaches only the API
   (INV-SBX-11), so an escape from gVisor lands in a container with nothing but the sandbox's own
   settings and one neighbour. INV-SBX-09 pins the settings and forbids anything wider (privileged,
-  host namespaces, the engine socket, an added capability or device); profiles derived from
-  Docker's defaults in place of the two `unconfined` settings are T024.
+  host namespaces, the engine socket, another capability or a device). Every capability of
+  Docker's is dropped but DAC_OVERRIDE, KILL, SETGID and SETUID, which the image's supervisor, the
+  one process that runs as root, uses to run the service as its user (2026-12-27, measured);
+  profiles derived from Docker's defaults in place of the two `unconfined` settings are T024.
 - **R4 A detached process under `none`.** A background process that detaches from the program
   survives the end of an execution under `none` (measured). Firejail holds the execution until the
   wall-time limit and then kills the group; gVisor tears everything down. The remedy is to stop using

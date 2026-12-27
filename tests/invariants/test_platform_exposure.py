@@ -510,7 +510,9 @@ def takes_of_the_host(name: str, service) -> list[str]:
         for key in ("network_mode", "pid", "ipc", "userns_mode", "uts")
         if service.get(key) == "host"
     ]
-    if service.get("cap_add") and name not in NETWORK_PLANES:
+    # The sandbox drops every capability and takes back its supervisor's (INV-SBX-09 pins them).
+    keeps_only = name == "sandbox" and service.get("cap_drop") == ["ALL"]
+    if service.get("cap_add") and name not in NETWORK_PLANES and not keeps_only:
         found.append(f"adds {service['cap_add']}")
     if service.get("devices"):
         found.append(f"is given the devices {service['devices']}")

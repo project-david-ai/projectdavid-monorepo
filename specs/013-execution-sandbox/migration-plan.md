@@ -313,6 +313,13 @@ services:
       - sandbox_network
   sandbox:
     image: <a sandbox image built from this change>
+    cap_drop:
+      - ALL
+    cap_add:                       # the image's supervisor's, and no other
+      - DAC_OVERRIDE
+      - KILL
+      - SETGID
+      - SETUID
     security_opt:
       - seccomp:unconfined
       - apparmor:unconfined
@@ -325,7 +332,7 @@ services:
       # ... and the rest of that list
     networks:
       - sandbox_network            # and no other
-    # No cap_add, no devices, no ports and no dependency on the database.
+    # No devices, no ports and no dependency on the database.
 
 networks:
   sandbox_network:
@@ -374,7 +381,13 @@ services:
       # ... and the rest of that list
     networks: !override
       - sandbox_network
-    cap_add: !reset []
+    cap_drop: !override
+      - ALL
+    cap_add: !override
+      - DAC_OVERRIDE
+      - KILL
+      - SETGID
+      - SETUID
     devices: !reset []
     ports: !reset []
     depends_on: !reset []

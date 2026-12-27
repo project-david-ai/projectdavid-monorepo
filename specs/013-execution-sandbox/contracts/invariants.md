@@ -15,7 +15,7 @@ Aggregates: ExecutionSandbox, SandboxWorkspace, IsolationPolicy.
 | process | 1 | 0 | 0 | 1 |
 | **all** | 19 | 0 | 0 | 19 |
 
-112 test functions prove them, 0 open gaps touch them (20 closed) and 190 mutants are required to be killed.
+112 test functions prove them, 0 open gaps touch them (20 closed) and 192 mutants are required to be killed.
 
 ## Verify
 
@@ -102,12 +102,12 @@ The Firejail runtime starts only with options the installed Firejail accepts. It
 
 ### INV-SBX-09: aggregate IsolationPolicy, enforced
 
-The configuration and the image that the platform ships for a new installation run gVisor. The .env examples and the defaults of the CLI and of the orchestration tooling name SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image installs the pinned, digest-checked gVisor release by default and no workflow passes a build argument that decides otherwise; and every compose file gives the sandbox container the privileges that were measured to run it (no AppArmor profile of Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user namespace) and nothing wider (no added capability, no device, not privileged, no host namespaces, no container-engine socket). The repository ships the AppArmor profile that lets runsc create a user namespace on a host that restricts them, for the binary that the image installs and for nothing else.
+The configuration and the image that the platform ships for a new installation run gVisor. The .env examples and the defaults of the CLI and of the orchestration tooling name SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image installs the pinned, digest-checked gVisor release by default and no workflow passes a build argument that decides otherwise; and every compose file gives the sandbox container the privileges that were measured to run it (no AppArmor profile of Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user namespace; every capability dropped but DAC_OVERRIDE, KILL, SETGID and SETUID, which the image's supervisor uses to run the service as its unprivileged user) and nothing wider (no other capability, no device, not privileged, no host namespaces, no container-engine socket). The repository ships the AppArmor profile that lets runsc create a user namespace on a host that restricts them, for the binary that the image installs and for nothing else.
 
 - Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker/sandbox/apparmor/sandbox-runsc`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `.github/workflows/release.yml`, `.github/workflows/_core.yml`
 - Tests: `test_sandbox.py`: `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`, `test_no_release_build_leaves_gvisor_out_of_the_image`, `test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs`, `test_the_configuration_the_platform_generates_selects_an_isolating_runtime`, `test_the_sandbox_image_installs_the_runtime_that_the_default_selects`
 - Closed gaps: GAP-21 (critical), GAP-49 (high)
-- Mutants: M-SBX09-01 to M-SBX09-13, M-SBX09-30, M-SBX09-31
+- Mutants: M-SBX09-01 to M-SBX09-13, M-SBX09-30 to M-SBX09-33
 
 ### INV-SBX-10: aggregate ExecutionSandbox, enforced
 
@@ -378,6 +378,8 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI14-09 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | Artifacts of an execution without a scoped token are uploaded under another account than the one that ran the code. | `test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner` |
 | M-PI14-10 | PI-14 | `apps/core/src/api/sandbox/services/code_execution_service.py` | A sandbox that the watchdog killed is reported as a generic failure, not as the limit it passed. | `test_an_execution_stopped_by_a_limit_is_killed_with_everything_it_started` |
 | M-PI14-11 | PI-14 | `apps/core/src/api/sandbox/services/isolation/base.py` | Only the first process is killed, so what it started keeps running. | `test_an_execution_the_client_walks_away_from_is_killed_with_everything_it_started`, `test_an_execution_that_is_cancelled_is_killed_with_everything_it_started` |
+| M-SBX09-32 | INV-SBX-09 | `packages/platform/projectdavid_platform/docker-compose.yml` | The sandbox container of the platform package keeps every capability of Docker's. | `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |
+| M-SBX09-33 | INV-SBX-09 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The generated sandbox container gets back the capability to mount and more. | `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |
 | M-SBX10-30 | INV-SBX-10 | `apps/core/docker/sandbox/Dockerfile` | The default image installs Firejail, which is setuid root, again. | `test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |
 | M-SBX10-31 | INV-SBX-10 | `apps/core/docker/sandbox/Dockerfile` | Every build of the image holds the setuid program that only a development runtime uses. | `test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |
 | M-SBX10-32 | INV-SBX-10 | `apps/core/docker/sandbox/Dockerfile` | A scanner that nothing runs is back in the image. | `test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |

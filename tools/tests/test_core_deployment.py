@@ -522,7 +522,9 @@ class DeploymentTests(unittest.TestCase):
             'the sandbox reads an env_file',
         ])
         self.assertEqual(host.sandbox_boundary({'services': {'sandbox': {}}}, None),
-                         ['the sandbox has no network of its own', 'env_file could not be checked'])
+                         ['the sandbox has no network of its own',
+                          "the sandbox keeps Docker's default capabilities",
+                          'env_file could not be checked'])
         model = sandbox_model()
         model['networks']['sandbox_network']['enable_ipv6'] = True
         del model['networks']['sandbox_network']['driver_opts'][

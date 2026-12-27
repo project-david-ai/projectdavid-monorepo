@@ -233,7 +233,8 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
    container gets only the names that the sandbox service reads, `SANDBOX_SERVICE_KEY` being the
    one credential among them (INV-SBX-17), never the whole configuration file; it joins only a network that the API
    alone shares, which is internal and whose bridge has no gateway address on the host; it
-   publishes no port and adds no capability or device (INV-SBX-11, INV-SBX-09; GAP-49 closed).
+   publishes no port, adds no device and drops every capability but the four of the image's
+   supervisor (INV-SBX-11, INV-SBX-09; GAP-49 closed).
 6. **Given** a real Docker engine, **When** the boundary check runs with canary values for every
    credential of the configuration file, **Then** only the sandbox's credential arrives, and from
    the sandbox container nothing answers but its own network: not the stack's services, not a port
