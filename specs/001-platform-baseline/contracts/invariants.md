@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 274 | 2 | 0 | 276 |
 
-1540 test functions prove them, 197 gaps are registered (3 open, 194 closed) and 3539 mutants are required to be killed.
+1541 test functions prove them, 198 gaps are registered (3 open, 195 closed) and 3540 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -909,11 +909,12 @@ A managed call of a Run that names no maximum asks admission for the model's com
 
 ### INV-INF-24: aggregate InferenceUsageAttempt, enforced
 
-A managed vision model is sent images only as PNG or JPEG data URIs in user messages: at most 4, each at most 5 MiB, 10 MiB in all, 16 million pixels, 8,192 pixels a side and one frame. Core fetches no image from a URL, and a Run's images are read from the thread owner's own live files: a missing, deleted or foreign one fails the Run.
+A managed vision model is sent images only as PNG or JPEG data URIs in user messages: at most 4, each at most 5 MiB, 10 MiB in all, 16 million pixels, 8,192 pixels a side and one frame. Core fetches no image from a URL, and a Run's images are read from the thread owner's own live files: a missing, deleted or foreign one fails the Run. The images are checked off the event loop, before the attempt is claimed.
 
-- Code: `apps/core/src/api/entities_api/clients/managed_vision.py::normalise_managed_for_chat`, `apps/core/src/api/entities_api/clients/managed_vision.py::_validated_image`, `apps/core/src/api/entities_api/services/message_service.py::_vision_attachment_limits`
-- Tests: `test_inference_accounting.py::test_a_managed_vision_model_is_sent_small_png_and_jpeg_data_of_the_user_only`, `test_inference_accounting.py::test_a_runs_images_are_read_from_the_thread_owners_own_files_only`
-- Mutants: M-INF24-01 to M-INF24-03
+- Code: `apps/core/src/api/entities_api/clients/managed_vision.py::normalise_managed_for_chat`, `apps/core/src/api/entities_api/clients/managed_vision.py::_validated_image`, `apps/core/src/api/entities_api/clients/unified_async_client.py::AsyncUnifiedInferenceClient`, `apps/core/src/api/entities_api/services/message_service.py::_vision_attachment_limits`
+- Tests: `test_inference_accounting.py::test_a_managed_vision_model_is_sent_small_png_and_jpeg_data_of_the_user_only`, `test_inference_accounting.py::test_a_runs_images_are_checked_off_the_event_loop_before_the_claim`, `test_inference_accounting.py::test_a_runs_images_are_read_from_the_thread_owners_own_files_only`
+- Closed gaps: GAP-179 (low)
+- Mutants: M-INF24-01 to M-INF24-03, M-INF24-70
 
 ### INV-INF-25: aggregate InferenceUsageAttempt, enforced
 
@@ -2502,4 +2503,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 194 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 195 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

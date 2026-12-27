@@ -15,7 +15,7 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 | process | 3 | 0 | 0 | 3 |
 | **all** | 31 | 0 | 0 | 31 |
 
-121 test functions prove them, 0 open gaps touch them (18 closed) and 231 mutants are required to be killed.
+122 test functions prove them, 0 open gaps touch them (19 closed) and 232 mutants are required to be killed.
 
 ## Verify
 
@@ -250,11 +250,12 @@ A managed call of a Run that names no maximum asks admission for the model's com
 
 ### INV-INF-24: aggregate InferenceUsageAttempt, enforced
 
-A managed vision model is sent images only as PNG or JPEG data URIs in user messages: at most 4, each at most 5 MiB, 10 MiB in all, 16 million pixels, 8,192 pixels a side and one frame. Core fetches no image from a URL, and a Run's images are read from the thread owner's own live files: a missing, deleted or foreign one fails the Run.
+A managed vision model is sent images only as PNG or JPEG data URIs in user messages: at most 4, each at most 5 MiB, 10 MiB in all, 16 million pixels, 8,192 pixels a side and one frame. Core fetches no image from a URL, and a Run's images are read from the thread owner's own live files: a missing, deleted or foreign one fails the Run. The images are checked off the event loop, before the attempt is claimed.
 
-- Code: `apps/core/src/api/entities_api/clients/managed_vision.py::normalise_managed_for_chat`, `apps/core/src/api/entities_api/clients/managed_vision.py::_validated_image`, `apps/core/src/api/entities_api/services/message_service.py::_vision_attachment_limits`
-- Tests: `test_inference_accounting.py::test_a_managed_vision_model_is_sent_small_png_and_jpeg_data_of_the_user_only`, `test_inference_accounting.py::test_a_runs_images_are_read_from_the_thread_owners_own_files_only`
-- Mutants: M-INF24-01 to M-INF24-03
+- Code: `apps/core/src/api/entities_api/clients/managed_vision.py::normalise_managed_for_chat`, `apps/core/src/api/entities_api/clients/managed_vision.py::_validated_image`, `apps/core/src/api/entities_api/clients/unified_async_client.py::AsyncUnifiedInferenceClient`, `apps/core/src/api/entities_api/services/message_service.py::_vision_attachment_limits`
+- Tests: `test_inference_accounting.py::test_a_managed_vision_model_is_sent_small_png_and_jpeg_data_of_the_user_only`, `test_inference_accounting.py::test_a_runs_images_are_checked_off_the_event_loop_before_the_claim`, `test_inference_accounting.py::test_a_runs_images_are_read_from_the_thread_owners_own_files_only`
+- Closed gaps: GAP-179 (low)
+- Mutants: M-INF24-01 to M-INF24-03, M-INF24-70
 
 ### INV-INF-25: aggregate InferenceUsageAttempt, enforced
 
@@ -327,6 +328,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-173 | medium | INV-INF-09 | A call that the provider would not serve kept its owner's hold | Closed 2026-12-26 (spec 007 T032): those four statuses release once, as a 429 or a server error before a reply does; every other failure still keeps the hold. | `test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once` |
 | GAP-174 | medium | INV-INF-07 | A 422 reply repeated the request, the provider secret in it | Closed 2026-12-26 (spec 007 T033): every 422 of Core names loc, msg and type and no longer input or ctx. | `test_credentials.py::test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back` |
 | GAP-176 | low | INV-INF-16 | Kimi was sent high where a caller of Anthropic's dialect asked for xhigh or max | Closed 2026-12-27 (spec 007 T035): the dialect keeps the level that was asked for, and the model's check steps it down to high only where the model does not list it. | `test_openai_compat.py::test_a_model_that_takes_the_highest_efforts_is_sent_them` |
+| GAP-179 | low | INV-INF-24 | A vision request's images were decoded on the event loop | Closed 2026-12-27 (spec 007 T038): the managed transport checks a vision request's images in a worker thread before it claims the attempt. | `test_inference_accounting.py::test_a_runs_images_are_checked_off_the_event_loop_before_the_claim` |
 
 ## Required mutants
 
@@ -521,6 +523,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-INF29-01 | INV-INF-29 | `packages/platform/projectdavid_platform/billing_provisioning.py` | A later run replaces the bridge's secrets. | `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on` |
 | M-INF29-02 | INV-INF-29 | `packages/platform/projectdavid_platform/billing_provisioning.py` | Local provisioning turns managed routing on. | `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on` |
 | M-INF16-70 | INV-INF-16 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | Kimi is sent high where its caller asked for xhigh or max. | `test_a_model_that_takes_the_highest_efforts_is_sent_them` |
+| M-INF24-70 | INV-INF-24 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Large images are decoded on the event loop and hold up every other request. | `test_a_runs_images_are_checked_off_the_event_loop_before_the_claim` |
 | M-INF09-24 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Credit stays held for a call that the provider failed before it began a reply. | `test_a_call_that_was_not_served_gives_its_hold_back_at_once[away]` |
 | M-INF09-25 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A call of which nobody knows whether it was served gives its hold back. | `test_a_failed_or_unfinished_reply_is_held_and_never_done` |
 | M-INF09-26 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A whole reply is thrown away because the billing service did not answer. | `test_a_reply_whose_settlement_fails_goes_out_and_stays_held[is away]` |

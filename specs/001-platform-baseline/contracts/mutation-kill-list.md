@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3539 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3540 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1386,6 +1386,7 @@ The list has 3539 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-RUN10-70 | INV-RUN-10 | `apps/core/src/api/entities_api/clients/ollama_client.py` | The Ollama call waits for ever on a server that stopped answering. | `test_an_ollama_server_that_stops_answering_fails_the_call` |
 | M-RUN10-71 | INV-RUN-10 | `apps/core/src/api/entities_api/clients/ollama_client.py` | A silent server fails the Run as an internal error, with no reason. | `test_a_run_whose_ollama_server_goes_silent_fails_with_that_reason` |
 | M-INF16-70 | INV-INF-16 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | Kimi is sent high where its caller asked for xhigh or max. | `test_a_model_that_takes_the_highest_efforts_is_sent_them` |
+| M-INF24-70 | INV-INF-24 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Large images are decoded on the event loop and hold up every other request. | `test_a_runs_images_are_checked_off_the_event_loop_before_the_claim` |
 | M-SBX12-01 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Every account's erasure waits for any tenant's open viewer again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-02 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | Any open socket of any owner holds the drain again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-03 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | The drained account's own sandbox is removed from under it. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |

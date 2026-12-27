@@ -540,7 +540,7 @@ that it is not met, the task it names closes the difference.
   at most 131,072 bytes of messages and tools, each image counting as 16,384, text-only requests
   included, whole or not at all. On the Run path an image is read from the thread owner's own files,
   and a missing, foreign or invalid one fails the Run. Checking images MUST NOT hold up other requests
-  (not met, T038). Proofs: `apps/core/tests/unit/test_managed_vision_candidate.py`,
+  (checked off the event loop since 2026-12-27, GAP-179). Proofs: `apps/core/tests/unit/test_managed_vision_candidate.py`,
   `test_managed_vision_hardening.py`, `test_managed_vision_storage.py`; INV-INF-12, INV-INF-24.
 - **FR-032** (local billing bridge): `pdavid provision-billing` MAY set up the billing bridge of a local
   deployment: independent 256-bit secrets in files that only their owner can read, never rotated or

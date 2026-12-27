@@ -817,3 +817,13 @@ mutants:
         replace: "    ):\n        request.reasoning_effort = \"high\"\n"
     tests: ["test_openai_compat.py::test_a_model_that_takes_the_highest_efforts_is_sent_them"]
     rationale: Kimi is sent high where its caller asked for xhigh or max.
+
+  # ------------------------------------------------------- INV-INF-24: images checked off the loop
+  - id: M-INF24-70
+    invariant: INV-INF-24
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                messages = await asyncio.to_thread(\n                    prepare_managed_vision_request,\n"
+        replace: "                messages = prepare_managed_vision_request(\n"
+    tests: ["test_inference_accounting.py::test_a_runs_images_are_checked_off_the_event_loop_before_the_claim"]
+    rationale: Large images are decoded on the event loop and hold up every other request.

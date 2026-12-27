@@ -4199,6 +4199,26 @@ gaps:
     regression_tests:
       - test_openai_compat.py::test_a_model_that_takes_the_highest_efforts_is_sent_them
 
+  - id: GAP-179
+    severity: low
+    status: closed
+    title: A vision request's images were decoded on the event loop
+    invariants: [INV-INF-24]
+    observed:
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::AsyncUnifiedInferenceClient
+      - apps/core/src/api/entities_api/clients/managed_vision.py::_validated_image
+    impact: >-
+      Four images of 4,000 by 4,000 pixels, within the limits, held up every other request for about 0.3
+      s while one request was checked.
+    remediation: >-
+      Run the check in a worker thread, still before the attempt is claimed.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 007 T038): the managed transport checks a vision request's images in a
+      worker thread before it claims the attempt.
+    regression_tests:
+      - test_inference_accounting.py::test_a_runs_images_are_checked_off_the_event_loop_before_the_claim
+
   - id: GAP-200
     severity: high
     status: closed

@@ -452,7 +452,10 @@ class AsyncUnifiedInferenceClient:
             # Validate the final context, including native tools, before any
             # durable claim, wallet admission or provider request.
             if spec.vision:
-                messages = prepare_managed_vision_request(
+                # It decodes images: off the event loop, which would hold up every other
+                # request, and still before the claim (spec 007 FR-031).
+                messages = await asyncio.to_thread(
+                    prepare_managed_vision_request,
                     messages,
                     tools,
                     allow_prompt_cache_breakpoint=(

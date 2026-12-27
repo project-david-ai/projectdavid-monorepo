@@ -1623,11 +1623,13 @@ invariants:
       A managed vision model is sent images only as PNG or JPEG data URIs in user messages: at
       most 4, each at most 5 MiB, 10 MiB in all, 16 million pixels, 8,192 pixels a side and one
       frame. Core fetches no image from a URL, and a Run's images are read from the thread owner's
-      own live files: a missing, deleted or foreign one fails the Run.
+      own live files: a missing, deleted or foreign one fails the Run. The images are checked off
+      the event loop, before the attempt is claimed.
     status: enforced
     code:
       - apps/core/src/api/entities_api/clients/managed_vision.py::normalise_managed_for_chat
       - apps/core/src/api/entities_api/clients/managed_vision.py::_validated_image
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::AsyncUnifiedInferenceClient
       - apps/core/src/api/entities_api/services/message_service.py::_vision_attachment_limits
   - id: INV-INF-25
     kind: aggregate

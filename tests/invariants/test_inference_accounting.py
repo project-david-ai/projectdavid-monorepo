@@ -10,6 +10,7 @@ import importlib
 import json
 import logging
 import os
+import threading
 from io import BytesIO
 from types import SimpleNamespace
 
@@ -1077,3 +1078,26 @@ def test_a_runs_images_are_read_from_the_thread_owners_own_files_only(db, make):
         with pytest.raises(HTTPException) as refusal:
             limits(file_id)
         assert refusal.value.status_code == 422
+
+
+@pytest.mark.invariant("INV-INF-24")
+def test_a_runs_images_are_checked_off_the_event_loop_before_the_claim(
+    db, make, monkeypatch, tmp_path
+):
+    """They were decoded on it, so a few large images held up every other request."""
+    from src.api.entities_api.clients import unified_async_client
+
+    on_the_loop = []
+
+    def refuse(messages, tools=None, **kwargs):
+        # The route's event loop runs on the main thread here.
+        on_the_loop.append(threading.current_thread() is threading.main_thread())
+        raise ManagedVisionRefused("No.")
+
+    monkeypatch.setattr(unified_async_client, "prepare_managed_vision_request", refuse)
+
+    seen = _managed_run(db, make, monkeypatch, tmp_path)
+
+    assert on_the_loop == [False]
+    assert seen.billing.calls == []
+    assert db.query(InferenceUsageAttempt).count() == 0
