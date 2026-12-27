@@ -17,7 +17,7 @@ Tool integration is the anti-corruption layer between tenants, models and the ne
 the outbound network policy (which addresses and origins the platform may reach), tenants' MCP
 server registrations, and the pinned connections the platform opens to them; Run execution
 ([005](../005-run-execution/spec.md)) drives model-directed web reads through it. Its rules are
-the invariants `INV-TOL-01` to `INV-TOL-09` and the process invariant `PI-06` in
+the invariants `INV-TOL-01` to `INV-TOL-14` and the process invariant `PI-06` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_tooling.py`, and INV-TOL-06 and INV-TOL-07 in `test_coding_outside.py`. Where the code
 does not keep a rule, the rule still stands and the shortfall is a registered gap.
@@ -322,7 +322,7 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   `WEB_HTTP_FAILURE`, `WEB_ERROR_DOCUMENT`, `WEB_EMPTY_CONTENT`, `WEB_FETCH_FAILURE`,
   `WEB_RENDER_TIMEOUT`, `WEB_RENDER_FAILURE`, `WEB_CLIENT_IDENTITY_REQUIRED`, `WEB_BUSY`) or, where the outbound
   policy refuses the address, with its refusal; no text of a remote error page. The operator's contact for
-  `sec.gov` MUST be sent to `sec.gov` hosts and to no other (not met across a redirect at e0e16e4: T033).
+  `sec.gov` MUST be sent to `sec.gov` hosts and to no other (INV-TOL-13).
 - **FR-016** (bounded reading): Converting, storing and searching a page MUST be bounded in size and in
   time, so that no Run holds up the process that serves every tenant, and the reader's browser sessions
   MUST NOT all be one tenant's. The document is cut at 4,000,000 characters, in the browser and again in

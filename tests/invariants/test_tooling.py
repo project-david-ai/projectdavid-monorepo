@@ -142,6 +142,81 @@ def test_mcp_registration_identity_is_canonical(db, make, session_factory):
     assert conflict.value.status_code == 409
 
 
+@pytest.mark.invariant("INV-TOL-14")
+def test_a_tool_list_that_cannot_be_used_is_the_servers_fault(
+    db, make, session_factory, monkeypatch
+):
+    import contextlib
+
+    from mcp.types import ListToolsResult, Tool
+
+    owner = make.user()
+    service = McpRegistrationService(session_factory=session_factory)
+    registered = service.register_server(
+        validator.McpServerRegistrationCreate(
+            name="tools", url="https://mcp.example.com/mcp"
+        ),
+        user_id=owner.id,
+    )
+    twice = Tool(name="same", inputSchema={"type": "object"})
+
+    class _Server:
+        async def list_tools(self, cursor=None):
+            return ListToolsResult(tools=[twice, twice])
+
+    @contextlib.asynccontextmanager
+    async def connected(self, **kwargs):
+        yield _Server()
+
+    monkeypatch.setattr(McpRegistrationService, "_remote_client_context", connected)
+    look_up = lambda: service.discover_tools(
+        server_id=registered.id, user_id=owner.id
+    )
+    attach = lambda: service._discover_all_tools(
+        url=registered.url,
+        timeout_seconds=1,
+        server_id=registered.id,
+        provider_namespace="tools",
+        reserved_provider_names=(),
+        owner_id=owner.id,
+        auth_type="none",
+        credential_id=None,
+    )
+    for ask in (look_up, attach):
+        with pytest.raises(HTTPException) as answered:
+            asyncio.run(ask())
+        assert answered.value.status_code == 502
+        assert answered.value.detail == (
+            "Remote MCP server returned a tool list that cannot be used."
+        )
+
+
+@pytest.mark.invariant("INV-TOL-13")
+def test_the_operators_contact_reaches_sec_gov_alone(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from src.api.entities_api.services import web_egress, web_reader
+
+    monkeypatch.setenv("PROJECTDAVID_SEC_CONTACT", "contact@operator.invalid")
+    hops = {
+        "https://www.sec.gov/a": "https://elsewhere.example/b",
+        "https://elsewhere.example/b": "https://data.sec.gov/c",
+        "https://data.sec.gov/c": None,
+    }
+    sent = []
+
+    async def send(self, method, url, headers, body):
+        sent.append(headers["User-Agent"])
+        status = 302 if hops[url] else 404
+        return web_egress.EgressResponse(url, status, {}, b""), hops[url]
+
+    monkeypatch.setattr(web_egress.PinnedWebEgress, "_send", send)
+    reader = web_reader.UniversalWebReader(MagicMock(tenant="user_reading"))
+    asyncio.run(reader._fetch_via_browserless("https://www.sec.gov/a"))
+    declared = "Project David Research contact@operator.invalid"
+    assert sent == [declared, web_reader.USER_AGENT, declared]
+
+
 @pytest.mark.invariant("INV-TOL-03")
 def test_mcp_registrations_are_owner_scoped(db, make, session_factory):
     owner, stranger = make.user(), make.user()

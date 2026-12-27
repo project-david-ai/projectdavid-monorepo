@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 250 | 1 | 0 | 251 |
+| aggregate | 252 | 1 | 0 | 253 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 279 | 2 | 0 | 281 |
+| **all** | 281 | 2 | 0 | 283 |
 
-1557 test functions prove them, 201 gaps are registered (3 open, 198 closed) and 3567 mutants are required to be killed.
+1559 test functions prove them, 203 gaps are registered (3 open, 200 closed) and 3570 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1211,6 +1211,24 @@ A model-directed web read passes the outbound policy on every request it makes, 
 - Tests: `test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address`, `test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`, `test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane`, `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_page_cannot_send_udp_from_the_browser`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`
 - Closed gaps: GAP-04 (critical), GAP-60 (medium)
 - Mutants: M-TOL-11 to M-TOL-23
+
+### INV-TOL-13: aggregate WebRead, enforced
+
+The operator's contact that automated reads of sec.gov declare is sent to sec.gov hosts and to no other: the headers that depend on the host are chosen again for every hop of a redirect.
+
+- Code: `apps/core/src/api/entities_api/services/web_reader.py::_hop_headers`, `apps/core/src/api/entities_api/services/web_egress.py::fetch`
+- Tests: `test_tooling.py::test_the_operators_contact_reaches_sec_gov_alone`
+- Closed gaps: GAP-199 (low)
+- Mutants: M-TOL13-01, M-TOL13-02
+
+### INV-TOL-14: aggregate McpServerRegistration, enforced
+
+A tool list of a tenant's server that cannot be used, such as one with duplicate or empty names, is answered as the server's fault (502 with a fixed text) on look-up and on attach, never as the platform's (500).
+
+- Code: `apps/core/src/api/entities_api/services/mcp_registration_service.py::_usable`
+- Tests: `test_tooling.py::test_a_tool_list_that_cannot_be_used_is_the_servers_fault`
+- Closed gaps: GAP-230 (low)
+- Mutants: M-TOL14-01
 
 ## Training (`training`)
 
@@ -2548,4 +2566,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 198 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 200 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

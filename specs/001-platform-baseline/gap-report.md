@@ -555,6 +555,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-17 | medium | closed 2026-12-12 | IV | INV-LED-05 | The event hash chain has no in-product verifier or external anchor |
 | GAP-18 | medium | closed 2026-12-12 | V | INV-ARC-03 | Core sent and stored the text of the exception that was caught |
 | GAP-19 | medium | closed 2026-12-13 | III | PI-13 | A model turn that streamed only reasoning was saved as an empty wrapper and completed the run |
+| GAP-199 | low | closed 2026-12-27 | VI | INV-TOL-13 | A redirect from sec.gov handed the operator's contact to another host |
+| GAP-230 | low | closed 2026-12-27 | VI | INV-TOL-14 | A tenant server's malformed tool list answered 500 |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
 | GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
@@ -3996,6 +3998,19 @@ Nothing limited the stores or bytes of an owner, the stores one search call sear
 memory of one document, and a download held the whole object in memory. Each now has a limit with a
 default that an operator can set, downloads are read as they are sent, each document is parsed in a
 bounded child process and owners with files due take turns.
+
+### GAP-199: The operator's contact on a redirect (closed)
+
+The reader chose the User-Agent for the first address and the egress followed a redirect to another
+origin with every header but Authorization, so a sec.gov page that redirected elsewhere sent the
+operator's e-mail address there. The headers that depend on the host are now chosen again for every
+hop.
+
+### GAP-230: A malformed tool list of a server (closed)
+
+A tenant's MCP server that listed duplicate or empty tool names was answered with a 500 on look-up
+and on attach, because the list was adapted outside the handler that answers 502. Both paths now
+answer 502 with a fixed detail.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

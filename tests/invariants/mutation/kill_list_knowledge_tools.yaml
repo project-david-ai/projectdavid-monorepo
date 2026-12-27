@@ -545,3 +545,33 @@ mutants:
     tests:
       - "test_knowledge.py::test_a_download_reads_the_object_as_it_sends_it"
     rationale: "A download holds the whole object in memory."
+
+  - id: M-TOL13-01
+    invariant: INV-TOL-13
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "                        \"GET\", url, headers=headers, per_hop=_hop_headers\n"
+        replace: "                        \"GET\", url, headers=headers\n"
+    tests:
+      - "test_tooling.py::test_the_operators_contact_reaches_sec_gov_alone"
+    rationale: "The contact follows a redirect to any host."
+
+  - id: M-TOL13-02
+    invariant: INV-TOL-13
+    file: apps/core/src/api/entities_api/services/web_egress.py
+    edits:
+      - find: "                method, url, {**forwarded, **chosen}, body\n"
+        replace: "                method, url, forwarded, body\n"
+    tests:
+      - "test_tooling.py::test_the_operators_contact_reaches_sec_gov_alone"
+    rationale: "The headers chosen for a hop are not applied."
+
+  - id: M-TOL14-01
+    invariant: INV-TOL-14
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "    except ValueError as exc:\n        raise HTTPException(status_code=502, detail=TEXT_UNUSABLE_TOOL_LIST) from exc\n"
+        replace: "    except ImportError as exc:\n        raise HTTPException(status_code=502, detail=TEXT_UNUSABLE_TOOL_LIST) from exc\n"
+    tests:
+      - "test_tooling.py::test_a_tool_list_that_cannot_be_used_is_the_servers_fault"
+    rationale: "A server's bad list is the platform's 500 again."

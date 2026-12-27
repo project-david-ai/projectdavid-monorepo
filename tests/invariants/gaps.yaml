@@ -5425,3 +5425,41 @@ gaps:
       - test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other
       - test_knowledge.py::test_a_parser_has_a_bounded_memory
       - test_knowledge.py::test_ingestion_takes_owners_in_turn
+
+  - id: GAP-199
+    severity: low
+    status: closed
+    title: A redirect from sec.gov handed the operator's contact to another host
+    invariants: [INV-TOL-13]
+    observed:
+      - apps/core/src/api/entities_api/services/web_egress.py::fetch
+      - apps/core/src/api/entities_api/services/web_reader.py::_fetch_via_browserless
+    impact: >-
+      A sec.gov page that redirected elsewhere sent the operator's e-mail address to that host in
+      the User-Agent.
+    remediation: >-
+      Choose the headers that depend on the host again for every hop.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 009 T033). The egress asks for the headers of each hop's address,
+      and the reader gives the contact to sec.gov hosts alone.
+    regression_tests:
+      - test_tooling.py::test_the_operators_contact_reaches_sec_gov_alone
+
+  - id: GAP-230
+    severity: low
+    status: closed
+    title: A tenant server's malformed tool list answered 500
+    invariants: [INV-TOL-14]
+    observed:
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::discover_tools
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_discover_all_tools
+    impact: >-
+      A list with duplicate or empty tool names reached the owner as an error of the platform.
+    remediation: >-
+      Adapt the list where a fault of it is answered as the server's.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 009 T034). Both paths answer 502 with a fixed detail.
+    regression_tests:
+      - test_tooling.py::test_a_tool_list_that_cannot_be_used_is_the_servers_fault

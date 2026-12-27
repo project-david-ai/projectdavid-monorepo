@@ -58,6 +58,17 @@ logging_utility = LoggingUtility()
 _MAX_DISCOVERY_PAGES = 100
 
 
+TEXT_UNUSABLE_TOOL_LIST = "Remote MCP server returned a tool list that cannot be used."
+
+
+def _usable(adapt, *args, **kwargs):
+    """A server's tool list, adapted; a list that cannot be used is the server's fault."""
+    try:
+        return adapt(*args, **kwargs)
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=TEXT_UNUSABLE_TOOL_LIST) from exc
+
+
 class McpRegistrationService:
     """Own remote MCP registrations and assistant-specific tool provenance."""
 
@@ -816,7 +827,8 @@ class McpRegistrationService:
                 detail=("Remote MCP tool discovery failed: " f"{type(exc).__name__}"),
             ) from exc
 
-        return adapt_mcp_list_tools_result(
+        return _usable(
+            adapt_mcp_list_tools_result,
             stable_server_id,
             result,
             provider_namespace=provider_namespace,
@@ -897,7 +909,8 @@ class McpRegistrationService:
         if fault is not None:
             raise HTTPException(status_code=502, detail=fault)
 
-        return adapt_mcp_tools(
+        return _usable(
+            adapt_mcp_tools,
             server_id,
             raw_tools,
             provider_namespace=provider_namespace,

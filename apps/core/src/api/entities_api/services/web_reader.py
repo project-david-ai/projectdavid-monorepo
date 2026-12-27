@@ -144,6 +144,12 @@ def _navigation_headers(url: str) -> Optional[Dict[str, str]]:
     return headers
 
 
+def _hop_headers(url: str) -> Dict[str, str]:
+    """What is chosen again for each hop: the operator's contact goes to sec.gov alone."""
+    headers = _navigation_headers(url) or NAVIGATION_HEADERS
+    return {"User-Agent": headers["User-Agent"]}
+
+
 def _http_failure(status: int, headers: Dict[str, str]) -> Optional[str]:
     """Return bounded, trusted diagnostics, never remote error-page instructions."""
     if any(
@@ -475,7 +481,9 @@ class UniversalWebReader:
                 return "❌ Error [WEB_BUSY]: Too many pages of yours are being read at once. Read this one after another has finished."
             async with PinnedWebEgress(owner_id=self.owner) as egress:
                 try:
-                    document = await egress.fetch("GET", url, headers=headers)
+                    document = await egress.fetch(
+                        "GET", url, headers=headers, per_hop=_hop_headers
+                    )
                 except OutboundBoundReached:
                     logger.warning(
                         "Web read refused: a bound of the gateway was reached"

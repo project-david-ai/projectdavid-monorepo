@@ -30,7 +30,7 @@ class Egress:
     async def __aexit__(self, *exc_info):
         self.closed = True
 
-    async def fetch(self, method, url, headers=None, body=None):
+    async def fetch(self, method, url, headers=None, body=None, per_hop=None):
         self.fetched.append((method, url))
         if self.error is not None:
             raise self.error

@@ -2069,6 +2069,29 @@ invariants:
       - packages/platform/projectdavid_platform/docker-compose.yml
       - apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress
       - apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_public_destination
+  - id: INV-TOL-13
+    kind: aggregate
+    context: tooling
+    aggregate: WebRead
+    rule: >-
+      The operator's contact that automated reads of sec.gov declare is sent to sec.gov hosts and
+      to no other: the headers that depend on the host are chosen again for every hop of a
+      redirect.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/web_reader.py::_hop_headers
+      - apps/core/src/api/entities_api/services/web_egress.py::fetch
+  - id: INV-TOL-14
+    kind: aggregate
+    context: tooling
+    aggregate: McpServerRegistration
+    rule: >-
+      A tool list of a tenant's server that cannot be used, such as one with duplicate or empty
+      names, is answered as the server's fault (502 with a fixed text) on look-up and on attach,
+      never as the platform's (500).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_usable
   # ------------------------------------------------------------------ training
   - id: INV-TRN-01
     kind: aggregate
