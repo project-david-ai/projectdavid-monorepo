@@ -77,6 +77,8 @@ CODE_TREES = (
     "apps/core/docker/searxng",
     # the broker, the preflight, the firewall rules and the IAM policies (spec 019)
     "apps/core/deploy/workload-identity",
+    # the configuration beside the platform's compose file, which the suite reads with it
+    "packages/platform/docker",
 )
 # Single files that the suite reads: what each library declares, and what CI runs to prove it.
 CODE_FILES = (
