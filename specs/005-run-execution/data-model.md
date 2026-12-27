@@ -142,10 +142,16 @@ ends before one came: only the context of a coding run fills the hole (`coding_c
 | budgets | FR-020 of [009](../009-tool-integration/spec.md), counted from the ledger events of the tree's first run ([006](../006-execution-ledger/data-model.md)) |
 | frames on the parent's stream | `research_status`, `scratchpad_status`, `web_status` and `delegation` chunks |
 
+The engine judges a research report and alone stores it and completes the run, on every worker that
+runs research. The NVIDIA, ServiceNow and vLLM workers run none, and a deep research run on them
+fails before a model is asked. A research deadline bounds the wait for the next part of a reply or of
+a tool's work, not the time that the reader of the stream takes (INV-RUN-15).
+
 ## Reading a run (from dev at e0e16e4)
 
-`GET /v1/runs/{run_id}/events` polls the run every half second and sends one `action_required` event per
-pending call, then ends; nothing ends it for a finished run (FR-026). `GET /v1/runs` and
+`GET /v1/runs/{run_id}/events` polls the run every half second, off the event loop, and ends: with one
+`action_required` event per pending call once the run waits for its client, or with one last event
+named after the run's status once the run has ended (INV-RUN-16). `GET /v1/runs` and
 `/v1/threads/{thread_id}/runs` take `limit` (1 to 100, 20) and `order` and answer `has_more` without a
 cursor; `/v1/assistants/{assistant_id}/runs` takes `after` too.
 
@@ -155,8 +161,8 @@ cursor; `/v1/assistants/{assistant_id}/runs` takes `after` too.
 refusal; `output_limit_exceeded` and `context_window_exceeded` from words in the exception's text. The
 classes `OutputLimitExceeded`, `ContextWindowExceeded` and `ProviderConfigError` are raised nowhere, so
 `provider_config_error` is never sent. No code is stored on the run. The buffered form of
-`/v1/completions` reads the frame's `message`, which the engine's frames do not have (they use
-`content`), and answers 500 `Unknown error` (FR-025).
+`/v1/completions` answers the frame's words (`content`) and its `code`, with 402 for
+`insufficient_credit` (FR-025).
 
 ## Purge (PI-12)
 

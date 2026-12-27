@@ -366,13 +366,16 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   one last event and the stream ends, the reads leave the event loop, and a test proves both per FR-026,
   proposed INV-RUN-16 (missing). Verified: probe (still open after 3 s, six reads). [done 2026-12-26: `routers/runs_router.py::stream_run_events`;
   `test_run_execution.py`; INV-RUN-16 with M-RUN16-01 and M-RUN16-02; GAP-167 closed]
-- [ ] T073 MEDIUM [US12] GAP-168: a research report is not checked on the Default, Hermes and Llama workers
+- [x] T073 MEDIUM [US12] GAP-168: a research report is not checked on the Default, Hermes and Llama workers
   (by reading also Ollama, vLLM, NVIDIA, ServiceNow): a supervisor that answered at once, with no
   delegation and an address that nobody read, `completed`. The check is taken only where the worker sets
   `_core_owns_research_output` (`orchestration/engine/orchestrator_core.py:1382`). Done when: every worker
   that can run a research role is judged by the research branch, or such a run is refused in fixed words,
   with a test over every worker per FR-024, proposed INV-RUN-15 (partial). Verified: probe (default,
-  hermes, llama; qwen and deepseek fail as they should).
+  hermes, llama; qwen and deepseek fail as they should). [done 2026-12-27: the Default, Hermes, Llama
+  and Ollama workers leave a research report to the engine; the engine refuses a deep research
+  Assistant on the NVIDIA, ServiceNow and vLLM workers, which run no research; INV-RUN-15 with
+  M-RUN15-04 to M-RUN15-07; `test_run_execution.py`; GAP-168 closed]
 - [X] T074 LOW [US1] A completed, failed, cancelled or expired run is accepted by `/v1/completions`: the
   stream answers 200 and then breaks off with no frame and no `[DONE]`, and the buffered form raises
   `CancelledError` out of the route (`routers/inference_router.py`; the engine refuses at

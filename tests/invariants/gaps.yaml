@@ -4011,6 +4011,33 @@ gaps:
     regression_tests:
       - test_run_execution.py::test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop
 
+  - id: GAP-168
+    severity: medium
+    status: closed
+    title: A research report was not checked on seven of the workers
+    invariants: [INV-RUN-15]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::stream
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py::stream
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py::stream
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+    impact: >-
+      On the Default, Hermes, Llama and Ollama workers a research role stored its own reply and
+      completed the Run: a supervisor that answered at once, with no delegation and an address nobody
+      read, completed. On the NVIDIA, ServiceNow and vLLM workers deep research was ignored and an
+      ordinary reply was stored as if it were a report.
+    remediation: >-
+      Judge every research report in the engine, and refuse research where a worker cannot run it.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 005 T073): the Default, Hermes, Llama and Ollama workers leave a research
+      report to the engine, which stores it once it has judged it, and the engine refuses a deep
+      research Assistant on any worker that does not (NVIDIA, ServiceNow, vLLM) in fixed words before a
+      model is asked.
+    regression_tests:
+      - test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run
+      - test_run_execution.py::test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once
+
   - id: GAP-170
     severity: high
     status: closed

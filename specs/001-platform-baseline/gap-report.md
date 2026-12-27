@@ -493,6 +493,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-221 | low | closed 2026-12-26 | X | PI-21 | Nothing bounded how many coding Runs one owner kept running |
 | GAP-222 | low | closed 2026-12-26 | III | INV-COD-04 | A thread deleted while its workspace was made left the workspace behind |
 | GAP-165 | medium | closed 2026-12-27 | X | INV-RUN-15 | A research deadline that passed while the client was slow cancelled the Run |
+| GAP-168 | medium | closed 2026-12-27 | X | INV-RUN-15 | A research report was not checked on seven workers: an uncited answer completed the Run |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |

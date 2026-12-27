@@ -81,6 +81,9 @@ class LlamaBaseWorker(
     # False = leave tools embedded in system prompt text.
     USE_NATIVE_TOOLS: bool = True
 
+    # The engine judges a research report (INV-RUN-15).
+    _core_owns_research_output = True
+
     def __init__(
         self,
         *,
@@ -542,7 +545,12 @@ class LlamaBaseWorker(
             # ------------------------------------------------------------------
             # 11. FINALIZE & PERSIST
             # ------------------------------------------------------------------
-            if message_to_save and turn.kept:
+            # A research role's report is stored, and the Run completed, by the engine once it
+            # has judged it (INV-RUN-15).
+            defer_research_final = bool(
+                getattr(self, "_research_output_role", None) and not tool_calls_batch
+            )
+            if message_to_save and not defer_research_final and turn.kept:
                 await self.finalize_conversation(
                     message_to_save,
                     thread_id,
@@ -555,10 +563,10 @@ class LlamaBaseWorker(
                     ),
                 )
 
-            if turn.ends:
+            if not defer_research_final and turn.ends:
                 await self._native_exec.update_run_status(run_id, final_status)
 
-            if not tool_calls_batch and turn.ends:
+            if not tool_calls_batch and not defer_research_final and turn.ends:
                 yield json.dumps(
                     {"type": "status", "status": "complete", "run_id": run_id}
                 )

@@ -1503,8 +1503,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
     edits:
-      - find: "            if message_to_save and turn.kept:\n"
-        replace: "            if message_to_save:\n"
+      - find: "            if message_to_save and not defer_research_final and turn.kept:\n"
+        replace: "            if message_to_save and not defer_research_final:\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The default worker saves the wrapper of an empty turn as the agent's message.
 
@@ -1512,8 +1512,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
     edits:
-      - find: "            if turn.ends:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
-        replace: "            await self._native_exec.update_run_status(run_id, final_status)\n"
+      - find: "            if not defer_research_final and turn.ends:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
+        replace: "            if not defer_research_final:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The default worker completes the run itself at the end of an empty turn.
 
@@ -1521,8 +1521,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
     edits:
-      - find: "            if not tool_calls_batch and turn.ends:\n"
-        replace: "            if not tool_calls_batch:\n"
+      - find: "            if not tool_calls_batch and not defer_research_final and turn.ends:\n"
+        replace: "            if not tool_calls_batch and not defer_research_final:\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The default worker tells the stream that an empty turn is complete.
 

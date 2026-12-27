@@ -106,6 +106,7 @@ ACTION_OUTCOME_UNKNOWN = (
 )
 # Stored in Run.last_error when a coding Run's system message, task, request and newest exchange
 # no longer fit the model's window: no call is sent (spec 016 phase 3, INV-COD-13).
+RESEARCH_NOT_AVAILABLE = "Deep research is not available on this model."
 CONTEXT_EXHAUSTED = "The conversation no longer fits the model's context."
 # Stored in Run.last_error when a coding Run went in circles: its last steps made only calls that
 # had been made, with the same results, and no further call is sent (spec 016, INV-COD-54).

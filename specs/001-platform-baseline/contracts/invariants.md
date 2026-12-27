@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 261 | 2 | 0 | 263 |
 
-1501 test functions prove them, 193 gaps are registered (3 open, 190 closed) and 3480 mutants are required to be killed.
+1503 test functions prove them, 194 gaps are registered (3 open, 191 closed) and 3484 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -546,12 +546,12 @@ Every context that a Run sends its model keeps the thread's first user message (
 
 ### INV-RUN-15: aggregate Run, enforced
 
-A deadline of a research Run closes its research and never cancels the Run: it bounds the wait for the next part of a model's reply or of a tool's work, not the time that the reader of the stream takes.
+A research Run ends with a report that cites pages that its tree read, or fails in fixed words. On every worker the engine judges the report and alone stores it and completes the Run; a worker that cannot run research refuses the Run before a model is asked. A deadline of a research Run closes its research and never cancels the Run: it bounds the wait for the next part of a model's reply or of a tool's work, not the time that the reader of the stream takes.
 
-- Code: `apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_bounded_tool_calls`, `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas`
-- Tests: `test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research`
-- Closed gaps: GAP-165 (medium)
-- Mutants: M-RUN15-01 to M-RUN15-03
+- Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_research_citation_failure`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::stream`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py::stream`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py::stream`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::stream`, `apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_bounded_tool_calls`, `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas`
+- Tests: `test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research`, `test_run_execution.py::test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once`, `test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run`
+- Closed gaps: GAP-165 (medium), GAP-168 (medium)
+- Mutants: M-RUN15-01 to M-RUN15-07
 
 ## Execution ledger (`ledger`)
 
@@ -2396,4 +2396,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 190 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 191 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

@@ -12,6 +12,7 @@ the worker that would call a model is a double that says what it is told to say.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import importlib
 import json
 import threading
@@ -38,6 +39,7 @@ from src.api.entities_api.services.runs_service import RunService
 from src.api.entities_api.services.tool_exchanges import complete_tool_exchanges
 from src.api.entities_api.utilities.safe_errors import (
     ACTION_OUTCOME_UNKNOWN,
+    RESEARCH_NOT_AVAILABLE,
     RUN_ALREADY_EXECUTING,
     InsufficientManagedCredit,
 )
@@ -688,3 +690,87 @@ def test_a_timeout_outside_research_is_not_told_as_a_research_deadline(db, make)
     assert errors and "research" not in errors[0]["content"].lower()
     db.expire_all()
     assert db.get(Run, run.id).status == StatusEnum.failed
+
+
+UNREAD = "https://nobody.example/never-read"
+#: Every worker, one model of each, as the proofs of the replies' ends play them; and those that
+#: cannot run research at all, which refuse it.
+replies = importlib.import_module("test_coding_reply_ends")
+UNJUDGED = {"nvidia", "servicenow", "vllm"}
+
+
+@pytest.mark.invariant("INV-RUN-15")
+@pytest.mark.parametrize("kind", sorted(replies.MODELS))
+def test_a_research_report_that_cites_nothing_read_never_completes_a_run(
+    db, make, monkeypatch, kind
+):
+    """On the Default, Hermes, Llama and Ollama workers an answer at once, with no delegation and
+    an address that nobody read, completed the Run; NVIDIA, ServiceNow and vLLM ran an ordinary
+    reply where research was asked for."""
+    made = replies.condensing._bundle
+
+    def bundle(*args, **kwargs):
+        research = made(*args, **kwargs)
+        research.assistant.deep_research = True
+        return research
+
+    monkeypatch.setattr(replies.condensing, "_bundle", bundle)
+    # The research supervisor is asked with its caller's key, on a local server too.
+    monkeypatch.setattr(replies, "LOCAL", set())
+    script = [replies.said(f"It is 42, see {UNREAD}")] * 8
+
+    seen = replies.play(db, make, monkeypatch, kind, script, coding=False)
+
+    assert seen.run.status == "failed"
+    assert UNREAD not in replies.model_calls._words(seen.said)
+    assert [m for m in seen.thread if m.role == "assistant"] == []
+    if kind in UNJUDGED:
+        assert seen.calls == []
+        assert seen.run.error == RESEARCH_NOT_AVAILABLE
+    else:
+        assert seen.run.error == "Research made no usable progress after two recovery attempts"
+
+
+@pytest.mark.invariant("INV-RUN-15")
+@pytest.mark.parametrize("kind", ["default", "hermes", "llama", "ollama"])
+def test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once(
+    db, make, monkeypatch, kind
+):
+    """The workers that now leave their report to the engine still finish a good one."""
+    read = "https://read.example/page"
+    made = replies.condensing._bundle
+
+    def bundle(*args, **kwargs):
+        research = made(*args, **kwargs)
+        research.assistant.deep_research = True
+        return research
+
+    async def research_control(self, run_id, **kwargs):
+        now = time.time()
+        return {
+            "cancelled": False,
+            "closed": False,
+            "reason": None,
+            "deadline": now + 300,
+            "hard_deadline": now + 510,
+            "evidence": [hashlib.sha256(read.encode()).hexdigest()],
+            "inventory": [],
+        }
+
+    native = importlib.import_module(
+        "src.api.entities_api.services.native_execution_service"
+    )
+    monkeypatch.setattr(
+        native.NativeExecutionService, "research_control", research_control
+    )
+    monkeypatch.setattr(replies.condensing, "_bundle", bundle)
+    monkeypatch.setattr(replies, "LOCAL", set())
+    script = [replies.said(f"It is 42, see {read}")] * 8
+
+    seen = replies.play(db, make, monkeypatch, kind, script, coding=False)
+
+    assert seen.run.status == "completed", seen.run.error
+    assert len(seen.calls) == 2  # the draft, then the synthesis without tools
+    stored = [m.content for m in seen.thread if m.role == "assistant"]
+    assert stored == [f"It is 42, see {read}"]
+    assert replies.model_calls._words(seen.said) == f"It is 42, see {read}"

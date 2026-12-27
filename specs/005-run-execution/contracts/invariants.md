@@ -15,7 +15,7 @@ Aggregates: Run.
 | process | 4 | 1 | 0 | 5 |
 | **all** | 19 | 1 | 0 | 20 |
 
-94 test functions prove them, 1 open gap touches them (18 closed) and 230 mutants are required to be killed.
+96 test functions prove them, 1 open gap touches them (19 closed) and 234 mutants are required to be killed.
 
 ## Verify
 
@@ -196,12 +196,12 @@ Every context that a Run sends its model keeps the thread's first user message (
 
 ### INV-RUN-15: aggregate Run, enforced
 
-A deadline of a research Run closes its research and never cancels the Run: it bounds the wait for the next part of a model's reply or of a tool's work, not the time that the reader of the stream takes.
+A research Run ends with a report that cites pages that its tree read, or fails in fixed words. On every worker the engine judges the report and alone stores it and completes the Run; a worker that cannot run research refuses the Run before a model is asked. A deadline of a research Run closes its research and never cancels the Run: it bounds the wait for the next part of a model's reply or of a tool's work, not the time that the reader of the stream takes.
 
-- Code: `apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_bounded_tool_calls`, `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas`
-- Tests: `test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research`
-- Closed gaps: GAP-165 (medium)
-- Mutants: M-RUN15-01 to M-RUN15-03
+- Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_research_citation_failure`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::stream`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py::stream`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py::stream`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::stream`, `apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_bounded_tool_calls`, `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas`
+- Tests: `test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research`, `test_run_execution.py::test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once`, `test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run`
+- Closed gaps: GAP-165 (medium), GAP-168 (medium)
+- Mutants: M-RUN15-01 to M-RUN15-07
 
 ## Process invariants owned by other contexts
 
@@ -252,6 +252,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-164 | medium | INV-RUN-10 | A buffered reply lost why its Run failed | Closed 2026-12-26 (spec 005 T070 and spec 007 T031): the buffered reply reads content and code, answers 402 with the fixed words for insufficient_credit, else 500 with the words and the code. | `test_run_execution.py::test_a_buffered_reply_says_why_the_run_failed` |
 | GAP-165 | medium | INV-RUN-15 | A research deadline could cancel the Run instead of closing research | Closed 2026-12-27 (spec 005 T071): utilities/deadlines.py awaits each item under the deadline and yields outside it; the tool batch and the model stream both use it, and a TimeoutError of a Run that is no research Run is no longer reported as a research deadline. | `test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research` |
 | GAP-167 | medium | INV-RUN-16 | The events stream of an ended Run never ended and read on the event loop | Closed 2026-12-26 (spec 005 T072): a Run that has ended gets one last event named after its status and the stream ends, and every read runs in a worker thread. | `test_run_execution.py::test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop` |
+| GAP-168 | medium | INV-RUN-15 | A research report was not checked on seven of the workers | Closed 2026-12-27 (spec 005 T073): the Default, Hermes, Llama and Ollama workers leave a research report to the engine, which stores it once it has judged it, and the engine refuses a deep research Assistant on any worker that does not (NVIDIA, ServiceNow, vLLM) in fixed words before a model is asked. | `test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run`, `test_run_execution.py::test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once` |
 
 ## Required mutants
 
@@ -471,6 +472,10 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN15-01 | INV-RUN-15 | `apps/core/src/api/entities_api/utilities/deadlines.py` | The timeout is held around the yield and cancels the reader, which cancels the Run. | `test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research` |
 | M-RUN15-02 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A tool batch is not bounded by the research deadline, which then closes nothing. | `test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research[tool]` |
 | M-RUN15-03 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py` | A model's reply is not bounded by the research deadline, which then closes nothing. | `test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research[model]` |
+| M-RUN15-04 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py` | The Default worker does not leave its report to the engine, so research is refused there. | `test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once[default]` |
+| M-RUN15-05 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py` | The Llama worker stores its report and completes the Run before the engine judges it. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[llama]` |
+| M-RUN15-06 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py` | The Hermes worker completes a research Run that the engine has not judged. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[hermes]` |
+| M-RUN15-07 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A worker that cannot research answers a research Run as an ordinary one. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[nvidia]` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

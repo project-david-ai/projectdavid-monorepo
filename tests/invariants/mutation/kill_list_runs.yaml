@@ -273,3 +273,41 @@ mutants:
         replace: "                async for chunk in before_deadline(normalized, None):\n"
     tests: ["test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research[model]"]
     rationale: A model's reply is not bounded by the research deadline, which then closes nothing.
+
+  - id: M-RUN15-04
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "    _core_owns_research_output = True\n"
+        replace: ""
+    tests: ["test_run_execution.py::test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once[default]"]
+    rationale: The Default worker does not leave its report to the engine, so research is refused there.
+
+  - id: M-RUN15-05
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
+    edits:
+      - find: "            if message_to_save and not defer_research_final and turn.kept:\n"
+        replace: "            if message_to_save and turn.kept:\n"
+      - find: "            if not defer_research_final and turn.ends:\n"
+        replace: "            if turn.ends:\n"
+    tests: ["test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run[llama]"]
+    rationale: The Llama worker stores its report and completes the Run before the engine judges it.
+
+  - id: M-RUN15-06
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
+    edits:
+      - find: "            if not defer_research_final and turn.ends:\n"
+        replace: "            if turn.ends:\n"
+    tests: ["test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run[hermes]"]
+    rationale: The Hermes worker completes a research Run that the engine has not judged.
+
+  - id: M-RUN15-07
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                raise SafeError(RESEARCH_NOT_AVAILABLE)\n"
+        replace: "                pass\n"
+    tests: ["test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run[nvidia]"]
+    rationale: A worker that cannot research answers a research Run as an ordinary one.

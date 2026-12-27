@@ -120,6 +120,7 @@ from src.api.entities_api.utilities.safe_errors import (
     REPLY_BROKEN,
     REPLY_CUT_OFF,
     REPLY_WITHHELD,
+    RESEARCH_NOT_AVAILABLE,
     RUN_ALREADY_EXECUTING,
     RUN_FAILED,
     RUN_SUPERSEDED,
@@ -1097,6 +1098,15 @@ class OrchestratorCore(
                             authorized_consumer_tool_names=authorized,
                         ),
                     )
+
+            # A research report is judged by this engine, on the workers that leave it the
+            # reply to store. On any other the Run is refused before a model is asked
+            # (INV-RUN-15). An engineer's Assistant is no research Run.
+            if self.assistant_config.get("deep_research") and not (
+                getattr(self, "_core_owns_research_output", False)
+                or self.assistant_config.get("is_engineer")
+            ):
+                raise SafeError(RESEARCH_NOT_AVAILABLE)
 
             while turn_count < max_turns or self._research_synthesis_retry_pending:
                 await self._native_exec.assert_execution_active(run_id)

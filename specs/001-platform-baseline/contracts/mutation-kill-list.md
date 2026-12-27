@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3480 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3484 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1327,6 +1327,10 @@ The list has 3480 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-RUN15-01 | INV-RUN-15 | `apps/core/src/api/entities_api/utilities/deadlines.py` | The timeout is held around the yield and cancels the reader, which cancels the Run. | `test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research` |
 | M-RUN15-02 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A tool batch is not bounded by the research deadline, which then closes nothing. | `test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research[tool]` |
 | M-RUN15-03 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py` | A model's reply is not bounded by the research deadline, which then closes nothing. | `test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research[model]` |
+| M-RUN15-04 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py` | The Default worker does not leave its report to the engine, so research is refused there. | `test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once[default]` |
+| M-RUN15-05 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py` | The Llama worker stores its report and completes the Run before the engine judges it. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[llama]` |
+| M-RUN15-06 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py` | The Hermes worker completes a research Run that the engine has not judged. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[hermes]` |
+| M-RUN15-07 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A worker that cannot research answers a research Run as an ordinary one. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[nvidia]` |
 | M-SBX12-01 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Every account's erasure waits for any tenant's open viewer again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-02 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | Any open socket of any owner holds the drain again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-03 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | The drained account's own sandbox is removed from under it. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |
