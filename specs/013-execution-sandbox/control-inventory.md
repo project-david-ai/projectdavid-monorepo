@@ -92,7 +92,7 @@ refused unless the operator states the acknowledgement, which is how GAP-21 to G
 
 | # | Control | Layer | Proof |
 |---|---|---|---|
-| C70 | Every compose file that starts the sandbox lists the names that the sandbox service reads and never hands it a whole configuration file; `ADMIN_API_KEY` is the one credential among them | tooling | INV-SBX-11 (`test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`), M-SBX11-03 to M-SBX11-05 |
+| C70 | Every compose file that starts the sandbox lists the names that the sandbox service reads and never hands it a whole configuration file; `SANDBOX_SERVICE_KEY` is the one credential among them, never the administrator's key, and the API takes it on its internal sandbox routes only | tooling | INV-SBX-11 (`test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads`), M-SBX11-03 to M-SBX11-05; INV-SBX-17, M-SBX17-01 to M-SBX17-07 |
 | C71 | The sandbox joins only a network that the API alone shares; it is internal (no route to another network or the internet) and its bridge has no gateway address on the host (the isolated gateway mode, Docker Engine 28.0 or later); where the kernel has IPv6 on, the bridge keeps the link-local IPv6 address that the kernel gives every interface, and the boundary check probes it from the sandbox | tooling | INV-SBX-11 (`test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out`), M-SBX11-01, M-SBX11-02, M-SBX11-06 to M-SBX11-09 |
 | C72 | The sandbox container publishes no port and has no extra host entries; only the API reaches it | tooling | INV-SBX-11 (the same test) |
 | C73 | The orchestration tooling reads a name listed without a value as unset, and no generated configuration writes `DISABLE_FIREJAIL` | tooling | `apps/core/tests/unit/test_docker_manager_cli.py`, INV-SBX-09 (`test_the_configuration_the_platform_generates_selects_an_isolating_runtime`) |
@@ -104,6 +104,7 @@ refused unless the operator states the acknowledgement, which is how GAP-21 to G
 
 The regex blocklist of the handler is not counted (research D10). Rate limiting, per-tenant
 quotas and abuse detection are application policies outside this context (threat-model R10). The
-one credential of the sandbox container is the platform's admin key, which is wider than the
-sandbox's calls need (T027). The computer shell has no network at all rather than an allow-list
+one credential of the sandbox container opens the API's internal sandbox routes only
+(INV-SBX-17); a deployment whose own compose file passes the admin key holds that one until it is
+replaced. The computer shell has no network at all rather than an allow-list
 (T028).

@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3554 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3561 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1441,6 +1441,13 @@ The list has 3554 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-SBX16-06 | INV-SBX-16 | `apps/core/src/api/sandbox/services/owner_limits.py` | A mistyped setting removes the bound. | `test_a_setting_that_is_no_bound_leaves_the_default_bound` |
 | M-HRN05-14 | INV-HRN-05 | `apps/core/docker/api/supervisord.conf` | The program that runs with the API only lists the lost Runs, so they never end. | `test_the_recovery_program_starts_with_the_api_and_a_failed_pass_does_not_stop_it` |
 | M-HRN05-15 | INV-HRN-05 | `apps/core/src/api/entities_api/daemons/agent_run_recovery.py` | One pass that fails ends the program's loop, and no lost Run is failed after it. | `test_the_recovery_program_starts_with_the_api_and_a_failed_pass_does_not_stop_it` |
+| M-SBX17-01 | INV-SBX-17 | `apps/core/src/api/entities_api/dependencies.py` | The sandbox's own key opens nothing, so the container needs the administrator's. | `test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else` |
+| M-SBX17-02 | INV-SBX-17 | `apps/core/src/api/entities_api/services/sandbox_key.py` | A key that can be guessed opens the sandbox routes on the public port. | `test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else` |
+| M-SBX17-03 | INV-SBX-17 | `apps/core/src/api/entities_api/services/sandbox_key.py` | The API shows the sandbox the administrator's key although the sandbox has its own. | `test_the_api_presents_the_sandboxes_key_and_confirms_only_what_it_presents` |
+| M-SBX17-04 | INV-SBX-17 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | The API confirms any key, so the sandbox takes any caller for the API. | `test_the_api_presents_the_sandboxes_key_and_confirms_only_what_it_presents` |
+| M-SBX17-05 | INV-SBX-17 | `apps/core/src/api/sandbox/services/core_artifacts.py` | The sandbox cannot call the API without the administrator's key. | `test_the_sandbox_needs_no_other_key_than_its_own` |
+| M-SBX17-06 | INV-SBX-17 | `apps/core/src/api/sandbox/services/core_artifacts.py` | A key that the API refuses is taken for the API's. | `test_the_sandbox_needs_no_other_key_than_its_own` |
+| M-SBX17-07 | INV-SBX-17 | `packages/platform/projectdavid_platform/docker-compose.yml` | The container is handed the administrator's key beside its own. | `test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

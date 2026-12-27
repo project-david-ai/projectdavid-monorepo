@@ -1,6 +1,7 @@
 """Server-to-server sandbox admission and owner-scoped artifact upload."""
 
 import hashlib
+import hmac
 import mimetypes
 import os
 import ssl
@@ -21,10 +22,52 @@ def _trust_store() -> ssl.SSLContext:
     return httpx.create_ssl_context(trust_env=False)
 
 
+def own_key() -> str | None:
+    """What this service presents to the API: its own key, or the administrator's where the
+    container holds no other (spec 013 T027, INV-SBX-17).
+    """
+    return os.getenv("SANDBOX_SERVICE_KEY") or os.getenv("ADMIN_API_KEY") or None
+
+
+#: The digests of the keys that the API confirmed as ones it sends this service.
+_confirmed: set[bytes] = set()
+
+
+async def from_the_api(presented: str) -> bool:
+    """Whether ``presented`` is a key that the API sends this service. A container whose
+    compose file is older holds the administrator's key only and cannot know the key of its
+    own that the API may have been given, so it asks the API about it and remembers a yes.
+    """
+    if not presented:
+        return False
+    held = (os.getenv("SANDBOX_SERVICE_KEY"), os.getenv("ADMIN_API_KEY"))
+    if any(
+        own and hmac.compare_digest(own.encode(), presented.encode()) for own in held
+    ):
+        return True
+    digest = hashlib.sha256(presented.encode()).digest()
+    if digest in _confirmed:
+        return True
+    try:
+        async with _connection() as client:
+            response = await client.post(
+                "/v1/internal/sandbox/caller", json={"key": presented}
+            )
+            response.raise_for_status()
+            if response.json().get("confirmed") is not True:
+                return False
+    except Exception:  # no answer is a refusal
+        return False
+    _confirmed.add(digest)
+    return True
+
+
 def _connection():
-    key = os.getenv("ADMIN_API_KEY")
+    key = own_key()
     if not key:
-        raise RuntimeError("Sandbox service credentials unavailable.")
+        raise RuntimeError(
+            "Sandbox service credentials unavailable: set SANDBOX_SERVICE_KEY."
+        )
     base = os.getenv("SANDBOX_API_BASE_URL", "http://fastapi_cosmic_catalyst:9000")
     return httpx.AsyncClient(
         base_url=base.rstrip("/"),

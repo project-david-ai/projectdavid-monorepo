@@ -12,7 +12,12 @@ from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.db.isolation import read_committed
-from src.api.entities_api.dependencies import get_api_key, get_db
+from src.api.entities_api.dependencies import (
+    get_api_key,
+    get_db,
+    get_sandbox_caller,
+    is_sandbox_or_admin,
+)
 from src.api.entities_api.harness import lease, recorder
 from src.api.entities_api.harness import vocabulary as harness_vocabulary
 from src.api.entities_api.models.models import Action
@@ -34,6 +39,7 @@ from src.api.entities_api.services.generated_artifact_registration import (
 )
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import track_authenticated_request
+from src.api.entities_api.services.sandbox_key import is_sent_to_the_sandbox
 from src.api.entities_api.utilities.mint_computer_ticket import (
     TicketSigningUnavailable,
     mint_computer_ticket,
@@ -223,10 +229,9 @@ def _resolve_sandbox_owner(
 def admit_sandbox_session(
     request: SandboxAdmissionRequest,
     db: Session = Depends(get_db),
-    auth_key: ApiKeyModel = Depends(get_api_key),
+    auth_key: ApiKeyModel = Depends(get_sandbox_caller),
 ):
-    admin = db.get(User, auth_key.user_id)
-    if admin is None or not admin.is_admin:
+    if not is_sandbox_or_admin(db, auth_key):
         _deny_sandbox()
     claims = _decode_admission_claims(request)
     if request.mode == "coding":
@@ -561,7 +566,7 @@ def _session_details(event_type: str, details: dict) -> dict | None:
 def record_coding_session_event(
     report: CodingEventReport,
     db: Session = Depends(get_db),
-    auth_key: ApiKeyModel = Depends(get_api_key),
+    auth_key: ApiKeyModel = Depends(get_sandbox_caller),
 ):
     """A coding session's opening or closing, reported by the sandbox service.
 
@@ -569,8 +574,7 @@ def record_coding_session_event(
     because its attempt ended): the session's last facts belong to that attempt. A report is not
     the worker's heartbeat: it never renews the lease of an attempt that is still active.
     """
-    admin = db.get(User, auth_key.user_id)
-    if admin is None or not admin.is_admin:
+    if not is_sandbox_or_admin(db, auth_key):
         _deny_sandbox()
     details = _session_details(report.event_type, report.details)
     if details is None:
@@ -614,12 +618,29 @@ class SandboxErasureRequest(BaseModel):
 def verify_sandbox_erasure_pending(
     request: SandboxErasureRequest,
     db: Session = Depends(get_db),
-    auth_key: ApiKeyModel = Depends(get_api_key),
+    auth_key: ApiKeyModel = Depends(get_sandbox_caller),
 ):
-    admin = db.get(User, auth_key.user_id)
-    if admin is None or not admin.is_admin:
+    if not is_sandbox_or_admin(db, auth_key):
         _deny_sandbox()
     with SessionLocal() as fresh:
         if erasure_state(fresh, request.owner_id) != PENDING:
             _deny_sandbox()
     return {"owner_id": request.owner_id, "pending": True}
+
+
+class SandboxCallerRequest(BaseModel):
+    key: str = Field(min_length=1, max_length=512)
+
+
+@router.post("/internal/sandbox/caller", include_in_schema=False)
+def confirm_sandbox_caller(
+    request: SandboxCallerRequest,
+    db: Session = Depends(get_db),
+    auth_key: ApiKeyModel = Depends(get_sandbox_caller),
+):
+    """Whether ``key`` is one that this API presents to the sandbox. A sandbox whose compose
+    file is older holds only the administrator's key, and asks about the key it was shown.
+    """
+    if not is_sandbox_or_admin(db, auth_key) or not is_sent_to_the_sandbox(request.key):
+        _deny_sandbox()
+    return {"confirmed": True}

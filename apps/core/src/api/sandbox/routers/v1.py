@@ -1,5 +1,4 @@
 import asyncio
-import hmac
 import json
 import os
 from pathlib import Path
@@ -28,6 +27,7 @@ from sandbox.services.coding.settings import CodingConfigError, workspace_root_f
 from sandbox.services.core_artifacts import (
     admit_session,
     admit_session_context,
+    from_the_api,
     verify_pending_erasure,
 )
 from sandbox.services.logging_service import LoggingUtility
@@ -258,8 +258,7 @@ class AccountDrainRequest(BaseModel):
 async def account_drain_endpoint(
     request: AccountDrainRequest, x_api_key: str = Header(default="")
 ):
-    key = os.getenv("ADMIN_API_KEY")
-    if not key or not hmac.compare_digest(key.encode(), x_api_key.encode()):
+    if not await from_the_api(x_api_key):
         raise HTTPException(status_code=403, detail="Sandbox drain denied.")
     try:
         await verify_pending_erasure(request.owner_id)

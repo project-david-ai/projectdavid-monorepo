@@ -229,8 +229,8 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
    no `sudo`, no sudoers rule, no setuid or setgid file and no network tool, and the service runs
    as the unprivileged user (INV-SBX-10; GAP-207 closed).
 5. **Given** a compose file that the platform ships, **When** it starts the sandbox, **Then** the
-   container gets only the names that the sandbox service reads, `ADMIN_API_KEY` being the one
-   credential among them, never the whole configuration file; it joins only a network that the API
+   container gets only the names that the sandbox service reads, `SANDBOX_SERVICE_KEY` being the
+   one credential among them (INV-SBX-17), never the whole configuration file; it joins only a network that the API
    alone shares, which is internal and whose bridge has no gateway address on the host; it
    publishes no port and adds no capability or device (INV-SBX-11, INV-SBX-09; GAP-49 closed).
 6. **Given** a real Docker engine, **When** the boundary check runs with canary values for every
@@ -420,6 +420,11 @@ named ([tasks.md](tasks.md), Phase 3).
   once, the computer shells open at once and the disk of the saved run workspaces, each with a
   default that an operator may replace, and MUST serve another owner while one is at a bound.
   Invariant: INV-SBX-16 (GAP-206 closed).
+- **FR-020** (the service's credential): The sandbox service MUST need no credential of the
+  platform but a key of its own, which the API accepts on its internal sandbox routes and nowhere
+  else; the compose files that the platform ships MUST hand the container that key and no
+  administrator's key, and a deployment that still passes the administrator's key MUST keep
+  working (constitution, principle IX). Invariant: INV-SBX-17 (GAP-236 closed).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -474,9 +479,10 @@ Full model: [data-model.md](data-model.md).
   `DISABLE_FIREJAIL=true`, which selected `none`; if production uses it, generated code ran there
   with the privileges of the service, and the upgrade changes that behaviour (gVisor, or a refusal
   where the host cannot run it).
-- The sandbox service's internal routes on the API accept an admin key, so `ADMIN_API_KEY` is the
-  one credential the sandbox container holds. A credential that allows only those routes is a
-  follow-up (T027); until then the boundary limits what holds the key and what it can reach.
+- The sandbox container holds one credential, `SANDBOX_SERVICE_KEY`, which opens the API's
+  internal sandbox routes and nothing else (INV-SBX-17). A deployment whose own compose file
+  passes `ADMIN_API_KEY` keeps working and holds that key until its operator replaces it
+  ([migration-plan.md](migration-plan.md), section 13).
 - The AWS facts in [architecture-note.md](architecture-note.md) were read from the AWS
   documentation on 2026-12-14; nothing was run on AWS.
 - Other bounded contexts reach this one through the sandbox service's WebSocket protocol:

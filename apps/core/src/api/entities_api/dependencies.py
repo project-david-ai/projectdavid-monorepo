@@ -28,6 +28,7 @@ from src.api.entities_api.models.models import ApiKey, User
 from src.api.entities_api.services.api_key_policy import enforce_key_kind
 from src.api.entities_api.services.erasure_state import erasure_state
 from src.api.entities_api.services.request_activity import track_authenticated_request
+from src.api.entities_api.services.sandbox_key import is_service_key
 
 # --- SERVICE IMPORTS ---
 from src.api.entities_api.services.scratchpad_service import ScratchpadService
@@ -124,6 +125,31 @@ async def get_api_key(
         request,
         limiter=_key_check_limiter(),
     )
+
+
+#: What ``get_sandbox_caller`` answers when the caller presented ``SANDBOX_SERVICE_KEY``.
+SANDBOX_SERVICE = object()
+
+
+async def get_sandbox_caller(
+    api_key_header: Optional[str] = Security(_api_key_scheme),
+    db: Session = Depends(get_db),
+    request: Request = None,
+):
+    """The caller of an internal sandbox route: the sandbox service by its own key, which no
+    other route accepts (INV-SBX-17), or the holder of an API key, as on every route.
+    """
+    if is_service_key(api_key_header):
+        return SANDBOX_SERVICE
+    return await get_api_key(api_key_header, db, request)
+
+
+def is_sandbox_or_admin(db: Session, caller) -> bool:
+    """Whether the caller of an internal sandbox route may use it."""
+    if caller is SANDBOX_SERVICE:
+        return True
+    user = db.get(User, caller.user_id)
+    return user is not None and bool(user.is_admin)
 
 
 #: The stored hash of this service's own key, and the key that was found to match it.

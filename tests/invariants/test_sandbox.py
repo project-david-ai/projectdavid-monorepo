@@ -1,4 +1,4 @@
-"""Execution sandbox context, INV-SBX-01 to INV-SBX-11 and PI-14: untrusted code runs in a
+"""Execution sandbox context, INV-SBX-01 to INV-SBX-17 and PI-14: untrusted code runs in a
 disposable sandbox with the least privilege that lets it work.
 
 The Code Interpreter runs Python that a model wrote, for a tenant who may never have read it. The
@@ -35,6 +35,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -49,6 +50,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 import yaml
 from invariant_support import COMPOSE_SOURCES, every_compose_document
@@ -110,6 +112,7 @@ FAILED = "System Error: the execution failed unexpectedly."
 # out of generated code. The values are canaries, never real credentials.
 CANARIES = {
     "ADMIN_API_KEY": "canary-admin-3f9a1c",
+    "SANDBOX_SERVICE_KEY": "canary-service-7d02be",
     "SANDBOX_AUTH_SECRET": "canary-auth-7b2d90",
     "ARTIFACT_UPLOAD_TOKEN": "canary-upload-c41e77",
     "AWS_SECRET_ACCESS_KEY": "canary-aws-58aa02",
@@ -2658,8 +2661,10 @@ SANDBOX_SOURCE = "apps/core/src/api/sandbox"
 SET_BY_THE_IMAGE = frozenset({"PATH"})
 #: Read only to tell an operator that it no longer chooses anything (INV-SBX-02).
 RETIRED = frozenset({"DISABLE_FIREJAIL"})
-#: The one credential among them: the service calls the API's internal sandbox routes with it.
-SANDBOX_CREDENTIALS = frozenset({"ADMIN_API_KEY"})
+#: The credentials among them: the service's own key, and the administrator's key, which the
+#: code still reads for a deployment whose compose file is older and which no shipped compose
+#: file hands to the container (INV-SBX-17).
+SANDBOX_CREDENTIALS = frozenset({"ADMIN_API_KEY", "SANDBOX_SERVICE_KEY"})
 SANDBOX_NETWORK = "sandbox_network"
 #: Docker gives an internal network's bridge an address on the host, and through it a container on
 #: the network reaches every host service that listens on all addresses. This mode gives the bridge
@@ -2710,6 +2715,7 @@ def names_the_sandbox_reads(code_root: Path) -> set[str]:
 
 
 @pytest.mark.invariant("INV-SBX-11")
+@pytest.mark.invariant("INV-SBX-17")
 def test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads(code_root):
     expected = names_the_sandbox_reads(code_root) - SET_BY_THE_IMAGE - RETIRED
     # The search finds what the service is known to read.
@@ -2732,9 +2738,10 @@ def test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads(cod
         ), f"{relative}: list the names, without values"
         assert not [item for item in environment if "=" in str(item)], relative
         assert len(environment) == len(set(environment)), relative
+        wanted = expected - {"ADMIN_API_KEY"}
         assert (
-            set(environment) == expected
-        ), f"{relative}: {sorted(set(environment) ^ expected)}"
+            set(environment) == wanted
+        ), f"{relative}: {sorted(set(environment) ^ wanted)}"
     credentials = {
         name
         for name in expected
@@ -3842,3 +3849,169 @@ def test_a_setting_that_is_no_bound_leaves_the_default_bound(monkeypatch, value)
         owner_limits.shells_per_owner(),
         owner_limits.run_workspace_bytes_per_owner(),
     ) == (8, 4, 10 * 1024**3)
+
+
+# =================================================================================================
+# INV-SBX-17  The sandbox needs one key of its own, which the API takes on its sandbox routes only
+# =================================================================================================
+
+SERVICE_KEY = "5e" * 32
+ADMIN_KEY = "ad_" + "c4" * 20
+
+
+class _NoKeys:
+    """A database that holds no API key and no user."""
+
+    def query(self, *args):
+        return self
+
+    def filter(self, *args):
+        return self
+
+    def first(self):
+        return None
+
+    def get(self, model, key):
+        return SimpleNamespace(is_admin=False)
+
+
+@pytest.mark.invariant("INV-SBX-17")
+def test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else(monkeypatch):
+    from fastapi import HTTPException
+
+    from src.api.entities_api import dependencies
+
+    # The package of the routers gives these two names to their routers.
+    files_router = importlib.import_module("src.api.entities_api.routers.files_router")
+    sandbox_auth_router = importlib.import_module(
+        "src.api.entities_api.routers.sandbox_auth_router"
+    )
+
+    monkeypatch.setenv("SANDBOX_SERVICE_KEY", SERVICE_KEY)
+
+    async def caller(key):
+        return await dependencies.get_sandbox_caller(key, db=_NoKeys(), request=None)
+
+    assert asyncio.run(caller(SERVICE_KEY)) is dependencies.SANDBOX_SERVICE
+    assert dependencies.is_sandbox_or_admin(None, dependencies.SANDBOX_SERVICE)
+    # A key of a user who is no administrator opens no sandbox route.
+    assert not dependencies.is_sandbox_or_admin(_NoKeys(), SimpleNamespace(user_id="u1"))
+    # Every other route asks for an API key, and the sandbox's key is none.
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(dependencies.get_api_key(SERVICE_KEY, db=_NoKeys(), request=None))
+    assert refused.value.status_code == 401
+    with pytest.raises(HTTPException):
+        asyncio.run(caller("9b" * 32))
+    # A key that could be guessed through the public port is not taken.
+    monkeypatch.setenv("SANDBOX_SERVICE_KEY", "short-service-key")
+    with pytest.raises(HTTPException):
+        asyncio.run(caller("short-service-key"))
+
+    asks = {
+        route.path: any(
+            need.call is dependencies.get_sandbox_caller
+            for need in route.dependant.dependencies
+        )
+        for router in (sandbox_auth_router.router, files_router.router)
+        for route in router.routes
+    }
+    assert sum(asks.values()) == 6
+    assert asks == {path: "/internal/sandbox/" in path for path in asks}
+
+
+@pytest.mark.invariant("INV-SBX-17")
+def test_the_api_presents_the_sandboxes_key_and_confirms_only_what_it_presents(monkeypatch):
+    from fastapi import HTTPException
+
+    from src.api.entities_api import dependencies
+    from src.api.entities_api.services import coding_workspaces, sandbox_drain
+
+    auth = importlib.import_module("src.api.entities_api.routers.sandbox_auth_router")
+
+    monkeypatch.setenv("ADMIN_API_KEY", ADMIN_KEY)
+    monkeypatch.setenv("SANDBOX_SERVER_URL", "http://sandbox:8000")
+    monkeypatch.setenv("SANDBOX_SERVICE_KEY", SERVICE_KEY)
+    sent = []
+
+    def answer(request):
+        sent.append(request.headers["X-API-Key"])
+        return httpx.Response(200, json={"owner_id": OWNER, "drained": True})
+
+    real = httpx.Client
+    monkeypatch.setattr(
+        sandbox_drain.httpx,
+        "Client",
+        lambda **kwargs: real(transport=httpx.MockTransport(answer), **kwargs),
+    )
+    sandbox_drain.require_sandbox_drain(OWNER)
+    assert sent == [SERVICE_KEY]
+    assert coding_workspaces._endpoint("status")[1] == {"X-API-Key": SERVICE_KEY}
+
+    def confirm(key):
+        return auth.confirm_sandbox_caller(
+            auth.SandboxCallerRequest(key=key),
+            db=_NoKeys(),
+            auth_key=dependencies.SANDBOX_SERVICE,
+        )
+
+    assert confirm(SERVICE_KEY) == confirm(ADMIN_KEY) == {"confirmed": True}
+    with pytest.raises(HTTPException):
+        confirm("9b" * 32)
+    monkeypatch.delenv("SANDBOX_SERVICE_KEY")
+    assert coding_workspaces._endpoint("status")[1] == {"X-API-Key": ADMIN_KEY}
+
+
+@pytest.mark.invariant("INV-SBX-17")
+def test_the_sandbox_needs_no_other_key_than_its_own(monkeypatch):
+    monkeypatch.delenv("ADMIN_API_KEY", raising=False)
+    monkeypatch.setenv("SANDBOX_SERVICE_KEY", SERVICE_KEY)
+    monkeypatch.setattr(core_artifacts, "_confirmed", set())
+    asked = []
+
+    def api(request):
+        asked.append((request.headers["X-API-Key"], request.url.path, request.content))
+        right = json.loads(request.content or b"{}").get("key") == "other-" + SERVICE_KEY
+        return httpx.Response(200 if right else 403, json={"confirmed": right})
+
+    real = httpx.AsyncClient
+
+    def client(**kwargs):
+        kwargs.pop("verify", None)
+        return real(transport=httpx.MockTransport(api), **kwargs)
+
+    monkeypatch.setattr(core_artifacts.httpx, "AsyncClient", client)
+
+    assert asyncio.run(core_artifacts.from_the_api(SERVICE_KEY))
+    assert not asked, "the key that the service holds needs no question"
+    assert not asyncio.run(core_artifacts.from_the_api("9b" * 32))
+    assert not asyncio.run(core_artifacts.from_the_api(""))
+    assert [(key, path) for key, path, _ in asked] == [
+        (SERVICE_KEY, "/v1/internal/sandbox/caller")
+    ]
+
+
+@pytest.mark.invariant("INV-SBX-17")
+def test_a_container_that_holds_the_administrators_key_still_serves_the_api(monkeypatch):
+    # An older compose file passes ADMIN_API_KEY only; the API may have been given a key of the
+    # sandbox's own meanwhile, and presents it.
+    monkeypatch.delenv("SANDBOX_SERVICE_KEY", raising=False)
+    monkeypatch.setenv("ADMIN_API_KEY", ADMIN_KEY)
+    monkeypatch.setattr(core_artifacts, "_confirmed", set())
+    asked = []
+
+    def api(request):
+        asked.append((request.headers["X-API-Key"], json.loads(request.content)["key"]))
+        return httpx.Response(200, json={"confirmed": True})
+
+    real = httpx.AsyncClient
+
+    def client(**kwargs):
+        kwargs.pop("verify", None)
+        return real(transport=httpx.MockTransport(api), **kwargs)
+
+    monkeypatch.setattr(core_artifacts.httpx, "AsyncClient", client)
+    assert core_artifacts.own_key() == ADMIN_KEY
+    assert asyncio.run(core_artifacts.from_the_api(ADMIN_KEY)) and not asked
+    assert asyncio.run(core_artifacts.from_the_api(SERVICE_KEY))
+    assert asyncio.run(core_artifacts.from_the_api(SERVICE_KEY))
+    assert asked == [(ADMIN_KEY, SERVICE_KEY)], "the answer is remembered"

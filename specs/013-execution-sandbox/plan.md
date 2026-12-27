@@ -91,7 +91,7 @@ made tasks of [tasks.md](tasks.md), Phase 3, and are built since.*
 | VI Outbound access policy-gated | Not applicable here | the sandbox has no network (principle IX); the outbound policy governs the platform's own fetches |
 | VII One published language | Passes | the WebSocket frames are unchanged |
 | VIII Invariants are executable | Passes | 17 of 17 invariants proved, 179 required mutants (all killed on 2026-12-26). A release build's arguments are read from the workflows (FR-014, T054) |
-| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to 11, 14 and 15 and PI-14 hold as catalogued and the registered gaps are closed (a shell's limits, a client that does not read, uploads: T046, T047, T051). Hardening still open: the two `unconfined` profiles (T024) and the sandbox's own credential (T027) |
+| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to 11, 14 and 15 and PI-14 hold as catalogued and the registered gaps are closed (a shell's limits, a client that does not read, uploads: T046, T047, T051). Hardening still open: the two `unconfined` profiles (T024) |
 
 Version 1.6.0 adds two rules to IX: the computer shell's commands run in the same sandbox, with no
 elevated shell, and the sandbox's container holds only what the service reads and shares a network

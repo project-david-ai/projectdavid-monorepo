@@ -5333,6 +5333,31 @@ gaps:
       - test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served
       - test_sandbox.py::test_an_accounts_saved_run_workspaces_are_bounded_on_disk
       - test_sandbox.py::test_a_setting_that_is_no_bound_leaves_the_default_bound
+  - id: GAP-236
+    severity: medium
+    status: closed
+    title: The sandbox container held the platform's administrator key
+    invariants: [INV-SBX-17]
+    observed:
+      - apps/core/src/api/sandbox/services/core_artifacts.py::_connection
+      - packages/platform/docker-compose.yml
+    impact: >-
+      The one credential of the sandbox's container was an administrator's API key, which opens
+      every route of the API. Code that broke out of its sandbox into the container held the
+      platform.
+    remediation: >-
+      Give the sandbox a key of its own that the API accepts for the internal sandbox routes and
+      nothing else, with a fallback that keeps an existing deployment working.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 013 T027): SANDBOX_SERVICE_KEY, generated with the other secrets
+      and handed to the sandbox in place of ADMIN_API_KEY; a deployment whose own compose file
+      still passes the administrator's key works as before.
+    regression_tests:
+      - test_sandbox.py::test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else
+      - test_sandbox.py::test_the_api_presents_the_sandboxes_key_and_confirms_only_what_it_presents
+      - test_sandbox.py::test_the_sandbox_needs_no_other_key_than_its_own
+      - test_sandbox.py::test_a_container_that_holds_the_administrators_key_still_serves_the_api
   - id: GAP-221
     severity: low
     status: closed

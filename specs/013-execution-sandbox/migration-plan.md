@@ -316,7 +316,7 @@ services:
     # No env_file. Copy the environment list of the sandbox service in
     # packages/platform/docker-compose.yml as it is: names only, no values.
     environment:
-      - ADMIN_API_KEY
+      - SANDBOX_SERVICE_KEY # in .env first, section 13
       - SANDBOX_API_BASE_URL
       - SANDBOX_RUNTIME
       # ... and the rest of that list
@@ -547,3 +547,23 @@ credential changes, so a deployment has nothing to do but take the new image.
   nothing to do) and `docker compose exec sandbox python -m sandbox.cli.doctor`, which must report
   the runtime ready, as before.
 - **Rollback.** Pin the sandbox image of the previous release.
+
+## 13. The sandbox's own key (2026-12-27)
+
+Nothing has to be done for a deployment to keep working: one whose compose file passes
+`ADMIN_API_KEY` to the sandbox goes on as before, and so does one whose setup tool adds
+`SANDBOX_SERVICE_KEY` to `.env` and to a compose file of its own. To take the administrator's key
+out of the sandbox container (GAP-236), with a compose file of your own:
+
+1. Upgrade the API and the sandbox images together, or the API first: an API of an earlier release
+   does not take the new key.
+2. Set `SANDBOX_SERVICE_KEY` in `.env` to 32 characters or more (`openssl rand -hex 32`); the API
+   ignores a shorter one. The API reads it from `.env`.
+3. In the sandbox service's `environment`, replace `- ADMIN_API_KEY` with `- SANDBOX_SERVICE_KEY`
+   and run `docker compose up -d --no-deps api sandbox`.
+4. Run `python -m sandbox.cli.doctor` in the sandbox container: it must not report a platform API
+   key.
+5. Rotate the administrator's key if the sandbox container held it while it served tenants.
+
+A compose file that the platform ships passes `SANDBOX_SERVICE_KEY` only. A `.env` that you keep by
+hand needs that setting before such a file replaces yours. To go back, restore the compose file.

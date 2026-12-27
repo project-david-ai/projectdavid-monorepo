@@ -4523,8 +4523,8 @@ mutants:
     invariant: INV-SBX-11
     file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
     edits:
-      - find: "    environment:\n      - ADMIN_API_KEY\n"
-        replace: "    env_file:\n      - .env\n    environment:\n      - ADMIN_API_KEY\n"
+      - find: "    environment:\n      - SANDBOX_SERVICE_KEY\n"
+        replace: "    env_file:\n      - .env\n    environment:\n      - SANDBOX_SERVICE_KEY\n"
     tests: [test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads]
     rationale: The whole .env, every secret of the deployment, reaches the sandbox container again.
 
