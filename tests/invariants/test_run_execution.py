@@ -12,6 +12,8 @@ the worker that would call a model is a double that says what it is told to say.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import gc
 import hashlib
 import importlib
 import json
@@ -34,7 +36,12 @@ from projectdavid_orm.projectdavid_orm.execution_ledger import (
 from redis import Redis
 
 from src.api.entities_api.clients import ollama_client
+from src.api.entities_api.clients import unified_async_client as transport
 from src.api.entities_api.clients.call_faults import is_passing
+from src.api.entities_api.clients.inference_accounting_context import (
+    InferenceIdentity,
+    inference_accounting_scope,
+)
 from src.api.entities_api.harness import lease
 from src.api.entities_api.orchestration.mixins.delegation_mixin import (
     TEXT_DELEGATION_STOPPED,
@@ -1631,3 +1638,63 @@ def test_a_request_that_is_itself_cancelled_stays_cancelled(route, stream):
     asyncio.run(go())
 
     assert _claim(route) is None
+
+
+class _SlowToClose(httpx.AsyncByteStream):
+    """A provider's reply whose connection takes a moment to close, as a network one does."""
+
+    async def __aiter__(self):
+        for _ in range(3):
+            yield b'data: {"choices": [{"delta": {"content": "a"}}]}\n\n'
+        yield b"data: [DONE]\n\n"
+
+    async def aclose(self):
+        await asyncio.sleep(0.02)
+
+
+@pytest.mark.invariant("INV-RUN-21")
+@pytest.mark.parametrize("collected_first", [False, True], ids=["scope", "reader"])
+def test_the_provider_stream_that_a_cancel_cuts_is_closed_once(collected_first, caplog):
+    """A worker that a cancel stops leaves its stream to be collected, which closes it, and the
+    accounting scope of the turn closes it too: either of the two may begin first."""
+    errors = []
+
+    async def deltas(raw):
+        async with aclosing(raw):
+            async for chunk in raw:
+                yield chunk
+
+    async def worker(client):
+        async for _ in deltas(client.stream_chat_completion([], "m")):
+            raise asyncio.CancelledError()
+
+    async def go():
+        asyncio.get_running_loop().set_exception_handler(
+            lambda loop, context: errors.append(context)
+        )
+        client = transport.AsyncUnifiedInferenceClient(
+            api_key="k", base_url="https://provider.invalid/v1"
+        )
+        client.client = httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(200, stream=_SlowToClose())
+            )
+        )
+        identity = InferenceIdentity(
+            owner_user_id="u", requested_model="together-ai/m"
+        )
+        with contextlib.suppress(asyncio.CancelledError):
+            async with inference_accounting_scope(identity):
+                try:
+                    await worker(client)
+                finally:
+                    if collected_first:
+                        gc.collect()
+                        await asyncio.sleep(0.01)
+        gc.collect()
+        await asyncio.sleep(0.1)
+
+    asyncio.run(go())
+
+    assert errors == []
+    assert "cleanup failed" not in caplog.text

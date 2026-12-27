@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 292 | 2 | 0 | 294 |
 
-1583 test functions prove them, 209 gaps are registered (3 open, 206 closed) and 3606 mutants are required to be killed.
+1584 test functions prove them, 210 gaps are registered (3 open, 207 closed) and 3608 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -597,12 +597,12 @@ The turns of a Run are counted over all the calls that continue it, in ordinary 
 
 ### INV-RUN-21: aggregate Run, enforced
 
-A reply that a cancel of its Run cuts still ends well-formed: a streamed one with a status frame that says cancelled and then [DONE], a buffered one with 409 and the code run_cancelled. A request whose own task is cancelled, as when its client leaves or the process stops, is not answered.
+A reply that a cancel of its Run cuts still ends well-formed: a streamed one with a status frame that says cancelled and then [DONE], a buffered one with 409 and the code run_cancelled. A request whose own task is cancelled, as when its client leaves or the process stops, is not answered. The provider's stream that a cancel cuts is closed once, with no error left behind.
 
-- Code: `apps/core/src/api/entities_api/routers/inference_router.py::_the_run_was_cancelled`
-- Tests: `test_run_execution.py`: `test_a_reply_that_a_cancel_cuts_still_ends_well_formed`, `test_a_request_that_is_itself_cancelled_stays_cancelled`
-- Closed gaps: GAP-238 (medium)
-- Mutants: M-RUN-47 to M-RUN-49
+- Code: `apps/core/src/api/entities_api/routers/inference_router.py::_the_run_was_cancelled`, `apps/core/src/api/entities_api/clients/inference_accounting_context.py::close_stream`
+- Tests: `test_run_execution.py`: `test_a_reply_that_a_cancel_cuts_still_ends_well_formed`, `test_a_request_that_is_itself_cancelled_stays_cancelled`, `test_the_provider_stream_that_a_cancel_cuts_is_closed_once`
+- Closed gaps: GAP-238 (medium), GAP-240 (low)
+- Mutants: M-RUN-47 to M-RUN-51
 
 ## Execution ledger (`ledger`)
 
@@ -2659,4 +2659,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 206 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 207 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

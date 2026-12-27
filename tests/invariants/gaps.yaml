@@ -5595,3 +5595,21 @@ gaps:
     regression_tests:
       - test_run_execution.py::test_a_reply_that_a_cancel_cuts_still_ends_well_formed
       - test_run_execution.py::test_a_request_that_is_itself_cancelled_stays_cancelled
+
+  - id: GAP-240
+    severity: low
+    status: closed
+    title: A cancel left an unhandled error from the provider's stream
+    invariants: [INV-RUN-21]
+    observed:
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::stream_chat_completion
+    impact: >-
+      The stream that a cancel cut was closed by its collection and by the accounting scope at
+      once: Core logged an unretrieved "already running" error for each such cancel, and when the
+      collection came first the scope counted its own cleanup as failed.
+    remediation: Close a tracked stream one closer at a time.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27, found by a run of the whole stack; dev at 751d308 behaves the same.
+    regression_tests:
+      - test_run_execution.py::test_the_provider_stream_that_a_cancel_cuts_is_closed_once

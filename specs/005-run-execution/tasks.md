@@ -435,6 +435,11 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   transport error, and a buffered reply gets no answer (GAP-238; found by a run of the whole stack; dev
   at 751d308 behaves the same). Done when: a test cancels a reply in both forms and reads a proper end,
   per FR-027. [done 2026-12-27: INV-RUN-21, `test_run_execution.py`, M-RUN-47 to M-RUN-49]
+- [X] T083 LOW [US3] A cancel that cuts a reply leaves an unretrieved "already running" error in Core's
+  log: the stream is closed by its collection and by the accounting scope at once (GAP-240; found by a run
+  of the whole stack; dev at 751d308 behaves the same). Done when: a test cuts a stream in both closing
+  orders and reads no error, per FR-027. [done 2026-12-27: INV-RUN-21, `test_run_execution.py`, M-RUN-50,
+  M-RUN-51]
 
 **Checkpoint (2026-12-26)**: nothing of this phase is built. The catalogue has 17 invariants, 77 test
 functions and 210 required mutants for this context, and one open gap (GAP-53).

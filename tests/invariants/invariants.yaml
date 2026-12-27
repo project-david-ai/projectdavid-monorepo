@@ -1058,10 +1058,12 @@ invariants:
       A reply that a cancel of its Run cuts still ends well-formed: a streamed one with a status
       frame that says cancelled and then [DONE], a buffered one with 409 and the code
       run_cancelled. A request whose own task is cancelled, as when its client leaves or the
-      process stops, is not answered.
+      process stops, is not answered. The provider's stream that a cancel cuts is closed once,
+      with no error left behind.
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/inference_router.py::_the_run_was_cancelled
+      - apps/core/src/api/entities_api/clients/inference_accounting_context.py::close_stream
   - id: INV-LED-01
     kind: aggregate
     context: ledger

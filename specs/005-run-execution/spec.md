@@ -684,8 +684,9 @@ invariant of this context covers the story.
 - **FR-027** (a cancelled reply ends well-formed): When a cancel cuts a reply, a streamed reply MUST
   end with a `status` frame `cancelled` and `[DONE]`, and a buffered reply MUST answer 409 with the
   code `run_cancelled`; a request whose own task is cancelled, as when its client leaves or the
-  process stops, stays cancelled (INV-RUN-21; GAP-238, found by a run of the whole stack on
-  2026-12-27, dev at 751d308 broke the stream off).
+  process stops, stays cancelled. The provider's stream that the cancel cuts MUST be closed once,
+  with no error left behind (INV-RUN-21; GAP-238 and GAP-240, found by a run of the whole stack on
+  2026-12-27, dev at 751d308 broke the stream off and logged the error).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -702,10 +703,10 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 26 invariants of this context (21 aggregate, 5 process) are proved by at least
-  one test (118 test functions, some of them on a MySQL server); checked by
+  one test (119 test functions, some of them on a MySQL server); checked by
   `test_registry.py`. PI-19 is partial: its proofs for coding runs pass and its proof for ordinary
   runs is the strict expected failure of GAP-53.
-- **SC-002**: All 270 required run mutants are killed; checked by
+- **SC-002**: All 272 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model

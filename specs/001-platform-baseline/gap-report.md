@@ -101,13 +101,13 @@ decides nothing: INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 restated, ame
 platform runs no test before a coding Run ends: INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and
 INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended before its release) |
 **Constitution**: v8.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (294 invariants, 209 gaps: 3 open, 206 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (294 invariants, 210 gaps: 3 open, 207 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 3606 of 3606 required mutants of those guards are killed by the suite. The
+enforced in code, and 3608 of 3608 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -158,7 +158,7 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
-- **111 medium** and **33 low**, all closed but two medium: GAP-53, open by decision since 2026-12-19
+- **111 medium** and **34 low**, all closed but two medium: GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
   completed on its model's word). The others were closed (GAP-126 on 2026-12-24, GAP-80 to GAP-94,
@@ -568,6 +568,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-188 | low | closed 2026-12-27 | I | INV-KNW-15 | A chosen store or record id said whether another tenant had it |
 | GAP-238 | medium | closed 2026-12-27 | X | INV-RUN-21 | A cancelled Run's reply stream broke off instead of ending |
 | GAP-239 | high | closed 2026-12-27 | III | INV-KNW-18 | Uploads on local storage could not be indexed |
+| GAP-240 | low | closed 2026-12-27 | X | INV-RUN-21 | A cancel left an unhandled error from the provider's stream |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
 | GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
@@ -4054,7 +4055,7 @@ destroy versions that an operator keeps on purpose.
 
 The platform's own compose stack was brought up from the branch and driven through nginx with the
 SDK: health, a chat, a client's function, a coding Run in the sandbox, an upload indexed and
-searched, a cancel and the usage summary. Two faults showed that no test had reached, both also
+searched, a cancel and the usage summary. Three faults showed that no test had reached, all also
 on `dev` at 751d308.
 
 ### GAP-239: uploads on local storage could not be indexed (high, closed)
@@ -4072,6 +4073,13 @@ The engine ends a cancelled Run with a cancellation that the completion route di
 streamed reply broke off without its end (the SDK raised a transport error) and a buffered one got
 no answer. A streamed reply now ends with a `cancelled` status frame and `[DONE]`, a buffered one
 with 409 and `run_cancelled`; a request whose client left stays cancelled.
+
+### GAP-240: a cancel left an unhandled error from the provider's stream (low, closed)
+
+The stream that a cancel cuts is left to be collected, which closes it, while the accounting scope
+of the turn closes it too. A generator that is being closed cannot be closed again meanwhile, so
+Core logged an unretrieved error for each such cancel, and when the collection came first the scope
+counted its own cleanup as failed. A tracked stream is now closed by one of the two at a time.
 
 ## Training application gaps (closed on 2026-12-26)
 

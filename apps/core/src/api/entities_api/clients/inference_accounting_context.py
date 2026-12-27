@@ -6,6 +6,7 @@ on an HTTP client. Durable accounting is explicitly enabled after migration.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -89,6 +90,7 @@ class _AccountingScope:
         self.logical_request_id = logical_request_id
         self.closed = False
         self._streams: set[Any] = set()
+        self._closing = asyncio.Lock()
         self._dispatch_started = False
         # The lineage is the harness's actor of an Agent Mode Run's attempt, which a supervisor
         # that a role activates in the same attempt may replace.
@@ -102,6 +104,13 @@ class _AccountingScope:
 
     def discard(self, stream):
         self._streams.discard(stream)
+
+    async def close_stream(self, stream):
+        """Close a tracked stream. Its reader and this scope may both ask at once, when a Run is
+        cancelled: a generator that is being closed cannot be closed a second time meanwhile, so
+        the second waits and finds it closed."""
+        async with self._closing:
+            await stream.aclose()
 
     def _bound(self, what, *, run_id, owner_user_id, epoch_id, actor_id, assistant_id):
         if (
@@ -204,7 +213,7 @@ class _AccountingScope:
         with CancelScope(shield=True):
             for stream in tuple(self._streams):
                 try:
-                    await stream.aclose()
+                    await self.close_stream(stream)
                 except InferenceAccountingError:
                     if self.durability is not None:
                         self.durability.failed = True

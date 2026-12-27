@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3606 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3608 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -158,6 +158,8 @@ The list has 3606 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-RUN-47 | INV-RUN-21 | `apps/core/src/api/entities_api/routers/inference_router.py` | A streamed reply of a cancelled Run breaks off without its end, and the client raises a transport error. | `test_a_reply_that_a_cancel_cuts_still_ends_well_formed` |
 | M-RUN-48 | INV-RUN-21 | `apps/core/src/api/entities_api/routers/inference_router.py` | A buffered reply of a cancelled Run gets no answer at all. | `test_a_reply_that_a_cancel_cuts_still_ends_well_formed` |
 | M-RUN-49 | INV-RUN-21 | `apps/core/src/api/entities_api/routers/inference_router.py` | A request whose client left, or that a stop cancelled, swallows its cancellation and answers on. | `test_a_request_that_is_itself_cancelled_stays_cancelled` |
+| M-RUN-50 | INV-RUN-21 | `apps/core/src/api/entities_api/clients/inference_accounting_context.py` | Two closers of a cut stream meet, and the second raises. | `test_the_provider_stream_that_a_cancel_cuts_is_closed_once` |
+| M-RUN-51 | INV-RUN-21 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A stream that its collection closes skips the scope's turn and meets its close. | `test_the_provider_stream_that_a_cancel_cuts_is_closed_once` |
 | M-PI01-01 | PI-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Run admission no longer checks account quarantine first. | `test_admission_is_fenced_by_account_quarantine_before_anything_else` |
 | M-PI01-02 | PI-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Run admission checks the thread before the account quarantine fence. | `test_admission_is_fenced_by_account_quarantine_before_anything_else` |
 | M-PI12-01 | PI-12 | `apps/core/src/api/entities_api/daemons/purge_expired_runs.py` | Purge deletes a delegated run that owns an execution epoch. | `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations` |

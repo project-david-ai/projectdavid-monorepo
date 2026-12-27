@@ -1316,6 +1316,22 @@ mutants:
         replace: "    return True\n"
     tests: ["test_run_execution.py::test_a_request_that_is_itself_cancelled_stays_cancelled"]
     rationale: A request whose client left, or that a stop cancelled, swallows its cancellation and answers on.
+  - id: M-RUN-50
+    invariant: INV-RUN-21
+    file: apps/core/src/api/entities_api/clients/inference_accounting_context.py
+    edits:
+      - find: "        async with self._closing:\n            await stream.aclose()\n"
+        replace: "        await stream.aclose()\n"
+    tests: ["test_run_execution.py::test_the_provider_stream_that_a_cancel_cuts_is_closed_once"]
+    rationale: Two closers of a cut stream meet, and the second raises.
+  - id: M-RUN-51
+    invariant: INV-RUN-21
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                        await scope.close_stream(raw)\n"
+        replace: "                        await raw.aclose()\n"
+    tests: ["test_run_execution.py::test_the_provider_stream_that_a_cancel_cuts_is_closed_once"]
+    rationale: A stream that its collection closes skips the scope's turn and meets its close.
   - id: M-PI01-01
     invariant: PI-01
     file: apps/core/src/api/entities_api/services/runs_service.py

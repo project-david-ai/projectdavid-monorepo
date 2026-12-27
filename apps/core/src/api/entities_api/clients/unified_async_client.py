@@ -366,7 +366,10 @@ class AsyncUnifiedInferenceClient:
         finally:
             try:
                 with CancelScope(shield=True):
-                    await raw.aclose()
+                    if scope is not None:
+                        await scope.close_stream(raw)
+                    else:
+                        await raw.aclose()
             finally:
                 if scope is not None:
                     scope.discard(raw)
