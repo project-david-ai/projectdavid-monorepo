@@ -749,3 +749,33 @@ mutants:
     tests:
       - "test_knowledge.py::test_the_purge_program_removes_stopped_uploads_only_where_the_operator_says_so"
     rationale: "Objects without a record are removed unasked, also where another database still names them."
+
+  - id: M-KNW18-01
+    invariant: INV-KNW-18
+    file: packages/services/src/projectdavid_services/storage/local_backend.py
+    edits:
+      - find: "_STORED_MODE = 0o640\n"
+        replace: "_STORED_MODE = 0o600\n"
+    tests:
+      - "test_knowledge.py::test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does"
+    rationale: "A stored file is its writer's alone, so the indexing of every local upload fails."
+
+  - id: M-KNW18-02
+    invariant: INV-KNW-18
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    group_add:\n      - \"0\"\n"
+        replace: ""
+    tests:
+      - "test_knowledge.py::test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does"
+    rationale: "The worker is not a member of the API's group, so it cannot read the uploads."
+
+  - id: M-KNW18-03
+    invariant: INV-KNW-18
+    file: packages/services/src/projectdavid_services/storage/local_backend.py
+    edits:
+      - find: "_STORED_MODE = 0o640\n"
+        replace: "_STORED_MODE = 0o644\n"
+    tests:
+      - "test_knowledge.py::test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does"
+    rationale: "Every user of the host reads every tenant's uploads."

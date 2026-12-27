@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3600 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3606 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -155,6 +155,9 @@ The list has 3600 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-RUN-41 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | A cancelled run of the thread counts as active and holds back a run that resumes. | `test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active` |
 | M-RUN-42 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Only a completed run is checked before it resumes; a failed or an expired one is not. | `test_a_finished_run_cannot_resume_beside_an_active_run` |
 | M-RUN-46 | INV-RUN-20 | `apps/core/src/api/entities_api/services/runs_service.py` | A call that continues a chat's Run reads no count and starts again at zero, so the Run's budget of turns is never spent. | `test_a_call_that_continues_a_run_counts_from_the_turns_it_has_taken` |
+| M-RUN-47 | INV-RUN-21 | `apps/core/src/api/entities_api/routers/inference_router.py` | A streamed reply of a cancelled Run breaks off without its end, and the client raises a transport error. | `test_a_reply_that_a_cancel_cuts_still_ends_well_formed` |
+| M-RUN-48 | INV-RUN-21 | `apps/core/src/api/entities_api/routers/inference_router.py` | A buffered reply of a cancelled Run gets no answer at all. | `test_a_reply_that_a_cancel_cuts_still_ends_well_formed` |
+| M-RUN-49 | INV-RUN-21 | `apps/core/src/api/entities_api/routers/inference_router.py` | A request whose client left, or that a stop cancelled, swallows its cancellation and answers on. | `test_a_request_that_is_itself_cancelled_stays_cancelled` |
 | M-PI01-01 | PI-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Run admission no longer checks account quarantine first. | `test_admission_is_fenced_by_account_quarantine_before_anything_else` |
 | M-PI01-02 | PI-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Run admission checks the thread before the account quarantine fence. | `test_admission_is_fenced_by_account_quarantine_before_anything_else` |
 | M-PI12-01 | PI-12 | `apps/core/src/api/entities_api/daemons/purge_expired_runs.py` | Purge deletes a delegated run that owns an execution epoch. | `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations` |
@@ -1068,6 +1071,9 @@ The list has 3600 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-KNW17-02 | INV-KNW-17 | `apps/core/src/api/entities_api/services/orphaned_uploads.py` | The bytes of an upload that is still in flight are removed under it. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
 | M-KNW17-03 | INV-KNW-17 | `apps/core/src/api/entities_api/services/orphaned_uploads.py` | The bytes of a file that has its records are removed. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
 | M-KNW17-04 | INV-KNW-17 | `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py` | Objects without a record are removed unasked, also where another database still names them. | `test_the_purge_program_removes_stopped_uploads_only_where_the_operator_says_so` |
+| M-KNW18-01 | INV-KNW-18 | `packages/services/src/projectdavid_services/storage/local_backend.py` | A stored file is its writer's alone, so the indexing of every local upload fails. | `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
+| M-KNW18-02 | INV-KNW-18 | `packages/platform/projectdavid_platform/docker-compose.yml` | The worker is not a member of the API's group, so it cannot read the uploads. | `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
+| M-KNW18-03 | INV-KNW-18 | `packages/services/src/projectdavid_services/storage/local_backend.py` | Every user of the host reads every tenant's uploads. | `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |

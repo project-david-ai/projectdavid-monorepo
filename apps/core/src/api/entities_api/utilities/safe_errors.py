@@ -93,6 +93,8 @@ RUN_STALLED = (
 RUN_ALREADY_EXECUTING = (
     "This run is already being executed by another worker. Try again in a moment."
 )
+# The reply of a Run that was cancelled while it was answered without a stream.
+RUN_CANCELLED = "The run was cancelled."
 # The error frame of a stream whose Run was taken over by a newer attempt (INV-HRN-08).
 RUN_SUPERSEDED = (
     "This run is now executed by another worker, so this stream was closed."

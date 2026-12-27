@@ -5552,3 +5552,46 @@ gaps:
       their ids and are reached as before.
     regression_tests:
       - test_knowledge.py::test_a_chosen_id_says_nothing_about_another_tenant
+
+  - id: GAP-239
+    severity: high
+    status: closed
+    title: Uploads on local storage could not be indexed
+    invariants: [INV-KNW-18]
+    observed:
+      - packages/services/src/projectdavid_services/storage/local_backend.py::LocalStorageBackend
+    impact: >-
+      The API stored each upload readable by itself alone, and the ingestion worker runs as a user
+      of its own, so with STORAGE_BACKEND=local, the default of a new install, every file that was
+      added to a vector store failed to index.
+    remediation: >-
+      Store files readable by their writer's group and make the worker a member of it.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27, found by a run of the whole stack. Stored files are 0640, the platform
+      compose files give the ingestion worker the group, and the update guide says how to open the
+      uploads that an earlier release stored.
+    regression_tests:
+      - test_knowledge.py::test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does
+
+  - id: GAP-238
+    severity: medium
+    status: closed
+    title: A cancelled Run's reply stream broke off instead of ending
+    invariants: [INV-RUN-21]
+    observed:
+      - apps/core/src/api/entities_api/routers/inference_router.py::completions
+    impact: >-
+      The engine ends a cancelled Run with a cancellation that the completion route did not catch,
+      so the stream broke off without its end and the SDK raised a transport error; a buffered
+      reply got no answer at all.
+    remediation: >-
+      End the reply properly when the cancellation is the engine's, and keep a cancellation of
+      the request's own task as it is.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27, found by a run of the whole stack; dev at 751d308 behaves the same. A
+      streamed reply ends with a cancelled status frame and [DONE], a buffered one with 409.
+    regression_tests:
+      - test_run_execution.py::test_a_reply_that_a_cancel_cuts_still_ends_well_formed
+      - test_run_execution.py::test_a_request_that_is_itself_cancelled_stays_cancelled

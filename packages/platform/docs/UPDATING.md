@@ -73,3 +73,11 @@ Neither update path touches your data volumes. The only action that affects
 data is `pdavid --nuke`, which requires explicit interactive confirmation,
 removes this stack's containers, volumes and images and nothing else on the
 host, and should never be part of a routine update.
+
+Uploads that an earlier release stored on the shared path (`STORAGE_BACKEND=local`) are readable
+by the API alone, so their indexing fails. Make them readable by the API's group once, then add
+the files to their vector stores again:
+
+```bash
+sudo chmod -R g+rX <runtime directory>/shared_data
+```

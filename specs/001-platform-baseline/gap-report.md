@@ -101,25 +101,30 @@ decides nothing: INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 restated, ame
 platform runs no test before a coding Run ends: INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and
 INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended before its release) |
 **Constitution**: v8.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (214 invariants, 134 gaps: 2 open, 132 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (294 invariants, 209 gaps: 3 open, 206 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 3227 of 3227 required mutants of those guards are killed by the suite. The
+enforced in code, and 3606 of 3606 required mutants of those guards are killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
-- **5 critical, all closed** (two on 2026-12-11, one on 2026-12-14, one on 2026-12-16, one on
-  2026-12-18): any tenant could read any thread by id (GAP-01), a model could make the web reader
+- **7 critical, all closed** (two on 2026-12-11, one on 2026-12-14, one on 2026-12-16, one on
+  2026-12-18, two on 2026-12-26: the shipped stacks published their data stores and Ray to the
+  network (GAP-214), and a tenant could register and delete another's file as a dataset
+  (GAP-210)): any tenant could read any thread by id (GAP-01), a model could make the web reader
   fetch internal and cloud metadata addresses (GAP-04), the configuration that the platform
   generated ran the code a model wrote with no isolation (GAP-21, sandbox context), the endpoint
   that two inference workers send a prompt to could be chosen by a field of the Run, outside the
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **28 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+- **58 high, 57 closed and one open**: GAP-223, on a versioned bucket with the default settings
+  erasure keeps old versions of files, which waits for the owner. 29 of the closed ones were found
+  by the brownfield reading of `dev` on 2026-12-26 and 27 (the tables below); the others were
+  (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
   2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20, three on 2026-12-21, two on
   2026-12-22, nine on 2026-12-23): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
@@ -153,7 +158,7 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
-- **77 medium** and **22 low**, all closed but two medium: GAP-53, open by decision since 2026-12-19
+- **111 medium** and **33 low**, all closed but two medium: GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
   completed on its model's word). The others were closed (GAP-126 on 2026-12-24, GAP-80 to GAP-94,
@@ -561,6 +566,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-230 | low | closed 2026-12-27 | VI | INV-TOL-14 | A tenant server's malformed tool list answered 500 |
 | GAP-231 | low | closed 2026-12-27 | VI | INV-GWY-04 | Refusals over a bound were counted under another owner or lost |
 | GAP-188 | low | closed 2026-12-27 | I | INV-KNW-15 | A chosen store or record id said whether another tenant had it |
+| GAP-238 | medium | closed 2026-12-27 | X | INV-RUN-21 | A cancelled Run's reply stream broke off instead of ending |
+| GAP-239 | high | closed 2026-12-27 | III | INV-KNW-18 | Uploads on local storage could not be indexed |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
 | GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
@@ -574,6 +581,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-47 | medium | closed 2026-12-18 | III | PI-17 | Two tool calls written back to back were lost |
 | GAP-50 | medium | closed 2026-12-18 | II | PI-18 | Erasure could delete the usage record of a call that had not ended |
 | GAP-51 | medium | closed 2026-12-19 | III | PI-17 | An Ollama model failed the turn after every tool call |
+| GAP-223 | high | open (2026-12-26) | II | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket with the default settings |
 | GAP-53 | medium | open (2026-12-19) | III | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange |
 | GAP-55 | medium | closed 2026-12-19 | III, IX | INV-COD-11 | The cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves |
 | GAP-57 | medium | closed 2026-12-20 | III, IV | INV-COD-21, INV-COD-24 | A push whose answer was lost was sent to the host again and recorded as rejected although it had landed |
@@ -4041,6 +4049,29 @@ bytes stay until the bucket's own rules remove them (INV-IAM-17). Setting the va
 as the storage guide does, or running workload identities (spec 019) removes every version. It is
 open for the owner: purging by default would fail on a store that does not list versions and would
 destroy versions that an operator keeps on purpose.
+
+## What a run of the whole stack showed (closed on 2026-12-27)
+
+The platform's own compose stack was brought up from the branch and driven through nginx with the
+SDK: health, a chat, a client's function, a coding Run in the sandbox, an upload indexed and
+searched, a cancel and the usage summary. Two faults showed that no test had reached, both also
+on `dev` at 751d308.
+
+### GAP-239: uploads on local storage could not be indexed (high, closed)
+
+The local backend left every stored file readable by its writer alone, and the ingestion worker
+runs as a user of its own, so with `STORAGE_BACKEND=local`, the default of a new install, every
+file that was added to a vector store failed. Stored files are now 0640, the platform compose
+files make the worker a member of the API's group, and `UPDATING.md` says how to open the uploads
+that an earlier release stored. The same backend's health check raised a `NameError` for a missing
+root instead of saying unhealthy; that is fixed too.
+
+### GAP-238: a cancel broke a reply's stream off (medium, closed)
+
+The engine ends a cancelled Run with a cancellation that the completion route did not catch, so a
+streamed reply broke off without its end (the SDK raised a transport error) and a buffered one got
+no answer. A streamed reply now ends with a `cancelled` status frame and `[DONE]`, a buffered one
+with 409 and `run_cancelled`; a request whose client left stays cancelled.
 
 ## Training application gaps (closed on 2026-12-26)
 

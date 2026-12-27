@@ -20,7 +20,7 @@ that index them and the ingestion pipeline between the two. It takes the owner a
 fence from Identity and access ([002](../002-identity-access/spec.md)), supplies attachments to
 Conversation ([003](../003-conversation/spec.md)) and retrieval to Run execution
 ([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-KNW-01` to
-`INV-KNW-17` and the process invariants `PI-08` and `PI-10` in
+`INV-KNW-18` and the process invariants `PI-08` and `PI-10` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_knowledge.py`. Where the code does not keep a rule, the rule still stands
 and the shortfall is a registered gap. The requirements FR-008 to FR-019 and the gap ids GAP-180
@@ -330,6 +330,9 @@ funded metering, and account erasure settles the storage account first.
   by the billing service before it becomes visible, and account erasure MUST take a billing
   cut-off at quarantine and delete only after the storage account is terminated and the
   inventory is empty.
+- **FR-020** (local files): With `STORAGE_BACKEND=local`, the files that Core stores MUST be
+  readable by the ingestion worker of the shipped stack, which does not run as root, and by no
+  other user (INV-KNW-18; GAP-239, found by a run of the whole stack on 2026-12-27).
 
 FR-009, FR-010, FR-012 to FR-019 were written from what the code does or plainly sets out to do;
 where the code falls short, the requirement names the gap.

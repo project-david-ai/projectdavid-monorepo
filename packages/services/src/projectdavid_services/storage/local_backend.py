@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Iterator, Optional
 
 from .base import (
+    StorageError,
     StorageIntegrityError,
     StorageInvalidKeyError,
     StorageNotFoundError,
@@ -20,6 +21,18 @@ from .base import (
 )
 
 _CHUNK_BYTES = 1024 * 1024
+#: A stored object is its writer's and its writer's group's: the ingestion worker of the shipped
+#: stack reads the API's uploads as a member of that group, and no other user can (INV-KNW-18).
+#: ``mkstemp`` would leave the file readable by its writer alone.
+_STORED_MODE = 0o640
+
+
+def _share_with_group(path: str) -> None:
+    """Best effort: a filesystem without POSIX modes keeps its own."""
+    try:
+        os.chmod(path, _STORED_MODE)
+    except OSError:
+        pass
 
 
 def _fsync_directory(directory: Path) -> None:
@@ -105,6 +118,7 @@ class LocalStorageBackend:
         try:
             fd, tmp_path = tempfile.mkstemp(prefix=".pd-stage-", dir=str(target.parent))
             with os.fdopen(fd, "wb") as dst, open(src, "rb") as source:
+                _share_with_group(tmp_path)
                 for chunk in iter(lambda: source.read(_CHUNK_BYTES), b""):
                     dst.write(chunk)
                     digest.update(chunk)
@@ -153,6 +167,7 @@ class LocalStorageBackend:
         try:
             fd, tmp_path = tempfile.mkstemp(prefix=".pd-stage-", dir=str(target.parent))
             with os.fdopen(fd, "wb") as dst:
+                _share_with_group(tmp_path)
                 dst.write(data)
                 dst.flush()
                 os.fsync(dst.fileno())

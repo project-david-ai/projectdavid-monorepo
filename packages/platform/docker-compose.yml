@@ -280,6 +280,10 @@ services:
     image: thanosprime/projectdavid-core-ingestion-worker:1.90
     restart: unless-stopped
     stop_grace_period: 12m
+    # The image's user is not root. As a member of the API's group it reads the uploads that the
+    # API stores on the shared path (STORAGE_BACKEND=local); no other user can (INV-KNW-18).
+    group_add:
+      - "0"
     environment:
       - DATABASE_URL=${DATABASE_URL}
       - QDRANT_URL=http://qdrant:6333

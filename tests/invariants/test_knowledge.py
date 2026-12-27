@@ -13,12 +13,14 @@ import io
 import itertools
 import re
 import secrets
+import stat
 import sys
 import time
 from datetime import datetime, timedelta
 from urllib.parse import parse_qs, unquote, urlparse
 
 import pytest
+import yaml
 from fastapi import HTTPException
 from projectdavid_orm.enums import StatusEnum
 from projectdavid_orm.projectdavid_orm.models import (
@@ -1668,3 +1670,34 @@ def test_the_purge_program_removes_stopped_uploads_only_where_the_operator_says_
     assert sweep("false") is True
     assert sweep("true") is False
     assert sweep("true", dry_run=True) is True
+
+
+# --- INV-KNW-18 -------------------------------------------------------------------------------
+
+
+@pytest.mark.invariant("INV-KNW-18")
+def test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does(
+    tmp_path, code_root
+):
+    from projectdavid_services.storage.local_backend import LocalStorageBackend
+
+    backend = LocalStorageBackend(str(tmp_path / "share"))
+    upload = tmp_path / "upload.txt"
+    upload.write_text("a page")
+    keys = ("pd-up-20260101-file_a_upload.txt", "artifacts/file_b")
+    backend.put_file(str(upload), keys[0])
+    backend.put_bytes(b"bytes", keys[1])
+
+    for key in keys:
+        mode = stat.S_IMODE((tmp_path / "share" / key).stat().st_mode)
+        assert mode == 0o640, (key, oct(mode))
+    # The worker's image runs as a user of its own: each stack makes it a member of the group
+    # that the API writes in (root's, since the API runs as root).
+    platform = code_root / "packages/platform"
+    for path in (
+        platform / "docker-compose.yml",
+        platform / "projectdavid_platform/docker-compose.yml",
+    ):
+        services = yaml.safe_load(path.read_text(encoding="utf-8"))["services"]
+        assert services["ingestion-worker"]["group_add"] == ["0"], path
+        assert "user" not in services["api"], path

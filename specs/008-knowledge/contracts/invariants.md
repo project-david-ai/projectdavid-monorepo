@@ -11,11 +11,11 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 17 | 0 | 0 | 17 |
+| aggregate | 18 | 0 | 0 | 18 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 19 | 0 | 0 | 19 |
+| **all** | 20 | 0 | 0 | 20 |
 
-41 test functions prove them, 0 open gaps touch them (11 closed) and 69 mutants are required to be killed.
+42 test functions prove them, 0 open gaps touch them (12 closed) and 72 mutants are required to be killed.
 
 ## Verify
 
@@ -194,6 +194,15 @@ Bytes that an upload left behind can be found and removed: the purge program cou
 - Tests: `test_knowledge.py`: `test_bytes_that_an_upload_left_behind_are_removed_a_day_later`, `test_the_purge_program_removes_stopped_uploads_only_where_the_operator_says_so`
 - Mutants: M-KNW17-01 to M-KNW17-04
 
+### INV-KNW-18: aggregate File, enforced
+
+With local storage, the files that Core stores can be read by the ingestion worker of the shipped stack and by no other user: they are their writer's and its group's, and the worker, which does not run as root, is a member of that group.
+
+- Code: `packages/services/src/projectdavid_services/storage/local_backend.py::LocalStorageBackend`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`
+- Tests: `test_knowledge.py`: `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does`
+- Closed gaps: GAP-239 (high)
+- Mutants: M-KNW18-01 to M-KNW18-03
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -215,6 +224,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-189 | medium | INV-KNW-10 | Some names could not be stored or sent and answered 500 | Closed 2026-12-27 (spec 008 T035). The key keeps only letters, digits, dot, underscore and hyphen of the end of the name, a name over 256 characters is a 400, and a download sends filename* beside a plain name where the two differ. | `test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused` |
 | GAP-186 | medium | INV-KNW-11, INV-KNW-12, INV-KNW-13 | Nothing bounded what one owner stores, what one search costs or what one document holds | Closed 2026-12-27 (spec 008 T030, T031, T032). Limits with defaults refuse with a 4xx, downloads stream, a query is encoded once per model, each document is parsed in a child with a time and a memory limit, and owners take turns. | `test_knowledge.py::test_what_one_owner_stores_is_bounded`, `test_knowledge.py::test_a_download_reads_the_object_as_it_sends_it`, `test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores`, `test_tooling.py::test_the_stores_of_one_search_cost_one_encoding`, `test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other`, `test_knowledge.py::test_a_parser_has_a_bounded_memory`, `test_knowledge.py::test_ingestion_takes_owners_in_turn` |
 | GAP-188 | low | INV-KNW-15 | A chosen store or record id said whether another tenant had it | The id of a new store and of a raw file's record is made by the server of the owner, or the store, and the name that the caller sent, without a schema change; records made before keep their ids and are reached as before. | `test_knowledge.py::test_a_chosen_id_says_nothing_about_another_tenant` |
+| GAP-239 | high | INV-KNW-18 | Uploads on local storage could not be indexed | Closed 2026-12-27, found by a run of the whole stack. Stored files are 0640, the platform compose files give the ingestion worker the group, and the update guide says how to open the uploads that an earlier release stored. | `test_knowledge.py::test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
 
 ## Required mutants
 
@@ -289,5 +299,8 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW17-02 | INV-KNW-17 | `apps/core/src/api/entities_api/services/orphaned_uploads.py` | The bytes of an upload that is still in flight are removed under it. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
 | M-KNW17-03 | INV-KNW-17 | `apps/core/src/api/entities_api/services/orphaned_uploads.py` | The bytes of a file that has its records are removed. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
 | M-KNW17-04 | INV-KNW-17 | `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py` | Objects without a record are removed unasked, also where another database still names them. | `test_the_purge_program_removes_stopped_uploads_only_where_the_operator_says_so` |
+| M-KNW18-01 | INV-KNW-18 | `packages/services/src/projectdavid_services/storage/local_backend.py` | A stored file is its writer's alone, so the indexing of every local upload fails. | `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
+| M-KNW18-02 | INV-KNW-18 | `packages/platform/projectdavid_platform/docker-compose.yml` | The worker is not a member of the API's group, so it cannot read the uploads. | `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
+| M-KNW18-03 | INV-KNW-18 | `packages/services/src/projectdavid_services/storage/local_backend.py` | Every user of the host reads every tenant's uploads. | `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
 | M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |

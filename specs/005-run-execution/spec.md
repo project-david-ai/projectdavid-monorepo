@@ -18,7 +18,7 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-20`, and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-21`, and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
@@ -681,6 +681,11 @@ invariant of this context covers the story.
   (INV-RUN-16, met since 2026-12-26). The run lists MUST be owner-scoped (FR-006) and limited (1 to 100, 20 by default) with
   `has_more`, and a list that has more MUST take a cursor (INV-RUN-06; all three lists take `after`
   since 2026-12-27).
+- **FR-027** (a cancelled reply ends well-formed): When a cancel cuts a reply, a streamed reply MUST
+  end with a `status` frame `cancelled` and `[DONE]`, and a buffered reply MUST answer 409 with the
+  code `run_cancelled`; a request whose own task is cancelled, as when its client leaves or the
+  process stops, stays cancelled (INV-RUN-21; GAP-238, found by a run of the whole stack on
+  2026-12-27, dev at 751d308 broke the stream off).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -696,11 +701,11 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 25 invariants of this context (20 aggregate, 5 process) are proved by at least
-  one test (116 test functions, some of them on a MySQL server); checked by
+- **SC-001**: All 26 invariants of this context (21 aggregate, 5 process) are proved by at least
+  one test (118 test functions, some of them on a MySQL server); checked by
   `test_registry.py`. PI-19 is partial: its proofs for coding runs pass and its proof for ordinary
   runs is the strict expected failure of GAP-53.
-- **SC-002**: All 267 required run mutants are killed; checked by
+- **SC-002**: All 270 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model

@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import time
@@ -55,6 +56,7 @@ from src.api.entities_api.services.web_media_selection import (
 )
 from src.api.entities_api.utilities.safe_errors import (
     RUN_ALREADY_EXECUTING,
+    RUN_CANCELLED,
     STREAM_FAILED,
     InsufficientManagedCredit,
     internal_error,
@@ -74,6 +76,14 @@ async def _closing_execution(iterator):
         # Shield explicit generator finalization from that cancellation scope.
         with CancelScope(shield=True):
             await iterator.aclose()
+
+
+def _the_run_was_cancelled() -> bool:
+    """Whether a ``CancelledError`` in the answer is the engine's: it ends a Run that was
+    cancelled this way (INV-RUN-21). A cancellation of this request's own task (its client went
+    away, the process stops) is not: that one goes on."""
+    task = asyncio.current_task()
+    return task is not None and not task.cancelling()
 
 
 #: The headers of an execution's event stream.
@@ -718,6 +728,15 @@ async def completions(
                 if not error_occurred:
                     yield "data: [DONE]\n\n"
 
+            except asyncio.CancelledError:
+                if not _the_run_was_cancelled():
+                    raise
+                yield _frame_chunk(
+                    {"type": "status", "status": "cancelled", "run_id": run_id},
+                    run_id,
+                )
+                yield "data: [DONE]\n\n"
+
             except Exception as e:
                 error_occurred = True
                 logging_utility.error(
@@ -817,6 +836,13 @@ async def completions(
                         f"[{run_id}] Buffered side-effect: type={chunk_type}"
                     )
 
+    except asyncio.CancelledError:
+        if not _the_run_was_cancelled():
+            raise
+        return JSONResponse(
+            status_code=409,
+            content={"detail": RUN_CANCELLED, "code": "run_cancelled"},
+        )
     except Exception as e:
         raise internal_error(
             f"Buffered completion of run {run_id}",

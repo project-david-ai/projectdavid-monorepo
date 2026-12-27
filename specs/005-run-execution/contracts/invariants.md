@@ -11,11 +11,11 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 20 | 0 | 0 | 20 |
+| aggregate | 21 | 0 | 0 | 21 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 24 | 1 | 0 | 25 |
+| **all** | 25 | 1 | 0 | 26 |
 
-116 test functions prove them, 1 open gap touches them (21 closed) and 267 mutants are required to be killed.
+118 test functions prove them, 1 open gap touches them (22 closed) and 270 mutants are required to be killed.
 
 ## Verify
 
@@ -245,6 +245,15 @@ The turns of a Run are counted over all the calls that continue it, in ordinary 
 - Tests: `test_run_execution.py`: `test_a_call_that_continues_a_run_counts_from_the_turns_it_has_taken`
 - Mutants: M-RUN-46
 
+### INV-RUN-21: aggregate Run, enforced
+
+A reply that a cancel of its Run cuts still ends well-formed: a streamed one with a status frame that says cancelled and then [DONE], a buffered one with 409 and the code run_cancelled. A request whose own task is cancelled, as when its client leaves or the process stops, is not answered.
+
+- Code: `apps/core/src/api/entities_api/routers/inference_router.py::_the_run_was_cancelled`
+- Tests: `test_run_execution.py`: `test_a_reply_that_a_cancel_cuts_still_ends_well_formed`, `test_a_request_that_is_itself_cancelled_stays_cancelled`
+- Closed gaps: GAP-238 (medium)
+- Mutants: M-RUN-47 to M-RUN-49
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -297,6 +306,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-167 | medium | INV-RUN-16 | The events stream of an ended Run never ended and read on the event loop | Closed 2026-12-26 (spec 005 T072): a Run that has ended gets one last event named after its status and the stream ends, and every read runs in a worker thread. | `test_run_execution.py::test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop` |
 | GAP-168 | medium | INV-RUN-15 | A research report was not checked on seven of the workers | Closed 2026-12-27 (spec 005 T073): the Default, Hermes, Llama and Ollama workers leave a research report to the engine, which stores it once it has judged it, and the engine refuses a deep research Assistant on any worker that does not (NVIDIA, ServiceNow, vLLM) in fixed words before a model is asked. | `test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run`, `test_run_execution.py::test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once` |
 | GAP-169 | low | INV-RUN-17 | The code of a failed reply was guessed from the words of an exception | Closed 2026-12-27 (spec 005 T075, spec 007 T039): the code comes from the exception's type alone. The engine raises the output limit where a Run ends on cut-off replies, the context builder the exhausted context, the managed transport the confirmed context length, and the provider client the refusal that its status or error code says (401, 403, 404, context_length_exceeded). | `test_run_execution.py::test_a_providers_refusal_carries_the_code_that_its_status_says`, `test_run_execution.py::test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so`, `test_run_execution.py::test_no_code_is_read_off_the_words_of_an_exception` |
+| GAP-238 | medium | INV-RUN-21 | A cancelled Run's reply stream broke off instead of ending | Closed 2026-12-27, found by a run of the whole stack; dev at 751d308 behaves the same. A streamed reply ends with a cancelled status frame and [DONE], a buffered one with 409. | `test_run_execution.py::test_a_reply_that_a_cancel_cuts_still_ends_well_formed`, `test_run_execution.py::test_a_request_that_is_itself_cancelled_stays_cancelled` |
 
 ## Required mutants
 
@@ -347,6 +357,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN-41 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | A cancelled run of the thread counts as active and holds back a run that resumes. | `test_a_finished_run_resumes_once_no_other_run_of_its_thread_is_active` |
 | M-RUN-42 | INV-RUN-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Only a completed run is checked before it resumes; a failed or an expired one is not. | `test_a_finished_run_cannot_resume_beside_an_active_run` |
 | M-RUN-46 | INV-RUN-20 | `apps/core/src/api/entities_api/services/runs_service.py` | A call that continues a chat's Run reads no count and starts again at zero, so the Run's budget of turns is never spent. | `test_a_call_that_continues_a_run_counts_from_the_turns_it_has_taken` |
+| M-RUN-47 | INV-RUN-21 | `apps/core/src/api/entities_api/routers/inference_router.py` | A streamed reply of a cancelled Run breaks off without its end, and the client raises a transport error. | `test_a_reply_that_a_cancel_cuts_still_ends_well_formed` |
+| M-RUN-48 | INV-RUN-21 | `apps/core/src/api/entities_api/routers/inference_router.py` | A buffered reply of a cancelled Run gets no answer at all. | `test_a_reply_that_a_cancel_cuts_still_ends_well_formed` |
+| M-RUN-49 | INV-RUN-21 | `apps/core/src/api/entities_api/routers/inference_router.py` | A request whose client left, or that a stop cancelled, swallows its cancellation and answers on. | `test_a_request_that_is_itself_cancelled_stays_cancelled` |
 | M-PI01-01 | PI-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Run admission no longer checks account quarantine first. | `test_admission_is_fenced_by_account_quarantine_before_anything_else` |
 | M-PI01-02 | PI-01 | `apps/core/src/api/entities_api/services/runs_service.py` | Run admission checks the thread before the account quarantine fence. | `test_admission_is_fenced_by_account_quarantine_before_anything_else` |
 | M-PI12-01 | PI-12 | `apps/core/src/api/entities_api/daemons/purge_expired_runs.py` | Purge deletes a delegated run that owns an execution epoch. | `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations` |

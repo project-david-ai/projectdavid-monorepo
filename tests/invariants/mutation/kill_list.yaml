@@ -1292,6 +1292,30 @@ mutants:
         replace: ""
     tests: [test_run_execution.py::test_a_call_that_continues_a_run_counts_from_the_turns_it_has_taken]
     rationale: A call that continues a chat's Run reads no count and starts again at zero, so the Run's budget of turns is never spent.
+  - id: M-RUN-47
+    invariant: INV-RUN-21
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "                if not _the_run_was_cancelled():\n                    raise\n                yield _frame_chunk(\n"
+        replace: "                if True:\n                    raise\n                yield _frame_chunk(\n"
+    tests: ["test_run_execution.py::test_a_reply_that_a_cancel_cuts_still_ends_well_formed"]
+    rationale: A streamed reply of a cancelled Run breaks off without its end, and the client raises a transport error.
+  - id: M-RUN-48
+    invariant: INV-RUN-21
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "        if not _the_run_was_cancelled():\n            raise\n        return JSONResponse(\n"
+        replace: "        if True:\n            raise\n        return JSONResponse(\n"
+    tests: ["test_run_execution.py::test_a_reply_that_a_cancel_cuts_still_ends_well_formed"]
+    rationale: A buffered reply of a cancelled Run gets no answer at all.
+  - id: M-RUN-49
+    invariant: INV-RUN-21
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "    return task is not None and not task.cancelling()\n"
+        replace: "    return True\n"
+    tests: ["test_run_execution.py::test_a_request_that_is_itself_cancelled_stays_cancelled"]
+    rationale: A request whose client left, or that a stop cancelled, swallows its cancellation and answers on.
   - id: M-PI01-01
     invariant: PI-01
     file: apps/core/src/api/entities_api/services/runs_service.py

@@ -431,6 +431,10 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   (missing). Verified: read. [done 2026-12-27: `OLLAMA_READ_TIMEOUT_SECONDS` (600 by default, for the
   connect and for each wait for more of the answer); INV-RUN-10 says so; `test_run_execution.py`;
   M-RUN10-70, M-RUN10-71]
+- [X] T082 MEDIUM [US3] A cancel that cuts a streamed reply breaks the stream off, so the SDK raises a
+  transport error, and a buffered reply gets no answer (GAP-238; found by a run of the whole stack; dev
+  at 751d308 behaves the same). Done when: a test cancels a reply in both forms and reads a proper end,
+  per FR-027. [done 2026-12-27: INV-RUN-21, `test_run_execution.py`, M-RUN-47 to M-RUN-49]
 
 **Checkpoint (2026-12-26)**: nothing of this phase is built. The catalogue has 17 invariants, 77 test
 functions and 210 required mutants for this context, and one open gap (GAP-53).

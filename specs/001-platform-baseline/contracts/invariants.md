@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 261 | 1 | 0 | 262 |
+| aggregate | 263 | 1 | 0 | 264 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 290 | 2 | 0 | 292 |
+| **all** | 292 | 2 | 0 | 294 |
 
-1580 test functions prove them, 207 gaps are registered (3 open, 204 closed) and 3600 mutants are required to be killed.
+1583 test functions prove them, 209 gaps are registered (3 open, 206 closed) and 3606 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -595,6 +595,15 @@ The turns of a Run are counted over all the calls that continue it, in ordinary 
 - Tests: `test_run_execution.py`: `test_a_call_that_continues_a_run_counts_from_the_turns_it_has_taken`
 - Mutants: M-RUN-46
 
+### INV-RUN-21: aggregate Run, enforced
+
+A reply that a cancel of its Run cuts still ends well-formed: a streamed one with a status frame that says cancelled and then [DONE], a buffered one with 409 and the code run_cancelled. A request whose own task is cancelled, as when its client leaves or the process stops, is not answered.
+
+- Code: `apps/core/src/api/entities_api/routers/inference_router.py::_the_run_was_cancelled`
+- Tests: `test_run_execution.py`: `test_a_reply_that_a_cancel_cuts_still_ends_well_formed`, `test_a_request_that_is_itself_cancelled_stays_cancelled`
+- Closed gaps: GAP-238 (medium)
+- Mutants: M-RUN-47 to M-RUN-49
+
 ## Execution ledger (`ledger`)
 
 Spec: [`006-execution-ledger`](../../../specs/006-execution-ledger/spec.md).
@@ -1134,6 +1143,15 @@ Bytes that an upload left behind can be found and removed: the purge program cou
 - Code: `apps/core/src/api/entities_api/services/orphaned_uploads.py::sweep_orphaned_uploads`, `packages/services/src/projectdavid_services/services/file_service.py::upload_file`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py::sweep_uploads`
 - Tests: `test_knowledge.py`: `test_bytes_that_an_upload_left_behind_are_removed_a_day_later`, `test_the_purge_program_removes_stopped_uploads_only_where_the_operator_says_so`
 - Mutants: M-KNW17-01 to M-KNW17-04
+
+### INV-KNW-18: aggregate File, enforced
+
+With local storage, the files that Core stores can be read by the ingestion worker of the shipped stack and by no other user: they are their writer's and its group's, and the worker, which does not run as root, is a member of that group.
+
+- Code: `packages/services/src/projectdavid_services/storage/local_backend.py::LocalStorageBackend`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`
+- Tests: `test_knowledge.py`: `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does`
+- Closed gaps: GAP-239 (high)
+- Mutants: M-KNW18-01 to M-KNW18-03
 
 ## Tool integration and outbound network (`tooling`)
 
@@ -2641,4 +2659,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 204 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 206 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

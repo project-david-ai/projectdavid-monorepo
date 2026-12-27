@@ -91,6 +91,8 @@ CODE_FILES = (
     "tools/ci/registry.py",
     "packages/common/pyproject.toml",
     "packages/orm/pyproject.toml",
+    # the other copy of the platform stack: its ingestion worker reads the uploads (INV-KNW-18)
+    "packages/platform/docker-compose.yml",
     "packages/platform/pyproject.toml",
     "packages/sdk/pyproject.toml",
     "packages/sdk/requirements.txt",

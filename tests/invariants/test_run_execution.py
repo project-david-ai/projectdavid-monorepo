@@ -85,6 +85,7 @@ class _Worker:
         self.calls = []
         self.gate = None  # an asyncio.Event that holds a call open until a test sets it
         self.says = [{"type": "content", "content": "hello"}]
+        self.cancelled = False  # the engine ends a cancelled Run with a CancelledError
 
     async def process_conversation(self, **kwargs):
         self.calls.append(kwargs)
@@ -92,6 +93,8 @@ class _Worker:
             await self.gate.wait()
         for chunk in self.says:
             yield dict(chunk)
+        if self.cancelled:
+            raise asyncio.CancelledError
 
 
 @pytest.fixture
@@ -1577,3 +1580,54 @@ def test_a_run_whose_ollama_server_goes_silent_fails_with_that_reason(
     assert (seen.run.status, seen.run.error) == ("failed", words)
     assert f"Stream failure: {words}" in seen.said
     assert "h-31" not in seen.said
+
+
+# --- INV-RUN-21 -------------------------------------------------------------------------------
+
+
+@pytest.mark.invariant("INV-RUN-21")
+@pytest.mark.parametrize("stream", [True, False], ids=["streamed", "buffered"])
+def test_a_reply_that_a_cancel_cuts_still_ends_well_formed(route, stream):
+    route.worker.cancelled = True
+
+    async def go():
+        response = await route.ask(stream=stream)
+        if stream:
+            return response, "".join([text async for text in response.body_iterator])
+        return response, response.body
+
+    response, body = asyncio.run(go())
+
+    if stream:
+        frames = [line[6:] for line in body.split("\n") if line.startswith("data: ")]
+        assert frames[-1] == "[DONE]"
+        end = json.loads(frames[-2])
+        assert (end["type"], end["status"], end["run_id"]) == (
+            "status",
+            "cancelled",
+            route.run,
+        )
+        assert "hello" in body
+    else:
+        assert response.status_code == 409
+        assert json.loads(body) == {
+            "detail": "The run was cancelled.",
+            "code": "run_cancelled",
+        }
+    assert _claim(route) is None
+
+
+@pytest.mark.invariant("INV-RUN-21")
+@pytest.mark.parametrize("stream", [True, False], ids=["streamed", "buffered"])
+def test_a_request_that_is_itself_cancelled_stays_cancelled(route, stream):
+    async def go():
+        route.worker.gate = asyncio.Event()
+        first = asyncio.ensure_future(_said(route, stream=stream))
+        await _until(lambda: route.worker.calls)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+
+    asyncio.run(go())
+
+    assert _claim(route) is None
