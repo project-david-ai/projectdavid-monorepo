@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3519 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3520 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1331,6 +1331,7 @@ The list has 3519 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-RUN15-05 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py` | The Llama worker stores its report and completes the Run before the engine judges it. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[llama]` |
 | M-RUN15-06 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py` | The Hermes worker completes a research Run that the engine has not judged. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[hermes]` |
 | M-RUN15-07 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A worker that cannot research answers a research Run as an ordinary one. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[nvidia]` |
+| M-RUN15-08 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py` | The managed GPT-OSS worker asks for a caller's provider key and research fails before a model call. | `test_the_managed_gpt_oss_worker_runs_research_with_cores_credential` |
 | M-RUN14-01 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | The values that a released SDK sends by itself override the Assistant's, or are refused. | `test_a_run_records_what_its_models_are_asked_with` |
 | M-RUN14-02 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A Run records 0.7 and 0.9 whatever its Assistant says. | `test_a_run_records_what_its_models_are_asked_with` |
 | M-RUN14-03 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A setting that Core does not apply is accepted and has no effect. | `test_a_run_setting_that_core_cannot_apply_is_refused[tool_choice]` |

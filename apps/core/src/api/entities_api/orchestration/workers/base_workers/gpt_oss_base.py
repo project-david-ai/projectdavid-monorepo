@@ -18,6 +18,9 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
+from src.api.entities_api.clients.inference_accounting_context import (
+    managed_research_scope_matches,
+)
 
 # --- DEPENDENCIES ---
 from src.api.entities_api.clients.multimodal_utils import (
@@ -239,7 +242,14 @@ class GptOssBaseWorker(
                     raise RuntimeError(
                         "Deep Research requires the caller Project David API key."
                     )
-                if not api_key:
+                # A managed Run carries no provider's key: Core's own credential
+                # and the Run's own admission stand for it.
+                if not api_key and not managed_research_scope_matches(
+                    model=pre_mapped_model,
+                    run_id=run_id,
+                    thread_id=thread_id,
+                    assistant_id=_original_assistant_id,
+                ):
                     raise RuntimeError(
                         "Deep Research requires the caller provider API key."
                     )

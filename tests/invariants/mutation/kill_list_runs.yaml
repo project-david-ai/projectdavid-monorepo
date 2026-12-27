@@ -312,6 +312,15 @@ mutants:
     tests: ["test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run[nvidia]"]
     rationale: A worker that cannot research answers a research Run as an ordinary one.
 
+  - id: M-RUN15-08
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py
+    edits:
+      - find: "                if not api_key and not managed_research_scope_matches(\n"
+        replace: "                if not api_key and managed_research_scope_matches(\n"
+    tests: ["test_run_execution.py::test_the_managed_gpt_oss_worker_runs_research_with_cores_credential"]
+    rationale: The managed GPT-OSS worker asks for a caller's provider key and research fails before a model call.
+
   # ---------------------------------------------------------------- INV-RUN-14: a Run's settings
   - id: M-RUN14-01
     invariant: INV-RUN-14

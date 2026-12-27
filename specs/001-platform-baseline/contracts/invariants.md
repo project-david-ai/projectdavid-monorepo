@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 272 | 2 | 0 | 274 |
 
-1530 test functions prove them, 196 gaps are registered (3 open, 193 closed) and 3519 mutants are required to be killed.
+1531 test functions prove them, 196 gaps are registered (3 open, 193 closed) and 3520 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -549,9 +549,9 @@ Every context that a Run sends its model keeps the thread's first user message (
 A research Run ends with a report that cites pages that its tree read, or fails in fixed words. On every worker the engine judges the report and alone stores it and completes the Run; a worker that cannot run research refuses the Run before a model is asked. A deadline of a research Run closes its research and never cancels the Run: it bounds the wait for the next part of a model's reply or of a tool's work, not the time that the reader of the stream takes.
 
 - Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_research_citation_failure`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::stream`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py::stream`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py::stream`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::stream`, `apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_bounded_tool_calls`, `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas`
-- Tests: `test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research`, `test_run_execution.py::test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once`, `test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run`
+- Tests: `test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research`, `test_run_execution.py::test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once`, `test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run`, `test_run_execution.py::test_the_managed_gpt_oss_worker_runs_research_with_cores_credential`
 - Closed gaps: GAP-165 (medium), GAP-168 (medium)
-- Mutants: M-RUN15-01 to M-RUN15-07
+- Mutants: M-RUN15-01 to M-RUN15-08
 
 ### INV-RUN-14: aggregate Run, enforced
 

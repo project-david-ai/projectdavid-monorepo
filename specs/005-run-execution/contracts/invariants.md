@@ -15,7 +15,7 @@ Aggregates: Run.
 | process | 4 | 1 | 0 | 5 |
 | **all** | 21 | 1 | 0 | 22 |
 
-107 test functions prove them, 1 open gap touches them (21 closed) and 249 mutants are required to be killed.
+108 test functions prove them, 1 open gap touches them (21 closed) and 250 mutants are required to be killed.
 
 ## Verify
 
@@ -199,9 +199,9 @@ Every context that a Run sends its model keeps the thread's first user message (
 A research Run ends with a report that cites pages that its tree read, or fails in fixed words. On every worker the engine judges the report and alone stores it and completes the Run; a worker that cannot run research refuses the Run before a model is asked. A deadline of a research Run closes its research and never cancels the Run: it bounds the wait for the next part of a model's reply or of a tool's work, not the time that the reader of the stream takes.
 
 - Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_research_citation_failure`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::stream`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py::stream`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py::stream`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py::stream`, `apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_bounded_tool_calls`, `apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas`
-- Tests: `test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research`, `test_run_execution.py::test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once`, `test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run`
+- Tests: `test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research`, `test_run_execution.py::test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once`, `test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run`, `test_run_execution.py::test_the_managed_gpt_oss_worker_runs_research_with_cores_credential`
 - Closed gaps: GAP-165 (medium), GAP-168 (medium)
-- Mutants: M-RUN15-01 to M-RUN15-07
+- Mutants: M-RUN15-01 to M-RUN15-08
 
 ### INV-RUN-14: aggregate Run, enforced
 
@@ -496,6 +496,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN15-05 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py` | The Llama worker stores its report and completes the Run before the engine judges it. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[llama]` |
 | M-RUN15-06 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py` | The Hermes worker completes a research Run that the engine has not judged. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[hermes]` |
 | M-RUN15-07 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A worker that cannot research answers a research Run as an ordinary one. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[nvidia]` |
+| M-RUN15-08 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py` | The managed GPT-OSS worker asks for a caller's provider key and research fails before a model call. | `test_the_managed_gpt_oss_worker_runs_research_with_cores_credential` |
 | M-RUN14-01 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | The values that a released SDK sends by itself override the Assistant's, or are refused. | `test_a_run_records_what_its_models_are_asked_with` |
 | M-RUN14-02 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A Run records 0.7 and 0.9 whatever its Assistant says. | `test_a_run_records_what_its_models_are_asked_with` |
 | M-RUN14-03 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A setting that Core does not apply is accepted and has no effect. | `test_a_run_setting_that_core_cannot_apply_is_refused[tool_choice]` |

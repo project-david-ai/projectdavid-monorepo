@@ -441,8 +441,7 @@ invariant of this context covers the story.
    or 12 of a worker), **Then** the role makes one synthesis call without tools (FR-024).
 4. **Given** a synthesis, **Then** the run completes only when its report cites pages that were read; a
    first report that does not gets one correction call, a second fails the run, and so does a run that
-   read no source (FR-024). Met on every worker since 2026-12-27 (INV-RUN-15, T073); the managed
-   GPT-OSS worker cannot run research at all (T076).
+   read no source (FR-024). Met on every worker since 2026-12-27 (INV-RUN-15, T073, T076).
 5. **Given** the first run of a tree is cancelled, **Then** its workers stop at their next turn or
    tool call (FR-023).
 6. **Given** the tool deadline passes while a delegation runs, **Then** the worker's run is cancelled,
@@ -660,8 +659,8 @@ invariant of this context covers the story.
   the run: it bounds the wait for the next part of a model's reply or of a tool's work, not the time that
   the reader of the stream takes. On every worker the engine judges the report and alone stores it and
   completes the run; a worker that cannot run research (NVIDIA, ServiceNow, vLLM) refuses such a run in
-  fixed words before a model is asked. Invariant: INV-RUN-15 (met since 2026-12-27). The managed GPT-OSS
-  worker cannot run research yet: T076. Proof: `apps/core/tests/unit/test_research_contract_v2.py`.
+  fixed words before a model is asked. Invariant: INV-RUN-15 (met since 2026-12-27; the managed GPT-OSS
+  worker runs research with Core's own credential since T076). Proof: `apps/core/tests/unit/test_research_contract_v2.py`.
 - **FR-025** (failure codes and the buffered reply, from dev at e0e16e4): The error frame of a failed
   run MUST carry a code when the failure is one of `insufficient_credit`, `output_limit_exceeded`,
   `context_window_exceeded` or `provider_config_error`, and the code MUST follow from what failed, not

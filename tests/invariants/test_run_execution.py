@@ -1025,3 +1025,71 @@ def test_no_code_is_read_off_the_words_of_an_exception(db, make, monkeypatch):
     assert _errors(seen.said) == [(safe_errors.EMPTY_REPLY, None)]
     for text in ("max_tokens", "(length)", "context_window", "model_length"):
         assert safe_errors.terminal_error_code(RuntimeError(text)) is None, text
+
+
+@pytest.mark.invariant("INV-RUN-15")
+def test_the_managed_gpt_oss_worker_runs_research_with_cores_credential(
+    db, make, monkeypatch, tmp_path
+):
+    """It asked for the caller's provider key, which a managed route never has, so the Run failed
+    before its first model call."""
+    managed = importlib.import_module("test_inference_accounting")
+    read = "https://read.example/page"
+    made = replies.condensing._bundle
+
+    def bundle(*args, **kwargs):
+        research = made(*args, **kwargs)
+        research.assistant.deep_research = True
+        return research
+
+    async def research_control(self, run_id, **kwargs):
+        now = time.time()
+        return {
+            "cancelled": False,
+            "closed": False,
+            "reason": None,
+            "deadline": now + 300,
+            "hard_deadline": now + 510,
+            "evidence": [hashlib.sha256(read.encode()).hexdigest()],
+            "inventory": [],
+        }
+
+    native = importlib.import_module(
+        "src.api.entities_api.services.native_execution_service"
+    )
+    monkeypatch.setattr(
+        native.NativeExecutionService, "research_control", research_control
+    )
+    monkeypatch.setattr(replies.condensing, "_bundle", bundle)
+    # A managed reply is delivered only with the provider's final usage.
+    whole = replies._frames
+    usage = {
+        "prompt_tokens": 90,
+        "completion_tokens": 9,
+        "total_tokens": 99,
+        "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
+        "completion_tokens_details": {"reasoning_tokens": 0},
+    }
+    final = {"id": "resp-1", "object": "chat.completion.chunk", "choices": []}
+    frame = f"data: {json.dumps(final | {'usage': usage})}\n\n"
+    monkeypatch.setattr(
+        replies,
+        "_frames",
+        lambda *args: whole(*args).replace("data: [DONE]", frame + "data: [DONE]"),
+    )
+
+    seen = managed._managed_run(
+        db,
+        make,
+        monkeypatch,
+        tmp_path,
+        model=managed.GPT_OSS,
+        script=[replies.said(f"It is 42, see {read}")] * 8,
+    )
+
+    assert seen.run.status == "completed", seen.run.error
+    assert len(seen.calls) == 2  # the draft, then the synthesis without tools
+    stored = [m.content for m in seen.thread if m.role == "assistant"]
+    assert stored == [f"It is 42, see {read}"]
+    db.expire_all()
+    assert db.get(Run, seen.bundle.run.id).meta_data["delegated_model"] == managed.GPT_OSS
