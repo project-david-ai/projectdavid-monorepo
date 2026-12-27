@@ -11,11 +11,11 @@ Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocation
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 14 | 0 | 0 | 14 |
+| aggregate | 15 | 0 | 0 | 15 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 15 | 0 | 0 | 15 |
+| **all** | 16 | 0 | 0 | 16 |
 
-42 test functions prove them, 0 open gaps touch them (14 closed) and 77 mutants are required to be killed.
+43 test functions prove them, 0 open gaps touch them (14 closed) and 78 mutants are required to be killed.
 
 ## Verify
 
@@ -160,6 +160,14 @@ A tool list of a tenant's server that cannot be used, such as one with duplicate
 - Closed gaps: GAP-230 (low)
 - Mutants: M-TOL14-01
 
+### INV-TOL-15: aggregate WebRead, enforced
+
+A web search goes to the deployment's metasearch service, which takes the words as a parameter: no part of Core builds a search engine's address out of the words of a model.
+
+- Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`
+- Tests: `test_tooling.py::test_core_builds_no_search_engine_address_from_a_models_words`
+- Mutants: M-TOL15-01
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -242,6 +250,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL13-01 | INV-TOL-13 | `apps/core/src/api/entities_api/services/web_reader.py` | The contact follows a redirect to any host. | `test_the_operators_contact_reaches_sec_gov_alone` |
 | M-TOL13-02 | INV-TOL-13 | `apps/core/src/api/entities_api/services/web_egress.py` | The headers chosen for a hop are not applied. | `test_the_operators_contact_reaches_sec_gov_alone` |
 | M-TOL14-01 | INV-TOL-14 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A server's bad list is the platform's 500 again. | `test_a_tool_list_that_cannot_be_used_is_the_servers_fault` |
+| M-TOL15-01 | INV-TOL-15 | `apps/core/src/api/entities_api/services/web_reader.py` | A model's words are put into a search engine's address as they are. | `test_core_builds_no_search_engine_address_from_a_models_words` |
 | M-TOL06-01 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The log holds the words of every web search. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-02 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The HTTP library writes the whole address of each search, with its words, into the log. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-03 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | A search that fails stands in the log with its words. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |

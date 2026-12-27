@@ -11,7 +11,7 @@ A service of the stack, `agent-egress`, that runs Core's API image with its own 
 two kinds of tunnels:
 
 - Core's: every connection of Core whose destination a tenant or a model chooses (MCP calls and
-  discovery, web reads and every request of a page, the SERP read, favicons), on `core.sock`;
+  discovery, web reads and every request of a page, favicons), on `core.sock`;
 - SearxNG's: every request of the metasearch service to its engines, on `search.sock`, through the
   relay in SearxNG's namespace ([network-placement.md](network-placement.md)).
 

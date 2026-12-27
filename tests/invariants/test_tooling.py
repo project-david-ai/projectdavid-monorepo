@@ -191,6 +191,13 @@ def test_a_tool_list_that_cannot_be_used_is_the_servers_fault(
         )
 
 
+@pytest.mark.invariant("INV-TOL-15")
+def test_core_builds_no_search_engine_address_from_a_models_words(code_root):
+    address = re.compile(r"https?://[^\"' ]*(duckduckgo|google|bing)\.[^\"' ]*\?q=\{")
+    for path in sorted((code_root / "apps/core/src").rglob("*.py")):
+        assert not address.search(path.read_text(encoding="utf-8-sig")), path
+
+
 @pytest.mark.invariant("INV-TOL-13")
 def test_the_operators_contact_reaches_sec_gov_alone(monkeypatch):
     from unittest.mock import MagicMock

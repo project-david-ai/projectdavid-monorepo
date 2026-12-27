@@ -8,7 +8,7 @@
 
 Give the platform one outbound gateway module with separate data planes. A new agent egress plane
 carries every connection of Core whose destination a tenant or a model chooses (MCP calls, web
-reads and their requests, the SERP read, favicons): Core keeps its policy and its pinning and opens
+reads and their requests, favicons): Core keeps its policy and its pinning and opens
 each connection as a tunnel through the plane's Unix socket; the plane checks the pinned address
 again for the tunnel's purpose, refuses private destinations with its own routing rules, holds no
 credential, bounds tunnels per owner, per Run and in all, and records each one without its content.

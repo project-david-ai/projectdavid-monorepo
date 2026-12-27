@@ -17,7 +17,7 @@ Tool integration is the anti-corruption layer between tenants, models and the ne
 the outbound network policy (which addresses and origins the platform may reach), tenants' MCP
 server registrations, and the pinned connections the platform opens to them; Run execution
 ([005](../005-run-execution/spec.md)) drives model-directed web reads through it. Its rules are
-the invariants `INV-TOL-01` to `INV-TOL-14` and the process invariant `PI-06` in
+the invariants `INV-TOL-01` to `INV-TOL-15` and the process invariant `PI-06` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_tooling.py`, and INV-TOL-06 and INV-TOL-07 in `test_coding_outside.py`. Where the code
 does not keep a rule, the rule still stands and the shortfall is a registered gap.

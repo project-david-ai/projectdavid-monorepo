@@ -2092,6 +2092,16 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/mcp_registration_service.py::_usable
+  - id: INV-TOL-15
+    kind: aggregate
+    context: tooling
+    aggregate: WebRead
+    rule: >-
+      A web search goes to the deployment's metasearch service, which takes the words as a
+      parameter: no part of Core builds a search engine's address out of the words of a model.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader
   # ------------------------------------------------------------------ training
   - id: INV-TRN-01
     kind: aggregate

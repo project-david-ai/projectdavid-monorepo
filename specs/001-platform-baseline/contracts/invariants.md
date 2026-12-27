@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 252 | 1 | 0 | 253 |
+| aggregate | 253 | 1 | 0 | 254 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 281 | 2 | 0 | 283 |
+| **all** | 282 | 2 | 0 | 284 |
 
-1560 test functions prove them, 204 gaps are registered (3 open, 201 closed) and 3572 mutants are required to be killed.
+1561 test functions prove them, 204 gaps are registered (3 open, 201 closed) and 3573 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1229,6 +1229,14 @@ A tool list of a tenant's server that cannot be used, such as one with duplicate
 - Tests: `test_tooling.py::test_a_tool_list_that_cannot_be_used_is_the_servers_fault`
 - Closed gaps: GAP-230 (low)
 - Mutants: M-TOL14-01
+
+### INV-TOL-15: aggregate WebRead, enforced
+
+A web search goes to the deployment's metasearch service, which takes the words as a parameter: no part of Core builds a search engine's address out of the words of a model.
+
+- Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`
+- Tests: `test_tooling.py::test_core_builds_no_search_engine_address_from_a_models_words`
+- Mutants: M-TOL15-01
 
 ## Training (`training`)
 

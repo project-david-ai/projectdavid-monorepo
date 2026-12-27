@@ -595,3 +595,13 @@ mutants:
     tests:
       - "test_outbound_gateway.py::test_each_owners_refusals_are_counted_apart_and_none_is_lost"
     rationale: "The last refusals of a burst are written nowhere."
+
+  - id: M-TOL15-01
+    invariant: INV-TOL-15
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "    # --- NETWORK LAYER (Remote Only) ---\n"
+        replace: "    async def perform_serp_search(self, query: str) -> str:\n        return await self.read(f\"https://html.duckduckgo.com/html/?q={query}\")\n\n    # --- NETWORK LAYER (Remote Only) ---\n"
+    tests:
+      - "test_tooling.py::test_core_builds_no_search_engine_address_from_a_models_words"
+    rationale: "A model's words are put into a search engine's address as they are."

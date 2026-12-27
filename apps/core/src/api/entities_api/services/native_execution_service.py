@@ -216,8 +216,8 @@ class NativeExecutionService:
       - File retrieval                         (get_file_as_base64_internal_sync,
                                                 get_file_as_base64_internal)
       - Vector store lookups                   (get_vector_store)
-      - Web reading and SERP search            (read_url, scroll_url,
-                                                search_url, serp_search)
+      - Web reading                            (read_url, scroll_url,
+                                                search_url)
 
     All web-reader calls are routed through UniversalWebReader, which offloads
     network I/O to the remote browserless/chromium container so this service
@@ -1403,12 +1403,6 @@ class NativeExecutionService:
         LOG.info("NativeExec ▸ search_url")
         reader = await self._web_reader_for(run_id)
         return await reader.search(url, query)
-
-    async def serp_search(self, query: str, *, run_id: str) -> str:
-        LOG.info("NativeExec ▸ serp_search")
-        reader = await self._web_reader_for(run_id)
-        with agent_egress_run(run_id):
-            return await reader.perform_serp_search(query)
 
     async def reserve_execution_actor(
         self,

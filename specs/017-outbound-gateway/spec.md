@@ -290,7 +290,7 @@ once an untrusted client calls MCP tools.
 
 - **FR-001**: In gateway mode, every connection of Core whose destination a tenant or a model can
   influence (MCP calls and discovery, web reads with their redirects and the page's own requests,
-  the SERP read, which has no caller at e0e16e4, favicons) MUST be opened as a tunnel through the
+  favicons) MUST be opened as a tunnel through the
   agent egress plane's socket, to
   the address that Core's policy pinned, after Core's policy, which is unchanged (`INV-GWY-01`).
 - **FR-002**: The modules of Core that open outbound clients MUST be a closed list, each entry
