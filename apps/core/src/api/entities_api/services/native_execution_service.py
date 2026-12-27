@@ -557,6 +557,7 @@ class NativeExecutionService:
         model: Optional[str] = None,
         *,
         trusted_metadata: bool = False,
+        max_completion_tokens: Optional[int] = None,
     ) -> Any:
         import types
 
@@ -569,6 +570,7 @@ class NativeExecutionService:
             tools=None,
             temperature=None,
             top_p=None,
+            max_completion_tokens=max_completion_tokens,
             tool_resources=None,
             parallel_tool_calls=True,
             response_format="text",

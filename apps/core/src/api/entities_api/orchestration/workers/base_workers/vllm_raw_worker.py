@@ -37,6 +37,7 @@ from src.api.entities_api.orchestration.engine.orchestrator_core import Orchestr
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
 from src.api.entities_api.services.coding_condensation import turn_note
 from src.api.entities_api.services.inference_resolver import InferenceResolver
+from src.api.entities_api.services.run_settings import sampling
 
 load_dotenv()
 LOG = LoggingUtility()
@@ -623,10 +624,8 @@ class VLLMDefaultBaseWorker(
 
             # ── Inference parameters from assistant cache ─────────────────
             _max_tokens = self._completion_budget(model)
-            _temperature = self.assistant_config.get(
-                "temperature", kwargs.get("temperature", 0.6)
-            )
-            _top_p = self.assistant_config.get("top_p", None)
+            _temperature = sampling(self, "temperature", kwargs.get("temperature", 0.6))
+            _top_p = sampling(self, "top_p")
 
             if local_max_model_len:
                 # LOCAL_CONTEXT_ADMISSION_V2

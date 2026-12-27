@@ -11,11 +11,11 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 15 | 0 | 0 | 15 |
+| aggregate | 16 | 0 | 0 | 16 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 19 | 1 | 0 | 20 |
+| **all** | 20 | 1 | 0 | 21 |
 
-96 test functions prove them, 1 open gap touches them (19 closed) and 234 mutants are required to be killed.
+102 test functions prove them, 1 open gap touches them (20 closed) and 243 mutants are required to be killed.
 
 ## Verify
 
@@ -203,6 +203,15 @@ A research Run ends with a report that cites pages that its tree read, or fails 
 - Closed gaps: GAP-165 (medium), GAP-168 (medium)
 - Mutants: M-RUN15-01 to M-RUN15-07
 
+### INV-RUN-14: aggregate Run, enforced
+
+A setting that a Run request sets is applied to the Run's model calls and tools or refused with 422, and the Run records what its models are asked with: temperature and top_p replace the Assistant's, max_completion_tokens caps the completion of each model call, also a research worker's, and file search searches the vector stores of the Run's tool_resources. A value that a released SDK sends by itself is read as not set, and the SDK of this repository sends none.
+
+- Code: `apps/core/src/api/entities_api/services/run_settings.py::run_settings`, `apps/core/src/api/entities_api/services/run_settings.py::sampling`, `apps/core/src/api/entities_api/services/run_settings.py::run_vector_stores`, `apps/core/src/api/entities_api/services/runs_service.py::create_run`, `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_completion_budget`, `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::create_ephemeral_run`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::_resolve_vector_store_ids`, `apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_stream_vllm_raw`, `packages/sdk/src/projectdavid/clients/runs.py::create_run`
+- Tests: `test_run_execution.py::test_a_run_records_what_its_models_are_asked_with`, `test_run_execution.py::test_a_run_setting_that_core_cannot_apply_is_refused`, `test_run_execution.py::test_a_runs_cap_bounds_its_research_workers_too`, `test_run_execution.py::test_a_runs_file_search_searches_the_stores_that_it_records`, `test_run_execution.py::test_every_worker_asks_its_model_with_the_runs_settings`, `test_run_execution.py::test_sampling_is_refused_on_a_model_that_takes_none`
+- Closed gaps: GAP-163 (medium)
+- Mutants: M-RUN14-01 to M-RUN14-09
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -249,6 +258,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-160 | high | INV-RUN-10 | A Run of DeepSeek Flash could never be served and blocked its thread | Closed 2026-12-26 (spec 005 T066): Run admission, the completions route and the selector refuse deepseek-ai/ models with fixed words before anything is written; the DeepSeek handler is no longer routed. 014 T019: no model route leaves the engine's loop. | `test_run_execution.py::test_a_model_that_is_not_served_is_refused_before_anything_runs` |
 | GAP-161 | high | INV-RUN-13 | Two inference requests for one Run both executed it | Closed 2026-12-26 (spec 005 T067 and T074): the route takes a claim of the Run under its row lock, renews it while the request executes and drops it at the end; a second request, and one for an ended Run, is refused with 409 before any model call. | `test_run_execution.py::test_a_second_request_for_a_run_is_refused_before_it_calls_a_model`, `test_run_execution.py::test_a_run_that_has_ended_is_not_executed_again` |
 | GAP-162 | high | PI-19 | A call without a result stayed alone in every later context of its thread | Closed 2026-12-26 (spec 005 T068): the context builder answers every call directly after it, in the fixed words that recovery stores where no result was written, and a delegation that is stopped writes its result. Nothing stored is rewritten. That the legacy truncation may cut through an exchange stays open (GAP-53). | `test_run_execution.py::test_the_context_answers_the_call_that_a_cancelled_run_left_in_its_thread`, `test_run_execution.py::test_each_call_is_answered_once_and_directly_after_the_message_that_made_it`, `test_run_execution.py::test_a_delegation_that_the_research_deadline_stops_records_its_result` |
+| GAP-163 | medium | INV-RUN-14 | A Run's settings were accepted and had no effect | Closed 2026-12-27 (spec 005 T069): services/run_settings.py applies temperature, top_p (every worker), max_completion_tokens (every model call, research workers included) and tool_resources.file_search, refuses with 422 what Core does not do, and reads the released SDKs' fixed values as not set; the SDK sends only what its caller sets. | `test_run_execution.py::test_a_run_setting_that_core_cannot_apply_is_refused`, `test_run_execution.py::test_a_run_records_what_its_models_are_asked_with`, `test_run_execution.py::test_every_worker_asks_its_model_with_the_runs_settings` |
 | GAP-164 | medium | INV-RUN-10 | A buffered reply lost why its Run failed | Closed 2026-12-26 (spec 005 T070 and spec 007 T031): the buffered reply reads content and code, answers 402 with the fixed words for insufficient_credit, else 500 with the words and the code. | `test_run_execution.py::test_a_buffered_reply_says_why_the_run_failed` |
 | GAP-165 | medium | INV-RUN-15 | A research deadline could cancel the Run instead of closing research | Closed 2026-12-27 (spec 005 T071): utilities/deadlines.py awaits each item under the deadline and yields outside it; the tool batch and the model stream both use it, and a TimeoutError of a Run that is no research Run is no longer reported as a research deadline. | `test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research` |
 | GAP-167 | medium | INV-RUN-16 | The events stream of an ended Run never ended and read on the event loop | Closed 2026-12-26 (spec 005 T072): a Run that has ended gets one last event named after its status and the stream ends, and every read runs in a worker thread. | `test_run_execution.py::test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop` |
@@ -476,6 +486,15 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN15-05 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py` | The Llama worker stores its report and completes the Run before the engine judges it. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[llama]` |
 | M-RUN15-06 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py` | The Hermes worker completes a research Run that the engine has not judged. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[hermes]` |
 | M-RUN15-07 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A worker that cannot research answers a research Run as an ordinary one. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[nvidia]` |
+| M-RUN14-01 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | The values that a released SDK sends by itself override the Assistant's, or are refused. | `test_a_run_records_what_its_models_are_asked_with` |
+| M-RUN14-02 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A Run records 0.7 and 0.9 whatever its Assistant says. | `test_a_run_records_what_its_models_are_asked_with` |
+| M-RUN14-03 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A setting that Core does not apply is accepted and has no effect. | `test_a_run_setting_that_core_cannot_apply_is_refused[tool_choice]` |
+| M-RUN14-04 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A managed model is asked with no sampling, so the setting has no effect. | `test_sampling_is_refused_on_a_model_that_takes_none` |
+| M-RUN14-05 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | The workers ask with the Assistant's sampling, not the Run's. | `test_every_worker_asks_its_model_with_the_runs_settings[qwen]` |
+| M-RUN14-06 | INV-RUN-14 | `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py` | A Run's cap on completions bounds no call. | `test_every_worker_asks_its_model_with_the_runs_settings[default]` |
+| M-RUN14-07 | INV-RUN-14 | `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py` | A research worker's calls are not bounded by the cap of the Run it works for. | `test_a_runs_cap_bounds_its_research_workers_too` |
+| M-RUN14-08 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A Run that clears its tool resources searches the Assistant's stores all the same. | `test_a_runs_file_search_searches_the_stores_that_it_records` |
+| M-RUN14-09 | INV-RUN-14 | `apps/core/src/api/entities_api/clients/vllm_raw_stream.py` | The vLLM path drops the Run's top_p. | `test_every_worker_asks_its_model_with_the_runs_settings[vllm]` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

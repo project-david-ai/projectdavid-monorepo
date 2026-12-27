@@ -494,6 +494,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-222 | low | closed 2026-12-26 | III | INV-COD-04 | A thread deleted while its workspace was made left the workspace behind |
 | GAP-165 | medium | closed 2026-12-27 | X | INV-RUN-15 | A research deadline that passed while the client was slow cancelled the Run |
 | GAP-168 | medium | closed 2026-12-27 | X | INV-RUN-15 | A research report was not checked on seven workers: an uncited answer completed the Run |
+| GAP-163 | medium | closed 2026-12-27 | X, XII | INV-RUN-14 | A run's settings were accepted and had no effect |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
@@ -4104,7 +4105,9 @@ destroy versions that an operator keeps on purpose.
   `RunService.create_run` copies none of them into the new run and nothing in Core reads them
   from a run: a caller who sets a cap gets a run whose read model shows `null` (found while
   converging the run context, 2026-12-12). Either store and enforce them or take them off the
-  request model; that is a product decision.
+  request model; that is a product decision. (Decided and closed 2026-12-27 as GAP-163: a cap on
+  completions is stored and applied, the other two are refused unless they are what a released SDK
+  sends by itself.)
 - The run purge daemon makes three passes, and only the first is about expired runs: `queued`
   runs and `pending_action` runs created more than `STUCK_RUN_MAX_AGE_HOURS` (24 hours by
   default) ago are hard-deleted too, behind the same evidence guard (PI-12), and their actions go

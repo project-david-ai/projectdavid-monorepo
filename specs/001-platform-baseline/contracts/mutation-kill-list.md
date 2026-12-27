@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3484 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3493 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1331,6 +1331,15 @@ The list has 3484 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-RUN15-05 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py` | The Llama worker stores its report and completes the Run before the engine judges it. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[llama]` |
 | M-RUN15-06 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py` | The Hermes worker completes a research Run that the engine has not judged. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[hermes]` |
 | M-RUN15-07 | INV-RUN-15 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A worker that cannot research answers a research Run as an ordinary one. | `test_a_research_report_that_cites_nothing_read_never_completes_a_run[nvidia]` |
+| M-RUN14-01 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | The values that a released SDK sends by itself override the Assistant's, or are refused. | `test_a_run_records_what_its_models_are_asked_with` |
+| M-RUN14-02 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A Run records 0.7 and 0.9 whatever its Assistant says. | `test_a_run_records_what_its_models_are_asked_with` |
+| M-RUN14-03 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A setting that Core does not apply is accepted and has no effect. | `test_a_run_setting_that_core_cannot_apply_is_refused[tool_choice]` |
+| M-RUN14-04 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A managed model is asked with no sampling, so the setting has no effect. | `test_sampling_is_refused_on_a_model_that_takes_none` |
+| M-RUN14-05 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | The workers ask with the Assistant's sampling, not the Run's. | `test_every_worker_asks_its_model_with_the_runs_settings[qwen]` |
+| M-RUN14-06 | INV-RUN-14 | `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py` | A Run's cap on completions bounds no call. | `test_every_worker_asks_its_model_with_the_runs_settings[default]` |
+| M-RUN14-07 | INV-RUN-14 | `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py` | A research worker's calls are not bounded by the cap of the Run it works for. | `test_a_runs_cap_bounds_its_research_workers_too` |
+| M-RUN14-08 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A Run that clears its tool resources searches the Assistant's stores all the same. | `test_a_runs_file_search_searches_the_stores_that_it_records` |
+| M-RUN14-09 | INV-RUN-14 | `apps/core/src/api/entities_api/clients/vllm_raw_stream.py` | The vLLM path drops the Run's top_p. | `test_every_worker_asks_its_model_with_the_runs_settings[vllm]` |
 | M-SBX12-01 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Every account's erasure waits for any tenant's open viewer again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-02 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | Any open socket of any owner holds the drain again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-03 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | The drained account's own sandbox is removed from under it. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |

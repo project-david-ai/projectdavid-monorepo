@@ -334,7 +334,7 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   deadline, and tests cover both per FR-022, FR-012 (PI-19) (contradicts). Verified: probe (the cancel and the deadline); read (the purge). [done 2026-12-26: `services/tool_exchanges.py` in the context builder, the stopped
   delegation's result in `delegation_mixin.py`; `test_run_execution.py`; M-PI19-60 to M-PI19-62; GAP-162
   closed. That the legacy truncation may cut an exchange stays GAP-53]
-- [ ] T069 MEDIUM [US1] GAP-163: a run's settings are accepted and have no effect. Admission drops
+- [x] T069 MEDIUM [US1] GAP-163: a run's settings are accepted and have no effect. Admission drops
   `max_completion_tokens`, `max_prompt_tokens` and `tool_choice` (`services/runs_service.py:360-385`) and
   stores `temperature`, `top_p`, `response_format`, `truncation_strategy`, `parallel_tool_calls` and
   `tool_resources`, which no worker reads: the workers take `temperature` and `top_p` from the Assistant
@@ -343,7 +343,11 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   the Assistant says. Done when: each setting is applied or refused with 422 (decide per field), the record
   says what the model was asked with, and the SDK stops sending placeholders (`temperature=1.0`,
   `top_p=1.0`, `tool_choice="none"`) before any of them is honoured per FR-020, proposed INV-RUN-14
-  (partial). Verified: probe (admission; a managed Qwen call), read (the other fields).
+  (partial). Verified: probe (admission; a managed Qwen call), read (the other fields). [done 2026-12-27:
+  `services/run_settings.py` (apply temperature, top_p, max_completion_tokens and the file search
+  stores; refuse the rest; the SDK's fixed values read as not set); the workers, the vLLM client, file
+  search and delegation take them from the run; the SDK sends only what its caller sets; INV-RUN-14,
+  M-RUN14-01 to M-RUN14-09; `test_run_execution.py`; GAP-163 closed]
 - [x] T070 MEDIUM [US2] GAP-164: the buffered reply loses why a run failed. `routers/inference_router.py:733`
   reads `message` or `error` of an error frame, and the engine's frames carry `content` and `code`, so every
   failure of `stream: false` answers 500 `Unknown error`, also a refused credit admission. Done when: the

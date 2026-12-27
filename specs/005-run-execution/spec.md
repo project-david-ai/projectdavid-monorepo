@@ -18,7 +18,7 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-13`, `INV-RUN-15` and `INV-RUN-16`, and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-16`, and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
@@ -619,10 +619,18 @@ invariant of this context covers the story.
   Assistant's for the run (the research supervisor takes its own). An explicit reasoning effort MUST be
   one that the run's model supports (422), an inherited one that is not is dropped, and the effort of a
   call is the request's, else the run's, else the Assistant's, else the model's default
-  ([004](../004-agent-configuration/spec.md), story 4). Every other setting of a run request
-  (`temperature`, `top_p`, `max_completion_tokens`, `max_prompt_tokens`, `tool_choice`,
-  `response_format`, `truncation_strategy`, `parallel_tool_calls`, `tool_resources`) MUST be applied to
-  the run's model calls and tools, or refused. Not met at e0e16e4: T069.
+  ([004](../004-agent-configuration/spec.md), story 4). Every other setting of a run request MUST be
+  applied to the run's model calls and tools, or refused with 422, and the run MUST record what its models
+  are asked with: `temperature` (0 to 2) and `top_p` (0 to 1) replace the Assistant's for the run (refused
+  on a managed model, which takes none); `max_completion_tokens` caps the completion of each model call of
+  the run and of its research workers; `tool_resources.file_search` names the vector stores that file
+  search searches, `{}` none; `tool_choice` `auto`, `response_format` `text` or `auto` and
+  `truncation_strategy` `auto` keep what Core does, and another value is refused, as is
+  `max_prompt_tokens` and another tool resource. A value that the released SDKs send by themselves
+  (`temperature` 1.0, `top_p` 1.0, `tool_choice` `none`, `max_completion_tokens` 1000,
+  `max_prompt_tokens` 500) is read as not set; `parallel_tool_calls` is what Core does, `true`, whatever
+  is sent. Invariant: INV-RUN-14 (met since 2026-12-27). The SDK of this repository no longer sends such
+  values.
 - **FR-021** (a client's tool call, from dev at e0e16e4): For a call of a client's function that the
   Assistant declares, the engine MUST record one Action, send one `tool_call_manifest` frame, set the run
   to `action_required` and end the stream. A call of a function that is not declared is answered with an

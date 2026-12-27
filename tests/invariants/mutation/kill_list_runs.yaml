@@ -311,3 +311,85 @@ mutants:
         replace: "                pass\n"
     tests: ["test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run[nvidia]"]
     rationale: A worker that cannot research answers a research Run as an ordinary one.
+
+  # ---------------------------------------------------------------- INV-RUN-14: a Run's settings
+  - id: M-RUN14-01
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "    if name in SDK_PLACEHOLDERS and value == SDK_PLACEHOLDERS[name]:\n        return None\n"
+        replace: ""
+    tests: [test_run_execution.py::test_a_run_records_what_its_models_are_asked_with]
+    rationale: The values that a released SDK sends by itself override the Assistant's, or are refused.
+
+  - id: M-RUN14-02
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "            settings[name] = getattr(assistant, name, None)\n"
+        replace: "            settings[name] = None\n"
+    tests: [test_run_execution.py::test_a_run_records_what_its_models_are_asked_with]
+    rationale: A Run records 0.7 and 0.9 whatever its Assistant says.
+
+  - id: M-RUN14-03
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "        if value is not None and value not in kept:\n"
+        replace: "        if False:\n"
+    tests: ["test_run_execution.py::test_a_run_setting_that_core_cannot_apply_is_refused[tool_choice]"]
+    rationale: A setting that Core does not apply is accepted and has no effect.
+
+  - id: M-RUN14-04
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "        if model.startswith(\"bedrock/\"):\n"
+        replace: "        if False:\n"
+    tests: [test_run_execution.py::test_sampling_is_refused_on_a_model_that_takes_none]
+    rationale: A managed model is asked with no sampling, so the setting has no effect.
+
+  - id: M-RUN14-05
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "    return value if value is not None else worker.assistant_config.get(name, default)\n"
+        replace: "    return worker.assistant_config.get(name, default)\n"
+    tests: ["test_run_execution.py::test_every_worker_asks_its_model_with_the_runs_settings[qwen]"]
+    rationale: The workers ask with the Assistant's sampling, not the Run's.
+
+  - id: M-RUN14-06
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        if asked is None:\n            return configured\n"
+        replace: "        if True:\n            return configured\n"
+    tests: ["test_run_execution.py::test_every_worker_asks_its_model_with_the_runs_settings[default]"]
+    rationale: A Run's cap on completions bounds no call.
+
+  - id: M-RUN14-07
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py
+    edits:
+      - find: "            **({\"max_completion_tokens\": cap} if cap else {}),\n"
+        replace: ""
+    tests: [test_run_execution.py::test_a_runs_cap_bounds_its_research_workers_too]
+    rationale: A research worker's calls are not bounded by the cap of the Run it works for.
+
+  - id: M-RUN14-08
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "            resources = {**resources, \"file_search\": {\"vector_store_ids\": []}}\n"
+        replace: "            pass\n"
+    tests: [test_run_execution.py::test_a_runs_file_search_searches_the_stores_that_it_records]
+    rationale: A Run that clears its tool resources searches the Assistant's stores all the same.
+
+  - id: M-RUN14-09
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/clients/vllm_raw_stream.py
+    edits:
+      - find: "        sampled = {\"top_p\": top_p} if top_p is not None else {}\n"
+        replace: "        sampled = {}\n"
+    tests: ["test_run_execution.py::test_every_worker_asks_its_model_with_the_runs_settings[vllm]"]
+    rationale: The vLLM path drops the Run's top_p.

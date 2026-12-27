@@ -33,6 +33,7 @@ from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_ma
     get_delegated_model,
 )
 from src.api.entities_api.services.coding_condensation import turn_note
+from src.api.entities_api.services.run_settings import sampling
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
@@ -390,10 +391,8 @@ class GptOssBaseWorker(
                 LOG.info("Inference context: %d messages", len(cleaned_ctx))
 
             _max_tokens = self._completion_budget(model)
-            _temperature = self.assistant_config.get(
-                "temperature", kwargs.get("temperature", 0.6)
-            )
-            _top_p = self.assistant_config.get("top_p", None)
+            _temperature = sampling(self, "temperature", kwargs.get("temperature", 0.6))
+            _top_p = sampling(self, "top_p")
 
             LOG.info(
                 "INFERENCE PARAMS ▸ max_tokens=%s | temperature=%s | top_p=%s",

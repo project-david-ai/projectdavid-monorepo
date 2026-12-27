@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 232 | 1 | 0 | 233 |
+| aggregate | 233 | 1 | 0 | 234 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 261 | 2 | 0 | 263 |
+| **all** | 262 | 2 | 0 | 264 |
 
-1503 test functions prove them, 194 gaps are registered (3 open, 191 closed) and 3484 mutants are required to be killed.
+1509 test functions prove them, 195 gaps are registered (3 open, 192 closed) and 3493 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -552,6 +552,15 @@ A research Run ends with a report that cites pages that its tree read, or fails 
 - Tests: `test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research`, `test_run_execution.py::test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once`, `test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run`
 - Closed gaps: GAP-165 (medium), GAP-168 (medium)
 - Mutants: M-RUN15-01 to M-RUN15-07
+
+### INV-RUN-14: aggregate Run, enforced
+
+A setting that a Run request sets is applied to the Run's model calls and tools or refused with 422, and the Run records what its models are asked with: temperature and top_p replace the Assistant's, max_completion_tokens caps the completion of each model call, also a research worker's, and file search searches the vector stores of the Run's tool_resources. A value that a released SDK sends by itself is read as not set, and the SDK of this repository sends none.
+
+- Code: `apps/core/src/api/entities_api/services/run_settings.py::run_settings`, `apps/core/src/api/entities_api/services/run_settings.py::sampling`, `apps/core/src/api/entities_api/services/run_settings.py::run_vector_stores`, `apps/core/src/api/entities_api/services/runs_service.py::create_run`, `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_completion_budget`, `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::create_ephemeral_run`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::_resolve_vector_store_ids`, `apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_stream_vllm_raw`, `packages/sdk/src/projectdavid/clients/runs.py::create_run`
+- Tests: `test_run_execution.py::test_a_run_records_what_its_models_are_asked_with`, `test_run_execution.py::test_a_run_setting_that_core_cannot_apply_is_refused`, `test_run_execution.py::test_a_runs_cap_bounds_its_research_workers_too`, `test_run_execution.py::test_a_runs_file_search_searches_the_stores_that_it_records`, `test_run_execution.py::test_every_worker_asks_its_model_with_the_runs_settings`, `test_run_execution.py::test_sampling_is_refused_on_a_model_that_takes_none`
+- Closed gaps: GAP-163 (medium)
+- Mutants: M-RUN14-01 to M-RUN14-09
 
 ## Execution ledger (`ledger`)
 
@@ -2396,4 +2405,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 191 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 192 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

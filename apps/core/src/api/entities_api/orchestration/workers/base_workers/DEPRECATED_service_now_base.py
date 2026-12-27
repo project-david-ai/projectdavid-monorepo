@@ -20,6 +20,7 @@ from src.api.entities_api.orchestration.engine.orchestrator_core import Orchestr
 # --- MIXINS ---
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
 from src.api.entities_api.services.coding_condensation import turn_note
+from src.api.entities_api.services.run_settings import sampling
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
@@ -179,8 +180,15 @@ class ServiceNowBaseWorker(
             raw_stream = client.stream_chat_completion(
                 messages=ctx,
                 model=model,
-                max_tokens=10000,
-                temperature=kwargs.get("temperature", 0.6),
+                max_tokens=min(self._completion_budget(model) or 10000, 10000),
+                temperature=sampling(
+                    self, "temperature", kwargs.get("temperature", 0.6)
+                ),
+                **(
+                    {"top_p": sampling(self, "top_p")}
+                    if sampling(self, "top_p") is not None
+                    else {}
+                ),
                 stream=True,
             )
 

@@ -28,6 +28,7 @@ from src.api.entities_api.services.run_metadata_policy import (
     reject_engine_owned_fields,
     reject_engine_owned_metadata,
 )
+from src.api.entities_api.services.run_settings import run_settings
 from src.api.entities_api.services.threads_service import ThreadService
 from src.api.entities_api.services.unserved_models import unserved_reason
 
@@ -150,7 +151,7 @@ class RunService:
             started_at=self._to_epoch(r.started_at),
             status=(r.status.value if hasattr(r.status, "value") else r.status),
             thread_id=r.thread_id,
-            tool_choice=r.tool_choice or "none",
+            tool_choice=r.tool_choice or "auto",
             tools=(r.tools if r.tools is not None else []),
             truncation_strategy=raw_truncation,
             # Legacy Run.usage is not authoritative. Only authenticated
@@ -310,24 +311,6 @@ class RunService:
                     status_code=422, detail=coding_tool.TEXT_NO_RESEARCH
                 )
 
-            # Resolve tool resources using the same precedence.
-            # None means inherit; {} explicitly clears resources.
-            resources_override = getattr(run_data, "tool_resources", None)
-            effective_tool_resources = (
-                resources_override
-                if resources_override is not None
-                else (assistant.tool_resources or {})
-            )
-
-            ts_value = "auto"
-            if (
-                hasattr(run_data, "truncation_strategy")
-                and run_data.truncation_strategy
-            ):
-                ts_value = getattr(
-                    run_data.truncation_strategy, "value", run_data.truncation_strategy
-                )
-
             # Resolve exactly once. An explicit blank override is invalid;
             # it must not silently fall back to the Assistant.
             requested_model = getattr(run_data, "model", None)
@@ -366,6 +349,8 @@ class RunService:
                 except ValueError:
                     effective_reasoning_effort = None
 
+            settings = run_settings(run_data, assistant, model=effective_model)
+
             new_run = Run(
                 id=UtilsInterface.IdentifierService.generate_run_id(),
                 user_id=user_id,
@@ -376,18 +361,13 @@ class RunService:
                 reasoning_effort=effective_reasoning_effort,
                 instructions=run_data.instructions,
                 tools=effective_tools,
-                temperature=getattr(run_data, "temperature", assistant.temperature),
-                top_p=getattr(run_data, "top_p", assistant.top_p),
                 max_turns=assistant.max_turns,
                 agent_mode=assistant.agent_mode,
                 meta_data=run_data.meta_data or {},
-                tool_resources=effective_tool_resources,
+                **settings,
                 created_at=int(time.time()),
                 expires_at=int(time.time() + 3600),
                 object="thread.run",
-                parallel_tool_calls=getattr(run_data, "parallel_tool_calls", True),
-                response_format=getattr(run_data, "response_format", "text"),
-                truncation_strategy=ts_value,
             )
 
             db.add(new_run)

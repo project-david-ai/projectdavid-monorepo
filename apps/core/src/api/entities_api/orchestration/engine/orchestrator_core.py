@@ -954,6 +954,8 @@ class OrchestratorCore(
         # The context builder resolves the effective role after the provider
         # has loaded the Assistant. Keep the turn policy request-scoped.
         self._research_turn_number = None
+        # The Run's own settings, as its admission recorded them (INV-RUN-14).
+        self._run_settings = {}
         self._research_turn_ceiling = max_turns
         self._research_turn_state_loaded = False
         self._research_turn_state_persisted = False
@@ -1012,6 +1014,15 @@ class OrchestratorCore(
                 None,
             )
             self._research_turn_state_loaded = True
+            self._run_settings = {
+                name: getattr(persisted_run, name, None)
+                for name in (
+                    "temperature",
+                    "top_p",
+                    "max_completion_tokens",
+                    "tool_resources",
+                )
+            }
 
         except Exception as lifecycle_exc:
             LOG.warning(

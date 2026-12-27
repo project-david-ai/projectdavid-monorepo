@@ -19,11 +19,12 @@ import threading
 import time
 from contextlib import aclosing
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import HTTPException
 from projectdavid_orm import Message, Run, User
+from projectdavid_common import ValidationInterface
 from projectdavid_orm.enums import StatusEnum
 from redis import Redis
 
@@ -32,8 +33,14 @@ from src.api.entities_api.orchestration.mixins.delegation_mixin import (
     TEXT_DELEGATION_STOPPED,
     DelegationMixin,
 )
+from src.api.entities_api.orchestration.mixins.file_search_mixin import (
+    FileSearchMixin,
+)
 from src.api.entities_api.services import run_claim
 from src.api.entities_api.services.api_key_service import ApiKeyService
+from src.api.entities_api.services.native_execution_service import (
+    NativeExecutionService,
+)
 from src.api.entities_api.services.run_metadata_policy import EXECUTION_CLAIM_KEY
 from src.api.entities_api.services.runs_service import RunService
 from src.api.entities_api.services.tool_exchanges import complete_tool_exchanges
@@ -55,6 +62,7 @@ from test_coding_condensation import (
 )
 
 ROUTER = "src.api.entities_api.routers.inference_router"
+validator = ValidationInterface()
 
 
 class _Worker:
@@ -774,3 +782,176 @@ def test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once(
     stored = [m.content for m in seen.thread if m.role == "assistant"]
     assert stored == [f"It is 42, see {read}"]
     assert replies.model_calls._words(seen.said) == f"It is 42, see {read}"
+
+
+# --- INV-RUN-14: a Run's own settings are applied or refused -------------------------------------
+
+
+def _admit(db, make, *, model="together-ai/some-lab/coder-1", assistant_of=None, **asked):
+    owner = make.user()
+    thread = make.thread(owner)
+    assistant = make.assistant(owner, model=model)
+    for name, value in (assistant_of or {}).items():
+        setattr(assistant, name, value)
+    db.commit()
+    request = validator.RunCreate(
+        id="run_chosen_by_client",
+        assistant_id=assistant.id,
+        thread_id=thread.id,
+        created_at=0,
+        expires_at=0,
+        **asked,
+    )
+    created = RunService().create_run(request, user_id=owner.id)
+    db.expire_all()
+    return db.get(Run, created.id), created
+
+
+def _refused(db, make, **kwargs):
+    before = db.query(Run).count()
+    with pytest.raises(HTTPException) as refusal:
+        _admit(db, make, **kwargs)
+    assert refusal.value.status_code == 422
+    assert db.query(Run).count() == before
+    return refusal.value.detail
+
+
+@pytest.mark.invariant("INV-RUN-14")
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"max_prompt_tokens": 2000},
+        {"tool_choice": "required"},
+        {"response_format": "json_object"},
+        {"truncation_strategy": "disabled"},
+        {"tool_resources": {"code_interpreter": {"file_ids": ["file_x"]}}},
+        {"temperature": 3.0},
+        {"top_p": -0.1},
+        {"max_completion_tokens": 0},
+    ],
+    ids=lambda asked: next(iter(asked)),
+)
+def test_a_run_setting_that_core_cannot_apply_is_refused(db, make, asked):
+    """Each was accepted and had no effect."""
+    assert next(iter(asked)) in _refused(db, make, **asked)
+
+
+@pytest.mark.invariant("INV-RUN-14")
+@pytest.mark.parametrize("name", ["temperature", "top_p"])
+def test_sampling_is_refused_on_a_model_that_takes_none(db, make, name):
+    model = "bedrock/qwen.qwen3-next-80b-a3b"
+
+    assert name in _refused(db, make, model=model, **{name: 0.2})
+
+
+@pytest.mark.invariant("INV-RUN-14")
+def test_a_run_records_what_its_models_are_asked_with(db, make):
+    """It recorded 0.7 and 0.9 whatever the Assistant said, and a cap that nothing applied."""
+    own = {"temperature": 0.4, "top_p": 0.8}
+
+    # what the released SDKs send whether or not their caller set it
+    row, read = _admit(
+        db,
+        make,
+        assistant_of=own,
+        temperature=1.0,
+        top_p=1.0,
+        tool_choice="none",
+        max_completion_tokens=1000,
+        max_prompt_tokens=500,
+        parallel_tool_calls=False,
+    )
+
+    assert (row.temperature, row.top_p) == (0.4, 0.8)
+    assert (row.max_completion_tokens, row.max_prompt_tokens) == (None, None)
+    assert (row.tool_choice, row.parallel_tool_calls) == ("auto", True)
+    assert (read.temperature, read.tool_choice) == (0.4, "auto")
+
+    row, _ = _admit(db, make, assistant_of=own)  # nothing named: the Assistant's
+    assert (row.temperature, row.top_p) == (0.4, 0.8)
+
+    row, read = _admit(
+        db, make, assistant_of=own, temperature=0.2, max_completion_tokens=64
+    )
+    assert (row.temperature, row.top_p, row.max_completion_tokens) == (0.2, 0.8, 64)
+    assert read.max_completion_tokens == 64
+
+
+@pytest.mark.invariant("INV-RUN-14")
+@pytest.mark.parametrize("kind", sorted(replies.MODELS))
+def test_every_worker_asks_its_model_with_the_runs_settings(
+    db, make, monkeypatch, kind
+):
+    """The workers took the Assistant's sampling and asked for the model's own cap, so a caller
+    could not bound what a Run costs."""
+    made = replies.condensing._bundle
+
+    def bundle(*args, **kwargs):
+        own = made(*args, **kwargs)
+        own.run.temperature, own.run.top_p = 0.3, 0.5
+        own.run.max_completion_tokens = 64
+        return own
+
+    monkeypatch.setattr(replies.condensing, "_bundle", bundle)
+
+    seen = replies.play(db, make, monkeypatch, kind, [], coding=False)
+
+    body = seen.calls[0]
+    options = body.get("options") or body
+    sent = {
+        "temperature": options.get("temperature"),
+        "top_p": options.get("top_p"),
+        "cap": options.get("max_tokens")
+        or options.get("max_completion_tokens")
+        or options.get("num_predict"),
+    }
+    assert sent == {"temperature": 0.3, "top_p": 0.5, "cap": 64}
+
+
+@pytest.mark.invariant("INV-RUN-14")
+def test_a_runs_file_search_searches_the_stores_that_it_records(db, make):
+    """``tool_resources`` were stored and read by nothing."""
+    own = {"file_search": {"vector_store_ids": ["vs_own"]}}
+    named = {"file_search": {"vector_store_ids": ["vs_run"]}}
+    cases = [
+        ({}, own),
+        ({"tool_resources": named}, named),
+        ({"tool_resources": {}}, {"file_search": {"vector_store_ids": []}}),
+    ]
+    for asked, recorded in cases:
+        row, _ = _admit(db, make, assistant_of={"tool_resources": own}, **asked)
+        assert row.tool_resources == recorded
+
+        searched = asyncio.run(
+            FileSearchMixin._resolve_vector_store_ids(
+                SimpleNamespace(
+                    _run_settings={"tool_resources": row.tool_resources},
+                    assistant_cache=SimpleNamespace(
+                        retrieve=AsyncMock(return_value={"tool_resources": own})
+                    ),
+                ),
+                row.assistant_id,
+            )
+        )
+
+        assert searched == recorded["file_search"]["vector_store_ids"]
+    malformed = {"file_search": {"vector_store_ids": "vs_run"}}
+    assert "tool_resources" in _refused(db, make, tool_resources=malformed)
+
+
+@pytest.mark.invariant("INV-RUN-14")
+def test_a_runs_cap_bounds_its_research_workers_too(db, make):
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    supervisor = SimpleNamespace(
+        _batfish_owner_user_id=owner.id,
+        _run_settings={"max_completion_tokens": 64},
+        _native_exec=NativeExecutionService(),
+    )
+
+    child = asyncio.run(
+        DelegationMixin.create_ephemeral_run(supervisor, assistant.id, thread.id)
+    )
+
+    db.expire_all()
+    assert db.get(Run, child.id).max_completion_tokens == 64
