@@ -317,8 +317,9 @@ def get_vector_store(
     description=(
         "Deletes a vector store.\n\n"
         "- **Soft-delete** (default, `permanent=false`) → stamps `deleted_at` and sets "
-        "`status=deleted`. The DB record and Qdrant collection are preserved and can be "
-        "restored. The store becomes invisible to all normal read/write paths immediately.\n\n"
+        "`status=deleted`. The store becomes invisible to all normal read/write paths "
+        "immediately. No route restores it: its record and Qdrant collection are destroyed "
+        "after a grace period (48 hours by default).\n\n"
         "- **Hard-delete** (`permanent=true`) → permanently destroys the DB record and the "
         "backing Qdrant collection. Irreversible deletion intent is committed before "
         "collection cleanup; failed cleanup is retried against the hidden store."

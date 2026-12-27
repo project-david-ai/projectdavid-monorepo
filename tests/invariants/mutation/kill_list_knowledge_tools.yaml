@@ -627,3 +627,13 @@ mutants:
     tests:
       - "test_iam.py::test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_one"
     rationale: "Anyone learns which tool invocations exist: the record is looked up before the administrator check."
+
+  - id: M-KNW14-01
+    invariant: INV-KNW-14
+    file: apps/core/src/api/entities_api/routers/vectors_router.py
+    edits:
+      - find: "immediately. No route restores it: its record and Qdrant collection are destroyed "
+        replace: "immediately and can be restored. Its record and Qdrant collection are destroyed "
+    tests:
+      - "test_knowledge.py::test_no_published_text_promises_to_restore_a_deleted_store_or_file"
+    rationale: "A tenant is told that a deleted store can be restored; it is destroyed and nothing restores it."

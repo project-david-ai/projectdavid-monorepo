@@ -20,7 +20,7 @@ that index them and the ingestion pipeline between the two. It takes the owner a
 fence from Identity and access ([002](../002-identity-access/spec.md)), supplies attachments to
 Conversation ([003](../003-conversation/spec.md)) and retrieval to Run execution
 ([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-KNW-01` to
-`INV-KNW-13` and the process invariants `PI-08` and `PI-10` in
+`INV-KNW-14` and the process invariants `PI-08` and `PI-10` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_knowledge.py`. Where the code does not keep a rule, the rule still stands
 and the shortfall is a registered gap. The requirements FR-008 to FR-019 and the gap ids GAP-180
@@ -230,8 +230,8 @@ funded metering, and account erasure settles the storage account first.
   and GAP-18, the same pattern in Core's own routers, services and engine, was closed on
   2026-12-12 (the Samba clients of Core and of the services package list the class of a failed
   connection attempt and no longer its text).
-- A soft delete of a vector store says that it can be restored; no route restores it, and the
-  store is destroyed after 48 hours.
+- A soft delete of a file or vector store cannot be undone: no route restores one, it is destroyed
+  after 48 hours, and what the platform publishes about it says so (INV-KNW-14).
 - An enrolled owner whose funds run out gets 402 where the billing service refuses new growth, and
   503 from a search and from the funding check that runs before a write. A document that such an
   owner is ingesting is embedded on each of the three attempts and then fails with the generic

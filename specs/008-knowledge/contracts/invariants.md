@@ -11,11 +11,11 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 13 | 0 | 0 | 13 |
+| aggregate | 14 | 0 | 0 | 14 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 15 | 0 | 0 | 15 |
+| **all** | 16 | 0 | 0 | 16 |
 
-33 test functions prove them, 0 open gaps touch them (10 closed) and 56 mutants are required to be killed.
+34 test functions prove them, 0 open gaps touch them (10 closed) and 57 mutants are required to be killed.
 
 ## Verify
 
@@ -161,6 +161,14 @@ What one owner stores is bounded and a read does not take its size into memory: 
 - Closed gaps: GAP-186 (medium)
 - Mutants: M-KNW13-01 to M-KNW13-04
 
+### INV-KNW-14: aggregate VectorStore, enforced
+
+What the platform publishes about a deletion is true: no route restores a soft-deleted vector store or file, both are destroyed after the grace period, and neither the published API description nor the purge programs say that a restore is possible.
+
+- Code: `apps/core/src/api/entities_api/routers/vectors_router.py::delete_vector_store`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_vector_stores.py`
+- Tests: `test_knowledge.py::test_no_published_text_promises_to_restore_a_deleted_store_or_file`
+- Mutants: M-KNW14-01
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -242,5 +250,6 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW13-02 | INV-KNW-13 | `apps/core/src/api/entities_api/routers/vectors_router.py` | An owner creates any number of collections. | `test_what_one_owner_stores_is_bounded` |
 | M-KNW13-03 | INV-KNW-13 | `apps/core/src/api/entities_api/routers/files_router.py` | One request holds a large file and its text in memory. | `test_what_one_owner_stores_is_bounded` |
 | M-KNW13-04 | INV-KNW-13 | `packages/services/src/projectdavid_services/services/file_service.py` | A download holds the whole object in memory. | `test_a_download_reads_the_object_as_it_sends_it` |
+| M-KNW14-01 | INV-KNW-14 | `apps/core/src/api/entities_api/routers/vectors_router.py` | A tenant is told that a deleted store can be restored; it is destroyed and nothing restores it. | `test_no_published_text_promises_to_restore_a_deleted_store_or_file` |
 | M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |

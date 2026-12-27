@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3575 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3576 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1055,6 +1055,7 @@ The list has 3575 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-TOL15-01 | INV-TOL-15 | `apps/core/src/api/entities_api/services/web_reader.py` | A model's words are put into a search engine's address as they are. | `test_core_builds_no_search_engine_address_from_a_models_words` |
 | M-TOL16-01 | INV-TOL-16 | `packages/platform/projectdavid_platform/.env.example` | An operator does not learn that reads of sec.gov wait for a contact address. | `test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file` |
 | M-IAM-90 | INV-IAM-08 | `apps/core/src/api/entities_api/routers/tool_invocations_router.py` | Anyone learns which tool invocations exist: the record is looked up before the administrator check. | `test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_one` |
+| M-KNW14-01 | INV-KNW-14 | `apps/core/src/api/entities_api/routers/vectors_router.py` | A tenant is told that a deleted store can be restored; it is destroyed and nothing restores it. | `test_no_published_text_promises_to_restore_a_deleted_store_or_file` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |

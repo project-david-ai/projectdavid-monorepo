@@ -1889,6 +1889,19 @@ invariants:
       - packages/services/src/projectdavid_services/services/file_service.py::get_file_with_metadata
       - apps/core/src/api/entities_api/routers/vectors_router.py::create_vector_store
       - apps/core/src/api/entities_api/routers/files_router.py::get_file_as_base64
+  - id: INV-KNW-14
+    kind: aggregate
+    context: knowledge
+    aggregate: VectorStore
+    rule: >-
+      What the platform publishes about a deletion is true: no route restores a soft-deleted
+      vector store or file, both are destroyed after the grace period, and neither the published
+      API description nor the purge programs say that a restore is possible.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/vectors_router.py::delete_vector_store
+      - apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py
+      - apps/core/src/api/entities_api/daemons/purge_soft_deleted_vector_stores.py
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate

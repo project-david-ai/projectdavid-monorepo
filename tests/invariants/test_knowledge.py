@@ -1367,3 +1367,18 @@ def test_no_shipped_proxy_writes_a_download_link_to_its_access_log(code_root):
                 table = re.search(rf"map \$uri {named} \{{([^}}]*)\}}", text)
                 assert table, path
                 assert re.search(r"/v1/files/download\s+0;", table.group(1)), path
+
+
+@pytest.mark.invariant("INV-KNW-14")
+def test_no_published_text_promises_to_restore_a_deleted_store_or_file(code_root):
+    """A tenant who deletes is not told that it can be undone: nothing restores."""
+    app = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
+    paths = app.openapi()["paths"]
+    assert not [path for path in paths if "restore" in path]
+    told = paths["/v1/vector-stores/{vector_store_id}"]["delete"]["description"]
+    assert "No route restores it" in told
+    daemons = code_root / "apps/core/src/api/entities_api/daemons"
+    for name in ("purge_soft_deleted_files.py", "purge_soft_deleted_vector_stores.py"):
+        text = " ".join((daemons / name).read_text().split())
+        assert "No route restores a deleted" in text, name
+        assert "restore is possible" not in text, name

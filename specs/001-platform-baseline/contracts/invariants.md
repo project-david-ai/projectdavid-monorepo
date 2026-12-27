@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 254 | 1 | 0 | 255 |
+| aggregate | 255 | 1 | 0 | 256 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 283 | 2 | 0 | 285 |
+| **all** | 284 | 2 | 0 | 286 |
 
-1562 test functions prove them, 204 gaps are registered (3 open, 201 closed) and 3575 mutants are required to be killed.
+1563 test functions prove them, 204 gaps are registered (3 open, 201 closed) and 3576 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1093,6 +1093,14 @@ What one owner stores is bounded and a read does not take its size into memory: 
 - Tests: `test_knowledge.py::test_a_download_reads_the_object_as_it_sends_it`, `test_knowledge.py::test_what_one_owner_stores_is_bounded`
 - Closed gaps: GAP-186 (medium)
 - Mutants: M-KNW13-01 to M-KNW13-04
+
+### INV-KNW-14: aggregate VectorStore, enforced
+
+What the platform publishes about a deletion is true: no route restores a soft-deleted vector store or file, both are destroyed after the grace period, and neither the published API description nor the purge programs say that a restore is possible.
+
+- Code: `apps/core/src/api/entities_api/routers/vectors_router.py::delete_vector_store`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_vector_stores.py`
+- Tests: `test_knowledge.py::test_no_published_text_promises_to_restore_a_deleted_store_or_file`
+- Mutants: M-KNW14-01
 
 ## Tool integration and outbound network (`tooling`)
 

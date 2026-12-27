@@ -7,7 +7,7 @@ Hard-purges File records that have been soft-deleted (deleted_at IS NOT NULL)
 and whose grace period has elapsed.
 
 Soft-delete stamps deleted_at but preserves the physical Samba bytes and the
-DB row so that a restore is possible within the grace window.  This daemon
+DB row for the grace window.  No route restores a deleted file.  This daemon
 is what actually performs the final irreversible destruction once the window
 has closed.
 

@@ -8,7 +8,7 @@ and whose grace period has elapsed, or whose permanent deletion intent was
 already committed.
 
 Soft-delete stamps deleted_at and sets status=deleted but intentionally preserves
-the Qdrant collection so that a restore is possible within the grace window.  This
+the Qdrant collection for the grace window.  No route restores a deleted store.  This
 daemon performs the final irreversible destruction once that window closes.
 
 Deletion order:
