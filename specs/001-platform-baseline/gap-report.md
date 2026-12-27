@@ -4335,7 +4335,7 @@ counted its own cleanup as failed. A tracked stream is now closed by one of the 
 
 ## What was verified and what was not
 
-- **Verified offline** (2026-12-27): 3731 invariant test cases against the real production code (298
+- **Verified offline** (2026-12-27): 3732 invariant test cases against the real production code (298
   invariants, 18 contexts), 3641 required mutants, registry checks for catalogue, markers, kill
   list, closed gaps and rendered contracts. 224 of the cases and 45 of the mutants need a MySQL server
   on the same machine. Earlier measurements: about 13 minutes and 2 minutes for those, and about 2 to 13
