@@ -1742,6 +1742,27 @@ def test_each_family_is_asked_for_a_summary_as_for_its_other_replies(
     assert managed.billing.count("admit") == managed.billing.count("settle") == 2
 
 
+@pytest.mark.invariant("INV-COD-13")
+def test_a_summary_with_less_output_is_asked_for_in_fewer_words(
+    db, make, managed, monkeypatch
+):
+    """A summary that is cut off is none and is paid for all the same, so the words that are
+    asked for follow the output that the summary may take."""
+    monkeypatch.setenv("CODING_SUMMARY_MAX_TOKENS", "2048")
+    script = [lambda body: _answer([*_turn(SUMMED), _delta({}, "stop"), _usage(body)])]
+    seen = _play(db, make, monkeypatch, managed, script, family="qwen")
+    for turn in range(SUMMARIES["qwen"][0]):
+        condensing._store_command(db, seen.bundle, turn)
+
+    client = seen.go()
+
+    assert _run(db, seen).status == "completed", client
+    asked, _ = seen.calls
+    assert _is_summary(asked)
+    assert asked["max_completion_tokens"] == 2_048
+    assert asked["messages"][0]["content"].endswith("in at most 750 words.")
+
+
 def _condensed(db, make, managed, monkeypatch, *, summaries, steps, first=None):
     """A Run whose stored history passes the start of condensation and that adds as much again and
     again. ``summaries``: whether each call for a summary, in order, gets one; the last holds for
