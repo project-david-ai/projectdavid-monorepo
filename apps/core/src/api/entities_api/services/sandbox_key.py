@@ -6,7 +6,10 @@ Without it both sides use the administrator's key, as before.
 """
 
 import hmac
+import logging
 import os
+
+log = logging.getLogger(__name__)
 
 #: The internal routes answer on the API's public port: a shorter key could be guessed there.
 MINIMUM_LENGTH = 32
@@ -15,7 +18,13 @@ MINIMUM_LENGTH = 32
 def service_key() -> str:
     """``SANDBOX_SERVICE_KEY``, or an empty string when none that is long enough is set."""
     key = os.getenv("SANDBOX_SERVICE_KEY", "")
-    return key if len(key) >= MINIMUM_LENGTH else ""
+    if key and len(key) < MINIMUM_LENGTH:
+        log.warning(
+            "SANDBOX_SERVICE_KEY is shorter than %s characters and is not used.",
+            MINIMUM_LENGTH,
+        )
+        return ""
+    return key
 
 
 def key_for_sandbox() -> str:

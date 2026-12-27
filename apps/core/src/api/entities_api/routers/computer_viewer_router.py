@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 
 import jwt
 import websockets
-from fastapi import APIRouter, Query, WebSocket, status
+from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect, status
 from projectdavid_common import UtilsInterface
 
 router = APIRouter()
@@ -119,5 +119,5 @@ async def watch_computer(
             del _watching[owner]
         try:
             await websocket.close()
-        except RuntimeError:
+        except (RuntimeError, WebSocketDisconnect):
             pass  # the viewer has gone

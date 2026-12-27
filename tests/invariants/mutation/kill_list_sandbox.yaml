@@ -453,8 +453,8 @@ mutants:
     invariant: INV-SBX-17
     file: apps/core/src/api/entities_api/services/sandbox_key.py
     edits:
-      - find: "    return key if len(key) >= MINIMUM_LENGTH else \"\"\n"
-        replace: "    return key\n"
+      - find: "    if key and len(key) < MINIMUM_LENGTH:\n"
+        replace: "    if False:\n"
     tests: [test_sandbox.py::test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else]
     rationale: A key that can be guessed opens the sandbox routes on the public port.
 
