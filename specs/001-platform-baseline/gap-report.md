@@ -496,6 +496,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-168 | medium | closed 2026-12-27 | X | INV-RUN-15 | A research report was not checked on seven workers: an uncited answer completed the Run |
 | GAP-163 | medium | closed 2026-12-27 | X, XII | INV-RUN-14 | A run's settings were accepted and had no effect |
 | GAP-169 | low | closed 2026-12-27 | VII | INV-RUN-17 | A failure's code was guessed from the words of an exception, and three of the four codes had no raiser |
+| GAP-176 | low | closed 2026-12-27 | VII | INV-INF-16 | Kimi was sent high where a caller of Anthropic's dialect asked for xhigh or max |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |

@@ -807,3 +807,13 @@ mutants:
         replace: "    except ZeroDivisionError as exc:\n        raise ModelServerSilent(\n"
     tests: ["test_run_execution.py::test_a_run_whose_ollama_server_goes_silent_fails_with_that_reason"]
     rationale: A silent server fails the Run as an internal error, with no reason.
+
+  # ------------------------------------------------------- INV-INF-16: efforts of the dialect
+  - id: M-INF16-70
+    invariant: INV-INF-16
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        and request.reasoning_effort not in entry.efforts()\n    ):\n        request.reasoning_effort = \"high\"\n"
+        replace: "    ):\n        request.reasoning_effort = \"high\"\n"
+    tests: ["test_openai_compat.py::test_a_model_that_takes_the_highest_efforts_is_sent_them"]
+    rationale: Kimi is sent high where its caller asked for xhigh or max.

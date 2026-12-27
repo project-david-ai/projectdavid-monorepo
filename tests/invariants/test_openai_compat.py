@@ -4228,3 +4228,23 @@ def test_a_model_that_lists_no_efforts_takes_the_plain_three(world):
     assert set(efforts[kimi]) == {"none", "low", "medium", "high", "xhigh", "max"}
     # Kimi is not refused it (its provider is not stood up in this world)
     assert _complete(world, model=kimi, reasoning_effort="max").status_code != 400
+
+
+@pytest.mark.invariant("INV-INF-16")
+def test_a_model_that_takes_the_highest_efforts_is_sent_them(claude, monkeypatch):
+    """Kimi was sent ``high`` where a caller of Anthropic's dialect asked for more."""
+    world = claude
+    post = world.billing.post
+
+    async def priced(action, body):
+        answer = await post(action, body)
+        if action == "admit":  # Kimi's own tariff, so that its host is asked
+            answer["price_version"] = "kimi-v1-" + "0" * 64
+        return answer
+
+    monkeypatch.setattr(world.billing, "post", priced)
+    for effort in ("xhigh", "max"):
+        # What the host is sent; this world does not stand Kimi's answer up.
+        _message(world, model="projectdavid/kimi-k3.1", output_config={"effort": effort})
+        assert world.provider.calls[-1]["reasoning_effort"] == effort
+    assert len(world.provider.calls) == 2

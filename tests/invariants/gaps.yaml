@@ -4179,6 +4179,26 @@ gaps:
       or ctx.
     regression_tests:
       - test_credentials.py::test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back
+  - id: GAP-176
+    severity: low
+    status: closed
+    title: Kimi was sent high where a caller of Anthropic's dialect asked for xhigh or max
+    invariants: [INV-INF-16]
+    observed:
+      - apps/core/src/api/entities_api/services/anthropic_messages_service.py::_output_config
+    impact: >-
+      The Messages route mapped xhigh and max to high for every model, also for Kimi, which takes both,
+      and nothing named the change.
+    remediation: >-
+      Pass the caller's level on where the model lists it; keep the step down to high for the models
+      that take low, medium and high.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-27 (spec 007 T035): the dialect keeps the level that was asked for, and the model's
+      check steps it down to high only where the model does not list it.
+    regression_tests:
+      - test_openai_compat.py::test_a_model_that_takes_the_highest_efforts_is_sent_them
+
   - id: GAP-200
     severity: high
     status: closed
