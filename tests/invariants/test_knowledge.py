@@ -1481,3 +1481,78 @@ def test_the_vector_runtime_is_made_once_and_the_store_cap_is_read_each_time(
     for cap in (3, 4):
         monkeypatch.setenv("VECTOR_STORE_MAX_PER_OWNER", str(cap))
         assert routes.max_stores_per_owner() == cap
+
+
+def _enrolled(db, payer, **state):
+    """An owner of metered vector storage whose renewal was refused, unless told otherwise."""
+    from projectdavid_orm.projectdavid_orm.models import User
+
+    row = dict(payer=payer, enrolled_at_us=1, enrollment_digest="0" * 64, phase="closed")
+    row |= dict(funded_until_us=1, ack_seq=0, indexed_bytes=0, cursor_us=1)
+    row |= dict(settled_through_us=0, last_cutoff_us=0, quoted_at_us=1) | state
+    db.execute(User.metadata.tables["pd_storage_billing_owners"].insert().values(**row))
+    db.commit()
+
+
+@pytest.mark.invariant("INV-KNW-16")
+def test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them(
+    db, make, lifecycle, clock, monkeypatch
+):
+    routes = importlib.import_module("src.api.entities_api.routers.vectors_router")
+    searching = importlib.import_module(
+        "src.api.entities_api.services.ingestion.text_search"
+    )
+    monkeypatch.setenv("VECTOR_INVENTORY_SHADOW", "1")
+    monkeypatch.setattr(routes, "get_vector_runtime", lambda: None)
+
+    def encode(**_query):
+        raise AssertionError("encoded for an owner without funds")
+
+    monkeypatch.setattr(searching, "encode_query", encode)
+    owner, waiting = make.user(), make.user()
+    native, raw = _store(db, owner), _store(db, owner, embedding_model=None)
+    cut_off = _store(db, waiting, embedding_model=None)
+    association = lifecycle.admit(owner.id, native.id, make.file(owner).id)
+    _enrolled(db, owner.id)
+    _enrolled(db, waiting.id, quoted_at_us=None)
+
+    def status(call, data, store, who):
+        more = {"idempotency_key": None} if call is routes.upsert_vectors else {}
+        return outcome(call, data, store.id, db=db, auth_key=principal(who.id), **more)
+
+    nothing = [0.0] * VECTOR_SIZE
+    by_vector = routes.VectorSearch(query_vector=nothing)
+    write = routes.VectorUpsert(texts=["a"], vectors=[nothing], metadata=[{}])
+    by_text = routes.TextSearch(query_text="what")
+    assert status(routes.search_vectors, by_text, native, owner)[0] == 402
+    assert status(routes.search_vectors, by_vector, raw, owner)[0] == 402
+    assert status(routes.upsert_vectors, write, raw, owner)[0] == 402
+    # cut off and not yet renewed is no refusal: it is answered as unavailable
+    assert status(routes.search_vectors, by_vector, cut_off, waiting)[0] == 503
+
+    # the file waits: it is not claimed, so it is neither parsed nor embedded
+    assert lifecycle.claim(owner.id, association) is None
+    db.expire_all()
+    row = db.get(VectorStoreFile, association)
+    assert (row.status, row.attempt_count) == (StatusEnum.queued, 0)
+    assert row.next_attempt_at == clock["now"] + 300
+
+
+@pytest.mark.invariant("INV-KNW-16")
+def test_a_refused_renewal_is_told_apart_from_a_cut_off(db, make):
+    from unittest.mock import MagicMock
+
+    funding = importlib.import_module(
+        "src.api.entities_api.services.ingestion.storage_entitlement"
+    )
+    owner = make.user()
+    _enrolled(db, owner.id, phase="renewing", renewal_id="r1", quoted_at_us=5)
+    bridge = MagicMock()
+    bridge.grant.side_effect = funding.StorageCreditUnavailable("refused")
+
+    row = funding.owner(db, owner.id)
+    assert funding._renew(db, bridge, row, None, quarantined=False) == "denied"
+    row = funding.owner(db, owner.id)
+    assert (row.phase, row.quoted_at_us, row.renewal_id) == ("closed", 5, None)
+    with pytest.raises(funding.StorageCreditUnavailable):
+        funding.require_read(db, owner.id)

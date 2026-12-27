@@ -11,11 +11,11 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 15 | 0 | 0 | 15 |
+| aggregate | 16 | 0 | 0 | 16 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 17 | 0 | 0 | 17 |
+| **all** | 18 | 0 | 0 | 18 |
 
-37 test functions prove them, 0 open gaps touch them (11 closed) and 61 mutants are required to be killed.
+39 test functions prove them, 0 open gaps touch them (11 closed) and 65 mutants are required to be killed.
 
 ## Verify
 
@@ -178,6 +178,14 @@ An id that a caller chooses is a name for their own request and never the platfo
 - Closed gaps: GAP-188 (low)
 - Mutants: M-KNW15-01, M-KNW15-02
 
+### INV-KNW-16: aggregate VectorStore, enforced
+
+An owner of metered vector storage whose renewal was refused is told that credit is missing (402), and no work is done for them that cannot be kept: no query is encoded and no file is parsed or embedded; a queued file stays queued and no attempt is counted.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_read`, `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_metered`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py::claim`, `apps/core/src/api/entities_api/services/ingestion/text_search.py::query_text_store`
+- Tests: `test_knowledge.py`: `test_a_refused_renewal_is_told_apart_from_a_cut_off`, `test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them`
+- Mutants: M-KNW16-01 to M-KNW16-04
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -265,5 +273,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW15-01 | INV-KNW-15 | `apps/core/src/api/entities_api/routers/vectors_router.py` | A store's id is the one the client chose again, so a foreign one answers 409. | `test_a_chosen_id_says_nothing_about_another_tenant` |
 | M-KNW15-02 | INV-KNW-15 | `apps/core/src/api/entities_api/routers/vectors_router.py` | A raw record's key is the client's file id again, so a foreign one fails. | `test_a_chosen_id_says_nothing_about_another_tenant` |
 | M-KNW13-05 | INV-KNW-13 | `apps/core/src/api/entities_api/routers/vectors_router.py` | The cache moves from the vector database client to the store cap: a client for each call, and a setting read once. | `test_the_vector_runtime_is_made_once_and_the_store_cap_is_read_each_time` |
+| M-KNW16-01 | INV-KNW-16 | `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py` | An owner without credit is told that the funding service is unavailable. | `test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them` |
+| M-KNW16-02 | INV-KNW-16 | `apps/core/src/api/entities_api/services/ingestion/lifecycle.py` | A file is embedded for an owner who cannot pay, on every attempt, and then fails. | `test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them` |
+| M-KNW16-03 | INV-KNW-16 | `apps/core/src/api/entities_api/services/ingestion/text_search.py` | The query is encoded before anyone asks whether the search may run. | `test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them` |
+| M-KNW16-04 | INV-KNW-16 | `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py` | A refusal leaves no trace, so it reads like a cut-off that waits for its renewal. | `test_a_refused_renewal_is_told_apart_from_a_cut_off` |
 | M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |

@@ -1916,6 +1916,20 @@ invariants:
       - apps/core/src/api/entities_api/routers/vectors_router.py::create_vector_store
       - apps/core/src/api/entities_api/routers/vectors_router.py::add_file
       - apps/core/src/api/entities_api/routers/vectors_router.py::upsert_vectors
+  - id: INV-KNW-16
+    kind: aggregate
+    context: knowledge
+    aggregate: VectorStore
+    rule: >-
+      An owner of metered vector storage whose renewal was refused is told that credit is missing
+      (402), and no work is done for them that cannot be kept: no query is encoded and no file is
+      parsed or embedded; a queued file stays queued and no attempt is counted.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_read
+      - apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_metered
+      - apps/core/src/api/entities_api/services/ingestion/lifecycle.py::claim
+      - apps/core/src/api/entities_api/services/ingestion/text_search.py::query_text_store
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate

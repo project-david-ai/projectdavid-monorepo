@@ -669,3 +669,43 @@ mutants:
     tests:
       - "test_knowledge.py::test_the_vector_runtime_is_made_once_and_the_store_cap_is_read_each_time"
     rationale: "The cache moves from the vector database client to the store cap: a client for each call, and a setting read once."
+
+  - id: M-KNW16-01
+    invariant: INV-KNW-16
+    file: apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py
+    edits:
+      - find: "    if row.phase == \"closed\" and row.quoted_at_us is not None:\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_knowledge.py::test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them"
+    rationale: "An owner without credit is told that the funding service is unavailable."
+
+  - id: M-KNW16-02
+    invariant: INV-KNW-16
+    file: apps/core/src/api/entities_api/services/ingestion/lifecycle.py
+    edits:
+      - find: "            if not _funded(db, user_id):\n"
+        replace: "            if False:\n"
+    tests:
+      - "test_knowledge.py::test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them"
+    rationale: "A file is embedded for an owner who cannot pay, on every attempt, and then fails."
+
+  - id: M-KNW16-03
+    invariant: INV-KNW-16
+    file: apps/core/src/api/entities_api/services/ingestion/text_search.py
+    edits:
+      - find: "        require_read(db, owner_id)  # before the encoder works for nothing\n"
+        replace: ""
+    tests:
+      - "test_knowledge.py::test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them"
+    rationale: "The query is encoded before anyone asks whether the search may run."
+
+  - id: M-KNW16-04
+    invariant: INV-KNW-16
+    file: apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py
+    edits:
+      - find: "                activation_us=None,\n            )\n            return \"denied\"\n"
+        replace: "                activation_us=None,\n                quoted_at_us=None,\n            )\n            return \"denied\"\n"
+    tests:
+      - "test_knowledge.py::test_a_refused_renewal_is_told_apart_from_a_cut_off"
+    rationale: "A refusal leaves no trace, so it reads like a cut-off that waits for its renewal."

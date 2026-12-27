@@ -22,6 +22,7 @@ from .embeddings import MODEL_IDENTITY, VECTOR_SIZE
 
 Status = VectorStoreFile.__table__.c.status.type.enum_class
 StoreStatus = VectorStore.__table__.c.status.type.enum_class
+FUNDING_WAIT_SECONDS = 300
 MAX_SOURCE_BYTES = 100 * 1024 * 1024
 
 
@@ -40,6 +41,23 @@ class Claim:
     collection_name: str
     embedding_model: str
     filename: str
+
+
+def _funded(db, user_id):
+    """Whether what this owner's file would add can be stored now (the owner's lock is held)."""
+    from src.api.entities_api.clients.vector_storage_bridge import (
+        StorageBridgeUnavailable,
+    )
+
+    from .storage_entitlement import require_metered
+
+    try:
+        require_metered(
+            db, user_id, shadow=os.environ.get("VECTOR_INVENTORY_SHADOW") == "1"
+        )
+    except StorageBridgeUnavailable:
+        return False
+    return True
 
 
 def _now():
@@ -263,6 +281,13 @@ class IngestionLifecycle:
                 row.error_message = "Ingestion attempt limit reached."
                 row.lease_expires_at = None
                 row.next_attempt_at = None
+                return None
+            if not _funded(db, user_id):
+                # Nothing is embedded for an owner who cannot pay for the result: the file
+                # stays queued, no attempt is counted, and it is asked about again later.
+                row.status = Status.queued
+                row.lease_expires_at = None
+                row.next_attempt_at = now + FUNDING_WAIT_SECONDS
                 return None
             row.attempt_count += 1
             row.ingestion_generation = uuid4().hex

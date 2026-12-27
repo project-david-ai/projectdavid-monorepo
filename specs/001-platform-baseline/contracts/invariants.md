@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 258 | 1 | 0 | 259 |
+| aggregate | 259 | 1 | 0 | 260 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 287 | 2 | 0 | 289 |
+| **all** | 288 | 2 | 0 | 290 |
 
-1574 test functions prove them, 207 gaps are registered (3 open, 204 closed) and 3590 mutants are required to be killed.
+1576 test functions prove them, 207 gaps are registered (3 open, 204 closed) and 3594 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1110,6 +1110,14 @@ An id that a caller chooses is a name for their own request and never the platfo
 - Tests: `test_knowledge.py`: `test_a_chosen_id_says_nothing_about_another_tenant`
 - Closed gaps: GAP-188 (low)
 - Mutants: M-KNW15-01, M-KNW15-02
+
+### INV-KNW-16: aggregate VectorStore, enforced
+
+An owner of metered vector storage whose renewal was refused is told that credit is missing (402), and no work is done for them that cannot be kept: no query is encoded and no file is parsed or embedded; a queued file stays queued and no attempt is counted.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_read`, `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_metered`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py::claim`, `apps/core/src/api/entities_api/services/ingestion/text_search.py::query_text_store`
+- Tests: `test_knowledge.py`: `test_a_refused_renewal_is_told_apart_from_a_cut_off`, `test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them`
+- Mutants: M-KNW16-01 to M-KNW16-04
 
 ## Tool integration and outbound network (`tooling`)
 
