@@ -476,13 +476,22 @@ def test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exist
     assert answer(ask, run.id, owner_key, asked=asked)[0] == 422
 
 
-# Path parameters that name a resource the walk below cannot create without the services the suite
-# replaces. Each one is proved where its own aggregate is.
-UNWALKED_PARAMETERS = {
-    "attempt_id": "an inference attempt (503 while accounting is off): INV-INF-02, INV-INF-03",
-    "server_id": "an MCP registration: INV-TOL-03",
-    "provider_key_id": "a provider key, which needs the credential keys: INV-INF-05",
-    "host": "a network credential, found by its owner and host (no identifier to guess): INV-COD-29",
+# Routes whose path names a resource the walk below cannot create without the services the suite
+# replaces. Each route is listed by name, with the proof that covers it, so a new route that takes
+# the same kind of parameter is not excused by an old one.
+_MCP = "an MCP registration: INV-TOL-03"
+_PROVIDER_KEY = "a provider key, which needs the credential keys: INV-INF-05"
+UNWALKED_ROUTES = {
+    "/v1/usage/attempts/{attempt_id}": (
+        "an inference attempt (503 while accounting is off): INV-INF-02, INV-INF-03"
+    ),
+    "/v1/mcp/servers/{server_id}": _MCP,
+    "/v1/mcp/servers/{server_id}/credential": _MCP,
+    "/v1/mcp/servers/{server_id}/tools": _MCP,
+    "/v1/provider-keys/{provider_key_id}": _PROVIDER_KEY,
+    "/v1/coding/network-credentials/{host}": (
+        "a network credential, found by its owner and host (no identifier to guess): INV-COD-29"
+    ),
 }
 
 # Routes whose body or query the walk cannot invent from the published schema.
@@ -559,6 +568,11 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
     from fastapi.testclient import TestClient
     from projectdavid_orm import Message, VectorStore
     from projectdavid_orm.enums import StatusEnum
+    from sqlalchemy import MetaData
+    from src.api.entities_api.services.tool_invocation_service import (
+        ToolInvocationService,
+        tool_invocation_attempts_table,
+    )
 
     app = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
     monkeypatch.setattr(
@@ -593,6 +607,19 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
     db.add_all([store, message])
     db.commit()
     key_prefix = ApiKeyService(db).create_key(owner.id)[1].prefix
+    attempt_id = secrets.token_hex(16)
+    tool_invocation_attempts_table(MetaData()).create(db.get_bind())
+    ToolInvocationService.create_pending(
+        db,
+        attempt_id=attempt_id,
+        owner_user_id=owner.id,
+        tool_name="file_search",
+        run_id=run.id,
+        thread_id=thread.id,
+        assistant_id=assistant.id,
+        action_id=make.action(run).id,
+    )
+    db.commit()
     foreign = {
         "thread_id": thread.id,
         "assistant_id": assistant.id,
@@ -605,11 +632,13 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
         "user_id": owner.id,
         "target_user_id": owner.id,
         "key_prefix": key_prefix,
+        "attempt_id": attempt_id,
     }
     missing = {
         name: "ea_nokey0" if name == "key_prefix" else f"{value.split('_')[0]}_missing0"
         for name, value in foreign.items()
     }
+    missing["attempt_id"] = "0" * 32  # well formed, so that only the lookup could tell
 
     caller = principal(stranger.id)
     caller.prefix = "ea_stran"  # what the admin routes write to their log
@@ -640,7 +669,7 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
         names = re.findall(r"{([^}:]+)", path)
         if not names:
             continue
-        if any(name in UNWALKED_PARAMETERS for name in names):
+        if path in UNWALKED_ROUTES:
             unwalked.add(path)
             continue
         assert set(names) <= set(foreign), f"{path}: the walk cannot fill {names}"
@@ -663,8 +692,9 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
     undecided = {key: pair[0] for key, pair in walked.items() if not decided(pair[0])}
     assert undecided == {}
     assert len(walked) >= 60, len(walked)
-    for name in UNWALKED_PARAMETERS:
-        assert any(f"{{{name}}}" in path for path in unwalked), name
+    assert unwalked == set(UNWALKED_ROUTES), sorted(set(UNWALKED_ROUTES) - unwalked)
+    # the ledger of platform tool calls is an administrator's: nothing is looked up for others
+    assert walked["GET", "/v1/tool-invocations/{attempt_id}"][0][0] == 403
 
 
 @pytest.mark.invariant("PI-02")

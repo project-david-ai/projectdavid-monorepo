@@ -15,7 +15,7 @@ Aggregates: User, ApiKey, AccountErasure.
 | process | 2 | 0 | 0 | 2 |
 | **all** | 18 | 1 | 0 | 19 |
 
-70 test functions prove them, 1 open gap touches them (11 closed) and 98 mutants are required to be killed.
+70 test functions prove them, 1 open gap touches them (11 closed) and 99 mutants are required to be killed.
 
 ## Verify
 
@@ -104,7 +104,7 @@ A tenant cannot learn whether another tenant's resource exists: a foreign id ans
 - Code: `apps/core/src/api/entities_api/services/runs_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/runs_service.py::_assert_assistant_access`, `apps/core/src/api/entities_api/services/assistant_access.py::assert_assistant_access`, `apps/core/src/api/entities_api/services/message_service.py::_assert_may_name_assistant`, `apps/core/src/api/entities_api/services/threads_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/threads_service.py::_is_reader`, `apps/core/src/api/entities_api/services/message_service.py::_assert_thread_owner`, `apps/core/src/api/entities_api/services/message_service.py::_assert_message_owner`, `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/native_execution_service.py::assert_assistant_access`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_assert_assistant_owner`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/inference_router.py::completions`, `packages/services/src/projectdavid_services/services/file_service.py::_owned_by`
 - Tests: `test_assistants.py::test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_assistants.py::test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`, `test_coding_agent.py::test_only_the_runs_owner_follows_its_stream`, `test_conversation.py::test_messages_are_read_and_written_only_by_the_thread_owner`, `test_conversation.py::test_only_the_thread_owner_changes_or_deletes_a_thread`, `test_execution_authority_boundaries.py::test_a_message_names_only_an_assistant_its_writer_may_use`, `test_iam.py::test_cross_tenant_access_is_indistinguishable_from_a_missing_id`, `test_iam.py::test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_one`, `test_iam.py::test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exists`, `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated`, `test_runs.py::test_only_the_owner_reads_patches_or_cancels_a_run`, `test_runs.py::test_run_admission_requires_thread_ownership_and_assistant_access`
 - Closed gaps: GAP-10 (medium)
-- Mutants: M-IAM-28 to M-IAM-43
+- Mutants: M-IAM-28 to M-IAM-43, M-IAM-90
 
 ### INV-IAM-09: aggregate User, enforced
 
@@ -333,6 +333,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-IAM04-06 | INV-IAM-04 | `apps/core/src/api/entities_api/services/threads_service.py` | An account under erasure is added to a new thread. | `test_an_account_under_erasure_is_not_named_by_another_accounts_write` |
 | M-IAM04-07 | INV-IAM-04 | `apps/core/src/api/entities_api/services/assistants_service.py` | An assistant is shared with an account under erasure. | `test_an_account_under_erasure_is_not_named_by_another_accounts_write` |
 | M-IAM-58 | INV-IAM-17 | `apps/core/src/api/entities_api/services/user_service.py` | An erased account's files stay in the bucket as old versions. | `test_erasure_removes_every_version_where_the_deployment_deletes_versions` |
+| M-IAM-90 | INV-IAM-08 | `apps/core/src/api/entities_api/routers/tool_invocations_router.py` | Anyone learns which tool invocations exist: the record is looked up before the administrator check. | `test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_one` |
 | M-IAM-44 | INV-IAM-04 | `apps/core/src/api/entities_api/services/erasure_state.py` | A key is issued while the deletion of its account begins, and outlives the revocation of all keys. | `test_a_deletion_begins_while_its_owner_works[a key is issued]` |
 | M-IAM-45 | INV-IAM-06 | `apps/core/src/api/entities_api/services/admin_provisioning_service.py` | Two accounts that an application asks for at the same moment lock the gap where the other one goes, and MySQL ends one of the two requests. | `test_an_application_asks_for_accounts_twice_at_a_time[two accounts-new]` |
 | M-PI02-03 | PI-02 | `apps/core/src/api/entities_api/services/account_erasure.py` | Two accounts whose deletion begins at the same moment lock the gap where the other's receipt goes, and MySQL ends one of the two. | `test_the_deletions_of_two_accounts_begin` |

@@ -615,3 +615,15 @@ mutants:
     tests:
       - "test_tooling.py::test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file"
     rationale: "An operator does not learn that reads of sec.gov wait for a contact address."
+
+  - id: M-IAM-90
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/routers/tool_invocations_router.py
+    edits:
+      - find: "    _admin_id: str = Depends(_require_admin),\n"
+        replace: "    auth_key: ApiKeyModel = Depends(get_api_key),\n"
+      - find: "            detail=\"Tool invocation not found.\",\n        )\n    return record\n"
+        replace: "            detail=\"Tool invocation not found.\",\n        )\n    _require_admin(db, auth_key)\n    return record\n"
+    tests:
+      - "test_iam.py::test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_one"
+    rationale: "Anyone learns which tool invocations exist: the record is looked up before the administrator check."
