@@ -740,7 +740,8 @@ invariants:
     rule: >-
       A Run whose call to its model failed is never completed. A worker of the engine raises what
       fails, whoever serves its model: a server that cannot be reached or breaks the connection off,
-      one that answers with an error or sends one in its stream, a provider's key that is missing, and
+      an Ollama server that goes silent for the read timeout that an operator may set, one that
+      answers with an error or sends one in its stream, a provider's key that is missing, and
       a fault of the worker's own. The engine alone decides then how the Run ends and what its client
       is told: the Run fails in fixed words and with a reason code, after a coding Run has asked again
       where that may help (INV-COD-36). A client that asked for a buffered reply is told the same words
@@ -756,6 +757,7 @@ invariants:
       - apps/core/src/api/entities_api/clients/call_faults.py::http_fault
       - apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_sse_frames
       - apps/core/src/api/entities_api/clients/ollama_client.py::stream_ollama_raw
+      - apps/core/src/api/entities_api/clients/ollama_client.py::ModelServerSilent
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py::DeepSeekBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py::DefaultBaseWorker
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py::HermesDefaultBaseWorker

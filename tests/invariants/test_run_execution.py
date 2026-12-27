@@ -21,6 +21,7 @@ from contextlib import aclosing
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from fastapi import HTTPException
 from projectdavid_orm import Action, Assistant, Message, Run, Thread, User
@@ -32,6 +33,8 @@ from projectdavid_orm.projectdavid_orm.execution_ledger import (
 )
 from redis import Redis
 
+from src.api.entities_api.clients import ollama_client
+from src.api.entities_api.clients.call_faults import is_passing
 from src.api.entities_api.harness import lease
 from src.api.entities_api.orchestration.mixins.delegation_mixin import (
     TEXT_DELEGATION_STOPPED,
@@ -1473,3 +1476,62 @@ def test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in(
 
     system = seen.calls[0]["messages"][0]["content"]
     assert ("perform_web_search" in system) is web_access
+
+
+@pytest.mark.invariant("INV-RUN-10")
+def test_an_ollama_server_that_stops_answering_fails_the_call(monkeypatch):
+    """The call had no timeout, so a server that went silent held its Run until its owner
+    cancelled it."""
+    for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("OLLAMA_READ_TIMEOUT_SECONDS", "0.5")
+
+    async def go():
+        async def half_an_answer(reader, writer):
+            await reader.read(65536)
+            line = b'{"message": {"role": "assistant", "content": "It"}, "done": false}\n'
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                + b"%x\r\n%s\r\n" % (len(line), line)
+            )
+            await writer.drain()
+            await asyncio.sleep(30)
+
+        server = await asyncio.start_server(half_an_answer, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        said = []
+
+        async def read():
+            async for chunk in ollama_client.stream_ollama_raw(
+                [{"role": "user", "content": "hi"}],
+                base_url=f"http://127.0.0.1:{port}",
+            ):
+                said.append(chunk)
+
+        try:
+            with pytest.raises(ollama_client.ModelServerSilent) as silent:
+                await asyncio.wait_for(read(), 10)
+        finally:
+            server.close()
+        return said, silent.value
+
+    said, fault = asyncio.run(go())
+
+    assert [chunk["message"]["content"] for chunk in said] == ["It"]
+    assert str(fault) == "The Ollama server sent nothing for 0.5 seconds."
+    assert is_passing(fault)  # a coding Run asks once more before it says so
+
+
+@pytest.mark.invariant("INV-RUN-10")
+def test_a_run_whose_ollama_server_goes_silent_fails_with_that_reason(
+    db, make, monkeypatch
+):
+    monkeypatch.delenv("OLLAMA_READ_TIMEOUT_SECONDS", raising=False)
+    silent = replies.said(raises=httpx.ReadTimeout("h-31 is quiet"))
+
+    seen = replies.play(db, make, monkeypatch, "ollama", [silent], coding=False)
+
+    words = "The Ollama server sent nothing for 600 seconds."
+    assert (seen.run.status, seen.run.error) == ("failed", words)
+    assert f"Stream failure: {words}" in seen.said
+    assert "h-31" not in seen.said

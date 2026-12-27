@@ -425,10 +425,12 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   opt in, and each use is refused. Done when: they read `web_access` as the other workers do, with a test
   per INV-AUT-09 of 015 (contradicts). Verified: read. [done
   2026-12-27: they read `web_access`; `test_run_execution.py`; M-AUT09-05, M-AUT09-06]
-- [ ] T081 LOW [US5] The Ollama call has no read timeout (`clients/ollama_client.py:244`, `timeout=None`): a
+- [X] T081 LOW [US5] The Ollama call has no read timeout (`clients/ollama_client.py:244`, `timeout=None`): a
   server that stops answering holds the run `in_progress` until its owner cancels it. Done when: the call
   has a read timeout that an operator can set and a silent server fails the run with its reason, per FR-015
-  (missing). Verified: read.
+  (missing). Verified: read. [done 2026-12-27: `OLLAMA_READ_TIMEOUT_SECONDS` (600 by default, for the
+  connect and for each wait for more of the answer); INV-RUN-10 says so; `test_run_execution.py`;
+  M-RUN10-70, M-RUN10-71]
 
 **Checkpoint (2026-12-26)**: nothing of this phase is built. The catalogue has 17 invariants, 77 test
 functions and 210 required mutants for this context, and one open gap (GAP-53).

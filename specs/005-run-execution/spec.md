@@ -591,7 +591,9 @@ invariant of this context covers the story.
   reason code and one error frame, after a coding run has asked again where that may help (FR-065 of
   [016](../016-coding-agent/spec.md)). Nothing that a server or a connection said of the failure may be
   stored as the model's reply or sent to a client. Before a worker saves anything of a turn it MUST ask the
-  engine what the turn was. Invariant: INV-RUN-10.
+  engine what the turn was. An Ollama server that sends nothing for the read timeout
+  (`OLLAMA_READ_TIMEOUT_SECONDS`, 600 by default) has failed the call, and the Run says so. Invariant:
+  INV-RUN-10.
 - **FR-016** (what is said in a run is not in the log): No line of Core's log may hold what a run's model is
   sent or what it says, thinks, decides or calls, also where Core cannot read that, nor the commands and the code
   that its tools run, what those print, or the ticket of their room, on whichever worker and whether the run is a

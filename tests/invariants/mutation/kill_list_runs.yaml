@@ -788,3 +788,22 @@ mutants:
         replace: "            web_access_setting = self.assistant_config.get(\"decision_telemetry\", False)\n"
     tests: ["test_run_execution.py::test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in[servicenow-False]"]
     rationale: The ServiceNow worker offers web tools to an Assistant that did not opt in.
+
+  # ------------------------------------------------------- INV-RUN-10: a server that goes silent
+  - id: M-RUN10-70
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/clients/ollama_client.py
+    edits:
+      - find: "        async with httpx.AsyncClient(timeout=seconds) as client:\n"
+        replace: "        async with httpx.AsyncClient(timeout=None) as client:\n"
+    tests: ["test_run_execution.py::test_an_ollama_server_that_stops_answering_fails_the_call"]
+    rationale: The Ollama call waits for ever on a server that stopped answering.
+
+  - id: M-RUN10-71
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/clients/ollama_client.py
+    edits:
+      - find: "    except TimeoutException as exc:\n        raise ModelServerSilent(\n"
+        replace: "    except ZeroDivisionError as exc:\n        raise ModelServerSilent(\n"
+    tests: ["test_run_execution.py::test_a_run_whose_ollama_server_goes_silent_fails_with_that_reason"]
+    rationale: A silent server fails the Run as an internal error, with no reason.
