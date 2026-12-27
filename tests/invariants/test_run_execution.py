@@ -314,7 +314,9 @@ def test_a_client_that_left_before_the_execution_began_holds_nothing(route):
             raise OSError("the client has gone")
 
         scope = {"type": "http", "asgi": {"spec_version": "2.4"}}
-        with pytest.raises(Exception):
+        # Starlette 0.41, which the API image pins, returns once it hears of the disconnect;
+        # a later one raises where the send fails.
+        with contextlib.suppress(Exception):
             await response(scope, receive, send)
 
     asyncio.run(go())
