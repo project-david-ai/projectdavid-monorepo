@@ -5530,3 +5530,25 @@ gaps:
       count is written after its second and when the plane stops.
     regression_tests:
       - test_outbound_gateway.py::test_each_owners_refusals_are_counted_apart_and_none_is_lost
+
+  - id: GAP-188
+    severity: low
+    status: closed
+    title: A chosen store or record id said whether another tenant had it
+    invariants: [INV-KNW-15]
+    observed:
+      - apps/core/src/api/entities_api/routers/vectors_router.py::create_vector_store
+      - apps/core/src/api/entities_api/routers/vectors_router.py::add_file
+    impact: >-
+      Creating a store under a shared_id that any tenant used answered 409, and a raw file record
+      under a file_id that another tenant used answered 500, so a caller could test whether an id
+      was in use.
+    remediation: >-
+      Make the ids the server's, or unique for each owner.
+    encoded_by: []
+    resolution: >-
+      The id of a new store and of a raw file's record is made by the server of the owner, or the
+      store, and the name that the caller sent, without a schema change; records made before keep
+      their ids and are reached as before.
+    regression_tests:
+      - test_knowledge.py::test_a_chosen_id_says_nothing_about_another_tenant

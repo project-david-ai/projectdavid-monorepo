@@ -20,7 +20,7 @@ that index them and the ingestion pipeline between the two. It takes the owner a
 fence from Identity and access ([002](../002-identity-access/spec.md)), supplies attachments to
 Conversation ([003](../003-conversation/spec.md)) and retrieval to Run execution
 ([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-KNW-01` to
-`INV-KNW-14` and the process invariants `PI-08` and `PI-10` in
+`INV-KNW-15` and the process invariants `PI-08` and `PI-10` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_knowledge.py`. Where the code does not keep a rule, the rule still stands
 and the shortfall is a registered gap. The requirements FR-008 to FR-019 and the gap ids GAP-180
@@ -125,8 +125,8 @@ or search or managed_store"`.
    A's store, **Then** they get the answer for a missing store (FR-015, INV-KNW-03; GAP-185, closed
    2026-12-26).
 5. **Given** a store id or a raw-file record id that another tenant already uses, **When** A
-   chooses it, **Then** the answer does not tell A that it is in use (FR-014). Today it answers
-   409 or 500 (GAP-188).
+   chooses it, **Then** the answer does not tell A that it is in use (FR-014, INV-KNW-15; GAP-188,
+   closed 2026-12-27).
 
 ---
 
@@ -295,7 +295,10 @@ funded metering, and account erasure settles the storage account first.
   metered one MUST leave no visible point), and a metered raw upload MUST be idempotent under its
   `Idempotency-Key`.
 - **FR-014** (chosen ids): An id that a client chooses (a store's `shared_id`, a raw file
-  record's id) MUST NOT tell the caller whether another tenant uses it (constitution I). GAP-188.
+  record's id) MUST NOT tell the caller whether another tenant uses it (constitution I). The id of a
+  new store and of a raw file's record is the server's, made of the owner (or the store) and the name
+  that the caller sent; the same owner who sends it again is answered 409 (INV-KNW-15; GAP-188,
+  closed 2026-12-27).
 - **FR-015** (administrators): FR-003 MUST hold for administrators too. An administrator MAY
   create a store for a user and list a user's stores; reading, searching, changing and deleting
   another user's store MUST answer as for a missing one. Invariant: INV-KNW-03 (since 2026-12-26,

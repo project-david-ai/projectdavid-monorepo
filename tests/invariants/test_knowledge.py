@@ -1402,3 +1402,76 @@ def test_every_way_of_the_file_service_to_a_file_asks_for_its_owner():
     # records leave through the purge programs and account erasure, which remove the bytes first
     assert "db.delete(" not in inspect.getsource(FileService)
     assert not [name for name in vars(NativeExecutionService) if "base64" in name]
+
+
+@pytest.mark.invariant("INV-KNW-15")
+def test_a_chosen_id_says_nothing_about_another_tenant(db, make, monkeypatch):
+    """A store id and a record id that a caller sends name their own request only (GAP-188)."""
+    from unittest.mock import MagicMock
+
+    routes = importlib.import_module("src.api.entities_api.routers.vectors_router")
+
+    monkeypatch.setattr(routes, "get_vector_runtime", lambda: MagicMock())
+    first, second = make.user(), make.user()
+    _store(db, first, id="vs_made_before", embedding_model=None)
+
+    def create(owner, named):
+        data = routes.StoreCreate(
+            shared_id=named, name="docs", vector_size=4, distance_metric="COSINE"
+        )
+        caller = principal(owner.id)
+        return outcome(
+            routes.create_vector_store, data, owner_id=None, db=db, auth_key=caller
+        )
+
+    mine, theirs = create(first, "vs_chosen"), create(second, "vs_chosen")
+    assert mine[0] is None and theirs[0] is None  # as for a name that nobody used
+    assert len({mine[1].id, theirs[1].id, "vs_chosen"}) == 3
+    assert create(first, "vs_chosen")[0] == 409  # one's own, sent again
+    assert create(second, "vs_made_before")[0] is None
+    assert create(first, "vs_made_before")[0] == 409
+
+    def record(owner, store_id, named):
+        data = routes.RawAttachmentCreate(
+            file_id=named, file_name="a.txt", file_path=f"files/{named}"
+        )
+        caller = principal(owner.id)
+        return outcome(
+            routes.add_file, data, vector_store_id=store_id, db=db, auth_key=caller
+        )
+
+    a = _store(db, first, embedding_model=None)
+    b = _store(db, second, embedding_model=None)
+    db.add(
+        VectorStoreFile(
+            id="rec_made_before", vector_store_id=a.id, file_name="x", file_path="x"
+        )
+    )
+    db.commit()
+    assert record(first, a.id, "report")[0] is None
+    assert record(second, b.id, "report")[0] is None
+    assert record(second, b.id, "rec_made_before")[0] is None
+    assert record(first, a.id, "report")[0] == 409
+    # the name that the caller sent still finds the record in its path
+    owner = principal(first.id)
+    status, found = outcome(routes.get_file, a.id, "report", db=db, auth_key=owner)
+    assert status is None and found.file_name == "a.txt" and found.id != "report"
+
+
+@pytest.mark.invariant("INV-KNW-13")
+def test_the_vector_runtime_is_made_once_and_the_store_cap_is_read_each_time(
+    monkeypatch,
+):
+    """The process keeps one client of the vector database; the cap follows its setting."""
+    routes = importlib.import_module("src.api.entities_api.routers.vectors_router")
+
+    made = []
+    monkeypatch.setattr(routes, "VectorStoreManager", lambda: made.append(1) or len(made))
+    routes.get_vector_runtime.cache_clear()
+    try:
+        assert routes.get_vector_runtime() == routes.get_vector_runtime() == 1
+    finally:
+        routes.get_vector_runtime.cache_clear()
+    for cap in (3, 4):
+        monkeypatch.setenv("VECTOR_STORE_MAX_PER_OWNER", str(cap))
+        assert routes.max_stores_per_owner() == cap

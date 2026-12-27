@@ -637,3 +637,35 @@ mutants:
     tests:
       - "test_knowledge.py::test_no_published_text_promises_to_restore_a_deleted_store_or_file"
     rationale: "A tenant is told that a deleted store can be restored; it is destroyed and nothing restores it."
+
+  - id: M-KNW15-01
+    invariant: INV-KNW-15
+    file: apps/core/src/api/entities_api/routers/vectors_router.py
+    edits:
+      - find: "    return \"vect_\" + hashlib.sha256(f\"{owner_id}\\0{named}\".encode()).hexdigest()[:32]\n"
+        replace: "    return named\n"
+    tests:
+      - "test_knowledge.py::test_a_chosen_id_says_nothing_about_another_tenant"
+    rationale: "A store's id is the one the client chose again, so a foreign one answers 409."
+
+  - id: M-KNW15-02
+    invariant: INV-KNW-15
+    file: apps/core/src/api/entities_api/routers/vectors_router.py
+    edits:
+      - find: "    return \"vsf_\" + hashlib.sha256(f\"{store_id}\\0{named}\".encode()).hexdigest()[:32]\n"
+        replace: "    return named\n"
+    tests:
+      - "test_knowledge.py::test_a_chosen_id_says_nothing_about_another_tenant"
+    rationale: "A raw record's key is the client's file id again, so a foreign one fails."
+
+  - id: M-KNW13-05
+    invariant: INV-KNW-13
+    file: apps/core/src/api/entities_api/routers/vectors_router.py
+    edits:
+      - find: "@lru_cache(maxsize=1)\ndef get_vector_runtime():\n"
+        replace: "def get_vector_runtime():\n"
+      - find: "def max_stores_per_owner() -> int:\n"
+        replace: "@lru_cache(maxsize=1)\ndef max_stores_per_owner() -> int:\n"
+    tests:
+      - "test_knowledge.py::test_the_vector_runtime_is_made_once_and_the_store_cap_is_read_each_time"
+    rationale: "The cache moves from the vector database client to the store cap: a client for each call, and a setting read once."

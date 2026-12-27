@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 257 | 1 | 0 | 258 |
+| aggregate | 258 | 1 | 0 | 259 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 286 | 2 | 0 | 288 |
+| **all** | 287 | 2 | 0 | 289 |
 
-1572 test functions prove them, 206 gaps are registered (3 open, 203 closed) and 3587 mutants are required to be killed.
+1574 test functions prove them, 207 gaps are registered (3 open, 204 closed) and 3590 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1090,9 +1090,9 @@ One document does not stop ingestion for everyone: each is parsed in a process o
 What one owner stores is bounded and a read does not take its size into memory: an upload beyond FILE_MAX_UPLOAD_BYTES is a 413 and one that would take its owner past the files or bytes allowed a 409, before anything is stored; an owner at VECTOR_STORE_MAX_PER_OWNER gets no further store and no collection; a download is read as it is sent, and a file above FILE_BASE64_MAX_BYTES is not sent as base64.
 
 - Code: `packages/services/src/projectdavid_services/services/file_service.py::upload_file`, `packages/services/src/projectdavid_services/services/file_service.py::get_file_with_metadata`, `apps/core/src/api/entities_api/routers/vectors_router.py::create_vector_store`, `apps/core/src/api/entities_api/routers/files_router.py::get_file_as_base64`
-- Tests: `test_knowledge.py`: `test_a_download_reads_the_object_as_it_sends_it`, `test_what_one_owner_stores_is_bounded`
+- Tests: `test_knowledge.py`: `test_a_download_reads_the_object_as_it_sends_it`, `test_the_vector_runtime_is_made_once_and_the_store_cap_is_read_each_time`, `test_what_one_owner_stores_is_bounded`
 - Closed gaps: GAP-186 (medium)
-- Mutants: M-KNW13-01 to M-KNW13-04
+- Mutants: M-KNW13-01 to M-KNW13-05
 
 ### INV-KNW-14: aggregate VectorStore, enforced
 
@@ -1101,6 +1101,15 @@ What the platform publishes about a deletion is true: no route restores a soft-d
 - Code: `apps/core/src/api/entities_api/routers/vectors_router.py::delete_vector_store`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_vector_stores.py`
 - Tests: `test_knowledge.py`: `test_no_published_text_promises_to_restore_a_deleted_store_or_file`
 - Mutants: M-KNW14-01
+
+### INV-KNW-15: aggregate VectorStore, enforced
+
+An id that a caller chooses is a name for their own request and never the platform's key: a new store's id and a raw file record's id are the server's, made of the owner or the store and that name, so no answer says that another tenant has used it; sending one's own again is answered 409.
+
+- Code: `apps/core/src/api/entities_api/routers/vectors_router.py::create_vector_store`, `apps/core/src/api/entities_api/routers/vectors_router.py::add_file`, `apps/core/src/api/entities_api/routers/vectors_router.py::upsert_vectors`
+- Tests: `test_knowledge.py`: `test_a_chosen_id_says_nothing_about_another_tenant`
+- Closed gaps: GAP-188 (low)
+- Mutants: M-KNW15-01, M-KNW15-02
 
 ## Tool integration and outbound network (`tooling`)
 
@@ -2608,4 +2617,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 203 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 204 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

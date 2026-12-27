@@ -560,6 +560,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-199 | low | closed 2026-12-27 | VI | INV-TOL-13 | A redirect from sec.gov handed the operator's contact to another host |
 | GAP-230 | low | closed 2026-12-27 | VI | INV-TOL-14 | A tenant server's malformed tool list answered 500 |
 | GAP-231 | low | closed 2026-12-27 | VI | INV-GWY-04 | Refusals over a bound were counted under another owner or lost |
+| GAP-188 | low | closed 2026-12-27 | I | INV-KNW-15 | A chosen store or record id said whether another tenant had it |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
 | GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
@@ -4021,6 +4022,14 @@ The plane kept one counter of bound refusals for each socket and wrote it on the
 refusal's owner, so one owner's burst was recorded as another's, and the last refusals of a burst
 were written nowhere. The counters are now kept for each socket, owner and Run, and a pending count
 is written when its second has passed and when the plane stops.
+
+### GAP-188: A chosen id and another tenant's (closed)
+
+The store route took the client's shared_id as the store's primary key, and the raw file record
+routes the client's file_id as the record's, so a name that another tenant had used answered 409 or
+500. The ids are now the server's, made of the owner (or the store) and the name sent: two tenants
+who send one name get two records, and only one's own repeat is refused (409). The record paths
+accept the name that was sent or the server's id.
 
 ## Old versions left by erasure (registered open on 2026-12-26)
 

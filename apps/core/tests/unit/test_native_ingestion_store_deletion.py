@@ -265,8 +265,10 @@ def test_http_create_passes_physical_name_not_public_id(monkeypatch):
     routes.create_vector_store(data, None, Mock(), SimpleNamespace(user_id="owner"))
     physical = runtime.create_store.call_args.kwargs["store_name"]
     assert physical != data.shared_id
-    assert service.create_vector_store.call_args.kwargs["shared_id"] == data.shared_id
-    assert service.create_vector_store.call_args.kwargs["collection_name"] == physical
+    made = service.create_vector_store.call_args.kwargs
+    # the name that the caller sent is no id of the platform (GAP-188)
+    assert made["shared_id"].startswith("vect_") and made["shared_id"] != data.shared_id
+    assert made["collection_name"] == physical != made["shared_id"]
 
 
 def test_http_raw_upsert_revalidates_store_before_storage(monkeypatch):

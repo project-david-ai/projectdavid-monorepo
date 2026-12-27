@@ -86,6 +86,8 @@ URL = "/vector-stores/store/"
 FILE = dict(file_id="raw-file", file_name="raw.txt", file_path="files/raw.txt")
 RAW = dict(texts=["café"], vectors=[[1.0, 0.0]], metadata=[{}])
 WITH_FILE = dict(RAW, file=FILE)
+# the record's key is the server's, made of the store and the client's file id (GAP-188)
+RECORD = route._record_id("store", FILE["file_id"])
 
 
 def sqlite_diagnostic(path):
@@ -394,7 +396,7 @@ def api(schema, monkeypatch):
 
 def verify_file(api):
     rows, events, files, count = api.state()
-    assert files == [("raw-file", "files/raw.txt")] and count == 1
+    assert files == [(RECORD, "files/raw.txt")] and count == 1
     assert events == [(1, 1, 0, 13)]
     (row,) = rows
     assert (
@@ -420,7 +422,7 @@ def verify_file(api):
 def test_A_publication(api):
     response = api.upload(WITH_FILE)
     assert response.status_code == 200, response.text
-    assert response.json()["file"]["id"] == "raw-file"
+    assert response.json()["file"]["id"] == RECORD
     verify_file(api)
     assert len(api.physical()) == 1
     print("A | 1 physical, 1 visible, 13 bytes, 1 event, 1 file")
@@ -436,7 +438,7 @@ def test_B_precommit(api):
 
     def interrupt(db):
         assert len(api.physical()) == 1
-        assert db.get(VectorStoreFile, "raw-file") is not None
+        assert db.get(VectorStoreFile, RECORD) is not None
         assert db.scalar(sa.text("SELECT COUNT(*) FROM pd_native_events")) == 1
         assert db.scalar(sa.text("SELECT COUNT(*) FROM pd_raw_bytes")) == 1
         assert db.scalar(sa.text("SELECT COUNT(*) FROM pd_raw_receipts")) == 1
@@ -457,16 +459,13 @@ def test_B_precommit(api):
 def test_C_real_file_conflict(api):
     assert api.upload(WITH_FILE).status_code == 200
     before = api.state()
-    with pytest.raises(route.VectorStoreDBError) as error:
-        api.upload(dict(WITH_FILE, texts=["changed"]))
-    assert isinstance(error.value.__cause__, sa.exc.IntegrityError)
-    if api.sessions.kw["bind"].dialect.name == "mysql":
-        assert isinstance(error.value, route.DatabaseConflictError)
-        assert error.value.__cause__.orig.args[0] == 1062
+    # the store has the record: refused before any point is written
+    refused = api.upload(dict(WITH_FILE, texts=["changed"]))
+    assert refused.status_code == 409, refused.text
     assert api.state() == before
-    assert len(api.physical()) == 2
+    assert len(api.physical()) == 1
     verify_file(api)
-    print("C | duplicate file rejected, 2 physical, 1 visible, unchanged accounting")
+    print("C | duplicate file refused, 1 physical, 1 visible, unchanged accounting")
 
 
 def lost_ack(api, body, headers=None):
@@ -727,7 +726,7 @@ def test_keyed_file_replay_and_conflicts(api, monkeypatch):
             sa.text("SELECT batch_id,file_processed_at FROM pd_raw_receipts")
         ).one()
         assert batch == row.batch_id
-        assert processed == db.get(VectorStoreFile, "raw-file").processed_at
+        assert processed == db.get(VectorStoreFile, RECORD).processed_at
     with patch.object(
         api.manager,
         "add_to_store",

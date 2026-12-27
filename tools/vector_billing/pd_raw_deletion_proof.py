@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from pd_raw_publication_proof import (
     FILE,
     RAW,
+    RECORD,
     WITH_FILE,
     LostAck,
     api as publication_api,  # noqa: F401 (imported pytest fixture)
@@ -105,7 +106,7 @@ def test_raw_path_deletion_exact_scope_and_flag_off(api, monkeypatch):
         (4, 4, 39, 26),
         (5, 5, 26, 13),
     ]
-    assert files == [("case-file", case_path)] and count == 1
+    assert files == [(route._record_id("store", "case-file"), case_path)] and count == 1
     assert api.search() == {other_id: "café"}
     assert set(api.physical()) == {other_id, managed}
     assert legacy not in api.physical() and old not in api.physical()
@@ -249,7 +250,7 @@ def test_raw_deletion_when_legacy_cleanup_unavailable(api):
     assert api.state() == (
         [],
         [(1, 1, 0, 13), (2, 2, 13, 0)],
-        [("raw-file", FILE["file_path"])],
+        [(RECORD, FILE["file_path"])],
         1,
     )
     assert old in api.physical()

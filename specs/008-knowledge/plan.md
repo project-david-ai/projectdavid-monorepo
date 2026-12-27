@@ -72,7 +72,7 @@ v8.0.0 (2026-12-26).*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | **Fails** | a foreign file id answers like a missing one on every read path (GAP-10 of [002](../002-identity-access/spec.md) and GAP-06, closed 2026-12-12). But an administrator may read, search, change and delete any owner's vector store (GAP-185), and a chosen store or raw-record id says that another tenant uses it (GAP-188) |
+| I Tenant isolation | Passes | a foreign file id answers like a missing one on every read path (GAP-10 of [002](../002-identity-access/spec.md) and GAP-06, closed 2026-12-12); an administrator has no reach into an owner's vector store (GAP-185, closed 2026-12-26) and a chosen id says nothing about another tenant (GAP-188, closed 2026-12-27) |
 | II Erasure fenced and durable | **Fails** | store use and ingestion take the erasure fence, and erasure waits for ingestion to drain; but a failed source read, a user's own action during it or a dead worker leaves evidence that blocks erasure for good (GAP-180), and the purge daemon can drop a file's row and keep its bytes (GAP-182) |
 | III Aggregates own their invariants | Passes | admission, visibility and publication are decided inside the store's ingestion services; a tool attempt's terminal state is final |
 | IV Evidence append-only and verifiable | Passes, not proved in CI | inventory events and tool invocation attempts are written once and replayed; no test in CI replays the inventory |

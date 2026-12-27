@@ -38,13 +38,13 @@ shipped proxies write none of its requests to their access logs (FR-011, INV-KNW
 
 | Field | Meaning | Rule |
 |---|---|---|
-| `id`, `user_id` | identity and owner | usable only by its owner (INV-KNW-03); the id is the client's `shared_id` (FR-014) |
+| `id`, `user_id` | identity and owner | usable only by its owner (INV-KNW-03); the id is the server's, made of the owner and the client's `shared_id` (INV-KNW-15) |
 | `status`, `deleted_at` | lifecycle | usable only while active (INV-KNW-03) |
 | `collection_name`, `vector_size`, `embedding_model`, `distance_metric`, `config` | embedding identity | a store with an `embedding_model` takes only uploaded sources, one without takes raw vectors (FR-013); `config._pd_permanent_delete` is reserved for the committed intent to destroy |
 | `file_count` | admitted sources | counts each source once (INV-KNW-05) |
 
 **VectorStoreFile** (entity inside VectorStore, table `vector_store_files`): `source_file_id`
-(empty for a raw file record, whose id the client chooses), `status`, `ingestion_generation`,
+(empty for a raw file record, whose id is the server's, made of the store and the client's `file_id`), `status`, `ingestion_generation`,
 `lease_expires_at`, `attempt_count`, `next_attempt_at`, `indexed_chunk_count`, `error_message`,
 `processed_at`, `meta_data`.
 

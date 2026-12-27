@@ -1902,6 +1902,20 @@ invariants:
       - apps/core/src/api/entities_api/routers/vectors_router.py::delete_vector_store
       - apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py
       - apps/core/src/api/entities_api/daemons/purge_soft_deleted_vector_stores.py
+  - id: INV-KNW-15
+    kind: aggregate
+    context: knowledge
+    aggregate: VectorStore
+    rule: >-
+      An id that a caller chooses is a name for their own request and never the platform's key: a
+      new store's id and a raw file record's id are the server's, made of the owner or the store
+      and that name, so no answer says that another tenant has used it; sending one's own again is
+      answered 409.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/vectors_router.py::create_vector_store
+      - apps/core/src/api/entities_api/routers/vectors_router.py::add_file
+      - apps/core/src/api/entities_api/routers/vectors_router.py::upsert_vectors
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate
