@@ -430,6 +430,7 @@ def test_the_import_route_streams_the_archive_from_disk(monkeypatch, stored):
     monkeypatch.setattr(routes, "FileService", _Files)
     monkeypatch.setattr(routes, "_owned_thread", lambda db, thread_id, owner_id: None)
     monkeypatch.setattr(routes, "_unbind", lambda db, thread_id: None)
+    monkeypatch.setattr(routes, "_outlived", lambda db, owner_id, thread_id: None)
     monkeypatch.setattr(routes, "_answer", lambda found, binding: found)
     monkeypatch.setattr(coding_workspaces, "import_archive", import_archive)
 

@@ -148,8 +148,11 @@ class DeploymentService:
         name = f"vllm_{deployment_id.replace('-', '_')}"
         return f"{RAY_SERVE_URL}/{name}"
 
+    def _get_blocking_deployments(self) -> list:
+        return blocking_deployments(self.db)
+
     def _ensure_activation_allowed(self) -> None:
-        blocking = blocking_deployments(self.db)
+        blocking = self._get_blocking_deployments()
 
         if not blocking:
             return
