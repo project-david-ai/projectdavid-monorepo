@@ -18,7 +18,7 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-18`, and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-19`, and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
@@ -650,7 +650,11 @@ invariant of this context covers the story.
   owner with the run's delegated model (a managed model only as the parent's own, and then never with a
   caller's provider key), relay the worker's output and give its report, or fixed words of its failure,
   as the result of the call. A cancel of the tree's first run MUST stop its workers at their next turn or
-  tool call. The tree's budgets are FR-020 of [009](../009-tool-integration/spec.md).
+  tool call. The tree's budgets are FR-020 of [009](../009-tool-integration/spec.md). Once the runs of a
+  worker's thread or of a temporary Assistant have ended, the thread purge removes it (24 hours later
+  by default, `RESEARCH_LEFTOVER_RETENTION_HOURS`), unless an evidence retention hold names the tree
+  or the owner used the thread; the runs, their actions and the ledger stay (INV-RUN-19, since
+  2026-12-27).
 - **FR-024** (research reports, from dev at e0e16e4): A research role MUST end with one synthesis call
   without tools when its tool phase closes (a budget of 009 FR-020, or 8 research turns of a supervisor,
   12 of a worker) and MUST complete only with a report that cites pages read successfully (the

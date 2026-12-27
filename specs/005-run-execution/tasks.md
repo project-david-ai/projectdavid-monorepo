@@ -412,11 +412,13 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   the assistant's list does, scoped to the caller, with a test per FR-026 (missing). Verified: read.
   [done 2026-12-27: both take `after` (a status filter does not refuse its own cursor); INV-RUN-06 says
   so; `test_run_execution.py`; M-RUN06-01 to M-RUN06-04]
-- [ ] T079 LOW [US12] The thread of every research worker stays for good
+- [X] T079 LOW [US12] The thread of every research worker stays for good
   (`orchestration/mixins/delegation_mixin.py:192`), and a supervisor's temporary Assistant stays when its
   run ends away from its engine (cancel while nothing runs it, a killed process). Done when: a daemon or the
   cleanup removes both once their runs have ended and no evidence needs them, per FR-023 (missing).
-  Verified: read.
+  Verified: read. [done 2026-12-27: INV-RUN-19; a third pass of the thread purge
+  (`services/research_cleanup.py`), 24 hours after the runs ended; `test_run_execution.py`; M-RUN19-01
+  to M-RUN19-06]
 - [ ] T080 LOW [US9] The NVIDIA and ServiceNow workers take web access from `decision_telemetry`
   (`orchestration/workers/base_workers/nvidia_base.py:151`,
   `DEPRECATED_service_now_base.py:153`): web tools are offered in the prompt to an Assistant that did not

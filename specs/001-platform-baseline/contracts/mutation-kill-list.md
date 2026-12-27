@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3528 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3534 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1375,6 +1375,12 @@ The list has 3528 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-RUN06-02 | INV-RUN-06 | `apps/core/src/api/entities_api/routers/runs_router.py` | A thread's run list ignores the cursor, so the rest cannot be read. | `test_a_run_list_that_has_more_is_read_on_from_its_last_run` |
 | M-RUN06-03 | INV-RUN-06 | `apps/core/src/api/entities_api/services/runs_service.py` | A list filtered by status refuses its own cursor once that run has changed status. | `test_a_run_list_that_has_more_is_read_on_from_its_last_run` |
 | M-RUN06-04 | INV-RUN-06 | `apps/core/src/api/entities_api/services/runs_service.py` | A run of the same second as the last one of a page is never listed. | `test_a_run_list_that_has_more_is_read_on_from_its_last_run` |
+| M-RUN19-01 | INV-RUN-19 | `apps/core/src/api/entities_api/services/research_cleanup.py` | A research tree under a retention hold loses its worker threads and Assistants. | `test_what_research_still_needs_stays[a retention hold]` |
+| M-RUN19-02 | INV-RUN-19 | `apps/core/src/api/entities_api/services/research_cleanup.py` | Research that is still running loses what it works with. | `test_what_research_still_needs_stays[the root run goes on]` |
+| M-RUN19-03 | INV-RUN-19 | `apps/core/src/api/entities_api/services/research_cleanup.py` | Research that has just ended loses its records before the time an operator set. | `test_what_research_still_needs_stays[ended lately]` |
+| M-RUN19-04 | INV-RUN-19 | `apps/core/src/api/entities_api/services/research_cleanup.py` | A worker's thread that its owner used since is deleted with what they wrote. | `test_what_research_still_needs_stays[a run of the owner's]` |
+| M-RUN19-05 | INV-RUN-19 | `apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py` | No daemon removes what research left. | `test_the_thread_purge_removes_what_research_left` |
+| M-RUN19-06 | INV-RUN-19 | `apps/core/src/api/entities_api/services/research_cleanup.py` | A supervisor whose Run ended away from its engine is never retired, so it stays. | `test_the_temporary_assistants_and_worker_threads_of_ended_research_go` |
 | M-SBX12-01 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Every account's erasure waits for any tenant's open viewer again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-02 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | Any open socket of any owner holds the drain again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-03 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | The drained account's own sandbox is removed from under it. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |

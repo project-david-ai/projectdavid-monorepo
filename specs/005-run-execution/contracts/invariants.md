@@ -11,11 +11,11 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 18 | 0 | 0 | 18 |
+| aggregate | 19 | 0 | 0 | 19 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 22 | 1 | 0 | 23 |
+| **all** | 23 | 1 | 0 | 24 |
 
-110 test functions prove them, 1 open gap touches them (21 closed) and 258 mutants are required to be killed.
+113 test functions prove them, 1 open gap touches them (21 closed) and 264 mutants are required to be killed.
 
 ## Verify
 
@@ -228,6 +228,14 @@ A tool call that Core runs itself (an MCP server's) is never the client's to ans
 - Code: `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_handover_to_consumer`, `apps/core/src/api/entities_api/services/actions_service.py::core_runs`, `apps/core/src/api/entities_api/services/actions_service.py::_refuse_a_write_of_what_core_runs`, `apps/core/src/api/entities_api/services/message_service.py::_refuse_an_answer_to_what_core_runs`, `apps/core/src/api/entities_api/services/native_execution_service.py::create_action`
 - Tests: `test_run_execution.py::test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it`
 - Mutants: M-RUN18-01 to M-RUN18-04
+
+### INV-RUN-19: aggregate Run, enforced
+
+What deep research made for itself goes once it has ended: the thread of a research worker and the temporary Assistants of a supervisor and a worker, once every Run of them and of their research trees has ended some time ago, also where the Run ended away from its engine, and unless an evidence retention hold names the tree or the owner used the thread. A temporary actor is retired in the ledger before its Assistant goes. The Runs, their Actions and the ledger stay.
+
+- Code: `apps/core/src/api/entities_api/services/research_cleanup.py::remove_research_leftovers`, `apps/core/src/api/entities_api/services/research_cleanup.py::_needed`, `apps/core/src/api/entities_api/services/research_cleanup.py::_worker_thread_owner`, `apps/core/src/api/entities_api/services/research_cleanup.py::_assistant_owner`, `apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_research_leftovers`
+- Tests: `test_run_execution.py::test_the_temporary_assistants_and_worker_threads_of_ended_research_go`, `test_run_execution.py::test_the_thread_purge_removes_what_research_left`, `test_run_execution.py::test_what_research_still_needs_stays`
+- Mutants: M-RUN19-01 to M-RUN19-06
 
 ## Process invariants owned by other contexts
 
@@ -528,6 +536,12 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN06-02 | INV-RUN-06 | `apps/core/src/api/entities_api/routers/runs_router.py` | A thread's run list ignores the cursor, so the rest cannot be read. | `test_a_run_list_that_has_more_is_read_on_from_its_last_run` |
 | M-RUN06-03 | INV-RUN-06 | `apps/core/src/api/entities_api/services/runs_service.py` | A list filtered by status refuses its own cursor once that run has changed status. | `test_a_run_list_that_has_more_is_read_on_from_its_last_run` |
 | M-RUN06-04 | INV-RUN-06 | `apps/core/src/api/entities_api/services/runs_service.py` | A run of the same second as the last one of a page is never listed. | `test_a_run_list_that_has_more_is_read_on_from_its_last_run` |
+| M-RUN19-01 | INV-RUN-19 | `apps/core/src/api/entities_api/services/research_cleanup.py` | A research tree under a retention hold loses its worker threads and Assistants. | `test_what_research_still_needs_stays[a retention hold]` |
+| M-RUN19-02 | INV-RUN-19 | `apps/core/src/api/entities_api/services/research_cleanup.py` | Research that is still running loses what it works with. | `test_what_research_still_needs_stays[the root run goes on]` |
+| M-RUN19-03 | INV-RUN-19 | `apps/core/src/api/entities_api/services/research_cleanup.py` | Research that has just ended loses its records before the time an operator set. | `test_what_research_still_needs_stays[ended lately]` |
+| M-RUN19-04 | INV-RUN-19 | `apps/core/src/api/entities_api/services/research_cleanup.py` | A worker's thread that its owner used since is deleted with what they wrote. | `test_what_research_still_needs_stays[a run of the owner's]` |
+| M-RUN19-05 | INV-RUN-19 | `apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py` | No daemon removes what research left. | `test_the_thread_purge_removes_what_research_left` |
+| M-RUN19-06 | INV-RUN-19 | `apps/core/src/api/entities_api/services/research_cleanup.py` | A supervisor whose Run ended away from its engine is never retired, so it stays. | `test_the_temporary_assistants_and_worker_threads_of_ended_research_go` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

@@ -23,9 +23,13 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import HTTPException
-from projectdavid_orm import Action, Message, Run, User
+from projectdavid_orm import Action, Assistant, Message, Run, Thread, User
 from projectdavid_common import ValidationInterface
 from projectdavid_orm.enums import StatusEnum
+from projectdavid_orm.projectdavid_orm.execution_ledger import (
+    ExecutionActor,
+    RunExecutionEpoch,
+)
 from redis import Redis
 
 from src.api.entities_api.harness import lease
@@ -38,9 +42,14 @@ from src.api.entities_api.orchestration.mixins.file_search_mixin import (
 )
 from src.api.entities_api.services import run_claim
 from src.api.entities_api.services.api_key_service import ApiKeyService
+from src.api.entities_api.services.execution_ledger_service import (
+    ExecutionLedgerService,
+)
+from src.api.entities_api.services.message_service import MessageService
 from src.api.entities_api.services.native_execution_service import (
     NativeExecutionService,
 )
+from src.api.entities_api.services.research_cleanup import remove_research_leftovers
 from src.api.entities_api.services.run_metadata_policy import EXECUTION_CLAIM_KEY
 from src.api.entities_api.services.runs_service import RunService
 from src.api.entities_api.services.tool_exchanges import complete_tool_exchanges
@@ -1294,3 +1303,149 @@ def test_a_run_list_that_has_more_is_read_on_from_its_last_run(db, make, order):
     rest = listed("/v1/runs", limit=100, status="completed", after=first["last_id"])
     assert rest.status_code == 200, rest.text
     assert [run["id"] for run in rest.json()["data"]] == ordered(here | there)[2:]
+
+
+# --- INV-RUN-19: what ended research left behind goes ---------------------------------------------
+
+
+def _research(db, make, *, root_status="completed", ended=1_000, hold=False):
+    """A research tree as the engine records it: the caller's root Run, its temporary
+    supervisor, and a worker with a thread and a Run of its own."""
+    ledger = ExecutionLedgerService()
+    owner = make.user()
+    thread = make.thread(owner)
+    assistant = make.assistant(owner)
+    made = []
+    for _ in ("supervisor", "worker"):
+        temporary = make.assistant(owner)
+        temporary.meta_data = {"is_research_ephemeral": "true"}
+        made.append(temporary)
+    supervisor, worker = made
+    worker_thread = make.thread(owner)
+    root = make.run(owner, thread, assistant, status=root_status, created_at=ended)
+    child = make.run(owner, worker_thread, worker, status="completed", created_at=ended)
+    db.commit()
+    for run, role, actor_of, root_id in (
+        (root, "research_supervisor", supervisor, None),
+        (child, "research_worker", worker, root.id),
+    ):
+        epoch = ledger.reserve_epoch(db, run_id=run.id, root_run_id=root_id)
+        actor = ledger.reserve_actor(
+            db, epoch_id=epoch.id, slot=role, execution_role=role, ephemeral=True
+        )
+        ledger.activate_actor(db, actor_id=actor.id, assistant_id=actor_of.id)
+        db.commit()
+    MessageService().submit_tool_output(
+        validator.MessageCreate(
+            thread_id=worker_thread.id,
+            assistant_id=worker.id,
+            role="tool",
+            content="a finding",
+        ),
+        user_id=owner.id,
+    )
+    if hold:
+        ledger.create_retention_hold(
+            db,
+            root_run_id=root.id,
+            case_reference="case-1",
+            reason_code="investigation",
+            authorised_by=owner.id,
+        )
+        db.commit()
+    rows = dict(
+        thread=thread,
+        assistant=assistant,
+        supervisor=supervisor,
+        worker=worker,
+        worker_thread=worker_thread,
+        root=root,
+        child=child,
+    )
+    # The ids are kept apart: a removed row can no longer be asked for its own.
+    ids = SimpleNamespace(**{name: row.id for name, row in rows.items()})
+    return SimpleNamespace(owner=owner, ids=ids, **rows)
+
+
+def _left(db, tree):
+    """Which of the tree's threads and Assistants are still there."""
+    db.expire_all()
+    there = {
+        "worker thread": db.get(Thread, tree.ids.worker_thread),
+        "supervisor": db.get(Assistant, tree.ids.supervisor),
+        "worker": db.get(Assistant, tree.ids.worker),
+    }
+    # What is never removed: the caller's own, the Runs and the ledger.
+    assert db.get(Thread, tree.ids.thread) is not None
+    assert db.get(Assistant, tree.ids.assistant) is not None
+    assert db.get(Run, tree.ids.root) is not None and db.get(Run, tree.ids.child)
+    ids = [tree.ids.root, tree.ids.child]
+    epochs = db.query(RunExecutionEpoch).filter(RunExecutionEpoch.run_id.in_(ids))
+    assert epochs.count() == 2
+    return {name for name, row in there.items() if row is not None}
+
+
+EVERYTHING = {"worker thread", "supervisor", "worker"}
+
+
+@pytest.mark.invariant("INV-RUN-19")
+def test_the_temporary_assistants_and_worker_threads_of_ended_research_go(db, make):
+    """A worker's thread stayed for good, and a supervisor whose Run ended away from its engine
+    stayed with it."""
+    ended = _research(db, make, root_status="cancelled")  # cancelled while nothing ran it
+
+    assert remove_research_leftovers(before=2_000, dry_run=True) == (1, 2)
+    assert _left(db, ended) == EVERYTHING
+    assert remove_research_leftovers(before=2_000) == (1, 2)
+
+    assert _left(db, ended) == set()
+    assert db.query(Message).filter_by(thread_id=ended.ids.worker_thread).count() == 0
+    # The ledger closed each actor before its Assistant went, and keeps which it was.
+    actors = db.query(ExecutionActor).order_by(ExecutionActor.execution_role).all()
+    assert [(a.execution_role, a.state, a.assistant_id_snapshot) for a in actors] == [
+        ("research_supervisor", "retired", ended.ids.supervisor),
+        ("research_worker", "retired", ended.ids.worker),
+    ]
+    assert remove_research_leftovers(before=2_000) == (0, 0)
+
+
+@pytest.mark.invariant("INV-RUN-19")
+@pytest.mark.parametrize(
+    "why",
+    ["the root run goes on", "a retention hold", "ended lately", "a run of the owner's"],
+)
+def test_what_research_still_needs_stays(db, make, why):
+    tree = _research(
+        db,
+        make,
+        root_status="in_progress" if why == "the root run goes on" else "completed",
+        ended=3_000 if why == "ended lately" else 1_000,
+        hold=why == "a retention hold",
+    )
+    kept = EVERYTHING
+    if why == "a run of the owner's":
+        # The owner used the worker's thread: it is theirs now; the temporary ones still go.
+        make.run(
+            tree.owner,
+            tree.worker_thread,
+            tree.assistant,
+            status="completed",
+            created_at=1_000,
+        )
+        kept = {"worker thread"}
+
+    remove_research_leftovers(before=2_000)
+
+    assert _left(db, tree) == kept
+
+
+@pytest.mark.invariant("INV-RUN-19")
+def test_the_thread_purge_removes_what_research_left(db, make, monkeypatch):
+    from src.api.entities_api.daemons import purge_orphaned_threads as purge
+
+    tree = _research(db, make)
+    monkeypatch.setattr(purge, "DRY_RUN", False)
+
+    purge.run_cycle()
+
+    assert _left(db, tree) == set()

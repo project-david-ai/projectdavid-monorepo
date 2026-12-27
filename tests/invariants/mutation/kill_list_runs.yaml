@@ -714,3 +714,58 @@ mutants:
         replace: ""
     tests: ["test_run_execution.py::test_a_run_list_that_has_more_is_read_on_from_its_last_run"]
     rationale: A run of the same second as the last one of a page is never listed.
+
+  # ------------------------------------------------- INV-RUN-19: what ended research left
+  - id: M-RUN19-01
+    invariant: INV-RUN-19
+    file: apps/core/src/api/entities_api/services/research_cleanup.py
+    edits:
+      - find: "    return held.first() is not None\n"
+        replace: "    return False\n"
+    tests: ["test_run_execution.py::test_what_research_still_needs_stays[a retention hold]"]
+    rationale: A research tree under a retention hold loses its worker threads and Assistants.
+
+  - id: M-RUN19-02
+    invariant: INV-RUN-19
+    file: apps/core/src/api/entities_api/services/research_cleanup.py
+    edits:
+      - find: "        if getattr(run.status, \"value\", run.status) not in ENDED_STATUSES:\n"
+        replace: "        if False:\n"
+    tests: ["test_run_execution.py::test_what_research_still_needs_stays[the root run goes on]"]
+    rationale: Research that is still running loses what it works with.
+
+  - id: M-RUN19-03
+    invariant: INV-RUN-19
+    file: apps/core/src/api/entities_api/services/research_cleanup.py
+    edits:
+      - find: "        if max(at or 0 for at in ended) >= before:\n"
+        replace: "        if False:\n"
+    tests: ["test_run_execution.py::test_what_research_still_needs_stays[ended lately]"]
+    rationale: Research that has just ended loses its records before the time an operator set.
+
+  - id: M-RUN19-04
+    invariant: INV-RUN-19
+    file: apps/core/src/api/entities_api/services/research_cleanup.py
+    edits:
+      - find: "        return None  # somebody else used the thread\n"
+        replace: "        pass\n"
+    tests: ["test_run_execution.py::test_what_research_still_needs_stays[a run of the owner's]"]
+    rationale: A worker's thread that its owner used since is deleted with what they wrote.
+
+  - id: M-RUN19-05
+    invariant: INV-RUN-19
+    file: apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py
+    edits:
+      - find: "        purge_research_leftovers()\n\n"
+        replace: "\n"
+    tests: ["test_run_execution.py::test_the_thread_purge_removes_what_research_left"]
+    rationale: No daemon removes what research left.
+
+  - id: M-RUN19-06
+    invariant: INV-RUN-19
+    file: apps/core/src/api/entities_api/services/research_cleanup.py
+    edits:
+      - find: "        finding = reconciler.reconcile_terminal(actor.id, dry_run=dry_run)\n"
+        replace: "        finding = reconciler.reconcile_terminal(actor.id, dry_run=True)\n"
+    tests: ["test_run_execution.py::test_the_temporary_assistants_and_worker_threads_of_ended_research_go"]
+    rationale: A supervisor whose Run ended away from its engine is never retired, so it stays.

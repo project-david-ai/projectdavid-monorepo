@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 244 | 1 | 0 | 245 |
+| aggregate | 245 | 1 | 0 | 246 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 273 | 2 | 0 | 275 |
+| **all** | 274 | 2 | 0 | 276 |
 
-1533 test functions prove them, 196 gaps are registered (3 open, 193 closed) and 3528 mutants are required to be killed.
+1536 test functions prove them, 196 gaps are registered (3 open, 193 closed) and 3534 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -578,6 +578,14 @@ A tool call that Core runs itself (an MCP server's) is never the client's to ans
 - Code: `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_handover_to_consumer`, `apps/core/src/api/entities_api/services/actions_service.py::core_runs`, `apps/core/src/api/entities_api/services/actions_service.py::_refuse_a_write_of_what_core_runs`, `apps/core/src/api/entities_api/services/message_service.py::_refuse_an_answer_to_what_core_runs`, `apps/core/src/api/entities_api/services/native_execution_service.py::create_action`
 - Tests: `test_run_execution.py::test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it`
 - Mutants: M-RUN18-01 to M-RUN18-04
+
+### INV-RUN-19: aggregate Run, enforced
+
+What deep research made for itself goes once it has ended: the thread of a research worker and the temporary Assistants of a supervisor and a worker, once every Run of them and of their research trees has ended some time ago, also where the Run ended away from its engine, and unless an evidence retention hold names the tree or the owner used the thread. A temporary actor is retired in the ledger before its Assistant goes. The Runs, their Actions and the ledger stay.
+
+- Code: `apps/core/src/api/entities_api/services/research_cleanup.py::remove_research_leftovers`, `apps/core/src/api/entities_api/services/research_cleanup.py::_needed`, `apps/core/src/api/entities_api/services/research_cleanup.py::_worker_thread_owner`, `apps/core/src/api/entities_api/services/research_cleanup.py::_assistant_owner`, `apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_research_leftovers`
+- Tests: `test_run_execution.py::test_the_temporary_assistants_and_worker_threads_of_ended_research_go`, `test_run_execution.py::test_the_thread_purge_removes_what_research_left`, `test_run_execution.py::test_what_research_still_needs_stays`
+- Mutants: M-RUN19-01 to M-RUN19-06
 
 ## Execution ledger (`ledger`)
 
