@@ -5098,7 +5098,7 @@ mutants:
     edits:
       - find: "        turn=int(run.current_turn or 0),\n"
         replace: "        turn=0,\n"
-    tests: [test_agent_harness.py::test_the_turn_budget_belongs_to_the_run_and_not_to_the_call]
+    tests: [test_agent_harness.py::test_the_turn_budget_is_the_one_read_with_the_lease]
     rationale: The session starts at turn zero whatever the Run has already used.
 
   - id: M-HRN05-07

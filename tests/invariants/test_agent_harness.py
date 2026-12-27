@@ -1039,6 +1039,32 @@ def test_the_turn_budget_belongs_to_the_run_and_not_to_the_call(db, make):
     ] == [1, 2, 3]
 
 
+@pytest.mark.invariant("INV-HRN-05")
+def test_the_turn_budget_is_the_one_read_with_the_lease(db, make, monkeypatch):
+    # The engine reads the Run before it takes the lease. What another worker wrote since is
+    # read again with the lease, and that count holds.
+    from src.api.entities_api.services.native_execution_service import (
+        NativeExecutionService,
+    )
+
+    bundle = _bundle(make)
+    db.get(Run, bundle.run.id).current_turn = 2
+    db.commit()
+    read = NativeExecutionService.retrieve_run
+
+    async def read_before_it_was_written(self, run_id):
+        return (await read(self, run_id)).model_copy(update={"current_turn": 0})
+
+    monkeypatch.setattr(
+        NativeExecutionService, "retrieve_run", read_before_it_was_written
+    )
+    frames, run, engine = _play(db, bundle, ["tool", "tool"], max_turns=3)
+
+    assert engine.played == ["tool"]
+    assert _status(run) == "failed"
+    assert run.last_error == "Maximum conversation turns exceeded"
+
+
 @pytest.mark.invariant("PI-15")
 def test_a_run_is_not_ended_unless_its_attempt_ends_with_it(db, make, monkeypatch):
     from src.api.entities_api.services.runs_service import RunService
