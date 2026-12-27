@@ -38,13 +38,12 @@ tables); the configured file backend (local by default, S3 or Samba,
 database per test bound to Core's `SessionLocal` and in-process stand-ins for Samba and Qdrant.
 The inventory accounting uses SQL that only MySQL runs
 
-**Testing**: pytest: the proofs in `tests/invariants/test_knowledge.py`, unit tests of the fixes
+**Testing**: pytest: the proofs in `tests/invariants/test_knowledge.py` and, on MySQL, in the
+`test_mysql_vector_*.py` modules (raw uploads, inventory, storage billing), unit tests of the fixes
 in the services package (`tests/test_file_read_paths.py`) and in Core
 (`tests/unit/test_files_router_deleted_and_lifetime.py`, the `test_native_ingestion_*.py`
 files, `test_vector_data_plane.py`, `test_platform_tool_billing.py`), and the required kill list
-(`python mutation/run_kill_list.py --context knowledge`). The inventory and storage billing have
-no test in CI: their proofs are the operator scripts in `tools/vector_billing/`, which start MySQL
-in a local Docker
+(`python mutation/run_kill_list.py --context knowledge`, and with `--mysql`)
 
 **Target Platform**: the Core API container (with its purge daemons and the storage billing
 daemon), the ingestion worker and the query encoder (private port 9011)
@@ -75,11 +74,11 @@ v8.0.0 (2026-12-26).*
 | I Tenant isolation | Passes | a foreign file id answers like a missing one on every read path (GAP-10 of [002](../002-identity-access/spec.md) and GAP-06, closed 2026-12-12); an administrator has no reach into an owner's vector store (GAP-185, closed 2026-12-26) and a chosen id says nothing about another tenant (GAP-188, closed 2026-12-27) |
 | II Erasure fenced and durable | **Fails** | store use and ingestion take the erasure fence, and erasure waits for ingestion to drain; but a failed source read, a user's own action during it or a dead worker leaves evidence that blocks erasure for good (GAP-180), and the purge daemon can drop a file's row and keep its bytes (GAP-182) |
 | III Aggregates own their invariants | Passes | admission, visibility and publication are decided inside the store's ingestion services; a tool attempt's terminal state is final |
-| IV Evidence append-only and verifiable | Passes, not proved in CI | inventory events and tool invocation attempts are written once and replayed; no test in CI replays the inventory |
+| IV Evidence append-only and verifiable | Passes | inventory events and tool invocation attempts are written once and replayed (INV-KNW-19) |
 | V Secrets never leave, errors say nothing | **Fails** | GAP-07, GAP-14, GAP-16 and GAP-18 closed 2026-12-12; a download link's signature is written to the traces (GAP-184) |
 | VI Outbound access policy-gated | Not applicable | storage, vector database, encoder and billing bridges are operator-configured; no tenant or model chooses a destination |
 | VII One published language | Passes | GAP-14 closed: the services signer signs the payload Core verifies |
-| VIII Invariants are executable | **Partial** | 20 of 20 invariants proved, 72 required mutants; FR-018 and FR-019 have no invariant yet (T034) |
+| VIII Invariants are executable | Passes | 23 of 23 invariants proved, 88 required mutants (since 2026-12-27 FR-018 and FR-019 have theirs, INV-KNW-19 and INV-KNW-20) |
 | IX to XI (sandbox, agent execution, authority) | Passes | `file_search` searches only stores of the Run's owner that the Assistant names; a model supplies the query and its options (`top_k`, filters), never a store |
 
 No principle names two rules that this context needs: that money held for work is always settled
@@ -103,8 +102,8 @@ specs/008-knowledge/
 ```
 
 Research, the gap report and the quickstart are shared:
-[001-platform-baseline](../001-platform-baseline/). The design notes of the storage pilot are in
-`tools/vector_billing/`.
+[001-platform-baseline](../001-platform-baseline/). The operator notes of the inventory and the
+storage pilot are in `apps/core/docs/vector-storage-inventory.md`.
 
 ### Source Code (repository root)
 
@@ -142,7 +141,8 @@ packages/orm/src/projectdavid_orm/projectdavid_orm/   # models.py, vector_invent
 tests/invariants/test_knowledge.py       # the proofs
 tests/invariants/mutation/kill_list.yaml # M-KNW-01 to 15, M-PI08-01 to 03, M-PI10-01 to 11 (and
                                          # M-ARC03-03 to 07 for the file service's messages)
-tools/vector_billing/                    # operator proofs of the inventory and storage billing
+tests/invariants/test_mysql_vector_*.py  # the inventory, raw uploads and storage billing on MySQL
+apps/core/docs/vector-storage-inventory.md   # their operator notes
 ```
 
 **Structure Decision**: the suite reads production code and never edits it; the context's tests

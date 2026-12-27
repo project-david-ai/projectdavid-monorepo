@@ -11,17 +11,17 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 18 | 0 | 0 | 18 |
+| aggregate | 21 | 0 | 0 | 21 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 20 | 0 | 0 | 20 |
+| **all** | 23 | 0 | 0 | 23 |
 
-42 test functions prove them, 0 open gaps touch them (12 closed) and 72 mutants are required to be killed.
+93 test functions prove them, 0 open gaps touch them (12 closed) and 88 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_knowledge.py test_mysql_knowledge.py test_tooling.py
+python -m pytest test_knowledge.py test_mysql_knowledge.py test_mysql_vector_billing.py test_mysql_vector_lifecycle.py test_mysql_vector_publication.py test_mysql_vector_reconciliation.py test_tooling.py
 python mutation/run_kill_list.py --context knowledge
 python -m pytest test_registry.py
 ```
@@ -52,7 +52,7 @@ Only the owner soft-deletes a file; a soft-deleted file is unreadable on every p
 A vector store is usable only by its owner while it is active: no route lets an administrator who is not its owner read, change, search or delete it or its content.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/association_reconciliation.py::lock_active_store`
-- Tests: `test_knowledge.py`: `test_a_vector_store_is_usable_only_by_its_owner_while_active`, `test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store`
+- Tests: `test_knowledge.py`: `test_a_vector_store_is_usable_only_by_its_owner_while_active`, `test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store`; `test_mysql_vector_lifecycle.py`: `test_deleting_a_path_detaches_exactly_its_raw_points`; `test_mysql_vector_reconciliation.py`: `test_a_point_of_another_owner_stops_the_whole_page`
 - Closed gaps: GAP-185 (high)
 - Mutants: M-KNW-04, M-KNW-16, M-KNW-17
 
@@ -61,7 +61,7 @@ A vector store is usable only by its owner while it is active: no route lets an 
 Search sees only published generations of live, owned sources; a caller filter can only narrow that set.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/visibility.py::query_visible_store`
-- Tests: `test_knowledge.py`: `test_search_sees_only_published_generations_of_live_owned_sources`
+- Tests: `test_knowledge.py`: `test_search_sees_only_published_generations_of_live_owned_sources`; `test_mysql_vector_publication.py`: `test_a_native_generation_is_published_and_detached_with_its_bytes`, `test_search_shows_published_and_legacy_points_and_no_orphan`, `test_the_platforms_own_payload_keys_are_refused_in_raw_metadata`
 - Mutants: M-KNW-05, M-KNW-06
 
 ### INV-KNW-05: aggregate VectorStore, enforced
@@ -203,6 +203,30 @@ With local storage, the files that Core stores can be read by the ingestion work
 - Closed gaps: GAP-239 (high)
 - Mutants: M-KNW18-01 to M-KNW18-03
 
+### INV-KNW-19: aggregate VectorStore, enforced
+
+With the shadow inventory on, every publication, detach, suspension, resumption and expiry of vector content is recorded with its byte change as an append-only event, in the transaction that changes the state and at the time it takes effect. No downgrade discards the record, and only points that neither the record nor a live generation names are removed from the vector database.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/inventory.py::record`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::_record_raw`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::suspend_inventory`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::flush_due_expiries`, `apps/core/src/api/entities_api/services/ingestion/physical_reconciliation.py::reconcile_page`, `apps/core/migrations/versions/9c71e4b8d205_vector_inventory.py::downgrade`
+- Tests: `test_mysql_vector_lifecycle.py`: `test_a_deletion_that_is_not_committed_removes_nothing`, `test_a_deletion_whose_acknowledgement_is_lost_can_be_repeated`, `test_a_failed_legacy_cleanup_keeps_the_locator_and_not_the_metered_points`, `test_a_permanent_delete_detaches_every_raw_point_before_the_collection_goes`, `test_a_soft_deleted_store_is_paused_and_its_purge_detaches_it`, `test_an_expiry_takes_effect_at_its_deadline_and_before_what_follows`, `test_an_idle_expiry_is_recorded_before_the_bytes_are_removed`, `test_deleting_a_path_detaches_exactly_its_raw_points`, `test_each_pause_resumes_on_its_own_and_counts_once`, `test_evidence_that_arrives_late_is_refused_and_no_history_is_made_up`, `test_the_points_are_removed_only_after_the_deletion_is_committed`; `test_mysql_vector_publication.py`: `test_a_keyed_retry_never_restores_detached_points`, `test_a_native_generation_is_published_and_detached_with_its_bytes`, `test_a_publication_writes_the_point_its_event_and_its_file_record`, `test_a_raw_detach_is_recorded_once_or_not_at_all`, `test_a_replayed_sql_receipt_adds_no_event_and_another_is_refused`, `test_a_stored_vector_of_384_dimensions_is_counted_in_full`, `test_native_and_raw_bytes_share_one_ledger`, `test_no_downgrade_of_the_ledger_discards_what_it_holds`, `test_nothing_is_recorded_or_visible_before_the_commit`; `test_mysql_vector_reconciliation.py`: `test_a_point_of_another_owner_stops_the_whole_page`, `test_a_published_point_that_is_missing_stops_the_sweep`, `test_a_source_that_is_gone_is_never_turned_into_a_detach`, `test_an_expiry_that_is_due_comes_before_the_cut_off`, `test_an_inventory_row_that_the_ledger_names_and_sql_lacks_stops_the_sweep`, `test_the_quarantine_closes_the_inventory_before_anything_is_drained`, `test_the_report_of_rows_without_an_owner_changes_nothing`, `test_the_sweep_keeps_the_generation_that_is_published_or_being_built`, `test_the_sweep_removes_orphans_and_keeps_paused_and_legacy_points`
+- Mutants: M-KNW19-01 to M-KNW19-06
+
+### INV-KNW-20: aggregate VectorStore, enforced
+
+For an owner enrolled into storage billing, vector content is read or added only while metering is funded, growth is authorised by the billing service before it becomes visible, and an account erasure takes a billing cut-off at quarantine and deletes only after the storage account is terminated and the inventory is empty.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_read`, `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_metered`, `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::authorize_event`, `apps/core/src/api/entities_api/services/ingestion/erasure_inventory.py::prepare_erasure_accounting`, `apps/core/src/api/entities_api/services/ingestion/erasure_inventory.py::assert_erasure_accounted`
+- Tests: `test_mysql_vector_billing.py`: `test_a_batch_is_bounded_and_funded_as_one`, `test_a_batch_that_fails_is_released_as_one`, `test_a_funded_batch_is_charged_once_however_often_it_is_sent`, `test_a_grant_whose_reply_is_lost_is_rejected_before_it_is_used`, `test_a_publication_and_its_expiry_are_both_delivered`, `test_an_erasure_waits_until_the_storage_account_is_closed`, `test_an_owner_with_stored_bytes_is_not_enrolled_as_new`, `test_bytes_that_no_row_classifies_block_the_enrollment`, `test_growth_is_funded_before_it_is_visible_and_the_hour_ends_it`, `test_without_credit_or_without_the_ledger_nothing_is_published`; `test_mysql_vector_reconciliation.py`: `test_an_erasure_from_before_the_ledger_gets_no_made_up_cut_off`, `test_an_expiry_that_is_due_comes_before_the_cut_off`, `test_an_inconsistent_history_blocks_the_erasure_and_keeps_its_cut_off`, `test_the_quarantine_closes_the_inventory_before_anything_is_drained`
+- Mutants: M-KNW20-01 to M-KNW20-06
+
+### INV-KNW-21: aggregate VectorStore, enforced
+
+A raw upload is published whole or not at all, and once for its Idempotency-Key: a write that the vector database did not confirm or the SQL database did not commit leaves nothing visible, a retried key gets the first answer back, and the same key with other content is refused (409).
+
+- Code: `apps/core/src/api/entities_api/routers/vectors_router.py::upsert_vectors`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::raw_request_identity`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::raw_receipt`
+- Tests: `test_mysql_vector_billing.py`: `test_a_funded_batch_is_charged_once_however_often_it_is_sent`; `test_mysql_vector_publication.py`: `test_a_batch_is_counted_once_by_its_key_and_again_without_one`, `test_a_file_the_store_has_is_refused_before_anything_is_written`, `test_a_key_belongs_to_its_store_and_to_its_collection`, `test_a_keyed_retry_never_restores_detached_points`, `test_a_keyed_retry_replays_the_file_and_another_request_is_refused`, `test_a_retry_after_a_lost_acknowledgement_counts_nothing_twice`, `test_a_write_that_the_vector_database_did_not_confirm_publishes_nothing`, `test_an_invalid_key_is_refused_before_anything_is_written`, `test_two_retries_that_meet_publish_once`
+- Mutants: M-KNW21-01 to M-KNW21-04
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -304,3 +328,19 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW18-03 | INV-KNW-18 | `packages/services/src/projectdavid_services/storage/local_backend.py` | Every user of the host reads every tenant's uploads. | `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
 | M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
 | M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |
+| M-KNW19-01 | INV-KNW-19 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | A store that is soft-deleted keeps counting its paused bytes, so the record says they are stored and served. | `test_a_soft_deleted_store_is_paused_and_its_purge_detaches_it` |
+| M-KNW19-02 | INV-KNW-19 | `apps/core/src/api/entities_api/services/ingestion/store_deletion.py` | A soft delete writes no event, and the bytes stay on the record as if they were served. | `test_a_soft_deleted_store_is_paused_and_its_purge_detaches_it` |
+| M-KNW19-03 | INV-KNW-19 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | An expiry is recorded when somebody looks, not at its deadline, so its bytes count for longer. | `test_an_expiry_takes_effect_at_its_deadline_and_before_what_follows` |
+| M-KNW19-04 | INV-KNW-19 | `apps/core/src/api/entities_api/services/ingestion/physical_reconciliation.py` | The sweep takes a point that the record still names, such as a paused one, for an orphan and removes it. | `test_the_sweep_removes_orphans_and_keeps_paused_and_legacy_points` |
+| M-KNW19-05 | INV-KNW-19 | `apps/core/migrations/versions/9c71e4b8d205_vector_inventory.py` | A downgrade drops the ledger with its rows. | `test_no_downgrade_of_the_ledger_discards_what_it_holds` |
+| M-KNW19-06 | INV-KNW-19 | `apps/core/src/api/entities_api/routers/vectors_router.py` | A file's removal leaves its points on the record, which then names bytes that are gone. | `test_deleting_a_path_detaches_exactly_its_raw_points` |
+| M-KNW20-01 | INV-KNW-20 | `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py` | An enrolled owner keeps reading after the funded hour has ended. | `test_growth_is_funded_before_it_is_visible_and_the_hour_ends_it` |
+| M-KNW20-02 | INV-KNW-20 | `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py` | Growth is published without asking the billing service. | `test_without_credit_or_without_the_ledger_nothing_is_published` |
+| M-KNW20-03 | INV-KNW-20 | `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py` | With the inventory off, an enrolled owner writes bytes that nothing meters. | `test_without_credit_or_without_the_ledger_nothing_is_published` |
+| M-KNW20-04 | INV-KNW-20 | `apps/core/src/api/entities_api/services/ingestion/erasure_inventory.py` | An account is deleted while the billing service still holds its storage account open. | `test_an_erasure_waits_until_the_storage_account_is_closed` |
+| M-KNW20-05 | INV-KNW-20 | `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py` | An owner who already stores bytes is enrolled as new, and what they store is never billed. | `test_an_owner_with_stored_bytes_is_not_enrolled_as_new` |
+| M-KNW20-06 | INV-KNW-20 | `apps/core/src/api/entities_api/services/account_erasure.py` | An erasure takes no cut-off, so what was stored is billed until some later time or never closed. | `test_the_quarantine_closes_the_inventory_before_anything_is_drained` |
+| M-KNW21-01 | INV-KNW-21 | `apps/core/src/api/entities_api/routers/vectors_router.py` | Another upload under a used key is answered as the first one, and its content is dropped unsaid. | `test_a_keyed_retry_replays_the_file_and_another_request_is_refused` |
+| M-KNW21-02 | INV-KNW-21 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | A retried upload is published again and counted twice. | `test_a_retry_after_a_lost_acknowledgement_counts_nothing_twice` |
+| M-KNW21-03 | INV-KNW-21 | `apps/core/src/api/entities_api/services/vector_runtime/vector_store_manager.py` | A write that was only acknowledged is committed to the record, although its points may never exist. | `test_a_write_that_the_vector_database_did_not_confirm_publishes_nothing` |
+| M-KNW21-04 | INV-KNW-21 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | A retry after the store's collection was replaced is answered as done, although nothing is in the new one. | `test_a_key_belongs_to_its_store_and_to_its_collection` |

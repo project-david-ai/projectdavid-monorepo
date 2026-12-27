@@ -205,3 +205,150 @@ mutants:
         replace: "                self._drop()\n                try:\n                    pass\n"
     tests: [test_mysql_knowledge.py::test_a_process_holds_its_lock_until_it_ends]
     rationale: A lock that a lost connection dropped is not taken back while its process lives.
+
+  # ---------------------------------------------------------------- INV-KNW-19: the byte ledger
+  - id: M-KNW19-01
+    invariant: INV-KNW-19
+    file: apps/core/src/api/entities_api/services/ingestion/inventory.py
+    edits:
+      - find: "            if (\"raw\", row[0]) not in paused\n"
+        replace: "            if True\n"
+    tests: ["test_mysql_vector_lifecycle.py::test_a_soft_deleted_store_is_paused_and_its_purge_detaches_it"]
+    rationale: A store that is soft-deleted keeps counting its paused bytes, so the record says they are stored and served.
+
+  - id: M-KNW19-02
+    invariant: INV-KNW-19
+    file: apps/core/src/api/entities_api/services/ingestion/store_deletion.py
+    edits:
+      - find: "        suspend_inventory(db, owner_id, store=store)\n"
+        replace: "        pass\n"
+    tests: ["test_mysql_vector_lifecycle.py::test_a_soft_deleted_store_is_paused_and_its_purge_detaches_it"]
+    rationale: A soft delete writes no event, and the bytes stay on the record as if they were served.
+
+  - id: M-KNW19-03
+    invariant: INV-KNW-19
+    file: apps/core/src/api/entities_api/services/ingestion/inventory.py
+    edits:
+      - find: "            count += _transition(db, row, raw=False, paused=True, stamp=effective)\n"
+        replace: "            count += _transition(db, row, raw=False, paused=True, stamp=stamp)\n"
+    tests: ["test_mysql_vector_lifecycle.py::test_an_expiry_takes_effect_at_its_deadline_and_before_what_follows"]
+    rationale: An expiry is recorded when somebody looks, not at its deadline, so its bytes count for longer.
+
+  - id: M-KNW19-04
+    invariant: INV-KNW-19
+    file: apps/core/src/api/entities_api/services/ingestion/physical_reconciliation.py
+    edits:
+      - find: "            \"raw point ownership conflict\",\n        )\n        return False\n"
+        replace: "            \"raw point ownership conflict\",\n        )\n        return True\n"
+    tests: ["test_mysql_vector_reconciliation.py::test_the_sweep_removes_orphans_and_keeps_paused_and_legacy_points"]
+    rationale: The sweep takes a point that the record still names, such as a paused one, for an orphan and removes it.
+
+  - id: M-KNW19-05
+    invariant: INV-KNW-19
+    file: apps/core/migrations/versions/9c71e4b8d205_vector_inventory.py
+    edits:
+      - find: "            raise RuntimeError(\"Refusing to discard vector evidence\")\n"
+        replace: "            pass\n"
+    tests: ["test_mysql_vector_publication.py::test_no_downgrade_of_the_ledger_discards_what_it_holds"]
+    rationale: A downgrade drops the ledger with its rows.
+
+  - id: M-KNW19-06
+    invariant: INV-KNW-19
+    file: apps/core/src/api/entities_api/routers/vectors_router.py
+    edits:
+      - find: "        raw_ids = _storage_call(\n            detach_raw_inventory, db, locked_store, file_path=file_path\n        )\n"
+        replace: "        raw_ids = []\n"
+    tests: ["test_mysql_vector_lifecycle.py::test_deleting_a_path_detaches_exactly_its_raw_points"]
+    rationale: A file's removal leaves its points on the record, which then names bytes that are gone.
+
+  # ---------------------------------------------------------------- INV-KNW-20: storage billing
+  - id: M-KNW20-01
+    invariant: INV-KNW-20
+    file: apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py
+    edits:
+      - find: "        require(\n            row.phase in (\"open\", \"activating\") and _clock(db) < row.funded_until_us\n        )\n"
+        replace: "        require(row.phase in (\"open\", \"activating\"))\n"
+    tests: ["test_mysql_vector_billing.py::test_growth_is_funded_before_it_is_visible_and_the_hour_ends_it"]
+    rationale: An enrolled owner keeps reading after the funded hour has ended.
+
+  - id: M-KNW20-02
+    invariant: INV-KNW-20
+    file: apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py
+    edits:
+      - find: "    if change[\"to_bytes\"] <= change[\"from_bytes\"]:\n        return\n    _authorize(db, change, params[\"at_us\"])\n"
+        replace: "    return\n"
+    tests: ["test_mysql_vector_billing.py::test_without_credit_or_without_the_ledger_nothing_is_published"]
+    rationale: Growth is published without asking the billing service.
+
+  - id: M-KNW20-03
+    invariant: INV-KNW-20
+    file: apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py
+    edits:
+      - find: "        require(shadow and count > 0)\n"
+        replace: ""
+    tests: ["test_mysql_vector_billing.py::test_without_credit_or_without_the_ledger_nothing_is_published"]
+    rationale: With the inventory off, an enrolled owner writes bytes that nothing meters.
+
+  - id: M-KNW20-04
+    invariant: INV-KNW-20
+    file: apps/core/src/api/entities_api/services/ingestion/erasure_inventory.py
+    edits:
+      - find: "            meter.phase == \"terminated\"\n            and meter.binding_digest\n            and meter.indexed_bytes == 0,\n"
+        replace: "            True,\n"
+    tests: ["test_mysql_vector_billing.py::test_an_erasure_waits_until_the_storage_account_is_closed"]
+    rationale: An account is deleted while the billing service still holds its storage account open.
+
+  - id: M-KNW20-05
+    invariant: INV-KNW-20
+    file: apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py
+    edits:
+      - find: "        require(not snapshot.stores and not snapshot.live and snapshot.event_count == 0)\n"
+        replace: ""
+    tests: ["test_mysql_vector_billing.py::test_an_owner_with_stored_bytes_is_not_enrolled_as_new"]
+    rationale: An owner who already stores bytes is enrolled as new, and what they store is never billed.
+
+  - id: M-KNW20-06
+    invariant: INV-KNW-20
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        prepare_erasure_accounting(db, user_id, newly_quarantined=state is None)\n"
+        replace: ""
+    tests: ["test_mysql_vector_reconciliation.py::test_the_quarantine_closes_the_inventory_before_anything_is_drained"]
+    rationale: An erasure takes no cut-off, so what was stored is billed until some later time or never closed.
+
+  # ---------------------------------------------------------------- INV-KNW-21: raw uploads
+  - id: M-KNW21-01
+    invariant: INV-KNW-21
+    file: apps/core/src/api/entities_api/routers/vectors_router.py
+    edits:
+      - find: "            if receipt.request_digest != request_digest:\n"
+        replace: "            if False:\n"
+    tests: ["test_mysql_vector_publication.py::test_a_keyed_retry_replays_the_file_and_another_request_is_refused"]
+    rationale: Another upload under a used key is answered as the first one, and its content is dropped unsaid.
+
+  - id: M-KNW21-02
+    invariant: INV-KNW-21
+    file: apps/core/src/api/entities_api/services/ingestion/inventory.py
+    edits:
+      - find: "    batch_id = digest([\"raw-upload-v1\", store.user_id, store.id, key])\n"
+        replace: "    batch_id = str(__import__(\"uuid\").uuid4())\n"
+    tests: ["test_mysql_vector_publication.py::test_a_retry_after_a_lost_acknowledgement_counts_nothing_twice"]
+    rationale: A retried upload is published again and counted twice.
+
+  - id: M-KNW21-03
+    invariant: INV-KNW-21
+    file: apps/core/src/api/entities_api/services/vector_runtime/vector_store_manager.py
+    edits:
+      - find: "            if metered and result.status != qdrant.UpdateStatus.COMPLETED:\n"
+        replace: "            if False:\n"
+    tests: ["test_mysql_vector_publication.py::test_a_write_that_the_vector_database_did_not_confirm_publishes_nothing"]
+    rationale: A write that was only acknowledged is committed to the record, although its points may never exist.
+
+  - id: M-KNW21-04
+    invariant: INV-KNW-21
+    file: apps/core/src/api/entities_api/services/ingestion/inventory.py
+    edits:
+      - find: "    request_digest = digest([store.collection_name, data.model_dump(mode=\"json\")])\n"
+        replace: "    request_digest = digest([data.model_dump(mode=\"json\")])\n"
+    tests: ["test_mysql_vector_publication.py::test_a_key_belongs_to_its_store_and_to_its_collection"]
+    rationale: A retry after the store's collection was replaced is answered as done, although nothing is in the new one.

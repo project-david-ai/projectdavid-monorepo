@@ -1988,6 +1988,54 @@ invariants:
       - packages/services/src/projectdavid_services/storage/local_backend.py::LocalStorageBackend
       - packages/platform/docker-compose.yml
       - packages/platform/projectdavid_platform/docker-compose.yml
+  - id: INV-KNW-19
+    kind: aggregate
+    context: knowledge
+    aggregate: VectorStore
+    rule: >-
+      With the shadow inventory on, every publication, detach, suspension, resumption and expiry
+      of vector content is recorded with its byte change as an append-only event, in the
+      transaction that changes the state and at the time it takes effect. No downgrade discards
+      the record, and only points that neither the record nor a live generation names are
+      removed from the vector database.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/ingestion/inventory.py::record
+      - apps/core/src/api/entities_api/services/ingestion/inventory.py::_record_raw
+      - apps/core/src/api/entities_api/services/ingestion/inventory.py::suspend_inventory
+      - apps/core/src/api/entities_api/services/ingestion/inventory.py::flush_due_expiries
+      - apps/core/src/api/entities_api/services/ingestion/physical_reconciliation.py::reconcile_page
+      - apps/core/migrations/versions/9c71e4b8d205_vector_inventory.py::downgrade
+  - id: INV-KNW-20
+    kind: aggregate
+    context: knowledge
+    aggregate: VectorStore
+    rule: >-
+      For an owner enrolled into storage billing, vector content is read or added only while
+      metering is funded, growth is authorised by the billing service before it becomes visible,
+      and an account erasure takes a billing cut-off at quarantine and deletes only after the
+      storage account is terminated and the inventory is empty.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_read
+      - apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_metered
+      - apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::authorize_event
+      - apps/core/src/api/entities_api/services/ingestion/erasure_inventory.py::prepare_erasure_accounting
+      - apps/core/src/api/entities_api/services/ingestion/erasure_inventory.py::assert_erasure_accounted
+  - id: INV-KNW-21
+    kind: aggregate
+    context: knowledge
+    aggregate: VectorStore
+    rule: >-
+      A raw upload is published whole or not at all, and once for its Idempotency-Key: a write
+      that the vector database did not confirm or the SQL database did not commit leaves nothing
+      visible, a retried key gets the first answer back, and the same key with other content is
+      refused (409).
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/vectors_router.py::upsert_vectors
+      - apps/core/src/api/entities_api/services/ingestion/inventory.py::raw_request_identity
+      - apps/core/src/api/entities_api/services/ingestion/inventory.py::raw_receipt
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate
