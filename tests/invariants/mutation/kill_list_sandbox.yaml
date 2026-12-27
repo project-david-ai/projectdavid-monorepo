@@ -502,3 +502,39 @@ mutants:
         replace: "      - ADMIN_API_KEY\n      - SANDBOX_SERVICE_KEY\n"
     tests: [test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads]
     rationale: The container is handed the administrator's key beside its own.
+
+  - id: M-SBX18-01
+    invariant: INV-SBX-18
+    file: apps/core/src/api/entities_api/routers/computer_viewer_router.py
+    edits:
+      - find: "\"role\": \"viewer\""
+        replace: "\"role\": \"executor\""
+    tests: [test_sandbox.py::test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on]
+    rationale: A browser is given the role that runs commands.
+
+  - id: M-SBX18-02
+    invariant: INV-SBX-18
+    file: apps/core/src/api/entities_api/routers/computer_viewer_router.py
+    edits:
+      - find: "        or claims.get(\"room\") != room\n"
+        replace: ""
+    tests: [test_sandbox.py::test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on]
+    rationale: A ticket for one room reaches the sandbox for another.
+
+  - id: M-SBX18-03
+    invariant: INV-SBX-18
+    file: apps/core/src/api/entities_api/routers/computer_viewer_router.py
+    edits:
+      - find: "    if _watching[owner] >= viewers_per_owner():\n"
+        replace: "    if False:\n"
+    tests: [test_sandbox.py::test_an_owner_relays_a_bounded_number_of_viewers]
+    rationale: One account opens as many relays as it likes.
+
+  - id: M-SBX18-04
+    invariant: INV-SBX-18
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "    app.include_router(computer_viewer_router)\n"
+        replace: ""
+    tests: [test_sandbox.py::test_the_api_serves_the_viewers_way_to_a_shell]
+    rationale: The API serves no way to a shell, and the sandbox publishes none.

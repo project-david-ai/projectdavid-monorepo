@@ -50,7 +50,7 @@ logging_utility = LoggingUtility()
 
 # Configuration
 SECRET_KEY = os.getenv("SANDBOX_AUTH_SECRET")
-SANDBOX_URL = os.getenv("SHELL_SERVER_EXTERNAL_URL", "ws://localhost:8000/ws/computer")
+SANDBOX_URL = os.getenv("SHELL_SERVER_EXTERNAL_URL", "ws://localhost:9000/ws/computer")
 ALGORITHM = "HS256"
 TOKEN_EXPIRATION_SECONDS = 60  # Short life! Client must connect immediately.
 

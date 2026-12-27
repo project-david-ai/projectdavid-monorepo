@@ -294,8 +294,11 @@ available.`, and one whose shell cannot start in the runtime reads `Computer she
 Contact the operator.` (section 4). Files left in the workspace are uploaded as before.
 
 What a developer notices: with the development compose file, a browser on the host no longer reaches
-the sandbox's port, where the shell viewer's `SHELL_SERVER_EXTERNAL_URL` points by default. Routing
-the viewer through the API is T030.
+the sandbox's port, where the shell viewer's `SHELL_SERVER_EXTERNAL_URL` pointed by default.
+Since 2026-12-27 the API relays the viewer (T030): set `SHELL_SERVER_EXTERNAL_URL` to the API's
+address or its proxy's, ending in `/ws/computer` (`ws://localhost:9000/ws/computer` for the
+development compose file, `ws://localhost/ws/computer` behind the platform's proxy; `wss://` where
+the proxy serves TLS).
 
 ### 9.2 A deployment with a compose file of its own
 

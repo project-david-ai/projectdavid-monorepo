@@ -1,4 +1,4 @@
-"""Execution sandbox context, INV-SBX-01 to INV-SBX-17 and PI-14: untrusted code runs in a
+"""Execution sandbox context, INV-SBX-01 to INV-SBX-18 and PI-14: untrusted code runs in a
 disposable sandbox with the least privilege that lets it work.
 
 The Code Interpreter runs Python that a model wrote, for a tenant who may never have read it. The
@@ -51,6 +51,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+import jwt
 import pytest
 import yaml
 from invariant_support import COMPOSE_SOURCES, every_compose_document
@@ -4015,3 +4016,139 @@ def test_a_container_that_holds_the_administrators_key_still_serves_the_api(monk
     assert asyncio.run(core_artifacts.from_the_api(SERVICE_KEY))
     assert asyncio.run(core_artifacts.from_the_api(SERVICE_KEY))
     assert asked == [(ADMIN_KEY, SERVICE_KEY)], "the answer is remembered"
+
+
+# =================================================================================================
+# INV-SBX-18  A browser watches a computer shell through the API, and only watches
+# =================================================================================================
+
+
+class _RelayedSandbox:
+    """What the relay connects to: it records the address and whatever it is sent."""
+
+    def __init__(self):
+        self.addresses: list = []
+        self.sent: list = []
+
+    def __call__(self, address, **kwargs):
+        self.addresses.append(address)
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def send(self, message):
+        self.sent.append(message)
+
+    async def __aiter__(self):
+        yield '{"type": "shell_output", "content": "mine"}'
+        await asyncio.Event().wait()
+
+
+@pytest.fixture
+def viewers(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    viewer = importlib.import_module(
+        "src.api.entities_api.routers.computer_viewer_router"
+    )
+    monkeypatch.setenv("SANDBOX_AUTH_SECRET", "s" * 40)
+    monkeypatch.setenv("SHELL_SERVER_URL", "ws://sandbox:8000/ws/computer")
+    monkeypatch.delenv("SHELL_VIEWERS_PER_OWNER", raising=False)
+    sandbox = _RelayedSandbox()
+    monkeypatch.setattr(viewer.websockets, "connect", sandbox)
+    app = FastAPI()
+    app.include_router(viewer.router)
+    with TestClient(app) as client:
+        yield SimpleNamespace(client=client, sandbox=sandbox, module=viewer)
+
+
+def _ticket(owner, room, **kwargs):
+    from src.api.entities_api.utilities.mint_computer_ticket import mint_computer_ticket
+
+    return mint_computer_ticket(user_id=owner, room_id=room, **kwargs)
+
+
+@pytest.mark.invariant("INV-SBX-18")
+def test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on(viewers):
+    from urllib.parse import parse_qs, urlsplit
+
+    from fastapi import WebSocketDisconnect
+
+    ticket = _ticket(OWNER, "room-a")
+    address = f"/ws/computer?room=room-a&token={ticket}&role=executor&elevated=true"
+    with viewers.client.websocket_connect(address) as socket:
+        assert "mine" in socket.receive_text()
+        socket.send_text('{"action": "shell_command", "command": "id"}')
+    (asked,) = viewers.sandbox.addresses
+    assert asked.startswith("ws://sandbox:8000/ws/computer?")
+    assert parse_qs(urlsplit(asked).query) == {
+        "room": ["room-a"],
+        "role": ["viewer"],
+        "token": [ticket],
+    }
+    assert viewers.sandbox.sent == []
+
+    # Another room's ticket, a ticket that does not let its holder watch, a token of another
+    # kind and no ticket at all reach no sandbox.
+    run_token = jwt.encode(
+        {"sub": "run_1", "iat": time.time(), "exp": time.time() + 30, "room": "room-a"},
+        "s" * 40,
+        algorithm="HS256",
+    )
+    for bad in (_ticket(OWNER, "room-b"), _ticket(OWNER, "room-a", scopes=[]), run_token, "x"):
+        with pytest.raises(WebSocketDisconnect):
+            with viewers.client.websocket_connect(
+                f"/ws/computer?room=room-a&token={bad}"
+            ) as socket:
+                socket.receive_text()
+    assert len(viewers.sandbox.addresses) == 1
+
+
+@pytest.mark.invariant("INV-SBX-18")
+def test_an_owner_relays_a_bounded_number_of_viewers(viewers, monkeypatch):
+    from fastapi import WebSocketDisconnect
+
+    monkeypatch.setenv("SHELL_VIEWERS_PER_OWNER", "1")
+    address = "/ws/computer?room=room-a&token={}"
+    with viewers.client.websocket_connect(address.format(_ticket(OWNER, "room-a"))) as first:
+        first.receive_text()
+        with pytest.raises(WebSocketDisconnect) as turned_away:
+            with viewers.client.websocket_connect(
+                address.format(_ticket(OWNER, "room-a"))
+            ) as second:
+                second.receive_text()
+        assert turned_away.value.code == 1013
+        with viewers.client.websocket_connect(
+            address.format(_ticket(OTHER, "room-a"))
+        ) as other:
+            assert "mine" in other.receive_text()
+    assert not viewers.module._watching
+
+
+@pytest.mark.invariant("INV-SBX-18")
+def test_the_api_serves_the_viewers_way_to_a_shell():
+    app = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
+    assert "/ws/computer" in [getattr(route, "path", None) for route in app.routes]
+
+
+@pytest.mark.invariant("INV-SBX-18")
+def test_no_shipped_default_sends_a_browser_to_the_sandboxes_port(code_root):
+    # The sandbox publishes none: a viewer goes to the API, or to the proxy in front of it.
+    for relative in (
+        "apps/core/env.example",
+        "apps/core/.env.example",
+        "packages/platform/projectdavid_platform/.env.example",
+        "packages/platform/projectdavid_platform/start_orchestration.py",
+        "apps/core/src/api/entities_api/cli/docker_manager.py",
+        "apps/core/src/api/entities_api/routers/sandbox_auth_router.py",
+    ):
+        text = (code_root / relative).read_text(encoding="utf-8")
+        urls = re.findall(r"SHELL_SERVER_EXTERNAL_URL\W{1,4}(ws://[^\s\"',)]+)", text)
+        assert urls and not [url for url in urls if ":8000/" in url], f"{relative}: {urls}"
+    proxy = code_root / "packages/platform/projectdavid_platform/docker/nginx/nginx.conf"
+    assert "location /ws/ {" in proxy.read_text(encoding="utf-8")

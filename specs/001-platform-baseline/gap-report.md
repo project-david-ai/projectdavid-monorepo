@@ -534,6 +534,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-208 | medium | closed 2026-12-26 | X | INV-HRN-09 | A takeover left calls of the lost worker without an answer |
 | GAP-209 | medium | closed 2026-12-26 | X | INV-HRN-05 | The recovery program could miss every lost worker behind Runs that wait for their clients |
 | GAP-236 | medium | closed 2026-12-27 | IX | INV-SBX-17 | The sandbox container held the platform's administrator key |
+| GAP-237 | low | closed 2026-12-27 | IX | INV-SBX-18 | A browser could not watch a computer shell |
 | GAP-217 | medium | closed 2026-12-26 | V | INV-DST-03 | The generated `.env` was readable by other users of the host and its secrets were printed |
 | GAP-196 | medium | closed 2026-12-26 | II | INV-TOL-08 | A billing hold was asked for an account that was being erased |
 | GAP-183 | medium | closed 2026-12-26 | V | INV-KNW-08 | A download link showed HTML, SVG and script files in the browser, on the API's origin |

@@ -11,11 +11,11 @@ Aggregates: ExecutionSandbox, SandboxWorkspace, IsolationPolicy.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 17 | 0 | 0 | 17 |
+| aggregate | 18 | 0 | 0 | 18 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 18 | 0 | 0 | 18 |
+| **all** | 19 | 0 | 0 | 19 |
 
-108 test functions prove them, 0 open gaps touch them (19 closed) and 186 mutants are required to be killed.
+112 test functions prove them, 0 open gaps touch them (20 closed) and 190 mutants are required to be killed.
 
 ## Verify
 
@@ -181,6 +181,15 @@ The sandbox service needs one credential of the platform, a key of its own (SAND
 - Closed gaps: GAP-236 (medium)
 - Mutants: M-SBX17-01 to M-SBX17-07
 
+### INV-SBX-18: aggregate IsolationPolicy, enforced
+
+A browser watches a computer shell through the API, since the sandbox publishes no port. The relay takes a viewer's ticket for the room it names and nothing else, asks the sandbox for the viewer's role, passes on what the sandbox sends and nothing that the viewer sends, and holds at most a set number of viewers for one owner, with a default that an operator may replace. No default of the platform sends a browser to the sandbox's port.
+
+- Code: `apps/core/src/api/entities_api/routers/computer_viewer_router.py::watch_computer`, `apps/core/src/api/entities_api/routers/computer_viewer_router.py::viewers_per_owner`, `apps/core/src/api/entities_api/app.py::create_app`
+- Tests: `test_sandbox.py::test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on`, `test_sandbox.py::test_an_owner_relays_a_bounded_number_of_viewers`, `test_sandbox.py::test_no_shipped_default_sends_a_browser_to_the_sandboxes_port`, `test_sandbox.py::test_the_api_serves_the_viewers_way_to_a_shell`
+- Closed gaps: GAP-237 (low)
+- Mutants: M-SBX18-01 to M-SBX18-04
+
 ### PI-14: process across runs, sandbox, enforced
 
 One code execution is one disposable sandbox. Whichever way it ends (it finished, it failed, a limit stopped it, the client left, it was cancelled, it could not start, or the sandbox is unavailable) the process the runtime launched is killed together with its process group while it still runs and is reaped, the runtime's own state is cleaned up exactly once (and not at all when nothing started), the one-off workspace is removed (the workspace of a run is kept for that run), only regular files of the workspace are uploaded and as the owner, the client is told in fixed words (never the text of a failure, a path or a traceback), and the client's socket is closed.
@@ -226,6 +235,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-207 | medium | INV-SBX-10 | The sandbox image held a setuid Firejail and network tools that nothing used | Closed 2026-12-26 (spec 013 T053): the image installs none of them, no file in it or in the root of coding sessions keeps a setuid or setgid bit, and Firejail is installed only with INSTALL_FIREJAIL=true; the image job of sandbox-isolation reads the built image for setuid, setgid and capability-carrying files and for the tools. It reaches a deployment with the next release of the sandbox image. | `test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |
 | GAP-206 | medium | INV-SBX-16 | Nothing bounded how much of the sandbox one account could hold | Closed 2026-12-26 (spec 013 T052): 8 programs, 4 computer shells and 10 GiB of saved run workspaces for each account, set by SANDBOX_EXECUTIONS_PER_OWNER, SANDBOX_SHELLS_PER_OWNER and SANDBOX_RUN_WORKSPACE_BYTES_PER_OWNER. | `test_sandbox.py::test_an_account_runs_a_bounded_number_of_programs_and_another_is_served`, `test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served`, `test_sandbox.py::test_an_accounts_saved_run_workspaces_are_bounded_on_disk`, `test_sandbox.py::test_a_setting_that_is_no_bound_leaves_the_default_bound` |
 | GAP-236 | medium | INV-SBX-17 | The sandbox container held the platform's administrator key | Closed 2026-12-27 (spec 013 T027): SANDBOX_SERVICE_KEY, generated with the other secrets and handed to the sandbox in place of ADMIN_API_KEY; a deployment whose own compose file still passes the administrator's key works as before. | `test_sandbox.py::test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else`, `test_sandbox.py::test_the_api_presents_the_sandboxes_key_and_confirms_only_what_it_presents`, `test_sandbox.py::test_the_sandbox_needs_no_other_key_than_its_own`, `test_sandbox.py::test_a_container_that_holds_the_administrators_key_still_serves_the_api` |
+| GAP-237 | low | INV-SBX-18 | A browser could not watch a computer shell | Closed 2026-12-27 (spec 013 T030): the API relays /ws/computer for a viewer's ticket, and the shipped defaults of SHELL_SERVER_EXTERNAL_URL name the API or its proxy. A .env of an earlier release keeps its address until its operator changes it. | `test_sandbox.py::test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on`, `test_sandbox.py::test_an_owner_relays_a_bounded_number_of_viewers`, `test_sandbox.py::test_the_api_serves_the_viewers_way_to_a_shell`, `test_sandbox.py::test_no_shipped_default_sends_a_browser_to_the_sandboxes_port` |
 
 ## Required mutants
 
@@ -414,6 +424,10 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SBX17-05 | INV-SBX-17 | `apps/core/src/api/sandbox/services/core_artifacts.py` | The sandbox cannot call the API without the administrator's key. | `test_the_sandbox_needs_no_other_key_than_its_own` |
 | M-SBX17-06 | INV-SBX-17 | `apps/core/src/api/sandbox/services/core_artifacts.py` | A key that the API refuses is taken for the API's. | `test_the_sandbox_needs_no_other_key_than_its_own` |
 | M-SBX17-07 | INV-SBX-17 | `packages/platform/projectdavid_platform/docker-compose.yml` | The container is handed the administrator's key beside its own. | `test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads` |
+| M-SBX18-01 | INV-SBX-18 | `apps/core/src/api/entities_api/routers/computer_viewer_router.py` | A browser is given the role that runs commands. | `test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on` |
+| M-SBX18-02 | INV-SBX-18 | `apps/core/src/api/entities_api/routers/computer_viewer_router.py` | A ticket for one room reaches the sandbox for another. | `test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on` |
+| M-SBX18-03 | INV-SBX-18 | `apps/core/src/api/entities_api/routers/computer_viewer_router.py` | One account opens as many relays as it likes. | `test_an_owner_relays_a_bounded_number_of_viewers` |
+| M-SBX18-04 | INV-SBX-18 | `apps/core/src/api/entities_api/app.py` | The API serves no way to a shell, and the sandbox publishes none. | `test_the_api_serves_the_viewers_way_to_a_shell` |
 | M-SBX06-18 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | A command takes several times the limit of its session before anybody looks. | `test_a_sessions_memory_is_looked_at_every_half_second` |
 | M-SBX06-19 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | The look at the memory waits until a workspace of many files has been measured. | `test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory` |
 | M-SBX06-20 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | What unpacks an archive may hold as much memory as the archive asks for. | `test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing[import]` |

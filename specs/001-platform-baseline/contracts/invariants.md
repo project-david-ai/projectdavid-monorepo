@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 247 | 1 | 0 | 248 |
+| aggregate | 248 | 1 | 0 | 249 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 276 | 2 | 0 | 278 |
+| **all** | 277 | 2 | 0 | 279 |
 
-1553 test functions prove them, 200 gaps are registered (3 open, 197 closed) and 3561 mutants are required to be killed.
+1557 test functions prove them, 201 gaps are registered (3 open, 198 closed) and 3565 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1507,6 +1507,15 @@ The sandbox service needs one credential of the platform, a key of its own (SAND
 - Closed gaps: GAP-236 (medium)
 - Mutants: M-SBX17-01 to M-SBX17-07
 
+### INV-SBX-18: aggregate IsolationPolicy, enforced
+
+A browser watches a computer shell through the API, since the sandbox publishes no port. The relay takes a viewer's ticket for the room it names and nothing else, asks the sandbox for the viewer's role, passes on what the sandbox sends and nothing that the viewer sends, and holds at most a set number of viewers for one owner, with a default that an operator may replace. No default of the platform sends a browser to the sandbox's port.
+
+- Code: `apps/core/src/api/entities_api/routers/computer_viewer_router.py::watch_computer`, `apps/core/src/api/entities_api/routers/computer_viewer_router.py::viewers_per_owner`, `apps/core/src/api/entities_api/app.py::create_app`
+- Tests: `test_sandbox.py::test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on`, `test_sandbox.py::test_an_owner_relays_a_bounded_number_of_viewers`, `test_sandbox.py::test_no_shipped_default_sends_a_browser_to_the_sandboxes_port`, `test_sandbox.py::test_the_api_serves_the_viewers_way_to_a_shell`
+- Closed gaps: GAP-237 (low)
+- Mutants: M-SBX18-01 to M-SBX18-04
+
 ### PI-14: process across runs, sandbox, enforced
 
 One code execution is one disposable sandbox. Whichever way it ends (it finished, it failed, a limit stopped it, the client left, it was cancelled, it could not start, or the sandbox is unavailable) the process the runtime launched is killed together with its process group while it still runs and is reaped, the runtime's own state is cleaned up exactly once (and not at all when nothing started), the one-off workspace is removed (the workspace of a run is kept for that run), only regular files of the workspace are uploaded and as the owner, the client is told in fixed words (never the text of a failure, a path or a traceback), and the client's socket is closed.
@@ -2521,4 +2530,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | high | INV-IAM-17 | Erasure keeps old versions of files on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings` |
 
-The 197 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 198 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

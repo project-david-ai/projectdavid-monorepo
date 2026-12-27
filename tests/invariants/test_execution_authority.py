@@ -1103,6 +1103,10 @@ PUBLIC_ROUTES = {
         "POST",
         "/v1/completions",
     ): "authenticates inside the handler, before it looks anything up",
+    (
+        "GET",
+        "/ws/computer",
+    ): "a viewer's ticket: a signed token for one room that lives 30 s (INV-SBX-18)",
 }
 
 
@@ -1121,8 +1125,20 @@ def test_every_route_authenticates_its_caller_or_is_on_the_public_list():
 
     app_module = importlib.import_module("src.api.entities_api.app")
     dependencies = importlib.import_module("src.api.entities_api.dependencies")
-    auth = {dependencies.get_api_key, dependencies.get_protected_service_key}
+    auth = {
+        dependencies.get_api_key,
+        dependencies.get_protected_service_key,
+        # The sandbox's own key or an API key (INV-SBX-17).
+        dependencies.get_sandbox_caller,
+    }
     app = app_module.create_app(init_db=False)
+    # The sandbox's key authenticates on its internal routes and on no other.
+    assert all(
+        route.path.startswith("/v1/internal/sandbox/")
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        and _api_key_dependants(route.dependant, {dependencies.get_sandbox_caller})
+    )
 
     open_routes = {}
     for route in app.routes:

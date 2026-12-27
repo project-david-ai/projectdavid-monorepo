@@ -9,9 +9,10 @@ that do not separate tenants (`none`, `firejail`) run generated code only behind
 acknowledgement meant for local development; every runtime starts from the hardened limits. The
 computer shell runs in the same runtime as generated code, and the sandbox container holds only the
 settings that the sandbox reads and shares a network with the API alone. All registered gaps of
-this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131 and GAP-200 to GAP-207). A second reading of
+this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207, GAP-236 and GAP-237). A second reading of
 the code (2026-12-26, `dev` at e0e16e4) found further work, now built as FR-017 to FR-019 and
-INV-SBX-12 to INV-SBX-16; the known shortfalls left are under Edge Cases, with their tasks in
+INV-SBX-12 to INV-SBX-16, and the sandbox's own key and the viewer's relay as FR-020, FR-021, INV-SBX-17
+and INV-SBX-18; the known shortfalls left are under Edge Cases, with their tasks in
 [tasks.md](tasks.md), Phase 3. The deployer's upgrade steps and the rollback are in
 [migration-plan.md](migration-plan.md).
 
@@ -34,7 +35,7 @@ contexts applies to what it does; only the sandbox stands between it and another
 context specifies that sandbox: the sandbox service under `apps/core/src/api/sandbox/`, the
 isolation runtime seam in `apps/core/src/api/sandbox/services/isolation/`, the computer shell that
 the same service starts, and the container that the compose files start the service in. Its rules
-are the invariants `INV-SBX-01` to `INV-SBX-16` and the process invariant `PI-14` in
+are the invariants `INV-SBX-01` to `INV-SBX-18` and the process invariant `PI-14` in
 [contracts/invariants.md](contracts/invariants.md), proved by `tests/invariants/test_sandbox.py`
 (offline, in every CI run), by the probes against the real runtimes in
 `apps/core/tests/sandbox_isolation` and by the container boundary check on a real Docker engine
@@ -260,7 +261,7 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
   first ([migration-plan.md](migration-plan.md)).
 - The development compose file used to publish the sandbox's port so that a browser could watch
   the computer shell directly (`SHELL_SERVER_EXTERNAL_URL`). The sandbox publishes no port now; a
-  viewer outside the stack needs a route through the API or the reverse proxy (follow-up T030).
+  viewer connects to the API, which relays it (FR-021).
 - Memory is polled every half second, in every sandbox and whatever else is measured: a spike shorter than that is
   not seen. The address-space limit inside the sandbox bounds such a spike (a coding session has none, because
   Node.js reserves more than a session may hold), and an operator with a delegated cgroup can add a hard
@@ -425,6 +426,9 @@ named ([tasks.md](tasks.md), Phase 3).
   else; the compose files that the platform ships MUST hand the container that key and no
   administrator's key, and a deployment that still passes the administrator's key MUST keep
   working (constitution, principle IX). Invariant: INV-SBX-17 (GAP-236 closed).
+- **FR-021** (watching a shell): A browser MUST be able to watch a computer shell through the API,
+  with a viewer's ticket for that room, without reaching the sandbox and without sending it
+  anything; one owner holds a bounded number of viewers. Invariant: INV-SBX-18 (GAP-237 closed).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -441,13 +445,13 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All seventeen invariants of the context (`INV-SBX-01` to `INV-SBX-16`, `PI-14`) are
-  proved by at least one test (104 test functions, 184 cases: 101 functions in `test_sandbox.py` and 3
+- **SC-001**: All nineteen invariants of the context (`INV-SBX-01` to `INV-SBX-18`, `PI-14`) are
+  proved by at least one test (112 test functions, 192 cases: 109 functions in `test_sandbox.py` and 3
   in `test_coding_agent.py`; none an expected failure); checked by `test_registry.py`.
-- **SC-002**: All 179 required sandbox mutants are killed, as an unprivileged user as in CI; checked
+- **SC-002**: All 190 required sandbox mutants are killed, as an unprivileged user as in CI; checked
   by `python mutation/run_kill_list.py --context sandbox` (CI runs the kill list nightly).
 - **SC-003**: GAP-20 (medium), GAP-21 (critical), GAP-22 (high), GAP-23 (high), GAP-24 (medium),
-  GAP-25 (medium), GAP-48 (critical), GAP-49 (high), GAP-101 (high), GAP-131 (high) and GAP-200 to
+  GAP-25 (medium), GAP-48 (critical), GAP-49 (high), GAP-101 (high), GAP-131 (high), GAP-236 (medium), GAP-237 (low) and GAP-200 to
   GAP-207 (GAP-200 and GAP-201 high, the others medium) are closed with regression tests and
   required mutants; no registered gap of the context is open and none is encoded as a strict
   expected failure.

@@ -9,7 +9,7 @@ invariant suite is in [001 quickstart](../001-platform-baseline/quickstart.md).
 cd tests/invariants
 python -m pytest test_sandbox.py                       # 142 passed, none expected to fail
 python -m pytest test_registry.py                      # catalogue, tests, kill list and specs agree
-python mutation/run_kill_list.py --context sandbox     # 179 mutants (125 took about 80 s)
+python mutation/run_kill_list.py --context sandbox     # 190 mutants (179 took about ten minutes)
 ```
 
 Run the kill list as an unprivileged user, as CI does: one mutant (M-SBX07-02) removes the step that

@@ -494,7 +494,7 @@ class Orchestrator:
         "HF_CACHE_PATH": "",
         "BASE_URL_HEALTH": "http://localhost:80/v1/health",
         "SHELL_SERVER_URL": "ws://sandbox:8000/ws/computer",
-        "SHELL_SERVER_EXTERNAL_URL": "ws://localhost:8000/ws/computer",
+        "SHELL_SERVER_EXTERNAL_URL": "ws://localhost/ws/computer",
         "CODE_EXECUTION_URL": "ws://sandbox:8000/ws/execute",
         # Where generated code and the computer shell run. gVisor separates tenants
         # and hides the host; "none" and "firejail" need an explicit, loudly named
