@@ -36,6 +36,7 @@ import ast
 import asyncio
 import base64
 import datetime
+import gc
 import hashlib
 import http.server
 import importlib
@@ -1427,9 +1428,17 @@ def test_the_pack_readers_work_grows_with_the_pack_in_whatever_order_it_comes():
     whole = pack_object(pack.COMMIT, first)
 
     def read(*objects):
-        started = time.thread_time()
-        commits = pack.read_commits(written_pack(*objects))
-        return commits, time.thread_time() - started
+        written = written_pack(*objects)
+        spent = []
+        for _ in range(3):  # the quickest of three: one stall of the machine is not the reader's
+            gc.disable()  # nor is a collection of what the whole test run holds
+            try:
+                started = time.thread_time()
+                commits = pack.read_commits(written)
+                spent.append(time.thread_time() - started)
+            finally:
+                gc.enable()
+        return commits, min(spent)
 
     in_order, forwards = read(whole, *deltas)
     reversed_, backwards = read(*reversed(deltas), whole)
