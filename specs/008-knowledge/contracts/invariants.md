@@ -15,7 +15,7 @@ Aggregates: File, VectorStore.
 | process | 2 | 0 | 0 | 2 |
 | **all** | 24 | 0 | 0 | 24 |
 
-96 test functions prove them, 0 open gaps touch them (13 closed) and 97 mutants are required to be killed.
+97 test functions prove them, 0 open gaps touch them (13 closed) and 99 mutants are required to be killed.
 
 ## Verify
 
@@ -35,17 +35,17 @@ The first command runs the modules that hold this context's proofs, the second a
 File metadata and content are readable only by the owner.
 
 - Code: `packages/services/src/projectdavid_services/services/file_service.py::_owned_by`
-- Tests: `test_knowledge.py`: `test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_every_way_of_the_file_service_to_a_file_asks_for_its_owner`, `test_file_metadata_and_content_are_readable_only_by_the_owner`
-- Mutants: M-KNW-01, M-KNW-13, M-KNW-18
+- Tests: `test_knowledge.py`: `test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_every_way_of_the_file_service_to_a_file_asks_for_its_owner`, `test_file_metadata_and_content_are_readable_only_by_the_owner`, `test_internal_readers_enforce_live_ownership`
+- Mutants: M-KNW-01, M-KNW-18 to M-KNW-20
 
 ### INV-KNW-02: aggregate File, enforced
 
 Only the owner soft-deletes a file; a soft-deleted file is unreadable on every path and gets no new download links.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/source_deletion.py::soft_delete_source`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::download_file`, `packages/services/src/projectdavid_services/services/file_service.py::_live_file`
-- Tests: `test_knowledge.py`: `test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_soft_deletion_is_owner_only_and_stops_new_download_links`
+- Tests: `test_knowledge.py`: `test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_internal_readers_enforce_live_ownership`, `test_soft_deletion_is_owner_only_and_stops_new_download_links`
 - Closed gaps: GAP-06 (high)
-- Mutants: M-KNW-02, M-KNW-03, M-KNW-08 to M-KNW-12, M-KNW-14, M-KNW-15
+- Mutants: M-KNW-02, M-KNW-03, M-KNW-08 to M-KNW-15
 
 ### INV-KNW-03: aggregate VectorStore, enforced
 
@@ -285,8 +285,10 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW-10 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | File metadata by id is served for a soft-deleted file. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
 | M-KNW-11 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The base64 content of a soft-deleted file is served. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
 | M-KNW-12 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The content stream of a soft-deleted file is served. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
-| M-KNW-13 | INV-KNW-01 | `packages/services/src/projectdavid_services/services/file_service.py` | A read of a file's bytes that asks for no owner comes back. | `test_every_way_of_the_file_service_to_a_file_asks_for_its_owner` |
+| M-KNW-13 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | A soft-deleted file is still hydrated into messages by the trusted internal path. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
 | M-KNW-18 | INV-KNW-01 | `packages/services/src/projectdavid_services/services/file_service.py` | The service drops a file's record without asking whether its bytes are gone. | `test_every_way_of_the_file_service_to_a_file_asks_for_its_owner` |
+| M-KNW-19 | INV-KNW-01 | `packages/services/src/projectdavid_services/services/file_service.py` | A read of a file's bytes that asks for no owner comes back. | `test_every_way_of_the_file_service_to_a_file_asks_for_its_owner` |
+| M-KNW-20 | INV-KNW-01 | `packages/services/src/projectdavid_services/services/file_service.py` | The internal reader of a file's bytes serves another owner's file. | `test_internal_readers_enforce_live_ownership` |
 | M-KNW-14 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer mints a new link for a soft-deleted file. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
 | M-KNW-15 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The services soft delete takes effect for a stranger, so another tenant's file can be hidden from its owner. | `test_a_foreign_file_answers_exactly_like_a_missing_one` |
 | M-PI10-05 | PI-10 | `apps/core/src/api/entities_api/routers/files_router.py` | Core mints a download link for any lifetime again. | `test_a_signed_link_has_a_bounded_lifetime` |

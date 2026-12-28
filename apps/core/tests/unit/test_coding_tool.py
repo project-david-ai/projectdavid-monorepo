@@ -291,9 +291,14 @@ def test_the_audit_prints_ids_and_names_only(monkeypatch, capsys):
 
 
 class _Records:
-    """The database's one storage record: an archive in the storage that the record names."""
+    """The database's one live file and storage record for fetch_archive unit tests."""
 
-    def __init__(self, system="local", *, row=True):
+    def __init__(self, system="local", *, row=True, file_exists=True):
+        self.file_row = (
+            SimpleNamespace(id="file_1", user_id="user_1", deleted_at=None)
+            if file_exists
+            else None
+        )
         self.found = (
             SimpleNamespace(storage_path="file_1_project.zip", storage_system=system)
             if row
@@ -301,8 +306,9 @@ class _Records:
         )
 
     def query(self, model):
+        target = self.file_row if model.__name__ == "File" else self.found
         return SimpleNamespace(
-            filter=lambda *conditions: SimpleNamespace(first=lambda: self.found)
+            filter=lambda *conditions: SimpleNamespace(first=lambda: target)
         )
 
 
@@ -319,7 +325,9 @@ def test_an_archive_is_fetched_to_a_file_on_disk(stored, tmp_path):
     stored.write_bytes(b"x" * 100)
     destination = tmp_path / "archive"
 
-    coding_workspaces.fetch_archive(_Records(), "file_1", destination, limit=100)
+    coding_workspaces.fetch_archive(
+        _Records(), "file_1", destination, limit=100, owner_id="user_1"
+    )
 
     assert destination.read_bytes() == b"x" * 100
 
@@ -368,7 +376,7 @@ def test_an_archive_is_read_from_the_storage_that_its_record_names(
     destination = tmp_path / "archive"
 
     coding_workspaces.fetch_archive(
-        _Records(recorded), "file_1", destination, limit=100
+        _Records(recorded), "file_1", destination, limit=100, owner_id="user_1"
     )
 
     assert destination.read_bytes() == recorded.encode()
@@ -397,7 +405,7 @@ def test_an_archive_that_cannot_be_fetched_whole_is_refused(
         stored.write_bytes(payload)
     with pytest.raises(coding_workspaces.WorkspaceFailure) as refused:
         coding_workspaces.fetch_archive(
-            records, "file_1", tmp_path / "archive", limit=100
+            records, "file_1", tmp_path / "archive", limit=100, owner_id="user_1"
         )
     assert (refused.value.status_code, refused.value.text) == expected
 

@@ -5,6 +5,7 @@ checked by an independent copy of the verifier that Core's download route applie
 services signer is proved against the format Core accepts.
 """
 
+import base64
 import hashlib
 import hmac
 from datetime import datetime
@@ -98,10 +99,18 @@ def test_a_soft_deleted_file_is_not_found_by_every_content_read(service, read):
         assert error.value.status_code == 404
 
 
-def test_a_soft_deleted_file_has_no_metadata(service):
+def test_a_soft_deleted_file_has_no_metadata_and_no_trusted_content(service):
     assert service.get_file_by_id("file_live", user_id="owner")["id"] == "file_live"
     assert service.get_file_by_id("file_gone", user_id="owner") is None
     assert service.get_file_by_id("file_gone", user_id="stranger") is None
+    assert service.get_file_as_base64_internal(
+        "file_live", user_id="owner"
+    ) == base64.b64encode(CONTENT).decode("ascii")
+    assert service.get_file_as_base64_internal("file_live", user_id="stranger") is None
+    assert service.get_file_as_base64_internal("file_live", user_id="") is None
+    assert service.get_file_as_base64_internal("file_live", user_id="   ") is None
+    assert service.get_file_as_base64_internal("file_gone", user_id="owner") is None
+    assert service.get_file_as_base64_internal("file_gone", user_id="stranger") is None
 
 
 def test_soft_deleting_stays_owner_only_and_happens_once(service):

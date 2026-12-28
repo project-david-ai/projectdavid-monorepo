@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from src.api.entities_api.utilities.trust_store import internal_trust_store
+
 _UNAVAILABLE = "Platform tool billing unavailable."
 _MAX_BIGINT = 2**63 - 1
 _ATTEMPT_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -98,6 +100,7 @@ class PlatformToolBillingBridge:
                 other_path = os.getenv(other_env)
                 if other_path and hmac.compare_digest(secret, _read_secret(other_path)):
                     raise ValueError("Bridge credentials must be independent")
+            internal_trust_store()
         except (KeyError, OSError, UnicodeError, ValueError):
             raise PlatformToolBillingUnavailable(_UNAVAILABLE) from None
         return cls(url, secret)
@@ -107,6 +110,7 @@ class PlatformToolBillingBridge:
         try:
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(15.0, connect=5.0),
+                verify=internal_trust_store(),
                 trust_env=False,
                 follow_redirects=False,
             ) as client:

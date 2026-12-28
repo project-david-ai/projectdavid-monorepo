@@ -317,7 +317,7 @@ def process_job(job_id: str, user_id: str):
         )
 
         storage = dataset and _dataset_storage(db, dataset.file_id, owner_id)
-        if not storage:
+        if not storage or not storage.storage_path:
             raise _SafeError("The file of this job's dataset is not available.")
         local_data_path = _os.path.join(_LOCAL_SCRATCH, f"{job_id}.jsonl")
         storage_backend = _get_storage_backend(

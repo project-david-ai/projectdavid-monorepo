@@ -2563,8 +2563,8 @@ mutants:
     invariant: INV-KNW-02
     file: packages/services/src/projectdavid_services/services/file_service.py
     edits:
-      - find: "            file_record = self._owned_by(self._live_file(file_id), user_id)\n            if not file_record:\n                return None\n"
-        replace: "            file_record = self._owned_by(\n                self.db.query(File).filter(File.id == file_id).first(), user_id\n            )\n            if not file_record:\n                return None\n"
+      - find: "            file_record = self._owned_by(self._live_file(file_id), user_id)\n            if not file_record:\n                return None\n\n            return {\n"
+        replace: "            file_record = self._owned_by(\n                self.db.query(File).filter(File.id == file_id).first(), user_id\n            )\n            if not file_record:\n                return None\n\n            return {\n"
     tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
     rationale: File metadata by id is served for a soft-deleted file.
 
@@ -2587,13 +2587,13 @@ mutants:
     rationale: The content stream of a soft-deleted file is served.
 
   - id: M-KNW-13
-    invariant: INV-KNW-01
+    invariant: INV-KNW-02
     file: packages/services/src/projectdavid_services/services/file_service.py
     edits:
-      - find: "    def get_file_with_metadata(\n"
-        replace: "    def get_file_as_base64_internal(self, file_id: str) -> Optional[str]:\n        return None\n\n    def get_file_with_metadata(\n"
-    tests: [test_knowledge.py::test_every_way_of_the_file_service_to_a_file_asks_for_its_owner]
-    rationale: A read of a file's bytes that asks for no owner comes back.
+      - find: "        try:\n            file_record = self._owned_by(self._live_file(file_id), user_id)\n            if not file_record:\n                return None\n\n            file_storage = (\n"
+        replace: "        try:\n            file_record = self._owned_by(self.db.query(File).filter(File.id == file_id).first(), user_id)\n            if not file_record:\n                return None\n\n            file_storage = (\n"
+    tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
+    rationale: A soft-deleted file is still hydrated into messages by the trusted internal path.
 
   - id: M-KNW-18
     invariant: INV-KNW-01
@@ -2603,6 +2603,24 @@ mutants:
         replace: "    def delete_file_by_id(self, file_id: str, *, user_id: str) -> bool:\n        self.db.delete(self._owned_by(self._live_file(file_id), user_id))\n        return True\n\n    def soft_delete_file_by_id("
     tests: [test_knowledge.py::test_every_way_of_the_file_service_to_a_file_asks_for_its_owner]
     rationale: The service drops a file's record without asking whether its bytes are gone.
+
+  - id: M-KNW-19
+    invariant: INV-KNW-01
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "    def get_file_with_metadata(\n"
+        replace: "    def get_file_bytes_by_id(self, file_id: str) -> Optional[bytes]:\n        return None\n\n    def get_file_with_metadata(\n"
+    tests: [test_knowledge.py::test_every_way_of_the_file_service_to_a_file_asks_for_its_owner]
+    rationale: A read of a file's bytes that asks for no owner comes back.
+
+  - id: M-KNW-20
+    invariant: INV-KNW-01
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        try:\n            file_record = self._owned_by(self._live_file(file_id), user_id)\n            if not file_record:\n                return None\n\n            file_storage = (\n"
+        replace: "        try:\n            file_record = self._live_file(file_id)\n            if not file_record:\n                return None\n\n            file_storage = (\n"
+    tests: [test_knowledge.py::test_internal_readers_enforce_live_ownership]
+    rationale: The internal reader of a file's bytes serves another owner's file.
 
   - id: M-KNW-14
     invariant: INV-KNW-02

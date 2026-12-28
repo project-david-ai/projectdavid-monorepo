@@ -4160,8 +4160,8 @@ def test_an_import_reads_only_a_file_of_the_threads_owner(db, make, monkeypatch)
     thread = make.thread(owner)
     reads, imported = [], []
 
-    def fetch(db_, file_id, destination, *, limit):
-        reads.append(file_id)
+    def fetch(db_, file_id, destination, *, limit, owner_id):
+        reads.append((file_id, owner_id))
         destination.write_bytes(b"archive")
 
     def import_archive(owner_id, thread_id, archive):
@@ -4190,7 +4190,7 @@ def test_an_import_reads_only_a_file_of_the_threads_owner(db, make, monkeypatch)
 
     mine = make.file(owner)
     assert put(mine.id)[0] is None
-    assert reads == [mine.id]
+    assert reads == [(mine.id, owner.id)]
     assert imported == [(owner.id, thread.id, b"archive")]
 
 
@@ -8400,7 +8400,9 @@ def test_a_thread_deleted_while_its_workspace_is_made_keeps_none(
     monkeypatch.setattr(
         workspaces,
         "fetch_archive",
-        lambda db_, file_id, destination, *, limit: destination.write_bytes(b"a"),
+        lambda db_, file_id, destination, *, limit, owner_id: destination.write_bytes(
+            b"a"
+        ),
     )
     binding = (
         SimpleNamespace(clone_seconds=30, host=SimpleNamespace(host="github.com")),

@@ -273,7 +273,7 @@ mutants:
     invariant: INV-TRN-08
     file: apps/core/src/api/training/services/dataset_service.py
     edits:
-      - find: "            refused = _too_large(db_bg.get(FileModel, file_id).bytes)\n"
+      - find: "            refused = _too_large(source.bytes)\n"
         replace: "            refused = None\n"
     tests: [test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read]
     rationale: An oversize file is read into the training API before it is refused.

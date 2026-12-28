@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3643 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3645 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -297,8 +297,10 @@ The list has 3643 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-KNW-10 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | File metadata by id is served for a soft-deleted file. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
 | M-KNW-11 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The base64 content of a soft-deleted file is served. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
 | M-KNW-12 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The content stream of a soft-deleted file is served. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
-| M-KNW-13 | INV-KNW-01 | `packages/services/src/projectdavid_services/services/file_service.py` | A read of a file's bytes that asks for no owner comes back. | `test_every_way_of_the_file_service_to_a_file_asks_for_its_owner` |
+| M-KNW-13 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | A soft-deleted file is still hydrated into messages by the trusted internal path. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
 | M-KNW-18 | INV-KNW-01 | `packages/services/src/projectdavid_services/services/file_service.py` | The service drops a file's record without asking whether its bytes are gone. | `test_every_way_of_the_file_service_to_a_file_asks_for_its_owner` |
+| M-KNW-19 | INV-KNW-01 | `packages/services/src/projectdavid_services/services/file_service.py` | A read of a file's bytes that asks for no owner comes back. | `test_every_way_of_the_file_service_to_a_file_asks_for_its_owner` |
+| M-KNW-20 | INV-KNW-01 | `packages/services/src/projectdavid_services/services/file_service.py` | The internal reader of a file's bytes serves another owner's file. | `test_internal_readers_enforce_live_ownership` |
 | M-KNW-14 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer mints a new link for a soft-deleted file. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
 | M-KNW-15 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The services soft delete takes effect for a stranger, so another tenant's file can be hidden from its owner. | `test_a_foreign_file_answers_exactly_like_a_missing_one` |
 | M-PI10-05 | PI-10 | `apps/core/src/api/entities_api/routers/files_router.py` | Core mints a download link for any lifetime again. | `test_a_signed_link_has_a_bounded_lifetime` |

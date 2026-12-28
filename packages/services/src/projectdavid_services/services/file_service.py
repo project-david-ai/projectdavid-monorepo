@@ -480,6 +480,44 @@ class FileService:
                 status_code=500, detail="Failed to retrieve file."
             ) from e
 
+    def get_file_as_base64_internal(
+        self, file_id: str, *, user_id: str
+    ) -> Optional[str]:
+        """
+        Owner-scoped internal retrieval.
+        Requires the originating tenant's ``user_id``; returns None instead of
+        raising when the owner is missing, does not match, or the file is missing,
+        soft-deleted or unreadable.
+        """
+        if not isinstance(user_id, str) or not user_id.strip():
+            return None
+        try:
+            file_record = self._owned_by(self._live_file(file_id), user_id)
+            if not file_record:
+                return None
+
+            file_storage = (
+                self.db.query(FileStorage)
+                .filter(FileStorage.file_id == file_id)
+                .first()
+            )
+            if not file_storage:
+                return None
+
+            backend = self._backend_for(getattr(file_storage, "storage_system", None))
+            try:
+                file_bytes = backend.get_bytes(file_storage.storage_path)
+            finally:
+                if backend is not getattr(self, "storage_backend", None):
+                    backend.close()
+            return base64.b64encode(file_bytes).decode("utf-8")
+
+        except Exception as e:
+            logging_utility.warning(
+                "get_file_as_base64_internal: failed (%s)", type(e).__name__
+            )
+            return None
+
     def get_file_with_metadata(
         self, file_id: str, *, user_id: str
     ) -> Tuple[Iterator[bytes], str, str]:

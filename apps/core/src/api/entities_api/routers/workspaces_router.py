@@ -232,7 +232,9 @@ def put_workspace(
         # the sandbox in chunks: Core never holds it in memory (spec 016, T056).
         with tempfile.TemporaryDirectory(prefix="coding-import-") as scratch:
             path = Path(scratch) / "archive"
-            coding_workspaces.fetch_archive(db, source, path, limit=limit)
+            coding_workspaces.fetch_archive(
+                db, source, path, limit=limit, owner_id=owner_id
+            )
             with path.open("rb") as archive:
                 imported = coding_workspaces.import_archive(
                     owner_id, thread_id, archive

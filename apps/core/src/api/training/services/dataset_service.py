@@ -458,11 +458,19 @@ async def _run_preparation(
         config = dict(bg_dataset.config or {})
 
         try:
+            # The bytes are read only for the file that the dataset names, live and its owner's.
+            source = (
+                owned_file(db_bg, file_id, bg_dataset.user_id)
+                if bg_dataset.user_id and bg_dataset.file_id == file_id
+                else None
+            )
+            if source is None:
+                raise SafeError("Dataset source file is unavailable.")
             storage_record = dataset_storage(db_bg, file_id, bg_dataset.user_id)
             if not storage_record:
                 raise SafeError(f"No storage record found for file_id {file_id}")
 
-            refused = _too_large(db_bg.get(FileModel, file_id).bytes)
+            refused = _too_large(source.bytes)
             if refused:
                 raise SafeError(refused)
 

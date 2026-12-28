@@ -4,6 +4,23 @@
 
 * **platform:** pin Core images to :1.91 (Core 1.91.0)
 
+## [1.59.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.58.1...platform-v1.59.0) (2026-12-27)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.92 (Core 1.92.0)
+
+
+### Features
+
+* **core:** workload identity and metadata isolation; Kimi cache on, change reading off by default ([e00dbba](https://github.com/project-david-ai/projectdavid-monorepo/commit/e00dbbaa0a5e9e029bd58df4293c5e44e05ebe45))
+
+
+### Bug Fixes
+
+* **core,platform:** enforce internal TLS trust store across billing bridges ([0ecb822](https://github.com/project-david-ai/projectdavid-monorepo/commit/0ecb822d895a94b58d8608bad429964fb7bbe533))
+* **core,platform:** enforce internal TLS trust store across billing bridges ([8c47cfc](https://github.com/project-david-ai/projectdavid-monorepo/commit/8c47cfc64109d3bfb6659d38da52217cb5bb69ca))
+
 ## [1.56.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.56.0...platform-v1.56.1) (2026-12-25)
 
 ### Bug Fixes
