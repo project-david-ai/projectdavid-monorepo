@@ -106,8 +106,8 @@ mutants:
     invariant: INV-COD-29
     file: apps/core/src/api/entities_api/services/coding_egress.py
     edits:
-      - find: "            if answer.get(\"ok\") is True:\n                return True\n            break\n"
-        replace: "            return True\n"
+      - find: "            if answer.get(\"ok\") is True:\n                return True, None\n            refused = True\n            break\n"
+        replace: "            return True, None\n"
     tests: [test_coding_credentials.py::test_a_removal_that_the_proxy_did_not_answer_is_tried_again_and_then_said]
     rationale: An answer that refuses the removal counts as the removal being done.
 
@@ -115,8 +115,8 @@ mutants:
     invariant: INV-COD-29
     file: apps/core/src/api/entities_api/services/coding_egress.py
     edits:
-      - find: "                return True\n            break\n"
-        replace: "                return True\n"
+      - find: "                return True, None\n            refused = True\n            break\n"
+        replace: "                return True, None\n"
     tests: [test_coding_credentials.py::test_a_removal_that_the_proxy_did_not_answer_is_tried_again_and_then_said]
     rationale: A request that the proxy refused as invalid is sent again and again, with a pause each time, as if it had not been answered.
 
@@ -124,8 +124,8 @@ mutants:
     invariant: INV-COD-29
     file: apps/core/src/api/entities_api/services/coding_egress.py
     edits:
-      - find: "    log.warning(TEXT_FORGET_FAILED)\n    return False\n"
-        replace: "    return False\n"
+      - find: "    log.warning(TEXT_FORGET_FAILED)\n    return False, \"proxy_refused\" if refused else \"proxy_unreachable\"\n"
+        replace: "    return False, \"proxy_refused\" if refused else \"proxy_unreachable\"\n"
     tests: [test_coding_credentials.py::test_a_removal_that_the_proxy_did_not_answer_is_tried_again_and_then_said]
     rationale: A removal that never reached the proxy leaves no line for the operator to see.
 
@@ -133,8 +133,8 @@ mutants:
     invariant: INV-COD-29
     file: apps/core/src/api/entities_api/services/coding_egress.py
     edits:
-      - find: "    log.warning(TEXT_FORGET_FAILED)\n    return False\n"
-        replace: "    log.warning(TEXT_FORGET_FAILED)\n    return True\n"
+      - find: "    log.warning(TEXT_FORGET_FAILED)\n    return False, \"proxy_refused\" if refused else \"proxy_unreachable\"\n"
+        replace: "    log.warning(TEXT_FORGET_FAILED)\n    return True, None\n"
     tests: [test_coding_credentials.py::test_a_removal_that_the_proxy_did_not_answer_is_tried_again_and_then_said]
     rationale: A removal that never reached the proxy is reported as done.
 
@@ -160,8 +160,8 @@ mutants:
     invariant: INV-COD-29
     file: apps/core/src/api/entities_api/services/coding_egress.py
     edits:
-      - find: "    if not owner_id or control is None or not control.present():\n        return True\n"
-        replace: "    if not owner_id or control is None or not control.present():\n        return False\n"
+      - find: "    if control is None or not control.present():\n        if require_proxy_when_enabled and egress_enabled():\n            return False, \"proxy_missing\"\n        return True, None\n"
+        replace: "    if control is None or not control.present():\n        return False, \"proxy_missing\"\n"
     tests: [test_coding_credentials.py::test_a_call_to_the_routes_does_not_need_a_proxy_to_be_there]
     rationale: A deployment without an egress proxy is told that a credential could not be dropped.
 

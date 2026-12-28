@@ -23,6 +23,7 @@ from src.api.entities_api.models.models import (
     User,
 )
 
+from . import coding_revocations
 from .coding_credentials import forget_owner_later
 from .coding_frames import owner_pattern as frames_pattern
 from .coding_git import close_owner_later, delete_owner_facts
@@ -187,6 +188,13 @@ def begin_erasure(user_id: str) -> str:
         # Logical vector erasure follows the quarantine boundary, not the
         # eventual remote cleanup or worker-drain acknowledgement.
         prepare_erasure_accounting(db, user_id, newly_quarantined=state is None)
+        # Durably record egress and Git revocation so restarts or proxy outages retry.
+        coding_revocations.enqueue_owner_if_absent(
+            db, kind=coding_revocations.KIND_EGRESS_OWNER, owner_id=user_id
+        )
+        coding_revocations.enqueue_owner_if_absent(
+            db, kind=coding_revocations.KIND_GIT_OWNER, owner_id=user_id
+        )
         db.commit()
 
     # The git sockets of the owner's coding sessions close now, which revokes their tokens
@@ -402,6 +410,8 @@ def erase_user(storage, user_id: str) -> None:
         # Exceptions leave the pending receipt and relational data intact.
         _check_credential_boundary(db, tables, user_id)
         require_sandbox_drain(user_id)
+        if not coding_revocations.drain_owner(SessionLocal, user_id):
+            _blocked()
         erase_training(db, user_id)
         storage._erase_physical_files(db, user_id)
         storage._erase_vector_store_collections(db, user_id)
