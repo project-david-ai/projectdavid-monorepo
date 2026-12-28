@@ -5,6 +5,14 @@
 
 * **files:** default uploads to permanent retention ([a3ec5f1](https://github.com/project-david-ai/projectdavid-services/commit/a3ec5f1180eb7a2c8904bd108e02ee6ac8c04f62))
 
+## [1.5.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/services-v1.5.0...services-v1.5.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **core,services:** enforce tenant ownership across internal and background file readers ([0969b23](https://github.com/project-david-ai/projectdavid-monorepo/commit/0969b23da6bb2463a3f2f70a0f2145a20ba7fe03))
+* **core,services:** enforce tenant ownership across internal and background file readers ([ce62f95](https://github.com/project-david-ai/projectdavid-monorepo/commit/ce62f954f6fbe00c7ef2db6652e6614b62c31767))
+
 ## [1.5.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/services-v1.4.0...services-v1.5.0) (2026-12-22)
 
 
