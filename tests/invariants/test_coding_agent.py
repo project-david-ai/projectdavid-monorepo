@@ -4174,7 +4174,7 @@ def test_an_import_reads_only_a_file_of_the_threads_owner(db, make, monkeypatch)
 
     mine = make.file(owner)
     assert put(mine.id)[0] is None
-    assert reads == [mine.id]
+    assert reads == [(mine.id, owner.id)]
     assert imported == [(owner.id, thread.id, b"archive")]
 
 
