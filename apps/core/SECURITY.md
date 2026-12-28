@@ -252,6 +252,45 @@ Operators enabling remote MCP servers should:
 
 Authenticated MCP integration tests should obtain credentials from local secret-bearing test configuration and must not commit live provider credentials to the repository.
 
+### Credential and Fingerprint Key Rotation & Recovery
+
+Core encrypts tenant-owned credentials (`credentials` table: `inference_provider`, MCP auth, and coding `network` rows) with `PROJECT_DAVID_CREDENTIAL_KEY` (Fernet) and fingerprints active provider keys with `PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY` (32-byte hex HMAC-SHA256).
+
+Both services support optional comma-separated transition keys without requiring a schema migration:
+
+- `PROJECT_DAVID_CREDENTIAL_KEYS_PREVIOUS` — decrypt-only fallback Fernet keys (`MultiFernet`). All new writes and re-encryptions use `PROJECT_DAVID_CREDENTIAL_KEY` alone.
+- `PROJECT_DAVID_PROVIDER_KEY_HMAC_KEYS_PREVIOUS` — previous 32-byte hex HMAC keys checked during provider-key duplicate detection while active rows are migrated to `PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY`.
+
+#### Controlled (zero-downtime) rotation
+
+1. **Back up first.** Store an encrypted copy of the current `.env` (or secret manager version) and a database backup **independently** from the live host. Loss of the active Fernet key without a backup makes existing encrypted credentials permanently unrecoverable.
+2. **Generate new keys** (do not print them into logs or shell history):
+   - Fernet key: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+   - HMAC key: `openssl rand -hex 32`
+3. **Enter dual-key mode.** Set `PROJECT_DAVID_CREDENTIAL_KEY` and `PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY` to the new keys, move the outgoing keys into `PROJECT_DAVID_CREDENTIAL_KEYS_PREVIOUS` and `PROJECT_DAVID_PROVIDER_KEY_HMAC_KEYS_PREVIOUS`, and restart the API containers.
+4. **Dry run** (reads only, logs counts and IDs — never keys, plaintext, ciphertext, or fingerprints):
+   ```bash
+   python -m src.api.entities_api.cli.rotate_credential_keys --dry-run
+   ```
+5. **Apply** (locks rows in `user → provider_key → credential` order, skips `"revoked"` rows, verifies round-trip decryption with the new Fernet key, and refuses on HMAC collisions):
+   ```bash
+   python -m src.api.entities_api.cli.rotate_credential_keys --apply
+   ```
+6. **Verify and exit dual-key mode.** Run `--verify-only` (exits `0` only when every active row uses the new keys alone), then remove `PROJECT_DAVID_CREDENTIAL_KEYS_PREVIOUS` and `PROJECT_DAVID_PROVIDER_KEY_HMAC_KEYS_PREVIOUS`, restart the API containers, and re-run `--verify-only`:
+   ```bash
+   python -m src.api.entities_api.cli.rotate_credential_keys --verify-only
+   ```
+
+#### Rollback
+
+- **Before removing `*_PREVIOUS` (and before `--apply`):** restore the previous values of `PROJECT_DAVID_CREDENTIAL_KEY` and `PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY`, clear `*_PREVIOUS`, and restart.
+- **After `--apply`:** restore the previous keys as active **and** place the newer keys in `*_PREVIOUS` so rows already re-encrypted remain decryptable, restart, then run `--apply` and `--verify-only` to roll forward or back cleanly.
+
+#### Emergency rotation (suspected compromise)
+
+1. Complete steps 1–6 above immediately to replace Core's keys and evict the compromised keys from runtime memory.
+2. **Rotate or revoke upstream external credentials** (provider API keys, MCP bearer tokens, coding network credentials). Re-encrypting database rows does **not** invalidate plaintext secrets that an attacker could have decrypted offline using a compromised key and database dump.
+
 ### Dependency Scanning
 
 All repos run Bandit, Ruff, and mypy in CI. Known suppressions are documented inline with `# nosec` annotations and justification. `shell=False` is enforced on all subprocess calls except where Windows compatibility requires `shell=True`, in which case all arguments are internally constructed with no user input.

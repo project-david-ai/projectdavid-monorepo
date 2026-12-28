@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 296 | 2 | 0 | 298 |
 
-1650 test functions prove them, 211 gaps are registered (3 open, 208 closed) and 3649 mutants are required to be killed.
+1652 test functions prove them, 211 gaps are registered (3 open, 208 closed) and 3649 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -736,7 +736,7 @@ Run usage is summarised only from the owner's attempt ledger, conflicted attempt
 A provider key fingerprint is an HMAC under a configured 32-byte key, bound to owner and provider; without a valid key, registration fails closed.
 
 - Code: `apps/core/src/api/entities_api/services/provider_key_service.py::_fingerprint`
-- Tests: `test_credentials.py`: `test_provider_key_fingerprints_are_keyed_and_fail_closed`
+- Tests: `test_credentials.py`: `test_provider_key_fingerprints_are_keyed_and_fail_closed`, `test_rotation_refuses_hmac_collision_without_corrupting_rows`
 - Mutants: M-INF-06, M-INF-07
 
 ### INV-INF-05: aggregate ProviderKey, enforced
@@ -753,7 +753,7 @@ Provider keys are owner-scoped and revocation is permanent (the secret is destro
 Credentials are encrypted at rest and resolved only for their owner and kind; a wrong or missing key fails closed.
 
 - Code: `apps/core/src/api/entities_api/services/credential_service.py::CredentialService`
-- Tests: `test_credentials.py`: `test_credential_encryption_fails_closed_without_a_valid_key`, `test_credentials_are_encrypted_at_rest_and_resolved_only_for_their_owner`
+- Tests: `test_credentials.py`: `test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation`, `test_credential_encryption_fails_closed_without_a_valid_key`, `test_credentials_are_encrypted_at_rest_and_resolved_only_for_their_owner`
 - Mutants: M-INF-09, M-INF-10
 
 ### INV-INF-07: aggregate ProviderKey, enforced
