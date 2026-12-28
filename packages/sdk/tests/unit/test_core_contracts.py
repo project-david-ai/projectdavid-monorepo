@@ -245,7 +245,17 @@ def test_run_model_is_resolved_by_core_and_used_for_inference(monkeypatch, overr
         assert ("model" in payload) == (override is not None)
         assert payload["meta_data"] == {"source": "test"}
         assert "truncation_strategy" not in payload
+        assert "temperature" not in payload and "tool_choice" not in payload
         persisted.update(payload, model=payload.get("model", MODEL))
+        # Core records its own values of the settings that a request leaves out.
+        persisted.update(
+            max_completion_tokens=None,
+            max_prompt_tokens=None,
+            parallel_tool_calls=True,
+            tool_choice="auto",
+            temperature=1.0,
+            top_p=1.0,
+        )
         # Core's read response includes nullable fields omitted from RunCreate.
         persisted.update(
             cancelled_at=None,

@@ -224,12 +224,22 @@ def test_http_admission_uses_store_owner_and_commits(monkeypatch):
     native = Mock(return_value="result")
     monkeypatch.setattr(routes, "admit_attachment", native)
     db = Mock()
-    assert (
+    with pytest.raises(HTTPException) as refused:
         routes.add_file(
             NativeAttachmentCreate(source_file_id="source"),
             "store",
             db,
             SimpleNamespace(user_id="admin"),
+        )
+    assert refused.value.status_code == 404  # an administrator is not the owner
+    native.assert_not_called()
+
+    assert (
+        routes.add_file(
+            NativeAttachmentCreate(source_file_id="source"),
+            "store",
+            db,
+            SimpleNamespace(user_id="owner"),
         )
         == "result"
     )
@@ -266,6 +276,7 @@ def test_http_create_persists_native_model(state, monkeypatch):
     routes = import_module("src.api.entities_api.routers.vectors_router")
     service = Mock()
     service.get_vector_store_by_id.return_value = None
+    service.count_stores.return_value = 0
     monkeypatch.setattr(routes, "VectorStoreDBService", lambda _: service)
     monkeypatch.setattr(routes, "require_mutable_user", Mock())
     runtime = Mock()

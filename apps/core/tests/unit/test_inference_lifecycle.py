@@ -30,6 +30,9 @@ def _load_inference_worker(monkeypatch):
 def _make_reconciler(module):
     reconciler = module.InferenceReconciler.__new__(module.InferenceReconciler)
     reconciler._active = {}
+    # These tests are about the reconcile phases; taking down what serves a
+    # deleted model is tests/invariants' INV-TRN-03.
+    reconciler._cancel_deleted_models = MagicMock()
     return reconciler
 
 

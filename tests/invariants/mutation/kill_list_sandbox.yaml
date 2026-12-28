@@ -1,0 +1,540 @@
+# Required mutation kill list of the sandbox context: what a second reading of the sandbox
+# service found (spec 013, Phase 3). Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-SBX-12
+  - id: M-SBX12-01
+    invariant: INV-SBX-12
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "            rooms_busy=room_manager.busy_for(request.owner_id),\n"
+        replace: "            rooms_busy=bool(room_manager.sessions or room_manager.connections),\n"
+    tests: [test_sandbox.py::test_an_accounts_drain_waits_for_that_accounts_work_only]
+    rationale: "Every account's erasure waits for any tenant's open viewer again."
+
+  - id: M-SBX12-02
+    invariant: INV-SBX-12
+    file: apps/core/src/api/sandbox/services/account_drain.py
+    edits:
+      - find: "        activity.busy_for(owner_id)\n"
+        replace: "        activity.is_busy()\n"
+    tests: [test_sandbox.py::test_an_accounts_drain_waits_for_that_accounts_work_only]
+    rationale: "Any open socket of any owner holds the drain again."
+
+  - id: M-SBX12-03
+    invariant: INV-SBX-12
+    file: apps/core/src/api/sandbox/services/account_drain.py
+    edits:
+      - find: "            elif owner is not None and owner != owner_id:\n"
+        replace: "            elif owner is not None:\n"
+    tests:
+      - test_sandbox.py::test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends
+    rationale: "The drained account's own sandbox is removed from under it."
+
+  - id: M-SBX12-04
+    invariant: INV-SBX-12
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "    activity.begin_erasure(request.owner_id)\n"
+        replace: ""
+    tests:
+      - test_sandbox.py::test_an_admission_answered_after_the_drain_began_starts_nothing
+    rationale: "Code admitted before the drain starts after the account's files were removed."
+
+  - id: M-SBX12-05
+    invariant: INV-SBX-12
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "        with activity.working(user_id):\n            await _serve_execution(websocket, token, admission, framed_stdout)\n"
+        replace: "        await _serve_execution(websocket, token, admission, framed_stdout)\n"
+    tests:
+      - test_sandbox.py::test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends
+    rationale: "A drain runs while an admitted execution is about to start."
+
+  - id: M-SBX12-06
+    invariant: INV-SBX-12
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "    await room_manager.close_viewers(request.owner_id)\n"
+        replace: ""
+    tests: [test_sandbox.py::test_an_accounts_drain_waits_for_that_accounts_work_only]
+    rationale: "An erased account keeps watching."
+
+  - id: M-SBX12-07
+    invariant: INV-SBX-12
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "                websocket.receive_text(), timeout=FIRST_FRAME_SECONDS\n"
+        replace: "                websocket.receive_text(), timeout=None\n"
+    tests: [test_sandbox.py::test_a_socket_that_sends_no_code_is_closed_and_holds_nothing]
+    rationale: "A socket that sends no code holds its owner's work for ever."
+
+  # ---------------------------------------------------------------- INV-SBX-13
+  - id: M-SBX13-01
+    invariant: INV-SBX-13
+    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    edits:
+      - find: "        code = strip_fence(code)\n"
+        replace: "        code = strip_fence(code).replace(\"^\", \"**\")\n"
+    tests: [test_sandbox.py::test_a_program_runs_as_it_was_sent]
+    rationale: "XOR becomes a power and anchored regular expressions change their meaning."
+
+  - id: M-SBX13-02
+    invariant: INV-SBX-13
+    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    edits:
+      - find: "        code = strip_fence(code)\n"
+        replace: "        code = re.sub(r\"[^\\x00-\\x7F]+\", \"\", strip_fence(code))\n"
+    tests: [test_sandbox.py::test_a_program_runs_as_it_was_sent]
+    rationale: "Every character that is not ASCII is deleted from the tenant's program."
+
+  - id: M-SBX13-03
+    invariant: INV-SBX-13
+    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    edits:
+      - find: "        code = strip_fence(code)\n"
+        replace: "        code = strip_fence(code).translate(_TYPOGRAPHIC_QUOTES)\n"
+    tests: [test_sandbox.py::test_a_program_runs_as_it_was_sent]
+    rationale: "Typographic quotes inside a program that parses are replaced."
+
+  - id: M-SBX13-04
+    invariant: INV-SBX-13
+    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    edits:
+      - find: "        return self._with_imports(code)\n"
+        replace: "        return self.required_imports + \"\\n\" + code\n"
+    tests: [test_sandbox.py::test_a_program_runs_as_it_was_sent]
+    rationale: "The imports above a docstring and a future import make the program fail."
+
+  # ---------------------------------------------------------------- INV-SBX-14
+  - id: M-SBX14-01
+    invariant: INV-SBX-14
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "                over = cap is not None and self._command_bytes + len(data) > cap\n"
+        replace: "                over = cap is not None and self._current_sentinel is not None and self._command_bytes + len(data) > cap\n"
+    tests:
+      - test_sandbox.py::test_what_a_background_process_prints_after_its_command_counts_too
+    rationale: "A background process prints without a limit once its command has ended."
+
+  - id: M-SBX14-02
+    invariant: INV-SBX-14
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "        self._start_command_timer()\n"
+        replace: ""
+    tests: [test_sandbox.py::test_a_shell_command_ends_at_its_wall_time]
+    rationale: "A command runs for as long as the client keeps the shell."
+
+  - id: M-SBX14-03
+    invariant: INV-SBX-14
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "            self._current_sentinel = None\n            self._stop_command_timer()\n\n        # Hold back"
+        replace: "            self._current_sentinel = None\n\n        # Hold back"
+    tests: [test_sandbox.py::test_a_shell_command_ends_at_its_wall_time]
+    rationale: "The timer of a finished command stops the shell later."
+
+  - id: M-SBX14-04
+    invariant: INV-SBX-14
+    file: apps/core/src/api/sandbox/services/room_manager.py
+    edits:
+      - find: "                asyncio.wait_for(socket.send_json(message), SEND_SECONDS)\n"
+        replace: "                socket.send_json(message)\n"
+    tests:
+      - test_sandbox.py::test_a_shell_whose_client_does_not_read_ends_and_holds_no_output
+    rationale: "A client that does not read holds the shell and its output."
+
+  - id: M-SBX14-05
+    invariant: INV-SBX-14
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "        await self.cleanup(context=\"idle_timeout\")\n"
+        replace: "        await self._harvest_and_upload_files(context=\"idle_timeout\")\n        await self.cleanup()\n"
+    tests: [test_sandbox.py::test_an_idle_shell_is_stopped_before_its_files_are_read]
+    rationale: "Files are read while the shell that writes them still runs."
+
+  - id: M-SBX14-06
+    invariant: INV-SBX-14
+    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    edits:
+      - find: "                await within(\n                    websocket.send_json({\"type\": \"stdout\", \"content\": content})\n                )\n"
+        replace: "                await websocket.send_json({\"type\": \"stdout\", \"content\": content})\n"
+    tests:
+      - test_sandbox.py::test_an_execution_ends_at_its_wall_time_although_its_client_does_not_read
+    rationale: "A client that does not read keeps the program past its wall time."
+
+  - id: M-SBX14-07
+    invariant: INV-SBX-14
+    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    edits:
+      - find: "                    awaitable, timeout=max(deadline - loop.time(), 0.001)\n"
+        replace: "                    awaitable, timeout=min(30, max(deadline - loop.time(), 0.001))\n"
+    tests: [test_sandbox.py::test_a_quiet_program_is_given_the_rest_of_its_wall_time]
+    rationale: "A quiet program is ended after 30 s, whatever its wall-time limit."
+
+  - id: M-SBX14-08
+    invariant: INV-SBX-14
+    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    edits:
+      - find: "                data = await within(proc.stdout.read(READ_BYTES))\n"
+        replace: "                data = await within(proc.stdout.readline())\n"
+    tests: [test_sandbox.py::test_a_line_longer_than_a_pipe_buffer_arrives_whole]
+    rationale: "A line longer than 64 KiB ends the execution as a failure."
+
+  # ---------------------------------------------------------------- INV-SBX-15
+  - id: M-SBX15-01
+    invariant: INV-SBX-15
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "        if left:\n            await self._send(\n"
+        replace: "        if False:\n            await self._send(\n"
+    tests: [test_sandbox.py::test_a_shell_names_every_file_that_it_does_not_return]
+    rationale: "Files of a shell vanish with its workspace and nobody is told."
+
+  - id: M-SBX15-02
+    invariant: INV-SBX-15
+    file: apps/core/src/api/sandbox/services/harvest.py
+    edits:
+      - find: "            left.extend((os.path.relpath(f, workspace), SUBFOLDER) for f in inner)\n"
+        replace: "            pass\n"
+    tests:
+      - test_sandbox.py::test_an_execution_names_what_it_does_not_return
+    rationale: "Files in subfolders are left out without a word."
+
+  - id: M-SBX15-03
+    invariant: INV-SBX-15
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "        slots = asyncio.Semaphore(harvest.UPLOADS_AT_ONCE)\n"
+        replace: "        slots = asyncio.Semaphore(10**6)\n"
+    tests: [test_sandbox.py::test_a_shell_returns_a_bounded_number_of_files_a_few_at_a_time]
+    rationale: "A shell uploads every file at once."
+
+  - id: M-SBX15-04
+    invariant: INV-SBX-15
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "            elif len(candidates) >= harvest.MAX_FILES:\n"
+        replace: "            elif False:\n"
+    tests: [test_sandbox.py::test_a_shell_returns_a_bounded_number_of_files_a_few_at_a_time]
+    rationale: "A shell returns any number of files."
+
+  - id: M-SBX15-05
+    invariant: INV-SBX-15
+    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    edits:
+      - find: "                if returned >= harvest.MAX_FILES:\n"
+        replace: "                if False:\n"
+    tests: [test_sandbox.py::test_an_execution_names_what_it_does_not_return]
+    rationale: "An execution uploads any number of files."
+
+  - id: M-SBX15-06
+    invariant: INV-SBX-15
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "                left.append((fname, harvest.FAILED))\n"
+        replace: ""
+    tests: [test_sandbox.py::test_a_shell_names_every_file_that_it_does_not_return]
+    rationale: "A failed upload is lost with the workspace without a word."
+
+  - id: M-SBX15-07
+    invariant: INV-SBX-15
+    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    edits:
+      - find: "            if left:\n                words = harvest.not_returned(left)"
+        replace: "            if False:\n                words = harvest.not_returned(left)"
+    tests: [test_sandbox.py::test_an_execution_names_what_it_does_not_return]
+    rationale: "What an execution does not return is not named."
+
+  - id: M-HRN09-12
+    invariant: INV-HRN-09
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                if opened.kind == RECOVERED:\n"
+        replace: "                if opened.unresolved:\n"
+    tests: [test_agent_harness.py::test_a_worker_lost_before_any_action_was_made_leaves_no_call_unanswered]
+    rationale: A takeover that finds no open Action leaves the calls of the lost worker's reply without an answer.
+
+  - id: M-HRN09-13
+    invariant: INV-HRN-09
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "                for call_id in call_ids(content):\n"
+        replace: "                for call_id in []:\n"
+    tests: [test_agent_harness.py::test_a_call_for_which_no_action_was_made_is_answered]
+    rationale: Only the calls that have an open Action are answered, so a call of the same reply that had none is left.
+
+  - id: M-HRN09-14
+    invariant: INV-HRN-09
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "answered == call_id and at > sequence for at"
+        replace: "answered == call_id for at"
+    tests: [test_agent_harness.py::test_an_earlier_answer_of_the_same_call_id_does_not_stand_for_a_later_call]
+    rationale: An answer of an earlier call with the same id is taken for the answer of the later one.
+
+  - id: M-HRN09-15
+    invariant: INV-HRN-09
+    file: apps/core/src/api/entities_api/harness/session.py
+    edits:
+      - find: "                if call_id not in waiting\n"
+        replace: "                if True\n"
+    tests: [test_agent_harness.py::test_a_call_that_waits_for_its_client_is_left_unanswered]
+    rationale: A recovery answers the call that still waits for its client.
+
+  - id: M-HRN05-12
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/daemons/agent_run_recovery.py
+    edits:
+      - find: "            func.coalesce(handed_back, \"\") != v.SESSION_RELEASED,\n"
+        replace: ""
+      - find: "        .order_by(RunExecutionEpoch.last_seen_at)\n"
+        replace: "        .order_by(RunExecutionEpoch.last_seen_at)\n        .limit(limit)\n"
+    tests: [test_agent_harness.py::test_runs_that_wait_for_their_clients_do_not_hide_a_lost_worker]
+    rationale: The scan cuts the attempts before it leaves out the ones that wait for their clients, which are the oldest, so a lost worker behind them is never listed.
+
+  - id: M-HRN05-13
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/daemons/agent_run_recovery.py
+    edits:
+      - find: "        if len(found) >= limit:\n            break\n"
+        replace: ""
+    tests: [test_agent_harness.py::test_runs_that_wait_for_their_clients_do_not_hide_a_lost_worker]
+    rationale: A pass of the recovery program takes more Runs than it was told to.
+
+  - id: M-SBX16-01
+    invariant: INV-SBX-16
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "        if not within:\n            await _turn_away(\n                websocket, {\"error\": owner_limits.TOO_MANY_EXECUTIONS"
+        replace: "        if False:\n            await _turn_away(\n                websocket, {\"error\": owner_limits.TOO_MANY_EXECUTIONS"
+    tests: [test_sandbox.py::test_an_account_runs_a_bounded_number_of_programs_and_another_is_served]
+    rationale: An account starts as many programs at once as it asks for.
+
+  - id: M-SBX16-02
+    invariant: INV-SBX-16
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "        if not within:\n            words = owner_limits.TOO_MANY_SHELLS"
+        replace: "        if False:\n            words = owner_limits.TOO_MANY_SHELLS"
+    tests: [test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served]
+    rationale: An account opens as many computer shells as it asks for.
+
+  - id: M-SBX16-03
+    invariant: INV-SBX-16
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "                if full is not None:\n"
+        replace: "                if False:\n"
+    tests: [test_sandbox.py::test_an_accounts_saved_run_workspaces_are_bounded_on_disk]
+    rationale: An account's saved run workspaces grow without bound.
+
+  - id: M-SBX16-04
+    invariant: INV-SBX-16
+    file: apps/core/src/api/sandbox/services/owner_limits.py
+    edits:
+      - find: "            self.counts[key] -= 1\n"
+        replace: "            pass\n"
+    tests: [test_sandbox.py::test_an_account_runs_a_bounded_number_of_programs_and_another_is_served]
+    rationale: A program that ended keeps its place, so an account is shut out for as long as the service runs.
+
+  - id: M-SBX16-05
+    invariant: INV-SBX-16
+    file: apps/core/src/api/sandbox/services/owner_limits.py
+    edits:
+      - find: "        key = (kind, owner_id)\n"
+        replace: "        key = (kind, \"\")\n"
+    tests:
+      - test_sandbox.py::test_an_account_runs_a_bounded_number_of_programs_and_another_is_served
+      - test_sandbox.py::test_an_account_opens_a_bounded_number_of_shells_and_another_is_served
+    rationale: The bound counts the whole service, so one account keeps every other out.
+
+  - id: M-SBX16-06
+    invariant: INV-SBX-16
+    file: apps/core/src/api/sandbox/services/owner_limits.py
+    edits:
+      - find: "        return default\n    return int(value)\n"
+        replace: "        return 10**18\n    return int(value)\n"
+    tests: [test_sandbox.py::test_a_setting_that_is_no_bound_leaves_the_default_bound]
+    rationale: A mistyped setting removes the bound.
+
+  - id: M-PI21-46
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    if _HELD[owner_id] >= kept_runs_per_owner():\n"
+        replace: "    if False:\n"
+    tests: [test_coding_agent.py::test_an_owner_keeps_a_bounded_number_of_runs_running]
+    rationale: An owner starts as many Runs that nobody waits for as they ask for.
+
+  - id: M-PI21-47
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    if _HELD[owner_id] >= kept_runs_per_owner():\n"
+        replace: "    if sum(_HELD.values()) >= kept_runs_per_owner():\n"
+    tests: [test_coding_agent.py::test_an_owner_keeps_a_bounded_number_of_runs_running]
+    rationale: The bound counts every account together, so one account keeps every other out.
+
+  - id: M-PI21-48
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "    kept.task.add_done_callback(lambda _done: _give_back(owner_id))\n"
+        replace: ""
+    tests: [test_coding_agent.py::test_an_owner_keeps_a_bounded_number_of_runs_running]
+    rationale: A Run that ended keeps its place, so an account is shut out until the process restarts.
+
+  - id: M-PI21-49
+    invariant: PI-21
+    file: apps/core/src/api/entities_api/services/coding_frames.py
+    edits:
+      - find: "        _give_back(owner_id)\n        await _close_stream(frames)\n"
+        replace: "        await _close_stream(frames)\n"
+    tests: [test_coding_agent.py::test_a_kept_run_that_cannot_start_gives_its_place_back]
+    rationale: A request that was refused keeps a place for ever.
+
+  - id: M-COD04-27
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "            created = coding_workspaces.create(owner_id, thread_id)\n            _outlived(db, owner_id, thread_id)\n"
+        replace: "            created = coding_workspaces.create(owner_id, thread_id)\n"
+    tests: ["test_coding_agent.py::test_a_thread_deleted_while_its_workspace_is_made_keeps_none[empty]"]
+    rationale: A workspace made after its thread was deleted stays until its retention passes, and its owner cannot delete it.
+
+  - id: M-COD04-28
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "        _outlived(db, owner_id, thread_id)\n        _unbind(db, thread_id)\n        return _answer(imported, None)\n"
+        replace: "        _unbind(db, thread_id)\n        return _answer(imported, None)\n"
+    tests: ["test_coding_agent.py::test_a_thread_deleted_while_its_workspace_is_made_keeps_none[imported]"]
+    rationale: An import that ends after its thread was deleted leaves its files behind.
+
+  - id: M-COD04-29
+    invariant: INV-COD-04
+    file: apps/core/src/api/entities_api/routers/workspaces_router.py
+    edits:
+      - find: "        _outlived(db, owner_id, thread_id)\n        raise\n"
+        replace: "        raise\n"
+    tests: ["test_coding_agent.py::test_a_thread_deleted_while_its_workspace_is_made_keeps_none[cloned]"]
+    rationale: A clone that ends after its thread was deleted keeps the repository's files and fails on the binding.
+
+  - id: M-HRN05-14
+    invariant: INV-HRN-05
+    file: apps/core/docker/api/supervisord.conf
+    edits:
+      - find: "agent_run_recovery.py --apply --serve"
+        replace: "agent_run_recovery.py --serve"
+    tests: [test_agent_harness.py::test_the_recovery_program_starts_with_the_api_and_a_failed_pass_does_not_stop_it]
+    rationale: The program that runs with the API only lists the lost Runs, so they never end.
+
+  - id: M-HRN05-15
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/daemons/agent_run_recovery.py
+    edits:
+      - find: "            except Exception as exc:\n"
+        replace: "            except ZeroDivisionError as exc:\n"
+    tests: [test_agent_harness.py::test_the_recovery_program_starts_with_the_api_and_a_failed_pass_does_not_stop_it]
+    rationale: One pass that fails ends the program's loop, and no lost Run is failed after it.
+
+  - id: M-SBX17-01
+    invariant: INV-SBX-17
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "    if is_service_key(api_key_header):\n"
+        replace: "    if False:\n"
+    tests: [test_sandbox.py::test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else]
+    rationale: The sandbox's own key opens nothing, so the container needs the administrator's.
+
+  - id: M-SBX17-02
+    invariant: INV-SBX-17
+    file: apps/core/src/api/entities_api/services/sandbox_key.py
+    edits:
+      - find: "    if key and len(key) < MINIMUM_LENGTH:\n"
+        replace: "    if False:\n"
+    tests: [test_sandbox.py::test_the_api_takes_the_sandboxes_key_on_its_sandbox_routes_and_nowhere_else]
+    rationale: A key that can be guessed opens the sandbox routes on the public port.
+
+  - id: M-SBX17-03
+    invariant: INV-SBX-17
+    file: apps/core/src/api/entities_api/services/sandbox_key.py
+    edits:
+      - find: "    return service_key() or os.getenv(\"ADMIN_API_KEY\", \"\")\n"
+        replace: "    return os.getenv(\"ADMIN_API_KEY\", \"\")\n"
+    tests: [test_sandbox.py::test_the_api_presents_the_sandboxes_key_and_confirms_only_what_it_presents]
+    rationale: The API shows the sandbox the administrator's key although the sandbox has its own.
+
+  - id: M-SBX17-04
+    invariant: INV-SBX-17
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: " or not is_sent_to_the_sandbox(request.key):\n"
+        replace: ":\n"
+    tests: [test_sandbox.py::test_the_api_presents_the_sandboxes_key_and_confirms_only_what_it_presents]
+    rationale: The API confirms any key, so the sandbox takes any caller for the API.
+
+  - id: M-SBX17-05
+    invariant: INV-SBX-17
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "    return os.getenv(\"SANDBOX_SERVICE_KEY\") or os.getenv(\"ADMIN_API_KEY\") or None\n"
+        replace: "    return os.getenv(\"ADMIN_API_KEY\") or None\n"
+    tests: [test_sandbox.py::test_the_sandbox_needs_no_other_key_than_its_own]
+    rationale: The sandbox cannot call the API without the administrator's key.
+
+  - id: M-SBX17-06
+    invariant: INV-SBX-17
+    file: apps/core/src/api/sandbox/services/core_artifacts.py
+    edits:
+      - find: "    except Exception:  # no answer is a refusal\n        return False\n"
+        replace: "    except Exception:  # no answer is a refusal\n        return True\n"
+    tests: [test_sandbox.py::test_the_sandbox_needs_no_other_key_than_its_own]
+    rationale: A key that the API refuses is taken for the API's.
+
+  - id: M-SBX17-07
+    invariant: INV-SBX-17
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - SANDBOX_SERVICE_KEY\n"
+        replace: "      - ADMIN_API_KEY\n      - SANDBOX_SERVICE_KEY\n"
+    tests: [test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads]
+    rationale: The container is handed the administrator's key beside its own.
+
+  - id: M-SBX18-01
+    invariant: INV-SBX-18
+    file: apps/core/src/api/entities_api/routers/computer_viewer_router.py
+    edits:
+      - find: "\"role\": \"viewer\""
+        replace: "\"role\": \"executor\""
+    tests: [test_sandbox.py::test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on]
+    rationale: A browser is given the role that runs commands.
+
+  - id: M-SBX18-02
+    invariant: INV-SBX-18
+    file: apps/core/src/api/entities_api/routers/computer_viewer_router.py
+    edits:
+      - find: "        or claims.get(\"room\") != room\n"
+        replace: ""
+    tests: [test_sandbox.py::test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on]
+    rationale: A ticket for one room reaches the sandbox for another.
+
+  - id: M-SBX18-03
+    invariant: INV-SBX-18
+    file: apps/core/src/api/entities_api/routers/computer_viewer_router.py
+    edits:
+      - find: "    if _watching[owner] >= viewers_per_owner():\n"
+        replace: "    if False:\n"
+    tests: [test_sandbox.py::test_an_owner_relays_a_bounded_number_of_viewers]
+    rationale: One account opens as many relays as it likes.
+
+  - id: M-SBX18-04
+    invariant: INV-SBX-18
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "    app.include_router(computer_viewer_router)\n"
+        replace: ""
+    tests: [test_sandbox.py::test_the_api_serves_the_viewers_way_to_a_shell]
+    rationale: The API serves no way to a shell, and the sandbox publishes none.

@@ -24,8 +24,8 @@ def assert_assistant_access(
     ``assistant`` is the ORM row, read in the caller's session so that its ``users`` relationship
     (the share list) can be read.
 
-    Back-fill window: if ``owner_id`` is still NULL, the many-to-many ``users`` relationship
-    decides, as it does in ``AssistantService``.
+    This is the right to use it. Managing one is its owner's alone, and one without an owner is
+    managed by nobody (``AssistantService``).
     """
     if assistant.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Assistant not found")
@@ -38,11 +38,7 @@ def assert_assistant_access(
             raise HTTPException(status_code=404, detail="Assistant not found")
         return
 
-    if assistant.owner_id is not None:
-        is_owner = assistant.owner_id == user_id
-    else:
-        is_owner = any(u.id == user_id for u in assistant.users)
-
+    is_owner = assistant.owner_id is not None and assistant.owner_id == user_id
     if is_owner:
         # The owner is let through before the share list is read, so the common case costs the
         # Assistant's own row and nothing else.

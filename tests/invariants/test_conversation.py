@@ -2,19 +2,30 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from fastapi import HTTPException
 from projectdavid_common import ValidationInterface
 from projectdavid_orm import Message, Thread
+from sqlalchemy import create_engine, event
 from src.api.entities_api.routers.threads_router import (
     create_thread,
     get_thread,
     list_user_thread_records,
     list_user_threads,
 )
+from src.api.entities_api.routers.messages_router import (
+    create_message as create_route,
+)
+from src.api.entities_api.routers.messages_router import (
+    save_assistant_message,
+    submit_tool_response,
+)
+from src.api.entities_api.services import threads_service
 from src.api.entities_api.services.message_service import MessageService
 from src.api.entities_api.services.scratchpad_resource_service import (
     ScratchpadResourceService,
@@ -697,3 +708,143 @@ def test_a_caller_over_http_is_told_at_once(db, make, monkeypatch):
         )
 
     assert (len(tries), _stored(db)) == (1, [])
+
+
+# --- INV-CNV-12: a thread's history is read and deleted through an index --------------------
+
+
+def _history_statements(db, make, engine) -> list:
+    """What the service layer sends about one thread's messages: the list, the formatted list,
+    the records of the user's threads and the thread's deletion."""
+    owner = make.user()
+    thread = make.thread(owner)
+    assistant = make.assistant(owner)
+    service = MessageService()
+    service.create_message(_message(thread, assistant_id=assistant.id), user_id=owner.id)
+    sent: list = []
+
+    def keep(conn, cursor, statement, parameters, context, executemany):
+        words = statement.lower()
+        if "messages" in words and words.lstrip().startswith(("select", "delete")):
+            sent.append((statement, parameters))
+
+    event.listen(engine, "before_cursor_execute", keep)
+    try:
+        service.list_messages(thread.id, owner.id)
+        service.get_formatted_messages(thread.id, owner.id)
+        ThreadService().list_thread_records_by_user(owner.id)
+        ThreadService().delete_thread(thread.id, owner.id)
+    finally:
+        event.remove(engine, "before_cursor_execute", keep)
+    about_one_thread = [
+        (statement, parameters)
+        for statement, parameters in sent
+        if "thread_id" in statement.split("WHERE", 1)[-1]
+    ]
+    assert len(about_one_thread) >= 4
+    return about_one_thread
+
+
+@pytest.mark.invariant("INV-CNV-12")
+def test_a_threads_history_is_read_and_deleted_through_an_index(
+    db, make, engine, monkeypatch
+):
+    """GAP-155: ``messages.thread_id`` had no index, so each of these read the whole table."""
+    monkeypatch.setattr(threads_service, "get_sync_message_cache", lambda: Mock())
+    statements = _history_statements(db, make, engine)
+    with engine.connect() as connection:
+        for statement, parameters in statements:
+            plan = " | ".join(
+                row[-1]
+                for row in connection.exec_driver_sql(
+                    f"EXPLAIN QUERY PLAN {statement}", parameters
+                )
+            )
+            assert "ix_messages_thread_sequence" in plan, (statement, plan)
+            assert "SCAN messages" not in plan, (statement, plan)
+
+
+@pytest.mark.mysql
+@pytest.mark.invariant("INV-CNV-12")
+def test_mysql_reads_and_deletes_a_threads_history_through_the_index(mysql_database):
+    """On the platform's database, as its migrations build it: a delete without an index
+    also locked every row that it read."""
+    server = create_engine(mysql_database.address)
+    statements = (
+        "SELECT id FROM messages WHERE thread_id = 't' ORDER BY sequence_no",
+        "SELECT id FROM messages WHERE thread_id = 't' AND role = 'user' LIMIT 1",
+        "DELETE FROM messages WHERE thread_id = 't'",
+    )
+    try:
+        with server.connect() as connection:
+            for statement in statements:
+                plan = connection.exec_driver_sql(f"EXPLAIN {statement}").mappings()
+                keys = [row["key"] for row in plan]
+                assert keys == ["ix_messages_thread_sequence"], (statement, keys)
+    finally:
+        server.dispose()
+
+
+# --- INV-CNV-13: a message route stores what it accepts, or refuses it --------------------------
+
+
+class _NoRedis:
+    async def rpushx(self, key, value):
+        return 0
+
+
+@pytest.mark.invariant("INV-CNV-13")
+def test_the_assistant_message_route_stores_every_field_it_accepts(db, make):
+    """GAP-156: the route answered 200 and dropped the metadata, the tool call fields and the
+    attachments."""
+    owner, stranger = make.user(), make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    mine, theirs = make.file(owner), make.file(stranger)
+
+    def post(**fields):
+        body = validator.MessageCreate(
+            thread_id=thread.id,
+            assistant_id=assistant.id,
+            role="assistant",
+            content="kept",
+            **fields,
+        )
+        return asyncio.run(
+            save_assistant_message(body, redis=_NoRedis(), auth_key=principal(owner.id))
+        )
+
+    stored = post(
+        meta_data={"mine": 1},
+        tool_id="tool_1",
+        tool_call_id="call_1",
+        attachments=[{"type": "file", "file_id": mine.id}],
+    )
+    row = db.get(Message, stored.id)
+    assert row.meta_data == {"mine": 1}
+    assert (row.tool_id, row.tool_call_id) == ("tool_1", "call_1")
+    assert row.attachments == [{"type": "file", "file_id": mine.id}]
+    # under the checks of a user's message
+    count = db.query(Message).count()
+    assert http_status(post, meta_data={"condensation": {}}) == 422
+    assert http_status(post, attachments=[{"type": "file", "file_id": theirs.id}])
+    assert db.query(Message).count() == count
+
+
+@pytest.mark.invariant("INV-CNV-13")
+@pytest.mark.parametrize(
+    "route", [create_route, submit_tool_response, save_assistant_message]
+)
+def test_a_list_of_parts_is_refused_and_not_a_failed_write(db, make, route):
+    owner = make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    body = validator.MessageCreate(
+        thread_id=thread.id,
+        assistant_id=assistant.id,
+        role="user",
+        content=[{"type": "text", "text": "hello"}],
+    )
+
+    call = route(body, redis=_NoRedis(), auth_key=principal(owner.id))
+
+    assert http_status(asyncio.run, call) == 422
+    assert db.query(Message).count() == 0

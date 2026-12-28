@@ -38,6 +38,7 @@ from src.api.entities_api.services import (
     coding_skills,
     coding_tasks,
 )
+from src.api.entities_api.services.sandbox_key import key_for_sandbox
 from src.api.entities_api.utilities.trust_store import trust_store
 
 log = logging.getLogger(__name__)
@@ -1199,7 +1200,7 @@ def _post_close(run_id: str, reason: str, attempt_id: Optional[str]) -> None:
 
 
 def _post_sandbox_close(run_id: str, reason: str, attempt_id: Optional[str]) -> None:
-    base, key = sandbox_base_url(), os.getenv("ADMIN_API_KEY")
+    base, key = sandbox_base_url(), key_for_sandbox()
     if not base or not key:
         return
     try:

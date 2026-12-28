@@ -216,13 +216,16 @@ class NativeExecutionService:
       - File retrieval                         (get_file_as_base64_internal_sync,
                                                 get_file_as_base64_internal)
       - Vector store lookups                   (get_vector_store)
-      - Web reading and SERP search            (read_url, scroll_url,
-                                                search_url, serp_search)
+      - Web reading                            (read_url, scroll_url,
+                                                search_url)
 
     All web-reader calls are routed through UniversalWebReader, which offloads
     network I/O to the remote browserless/chromium container so this service
     stays secure and lightweight.
     """
+
+    #: The Run that the engine of this service executes (see ``__init__``).
+    run_id: Optional[str] = None
 
     def __init__(self):
         # The harness session of the Agent Mode Run that the engine of this service executes,
@@ -230,6 +233,9 @@ class NativeExecutionService:
         # changes a Run or an Action carries its attempt, so that a worker that a newer
         # attempt superseded cannot land a write. None for ordinary chat.
         self.harness = None
+        # The Run that the engine of this service executes, set by the engine for the length
+        # of the Run and recorded on every tool message that it writes (INV-IAM-16).
+        self.run_id = None
         self.action_svc = ActionService()
         self.assistant_svc = AssistantService()
         self.run_svc = RunService()
@@ -395,12 +401,14 @@ class NativeExecutionService:
         )
 
     # ------------------------------------------------------------------
-    # File retrieval  (trusted internal path — no ownership check)
+    # File retrieval  (owner-scoped internal path)
     # ------------------------------------------------------------------
 
-    def get_file_as_base64_internal_sync(self, file_id: str) -> Optional[str]:
+    def get_file_as_base64_internal_sync(
+        self, file_id: str, *, user_id: str
+    ) -> Optional[str]:
         """
-        Synchronous internal file retrieval — returns a BASE64 string or None.
+        Synchronous owner-scoped internal file retrieval — returns BASE64 or None.
 
         Not for message attachment hydration; that path must use owner-scoped
         FileService retrieval through MessageService.
@@ -408,9 +416,12 @@ class NativeExecutionService:
         FileService is lazy-imported here to avoid a circular import:
           NativeExecutionService → MessageService → NativeExecutionService
 
-        Returns None (never raises) when the file is missing, expired, or the
-        Samba download fails.  Callers should treat None as "skip this attachment".
+        Returns None (never raises) when ``user_id`` is missing, does not own
+        the file, the file is missing or soft-deleted, or storage retrieval fails.
         """
+        if not isinstance(user_id, str) or not user_id.strip():
+            return None
+
         # Lazy import: FileService → SambaClient → heavy deps; also avoids
         # the NativeExec → MessageService → NativeExec circular import chain.
         from src.api.entities_api.services.file_service import FileService
@@ -418,20 +429,25 @@ class NativeExecutionService:
         try:
             with SessionLocal() as db:
                 file_svc = FileService(db)
-                return file_svc.get_file_as_base64_internal(file_id)
+                return file_svc.get_file_as_base64_internal(file_id, user_id=user_id)
         except Exception as e:
             LOG.warning(
-                "NativeExec ▸ get_file_as_base64_internal_sync: file_id=%s failed (%s).",
-                file_id,
-                str(e),
+                "NativeExec ▸ get_file_as_base64_internal_sync failed (%s).",
+                type(e).__name__,
             )
             return None
 
-    async def get_file_as_base64_internal(self, file_id: str) -> Optional[str]:
+    async def get_file_as_base64_internal(
+        self, file_id: str, *, user_id: str
+    ) -> Optional[str]:
         """
-        Async wrapper — use this from async orchestrator contexts.
+        Async wrapper — requires the originating tenant's ``user_id``.
         """
-        return await run_tracked_sync(self.get_file_as_base64_internal_sync, file_id)
+        if not isinstance(user_id, str) or not user_id.strip():
+            return None
+        return await run_tracked_sync(
+            self.get_file_as_base64_internal_sync, file_id, user_id=user_id
+        )
 
     # ------------------------------------------------------------------
     # Vector Store
@@ -488,6 +504,7 @@ class NativeExecutionService:
         tool_call_id: Optional[str] = None,
         function_args: Optional[Any] = None,
         decision: Optional[Dict] = None,
+        status: Optional[str] = None,
     ) -> Any:
         normalised_args = self._coerce_function_args(function_args)
         harness = self.harness
@@ -497,6 +514,7 @@ class NativeExecutionService:
             tool_call_id=tool_call_id,
             function_args=normalised_args,
             decision=decision,
+            **({"status": status} if status else {}),
             # The turn that asked for the tool is recorded for an Agent Mode Run only.
             **({"turn_index": harness.turn} if harness is not None else {}),
         )
@@ -551,6 +569,7 @@ class NativeExecutionService:
         model: Optional[str] = None,
         *,
         trusted_metadata: bool = False,
+        max_completion_tokens: Optional[int] = None,
     ) -> Any:
         import types
 
@@ -563,6 +582,7 @@ class NativeExecutionService:
             tools=None,
             temperature=None,
             top_p=None,
+            max_completion_tokens=max_completion_tokens,
             tool_resources=None,
             parallel_tool_calls=True,
             response_format="text",
@@ -755,6 +775,9 @@ class NativeExecutionService:
 
     async def retrieve_run(self, run_id: str) -> Any:
         return await run_tracked_sync(self.run_svc.retrieve_run, run_id)
+
+    async def run_settings_of(self, run_id: str) -> dict:
+        return await run_tracked_sync(self.run_svc.run_settings_of, run_id)
 
     async def assert_execution_active(self, run_id: str) -> None:
         """Check durable lineage, never caller-supplied root metadata."""
@@ -1247,7 +1270,7 @@ class NativeExecutionService:
             **(
                 {"run_id": harness.run_id, "harness_epoch_id": harness.epoch_id}
                 if harness is not None
-                else {}
+                else {"run_id": self.run_id} if self.run_id else {}
             ),
         )
 
@@ -1393,12 +1416,6 @@ class NativeExecutionService:
         LOG.info("NativeExec ▸ search_url")
         reader = await self._web_reader_for(run_id)
         return await reader.search(url, query)
-
-    async def serp_search(self, query: str, *, run_id: str) -> str:
-        LOG.info("NativeExec ▸ serp_search")
-        reader = await self._web_reader_for(run_id)
-        with agent_egress_run(run_id):
-            return await reader.perform_serp_search(query)
 
     async def reserve_execution_actor(
         self,

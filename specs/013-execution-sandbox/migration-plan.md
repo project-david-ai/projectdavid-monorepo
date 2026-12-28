@@ -294,8 +294,11 @@ available.`, and one whose shell cannot start in the runtime reads `Computer she
 Contact the operator.` (section 4). Files left in the workspace are uploaded as before.
 
 What a developer notices: with the development compose file, a browser on the host no longer reaches
-the sandbox's port, where the shell viewer's `SHELL_SERVER_EXTERNAL_URL` points by default. Routing
-the viewer through the API is T030.
+the sandbox's port, where the shell viewer's `SHELL_SERVER_EXTERNAL_URL` pointed by default.
+Since 2026-12-27 the API relays the viewer (T030): set `SHELL_SERVER_EXTERNAL_URL` to the API's
+address or its proxy's, ending in `/ws/computer` (`ws://localhost:9000/ws/computer` for the
+development compose file, `ws://localhost/ws/computer` behind the platform's proxy; `wss://` where
+the proxy serves TLS).
 
 ### 9.2 A deployment with a compose file of its own
 
@@ -310,19 +313,26 @@ services:
       - sandbox_network
   sandbox:
     image: <a sandbox image built from this change>
+    cap_drop:
+      - ALL
+    cap_add:                       # the image's supervisor's, and no other
+      - DAC_OVERRIDE
+      - KILL
+      - SETGID
+      - SETUID
     security_opt:
       - seccomp:unconfined
       - apparmor:unconfined
     # No env_file. Copy the environment list of the sandbox service in
     # packages/platform/docker-compose.yml as it is: names only, no values.
     environment:
-      - ADMIN_API_KEY
+      - SANDBOX_SERVICE_KEY # in .env first, section 13
       - SANDBOX_API_BASE_URL
       - SANDBOX_RUNTIME
       # ... and the rest of that list
     networks:
       - sandbox_network            # and no other
-    # No cap_add, no devices, no ports and no dependency on the database.
+    # No devices, no ports and no dependency on the database.
 
 networks:
   sandbox_network:
@@ -371,7 +381,13 @@ services:
       # ... and the rest of that list
     networks: !override
       - sandbox_network
-    cap_add: !reset []
+    cap_drop: !override
+      - ALL
+    cap_add: !override
+      - DAC_OVERRIDE
+      - KILL
+      - SETGID
+      - SETUID
     devices: !reset []
     ports: !reset []
     depends_on: !reset []
@@ -395,8 +411,8 @@ validate with `docker compose config --quiet` and read the merged result as name
 pins and nothing else never brings this change. The governed Core deployment of this repository
 (`tools/deploy/core-production.py`) is such a tool: it refuses any other change of the effective
 configuration, so the change is made once, by hand, by the person who owns the deployment, and later
-upgrades keep it because they change only the pins (T031 would make such an upgrade check the
-boundary). The order there:
+upgrades keep it because they change only the pins. Each such upgrade reports what the boundary
+lacks (T031). The order there:
 
 1. The new sandbox image through that tool, as for any release. From then on the shell runs in the
    runtime (INV-SBX-10), while the container still holds what it held.
@@ -414,7 +430,11 @@ who owns the deployment.
 
 ### 9.3 Checks
 
-Where the stack serves, use only checks that read, and print names, never values:
+Where the stack serves, use only checks that read, and print names, never values. The doctor of
+section 2.5 (`docker compose exec sandbox python -m sandbox.cli.doctor`) reports the boundary from
+inside the container: the settings in it beyond the listed ones and the image's own, which of the
+platform's other services resolve there and whether a route leads beyond its network; a `CHECK`
+line says that it found something. The checks from outside are:
 
 ```
 # Before the containers change: the merged configuration, as names (never print the output of
@@ -525,3 +545,41 @@ them as well) and puts the CA file's mount on the API and the git proxy, and any
 (`extra_hosts`), in its own override. Its read-only check is the git proxy's start-up line that
 counts the server's networks it reaches; its rollback is to empty the settings and restart the API
 and the git proxy, after which the links and bindings made on that host count for nothing.
+
+## 12. The image holds no setuid program and no network tool (2026-12-26)
+
+The sandbox image no longer installs Firejail (its package installs it setuid root), `nmap`,
+`netcat`, `tcpdump`, `whois`, `traceroute`, `dnsutils`, `iputils-ping`, `net-tools`, `iproute2` or
+`wget`, and no file in it keeps a setuid or setgid bit, the base image's `su` and `mount` among
+them. Nothing that the service does uses them; `curl` stays. No compose file, setting or
+credential changes, so a deployment has nothing to do but take the new image.
+
+- **Who notices.** A development set-up that runs `SANDBOX_RUNTIME=firejail` behind the unsafe
+  acknowledgement: the published image has no Firejail, so every execution is refused ("The
+  firejail binary is not installed."). Build the image with
+  `docker compose build --build-arg INSTALL_FIREJAIL=true sandbox`, or leave the runtime at
+  gVisor. A script that someone runs inside the container by hand with one of the removed tools.
+- **Read-only checks.** `docker compose exec sandbox printenv SANDBOX_RUNTIME` (empty or `gvisor`:
+  nothing to do) and `docker compose exec sandbox python -m sandbox.cli.doctor`, which must report
+  the runtime ready, as before.
+- **Rollback.** Pin the sandbox image of the previous release.
+
+## 13. The sandbox's own key (2026-12-27)
+
+Nothing has to be done for a deployment to keep working: one whose compose file passes
+`ADMIN_API_KEY` to the sandbox goes on as before, and so does one whose setup tool adds
+`SANDBOX_SERVICE_KEY` to `.env` and to a compose file of its own. To take the administrator's key
+out of the sandbox container (GAP-236), with a compose file of your own:
+
+1. Upgrade the API and the sandbox images together, or the API first: an API of an earlier release
+   does not take the new key.
+2. Set `SANDBOX_SERVICE_KEY` in `.env` to 32 characters or more (`openssl rand -hex 32`); the API
+   ignores a shorter one. The API reads it from `.env`.
+3. In the sandbox service's `environment`, replace `- ADMIN_API_KEY` with `- SANDBOX_SERVICE_KEY`
+   and run `docker compose up -d --no-deps api sandbox`.
+4. Run `python -m sandbox.cli.doctor` in the sandbox container: it must not report a platform API
+   key.
+5. Rotate the administrator's key if the sandbox container held it while it served tenants.
+
+A compose file that the platform ships passes `SANDBOX_SERVICE_KEY` only. A `.env` that you keep by
+hand needs that setting before such a file replaces yours. To go back, restore the compose file.

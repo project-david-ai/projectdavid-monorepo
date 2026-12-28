@@ -1,6 +1,6 @@
 # Implementation Plan: Distribution and licensing
 
-**Branch**: `011-distribution-licensing` | **Date**: 2026-12-10 | **Spec**: [spec.md](spec.md)
+**Branch**: `011-distribution-licensing` | **Date**: 2026-12-10, updated 2026-12-26 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `/specs/011-distribution-licensing/spec.md`
 
@@ -9,7 +9,10 @@
 Specify the Distribution and licensing bounded context as it exists on `dev` and make its rules
 executable: 2 invariants on the License value object, proved by 9 test functions and guarded by
 13 required mutants. Local trust could be extended (GAP-08); it was closed on 2026-12-12 in this
-monorepo. The shared method is recorded in [001 research](../001-platform-baseline/research.md).
+monorepo. INV-DST-03 and INV-DST-04 hold the runtime directory (GAP-217 and GAP-216, closed on
+2026-12-26). The pass of 2026-12-26 described the rest of the platform CLI (FR-003 to FR-012, from
+`dev` at e0e16e4) and appended its convergence tasks (Phase 5 of [tasks.md](tasks.md)). The shared
+method is recorded in [001 research](../001-platform-baseline/research.md).
 
 ## Technical Context
 
@@ -17,9 +20,11 @@ monorepo. The shared method is recorded in [001 research](../001-platform-baseli
 
 **Primary Dependencies**: `packages/platform/projectdavid_platform/license_validator.py`
 (`validate_license`, `_get_public_key`, `_read_grace_start`, `enforce_license`); `cryptography`
-(Ed25519)
+(Ed25519); for the CLI, `start_orchestration.py` (typer), `runtime_reconcile.py`,
+`runtime_storage.py`, `credential_handoff.py` and `billing_provisioning.py`, with Docker and Compose
 
-**Storage**: files only: the license file and the grace marker under `~/.pdavid/`
+**Storage**: files only: the license file and the grace marker under `~/.pdavid/`, and the runtime
+directory's `.env`, compose files and credential files
 
 **Testing**: pytest (`tests/invariants/test_distribution.py`) with an isolated home directory and
 keys generated at test time, unit tests in the platform package
@@ -34,26 +39,28 @@ keys generated at test time, unit tests in the platform package
 
 **Constraints**: offline; no real license key
 
-**Scale/Scope**: 1 value object, 2 invariants, 1 gap (closed)
+**Scale/Scope**: 1 value object and the runtime directory, 4 invariants, 3 registered gaps (closed);
+7 convergence tasks
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.0.0.*
+v8.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Not applicable | no tenant data |
+| I Tenant isolation | Not applicable | the CLI holds no tenant data (the published ports of the stacks it runs are 001's T205 and T206) |
 | II Erasure fenced and durable | Not applicable | no tenant data |
 | III Aggregates own their invariants | Passes | validity is decided in one validator |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
-| V Secrets never leave, errors say nothing | Passes | GAP-08 (medium) closed 2026-12-12: the trust anchor is a constant of the release and a marker that cannot be read or is dated ahead gives no grace |
+| V Secrets never leave, errors say nothing | Partial | GAP-08 (medium) closed 2026-12-12: the trust anchor is a constant of the release and a marker that cannot be read or is dated ahead gives no grace; `.env` is written for its owner alone and no secret is printed (INV-DST-03, GAP-217 closed 2026-12-26) |
 | VI Outbound access policy-gated | Not applicable | validation is offline |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 2 of 2 invariants proved, 13 of 13 mutants killed |
+| VIII Invariants are executable | Passes | 4 of 4 invariants proved, their mutants killed |
 
 The baseline failed principle V here because it described existing behaviour; the failure was
-GAP-08, closed with the task in [tasks.md](tasks.md).
+GAP-08, closed with the task in [tasks.md](tasks.md). The development workflow's rule for controls
+in deployment configuration applies to the compose files this context ships (001: T205 to T208).
 
 ## Project Structure
 
@@ -78,6 +85,10 @@ Research, the gap report and the quickstart are shared:
 
 ```text
 packages/platform/projectdavid_platform/license_validator.py   # validate_license, _get_public_key, _read_grace_start (GAP-08)
+packages/platform/projectdavid_platform/start_orchestration.py # the pdavid CLI
+packages/platform/projectdavid_platform/{runtime_reconcile,runtime_storage,credential_handoff,billing_provisioning}.py
+packages/platform/{,projectdavid_platform/}docker-compose*.yml  # the stacks it runs (the copy is held equal by a test)
+packages/platform/standalone/pdavid_entry.py                    # the frozen executable without a license check
 packages/platform/tests/test_license_validator.py   # unit tests of the pinned key and the grace marker
 tests/invariants/test_distribution.py    # the proofs
 tests/invariants/mutation/kill_list.yaml # M-DST-01 to M-DST-13

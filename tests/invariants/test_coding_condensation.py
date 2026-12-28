@@ -412,6 +412,39 @@ class _Summariser:
         return (line * (self.length // len(line) + 1))[: self.length]
 
 
+@pytest.mark.invariant("INV-COD-12")
+def test_a_model_without_the_vision_bound_is_sized_by_its_characters(
+    db, make, monkeypatch
+):
+    """Core bounds what it sends a managed vision model in bytes. Every other model is sized by
+    its window, where a character counts as one, also one that is sent as six bytes."""
+    _two_tools_alone(monkeypatch)
+    monkeypatch.setenv("MODEL_LIMITS", json.dumps(LIMITS))
+    for name in (
+        "CODING_CONDENSE_AT",
+        "CODING_CONDENSE_TARGET",
+        "CODING_KEEP_RECENT_EXCHANGES",
+        "CODING_SUMMARY_MAX_TOKENS",
+        "CODING_DEFAULT_CONTEXT_WINDOW",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    bundle = _bundle(db, make, model=LOCAL)
+    words = "\u0416" * 10_000  # 3,334 tokens by its characters, 20,000 by its bytes
+    call = _call_envelope("call_000", "terminal", {"command": "ls"})
+    _store(db, bundle, "user", TASK)
+    _store(db, bundle, "assistant", call)
+    _store(db, bundle, "tool", words, tool_call_id="call_000")
+    db.commit()
+    engine = _new_engine(bundle, summariser=_Summariser(900))
+    _prepare(engine, bundle)
+    _open_harness(engine, bundle.run)
+
+    context = _context(engine, bundle)
+
+    assert not _events(db, bundle.thread.id)
+    assert [m["content"] for m in context if m["role"] == "tool"] == [words]
+
+
 REPLAYS = {
     # model, its input budget, the size of a turn's output, the summary's length
     "managed": (MANAGED, MANAGED_BUDGET, 9_000, 3_000),
@@ -986,7 +1019,7 @@ def test_a_client_cannot_write_the_reserved_condensation_key(db, make, route):
 # --- INV-COD-13: the explicit end -----------------------------------------------------------------
 
 
-@pytest.mark.invariant("INV-COD-13")
+@pytest.mark.invariant("INV-COD-13", "INV-RUN-17")
 @pytest.mark.parametrize("too_big", ["task", "newest_exchange"])
 def test_a_run_whose_context_cannot_fit_ends_before_any_call(
     db, make, monkeypatch, too_big
@@ -1042,6 +1075,7 @@ def test_a_run_whose_context_cannot_fit_ends_before_any_call(
     assert {
         "type": "error",
         "content": f"Stream failure: {safe_errors.CONTEXT_EXHAUSTED}",
+        "code": "context_window_exceeded",
         "run_id": run.id,
     } in frames
 

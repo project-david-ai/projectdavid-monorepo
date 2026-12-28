@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import time
@@ -26,13 +27,14 @@ from src.api.entities_api.clients.inference_accounting_context import (
 )
 from src.api.entities_api.clients.managed_billing_bridge import ManagedBillingBridge
 from src.api.entities_api.db.database import SessionLocal
+from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.dependencies import get_api_key, get_redis
 from src.api.entities_api.models.models import Run
 from src.api.entities_api.orchestration.engine.inference_arbiter import InferenceArbiter
 from src.api.entities_api.orchestration.engine.inference_provider_selector import (
     InferenceProviderSelector,
 )
-from src.api.entities_api.services import coding_frames, coding_tool
+from src.api.entities_api.services import coding_frames, coding_tool, run_claim
 from src.api.entities_api.services.credential_service import (
     CredentialConfigurationError,
 )
@@ -47,11 +49,18 @@ from src.api.entities_api.services.provider_key_service import (
 from src.api.entities_api.services.stateless_inference_service import (
     StatelessInferenceService,
 )
+from src.api.entities_api.services.unserved_models import unserved_reason
 from src.api.entities_api.services.web_media_selection import (
     WebMediaFrame,
     is_untrusted_media_frame,
 )
-from src.api.entities_api.utilities.safe_errors import STREAM_FAILED, internal_error
+from src.api.entities_api.utilities.safe_errors import (
+    RUN_ALREADY_EXECUTING,
+    RUN_CANCELLED,
+    STREAM_FAILED,
+    InsufficientManagedCredit,
+    internal_error,
+)
 
 router = APIRouter()
 logging_utility = LoggingUtility()
@@ -69,6 +78,14 @@ async def _closing_execution(iterator):
             await iterator.aclose()
 
 
+def _the_run_was_cancelled() -> bool:
+    """Whether a ``CancelledError`` in the answer is the engine's: it ends a Run that was
+    cancelled this way (INV-RUN-21). A cancellation of this request's own task (its client went
+    away, the process stops) is not: that one goes on."""
+    task = asyncio.current_task()
+    return task is not None and not task.cancelling()
+
+
 #: The headers of an execution's event stream.
 SSE_HEADERS = {
     "X-Accel-Buffering": "no",
@@ -82,6 +99,18 @@ class _ExecutionStreamingResponse(StreamingResponse):
     """Keep the SSE transport alive without changing execution task ownership."""
 
     heartbeat_interval = 15.0
+
+    def __init__(self, *args, claim: Optional[run_claim.RunClaim] = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.claim = claim
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            # A client that left before the execution began leaves its claim to nobody.
+            if self.claim is not None and not self.claim.started:
+                await self.claim.release()
 
     async def stream_response(self, send):
         started = Event()
@@ -130,6 +159,17 @@ class _ExecutionStreamingResponse(StreamingResponse):
                 raise
 
 
+#: A caller's provider key is kept in the provider client, so it has a size (INV-INF-19); the
+#: registered keys of ``provider-keys`` have the same one.
+MAX_API_KEY_BYTES = 16_384
+
+
+def _bounded_key(value: Optional[str]) -> Optional[str]:
+    if value is not None and len(value.encode("utf-8")) > MAX_API_KEY_BYTES:
+        raise ValueError("api_key exceeds size limit")
+    return value
+
+
 class StatelessCompletionMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -162,6 +202,8 @@ class StatelessCompletionRequest(BaseModel):
     stream: Literal[False] = False
     stateless: Literal[True]
 
+    _key_size = field_validator("api_key")(_bounded_key)
+
     @field_validator("model", "prompt")
     @classmethod
     def strings_must_not_be_blank(cls, value: Optional[str]) -> Optional[str]:
@@ -186,6 +228,7 @@ class StatefulCompletionRequest(ValidationInterface.StreamRequest):
 
     stateless: Literal[False] = False
     provider_key_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    _key_size = field_validator("api_key")(_bounded_key)
     # A coding Run that goes on when its stream closes (spec 016 T080, PI-21); every other
     # Run is cancelled when its stream closes.
     keep_running: bool = False
@@ -334,6 +377,8 @@ async def completions(
 ):
     if isinstance(stream_request, StatelessCompletionRequest):
         authenticated_user_id = await _authenticate_stateless_request(project_api_key)
+        if refused := unserved_reason(stream_request.model):
+            raise HTTPException(status_code=422, detail=refused)
         provider_api_key = await _resolve_provider_api_key(
             model=stream_request.model,
             user_id=authenticated_user_id,
@@ -505,6 +550,9 @@ async def completions(
             coding_tool.load_run_declaration(run.id) is not None
         ):
             raise HTTPException(status_code=422, detail=coding_tool.TEXT_CHAT_ONLY)
+        # A model that Core does not serve is refused before anything is opened or written.
+        if refused := unserved_reason(effective_model):
+            raise HTTPException(status_code=422, detail=refused)
 
         # Only a coding Run that streams may keep running when its stream closes (spec 016
         # T080, PI-21): any other Run is cancelled when its stream closes (INV-HRN-06).
@@ -552,43 +600,61 @@ async def completions(
             "Provider setup", e, detail="Provider setup failed."
         ) from e
 
-    # Bind the validated inference model to the durable Run for accounting.
-    # Only a queued Run may adopt a different model. A row lock prevents
-    # competing writes, and the ownership/identity constraints are rechecked.
-    with SessionLocal() as db:
-        persisted_run = (
-            db.query(Run)
-            .filter(
-                Run.id == stream_request.run_id,
-                Run.user_id == authenticated_user_id,
-                Run.thread_id == stream_request.thread_id,
-                Run.assistant_id == stream_request.assistant_id,
+    # One request executes a Run at a time, and none after it has ended (INV-RUN-13); in the
+    # same transaction, the validated inference model is bound to the durable Run for accounting.
+    # Only a queued Run may adopt a different model. A row lock prevents competing writes, and
+    # the ownership/identity constraints are rechecked.
+    def claim_and_bind() -> str:
+        with SessionLocal() as db:
+            read_committed(db)
+            persisted_run = (
+                db.query(Run)
+                .filter(
+                    Run.id == stream_request.run_id,
+                    Run.user_id == authenticated_user_id,
+                    Run.thread_id == stream_request.thread_id,
+                    Run.assistant_id == stream_request.assistant_id,
+                )
+                .with_for_update()
+                .first()
             )
-            .with_for_update()
-            .first()
-        )
-        if persisted_run is None:
-            raise HTTPException(status_code=404, detail="Run not found.")
+            if persisted_run is None:
+                raise HTTPException(status_code=404, detail="Run not found.")
 
-        run_status = getattr(persisted_run.status, "value", persisted_run.status)
-        if persisted_run.model != effective_model:
-            # A delegated Run already has its parent's authorized model, even
-            # while queued. Never switch it into, out of, or within Bedrock.
-            if is_research_worker and (
-                str(persisted_run.model).startswith("bedrock/")
-                or effective_model.startswith("bedrock/")
-            ):
-                raise HTTPException(
-                    status_code=409,
-                    detail="Cannot change the managed research worker model.",
-                )
-            if run_status != "queued":
-                raise HTTPException(
-                    status_code=409,
-                    detail="Cannot change the Run model after execution begins.",
-                )
-            persisted_run.model = effective_model
+            holder = run_claim.take(persisted_run)  # before anything is changed
+            run_status = getattr(persisted_run.status, "value", persisted_run.status)
+            if persisted_run.model != effective_model:
+                # A delegated Run already has its parent's authorized model, even
+                # while queued. Never switch it into, out of, or within Bedrock.
+                if is_research_worker and (
+                    str(persisted_run.model).startswith("bedrock/")
+                    or effective_model.startswith("bedrock/")
+                ):
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Cannot change the managed research worker model.",
+                    )
+                if run_status != "queued":
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Cannot change the Run model after execution begins.",
+                    )
+                persisted_run.model = effective_model
             db.commit()
+            return holder
+
+    try:
+        holder = await run_claim.claim(claim_and_bind)
+    except run_claim.Claimed:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                coding_frames.TEXT_RUNNING
+                if stream_request.keep_running
+                else RUN_ALREADY_EXECUTING
+            ),
+        ) from None
+    claim = run_claim.RunClaim(stream_request.run_id, holder)
 
     # ------------------------------------------------------------------
     # CORE GENERATOR
@@ -600,34 +666,40 @@ async def completions(
     # ------------------------------------------------------------------
     async def event_generator():
         run_id = stream_request.run_id
-        async with inference_accounting_scope(
-            InferenceIdentity(
-                owner_user_id=authenticated_user_id,
-                requested_model=effective_model,
-                provider_key_id=stream_request.provider_key_id,
-                run_id=run_id,
-                thread_id=stream_request.thread_id,
-                requested_assistant_id=stream_request.assistant_id,
-            )
-        ):
-            execution = general_handler_instance.process_conversation(
-                thread_id=stream_request.thread_id,
-                message_id=stream_request.message_id,
-                run_id=run_id,
-                assistant_id=stream_request.assistant_id,
-                model=effective_model,
-                stream_reasoning=False,
-                api_key=provider_api_key,
-                project_david_api_key=project_api_key,
-                provider_key_id=stream_request.provider_key_id,
-                **execution_options,
-            )
-            async with _closing_execution(execution):
-                async for chunk in execution:
-                    if is_untrusted_media_frame(chunk):
-                        logging_utility.warning("Discarding untrusted web_media frame")
-                        continue
-                    yield chunk
+        claim.keep()
+        try:
+            async with inference_accounting_scope(
+                InferenceIdentity(
+                    owner_user_id=authenticated_user_id,
+                    requested_model=effective_model,
+                    provider_key_id=stream_request.provider_key_id,
+                    run_id=run_id,
+                    thread_id=stream_request.thread_id,
+                    requested_assistant_id=stream_request.assistant_id,
+                )
+            ):
+                execution = general_handler_instance.process_conversation(
+                    thread_id=stream_request.thread_id,
+                    message_id=stream_request.message_id,
+                    run_id=run_id,
+                    assistant_id=stream_request.assistant_id,
+                    model=effective_model,
+                    stream_reasoning=False,
+                    api_key=provider_api_key,
+                    project_david_api_key=project_api_key,
+                    provider_key_id=stream_request.provider_key_id,
+                    **execution_options,
+                )
+                async with _closing_execution(execution):
+                    async for chunk in execution:
+                        if is_untrusted_media_frame(chunk):
+                            logging_utility.warning(
+                                "Discarding untrusted web_media frame"
+                            )
+                            continue
+                        yield chunk
+        finally:
+            await claim.release()
 
     # ------------------------------------------------------------------
     # PATH A: STREAMING (default)
@@ -656,6 +728,15 @@ async def completions(
                 if not error_occurred:
                     yield "data: [DONE]\n\n"
 
+            except asyncio.CancelledError:
+                if not _the_run_was_cancelled():
+                    raise
+                yield _frame_chunk(
+                    {"type": "status", "status": "cancelled", "run_id": run_id},
+                    run_id,
+                )
+                yield "data: [DONE]\n\n"
+
             except Exception as e:
                 error_occurred = True
                 logging_utility.error(
@@ -674,15 +755,21 @@ async def completions(
         body = stream_generator()
         if stream_request.keep_running:
             # The attempt runs apart from this request: closing this stream releases its
-            # frames, which wait in the Run's buffer for its owner (spec 016 T080).
-            kept = await coding_frames.start(
-                authenticated_user_id, stream_request.run_id, body
-            )
+            # frames, which wait in the Run's buffer for its owner (spec 016 T080). It keeps
+            # the claim until the attempt ends.
+            try:
+                kept = await coding_frames.start(
+                    authenticated_user_id, stream_request.run_id, body
+                )
+            except BaseException:
+                await claim.release()
+                raise
             body = kept.read()
         return _ExecutionStreamingResponse(
             body,
             media_type="text/event-stream",
             headers=SSE_HEADERS,
+            claim=None if stream_request.keep_running else claim,
         )
 
     # ------------------------------------------------------------------
@@ -707,6 +794,7 @@ async def completions(
     content_parts = []
     web_media = []
     error_message = None
+    error_code = None
 
     try:
         async with _closing_execution(event_generator()) as execution:
@@ -730,9 +818,14 @@ async def completions(
                     web_media.extend(chunk["results"])
 
                 elif chunk_type == "error":
-                    error_message = parsed.get("message") or parsed.get(
-                        "error", "Unknown error"
+                    # The engine writes a failure's words in ``content``, its kind in ``code``.
+                    error_message = (
+                        parsed.get("content")
+                        or parsed.get("message")
+                        or parsed.get("error")
+                        or "Unknown error"
                     )
+                    error_code = parsed.get("code")
                     logging_utility.error(
                         f"[{run_id}] Buffered mode — error chunk received: {error_message}"
                     )
@@ -743,6 +836,13 @@ async def completions(
                         f"[{run_id}] Buffered side-effect: type={chunk_type}"
                     )
 
+    except asyncio.CancelledError:
+        if not _the_run_was_cancelled():
+            raise
+        return JSONResponse(
+            status_code=409,
+            content={"detail": RUN_CANCELLED, "code": "run_cancelled"},
+        )
     except Exception as e:
         raise internal_error(
             f"Buffered completion of run {run_id}",
@@ -752,6 +852,18 @@ async def completions(
 
     elapsed = time.time() - start_time
 
+    if error_code == InsufficientManagedCredit.code:
+        return JSONResponse(
+            status_code=402,
+            content={
+                "detail": InsufficientManagedCredit().public_message,
+                "code": error_code,
+            },
+        )
+    if error_message and error_code:
+        return JSONResponse(
+            status_code=500, content={"detail": error_message, "code": error_code}
+        )
     if error_message:
         raise HTTPException(status_code=500, detail=error_message)
 

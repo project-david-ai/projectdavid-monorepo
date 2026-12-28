@@ -46,11 +46,11 @@ def test_drain_only_target_and_is_idempotent(drain, tmp_path):
     assert all((path / "artifact.txt").is_file() for path in others)
 
 
-@pytest.mark.parametrize("reason", ["socket", "task", "room", "process"])
+@pytest.mark.parametrize("reason", ["work", "task", "room", "process"])
 def test_busy_drain_does_not_remove_data(drain, tmp_path, monkeypatch, reason):
     target = workspace(tmp_path, "owner")
-    if reason == "socket":
-        drain.activity.sockets = 1
+    if reason == "work":
+        drain.activity.work["owner"] = 1
     elif reason == "task":
         drain.activity.tasks.add(object())
     elif reason == "process":
@@ -58,6 +58,15 @@ def test_busy_drain_does_not_remove_data(drain, tmp_path, monkeypatch, reason):
     with pytest.raises(drain.DrainBlocked):
         drain.drain_account("owner", roots=[tmp_path], rooms_busy=reason == "room")
     assert target.exists()
+
+
+def test_another_accounts_work_does_not_hold_the_drain(drain, tmp_path):
+    """Sockets and work of other owners, a viewer's included, are not waited for (FR-018)."""
+    target = workspace(tmp_path, "owner")
+    drain.activity.sockets = 2
+    drain.activity.work["other"] = 1
+    drain.drain_account("owner", roots=[tmp_path])
+    assert not target.exists()
 
 
 def test_all_paths_validated_before_any_removal(drain, tmp_path):
@@ -163,7 +172,12 @@ def route_harness(drain, monkeypatch):
     from fastapi.testclient import TestClient
 
     verify = AsyncMock()
-    rooms = SimpleNamespace(sessions={}, connections={})
+    rooms = SimpleNamespace(
+        sessions={},
+        connections={},
+        close_viewers=AsyncMock(),
+        busy_for=lambda owner: False,
+    )
     mocks = {
         "sandbox.services.account_drain": drain,
         "sandbox.services.core_artifacts": SimpleNamespace(
@@ -172,6 +186,7 @@ def route_harness(drain, monkeypatch):
                 side_effect=AssertionError("Drain must not admit an execution")
             ),
             verify_pending_erasure=verify,
+            from_the_api=AsyncMock(side_effect=lambda key: key == "test-only-key"),
         ),
         "sandbox.services.code_execution_service": SimpleNamespace(
             StreamingCodeExecutionHandler=Mock()

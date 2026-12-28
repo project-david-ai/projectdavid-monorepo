@@ -12,6 +12,10 @@ from src.api.entities_api.services.erasure_state import lock_user, require_mutab
 logging_utility = UtilsInterface.LoggingUtility()
 validator = ValidationInterface()
 
+#: The longest lifetime a key may be given. The schema of the shared package bounds it too; Core
+#: holds the bound whatever release of that package is installed.
+MAX_KEY_LIFETIME_DAYS = 36500
+
 
 class ApiKeyService:
     """Service class for managing ordinary, user-visible API keys."""
@@ -63,6 +67,13 @@ class ApiKeyService:
         The user-row lock serializes credential issuance against account
         erasure and remains held until commit or rollback.
         """
+        if expires_in_days is not None and not (
+            1 <= expires_in_days <= MAX_KEY_LIFETIME_DAYS
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail=f"expires_in_days must be from 1 to {MAX_KEY_LIFETIME_DAYS}.",
+            )
         try:
             user = require_mutable_user(self.db, user_id)
 
@@ -238,7 +249,6 @@ class ApiKeyService:
 
         try:
             api_key.is_active = False
-            api_key.last_used_at = None
             self.db.commit()
 
             logging_utility.info(

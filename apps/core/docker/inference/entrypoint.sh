@@ -1,8 +1,5 @@
 #!/bin/bash
 
-# Start SSH daemon
-service ssh start
-
 # Start Tailscale in userspace mode — no NET_ADMIN required.
 if [[ -n "${TAILSCALE_AUTH_KEY:-}" ]]; then
     tailscaled --tun=userspace-networking --statedir=/var/lib/tailscale &

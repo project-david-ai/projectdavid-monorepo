@@ -5,17 +5,17 @@
 
 The non-negotiable rules of the `tooling` bounded context: its slice of the domain invariant catalogue, ratified by the [constitution](../../../.specify/memory/constitution.md). The whole catalogue, with every context and the cross-cutting rules, is [001-platform-baseline/contracts/invariants.md](../../../specs/001-platform-baseline/contracts/invariants.md).
 
-Aggregates: McpServerRegistration, OutboundOrigin, McpConnection.
+Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocationAttempt, WebRead.
 
 ## Summary
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 7 | 0 | 0 | 7 |
+| aggregate | 16 | 0 | 0 | 16 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 8 | 0 | 0 | 8 |
+| **all** | 17 | 0 | 0 | 17 |
 
-24 test functions prove them, 0 open gaps touch them (4 closed) and 50 mutants are required to be killed.
+45 test functions prove them, 0 open gaps touch them (14 closed) and 80 mutants are required to be killed.
 
 ## Verify
 
@@ -35,7 +35,7 @@ The first command runs the modules that hold this context's proofs, the second a
 Only ordinary global unicast addresses are public (no private, shared, loopback, link-local, multicast, reserved, mapped, tunnelled or cloud wire-server addresses).
 
 - Code: `apps/core/src/api/entities_api/services/outbound_network_policy.py::public_address`
-- Tests: `test_tooling.py::test_only_ordinary_global_unicast_addresses_are_public`
+- Tests: `test_tooling.py`: `test_only_ordinary_global_unicast_addresses_are_public`
 - Mutants: M-TOL-01, M-TOL-02
 
 ### INV-TOL-02: aggregate OutboundOrigin, enforced
@@ -43,7 +43,7 @@ Only ordinary global unicast addresses are public (no private, shared, loopback,
 An outbound origin is unambiguous (http or https, a plain host, a valid port, no credentials, no encoded or control characters) and an MCP registration's identity is its canonical URL.
 
 - Code: `apps/core/src/api/entities_api/services/outbound_network_policy.py::origin`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_normalize_url`
-- Tests: `test_tooling.py::test_mcp_registration_identity_is_canonical`, `test_tooling.py::test_outbound_origins_reject_ambiguous_or_credentialed_endpoints`
+- Tests: `test_tooling.py`: `test_mcp_registration_identity_is_canonical`, `test_outbound_origins_reject_ambiguous_or_credentialed_endpoints`
 - Mutants: M-TOL-03 to M-TOL-05
 
 ### INV-TOL-03: aggregate McpServerRegistration, enforced
@@ -51,7 +51,7 @@ An outbound origin is unambiguous (http or https, a plain host, a valid port, no
 MCP registrations are owner-scoped.
 
 - Code: `apps/core/src/api/entities_api/services/mcp_registration_service.py::_owned_registration`
-- Tests: `test_tooling.py::test_mcp_registrations_are_owner_scoped`
+- Tests: `test_tooling.py`: `test_mcp_registrations_are_owner_scoped`
 - Mutants: M-TOL-06
 
 ### INV-TOL-04: aggregate McpServerRegistration, enforced
@@ -59,7 +59,7 @@ MCP registrations are owner-scoped.
 An MCP destination must use HTTPS and resolve only to public addresses, unless an operator allow-list names its exact origin and networks. The agent egress plane checks the pinned address again under the same rule (INV-GWY-02).
 
 - Code: `apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_mcp_destination`, `apps/core/src/api/entities_api/agentegress/plane.py::address_class`
-- Tests: `test_outbound_gateway.py::test_a_public_address_at_the_origins_port_is_forwarded_byte_for_byte`, `test_outbound_gateway.py::test_an_operators_mcp_origin_reaches_its_own_listed_networks_and_nothing_else`, `test_outbound_gateway.py::test_the_plane_refuses_every_address_that_is_not_public_for_each_purpose`, `test_tooling.py::test_an_mcp_destination_must_resolve_only_to_permitted_addresses`
+- Tests: `test_outbound_gateway.py`: `test_a_public_address_at_the_origins_port_is_forwarded_byte_for_byte`, `test_an_operators_mcp_origin_reaches_its_own_listed_networks_and_nothing_else`, `test_the_plane_refuses_every_address_that_is_not_public_for_each_purpose`; `test_tooling.py`: `test_an_mcp_destination_must_resolve_only_to_permitted_addresses`
 - Mutants: M-TOL-07, M-TOL-08
 
 ### INV-TOL-05: aggregate McpConnection, enforced
@@ -67,7 +67,7 @@ An MCP destination must use HTTPS and resolve only to public addresses, unless a
 An MCP connection is pinned to one authorised origin and one resolved address for its lifetime (one lookup, original Host and SNI kept, cross-origin requests blocked). In gateway mode the pinned connection is a tunnel of the agent egress plane; the lookup, the Host and the TLS name are unchanged.
 
 - Code: `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py`, `apps/core/src/api/entities_api/services/agent_egress_client.py::route`
-- Tests: `test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address`, `test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane`, `test_tooling.py::test_an_mcp_connection_is_pinned_to_one_authorised_origin_and_address`
+- Tests: `test_outbound_gateway.py`: `test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address`, `test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane`; `test_tooling.py`: `test_an_mcp_connection_is_pinned_to_one_authorised_origin_and_address`
 - Mutants: M-TOL-09, M-TOL-10, M-TOL-24
 
 ### INV-TOL-06: aggregate OutboundOrigin, enforced
@@ -75,7 +75,7 @@ An MCP connection is pinned to one authorised origin and one resolved address fo
 No log line of Core says what a Run searched the web for, which page it opened or what it looked for there, whether the call went well or failed, nor what a research worker noted and handed back, which names those pages. A line names the Run, the tool, numbers and the kind of a failure, and the lines that the HTTP library writes for such a request are left out. Of the address of an MCP server, in which its owner can have put a key, a line holds the origin and no more. What stays is the record of the connections that leave, the outbound gateway's or, where Core connects directly, its own: a purpose and a host, never a path or a query.
 
 - Code: `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py::SearxNGClient`, `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`, `apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress`, `apps/core/src/api/entities_api/services/native_execution_service.py::read_url`, `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::DelegationMixin`, `apps/core/src/api/entities_api/utilities/content_free_log.py::content_free`, `apps/core/src/api/entities_api/utilities/content_free_log.py::name_origins`
-- Tests: `test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened`, `test_coding_outside.py::test_the_log_holds_nothing_that_a_research_worker_looked_up_or_handed_back`, `test_coding_outside.py::test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address`
+- Tests: `test_coding_outside.py`: `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened`, `test_the_log_holds_nothing_that_a_research_worker_looked_up_or_handed_back`, `test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address`
 - Closed gaps: GAP-118 (medium)
 - Mutants: M-TOL06-01 to M-TOL06-16
 
@@ -84,18 +84,97 @@ No log line of Core says what a Run searched the web for, which page it opened o
 The session that a Run opened with an MCP server ends with the Run, whether the Run completed, failed or was cancelled, also when its client went away. A Run that waits for its caller keeps the session, until it has had no call for an hour; a call that comes later opens a new one. The end of a session takes 30 seconds at most and holds up no Run. Once a session has ended nothing of it is kept, and its account no longer counts as active for it, so that it can be erased.
 
 - Code: `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::McpRunSessionManager`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_end_mcp_run_sessions`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
-- Tests: `test_coding_outside.py::test_a_call_that_comes_as_the_time_is_up_is_still_served`, `test_coding_outside.py::test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`, `test_coding_outside.py::test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while`, `test_coding_outside.py::test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`, `test_coding_outside.py::test_a_session_with_a_server_ends_with_the_run_that_opened_it`
+- Tests: `test_coding_outside.py`: `test_a_call_that_comes_as_the_time_is_up_is_still_served`, `test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`, `test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while`, `test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`, `test_a_session_with_a_server_ends_with_the_run_that_opened_it`
 - Closed gaps: GAP-120 (medium)
 - Mutants: M-TOL07-01 to M-TOL07-10
+
+### INV-TOL-08: aggregate ToolInvocationAttempt, enforced
+
+With platform tool billing on, nothing is retrieved without a committed admission, and every call whose row was written ends in one recorded outcome with one settlement or release request, whatever ends it: an answer, an error, a cancel or a closed stream. A release follows the admission that it releases, and an account that is being erased gets none.
+
+- Code: `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py::PlatformToolAttempt`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::FileSearchMixin`, `apps/core/src/api/entities_api/services/tool_invocation_service.py::ToolInvocationService`
+- Tests: `test_tooling.py`: `test_a_quarantined_account_gets_no_admission`, `test_a_search_cancelled_while_it_is_admitted_is_released`, `test_a_search_cancelled_while_it_is_settled_is_settled`, `test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing`, `test_a_search_whose_stream_is_closed_at_the_first_event_is_released`
+- Closed gaps: GAP-181 (high), GAP-190 (high), GAP-196 (medium)
+- Mutants: M-TOL08-01 to M-TOL08-05
+
+### INV-TOL-09: aggregate ToolInvocationAttempt, enforced
+
+A settlement or release that the billing service has not confirmed is asked again until it is, and another process closes a pending attempt only on proof that its call cannot continue (its Run or its Action has ended or is gone), never because of its age.
+
+- Code: `apps/core/src/api/entities_api/daemons/reconcile_tool_invocations.py`, `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py::confirm`
+- Tests: `test_tooling.py`: `test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue`, `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed`, `test_the_reconciler_of_metered_calls_starts_with_the_api`
+- Closed gaps: GAP-181 (high), GAP-191 (high)
+- Mutants: M-TOL09-01 to M-TOL09-04
+
+### INV-TOL-10: aggregate WebRead, enforced
+
+What a page that a Run opens may cost has a bound that the platform sets: the document is cut before it is converted, it is converted off the event loop that serves every tenant, what is written and kept of it has a stated size however the page is built, and a search of it takes a bounded query and runs off the loop too. One owner holds only a share of the browser's sessions.
+
+- Code: `apps/core/src/api/entities_api/services/web_reader.py::_page_markdown`, `apps/core/src/api/entities_api/services/web_reader.py::_PageMarkdown`
+- Tests: `test_tooling.py`: `test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole`, `test_a_page_search_is_bounded_and_runs_off_the_loop`, `test_one_tenants_reads_cannot_hold_every_browser_session`, `test_the_document_is_cut_in_the_browser_whatever_its_page_changes`, `test_what_is_kept_of_a_page_is_bounded_however_it_is_written`
+- Closed gaps: GAP-192 (high), GAP-194 (medium)
+- Mutants: M-TOL10-01 to M-TOL10-09
+
+### INV-TOL-11: aggregate McpConnection, enforced
+
+What the server of a tenant's registration sends has a bound that the platform sets: each response is bounded in bytes while it is read and is not decompressed, the tools that a server lists are bounded together, and what is past a bound is neither kept nor given to a model, which is told in a fixed line.
+
+- Code: `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::_BoundedStream`, `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpOutboundTransport`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::refused_result`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_discover_all_tools`
+- Tests: `test_tooling.py`: `test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so`, `test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read`, `test_a_tool_list_is_bounded_page_by_page_and_as_a_whole`
+- Closed gaps: GAP-193 (high)
+- Mutants: M-TOL11-01 to M-TOL11-05
+
+### INV-TOL-12: aggregate McpServerRegistration, enforced
+
+Disabling a registration takes its tools from the calls that follow and leaves no Run without an outcome: a model is not offered them, a call that names one is refused like any tool the Assistant does not have, and the Run goes on without the server.
+
+- Code: `apps/core/src/api/entities_api/cache/assistant_cache.py::retrieve`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::build_runtime_executors`, `apps/core/src/api/entities_api/services/mcp_tool_config.py::disabled_mcp_tool_names`
+- Tests: `test_coding_outside.py`: `test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none`
+- Closed gaps: GAP-195 (medium)
+- Mutants: M-TOL12-01, M-TOL12-02
 
 ### PI-06: process across runs, tooling, enforced
 
 A model-directed web read passes the outbound policy on every request it makes, the first navigation, its redirects and the page's own requests included: it reaches only public addresses, each origin over connections pinned for the whole read to the address that was checked, and never internal, loopback or metadata addresses. The browser that renders the page has no network of its own and no UDP of its own either: the page gets neither WebRTC nor a window in which to find it, and no other page gets anything. In gateway mode each of those requests leaves through the agent egress plane (INV-GWY-01), and the browser shares a network only with Core's API (INV-GWY-06).
 
 - Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`, `apps/core/src/api/entities_api/services/agent_egress_client.py::route`, `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/src/api/entities_api/services/web_egress.py::PinnedWebEgress`, `apps/core/src/api/entities_api/services/outbound_network_policy.py::resolve_public_destination`
-- Tests: `test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address`, `test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`, `test_outbound_gateway.py::test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane`, `test_tooling.py::test_a_model_directed_web_read_passes_the_outbound_policy`, `test_tooling.py::test_a_page_cannot_send_udp_from_the_browser`, `test_tooling.py::test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_tooling.py::test_no_request_of_a_public_page_reaches_an_internal_address`
+- Tests: `test_outbound_gateway.py`: `test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address`, `test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`, `test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane`; `test_tooling.py`: `test_a_model_directed_web_read_passes_the_outbound_policy`, `test_a_page_cannot_send_udp_from_the_browser`, `test_a_web_read_reaches_public_pages_over_pinned_connections_only`, `test_no_request_of_a_public_page_reaches_an_internal_address`
 - Closed gaps: GAP-04 (critical), GAP-60 (medium)
 - Mutants: M-TOL-11 to M-TOL-23
+
+### INV-TOL-13: aggregate WebRead, enforced
+
+The operator's contact that automated reads of sec.gov declare is sent to sec.gov hosts and to no other: the headers that depend on the host are chosen again for every hop of a redirect.
+
+- Code: `apps/core/src/api/entities_api/services/web_reader.py::_hop_headers`, `apps/core/src/api/entities_api/services/web_egress.py::fetch`
+- Tests: `test_tooling.py`: `test_the_operators_contact_reaches_sec_gov_alone`
+- Closed gaps: GAP-199 (low)
+- Mutants: M-TOL13-01, M-TOL13-02
+
+### INV-TOL-14: aggregate McpServerRegistration, enforced
+
+A tool list of a tenant's server that cannot be used, such as one with duplicate or empty names, is answered as the server's fault (502 with a fixed text) on look-up and on attach, never as the platform's (500).
+
+- Code: `apps/core/src/api/entities_api/services/mcp_registration_service.py::_usable`
+- Tests: `test_tooling.py`: `test_a_tool_list_that_cannot_be_used_is_the_servers_fault`
+- Closed gaps: GAP-230 (low)
+- Mutants: M-TOL14-01
+
+### INV-TOL-15: aggregate WebRead, enforced
+
+A web search goes to the deployment's metasearch service, which takes the words as a parameter: no part of Core builds a search engine's address out of the words of a model.
+
+- Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`
+- Tests: `test_tooling.py`: `test_core_builds_no_search_engine_address_from_a_models_words`
+- Mutants: M-TOL15-01
+
+### INV-TOL-16: aggregate WebRead, enforced
+
+Every setting that turns on charging for platform tools, names the contact for sec.gov or bounds the wait for a web search is listed, with its default and meaning, in each example environment file that the repository ships.
+
+- Code: `apps/core/.env.example`, `apps/core/env.example`, `packages/platform/projectdavid_platform/.env.example`
+- Tests: `test_tooling.py`: `test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file`
+- Mutants: M-TOL16-01
 
 ## Gaps
 
@@ -111,6 +190,16 @@ No open gap: the code upholds every invariant of this context.
 | GAP-60 | medium | INV-GWY-06, PI-06 | The web reader's browser shared the platform's network with its stores and had a route to the internet | Closed 2026-12-20 (spec 017): in every shipped compose file and generator the browser joins only web_render_network, internal with the isolated gateway modes, whose only other member is Core's API; it publishes no port. Its page's requests still pass Core's policy, and leave through the agent egress plane. | `test_outbound_gateway.py::test_the_browser_and_searxng_each_share_an_internal_network_with_cores_api_only`, `test_outbound_gateway.py::test_mcp_web_and_favicon_connections_are_tunnels_of_the_plane_to_the_pinned_address` |
 | GAP-118 | medium | INV-TOL-06 | Core's log held what Runs searched for and opened, and the whole address of MCP servers | Closed 2026-12-23 (spec 009 T020, spec 016 T145). An operator who keeps the log of an earlier version keeps those keys with it. | `test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened`, `test_coding_outside.py::test_the_log_holds_nothing_that_a_research_worker_looked_up_or_handed_back`, `test_coding_outside.py::test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address` |
 | GAP-120 | medium | INV-TOL-07 | The session that a Run opened with an MCP server outlived the Run | Closed 2026-12-23 (spec 009 T021), found by counting the connections that were left after the whole stack had run. | `test_coding_outside.py::test_a_session_with_a_server_ends_with_the_run_that_opened_it`, `test_coding_outside.py::test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`, `test_coding_outside.py::test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while`, `test_coding_outside.py::test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions` |
+| GAP-181 | high | INV-TOL-08, INV-TOL-09 | An interrupted file_search leaves its billing attempt open | Closed 2026-12-26 (spec 008 T024 and T025; spec 009 T022 and T023). The API container runs daemons/reconcile_tool_invocations.py beside the API (2026-12-27). | `test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released`, `test_tooling.py::test_a_search_whose_stream_is_closed_at_the_first_event_is_released`, `test_tooling.py::test_a_search_cancelled_while_it_is_settled_is_settled` |
+| GAP-190 | high | INV-TOL-08 | A cancelled or closed metered call asked for no release | Closed 2026-12-26 (spec 009 T022): PlatformToolAttempt closes every call once, in tasks of their own. | `test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released`, `test_tooling.py::test_a_search_whose_stream_is_closed_at_the_first_event_is_released`, `test_tooling.py::test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing` |
+| GAP-191 | high | INV-TOL-09 | Nothing finished a metered call that did not finish itself | Closed 2026-12-26 (spec 009 T023; migration 7c49b44fd8b6 and daemons/reconcile_tool_invocations.py, which the operator schedules). | `test_tooling.py::test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed`, `test_tooling.py::test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue` |
+| GAP-196 | medium | INV-TOL-08 | A billing hold was asked for an account that is being erased | Closed 2026-12-26 (spec 009 T029). | `test_tooling.py::test_a_quarantined_account_gets_no_admission` |
+| GAP-192 | high | INV-TOL-10 | A page that a Run opened could stall the whole service | Closed 2026-12-26 (spec 009 T024). The document is cut at 4,000,000 characters in the browser and again in Core, converted on threads of its own, and at most 1,000,000 characters are kept; lists and quotes are followed 8 deep, and the page's title, description and declared addresses are cut too. A page past the bound ends in a line that says that it was cut. | `test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole`, `test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written`, `test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes` |
+| GAP-193 | high | INV-TOL-11 | A server that one tenant registered could take the memory of the process | Closed 2026-12-26 (spec 009 T025). Each response is bounded while it is read (MCP_MAX_RESPONSE_BYTES, 4 MiB) and asked for uncompressed, the tools of all pages together too (MCP_MAX_TOOL_LIST_BYTES, 4 MiB), and a call past the bound answers the model with a fixed line. A discovery that stops at a repeated cursor or at the page limit now says so, where it said ExceptionGroup. | `test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so`, `test_tooling.py::test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read`, `test_tooling.py::test_a_tool_list_is_bounded_page_by_page_and_as_a_whole` |
+| GAP-194 | medium | INV-TOL-10 | One tenant's page search or reads could hold up every tenant | Closed 2026-12-26 (spec 009 T026, T028). A query is at most 400 characters and 32 words, the scan runs on a thread, a segment of 100,000 characters at a time, and one owner holds at most WEB_BROWSER_SESSIONS_PER_OWNER (4) browser sessions of one Core process: further reads of theirs wait up to 60 seconds and then fail with WEB_BUSY. | `test_tooling.py::test_a_page_search_is_bounded_and_runs_off_the_loop`, `test_tooling.py::test_one_tenants_reads_cannot_hold_every_browser_session` |
+| GAP-195 | medium | INV-TOL-12 | A disabled MCP server stranded the Runs of the Assistants that used it | Closed 2026-12-26 (spec 009 T027). The Assistant's configuration that a Run reads leaves out the tools of a disabled registration, and hydration binds no executor for it; the Run goes on without the server, and a call that names one of its tools is refused. | `test_coding_outside.py::test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none` |
+| GAP-199 | low | INV-TOL-13 | A redirect from sec.gov handed the operator's contact to another host | Closed 2026-12-27 (spec 009 T033). The egress asks for the headers of each hop's address, and the reader gives the contact to sec.gov hosts alone. | `test_tooling.py::test_the_operators_contact_reaches_sec_gov_alone` |
+| GAP-230 | low | INV-TOL-14 | A tenant server's malformed tool list answered 500 | Closed 2026-12-27 (spec 009 T034). Both paths answer 502 with a fixed detail. | `test_tooling.py::test_a_tool_list_that_cannot_be_used_is_the_servers_fault` |
 
 ## Required mutants
 
@@ -142,6 +231,36 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL-22 | PI-06 | `apps/core/src/api/entities_api/services/web_reader.py` | Every page, not only the reader's own, is handed on to the egress. | `test_a_page_cannot_send_udp_from_the_browser` |
 | M-TOL-23 | PI-06 | `apps/core/src/api/entities_api/services/web_egress.py` | A web read's requests leave Core directly, around the plane. | `test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane` |
 | M-TOL-24 | INV-TOL-05 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | An MCP connection is pinned but leaves Core directly, around the plane. | `test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gateway_ones_use_the_plane` |
+| M-TOL08-01 | INV-TOL-08 | `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py` | A cancelled or closed search leaves its attempt pending and its money held. | `test_a_search_whose_stream_is_closed_at_the_first_event_is_released`, `test_a_search_cancelled_while_it_is_admitted_is_released` |
+| M-TOL08-02 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | The release overtakes the admission, so the hold that follows it stays. | `test_a_search_cancelled_while_it_is_admitted_is_released` |
+| M-TOL08-03 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_service.py` | Money is held for an account that is being erased. | `test_a_quarantined_account_gets_no_admission` |
+| M-TOL08-04 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | A cancel cuts the settlement of a search that was answered. | `test_a_search_cancelled_while_it_is_settled_is_settled` |
+| M-TOL08-05 | INV-TOL-08 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | A release is asked, for ever, for an admission that was refused. | `test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing` |
+| M-TOL09-01 | INV-TOL-09 | `apps/core/src/api/entities_api/daemons/reconcile_tool_invocations.py` | A call that may still be running is closed in its place. | `test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue` |
+| M-TOL09-04 | INV-TOL-09 | `apps/core/docker/api/supervisord.conf` | The pass runs once at the start and never again. | `test_the_reconciler_of_metered_calls_starts_with_the_api` |
+| M-TOL09-02 | INV-TOL-09 | `apps/core/src/api/entities_api/services/tool_invocation_service.py` | A settlement or release that failed once is never asked again. | `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed` |
+| M-TOL09-03 | INV-TOL-09 | `apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py` | A failed request is recorded as confirmed. | `test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed` |
+| M-TOL10-01 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | The conversion of one tenant's page holds the loop that serves every tenant. | `test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole` |
+| M-TOL10-02 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | A page that does not keep to the browser-side cut is converted whole. | `test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole` |
+| M-TOL10-03 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | All that is written of a page is kept. | `test_what_is_kept_of_a_page_is_bounded_however_it_is_written` |
+| M-TOL10-04 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | Nesting multiplies the prefix that is written before every line. | `test_what_is_kept_of_a_page_is_bounded_however_it_is_written` |
+| M-TOL10-05 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | A page whose scripts build a larger document than is converted reaches Core whole. | `test_the_document_is_cut_in_the_browser_whatever_its_page_changes` |
+| M-TOL10-06 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | A page chooses how much of itself its title is. | `test_what_is_kept_of_a_page_is_bounded_however_it_is_written` |
+| M-TOL11-01 | INV-TOL-11 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | A response of any size is read. | `test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so`, `test_a_tool_list_is_bounded_page_by_page_and_as_a_whole` |
+| M-TOL11-02 | INV-TOL-11 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | A server is invited to compress, and the bound counts what is sent, not what is kept. | `test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so` |
+| M-TOL11-03 | INV-TOL-11 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | A compressed response is decompressed after its bound. | `test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read` |
+| M-TOL11-04 | INV-TOL-11 | `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py` | The model is not told in the fixed line. | `test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so` |
+| M-TOL11-05 | INV-TOL-11 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A hundred pages of tools are kept. | `test_a_tool_list_is_bounded_page_by_page_and_as_a_whole` |
+| M-TOL10-07 | INV-TOL-10 | `apps/core/src/api/entities_api/cache/web_cache.py` | A query of any length scans the page. | `test_a_page_search_is_bounded_and_runs_off_the_loop` |
+| M-TOL10-08 | INV-TOL-10 | `apps/core/src/api/entities_api/cache/web_cache.py` | One tenant's search holds the loop that serves every tenant. | `test_a_page_search_is_bounded_and_runs_off_the_loop` |
+| M-TOL12-01 | INV-TOL-12 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A disabled server stops the Run before it starts. | `test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none` |
+| M-TOL12-02 | INV-TOL-12 | `apps/core/src/api/entities_api/cache/assistant_cache.py` | A model is offered a tool that no server answers. | `test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none` |
+| M-TOL10-09 | INV-TOL-10 | `apps/core/src/api/entities_api/services/web_reader.py` | One tenant's reads hold every browser session. | `test_one_tenants_reads_cannot_hold_every_browser_session` |
+| M-TOL13-01 | INV-TOL-13 | `apps/core/src/api/entities_api/services/web_reader.py` | The contact follows a redirect to any host. | `test_the_operators_contact_reaches_sec_gov_alone` |
+| M-TOL13-02 | INV-TOL-13 | `apps/core/src/api/entities_api/services/web_egress.py` | The headers chosen for a hop are not applied. | `test_the_operators_contact_reaches_sec_gov_alone` |
+| M-TOL14-01 | INV-TOL-14 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A server's bad list is the platform's 500 again. | `test_a_tool_list_that_cannot_be_used_is_the_servers_fault` |
+| M-TOL15-01 | INV-TOL-15 | `apps/core/src/api/entities_api/services/web_reader.py` | A model's words are put into a search engine's address as they are. | `test_core_builds_no_search_engine_address_from_a_models_words` |
+| M-TOL16-01 | INV-TOL-16 | `packages/platform/projectdavid_platform/.env.example` | An operator does not learn that reads of sec.gov wait for a contact address. | `test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file` |
 | M-TOL06-01 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The log holds the words of every web search. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-02 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The HTTP library writes the whole address of each search, with its words, into the log. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-03 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | A search that fails stands in the log with its words. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |

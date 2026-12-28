@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from subprocess import CompletedProcess, TimeoutExpired
 
@@ -120,6 +121,70 @@ def test_canonical_storage_contract():
         "${SHARED_PATH:-./shared_data}:/app/shared_data:ro"
         in services["ingestion-worker"]["volumes"]
     )
+
+
+@pytest.mark.parametrize(
+    "compose,service,names",
+    [
+        (compose, service, names)
+        for compose in (
+            "docker-compose.yml",
+            "projectdavid_platform/docker-compose.yml",
+        )
+        for service, names in (
+            (
+                "ingestion-worker",
+                ("INGESTION_PARSE_SECONDS", "INGESTION_PARSE_MEMORY_MB"),
+            ),
+            (
+                "training-api",
+                (
+                    "TRAINING_MAX_DATASET_BYTES",
+                    "TRAINING_MAX_DATASET_RECORDS",
+                    "TRAINING_MAX_UNFINISHED_JOBS",
+                    "TRAINING_MAX_PREPARATIONS",
+                ),
+            ),
+        )
+    ]
+    + [
+        (
+            compose,
+            "training-api",
+            ("TRAINING_MAX_DATASET_BYTES", "TRAINING_MAX_PREPARATIONS"),
+        )
+        for compose in (
+            "docker-compose.training.yml",
+            "projectdavid_platform/docker-compose.training.yml",
+        )
+    ],
+)
+def test_a_documented_limit_reaches_the_service_that_reads_it(compose, service, names):
+    """These services take no env_file: a limit that .env documents has to be listed."""
+    documented = (ROOT / "projectdavid_platform" / ".env.example").read_text(
+        encoding="utf-8"
+    )
+    environment = yaml.safe_load((ROOT / compose).read_text(encoding="utf-8"))[
+        "services"
+    ][service]["environment"]
+    for name in names:
+        assert f"# {name}=" in documented
+        assert name in environment
+
+
+def test_every_compose_file_pins_the_same_core_release():
+    tags = set()
+    for path in [
+        *ROOT.glob("docker-compose*.yml"),
+        *ROOT.glob("projectdavid_platform/docker-compose*.yml"),
+    ]:
+        tags.update(
+            re.findall(
+                r"thanosprime/projectdavid-core-[a-z-]+[:@]([^\s\"']+)",
+                path.read_text(encoding="utf-8"),
+            )
+        )
+    assert len(tags) == 1, tags
 
 
 def test_upgrade_does_not_grant_a_new_bind(tmp_path):

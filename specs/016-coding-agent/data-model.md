@@ -356,7 +356,9 @@ the rows. Rules: INV-COD-29; the proxy's side is INV-COD-30.
   stop sequences, and the names of the parameters accepted and not applied.
 - **ManagedModelCard** (in `accounting`): an entry of the managed registry: family, completion cap,
   context window (from the maintainer's data or, until it gives one, the provider's documentation
-  or a live check), public, vision, tools, reasoning-effort and `stop` support.
+  or a live check), public, vision, tools, reasoning effort (the default, and since commit 421067f
+  `supported_reasoning_efforts`, the values it takes, listed for Kimi K3 and K3.1 alone; spec.md, FR-113)
+  and `stop` support.
 - **ModelLimits** (in `accounting`): the context window and the completion cap of a model outside the
   managed registry: the window from its deployment's record (`max_model_len`) when it has one, else
   from the operator's map (`MODEL_LIMITS`); the cap from that map, else 4,096. The route lists and
@@ -411,7 +413,9 @@ the platform's: since T222 the one reading of a change, which runs nothing and h
 releases before T233 also the run of the project's tests, whose exit code is 0 when the check passed and 1 when
 it did not), and
 since T141, for what a Run asks outside its session, `web_search`, `web_read`, `web_scroll`, `web_find` and
-`mcp_call`, which have no exit code. No event holds a command, a path, file
+`mcp_call`, which have no exit code; and since T216 and T217 `skill` and `tasks`, for `invoke_skill` and
+`task_tracker` (`harness/vocabulary.py`, `CODING_ENGINE_OPERATIONS`), which change nothing in the workspace and
+wait for no yes. No event holds a command, a path, file
 content, output, a summary's text, an error text, a host name or the name of a repository or a
 branch; the proxy's log lines (phase 2b) hold the host but never a path, a query, a header value or
 a body, and the git proxy's (phase 2c) the repository's id and the commit ids but never a token, a
@@ -454,11 +458,12 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 - Through the workspace routes: sizes and times only; the content leaves only as an exported file of
   the owner.
 
-## Settings (proposed names and defaults; measured before they are fixed)
+## Settings (names and defaults as built)
 
 | Setting | Default | Contract |
 |---|---|---|
 | `OPENAI_COMPAT_ENABLED` | `false` | chat-completions |
+| `ANTHROPIC_COMPAT_ENABLED` (T076) | `false` | anthropic-messages |
 | `OPENAI_COMPAT_MAX_BODY_BYTES` | 4 MiB | chat-completions |
 | `OPENAI_COMPAT_MAX_MESSAGES` | 4,096 | chat-completions |
 | `OPENAI_COMPAT_MAX_TOOLS` | 128 | chat-completions |
@@ -498,6 +503,7 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_APPROVAL_SECONDS` (T045) | 600 (held between 10 and 3,600) | coding-tools |
 | `CODING_GUIDE_CHARS` (T128) | 16,000 (0 to 64,000; 0 reads none): how much of the repository's `AGENTS.md` or `CLAUDE.md` the model is told; read by the API | coding-tools |
 | `CODING_SKILLS_CHARS` (T216) | 8,000 (0 to 32,000; 0 tells of none and offers no `invoke_skill`): how much of a call's context the list of the repository's skills takes; read by the API | coding-tools |
+| `CODING_KEPT_RUNS_PER_OWNER` (T239) | 8 (a value that is no positive integer leaves it): how many Runs of one owner keep running at once after their streams closed; read by the API | coding-tools |
 | `CODING_EXPLORERS`, `CODING_EXPLORER_SECONDS` (T081) | 3 (held between 0, which switches explorers off, and 8), 600 (held between 60 and 3,600) | coding-tools |
 | `CODING_CONDENSE_AT`, `CODING_CONDENSE_TARGET`, `CODING_KEEP_RECENT_EXCHANGES`, `CODING_SUMMARY_MAX_TOKENS` | 0.8, 0.5, 10, 4,096 | context-condensation |
 | `CODING_CONDENSE_WINDOW` (T223) | 400,000 tokens (100,000 to 10,000,000): the most that a context is condensed to, whatever its model's window; read by the API | context-condensation |

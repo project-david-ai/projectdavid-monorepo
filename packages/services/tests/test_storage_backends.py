@@ -232,6 +232,10 @@ def test_local_backend_roundtrip_atomic_and_integrity(tmp_path):
     backend.delete("file_1_input.bin", missing_ok=True)
 
 
+def test_local_backend_with_a_missing_root_reports_unhealthy(tmp_path):
+    assert LocalStorageBackend(str(tmp_path / "gone")).health_check() is False
+
+
 def test_local_backend_rejects_checksum_mismatch_and_directory_targets(tmp_path):
     backend = LocalStorageBackend(str(tmp_path / "store"))
     src = tmp_path / "input.txt"

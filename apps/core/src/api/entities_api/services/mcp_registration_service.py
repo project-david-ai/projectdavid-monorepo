@@ -26,6 +26,8 @@ from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import Assistant
 from src.api.entities_api.orchestration.mcp_outbound_transport import (
     McpOutboundTransport,
+    max_tool_list_bytes,
+    refused_responses,
 )
 from src.api.entities_api.orchestration.mcp_remote_client import RemoteMcpClient
 from src.api.entities_api.orchestration.mcp_tool_discovery import (
@@ -54,6 +56,17 @@ validator = ValidationInterface()
 logging_utility = LoggingUtility()
 
 _MAX_DISCOVERY_PAGES = 100
+
+
+TEXT_UNUSABLE_TOOL_LIST = "Remote MCP server returned a tool list that cannot be used."
+
+
+def _usable(adapt, *args, **kwargs):
+    """A server's tool list, adapted; a list that cannot be used is the server's fault."""
+    try:
+        return adapt(*args, **kwargs)
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=TEXT_UNUSABLE_TOOL_LIST) from exc
 
 
 class McpRegistrationService:
@@ -243,8 +256,6 @@ class McpRegistrationService:
             return  # the owner: no association is read
 
         is_associated = any(user.id == user_id for user in assistant.users)
-        if assistant.owner_id is None and is_associated:
-            return  # back-fill window: an association stands for ownership
         if is_associated:
             raise HTTPException(
                 status_code=403,
@@ -816,7 +827,8 @@ class McpRegistrationService:
                 detail=("Remote MCP tool discovery failed: " f"{type(exc).__name__}"),
             ) from exc
 
-        return adapt_mcp_list_tools_result(
+        return _usable(
+            adapt_mcp_list_tools_result,
             stable_server_id,
             result,
             provider_namespace=provider_namespace,
@@ -838,52 +850,67 @@ class McpRegistrationService:
         raw_tools: list[Tool] = []
         cursor: str | None = None
         seen_cursors: set[str] = set()
+        room = max_tool_list_bytes()
+        refused: list[str] = []
+        # Raised after the connection is closed: the client's task group would wrap it.
+        fault: str | None = None
 
         try:
-            async with self._remote_client_context(
-                url=url,
-                timeout_seconds=timeout_seconds,
-                owner_id=owner_id,
-                auth_type=auth_type,
-                credential_id=credential_id,
-            ) as client:
-                for _ in range(_MAX_DISCOVERY_PAGES):
-                    result = await client.list_tools(cursor=cursor)
-                    raw_tools.extend(result.tools)
+            with refused_responses() as refused:
+                async with self._remote_client_context(
+                    url=url,
+                    timeout_seconds=timeout_seconds,
+                    owner_id=owner_id,
+                    auth_type=auth_type,
+                    credential_id=credential_id,
+                ) as client:
+                    for _ in range(_MAX_DISCOVERY_PAGES):
+                        result = await client.list_tools(cursor=cursor)
+                        room -= sum(
+                            len(tool.model_dump_json(by_alias=True).encode())
+                            for tool in result.tools
+                        )
+                        if room < 0:
+                            fault = (
+                                "Remote MCP server lists more tools than the "
+                                "platform accepts"
+                            )
+                            break
+                        raw_tools.extend(result.tools)
 
-                    next_cursor = result.next_cursor
+                        next_cursor = result.next_cursor
 
-                    if next_cursor is None:
-                        break
+                        if next_cursor is None:
+                            break
 
-                    if next_cursor in seen_cursors:
-                        raise HTTPException(
-                            status_code=502,
-                            detail=(
+                        if next_cursor in seen_cursors:
+                            fault = (
                                 "Remote MCP server returned a repeated "
                                 "pagination cursor"
-                            ),
-                        )
+                            )
+                            break
 
-                    seen_cursors.add(next_cursor)
-                    cursor = next_cursor
-                else:
-                    raise HTTPException(
-                        status_code=502,
-                        detail=(
+                        seen_cursors.add(next_cursor)
+                        cursor = next_cursor
+                    else:
+                        fault = (
                             "Remote MCP tool discovery exceeded pagination "
                             "safety limit"
-                        ),
-                    )
+                        )
         except HTTPException:
             raise
         except Exception as exc:
+            reason = refused[0] if refused else type(exc).__name__
             raise HTTPException(
                 status_code=502,
-                detail=("Remote MCP tool discovery failed: " f"{type(exc).__name__}"),
+                detail=f"Remote MCP tool discovery failed: {reason}",
             ) from exc
 
-        return adapt_mcp_tools(
+        if fault is not None:
+            raise HTTPException(status_code=502, detail=fault)
+
+        return _usable(
+            adapt_mcp_tools,
             server_id,
             raw_tools,
             provider_namespace=provider_namespace,
@@ -952,11 +979,10 @@ class McpRegistrationService:
                         f"{attachment.registration_id} is missing"
                     )
 
+                # Its tools are not offered either (mcp_tool_config.disabled_mcp_tool_names):
+                # a Run of the Assistant goes on without them.
                 if not registration.enabled:
-                    raise RuntimeError(
-                        "Cannot hydrate MCP runtime: registration "
-                        f"{registration.id} is disabled"
-                    )
+                    continue
 
                 function_tool = tool_configs_by_name.get(attachment.provider_name)
 

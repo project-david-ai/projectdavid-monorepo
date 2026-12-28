@@ -2,7 +2,7 @@ import hashlib
 import hmac
 import os
 from datetime import datetime
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from dotenv import load_dotenv
 from fastapi import (
@@ -22,7 +22,12 @@ from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
-from src.api.entities_api.dependencies import get_api_key, get_db
+from src.api.entities_api.dependencies import (
+    get_api_key,
+    get_db,
+    get_sandbox_caller,
+    is_sandbox_or_admin,
+)
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import File as FileModel
 from src.api.entities_api.models.models import User
@@ -48,6 +53,43 @@ logging_utility = LoggingUtility()
 # signs with the same bound (projectdavid_services.services.file_service).
 MAX_SIGNED_URL_LIFETIME_SECONDS = 86_400
 
+# A download runs nothing on this origin (INV-KNW-08): a link shows in the browser only a type of
+# this list, and every other file, of HTML, SVG and script too, is saved. What is shown is shown
+# without any right of the origin, except a PDF, which the browser's own viewer reads.
+SHOWN_TYPES = frozenset(
+    {
+        "application/pdf",
+        "image/gif",
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "text/plain",
+    }
+)
+SHOWN_POLICY = "default-src 'none'; sandbox"
+
+
+#: The largest file that is sent as base64 where the operator sets nothing else. A client of an
+#: earlier release reads documents of up to this size this way to index them.
+DEFAULT_MAX_BASE64_BYTES = 100 * 1024 * 1024
+
+
+def _max_base64_bytes() -> int:
+    value = os.getenv("FILE_BASE64_MAX_BYTES", "").strip()
+    return (
+        int(value) if value.isdigit() and int(value) > 0 else DEFAULT_MAX_BASE64_BYTES
+    )
+
+
+def _content_disposition(kind: str, name: str) -> str:
+    """``Content-Disposition`` for a name in any script: a header of ASCII, with the real name
+    encoded beside a plain one where the two differ (RFC 5987)."""
+    plain = "".join(c if " " <= c <= "~" and c not in '"\\' else "_" for c in name)
+    value = f'{kind}; filename="{plain}"'
+    if plain != name:
+        value += f"; filename*=UTF-8''{quote(name, safe='')}"
+    return value
+
 
 # ----------------------------------------------------------------------
 # Signed URL download
@@ -67,10 +109,6 @@ def download_file(
     use_real_filename: bool = Query(False),
     db: Session = Depends(get_db),
 ):
-    log_msg = f"!!!!!! Entered /files/download route for file_id: {file_id} !!!!!!"
-    print(log_msg, flush=True)
-    logging_utility.error(log_msg)
-
     if datetime.utcnow().timestamp() > expires:
         logging_utility.warning(f"Download URL expired for file_id: {file_id}")
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Signed URL expired")
@@ -107,20 +145,17 @@ def download_file(
     )
 
     fname = orig_name if use_real_filename else file_id
-    disp = (
-        "inline"
-        if mime and mime.startswith(("image/", "text/", "application/pdf"))
-        else "attachment"
-    )
+    media_type = mime or "application/octet-stream"
+    declared = media_type.split(";", 1)[0].strip().lower()
+    disp = "inline" if declared in SHOWN_TYPES else "attachment"
+    headers = {
+        "Content-Disposition": _content_disposition(disp, fname),
+        "X-Content-Type-Options": "nosniff",
+    }
+    if disp == "inline" and declared != "application/pdf":
+        headers["Content-Security-Policy"] = SHOWN_POLICY
 
-    return StreamingResponse(
-        stream,
-        media_type=mime or "application/octet-stream",
-        headers={
-            "Content-Disposition": f'{disp}; filename="{fname}"',
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+    return StreamingResponse(stream, media_type=media_type, headers=headers)
 
 
 # ----------------------------------------------------------------------
@@ -171,11 +206,10 @@ def upload_sandbox_artifact(
     owner_id: str = Form(...),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    auth_key: ApiKeyModel = Depends(get_api_key),
+    auth_key: ApiKeyModel = Depends(get_sandbox_caller),
 ):
     """Trusted sandbox service delegates ownership, not the socket client."""
-    admin = db.get(User, auth_key.user_id)
-    if admin is None or not admin.is_admin:
+    if not is_sandbox_or_admin(db, auth_key):
         raise HTTPException(403, "Admin privileges required.")
     track_authenticated_request(owner_id)
     with SessionLocal() as admission_db:
@@ -206,11 +240,10 @@ def upload_execution_artifact(
     upload_token: str = Form(...),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    auth_key: ApiKeyModel = Depends(get_api_key),
+    auth_key: ApiKeyModel = Depends(get_sandbox_caller),
 ):
     """Register a generated file using only Core-issued execution provenance."""
-    admin = db.get(User, auth_key.user_id)
-    if admin is None or not admin.is_admin:
+    if not is_sandbox_or_admin(db, auth_key):
         raise HTTPException(403, "Admin privileges required.")
     execution = decode_artifact_upload_token(upload_token)
     track_authenticated_request(execution.owner_id)
@@ -563,7 +596,15 @@ def get_file_as_base64(
         file_id,
     )
 
-    b64 = FileService(db).get_file_as_base64(
+    service = FileService(db)
+    # The whole object, and a third more as text, is held to answer this: a larger one is
+    # fetched by a download link, which streams it.
+    record = service.get_file_by_id(file_id, user_id=user_id)
+    if record and record["bytes"] > _max_base64_bytes():
+        raise HTTPException(
+            413, "The file is too large to send as base64: use a download link."
+        )
+    b64 = service.get_file_as_base64(
         file_id,
         user_id=user_id,
     )

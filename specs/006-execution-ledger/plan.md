@@ -13,7 +13,8 @@ RunDelegation, and the process invariants PI-05 (conservative reconciliation), P
 guarded by 76 required mutants. Every rule is enforced; GAP-17 (an external anchor and a verifier
 for the hash chain) was closed on 2026-12-12 with a new integrity service, an anchor daemon and a
 verify command, and GAP-73 to GAP-75 and a share of GAP-78 (what the writers of one Run did to each
-other on MySQL) on 2026-12-22. The shared method is recorded in
+other on MySQL) on 2026-12-22. A pass of 2026-12-26 added what deep research writes (from dev at e0e16e4)
+and found that the owner's metadata write of a Run keeps no lock (T020). The shared method is recorded in
 [001 research](../001-platform-baseline/research.md).
 
 ## Technical Context
@@ -43,8 +44,8 @@ mutants in about three minutes on 4 cores
 **Constraints**: offline; evidence stays opaque (no URLs or tokens in fixtures); the anchor sinks
 are exercised with a list, the log and a temporary file, never a real log store
 
-**Scale/Scope**: 4 aggregates plus retention holds, 11 invariants (8 aggregate, 3 process),
-4 gaps and a share of GAP-78 (closed)
+**Scale/Scope**: 4 aggregates plus retention holds, 11 invariants (8 aggregate, 3 process), 6 gaps
+(closed)
 
 ## Constitution Check
 
@@ -60,7 +61,7 @@ v1.0.0.*
 | V Secrets never leave, errors say nothing | Passes | events refuse URLs and signed references (INV-LED-06) |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes | terminal states match the run vocabulary (INV-ARC-02 in [001](../001-platform-baseline/spec.md)) |
-| VIII Invariants are executable | Passes | 11 of 11 invariants proved, 76 of 76 mutants killed |
+| VIII Invariants are executable | Passes | 11 of 11 invariants proved, 78 required mutants |
 
 ## Project Structure
 

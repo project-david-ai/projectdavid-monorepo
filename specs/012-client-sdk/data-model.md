@@ -25,6 +25,12 @@ Reverse-engineered from `packages/sdk` (`utils/run_monitor.py`) and `packages/co
 | its record | the model last used, the Assistants, the thread of each directory and the diffs, per deployment | in a file of the user's own, without a key ([016](../016-coding-agent/contracts/clients-and-self-hosting.md), section 5) |
 | its start | `projectdavid_code.main`, a package beside the SDK's | turns off the SDK's reading of a `.env` file before it imports the SDK; the command's module in the SDK's own package can't be started |
 
+### PublishedPackage (a library released to the package index)
+
+| Part | Meaning | Rule |
+|---|---|---|
+| its requirements | the floor of each shared package that it needs (`pyproject.toml`, `requirements.txt`) | every name that it imports is in the release that the floor names (INV-SDK-02); `tools/ci/floors.py` installs those releases, or the checkout's package where the floor is newer than the tree, and imports every module |
+
 ## Published statuses
 
 The server publishes `StatusEnum` values as strings. For runs, which the SDK reads as
@@ -34,6 +40,12 @@ The server publishes `StatusEnum` values as strings. For runs, which the SDK rea
 `RunStatus` has no such member. The terminal set `{completed, failed, cancelled, expired}` is the
 same in runs, the ledger, the reconciler and erasure (INV-ARC-02 in
 [001](../001-platform-baseline/spec.md)).
+
+## Request values of the published language
+
+`reasoning_effort` on an assistant and on a run is one of `none`, `low`, `medium`, `high`, `xhigh`
+or `max` (`projectdavid_common`, `ReasoningEffort`); a client sends it only when its caller gives
+it (from `dev` at e0e16e4).
 
 ## Relationships to other contexts
 

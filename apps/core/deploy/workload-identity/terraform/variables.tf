@@ -44,10 +44,46 @@ variable "management_only_hosts" {
   default     = []
 }
 
+variable "transition_role_arn" {
+  type        = string
+  description = "Cutover only: the role the Core host has today. The workload roles also trust it, from core_instance_arn alone, so that the services can use the broker before the host changes its role."
+  default     = ""
+}
+
 variable "interim_mode" {
   type        = bool
   description = "Interim arrangement and rollback: the Core host role also holds the workloads' S3 policies."
   default     = false
+}
+
+variable "role_paths" {
+  type        = map(string)
+  description = "Optional IAM path of each kind of role: core_api, ingestion, purger, core_host, management_only. A kind that is not listed is made at /."
+  default     = {}
+
+  validation {
+    condition = alltrue([for kind in keys(var.role_paths) :
+    contains(["core_api", "ingestion", "purger", "core_host", "management_only"], kind)])
+    error_message = "role_paths takes core_api, ingestion, purger, core_host and management_only."
+  }
+}
+
+variable "permissions_boundaries" {
+  type        = map(string)
+  description = "Optional permissions boundary ARN of each kind of role, with the keys of role_paths."
+  default     = {}
+
+  validation {
+    condition = alltrue([for kind in keys(var.permissions_boundaries) :
+    contains(["core_api", "ingestion", "purger", "core_host", "management_only"], kind)])
+    error_message = "permissions_boundaries takes core_api, ingestion, purger, core_host and management_only."
+  }
+}
+
+variable "instance_profile_path" {
+  type        = string
+  description = "IAM path of the instance profiles."
+  default     = "/"
 }
 
 variable "tags" {

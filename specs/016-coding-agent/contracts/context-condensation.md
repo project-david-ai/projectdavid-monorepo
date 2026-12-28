@@ -27,9 +27,9 @@ a research synthesis keeps its own path.
 - `m`: a margin, the larger of 1,024 tokens and 2% of `W`.
 - Input budget `B = W - C - m`. For Qwen3 Coder Next (`W` 262,144, `C` 16,384) `B` is 240,517; for
   GPT-OSS 20B (`W` 128,000, `C` 16,000) it is 109,440.
-- A managed vision model (the two Kimi models and Qwen3 VL) is sent at most 131,072 bytes in one request,
+- A managed vision model (the two Kimi models and Qwen3 VL) is sent at most 4,000,000 bytes in one request,
   whatever its window holds: Core refuses more before anything is held (chat-completions.md, section 7; tasks
-  T139, GAP-116). Its `B` is at most a third of that less 1,024, 42,666, the size of a message is a third of
+  T139, GAP-116). Its `B` is at most a third of that less 1,024, 1,332,309 (more than these models' windows, so the window bounds it), the size of a message is a third of
   what it counts there (the bytes of its JSON in ASCII, so that a letter of most scripts counts as an escape
   of six, and 16,384 for each image), and the provider's count, which is in tokens, corrects nothing. The
   call for a summary is held to the same.
@@ -214,7 +214,8 @@ message, and is kept or summarised with it.
   smaller. A managed model that reasons may take 16,384 tokens more, up to its cap: its host counts the
   reasoning as output, and a summary that this has used up is none (tasks T134).
 - A managed model is asked with what the registry says of it, its effort among that, so that no family is
-  forgotten; until T134 Ergo's calls for a summary were refused by Core's own transport (GAP-110).
+  forgotten; until T134 Ergo's calls for a summary were refused by Core's own transport (GAP-110). That effort
+  is the registry's default, never the Run's (spec.md, FR-114).
 - The call is told what the user asked for, the task and the Run's request (at most 12,000 characters of each),
   behind the transcript and marked as data (tasks T227): these head messages stay in the context and are not in what
   is summarised, and a summary that did not see them said that the task was unknown.

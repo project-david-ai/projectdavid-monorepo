@@ -109,7 +109,10 @@ def test_sec_success_reaches_renderer_and_cache(monkeypatch):
     egress.fetch.return_value = document
     assert asyncio.run(instance.read(SEC)) == "cached page"
     egress.fetch.assert_awaited_once_with(
-        "GET", SEC, headers=reader._navigation_headers(SEC)
+        "GET",
+        SEC,
+        headers=reader._navigation_headers(SEC),
+        per_hop=reader._hop_headers,
     )
     instance._render.assert_awaited_once_with(SEC, document, egress)
     cache.save_session.assert_awaited_once()

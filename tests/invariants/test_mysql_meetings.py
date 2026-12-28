@@ -28,6 +28,7 @@ from src.api.entities_api.services.admin_provisioning_service import (
     AdminProvisioningService,
 )
 from src.api.entities_api.services.api_key_service import ApiKeyService
+from src.api.entities_api.services.assistants_service import AssistantService
 from src.api.entities_api.services.credential_service import CredentialService
 from src.api.entities_api.services.inference_usage_service import (
     AttemptOutcome,
@@ -446,6 +447,32 @@ def test_two_deletions_meet(scene, meeting, erase, same):
     scene.cancels()
     one = erasure(erase, scene.owner)
     meeting(one, one if same else erasure(erase, scene.admin), alike=True)
+
+
+# --- assistants: an id and a share that two ask for -----------------------------------------------------
+
+
+def assistant_creation(user):
+    wanted = schemas.AssistantCreate(id="asst_named_twice", name="a", model="model-x")
+    return lambda: AssistantService().create_assistant(wanted, user_id=user)
+
+
+@pytest.mark.invariant("INV-AGT-03")
+@pytest.mark.parametrize("same", [True, False], ids=["one account", "two accounts"])
+def test_two_create_an_assistant_under_one_id(scene, meeting, same):
+    other = scene.owner if same else scene.admin
+    meeting(assistant_creation(scene.owner), assistant_creation(other), alike=same)
+
+
+@pytest.mark.invariant("INV-AGT-03")
+def test_a_share_asked_for_twice_is_held_once(scene, meeting):
+    friend = scene.make.user().id
+
+    def shared():
+        service = AssistantService()
+        service.associate_assistant_with_user(friend, scene.assistant, scene.owner)
+
+    meeting(shared, shared, alike=True)
 
 
 # --- model calls and the keys they use ------------------------------------------------------------------------

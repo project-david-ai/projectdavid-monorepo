@@ -26,6 +26,13 @@ which closes GAP-77 (medium), and the meetings of two requests on a MySQL server
 which closes this context's part of GAP-83 (medium). The context now has 14 invariants, proved by 54
 test functions and guarded by 75 required mutants.
 
+On 2026-12-26 a brownfield pass read the code again (`dev` at e0e16e4), described what the
+artifacts had left out (self-service and administrator routes, provisioning, what an erasure
+removes and keeps) and found five shortfalls, proposed as GAP-150, GAP-154, GAP-157, GAP-158 and
+GAP-159 with INV-IAM-13 to INV-IAM-16; the work is Phase 13 of [tasks.md](tasks.md). GAP-150,
+GAP-154, GAP-157, GAP-158 and GAP-159 were closed the same day; with them, INV-IAM-15 and
+INV-IAM-17 the context has 19 invariants.
+
 ## Technical Context
 
 **Language/Version**: Python 3.12 for the suite; Core runs on Python 3.11 and 3.12
@@ -52,28 +59,30 @@ about a minute on 4 cores (measured 2026-12-12: 65 seconds)
 tasks edit `apps/core` with the maintainer's approval; offline; key secrets are generated at run
 time, never committed
 
-**Scale/Scope**: 3 aggregates, 14 invariants (12 aggregate, 2 process), 6 gaps (all closed);
+**Scale/Scope**: 3 aggregates, 19 invariants (17 aggregate, 2 process), 12 gaps (11 closed, GAP-223 open in part);
 upstream of every other context
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.8.0 (principle II extended on 2026-12-18; the other rows unchanged since v1.0.0).*
+v8.0.0, from dev at e0e16e4 (2026-12-26).*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes | INV-IAM-08 enforced: GAP-10 (medium, foreign ids answered 403 in runs, threads, messages, assistants and files) closed 2026-12-12; authentication itself is enforced (INV-IAM-02) |
-| II Erasure fenced and durable | Passes | PI-02, INV-IAM-04, INV-IAM-05 enforced; the other contexts' fences are PI-01, PI-03 and INV-LED-08; PI-18 enforced and GAP-50 (medium, erasure could delete the usage record of a call that had not ended) closed 2026-12-18; GAP-78 (medium, on MySQL one of two erasures that began at the same moment failed) closed 2026-12-22 |
+| I Tenant isolation | Passes | INV-IAM-08 enforced (GAP-10 closed 2026-12-12) and authentication itself (INV-IAM-02); a thread's answer gives no other user's profile (INV-IAM-14), and what an erasure keeps belongs to nobody (INV-CNV-01, INV-AGT-01) |
+| II Erasure fenced and durable | Passes | PI-02, INV-IAM-04, INV-IAM-05, INV-IAM-13, INV-IAM-16 and PI-18 enforced (GAP-50, GAP-78, GAP-150, GAP-157 and GAP-159 closed) |
 | III Aggregates own their invariants | Passes | INV-IAM-07 and INV-IAM-09 enforced; GAP-05 (medium, profile updates acknowledged and dropped) closed 2026-12-12 |
 | IV Evidence append-only and verifiable | Not applicable | the receipt is state, not evidence |
 | V Secrets never leave, errors say nothing | Passes | hash-only key storage (INV-IAM-01); protected keys never revealed (INV-IAM-03); a process remembers of one key alone, the service's own, which its environment holds in the clear, that it matched its hash, and of no other key anything (INV-IAM-12) |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
-| VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 14 of 14 invariants proved, 75 of 75 mutants killed |
+| VII One published language | Passes | every route is mounted once, so the published schema has no duplicate operation id |
+| VIII Invariants are executable | Passes | 19 of 19 catalogued invariants proved, 103 required mutants |
+| IX to XI | Not applicable | no untrusted code, agent loop or tool authority in this context |
 
 The baseline was allowed to fail principles I and III here because it described existing
-behaviour; each failure is a gap with a task in [tasks.md](tasks.md). Principle III passes since
-GAP-05 closed and principle I since GAP-10 closed.
+behaviour; each failure is a gap with a task in [tasks.md](tasks.md). Principle III passed
+when GAP-05 closed and principle I when GAP-10 closed; the failures of 2026-12-26 are tasks of
+Phase 13.
 
 ## Project Structure
 
@@ -100,14 +109,19 @@ Research, the gap report and the quickstart are shared:
 apps/core/src/api/entities_api/
 ├── dependencies.py                      # get_api_key: admission (INV-IAM-02, PI-02)
 ├── serializers.py                       # UserUpdate, ADMIN_ONLY_USER_FIELDS (INV-IAM-07, INV-IAM-09)
-├── routers/users_router.py              # update_user, delete_user (erasure)
-├── routers/api_key_router.py            # self-service keys
+├── routers/users_router.py              # create_user, get_user, update_user, delete_user (erasure)
+├── routers/api_key_router.py            # self-service keys, GET /auth/validate-key
+├── routers/admin_router.py              # /v1/admin: provision, keys for users, protection, protected resources
 ├── routers/files_router.py              # generate_signed_url (INV-IAM-08)
 ├── routers/inference_router.py          # completions: authenticate, then look the run up (INV-IAM-08)
+├── daemons/purge_orphaned_threads.py    # deletes threads without an owner, after the erasure (INV-IAM-16)
 └── services/
+    ├── admin_provisioning_service.py    # ensure_user_api_key (INV-IAM-15)
+    ├── api_key_policy.py                # read-only keys (015)
     ├── api_key_service.py               # create_key, protected-key guards
     ├── erasure_state.py                 # subject_hash, require_mutable_user
     ├── account_erasure.py               # begin_erasure (quarantine), erase_user
+    ├── erasure_content.py               # what an erasure keeps and removes of what is shared (INV-IAM-13, INV-IAM-16)
     ├── user_service.py                  # update_user, PROFILE_FIELDS (INV-IAM-09)
     ├── runs_service.py                  # _assert_owner, the checks at run admission (INV-IAM-08)
     ├── threads_service.py               # _assert_owner, _is_reader (INV-IAM-08)

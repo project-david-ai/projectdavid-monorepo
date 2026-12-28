@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from redis import Redis
 from sqlalchemy import delete, or_, select, update
 
+from src.api.entities_api.cache.message_cache import MessageCache
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.models.models import (
@@ -26,6 +27,7 @@ from .coding_credentials import forget_owner_later
 from .coding_frames import owner_pattern as frames_pattern
 from .coding_git import close_owner_later, delete_owner_facts
 from .coding_steering import owner_pattern as steering_pattern
+from .erasure_content import erase_shared_content, holdings
 from .erasure_state import (
     COMPLETE,
     PENDING,
@@ -43,6 +45,7 @@ from .ingestion.erasure_inventory import (
 from .ingestion.inventory import InventoryConflict
 from .request_activity import request_activity
 from .sandbox_drain import require_sandbox_drain
+from .training_erasure import erase_training, require_training_drain, stop_training
 
 TERMINAL = {"completed", "failed", "cancelled", "expired"}
 
@@ -191,6 +194,8 @@ def begin_erasure(user_id: str) -> str:
     # the sessions that hold them (T047); nothing waits for either.
     close_owner_later(user_id)
     forget_owner_later(user_id)
+    # Their training jobs and the deployments of their fine-tuned models stop (INV-TRN-07).
+    stop_training(user_id)
     # The owner's coding Runs stop now rather than when they would have ended (T086).
     cancel_coding_runs(user_id)
     return PENDING
@@ -273,18 +278,14 @@ def erase_user(storage, user_id: str) -> None:
         # These resource classes have external runtimes or artifacts
         # without a verified account-erasure acknowledgement.
         # Preserve their locators for reconciliation.
-        for name in (
-            "sandboxes",
-            "datasets",
-            "training_jobs",
-            "fine_tuned_models",
-        ):
+        for name in ("sandboxes",):
             table = tables[name]
 
             if db.execute(
                 select(table.c.id).where(table.c.user_id == user_id).limit(1)
             ).first():
                 _blocked()
+        require_training_drain(db, user_id)
 
         # -------------------------------------------------------------
         # Execution ledger and retention holds
@@ -367,46 +368,16 @@ def erase_user(storage, user_id: str) -> None:
         # Resource ownership and sharing
         # -------------------------------------------------------------
 
-        owned_threads = list(
-            db.scalars(select(Thread).where(Thread.owner_id == user_id))
-        )
-
-        exclusive_threads = [
-            thread.id
-            for thread in owned_threads
-            if all(participant.id == user_id for participant in thread.participants)
-        ]
-
-        owned_assistants = list(
-            db.scalars(select(Assistant).where(Assistant.owner_id == user_id))
-        )
-
-        exclusive_assistants = [
-            assistant.id
-            for assistant in owned_assistants
-            if all(associated_user.id == user_id for associated_user in assistant.users)
-        ]
-
-        # Block deletion when another user's execution references
-        # a resource classified as exclusively owned.
-        if db.execute(
-            select(Run.id)
-            .where(
-                Run.user_id != user_id,
-                or_(
-                    Run.thread_id.in_(exclusive_threads),
-                    Run.assistant_id.in_(exclusive_assistants),
-                ),
-            )
-            .limit(1)
-        ).first():
-            _blocked()
+        # What the account owns goes, except a thread that holds something of another
+        # account, which is kept for it without what only this account wrote. No other
+        # account's record holds the erasure open (INV-IAM-13).
+        held = holdings(db, user_id)
 
         # -------------------------------------------------------------
         # Snapshot resource locators
         # -------------------------------------------------------------
 
-        affected_threads = set(exclusive_threads)
+        affected_threads = set(held.threads)
 
         affected_threads.update(
             db.scalars(
@@ -431,6 +402,7 @@ def erase_user(storage, user_id: str) -> None:
         # Exceptions leave the pending receipt and relational data intact.
         _check_credential_boundary(db, tables, user_id)
         require_sandbox_drain(user_id)
+        erase_training(db, user_id)
         storage._erase_physical_files(db, user_id)
         storage._erase_vector_store_collections(db, user_id)
 
@@ -448,15 +420,17 @@ def erase_user(storage, user_id: str) -> None:
         )
 
         try:
-            keys = [
-                f"assistant:{identifier}:config" for identifier in exclusive_assistants
-            ]
+            # A Run that loads one of these histories while the erasure runs must not keep
+            # it: each is fenced before the copies go and before the rows do (INV-CNV-10).
+            history = MessageCache(redis=cache)
+            for identifier in affected_threads:
+                history.forget_deleted_sync(identifier)
+
+            keys = [f"assistant:{identifier}:config" for identifier in held.assistants]
 
             keys += [f"thread:{identifier}:history" for identifier in affected_threads]
 
-            keys += [
-                f"scratchpad:{identifier}:notebook" for identifier in exclusive_threads
-            ]
+            keys += [f"scratchpad:{identifier}:notebook" for identifier in held.threads]
 
             keys += [
                 f"scratchpad:{user_id}:{scratchpad.id}:{suffix}"
@@ -520,10 +494,12 @@ def erase_user(storage, user_id: str) -> None:
 
         db.execute(delete(holds).where(holds.c.root_run_id.in_(run_ids)))
 
+        erase_shared_content(db, user_id, held, run_ids)
+
         db.execute(
             delete(Message).where(
                 or_(
-                    Message.thread_id.in_(exclusive_threads),
+                    Message.thread_id.in_(held.exclusive_threads),
                     Message.sender_id == user_id,
                     Message.run_id.in_(run_ids),
                 )
@@ -536,9 +512,9 @@ def erase_user(storage, user_id: str) -> None:
         # threads they point at.
         delete_owner_facts(db, user_id)
 
-        db.execute(delete(Thread).where(Thread.id.in_(exclusive_threads)))
+        db.execute(delete(Thread).where(Thread.id.in_(held.exclusive_threads)))
 
-        db.execute(delete(Assistant).where(Assistant.id.in_(exclusive_assistants)))
+        db.execute(delete(Assistant).where(Assistant.id.in_(held.assistants)))
 
         # -------------------------------------------------------------
         # Audit data minimisation
@@ -549,8 +525,8 @@ def erase_user(storage, user_id: str) -> None:
         # This is minimisation, not guaranteed anonymity.
         audit_ids = [
             user_id,
-            *exclusive_threads,
-            *exclusive_assistants,
+            *held.threads,
+            *held.assistants,
             *run_ids,
         ]
 

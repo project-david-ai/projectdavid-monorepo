@@ -50,7 +50,11 @@ def test_the_routes_list_for_the_key_and_refuse_any_other_user(
     class Service:
         pass
 
-    setattr(Service, method, lambda self, user_id: calls.append(user_id) or ["listed"])
+    setattr(
+        Service,
+        method,
+        lambda self, user_id, **page: calls.append(user_id) or ["listed"],
+    )
     monkeypatch.setattr(threads_router, "ThreadService", Service)
     route = _route(suffix)
 

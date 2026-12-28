@@ -29,6 +29,7 @@ from src.api.entities_api.services.execution_ledger_service import (
     ExecutionLedgerService,
 )
 from src.api.entities_api.services.request_activity import run_tracked_sync
+from src.api.entities_api.services.run_claim import ENDED_STATUSES
 from src.api.entities_api.services.runs_service import RunService
 from src.api.entities_api.utilities.safe_errors import internal_error
 
@@ -275,22 +276,29 @@ async def stream_run_events(
     # ── Ownership verified once at connection time, before the stream opens. ──
     # Raises 403 immediately if the caller doesn't own this run.
     # The internal poll loop below omits user_id — no repeated auth overhead.
-    try:
-        run_svc.retrieve_run(run_id, user_id=owner_id)
-    except HTTPException as e:
-        raise e
+    await run_tracked_sync(run_svc.retrieve_run, run_id, user_id=owner_id)
 
     async def event_generator():
         while True:
             if await request.is_disconnected():
                 break
-            # Internal poll — user_id omitted intentionally.
-            run = run_svc.retrieve_run(run_id)
-            if not run:
+            # Internal poll — user_id omitted intentionally. Off the event loop: a client may
+            # hold many such streams open, and each reads twice a second (INV-RUN-16).
+            try:
+                run = await run_tracked_sync(run_svc.retrieve_run, run_id)
+            except HTTPException:
                 yield {"event": "error", "data": '{"msg":"run not found"}'}
                 break
+            status = getattr(run.status, "value", run.status)
+            if status in ENDED_STATUSES:
+                # Nothing more happens to the Run: one last event, and the stream ends.
+                ended = {"run_id": run_id, "status": status}
+                yield {"event": status, "data": json.dumps(ended)}
+                break
             if run.status == StatusEnum.pending_action:
-                pending = action_svc.get_pending_actions(run_id, user_id=owner_id)
+                pending = await run_tracked_sync(
+                    action_svc.get_pending_actions, run_id, user_id=owner_id
+                )
                 if pending:
                     for act in pending:
                         data = act.dict() if hasattr(act, "dict") else act
@@ -306,6 +314,7 @@ def list_runs(
     limit: int = Query(20, ge=1, le=100),
     order: Literal["asc", "desc"] = Query("asc"),
     thread_id: Optional[str] = Query(None),
+    after: Optional[str] = Query(None, min_length=1, max_length=64),
     auth_key: ApiKeyModel = Depends(get_api_key),
     status_filter: Optional[StatusEnum] = Query(None, alias="status"),
 ):
@@ -325,6 +334,7 @@ def list_runs(
             order=order,
             thread_id=thread_id,
             status_filter=status_filter,
+            after=after,
         )
         return {
             "object": "list",
@@ -385,6 +395,7 @@ def list_runs_for_thread(
     thread_id: str,
     limit: int = Query(20, ge=1, le=100),
     order: Literal["asc", "desc"] = Query("asc"),
+    after: Optional[str] = Query(None, min_length=1, max_length=64),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     user_id = auth_key.user_id
@@ -398,7 +409,11 @@ def list_runs_for_thread(
     svc = RunService()
     try:
         runs, has_more = svc.list_runs(
-            user_id=user_id, limit=limit, order=order, thread_id=thread_id
+            user_id=user_id,
+            limit=limit,
+            order=order,
+            thread_id=thread_id,
+            after=after,
         )
         return {
             "object": "list",
@@ -407,6 +422,8 @@ def list_runs_for_thread(
             "last_id": runs[-1].id if runs else None,
             "has_more": has_more,
         }
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=500, detail="An unexpected error occurred.")
 

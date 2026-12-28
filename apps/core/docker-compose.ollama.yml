@@ -31,7 +31,7 @@ services:
     volumes:
       - ollama_data:/root/.ollama
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"  # Ollama asks for no key: this host only
     networks:
       - my_custom_network
     deploy:

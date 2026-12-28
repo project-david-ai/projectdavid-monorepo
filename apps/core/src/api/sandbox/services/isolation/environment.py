@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Mapping
 
 # Names the service may hand to generated code. Everything else, in particular
-# ADMIN_API_KEY, SANDBOX_AUTH_SECRET and any upload capability, is dropped.
+# SANDBOX_SERVICE_KEY, ADMIN_API_KEY, SANDBOX_AUTH_SECRET and any upload capability, is dropped.
 CHILD_ENV_ALLOWLIST = frozenset(
     {
         "PATH",

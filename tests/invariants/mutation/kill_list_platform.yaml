@@ -1,0 +1,420 @@
+# Required mutation kill list: controls that live in what the repository ships (compose files,
+# images, generators, packaging and workflows), mostly of spec 001 (context `platform`). Same
+# schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-ARC-05
+  - id: M-ARC05-01
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - \"127.0.0.1:6379:6379\"\n"
+        replace: "      - \"6379:6379\"\n"
+    tests: [test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_data_store_beyond_this_host]
+    rationale: "Redis, which holds streams and caches of every tenant, is published to the network again."
+
+  - id: M-ARC05-02
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    command: [\"redis-server\", \"--requirepass\", \"${REDIS_PASSWORD:?pdavid generates it into .env}\"]\n"
+        replace: ""
+    tests: [test_platform_exposure.py::test_every_shipped_data_store_asks_for_a_credential_of_the_deployment]
+    rationale: "Redis answers any caller that reaches it."
+
+  - id: M-ARC05-03
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?pdavid generates it into .env}\n"
+        replace: ""
+    tests: [test_platform_exposure.py::test_every_shipped_data_store_asks_for_a_credential_of_the_deployment]
+    rationale: "Qdrant answers any caller that reaches it."
+
+  - id: M-ARC05-04
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?pdavid generates it into .env}\n"
+        replace: "      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-default}\n"
+    tests:
+      - test_platform_exposure.py::test_no_shipped_compose_file_holds_a_password_to_fall_back_on
+    rationale: "A database started without the variable has a root password that the repository publishes."
+
+  - id: M-ARC05-05
+    invariant: INV-ARC-05
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - \"127.0.0.1:1445:445\"\n"
+        replace: "      - \"1445:445\"\n"
+    tests: [test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_data_store_beyond_this_host]
+    rationale: "The generated stack shares every tenant's files with the network."
+
+  - id: M-ARC05-06
+    invariant: INV-ARC-05
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0\n      - BROWSER_WS_ENDPOINT"
+        replace: "      - REDIS_URL=redis://redis:6379/0\n      - BROWSER_WS_ENDPOINT"
+    tests: [test_platform_exposure.py::test_every_shipped_client_of_a_data_store_presents_its_credential]
+    rationale: "The API cannot use the Redis that the same file gives a password."
+
+  - id: M-ARC05-07
+    invariant: INV-ARC-05
+    file: apps/core/src/api/entities_api/cli/docker_manager.py
+    edits:
+      - find: "        \"REDIS_PASSWORD\": (lambda: secrets.token_hex(32)),\n"
+        replace: "        \"REDIS_PASSWORD\": (lambda: \"redis\"),\n"
+    tests: [test_platform_exposure.py::test_both_setup_tools_make_each_credential_for_the_deployment]
+    rationale: "Every deployment of the dev setup gets the same Redis password."
+
+  - id: M-ARC05-08
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - \"127.0.0.1:8265:8265\"    # Ray dashboard — http://localhost:8265\n"
+        replace: "      - \"8265:8265\"    # Ray dashboard — http://localhost:8265\n"
+    tests: [test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host]
+    rationale: "Ray's job interface, which runs any code its caller sends, is open to the network."
+
+  - id: M-ARC05-09
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - \"${RAY_BIND_ADDRESS:-127.0.0.1}:10001:10001\"  # Ray client server\n"
+        replace: "      - \"${RAY_BIND_ADDRESS:-0.0.0.0}:10001:10001\"  # Ray client server\n"
+    tests: [test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host]
+    rationale: "The Ray client port is open to the network unless the operator finds the setting."
+
+  - id: M-ARC05-10
+    invariant: INV-ARC-05
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - \"127.0.0.1:11434:11434\"\n"
+        replace: "      - \"11434:11434\"\n"
+    tests: [test_platform_exposure.py::test_no_shipped_compose_file_publishes_a_compute_interface_beyond_this_host]
+    rationale: "The generated stack lets anyone on the network use and change its models."
+
+  - id: M-ARC05-11
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "        # ── WebSocket endpoints"
+        replace: "        location /ray/ {\n            set $upstream_inference inference_worker;\n            proxy_pass http://$upstream_inference:8265/;\n        }\n\n        # ── WebSocket endpoints"
+    tests: [test_platform_exposure.py::test_no_shipped_proxy_passes_a_caller_to_what_asks_for_no_credential]
+    rationale: "Port 80 passes every caller on to Ray's dashboard."
+
+  - id: M-ARC05-12
+    invariant: INV-ARC-05
+    file: apps/core/src/api/entities_api/cli/docker_manager.py
+    edits:
+      - find: "            f\"127.0.0.1:{self._OLLAMA_PORT}:{self._OLLAMA_PORT}\",\n"
+        replace: "            f\"{self._OLLAMA_PORT}:{self._OLLAMA_PORT}\",\n"
+    tests: [test_platform_exposure.py::test_the_setup_tool_and_a_joining_worker_publish_to_this_host]
+    rationale: "The dev tool's own Ollama container is open to the network."
+
+  - id: M-ARC05-13
+    invariant: INV-ARC-05
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "        bind_address: str = \"127.0.0.1\",\n    ) -> None:\n"
+        replace: "        bind_address: str = \"0.0.0.0\",\n    ) -> None:\n"
+    tests: [test_platform_exposure.py::test_the_setup_tool_and_a_joining_worker_publish_to_this_host]
+    rationale: "A joining node publishes Ray Serve to the network."
+
+  # ---------------------------------------------------------------- INV-TRN-03
+  - id: M-TRN03-10
+    invariant: INV-TRN-03
+    file: apps/core/src/api/training/inference_worker.py
+    edits:
+      - find: "            if dep and name in (dep, _deployment_name(dep)):\n"
+        replace: "            if True:\n"
+    tests: [test_platform_exposure.py::test_the_model_server_serves_an_adapter_only_under_its_own_id]
+    rationale: "Any model name, the base model's included, gets the owner's fine-tuned adapter."
+
+  - id: M-TRN03-11
+    invariant: INV-TRN-03
+    file: apps/core/src/api/training/inference_worker.py
+    edits:
+      - find: "            deployment_id=dep.id,\n            max_lora_rank=max_lora_rank,\n"
+        replace: "            max_lora_rank=max_lora_rank,\n"
+    tests: [test_platform_exposure.py::test_the_model_server_serves_an_adapter_only_under_its_own_id]
+    rationale: "A call by the deployment's own id gets the base model instead of its adapter."
+
+  # ---------------------------------------------------------------- INV-ARC-06
+  - id: M-ARC06-01
+    invariant: INV-ARC-06
+    file: apps/core/docker/inference/entrypoint.sh
+    edits:
+      - find: "# Start Tailscale in userspace mode"
+        replace: "service ssh start\n\n# Start Tailscale in userspace mode"
+    tests: [test_platform_images.py::test_no_image_that_the_repository_builds_accepts_a_login]
+    rationale: "The inference container listens for logins again."
+
+  - id: M-ARC06-02
+    invariant: INV-ARC-06
+    file: apps/core/docker/inference/Dockerfile
+    edits:
+      - find: "ENV PYTHONPATH=/app\n"
+        replace: "ENV PYTHONPATH=/app\nRUN echo \"ssh-ed25519 AAAAC3Nza key\" >> /root/.ssh/authorized_keys\n"
+    tests: [test_platform_images.py::test_no_image_that_the_repository_builds_accepts_a_login]
+    rationale: "Whoever holds one key of the repository's can log in to every deployment's container."
+
+  # ---------------------------------------------------------------- INV-DST-04
+  - id: M-DST04-01
+    invariant: INV-DST-04
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "        \"ASSISTANTS_BASE_URL\": \"http://api:9000\",\n"
+        replace: "        \"ASSISTANTS_BASE_URL\": \"http: // nginx_proxy: 80\",\n"
+    tests: [test_distribution.py::test_every_address_in_a_generated_runtime_works]
+    rationale: "A new installation's Core cannot call its own API."
+
+  - id: M-DST04-02
+    invariant: INV-DST-04
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "- ASSISTANTS_BASE_URL=${ASSISTANTS_BASE_URL:-http://api:9000}\n"
+        replace: "- ASSISTANTS_BASE_URL=${ASSISTANTS_BASE_URL:-http://localhost:80}\n"
+    tests: [test_distribution.py::test_every_address_in_a_generated_runtime_works]
+    rationale: "Without a .env value, Core calls a port of its own container where nothing listens."
+
+  - id: M-DST04-03
+    invariant: INV-DST-04
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "            \"http: // nginx_proxy: 80\": \"http://api:9000\",\n"
+        replace: ""
+    tests: [test_distribution.py::test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote]
+    rationale: "An existing installation keeps the address that no client can parse."
+
+  # ---------------------------------------------------------------- INV-SDK-02
+  - id: M-SDK02-01
+    invariant: INV-SDK-02
+    file: packages/sdk/pyproject.toml
+    edits:
+      - find: "\"projectdavid_common>=0.85.0\","
+        replace: "\"projectdavid_common>=0.84.1\","
+    tests: [test_package_floors.py::test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports]
+    rationale: "An upgrade of the SDK alone passes pip and fails at import."
+
+  - id: M-SDK02-02
+    invariant: INV-SDK-02
+    file: .github/workflows/ci.yml
+    edits:
+      - find: "needs: [changes, repo-checks, invariants, lint, test, floors, build, core]"
+        replace: "needs: [changes, repo-checks, invariants, lint, test, build, core]"
+    tests: [test_package_floors.py::test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it]
+    rationale: "A library that does not import at its floors merges, because the gate does not ask."
+
+  - id: M-SDK02-03
+    invariant: INV-SDK-02
+    file: tools/ci/floors.py
+    edits:
+      - find: "for info in pkgutil.walk_packages(getattr(module, \"__path__\", []), top + \".\"):"
+        replace: "for info in ():"
+    tests: [test_package_floors.py::test_a_name_that_the_floor_lacks_fails_the_import_of_the_whole_library]
+    rationale: "Only the top package is imported, so a name that a module lacks goes unseen."
+
+  - id: M-SDK02-04
+    invariant: INV-SDK-02
+    file: tools/ci/floors.py
+    edits:
+      - find: "_version(floor) > _version(found[shared])"
+        replace: "_version(floor) < _version(found[shared])"
+    tests: [test_package_floors.py::test_the_floor_that_is_installed_is_the_highest_that_the_closure_declares]
+    rationale: "A shared package is installed at a floor below what a member of the closure needs."
+
+  # ---------------------------------------------------------------- INV-ARC-07
+  - id: M-ARC07-01
+    invariant: INV-ARC-07
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - ${HF_CACHE_PATH:-~/.cache/huggingface}:/root/.cache/huggingface\n    depends_on:\n      - redis\n      - inference-worker\n"
+        replace: "      - ${HF_CACHE_PATH:-~/.cache/huggingface}:/root/.cache/huggingface\n      - /var/run/docker.sock:/var/run/docker.sock\n    depends_on:\n      - redis\n      - inference-worker\n"
+    tests: [test_platform_exposure.py::test_no_shipped_service_takes_more_of_the_host_than_its_job_needs]
+    rationale: "The training worker, which runs jobs of any tenant, is root on the host again."
+
+  - id: M-ARC07-02
+    invariant: INV-ARC-07
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    container_name: inference_worker\n    restart: unless-stopped\n    profiles: [\"training\"]\n"
+        replace: "    container_name: inference_worker\n    restart: unless-stopped\n    profiles: [\"training\"]\n    cap_add:\n      - SYS_MODULE\n"
+    tests: [test_platform_exposure.py::test_no_shipped_service_takes_more_of_the_host_than_its_job_needs]
+    rationale: "A generated inference worker may load kernel modules."
+
+  - id: M-ARC07-03
+    invariant: INV-ARC-07
+    file: packages/platform/projectdavid_platform/docker-compose.training.yml
+    edits:
+      - find: "    container_name: training_api\n    restart: unless-stopped\n"
+        replace: "    container_name: training_api\n    restart: unless-stopped\n    env_file:\n      - .env\n"
+    tests: [test_platform_exposure.py::test_no_shipped_service_takes_more_of_the_host_than_its_job_needs]
+    rationale: "The training API holds every secret of the deployment."
+
+  - id: M-ARC07-04
+    invariant: INV-ARC-07
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - MODEL_HUB_RUNTIME_ROOT=/opt/projectdavid/model-hub/models\n      # The storage settings"
+        replace: "      - MODEL_HUB_RUNTIME_ROOT=/opt/projectdavid/model-hub/models\n      - SECRET_KEY=${SECRET_KEY}\n      # The storage settings"
+    tests: [test_platform_exposure.py::test_a_training_or_inference_service_receives_only_settings_that_it_reads]
+    rationale: "A service is handed a secret that nothing in it reads."
+
+  - id: M-ARC07-05
+    invariant: INV-ARC-07
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - DATABASE_URL=${DATABASE_URL}\n      - SHARED_PATH=/mnt/training_data\n      - MODEL_HUB_RUNTIME_ROOT"
+        replace: "      - DATABASE_URL=${DATABASE_URL}\n      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0\n      - SHARED_PATH=/mnt/training_data\n      - MODEL_HUB_RUNTIME_ROOT"
+    tests: [test_platform_exposure.py::test_a_training_or_inference_service_receives_only_settings_that_it_reads]
+    rationale: "The inference worker is handed the password of a store that it never calls."
+
+  # ---------------------------------------------------------------- INV-DST-03
+  - id: M-DST03-01
+    invariant: INV-DST-03
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "        write_env_file(Path(self._ENV_FILE), \"\\n\".join(env_lines))\n"
+        replace: "        Path(self._ENV_FILE).write_text(\"\\n\".join(env_lines), encoding=\"utf-8\")\n"
+    tests: [test_distribution.py::test_the_first_run_writes_env_for_its_owner_and_prints_no_secret]
+    rationale: "Every user of the host reads the deployment's credentials."
+
+  - id: M-DST03-02
+    invariant: INV-DST-03
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "            restrict_env_file(env_path)\n\n        load_dotenv("
+        replace: "\n        load_dotenv("
+    tests: [test_distribution.py::test_an_env_that_an_earlier_release_wrote_is_made_its_owners]
+    rationale: "An installation that an earlier release made stays readable by others."
+
+  - id: M-DST03-03
+    invariant: INV-DST-03
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "                value = \"set\" if env_values.get(key) else \"<not set>\"\n"
+        replace: "                value = env_values.get(key, \"<not set>\")\n"
+    tests: [test_distribution.py::test_the_first_run_writes_env_for_its_owner_and_prints_no_secret]
+    rationale: "The first run prints the database password and the API keys into the terminal and the logs."
+
+  - id: M-DST03-04
+    invariant: INV-DST-03
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "    restrict_env_file(env_path)\n    typer.echo(f\"Updated"
+        replace: "    typer.echo(f\"Updated"
+    tests: [test_distribution.py::test_configure_leaves_env_for_its_owner]
+    rationale: "Configuring a runtime leaves its secrets readable by others."
+
+  # ---------------------------------------------------------------- INV-SBX-10
+  - id: M-SBX10-30
+    invariant: INV-SBX-10
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "    supervisor \\\n"
+        replace: "    supervisor \\\n    firejail \\\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user]
+    rationale: "The default image installs Firejail, which is setuid root, again."
+
+  - id: M-SBX10-31
+    invariant: INV-SBX-10
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "ARG INSTALL_FIREJAIL=false\n"
+        replace: "ARG INSTALL_FIREJAIL=true\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user]
+    rationale: "Every build of the image holds the setuid program that only a development runtime uses."
+
+  - id: M-SBX10-32
+    invariant: INV-SBX-10
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "    htop \\\n"
+        replace: "    htop \\\n    nmap \\\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user]
+    rationale: "A scanner that nothing runs is back in the image."
+
+  - id: M-SBX10-33
+    invariant: INV-SBX-10
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "rootless runsc needs none.\nRUN find / -xdev -type f -perm /6000 -exec chmod a-s {} +\n"
+        replace: "rootless runsc needs none.\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user]
+    rationale: "The service's image keeps the base image's setuid programs."
+
+  - id: M-SBX10-34
+    invariant: INV-SBX-10
+    file: apps/core/docker/sandbox/Dockerfile
+    edits:
+      - find: "lose their setuid and setgid bits.\nRUN find / -xdev -type f -perm /6000 -exec chmod a-s {} +\n"
+        replace: "lose their setuid and setgid bits.\n"
+    tests: [test_sandbox.py::test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user]
+    rationale: "The root that coding sessions see keeps the base image's setuid programs."
+
+  # ---------------------------------------------------------------- INV-SBX-09
+  - id: M-SBX09-30
+    invariant: INV-SBX-09
+    file: .github/workflows/release.yml
+    edits:
+      - find: "          file: apps/core/${{ matrix.dockerfile }}\n          push: true\n"
+        replace: "          file: apps/core/${{ matrix.dockerfile }}\n          build-args: ${{ matrix.component == 'sandbox' && 'INSTALL_GVISOR=false' || '' }}\n          push: true\n"
+    tests: [test_sandbox.py::test_no_release_build_leaves_gvisor_out_of_the_image]
+    rationale: "The released sandbox image is built without gVisor again."
+
+  - id: M-SBX09-31
+    invariant: INV-SBX-09
+    file: .github/workflows/_core.yml
+    edits:
+      - find: "          file: apps/core/${{ matrix.dockerfile }}\n          push: false\n"
+        replace: "          file: apps/core/${{ matrix.dockerfile }}\n          build-args: ${{ matrix.component == 'sandbox' && 'INSTALL_GVISOR=false' || '' }}\n          push: false\n"
+    tests: [test_sandbox.py::test_no_release_build_leaves_gvisor_out_of_the_image]
+    rationale: "CI builds and checks the sandbox image without gVisor again."
+
+  # ---------------------------------------------------------------- INV-ARC-08
+  - id: M-ARC08-01
+    invariant: INV-ARC-08
+    file: apps/core/docker/inference/Dockerfile
+    edits:
+      - find: "vllm-openai:kimi-k3@sha256:e90e2603b2781936651ba019804137714367c69e10a7b25a2e57b46995225616\n"
+        replace: "vllm-openai:kimi-k3\n"
+    tests: [test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs]
+    rationale: "A rebuild takes whatever the tag names by then."
+
+  - id: M-ARC08-02
+    invariant: INV-ARC-08
+    file: apps/core/docker/inference/Dockerfile
+    edits:
+      - find: "    iptables \\\n"
+        replace: "    iptables \\\n    && curl -fsSL https://tailscale.com/install.sh | sh \\\n"
+    tests: [test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs]
+    rationale: "The build runs whatever a server on the network sends it, as root."
+
+  - id: M-ARC08-03
+    invariant: INV-ARC-08
+    file: apps/core/docker/inference/Dockerfile
+    edits:
+      - find: "\"projectdavid-orm==1.27.0\""
+        replace: "\"projectdavid-orm>=1.12.0\""
+    tests: [test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs]
+    rationale: "Each build takes the newest release of the database models, ahead of the API that migrates."
+
+  - id: M-ARC08-04
+    invariant: INV-ARC-08
+    file: apps/core/docker/inference/Dockerfile
+    edits:
+      - find: "tailscale:v1.106.6@sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45 "
+        replace: "tailscale:stable "
+    tests: [test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs]
+    rationale: "The image takes a moving Tailscale that nothing checks."
+
+  - id: M-ARC08-05
+    invariant: INV-ARC-08
+    file: apps/core/docker/inference/Dockerfile
+    edits:
+      - find: "\"sqlalchemy==2.0.44\""
+        replace: "\"sqlalchemy==2.0.40\""
+    tests: [test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs]
+    rationale: "The inference worker reads the API's database with a release the API does not use."

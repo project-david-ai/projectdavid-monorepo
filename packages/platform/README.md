@@ -315,7 +315,7 @@ Runtime dependencies: Docker Engine 28+, Docker Compose v2+, Python 3.9+. `nvidi
 | Force recreate containers | `pdavid --mode up --force-recreate` |
 | Stream logs | `pdavid --mode logs --follow` |
 | Add a GPU worker node | `pdavid worker --join <head-node-ip>` |
-| Destroy all stack data | `pdavid --nuke` |
+| Destroy all stack data (this stack's containers, volumes and images only) | `pdavid --nuke` |
 
 Full CLI reference at [docs.projectdavid.co.uk/docs/projectdavid-platform-commands](https://docs.projectdavid.co.uk/docs/projectdavid-platform-commands).
 
@@ -376,6 +376,9 @@ Run this on machine 2, 3, or N. No compose files or full stack installation need
 pip install projectdavid-platform
 pdavid worker --join <head-node-ip>
 ```
+
+The worker runs the inference image of the installed package's release, so install the same
+`projectdavid-platform` version as on the head node.
 
 Ray discovers the new node automatically and the InferenceReconciler distributes load across all available GPUs.
 

@@ -462,7 +462,9 @@ maintainer's review of 2026-12-17:**
   the migration tool's configuration carried stays in the history of this repository and in the
   published releases of the common package (D16, GAP-37). Rotating it belongs to whoever owns the
   database; nothing in this change can do it.
-- **M12. The SDK.** Key creation takes the optional parameter `read_only`; the SDK does not send it.
+- **M12. The SDK.** Key creation takes the optional parameter `read_only`; the SDK sends it
+  (`client.keys.create_key(..., read_only=True)`) since T041, and revokes what it gets back if
+  that is not a read-only key.
   Adding a method or an argument is a release of the SDK.
 - **M13. The common package's webhook fields and reserved names.** Removing the two webhook fields
   from the Assistant schemas, or reserving the orchestration names there as well, are releases of
@@ -472,7 +474,9 @@ maintainer's review of 2026-12-17:**
   receipts, the account fences of the main API and every other change since (1.13.0 in a resolver
   run on 2026-12-16). Nothing here depends on a newer release (INV-AUT-21 keeps the key check to the
   key model); whether the image should move to the current ORM, and with it to `bcrypt==4.0.1`,
-  belongs to whoever owns the training image.
+  belongs to whoever owns the training image. **Decided 2026-12-26 (T043)**: it moves. The image
+  pins the ORM, the common package and `bcrypt` of the API image, which shares its database, and
+  `test_training.py` compares the pins.
 - **M15. Documents that still say "until the cutover".** The README, ARCHITECTURE, MIGRATION and
   RELEASING documents still describe the repository as it was before the cutover in places (a
   frozen `main`, a release plan that only prints, a catch-up import still to come). They are not

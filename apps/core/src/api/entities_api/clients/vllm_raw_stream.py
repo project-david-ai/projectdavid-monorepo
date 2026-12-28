@@ -214,10 +214,13 @@ class VLLMRawStream:
         base_url: Optional[str] = None,
         tools: Optional[List[Dict]] = None,
         skip_special_tokens: bool = False,
+        top_p: Optional[float] = None,
         **kwargs,
     ) -> AsyncGenerator[Dict[str, Any], None]:
 
         resolved_base = (base_url or self.VLLM_DEFAULT_BASE_URL).rstrip("/")
+        # Sent when the caller has one; the server's own default stands otherwise.
+        sampled = {"top_p": top_p} if top_p is not None else {}
 
         # ── Sovereign Forge routing (Ray Serve deployment URL) ────────────
         if _SOVEREIGN_FORGE_URL_MARKER in resolved_base:
@@ -227,6 +230,7 @@ class VLLMRawStream:
                 temperature=temperature,
                 max_tokens=max_tokens,
                 base_url=resolved_base,
+                **sampled,
             ):
                 yield chunk
             return
@@ -242,6 +246,7 @@ class VLLMRawStream:
                 max_tokens=max_tokens,
                 base_url=resolved_base,
                 tools=tools,
+                **sampled,
             ):
                 yield chunk
         else:
@@ -254,6 +259,7 @@ class VLLMRawStream:
                 base_url=resolved_base,
                 tools=tools,
                 skip_special_tokens=skip_special_tokens,
+                **sampled,
             ):
                 yield chunk
 
@@ -267,6 +273,7 @@ class VLLMRawStream:
         temperature: float,
         max_tokens: int,
         base_url: str,
+        top_p: Optional[float] = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """
         Post directly to a Ray Serve deployment URL.
@@ -292,6 +299,7 @@ class VLLMRawStream:
                 "messages": messages,
                 "max_tokens": max_tokens,
                 "temperature": temperature,
+                **({"top_p": top_p} if top_p is not None else {}),
                 "stream": True,
                 "stream_options": {"include_usage": False},
             }
@@ -310,6 +318,7 @@ class VLLMRawStream:
                 "prompt": prompt,
                 "max_tokens": max_tokens,
                 "temperature": temperature,
+                **({"top_p": top_p} if top_p is not None else {}),
                 "stream": True,
                 "stream_options": {"include_usage": False},
             }
@@ -335,6 +344,7 @@ class VLLMRawStream:
         base_url: str,
         tools: Optional[List[Dict]],
         skip_special_tokens: bool,
+        top_p: Optional[float] = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
         endpoint = f"{base_url}/v1/completions"
 
@@ -351,6 +361,7 @@ class VLLMRawStream:
             "prompt": prompt,
             "max_tokens": max_tokens,
             "temperature": temperature,
+            **({"top_p": top_p} if top_p is not None else {}),
             "stream": True,
             "skip_special_tokens": skip_special_tokens,
             "stream_options": {"include_usage": False},
@@ -383,6 +394,7 @@ class VLLMRawStream:
         max_tokens: int,
         base_url: str,
         tools: Optional[List[Dict]],
+        top_p: Optional[float] = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """
         Route multimodal requests through /v1/chat/completions.
@@ -398,6 +410,7 @@ class VLLMRawStream:
             "messages": normalised_messages,
             "max_tokens": max_tokens,
             "temperature": temperature,
+            **({"top_p": top_p} if top_p is not None else {}),
             "stream": True,
             "stream_options": {"include_usage": False},
         }

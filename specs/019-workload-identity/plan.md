@@ -78,7 +78,9 @@ service. The commands are in [the runbook](../../apps/core/deploy/workload-ident
 **The exact change**: the roles and instance profiles of
 `apps/core/deploy/workload-identity/terraform`; the broker, preflight and guard by `install.sh`;
 the overlay beside the runtime's Compose files; the deployment engine of this version; the metadata
-options (IMDSv2 required, hop limit 1, IPv6 disabled).
+options (IMDSv2 required, hop limit 1, IPv6 disabled); the host's instance profile, last. Until then
+the workload roles also trust the role the host has, from that instance only
+(`transition_role_arn`), so the two services use the broker before the host loses anything.
 
 **Read-only checks that show the control in place**: the preflight (`all checks passed`);
 `workload_broker.py --check`; `permission_matrix.py`; `verify_live_permissions.py` from inside the
@@ -86,7 +88,8 @@ two containers (it writes one test object and removes it); `aws s3api head-bucke
 answering 403.
 
 **Rollback**: the interim mode (runbook). It restores the two workloads' access without giving any
-other container the metadata service.
+other container the metadata service. Once the host's role has changed, it needs the old instance
+profile back, or `interim_mode` where no permissions boundary keeps the host from the storage.
 
 **Credentials to rotate**: the old instance role's sessions (revoke them once no host uses the
 role), and any secret a container could have read with that role, such as Parameter Store values

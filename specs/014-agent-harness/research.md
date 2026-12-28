@@ -134,9 +134,10 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
   `reply_cut_off`, `reply_broken`, `reply_withheld`, `model_away`, `billing_away` and `unverified`). The ledger refuses a detail that is not on its
   allow-list, so a harness event cannot carry a prompt, an argument, an output or an error text
   (INV-HRN-10; INV-ARC-03's scan covers the new code).
-- **D11. Nothing schedules the recovery program.** `daemons/agent_run_recovery.py` lists by
-  default and fails stalled Runs with `--apply`; like the other daemons it is started by the
-  operator's scheduler. A Run that its owner continues is taken over without it.
+- **D11. Who schedules the recovery program.** `daemons/agent_run_recovery.py` lists by default
+  and fails stalled Runs with `--apply`. Since 2026-12-26 (T020) the API's container runs it under
+  supervisord beside the other daemons, with `--apply --serve`; an operator switches it off with
+  `AGENT_RUN_RECOVERY_INTERVAL_SECONDS=0`. A Run that its owner continues is taken over without it.
 - **D12. The writers of one Run take turns at its row, and read what is committed (2026-12-22).**
   Every transaction that writes to a Run's record asks MySQL for READ COMMITTED before its first
   statement (`db/isolation.py`) and takes the Run's row before the attempt's (PI-22). Rejected: a
@@ -181,9 +182,11 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
 - **M1.** `Assistant.max_turns` is advisory (the engine's default is 200; only research workers
   read the field). Making it a limit changes ordinary chat. The harness counts against the
   engine's `max_turns`. Since 2026-12-23 the field is the budget of a Run that declares the coding
-  tool, when it is more than one (016 D102, INV-COD-38); the question stays open for every other Run.
+  tool, when it is more than one (016 D102, INV-COD-38). Decided on 2026-12-26 (T017): for every
+  other Run it stays advisory, because a limit would end Runs of Assistants that work today.
 - **M2.** The route `deepseek-ai/deepseek-flash` calls `stream_flash` outside the loop with tools
-  disabled; Agent Mode does not apply to it. Decide whether it should enter the loop.
+  disabled; Agent Mode does not apply to it. Decide whether it should enter the loop. Settled on
+  2026-12-26 (T019): the route could not be built and is refused now, so nothing leaves the loop.
 - **M3.** Hooking the existing toggle changes behaviour for Assistants that already have it on:
   a lease and a refusal of a second concurrent stream of the same Run, ledger rows, and the purge
   daemon no longer deletes such a Run (it skips Runs that have ledger events; their structured
@@ -206,14 +209,26 @@ chat is deliberately unchanged), and that an MCP server cannot be asked whether 
   (GAP-78), because `hooks.assert_current` came to the attempt's row from another side.*
 - **M7.** Exactly-once recovery of a tool with an external effect needs a contract with the tool
   (an idempotency key that the tool honours). MCP defines none.
-- **M8.** A scheduler for `agent_run_recovery` (cron, a Kubernetes CronJob or a supervisord program).
+- **M8.** Settled on 2026-12-26 (T020): a supervisord program in the API's container (D11).
 - **M9.** A `completed` Run keeps the Actions that still wait for a client (the lifecycle does
-  today); an operator may prefer that completion closes them.
+  today); an operator may prefer that completion closes them. Decided on 2026-12-26 (T022): both
+  stay as they are. A Run with ledger events is kept while its events are (365 days), and a
+  completed Run keeps the Action that its client may still answer.
 - **M10.** Repository rules: the root `AGENTS.md` still says that `packages/` and `apps/` are not
   edited until the cutover (this and earlier convergence pull requests edit `apps/core`), and
   `apps/core/AGENTS.md` points to governance documents in a private repository that this work could
   not read. *Done on 2026-12-16 in the execution-authority change, on the maintainer's decision (015
   research.md, D25): the instruction files now say how the repository works.*
+
+Added on 2026-12-26, from `dev` at e0e16e4:
+
+- **Heartbeat drain (c8effec, made without a specification).** `close()` used to cancel the heartbeat
+  task, which does not stop the database write that the task had handed to a thread; `release()`
+  could then record the hand-over and a late renewal touch the lease afterwards. It now sets the stop
+  event and waits, shielded, for the task, and `release()` calls it first (FR-013). The wait has no
+  bound of its own: it lasts as long as the database takes to answer or refuse the renewal.
+- **What a takeover does not answer** (T036) and **what the recovery scan can miss** (T037) are in
+  the spec's edge cases.
 
 ## 7. Alternatives considered
 

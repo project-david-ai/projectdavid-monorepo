@@ -86,3 +86,10 @@ the `projectdavid` package.
   ACP mode's plan; no method or status added, so PI-11 is unchanged; their tests are the package's own
   (`tests/unit/test_coding_events.py`, `tests/unit/test_code_cli.py` and `tests/unit/test_code_acp.py`) [done
   2026-12-25]
+
+## Phase 10: Convergence (2026-12-26)
+
+Found against `dev` at e0e16e4 by the reverse engineering of that day. The gap and invariant ids
+are proposals that are not registered yet.
+
+- [X] T024 HIGH [US1] The package asks for `projectdavid_common>=0.84.1` and imports `ReasoningEffort`, which 0.85.0 added, so an installation that keeps an older common (an upgrade of the SDK alone) satisfies pip and fails at `import projectdavid` (`packages/sdk/pyproject.toml:27`, `requirements.txt:16`; `packages/sdk/src/projectdavid/clients/runs.py:11`, `assistants_client.py:143`). Done when: the floor names 0.85.0 and a check of CI installs each package with its declared floors of the shared packages and imports it (FR-003, proposed INV-SDK-02, proposed GAP-218). Verified: probe (with common 0.84.1 on the path, the import raises `AttributeError`). [done 2026-12-26: INV-SDK-02 and GAP-218; the floor names 0.85.0, services names common 0.85.0 and orm 1.27.0, the `floors` job of CI installs each library at its floors; the check also found modules of orm and services that could never be imported, now removed; `tests/invariants/test_package_floors.py`, M-SDK02-01 to -04]

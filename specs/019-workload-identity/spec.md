@@ -64,8 +64,9 @@ backends and an S3 deployment without the overlay behave as before.
   refused.
 - The Docker engine or STS does not answer: no new credentials; a session already held is served
   while it has more than five minutes left.
-- A service that mounts the Docker socket (the shipped training worker, in its `training` profile)
-  could ask any socket: the preflight refuses a host that runs one.
+- A service that mounts the Docker socket could ask any socket: the preflight refuses a host that
+  runs one. The shipped training worker (`training` profile) mounts none (spec 001 FR-023); a host
+  file that still gives it one is refused.
 - An image older than this feature under the overlay: the API would report erasures complete while
   versions remain, so the preflight refuses it.
 - An upload that fails after its bytes were stored: the cleanup removes them with their versions.
@@ -100,10 +101,14 @@ backends and an S3 deployment without the overlay behave as before.
 - **FR-010**: An interim mode, also the rollback, lets only the API and the ingestion worker reach
   the metadata service, on a bridge of their own.
 - **FR-011**: The infrastructure (roles, policies, instance profiles) is version-controlled and
-  carries no account, bucket or role names of any deployment.
+  carries no account, bucket or role names of any deployment. A deployment may have the roles made
+  under its own IAM paths and with its own permissions boundaries.
 - **FR-012**: Nothing changes for deployments without the overlay; no price, meter, wallet, provider
   or API contract changes.
 - **FR-013**: A host that runs no workload can take the firewall alone, and the preflight checks it.
+- **FR-014**: During a cutover the workload roles may also trust the role that the Core host has at
+  that time, only from that instance, so that the two services use the broker before the host
+  changes its role. The host's role changes last.
 
 ## Invariants
 

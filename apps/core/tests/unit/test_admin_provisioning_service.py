@@ -1,5 +1,8 @@
 from unittest.mock import MagicMock, call
 
+import pytest
+from fastapi import HTTPException
+
 from src.api.entities_api.models.models import ApiKey, User
 from src.api.entities_api.services.admin_provisioning_service import (
     AdminProvisioningService,
@@ -104,3 +107,28 @@ class TestAdminProvisioningService:
 
         db.execute.assert_not_called()
         assert_one_transaction_of_its_own(db)
+
+    def test_refuses_an_administrator_and_changes_nothing(self) -> None:
+        admin = User(
+            id="user_admin",
+            email="root@example.com",
+            full_name="Root",
+            is_admin=True,
+        )
+        db = MagicMock()
+        db.query.side_effect = [
+            query_returning(first=None),
+            query_returning(first=admin),
+        ]
+
+        with pytest.raises(HTTPException) as refused:
+            AdminProvisioningService(db).ensure_user_api_key(
+                email="root@example.com",
+                full_name="Someone Else",
+                external_reference="usr_blackbird",
+                key_name="project-black-bird",
+            )
+
+        assert refused.value.status_code == 409
+        assert admin.full_name == "Root"
+        db.commit.assert_not_called()

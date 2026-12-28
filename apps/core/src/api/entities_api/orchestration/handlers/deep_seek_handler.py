@@ -1,3 +1,5 @@
+# Not routed since 2026-12-26: DeepSeek's own API is not served (services/unserved_models.py,
+# spec 005 T066). The worker it dispatches to cannot be built.
 from typing import Any, AsyncGenerator, Generator, Optional, Type
 
 from projectdavid_common.utilities.logging_service import LoggingUtility

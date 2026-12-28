@@ -1,10 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Annotated, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from projectdavid_common import UtilsInterface, ValidationInterface
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.dependencies import get_api_key, get_db
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
-from src.api.entities_api.services.threads_service import ThreadService
+from src.api.entities_api.services.threads_service import THREAD_PAGE_MAX, ThreadService
 
 router = APIRouter(
     prefix="/threads",
@@ -13,6 +15,9 @@ router = APIRouter(
 )
 validator = ValidationInterface()
 logging_utility = UtilsInterface.LoggingUtility()
+
+#: A page of a thread listing: the newest first, ``after`` names the last one of the page before.
+PageLimit = Annotated[int, Query(ge=1, le=THREAD_PAGE_MAX)]
 
 
 def _own_user_id(path_user_id: str, auth_key: ApiKeyModel) -> str:
@@ -74,11 +79,15 @@ def delete_thread(
 @router.get("/user/{user_id}", response_model=list[str])
 def list_user_threads(
     user_id: str,
+    limit: PageLimit = THREAD_PAGE_MAX,
+    after: Optional[str] = None,
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logging_utility.info(f"[{auth_key.user_id}] Listing threads for user {user_id}")
-    return ThreadService().list_threads_by_user(_own_user_id(user_id, auth_key))
+    return ThreadService().list_threads_by_user(
+        _own_user_id(user_id, auth_key), limit=limit, after=after
+    )
 
 
 @router.get(
@@ -87,13 +96,17 @@ def list_user_threads(
 )
 def list_user_thread_records(
     user_id: str,
+    limit: PageLimit = THREAD_PAGE_MAX,
+    after: Optional[str] = None,
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logging_utility.info(
         f"[{auth_key.user_id}] Listing thread records for user {user_id}"
     )
-    return ThreadService().list_thread_records_by_user(_own_user_id(user_id, auth_key))
+    return ThreadService().list_thread_records_by_user(
+        _own_user_id(user_id, auth_key), limit=limit, after=after
+    )
 
 
 @router.put(

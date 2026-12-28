@@ -2,10 +2,19 @@ import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
 from projectdavid_common import ValidationInterface
 
 from src.api.entities_api.routers.threads_router import router
+from src.api.entities_api.services import threads_service
 from src.api.entities_api.services.threads_service import ThreadService
+
+
+@pytest.fixture(autouse=True)
+def _no_erasure_fence(monkeypatch):
+    """The sessions here are doubles; the fence has its own proofs (INV-IAM-04)."""
+    monkeypatch.setattr(threads_service, "fence_write", lambda *args, **kwargs: None)
+
 
 validator = ValidationInterface()
 
@@ -33,6 +42,8 @@ def _session_for_threads(threads):
     query = db.query.return_value
     query.join.return_value = query
     query.filter.return_value = query
+    query.order_by.return_value = query
+    query.limit.return_value = query
     query.all.return_value = threads
 
     context = MagicMock()

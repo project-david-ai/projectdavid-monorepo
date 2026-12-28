@@ -15,9 +15,9 @@ status (`RunService`, `ActionService`), and writes to the execution ledger that 
 (ledger epoch) of a Run is its lease, its number is the generation, and every write of the engine
 carries it and is refused once a newer one exists. Nothing is replayed: what a lost worker left open
 is closed as an unknown outcome. Ordinary chat gets no session, attempt, actor, ledger event or turn number. Make the rules executable: 11
-invariants (10 on the three aggregates, 1 process), proved by 73 test functions (177 cases) and
-guarded by 110 required mutants, with every gap of the context closed (GAP-27 to GAP-30, GAP-65,
-GAP-71, GAP-73 and GAP-74). The investigation that preceded the design, with the classification of
+invariants (10 on the three aggregates, 1 process), proved by 85 test functions (193 cases) and
+guarded by 119 required mutants, with every registered gap of the context closed (GAP-27 to GAP-30,
+GAP-65, GAP-71, GAP-73, GAP-74, GAP-121, GAP-208 and GAP-209). The investigation that preceded the design, with the classification of
 the twelve capabilities the request asked about, the decisions and what is left to the maintainer,
 is [research.md](research.md). The shared method is recorded in
 [001 research](../001-platform-baseline/research.md).
@@ -55,14 +55,17 @@ per turn, per Action start, per Action end, per checkpoint) and one heartbeat wr
 isolation and the tool opt-in; no content in the record; no change to the SDK, the status
 vocabulary or any route but one added; no edit to `packages/` and no ORM or common release
 
-**Scale/Scope**: 3 aggregates, 14 event types, 9 reason codes, 4 fixed texts, 1 route, 1 recovery
-program, 11 invariants, 8 gaps (all closed), 110 mutants
+**Scale/Scope**: 3 aggregates, 14 event types, 9 reason codes of its own and 9 of the coding
+agent's, 4 fixed texts, 1 route, 1 recovery program, 11 invariants, 11 gaps (all closed), 119 mutants
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
 v1.3.0, which this work amends (see the Sync Impact Report in that file); rechecked against
-v2.0.0 (2026-12-19), which adds one sentence to principle X for the coding session of spec 016.*
+v2.0.0 (2026-12-19), which adds one sentence to principle X for the coding session of spec 016.
+Rechecked on 2026-12-26 against v8.0.0, after reading the code of `dev` at e0e16e4: principle X was
+amended by 6.2.0, 6.3.0, 7.0.0, 7.1.0 and 8.0.0; the shortfalls found in the harness are tasks of
+[tasks.md](tasks.md), Phase 11.*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -73,9 +76,9 @@ v2.0.0 (2026-12-19), which adds one sentence to principle X for the coding sessi
 | V Secrets never leave, errors say nothing | Passes | four fixed texts and nine reason codes; the ledger's allow-list refuses a detail that is content (INV-HRN-05, INV-HRN-10); INV-ARC-03's scan covers the new code |
 | VI Outbound access policy-gated | Not applicable here | the harness opens no connection and imports no network client (INV-HRN-07); the tools that do are unchanged |
 | VII One published language | Passes | no status is added; the harness reads and writes the existing ones (INV-HRN-02, PI-11) |
-| VIII Invariants are executable | Passes | 11 of 11 invariants proved, 110 of 110 mutants killed |
+| VIII Invariants are executable | Passes | 11 of 11 invariants proved, 119 required mutants (the takeover and recovery ones killed on 2026-12-26) |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes, unchanged | a lost worker's code execution is never repeated (INV-HRN-09); the sandbox's own disposal is what ends a process the worker left |
-| X Agent execution is explicit, bounded and durable | Passes | INV-HRN-01 to 10 and PI-15; GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73 and GAP-74 closed |
+| X Agent execution is explicit, bounded and durable | Passes | INV-HRN-01 to 10 and PI-15 hold as their tests state them and the eleven registered gaps are closed; the API's container runs the recovery program (T020) |
 
 Principle X is new with this work and says what none of I to IX said: who may execute a Run, what
 happens to the steps of a Run whose process dies, and that a Run which loops for hundreds of turns
@@ -118,7 +121,7 @@ apps/core/src/api/entities_api/harness/                    # the package
 ├── session.py        # what the engine holds: open, heartbeat, turn, checkpoint, release, unresolved Actions (INV-HRN-05, 08, 09)
 ├── hooks.py          # what the Run and Action services call: record, fence, end the attempt (INV-HRN-03, 06, 08, PI-15)
 ├── progress.py       # the read model (INV-HRN-10)
-└── errors.py         # HarnessBusy, HarnessFenced
+└── errors.py         # HarnessBusy, HarnessFenced, HarnessEnded
 apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py   # opens and closes the session, heartbeats, turn counter, checkpoints, the two refusal frames
 apps/core/src/api/entities_api/services/{runs_service,actions_service,native_execution_service}.py   # the hooks and the attempt that every engine write carries
 apps/core/src/api/entities_api/services/execution_ledger_service.py        # two allow-listed detail keys (turn, turn_budget)

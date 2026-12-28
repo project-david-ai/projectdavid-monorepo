@@ -26,6 +26,7 @@ import importlib
 import json
 import re
 import ssl
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -595,7 +596,7 @@ FINAL = {
     ),
     "the context does not fit": (
         _refused("validation_error", "maximum context length is 9", None),
-        safe_errors.RUN_FAILED,
+        safe_errors.ContextWindowExceeded().public_message,
     ),
     "the provider refuses the key": (
         lambda body: httpx.Response(403, text="no"),
@@ -1741,6 +1742,27 @@ def test_each_family_is_asked_for_a_summary_as_for_its_other_replies(
     assert managed.billing.count("admit") == managed.billing.count("settle") == 2
 
 
+@pytest.mark.invariant("INV-COD-13")
+def test_a_summary_with_less_output_is_asked_for_in_fewer_words(
+    db, make, managed, monkeypatch
+):
+    """A summary that is cut off is none and is paid for all the same, so the words that are
+    asked for follow the output that the summary may take."""
+    monkeypatch.setenv("CODING_SUMMARY_MAX_TOKENS", "2048")
+    script = [lambda body: _answer([*_turn(SUMMED), _delta({}, "stop"), _usage(body)])]
+    seen = _play(db, make, monkeypatch, managed, script, family="qwen")
+    for turn in range(SUMMARIES["qwen"][0]):
+        condensing._store_command(db, seen.bundle, turn)
+
+    client = seen.go()
+
+    assert _run(db, seen).status == "completed", client
+    asked, _ = seen.calls
+    assert _is_summary(asked)
+    assert asked["max_completion_tokens"] == 2_048
+    assert asked["messages"][0]["content"].endswith("in at most 750 words.")
+
+
 def _condensed(db, make, managed, monkeypatch, *, summaries, steps, first=None):
     """A Run whose stored history passes the start of condensation and that adds as much again and
     again. ``summaries``: whether each call for a summary, in order, gets one; the last holds for
@@ -1850,12 +1872,13 @@ def test_a_long_run_on_a_vision_model_stays_within_what_core_sends_it_at_once(
     from src.api.entities_api.clients import managed_vision as mv
 
     monkeypatch.setattr(mv, "MAX_ESTIMATED_INPUT_TOKENS", 131_072)
+    # Only the bound is pinned: how a message is counted stays the module's own choice.
     monkeypatch.setattr(
         condensation,
         "VISION",
-        condensation.Measure(
-            condensation.vision_estimate,
-            131_072 // condensation.CHARS_PER_TOKEN - condensation.MIN_MARGIN,
+        replace(
+            condensation.VISION,
+            most=131_072 // condensation.CHARS_PER_TOKEN - condensation.MIN_MARGIN,
         ),
     )
     words = "Ж" * 3_000  # 18,000 bytes in a request, and 1,000 tokens where characters are counted

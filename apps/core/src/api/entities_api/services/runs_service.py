@@ -1,6 +1,5 @@
 # src/api/entities_api/services/runs_service.py
 import json
-import os
 import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -16,6 +15,7 @@ from src.api.entities_api.clients.bedrock_models import (
     to_public_model_id,
     validate_reasoning_effort,
 )
+from src.api.entities_api.clients.inference_accounting_context import usage_readable
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.harness import hooks as harness_hooks
@@ -24,10 +24,13 @@ from src.api.entities_api.services import coding_tool
 from src.api.entities_api.services.assistant_access import assert_assistant_access
 from src.api.entities_api.services.erasure_state import require_mutable_user
 from src.api.entities_api.services.run_metadata_policy import (
+    EXECUTION_CLAIM_KEY,
     reject_engine_owned_fields,
     reject_engine_owned_metadata,
 )
+from src.api.entities_api.services.run_settings import run_settings
 from src.api.entities_api.services.threads_service import ThreadService
+from src.api.entities_api.services.unserved_models import unserved_reason
 
 validator = ValidationInterface()
 
@@ -124,6 +127,7 @@ class RunService:
             assistant_id=r.assistant_id,
             cancelled_at=self._to_epoch(r.cancelled_at),
             completed_at=self._to_epoch(r.completed_at),
+            current_turn=getattr(r, "current_turn", None),
             created_at=self._to_epoch(r.created_at),
             expires_at=self._to_epoch(r.expires_at) or 0,
             failed_at=self._to_epoch(r.failed_at),
@@ -134,7 +138,12 @@ class RunService:
             max_completion_tokens=r.max_completion_tokens,
             max_prompt_tokens=r.max_prompt_tokens,
             reasoning_effort=getattr(r, "reasoning_effort", None),
-            meta_data=self._ensure_dict(r.meta_data),
+            # Without the claim of the request that executes the Run, which no reader needs.
+            meta_data={
+                key: value
+                for key, value in self._ensure_dict(r.meta_data).items()
+                if key != EXECUTION_CLAIM_KEY
+            },
             model=to_public_model_id(r.model or "") if public else (r.model or ""),
             object=r.object or "thread.run",
             parallel_tool_calls=bool(r.parallel_tool_calls),
@@ -143,7 +152,7 @@ class RunService:
             started_at=self._to_epoch(r.started_at),
             status=(r.status.value if hasattr(r.status, "value") else r.status),
             thread_id=r.thread_id,
-            tool_choice=r.tool_choice or "none",
+            tool_choice=r.tool_choice or "auto",
             tools=(r.tools if r.tools is not None else []),
             truncation_strategy=raw_truncation,
             # Legacy Run.usage is not authoritative. Only authenticated
@@ -303,24 +312,6 @@ class RunService:
                     status_code=422, detail=coding_tool.TEXT_NO_RESEARCH
                 )
 
-            # Resolve tool resources using the same precedence.
-            # None means inherit; {} explicitly clears resources.
-            resources_override = getattr(run_data, "tool_resources", None)
-            effective_tool_resources = (
-                resources_override
-                if resources_override is not None
-                else (assistant.tool_resources or {})
-            )
-
-            ts_value = "auto"
-            if (
-                hasattr(run_data, "truncation_strategy")
-                and run_data.truncation_strategy
-            ):
-                ts_value = getattr(
-                    run_data.truncation_strategy, "value", run_data.truncation_strategy
-                )
-
             # Resolve exactly once. An explicit blank override is invalid;
             # it must not silently fall back to the Assistant.
             requested_model = getattr(run_data, "model", None)
@@ -336,6 +327,8 @@ class RunService:
             effective_model = (
                 resolve_managed_model_id(effective_model) or effective_model
             )
+            if refused := unserved_reason(effective_model):
+                raise HTTPException(status_code=422, detail=refused)
 
             # Resolve reasoning_effort: explicit Run override must be valid for
             # the effective model; inherited Assistant defaults clear gracefully
@@ -357,6 +350,8 @@ class RunService:
                 except ValueError:
                     effective_reasoning_effort = None
 
+            settings = run_settings(run_data, assistant, model=effective_model)
+
             new_run = Run(
                 id=UtilsInterface.IdentifierService.generate_run_id(),
                 user_id=user_id,
@@ -367,18 +362,13 @@ class RunService:
                 reasoning_effort=effective_reasoning_effort,
                 instructions=run_data.instructions,
                 tools=effective_tools,
-                temperature=getattr(run_data, "temperature", assistant.temperature),
-                top_p=getattr(run_data, "top_p", assistant.top_p),
                 max_turns=assistant.max_turns,
                 agent_mode=assistant.agent_mode,
                 meta_data=run_data.meta_data or {},
-                tool_resources=effective_tool_resources,
+                **settings,
                 created_at=int(time.time()),
                 expires_at=int(time.time() + 3600),
                 object="thread.run",
-                parallel_tool_calls=getattr(run_data, "parallel_tool_calls", True),
-                response_format=getattr(run_data, "response_format", "text"),
-                truncation_strategy=ts_value,
             )
 
             db.add(new_run)
@@ -386,6 +376,18 @@ class RunService:
             db.refresh(new_run)
             self.logger.info("Run created successfully: %s", new_run.id)
             return self._to_read_model(new_run)
+
+    def run_settings_of(self, run_id: str) -> dict:
+        """The settings that the Run's admission recorded, as its row holds them, for the engine:
+        the read model puts a value where the row has none (INV-RUN-14)."""
+        with SessionLocal() as db:
+            run = self._get_run_or_404(run_id, db)
+            return {
+                "temperature": run.temperature,
+                "top_p": run.top_p,
+                "max_completion_tokens": run.max_completion_tokens,
+                "tool_resources": self._ensure_dict(run.tool_resources),
+            }
 
     def retrieve_run(
         self,
@@ -410,10 +412,7 @@ class RunService:
                 self._assert_owner(run, user_id)
 
             base_data = self._to_read_model(run, public=user_id is not None).dict()
-            if (
-                user_id is not None
-                and os.getenv("INFERENCE_USAGE_PERSISTENCE", "0") == "1"
-            ):
+            if user_id is not None and usage_readable():
                 # Lazy import keeps disabled runtimes compatible with the old
                 # ORM wheel. Do not swallow a missing table or DB read failure.
                 from src.api.entities_api.services.inference_usage_query_service import (
@@ -734,24 +733,19 @@ class RunService:
         order: str = "asc",
         thread_id: Optional[str] = None,
         status_filter: Optional[StatusEnum] = None,
+        after: Optional[str] = None,
     ) -> Tuple[List[validator.Run], bool]:
+        """List this user's runs, also of one thread or status; use the last ID as `after`."""
         with SessionLocal() as db:
             q = db.query(Run).filter(Run.user_id == user_id)
             if thread_id:
                 q = q.filter(Run.thread_id == thread_id)
-
+            listed = q
             if status_filter is not None:
-                q = q.filter(Run.status == status_filter)
+                listed = q.filter(Run.status == status_filter)
 
-            q = q.order_by(
-                Run.created_at.asc() if order == "asc" else Run.created_at.desc()
-            )
-
-            rows = q.limit(limit + 1).all()
-            has_more = len(rows) > limit
-            rows = rows[:limit]
-
-            return [self._to_read_model(r) for r in rows], has_more
+            # The cursor may have left the status since its page was read.
+            return self._page(listed, q, limit=limit, order=order, after=after)
 
     def list_runs_by_assistant_id(
         self,
@@ -774,40 +768,46 @@ class RunService:
                 Run.user_id == user_id,
                 Run.assistant_id == assistant_id,
             )
+            return self._page(query, query, limit=limit, order=order, after=after)
 
-            if after is not None:
-                cursor = (
-                    query.with_entities(Run.id, Run.created_at)
-                    .filter(Run.id == after)
-                    .first()
+    def _page(
+        self, listed, cursors, *, limit: int, order: str, after: Optional[str]
+    ) -> Tuple[List[validator.Run], bool]:
+        """One page of ``listed`` in ``order``, from after the Run ``after``, which must be one
+        of ``cursors``, and whether there is more."""
+        if after is not None:
+            cursor = (
+                cursors.with_entities(Run.id, Run.created_at)
+                .filter(Run.id == after)
+                .first()
+            )
+
+            if cursor is None or cursor.created_at is None:
+                raise HTTPException(422, "Invalid pagination cursor")
+
+            if order == "asc":
+                listed = listed.filter(
+                    (Run.created_at > cursor.created_at)
+                    | ((Run.created_at == cursor.created_at) & (Run.id > cursor.id))
+                )
+            else:
+                listed = listed.filter(
+                    (Run.created_at < cursor.created_at)
+                    | ((Run.created_at == cursor.created_at) & (Run.id < cursor.id))
                 )
 
-                if cursor is None or cursor.created_at is None:
-                    raise HTTPException(422, "Invalid pagination cursor")
+        ordering = (
+            (Run.created_at.asc(), Run.id.asc())
+            if order == "asc"
+            else (Run.created_at.desc(), Run.id.desc())
+        )
 
-                if order == "asc":
-                    query = query.filter(
-                        (Run.created_at > cursor.created_at)
-                        | ((Run.created_at == cursor.created_at) & (Run.id > cursor.id))
-                    )
-                else:
-                    query = query.filter(
-                        (Run.created_at < cursor.created_at)
-                        | ((Run.created_at == cursor.created_at) & (Run.id < cursor.id))
-                    )
+        rows = listed.order_by(*ordering).limit(limit + 1).all()
 
-            ordering = (
-                (Run.created_at.asc(), Run.id.asc())
-                if order == "asc"
-                else (Run.created_at.desc(), Run.id.desc())
-            )
-
-            rows = query.order_by(*ordering).limit(limit + 1).all()
-
-            return (
-                [self._to_read_model(run) for run in rows[:limit]],
-                len(rows) > limit,
-            )
+        return (
+            [self._to_read_model(run) for run in rows[:limit]],
+            len(rows) > limit,
+        )
 
     def cancel_run(self, run_id: str, *, user_id: str) -> validator.Run:
         with SessionLocal() as db:
@@ -845,7 +845,13 @@ class RunService:
             reject_engine_owned_metadata(new_metadata)
 
         with SessionLocal() as db:
-            run = self._get_run_or_404(run_id, db)
+            # The Run's row, as every writer of a Run takes it (PI-22): the engine writes keys
+            # of its own into the same object, and a merge into a copy read before loses them.
+            read_committed(db)
+            row = db.query(Run).filter(Run.id == run_id).populate_existing()
+            run = row.with_for_update().one_or_none()
+            if run is None:
+                raise HTTPException(status_code=404, detail="Run not found")
 
             # ── Ownership check ──────────────────────────────────────────────
             # A run that is not the caller's answers like a missing one (404).

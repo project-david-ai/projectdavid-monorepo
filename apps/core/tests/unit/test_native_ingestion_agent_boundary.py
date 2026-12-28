@@ -99,6 +99,7 @@ async def test_agent_uses_run_owner_and_publication(agent):
         owner_id="owner",
         store_id="store",
         data=mixin_module.TextSearch(query_text="sample", top_k=5),
+        encoded={},
     )
     agent.processor.encode_text.assert_not_called()
     agent.processor.encode_clip_text.assert_not_called()

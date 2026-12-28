@@ -201,6 +201,27 @@ def test_every_writer_of_a_run_takes_its_rows_in_the_same_order(scene, statement
     _take_turns(scene, statements, WRITERS[name](scene))
 
 
+@pytest.mark.invariant("PI-22")
+def test_the_owners_metadata_write_takes_the_runs_row_first(scene, statements):
+    """It writes to the Run alone, not to its record, so the writers above do not hold it."""
+    from src.api.entities_api.services.runs_service import RunService
+
+    scene.opens()
+    scene.db.rollback()
+    statements.transactions.clear()
+
+    RunService().update_run(scene.run, {"note": "x"}, user_id=scene.owner)
+
+    writing = [
+        steps
+        for steps in statements.transactions
+        if any(kind == "writes" and table == "runs" for kind, table, _ in steps)
+    ]
+    assert writing, statements.transactions
+    for steps in writing:
+        assert [step[:2] for step in steps[:2]] == [("asks", None), ("locks", "runs")]
+
+
 #: What writes to a Run's record, or claims a model call for it, in its caller's transaction.
 _WRITES = (
     ".append_event",

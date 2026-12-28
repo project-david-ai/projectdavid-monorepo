@@ -14,7 +14,10 @@ from projectdavid_orm.projectdavid_orm.models import FileStorage
 from sqlalchemy.orm import Session
 
 from src.api.training.models.models import Dataset, TrainingJob
+from src.api.training.services import limits
 from src.api.training.services.file_service import SambaClient
+from src.api.training.services.job_state import move
+from src.api.training.services.liveness import Heartbeat
 from src.api.training.services.safe_errors import (
     JOB_FAILED,
     SafeError,
@@ -55,41 +58,77 @@ def _split_and_validate(
     """
     Validate file is well-formed for the given format.
     Returns (train_samples, eval_samples). Raises SafeError (words for the dataset's owner)
-    on malformed input.
+    on malformed input. One record is held at a time.
     """
     try:
         text = file_bytes.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise SafeError("Dataset file is not valid UTF-8 text.") from exc
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
 
-    if not lines:
+    required = {
+        "chatml": "messages",
+        "alpaca": "instruction",
+        "sharegpt": "conversations",
+    }.get(fmt)
+    total = 0
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        total += 1
+        if total > limits.MAX_DATASET_RECORDS:
+            raise SafeError(
+                f"A dataset may hold at most {limits.MAX_DATASET_RECORDS} records."
+            )
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError as e:
+            raise SafeError(f"Line {total} is not valid JSON: {e}")
+        if required and required not in record:
+            raise SafeError(f"{fmt} record {total} missing '{required}' field.")
+
+    if not total:
         raise SafeError("Dataset file is empty.")
 
-    parsed = []
-    for i, line in enumerate(lines, 1):
-        try:
-            parsed.append(json.loads(line))
-        except json.JSONDecodeError as e:
-            raise SafeError(f"Line {i} is not valid JSON: {e}")
-
-    if fmt == "chatml":
-        for i, record in enumerate(parsed, 1):
-            if "messages" not in record:
-                raise SafeError(f"chatml record {i} missing 'messages' field.")
-    elif fmt == "alpaca":
-        for i, record in enumerate(parsed, 1):
-            if "instruction" not in record:
-                raise SafeError(f"alpaca record {i} missing 'instruction' field.")
-    elif fmt == "sharegpt":
-        for i, record in enumerate(parsed, 1):
-            if "conversations" not in record:
-                raise SafeError(f"sharegpt record {i} missing 'conversations' field.")
-
-    total = len(parsed)
     eval_samples = max(1, int(total * eval_ratio))
     train_samples = total - eval_samples
     return train_samples, eval_samples
+
+
+def _too_large(size: Optional[int]) -> Optional[str]:
+    """What the owner of a dataset file larger than a preparation reads is told, else None
+    (INV-TRN-08)."""
+    if size is None or size <= limits.MAX_DATASET_BYTES:
+        return None
+    return f"A dataset file may be at most {limits.MAX_DATASET_BYTES} bytes."
+
+
+# ---------------------------------------------------------------------------
+# A dataset's file (INV-TRN-04)
+# ---------------------------------------------------------------------------
+
+
+def owned_file(db: Session, file_id: str, user_id: str) -> Optional[FileModel]:
+    """The live file ``file_id`` of ``user_id``; None for a deleted one, one that does not exist
+    and anyone else's, so the three cannot be told apart. A file is never shared."""
+    return (
+        db.query(FileModel)
+        .filter(
+            FileModel.id == file_id,
+            FileModel.user_id == user_id,
+            FileModel.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+
+def dataset_storage(db: Session, file_id: str, user_id: str) -> Optional[FileStorage]:
+    """Where the bytes of the dataset of ``user_id`` over ``file_id`` are: None unless that file
+    is live and theirs. Preparation and the worker read a dataset's bytes through this alone, so
+    a row that names another owner's file is refused."""
+    if owned_file(db, file_id, user_id) is None:
+        return None
+    return db.query(FileStorage).filter(FileStorage.file_id == file_id).first()
 
 
 # ---------------------------------------------------------------------------
@@ -135,6 +174,12 @@ class DatasetService:
                 status_code=422,
                 detail=f"Unsupported format '{fmt}'. Must be one of: {sorted(SUPPORTED_FORMATS)}",
             )
+
+        source = owned_file(self.db, file_id, user_id)
+        if source is None:
+            raise HTTPException(status_code=404, detail="File not found.")
+        if _too_large(source.bytes):
+            raise HTTPException(status_code=413, detail=_too_large(source.bytes))
 
         dataset_id = IdentifierService.generate_prefixed_id("ds")
         now = int(time.time())
@@ -193,15 +238,23 @@ class DatasetService:
         limit: int = 50,
         offset: int = 0,
     ) -> List[Dataset]:
+        query = self._listed(user_id, status)
+        return (
+            query.order_by(Dataset.created_at.desc()).offset(offset).limit(limit).all()
+        )
+
+    def count(self, user_id: str, status: Optional[StatusEnum] = None) -> int:
+        """How many datasets of the owner a list with ``status`` pages through."""
+        return self._listed(user_id, status).count()
+
+    def _listed(self, user_id: str, status: Optional[StatusEnum]):
         query = self.db.query(Dataset).filter(
             Dataset.user_id == user_id,
             Dataset.deleted_at.is_(None),
         )
         if status:
             query = query.filter(Dataset.status == status)
-        return (
-            query.order_by(Dataset.created_at.desc()).offset(offset).limit(limit).all()
-        )
+        return query
 
     # ------------------------------------------------------------------
     # Delete — soft + hard
@@ -293,9 +346,10 @@ class DatasetService:
 
         try:
             # Mark the backing File row as soft-deleted so the purge daemon
-            # reaps the physical bytes on its next pass.
-            file_row = self.db.query(FileModel).filter(FileModel.id == file_id).first()
-            if file_row and file_row.deleted_at is None:
+            # reaps the physical bytes on its next pass. Only the dataset owner's
+            # own file: a row that names another's leaves it as it is.
+            file_row = owned_file(self.db, file_id, dataset.user_id)
+            if file_row:
                 file_row.deleted_at = now
 
             # Hard-remove the Dataset row from the table — not a soft flip.
@@ -325,13 +379,32 @@ class DatasetService:
 
         if dataset.status == StatusEnum.active:
             return {"status": "active", "dataset_id": dataset_id}
-        if dataset.status == StatusEnum.processing:
-            return {"status": "processing", "dataset_id": dataset_id}
 
-        dataset.status = StatusEnum.processing
-        dataset.updated_at = int(time.time())
+        # An owner's preparations are bounded (INV-TRN-08); the owner's row is held, so that two
+        # requests cannot both pass the count.
+        limits.lock_owner(self.db, user_id)
+        running = (
+            self.db.query(Dataset.id)
+            .filter(Dataset.user_id == user_id, Dataset.status == StatusEnum.processing)
+            .with_for_update()
+            .all()
+        )
+        if len(running) >= limits.MAX_PREPARATIONS:
+            self.db.rollback()
+            raise HTTPException(
+                status_code=429,
+                detail=f"At most {limits.MAX_PREPARATIONS} datasets may be prepared at once.",
+            )
 
+        # Only one preparation at a time: it starts from a dataset that none is working on.
         try:
+            started = move(
+                self.db,
+                Dataset,
+                dataset_id,
+                (StatusEnum.pending, StatusEnum.failed),
+                StatusEnum.processing,
+            )
             self.db.commit()
         except Exception as e:
             self.db.rollback()
@@ -340,12 +413,22 @@ class DatasetService:
                 e,
                 detail="Database error.",
             ) from e
+        if not started:
+            return {"status": "processing", "dataset_id": dataset_id}
+        self.db.refresh(dataset)
 
-        asyncio.create_task(
+        task = asyncio.create_task(
             _run_preparation(dataset.id, dataset.file_id, dataset.format)
         )
+        # Held until it ends, so that the running task is not collected.
+        _PREPARATIONS.add(task)
+        task.add_done_callback(_PREPARATIONS.discard)
 
         return {"status": "processing", "dataset_id": dataset_id}
+
+
+_PREPARATIONS: set = set()
+_SPLITS = asyncio.Semaphore(limits.MAX_CONCURRENT_SPLITS)
 
 
 # ---------------------------------------------------------------------------
@@ -367,72 +450,91 @@ async def _run_preparation(
     from src.api.training.db.database import SessionLocal
 
     db_bg = SessionLocal()
-    bg_dataset = None
     try:
         bg_dataset = db_bg.query(Dataset).filter(Dataset.id == dataset_id).first()
         if not bg_dataset:
             logging_utility.error("Background prep: dataset %s not found.", dataset_id)
             return
+        config = dict(bg_dataset.config or {})
 
-        storage_record = (
-            db_bg.query(FileStorage).filter(FileStorage.file_id == file_id).first()
-        )
-        if not storage_record:
-            raise SafeError(f"No storage record found for file_id {file_id}")
-
-        logging_utility.info(
-            "🚀 Internal Prep: Fetching %s from storage (%s)",
-            storage_record.storage_path,
-            storage_record.storage_system,
-        )
-
-        from projectdavid_services.storage import get_storage_backend
-
-        backend = get_storage_backend(
-            storage_record.storage_system,
-            samba_client_factory=_get_samba_client,
-        )
-        loop = asyncio.get_event_loop()
         try:
-            file_bytes = await loop.run_in_executor(
-                None, backend.get_bytes, storage_record.storage_path
+            # The bytes are read only for the file that the dataset names, live and its owner's.
+            source = (
+                owned_file(db_bg, file_id, bg_dataset.user_id)
+                if bg_dataset.user_id and bg_dataset.file_id == file_id
+                else None
             )
-        finally:
-            backend.close()
+            if source is None:
+                raise SafeError("Dataset source file is unavailable.")
+            storage_record = dataset_storage(db_bg, file_id, bg_dataset.user_id)
+            if not storage_record:
+                raise SafeError(f"No storage record found for file_id {file_id}")
 
-        train_samples, eval_samples = _split_and_validate(
-            file_bytes, fmt=fmt, eval_ratio=0.1
-        )
+            refused = _too_large(source.bytes)
+            if refused:
+                raise SafeError(refused)
 
-        bg_dataset.train_samples = train_samples
-        bg_dataset.eval_samples = eval_samples
-        bg_dataset.status = StatusEnum.active
-        bg_dataset.updated_at = int(time.time())
+            logging_utility.info(
+                "🚀 Internal Prep: Fetching %s from storage (%s)",
+                storage_record.storage_path,
+                storage_record.storage_system,
+            )
 
-        logging_utility.info(
-            "✅ Dataset %s prepared: %d train / %d eval samples",
-            dataset_id,
-            train_samples,
-            eval_samples,
-        )
+            from projectdavid_services.storage import get_storage_backend
 
-    except Exception as e:
-        logging_utility.error("❌ Dataset %s preparation failed: %s", dataset_id, e)
-        if bg_dataset:
-            bg_dataset.status = StatusEnum.failed
-            bg_dataset.config = {
-                **(bg_dataset.config or {}),
-                "preparation_error": public_text(e, JOB_FAILED),
-            }
-            bg_dataset.updated_at = int(time.time())
+            backend = get_storage_backend(
+                storage_record.storage_system,
+                samba_client_factory=_get_samba_client,
+            )
+            loop = asyncio.get_event_loop()
+            # The sweeper gives up a preparation that stops beating (INV-TRN-06).
+            with Heartbeat(SessionLocal, Dataset, dataset_id, (StatusEnum.processing,)):
+                async with _SPLITS:
+                    try:
+                        file_bytes = await loop.run_in_executor(
+                            None, backend.get_bytes, storage_record.storage_path
+                        )
+                    finally:
+                        backend.close()
 
-    finally:
-        try:
-            db_bg.commit()
+                    refused = _too_large(len(file_bytes))
+                    if refused:
+                        raise SafeError(refused)
+                    # Off the event loop, which also answers requests and renews the lease.
+                    train_samples, eval_samples = await asyncio.to_thread(
+                        _split_and_validate, file_bytes, fmt, 0.1
+                    )
+                    del file_bytes
+            outcome = StatusEnum.active
+            values = {"train_samples": train_samples, "eval_samples": eval_samples}
+            logging_utility.info(
+                "✅ Dataset %s prepared: %d train / %d eval samples",
+                dataset_id,
+                train_samples,
+                eval_samples,
+            )
         except Exception as e:
-            logging_utility.error(
-                "Failed to commit preparation result for %s: %s", dataset_id, e
-            )
+            logging_utility.error("❌ Dataset %s preparation failed: %s", dataset_id, e)
             db_bg.rollback()
-        finally:
-            db_bg.close()
+            outcome = StatusEnum.failed
+            values = {
+                "config": {
+                    **config,
+                    "preparation_error": public_text(e, JOB_FAILED),
+                }
+            }
+
+        # A preparation that was given up meanwhile writes nothing (INV-TRN-02).
+        if move(
+            db_bg, Dataset, dataset_id, (StatusEnum.processing,), outcome, **values
+        ):
+            db_bg.commit()
+        else:
+            db_bg.rollback()
+    except Exception as e:
+        logging_utility.error(
+            "Failed to commit preparation result for %s: %s", dataset_id, e
+        )
+        db_bg.rollback()
+    finally:
+        db_bg.close()

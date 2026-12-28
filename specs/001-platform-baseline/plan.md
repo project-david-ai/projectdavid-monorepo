@@ -1,6 +1,6 @@
 # Implementation Plan: Platform domain invariant baseline
 
-**Branch**: `001-platform-baseline` | **Date**: 2026-12-10 | **Spec**: [spec.md](spec.md)
+**Branch**: `001-platform-baseline` | **Date**: 2026-12-10, updated 2026-12-26 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `/specs/001-platform-baseline/spec.md`
 
@@ -242,7 +242,8 @@ or later)
 **Primary Dependencies**: FastAPI, SQLAlchemy 2, Pydantic 2, passlib/bcrypt, cryptography
 (Fernet, Ed25519), httpx; the suite adds pytest 8 and PyYAML only
 
-**Storage**: MySQL in production (with Redis, Qdrant and Samba); the suite uses one SQLite
+**Storage**: MySQL in production (with Redis, Qdrant and the storage backends of 018: local, S3 or
+Samba); the suite uses one SQLite
 database per test bound to Core's own `SessionLocal`, with two DDL adaptations (BIGINT keys as
 rowid aliases, `messages.sequence_no` assigned on insert) that emulate MySQL behaviour the code
 relies on; the tests with the marker `mysql` use a MySQL server (research.md, D11)
@@ -339,12 +340,18 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 18 contexts, 222 invariants, 3228 invariant test cases (7532 with the registry, harness and kill-list cases), 3227 mutants, 134 gaps (2 open, 132 closed)
+**Scale/Scope**: 18 contexts, 298 invariants, 3734 invariant test cases (8691 with the registry, harness and kill-list cases), 3649 mutants, 211 gaps (3 open, 208 closed)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
 v8.0.0.*
+
+The table speaks of registered gaps. The convergence of 2026-12-26 found defects that are not
+registered yet, against principles I, II, III, V and XI among others: in this spec T205 to T207
+(data stores and compute interfaces published without authentication, and a login baked into an
+image), and in [010](../010-training/tasks.md) T008 to T012; each context lists its own in its
+`tasks.md`.
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -355,7 +362,7 @@ v8.0.0.*
 | V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-08, GAP-14, GAP-16 and GAP-18 (medium) closed 2026-12-12; GAP-21 (critical, the configuration the platform generated ran generated code with no isolation) closed 2026-12-14; GAP-35 (low, a signer fell back to a default secret) and GAP-36 (low, file search described a failing store) closed 2026-12-16 (INV-AUT-07, INV-ARC-03); GAP-37 (high, a database connection URL with a literal password in the source of a public repository) closed 2026-12-16 (INV-AUT-18); since v4.0.0 the credential of a coding session's pushes is minted for that session, held by the git proxy alone and never stored or logged (INV-COD-23); since v6.0.0 a network credential that an owner stores for a host is encrypted, write-only, never returned, logged or put in a refusal, and released only to the egress proxy of the owner's session (INV-COD-29, INV-COD-30); GAP-64 (low, SearxNG's secret key fixed in the shipped settings) closed 2026-12-20 (INV-AUT-18 restated); GAP-118 and GAP-122 (medium, Core's log held what Runs searched for and what was said in them) closed 2026-12-23 (INV-TOL-06, INV-RUN-11) |
 | VI Outbound access policy-gated | Passes | PI-06 enforced; GAP-04 (critical) closed 2026-12-11; GAP-33 (critical, the destination of a vLLM or Ollama request could be set by a field of the Run) closed 2026-12-16 (INV-AUT-05); since v3.0.0 a coding session's requests through the egress proxy pass this policy and its allow-list (INV-COD-15), and since v4.0.0 the git proxy's requests for a session go only to the git host, over HTTPS, and pass it too (INV-COD-20); since v5.0.0 an origin that the operator listed with its own private networks is reached through the egress proxy only at addresses inside those networks, never because an owner named it (INV-COD-15); since 016 T072 a GitHub Enterprise Server that the operator listed with its own networks is reached by the git proxy only at addresses inside them (INV-COD-26); since 016 T083 an answer that the egress proxy's cache gives was fetched under this policy for the same owner and host and is given only after the same checks (INV-COD-31); since v6.1.0 the connections that Core opens for a model or a tenant leave only through the agent egress plane, which checks each pinned address again, the browser and SearxNG reach no network but Core's API's, and the outbound planes share one core and import nothing of one another (INV-GWY-01 to INV-GWY-06, INV-ARC-04): GAP-59 to GAP-61 (medium) and GAP-62 and GAP-63 (low) closed 2026-12-20 |
 | VII One published language | Passes | GAP-09 (high) and GAP-15 (medium) closed 2026-12-12 |
-| VIII Invariants are executable | Passes | every invariant has a test; 3227 of 3227 mutants killed; registry checks green |
+| VIII Invariants are executable | Passes | every invariant has a test; 3649 required mutants; registry checks green |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to INV-SBX-11 and PI-14: GAP-20 to GAP-25 closed 2026-12-14; GAP-48 (critical, the computer shell ran outside the sandbox) and GAP-49 (high, the sandbox container held the whole configuration and the stack's network) closed 2026-12-18 (see [013 plan](../013-execution-sandbox/plan.md)); INV-COD-02, INV-COD-05 and PI-16 enforced 2026-12-19: a coding session is created for one attempt, under gVisor only, and its workspace is never mounted for another owner; INV-COD-14, INV-COD-16 and INV-COD-17 enforced the same day: a session's network, when its Run turns it on, is downloads through the egress proxy only, and the sandbox's container reaches nothing but the proxy's sockets; INV-COD-19, INV-COD-21 and INV-COD-24 enforced the same day: a session's pushes go through the git proxy only, to its own branch of its workspace's repository, created or fast-forwarded, with a credential that it never sees; since v5.0.0 the egress proxy's sockets may also reach the operator's private origins, at addresses inside the networks listed for them only, and the proxy's rules let through exactly those networks (INV-COD-15); since v6.0.0 the proxy may also add the one credential that the session's owner stored for the exact host of a tunnel, after every check, while the session never holds it and nothing it sends can carry its own (INV-COD-30; see [016 plan](../016-coding-agent/plan.md)) |
 | X Agent execution explicit, bounded and durable | Passes | INV-HRN-01 to INV-HRN-10 and PI-15: GAP-27 and GAP-28 (high), GAP-29 and GAP-30 (medium) closed 2026-12-15 (see [014 plan](../014-agent-harness/plan.md)); GAP-65 (high, the engine never opened the attempt of a Run that was asked for at the route) and GAP-71 (medium, a worker that had lost its Run could still write into its thread) closed 2026-12-21 (INV-HRN-01 and INV-HRN-08 restated); PI-22 enforced and GAP-73 and GAP-74 (high, on MySQL a cancel failed beside a write of the Run's worker, and a writer that had waited decided from an old read) and GAP-75 (medium, the first writes of different Runs refused each other) closed 2026-12-22; GAP-81 (medium, one model answer that broke off ended a coding Run) closed 2026-12-23 (INV-COD-36: a coding Run asks again a bounded number of times, inside its budget); GAP-92 (medium, a reply that was cut off or broke off could end a coding Run as completed) closed the same day (INV-COD-39: the Run goes on, and the model is told why, as often as after a failed call); GAP-83 (medium, a coding Run lost a second of the platform's own at every call), GAP-84 (medium, the model was told neither its budget nor how a task ends, and the owner's number of turns bound no coding Run) and GAP-85 (medium, no prompt cache could serve a coding Run) closed the same day (INV-COD-37, INV-COD-38, INV-IAM-12); since v6.2.0 what any Run sends its model grows at its end, and GAP-87 (medium, a prompt cache could serve no Run but the first half of a coding Run) and GAP-90 (low, no caller was shown what a host had stored) closed the same day (INV-RUN-08, INV-INF-18); since v6.3.0 no coding Run is completed on its model's word, and GAP-97 (medium, whether its work passes a test was looked at by nobody) and GAP-98 (low, calls that only read ran one after another) closed the same day (INV-COD-41 to INV-COD-44); PI-16 enforced 2026-12-19: a coding session lives inside one attempt and is closed with it |
 | XI Authority decided by the platform | Passes | INV-AUT-01 to INV-AUT-22: GAP-33 (critical), GAP-32 and GAP-37 (high), GAP-31 and GAP-44 (medium), GAP-34, GAP-35, GAP-36 and GAP-38 to GAP-43 (low) closed 2026-12-16 (see [015 plan](../015-execution-authority/plan.md)) |
@@ -494,6 +501,141 @@ Nor does what a second independent reading of the coding agent found (the same d
 they were shown, in the shell for which it was written, and nothing else, so principle X passes as it stands, with
 INV-COD-27 restated and GAP-127 and GAP-128 registered and closed (T176, T177).
 
+## Migration plan (a deployment that runs a compose file of its own)
+
+A release does not change a compose file that a deployment keeps. Its operator makes these changes;
+the shipped `packages/platform/docker-compose.yml` of that release shows each one. For that
+deployment a control is in place only once the checks below pass where it serves.
+
+### Data stores (T205, INV-ARC-05)
+
+1. **The change.**
+   - Publish every data store on the loopback interface or not at all: `127.0.0.1:3307:3306` for
+     MySQL, `127.0.0.1:6379:6379` for Redis, `127.0.0.1:6333:6333` and `127.0.0.1:6334:6334` for a
+     published Qdrant, `127.0.0.1:...` for Samba's ports. Another host reaches them through an SSH
+     tunnel or a private network, never through the host's public address.
+   - Put two new values in `.env`, each from `openssl rand -hex 32`: `REDIS_PASSWORD` (it goes into
+     an address: letters, digits and `. _ ~ -` only) and `QDRANT_API_KEY`.
+   - Redis: `command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set it in .env}"]`.
+     Every client (API, training API, training worker) gets
+     `REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0`.
+   - Qdrant: `QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?set it in .env}`, and
+     `QDRANT_API_KEY` for the API and the ingestion worker. Move both to the images of this release
+     first or in the same change: an earlier image sends no key and is refused.
+   - Remove every `:-default` after a password, and every password written into the file.
+2. **Read-only checks, where the stack serves.**
+   - `docker compose config | grep -B3 'published:'`: each data store's port has
+     `host_ip: 127.0.0.1`.
+   - `ss -ltn | grep -E ':(3307|3308|6379|6333|6334|139|445|1139|1445) '` on the host: only
+     `127.0.0.1` addresses.
+   - `docker exec redis redis-cli ping` answers `NOAUTH`.
+   - `docker exec <api container> python -c "import os,httpx;print(httpx.get(os.environ['QDRANT_URL']+'/collections').status_code)"`
+     prints `401`, and a file search through the API answers.
+3. **Rollback.** Restore the saved compose file and `.env` and recreate the changed services. No data
+   changes, so nothing else to undo.
+4. **Credentials to rotate.** Where Redis was reachable from beyond the host, treat what it held as
+   read: it holds recent thread messages, run streams and the training queue, and no credential.
+   Where MySQL was reachable from beyond the host and ran with the password `default` (or any guessed
+   one), change `MYSQL_ROOT_PASSWORD` and `MYSQL_PASSWORD` in MySQL (`ALTER USER`) and in `.env`,
+   `DATABASE_URL` and `SPECIAL_DB_URL`, and treat the database as read: it holds every tenant's
+   data. A development stack whose Samba share ran with the password `default` and was reachable
+   from others: change `SMBCLIENT_PASSWORD` and treat the shared files as read and possibly altered.
+
+### Compute interfaces (T206, INV-ARC-05)
+
+1. **The change.**
+   - Publish Ray, Ray Serve, vLLM, Ollama, the Jaeger UI and the OTLP collector on the loopback
+     interface or not at all: `127.0.0.1:8002:8000`, `127.0.0.1:8265:8265`,
+     `127.0.0.1:10001:10001`, `127.0.0.1:11434:11434`, `127.0.0.1:8001:8000`. A driver on another
+     host of a private network reaches the Ray client port through the address that the operator
+     names: `${RAY_BIND_ADDRESS:-127.0.0.1}:10001:10001`. Ray asks for no credential, so name no
+     address that others can reach.
+   - Remove the `/serve/`, `/ray/` and `/jaeger/` locations from `nginx.conf` (the commented ones
+     too), then recreate the proxy: `docker compose up -d --force-recreate nginx`. From another
+     host, reach the dashboard with `ssh -L 8265:127.0.0.1:8265 <host>` (Jaeger: 16686).
+   - A node joins the cluster over a private overlay (`TAILSCALE_AUTH_KEY`), as before; one that
+     `pdavid worker --join` started publishes Ray Serve on its own loopback unless `--bind-address`
+     names a private address. Join nodes again with the new release.
+   - An Ollama container that `platform-api docker-manager` started before keeps its old
+     publication: remove it (`docker rm -f ollama`) and start it again.
+   - Ask for a fine-tuned model by its own id (`ftm_...`) or its deployment's: the base model's
+     name now gets the base model. A direct caller that sends no model name gets the base model.
+2. **Read-only checks, where the stack serves.**
+   - `ss -ltn | grep -E ':(8001|8002|8265|10001|11434|16686|4317|4318) '`: only `127.0.0.1`
+     addresses (and the named private one for 10001).
+   - `curl -s -o /dev/null -w '%{http_code}' http://<host>/ray/` from another host prints `404`, and
+     so do `/serve/` and `/jaeger/`.
+3. **Rollback.** Restore the saved compose file and `nginx.conf` and recreate the changed services.
+4. **Credentials to rotate.** The shipped `/ray/`, `/serve/` and `/jaeger/` rules passed every path
+   on as `/`, so through port 80 a caller saw only those front pages, not Ray's job interface; a
+   proxy configuration that you changed may pass more. Where Ray's dashboard or client port was
+   reachable from others, assume code ran in the inference worker: rotate what that container held
+   (`DATABASE_URL`'s password, `HF_TOKEN`, the Tailscale auth key and node key), check the database
+   for changes you did not make, and replace the containers. Where the Ray head ran in the training
+   worker (`docker-compose.training.yml`), it held the whole `.env` and the Docker socket: treat the
+   host as compromised and rotate everything in `.env`. Where Ray Serve or Ollama was reachable,
+   their models, a tenant's fine-tune included, answered anyone.
+
+### Inference image (T207, INV-ARC-06)
+
+1. **The change.** Move the inference worker (and every node that joined with `pdavid worker
+   --join`) to this release's image and replace the containers. The image runs no SSH server; a
+   node joins over a private overlay, and an operator reaches a container with `docker exec`.
+2. **Read-only checks.** `docker exec inference_worker sh -c 'command -v sshd; cat
+   /root/.ssh/authorized_keys'` prints nothing.
+3. **Rollback.** The earlier image restores the earlier login: do not.
+4. **Credentials to rotate.** Every earlier inference image accepted a root login with one fixed
+   key of the repository's. Where port 22 of such a container was reachable by anyone who may hold
+   that key (another container of the stack's network, a tailnet the container joined, or a
+   published port), rotate what it held (`DATABASE_URL`'s password, `HF_TOKEN`, the Tailscale auth
+   key and node key) and look for logins in the container's logs before removing it.
+
+### Container privileges and settings (T208, INV-ARC-07)
+
+1. **The change.** In each compose file: delete the `/var/run/docker.sock` volume of
+   `training-worker`; delete `cap_add` (`NET_ADMIN`, `SYS_MODULE`) and `devices`
+   (`/dev/net/tun`) of `inference-worker`, whose Tailscale runs in userspace, and its
+   `REDIS_URL`; replace `env_file: .env` of `training-api` and `training-worker` with the settings
+   the shipped file names (database, Redis, storage, Hugging Face and job settings). Run the
+   training services of `docker-compose.training.yml` on the same images as the base file, which
+   run no Ray and no Docker client.
+2. **Read-only checks.** `docker inspect training_worker --format '{{json .Mounts}}'` names no
+   socket; `docker inspect inference_worker --format '{{.HostConfig.CapAdd}} {{.HostConfig.Devices}}'`
+   is empty; `docker exec training_api env` shows no `SECRET_KEY`, `SANDBOX_AUTH_SECRET` or
+   `ADMIN_API_KEY`.
+3. **Rollback.** Restore the entries; nothing on disk changes.
+4. **Credentials to rotate.** None for the privileges themselves. Every training container held the
+   whole `.env` and a root-equivalent socket: where one of them ran code that the operator does not
+   trust (a training job of another party), rotate the `.env`'s secrets.
+
+A variable of the operator's own that a training or inference service needs (a proxy, static
+object storage keys) goes into an override file of the runtime; the shipped files no longer pass
+the whole `.env`.
+
+A platform runtime that `pdavid` manages (`--managed-runtime`) copies the shipped files at every
+start and gets all of it. Any other `pdavid` runtime keeps its own files and gets, in its generated
+overlay, the new `.env` values, the Redis password, the loopback ports (where its Docker Compose is
+2.24.4 or newer; where it is older, `pdavid` names the ports to change) and, once its images are
+this release's own, the Qdrant key. It changes only values that are still exactly what an earlier
+release shipped; a value of the operator's own stays and is named in a warning. For compute, such a
+runtime gets the loopback ports and, where its `nginx.conf` is a shipped one, a generated
+`.projectdavid-reconciled.nginx.conf` mounted in its place; an `nginx.conf` of the operator's own
+that serves those routes is named in a warning. It removes nothing from the operator's files: the
+socket, the capabilities, the device and the whole `.env` of T208 stay until the operator deletes
+them.
+
+The development stack (the `docker-compose.yml` that `platform-api docker-manager` generated) is
+never rewritten: move it away to have it generated anew, or make the change above in it.
+
+### Inference image inputs (T209, INV-ARC-08)
+
+The inference image is built from stated inputs: the base `vllm/vllm-openai:kimi-k3` and the
+official `tailscale/tailscale` image (whose static binaries replace the install script, at
+v1.106.6) by digest, and the Python packages at exact versions, the shared ones at the API image's
+(`projectdavid-orm` 1.27.0, not the newest on the index). Nothing changes in a configuration;
+`docker exec inference_worker tailscale version` shows 1.106.6 once the new image runs, and the
+previous image is the rollback.
+
 ## Project Structure
 
 ### Documentation (this feature)
@@ -515,10 +657,12 @@ specs/001-platform-baseline/
 │   └── requirements.md          # spec quality checklist
 └── tasks.md                     # done baseline tasks + Convergence remediation tasks
 
-specs/002-identity-access/ ... specs/016-coding-agent/   # one spec per bounded context
+specs/002-identity-access/ ... specs/017-outbound-gateway/   # one spec per bounded context
 ├── spec.md, plan.md, data-model.md, tasks.md
 ├── checklists/requirements.md
 └── contracts/invariants.md      # generated: the context's invariants, gaps and mutants
+
+specs/018-durable-object-storage/ # a spec with no catalogued invariant yet (in implementation)
 ```
 
 ### Source Code (repository root)
@@ -542,7 +686,14 @@ tests/invariants/                # the domain invariant suite (new; imports prod
 ├── test_harness.py              # the suite imports the configured code root; the error text scan finds what it should
 ├── test_kill_list.py            # the required kill list as part of the suite
 └── mutation/
-    ├── kill_list.yaml           # the required mutants: 3227 with the next twenty-two files
+    ├── kill_list.yaml           # the required mutants: 3649 with the next twenty-nine files
+    ├── kill_list_identity.yaml  # identity, conversation and agent configuration (002 to 004), GAP-150 to GAP-159
+    ├── kill_list_integration.yaml # rules added while the work of 2026-12-26 was put together
+    ├── kill_list_knowledge_tools.yaml # knowledge, tools, authority and gateway (008, 009, 015, 017), read after them
+    ├── kill_list_platform.yaml  # controls that live in what the repository ships, read after them
+    ├── kill_list_runs.yaml      # run execution, ledger and accounting (005 to 007), read after them
+    ├── kill_list_sandbox.yaml   # what a second reading of the sandbox service found (013), read after them
+    ├── kill_list_training.yaml  # the training application's rules (010), read after them
     ├── kill_list_workload.yaml  # workload identity (019), read after it
     ├── kill_list_check.yaml     # the check of a coding Run's work, and what it is told while it works (016 phase 21), read after it
     ├── kill_list_coding.yaml    # the coding agent's (spec 016), read after it
@@ -575,6 +726,26 @@ paths and CI tooling). It runs in CI through its own jobs instead (task T042): t
 change (`ci.yml`, job `invariants`, required by `ci-gate`, in three parts since 2026-12-23, T167) and the
 kill list every night (`invariants-nightly.yml`, in five parts, T150 and T167), each beside a job for what
 needs a MySQL server (T043).
+
+### Runtime topology and delivery
+
+Reverse engineered from `dev` at e0e16e4 (2026-12-26).
+
+**The self-hosted stack** (`packages/platform/docker-compose.yml`, which `pdavid` configures and
+runs; `packages/platform/projectdavid_platform/` holds the packaged copy): `db` (MySQL), `redis`,
+`qdrant`, `samba`, `api`, `router`, `sandbox`, `ingestion-worker`, `browser`, `searxng` with its
+relay, the three outbound planes (`agent-egress`, `coding-egress`, `coding-git`), `otel-collector`,
+`jaeger` and `nginx`; the profiles `vllm` and `training` add `inference-worker` (Ray head and Ray
+Serve), `training-api` and `training-worker`. It publishes port 80 (`nginx`), 3307 and 3308 (`db`),
+6379 (`redis`) and, with those profiles, 8002, 8265, 10001 (`inference-worker`) and 9001
+(`training-api`), on every interface of the host (see FR-021).
+
+**Delivery**: every change runs `ci.yml` (with `_core.yml` for Core's own suites and
+`_invariants.yml`); `release.yml` versions and publishes each package and image from `main`, behind
+the repository's switches; `promote.yml` opens the promotion from `dev` to `main`; `deploy-core.yml`
+hands a release's API, router, sandbox and ingestion-worker images, pinned by digest, to a
+production host (`tools/deploy/core-production.py`). Training and local inference are not part of
+that deployment.
 
 ## Complexity Tracking
 

@@ -54,7 +54,7 @@ def test_get_thread_checks_the_reader_before_answering(monkeypatch):
         service, "_get_thread_or_404", lambda thread_id, db: _thread("user_owner")
     )
     monkeypatch.setattr(
-        service, "_create_thread_read_detailed", lambda db_thread: "read"
+        service, "_create_thread_read_detailed", lambda db_thread, viewer_id: "read"
     )
 
     assert service.get_thread("thread_1", user_id="user_owner") == "read"

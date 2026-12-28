@@ -169,7 +169,8 @@ a product that was not run here is marked "documentation".
   signal the group after the leader has exited and been reaped.
 - **Rationale**: after the leader is reaped its pid can be reused, and signalling the group could
   hit an unrelated process. A background process that detaches from the program survives under
-  `none` (measured); Firejail holds the execution until its idle timeout and then kills the group;
+  `none` (measured); Firejail holds the execution until the wall-time limit and then kills the group
+  (when this was measured, a 30 s idle limit ended it; that limit is gone, T049);
   gVisor tears everything down. The rule of PI-14 is scoped to what is still running, and the
   residual risk of `none` is recorded in the threat model.
 
@@ -280,7 +281,8 @@ a product that was not run here is marked "documentation".
   so both services would change); hosts of its own for the sandbox (the end state at scale, D9 and
   [migration-plan.md](migration-plan.md) section 8; not needed to close the gap).
 - **Cost**: a deployment needs Docker Engine 28.0 or later; the development compose file no longer
-  publishes the sandbox's port (T030); the one credential is still the platform's admin key (T027).
+  publishes the sandbox's port (T030); the one credential was the platform's admin key until T027
+  (2026-12-27) gave the sandbox a key of its own.
 
 ### D16. A deployment's own compose file gets the control by hand, checked where it lands
 
@@ -314,6 +316,20 @@ a product that was not run here is marked "documentation".
 - **Cost**: until T031 or that end state, each such control needs one hand step in every deployment
   that keeps a compose file of its own.
 
+### D17. A release image carries gVisor, and the build says which one
+
+Recorded on 2026-12-26 from `dev` at e0e16e4; the changes were made without a specification.
+
+- **Decision**: release builds pass no build argument to the sandbox image, so the Dockerfile's
+  default (`INSTALL_GVISOR=true`) applies; the build fails unless `runsc --version` names the pinned
+  release (06da249). (FR-014)
+- **History**: c4ca317 (2026-12-16) made release builds pass `INSTALL_GVISOR=false` for a
+  direct-Python baseline; 1f9fd12 (2026-12-17) removed the argument. The suite did not notice either
+  change, because INV-SBX-09 then read the Dockerfile and the compose files, not the release
+  workflows; a test reads every workflow and action since T054. The build-time smoke test of that baseline (`docker/sandbox/smoke_legacy.py`, which runs
+  one script under `none` with the acknowledgement, in the build only) remains.
+- **Not inspected**: the published images themselves.
+
 ## Open questions
 
 - What does production run today (`DISABLE_FIREJAIL`, `SANDBOX_RUNTIME`), and can its host run
@@ -327,4 +343,8 @@ a product that was not run here is marked "documentation".
 - Does each deployment with a compose file of its own run Docker Engine 28.0 or later, and has it moved
   to the boundary of D15 (T029)?
 - Which network should the computer shell get once the coding agent's egress proxy exists (T028), and
-  which credential should the sandbox hold in place of the admin key (T027)?
+  which credential should the sandbox hold in place of the admin key (T027)? Answered (2026-12-27): `SANDBOX_SERVICE_KEY`, a shared secret, not an API key in the database, so that no route but the internal sandbox ones can accept it.
+- Answered (T052, 2026-12-26): this context owns what one owner holds at a time, with defaults an
+  operator may replace (8 programs, 4 computer shells, 10 GiB of saved run workspaces; INV-SBX-16).
+  Are those the right numbers for the hosted deployment, and does the host need a bound over all
+  owners together?

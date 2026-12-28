@@ -31,13 +31,13 @@ python-multipart
 pydantic
 # Fix: JWT Authentication
 python-jose[cryptography]
-# Fix: Pin bcrypt to 3.2.0
 passlib[bcrypt]
-bcrypt==3.2.0
+# The hashing and the schema of the API image, whose database this image shares.
+bcrypt==4.0.1
 
 # --- Internal Dependencies ---
-projectdavid-common>=0.64.1
-projectdavid-orm>=1.8.1
+projectdavid-common==0.85.0
+projectdavid-orm==1.27.0
 projectdavid-services>=1.5.0,<2
 
 # --- DB ---

@@ -11,7 +11,7 @@ from projectdavid_orm.projectdavid_orm.base import Base
 from sqlalchemy.engine import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from src.api.entities_api.models.models import Scratchpad, Thread, User
+from src.api.entities_api.models.models import AccountErasure, Scratchpad, Thread, User
 from src.api.entities_api.services.scratchpad_resource_service import (
     ScratchpadResourceService,
 )
@@ -44,6 +44,7 @@ def session_factory() -> Iterator[sessionmaker]:
         engine,
         tables=[
             User.__table__,
+            AccountErasure.__table__,
             Thread.__table__,
             Scratchpad.__table__,
         ],

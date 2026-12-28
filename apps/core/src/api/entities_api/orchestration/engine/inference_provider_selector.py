@@ -7,15 +7,13 @@ from projectdavid_common.utilities.logging_service import LoggingUtility
 
 from src.api.entities_api.orchestration.engine.inference_arbiter import InferenceArbiter
 from src.api.entities_api.orchestration.handlers.bedrock_handler import BedrockHandler
-from src.api.entities_api.orchestration.handlers.deep_seek_handler import (
-    DeepseekHandler,
-)
 from src.api.entities_api.orchestration.handlers.hb_handler import HyperbolicHandler
 from src.api.entities_api.orchestration.handlers.ollama_handler import OllamaHandler
 from src.api.entities_api.orchestration.handlers.together_handler import (
     TogetherAIHandler,
 )
 from src.api.entities_api.orchestration.handlers.vllm_handler import VllmHandler
+from src.api.entities_api.services.unserved_models import unserved_reason
 
 # TODO: Migrate workers to Mixin architecture
 # from src.api.entities_api.inference.azure.azure_handler import AzureHandler
@@ -35,7 +33,6 @@ TOP_LEVEL_ROUTING_MAP: dict[str, Type[Any]] = {
     "together-ai/": TogetherAIHandler,
     "ollama/": OllamaHandler,
     "vllm/": VllmHandler,
-    "deepseek-ai/": DeepseekHandler,
     "bedrock/": BedrockHandler,
     # "azure/": AzureHandler,
     # "groq": GroqHandler,
@@ -95,17 +92,10 @@ class InferenceProviderSelector:
         """
         model_id_lookup = model_id.lower().strip()
 
-        if (
-            model_id_lookup.startswith("deepseek-ai/")
-            and model_id_lookup != "deepseek-ai/deepseek-flash"
-        ):
-            raise ValueError("Unsupported DeepSeek model identifier")
+        if refused := unserved_reason(model_id):
+            raise ValueError(refused)
 
-        api_model_name = (
-            "deepseek-flash"
-            if model_id_lookup == "deepseek-ai/deepseek-flash"
-            else self.MODEL_MAP.get(model_id, model_id)
-        )
+        api_model_name = self.MODEL_MAP.get(model_id, model_id)
         if model_id_lookup.startswith("bedrock/"):
             api_model_name = translate_model_id(model_id)
         selected_general_class: Type[Any] | None = None

@@ -22,6 +22,7 @@ from src.api.entities_api.clients.platform_tool_billing_bridge import (
     ToolAdmissionReceipt,
 )
 from src.api.entities_api.dependencies import get_api_key, get_db
+from src.api.entities_api.models.models import AccountErasure, User
 from src.api.entities_api.orchestration.mixins.file_search_mixin import FileSearchMixin
 from src.api.entities_api.routers.tool_invocations_router import (
     router as tool_invocations_router,
@@ -39,7 +40,12 @@ def sqlite_session_factory(tmp_path):
     meta = sa.MetaData()
     tool_invocation_attempts_table(meta)
     meta.create_all(engine)
+    # A pending row is written only for an owner who is not being erased.
+    User.__table__.create(engine)
+    AccountErasure.__table__.create(engine)
     factory = sessionmaker(bind=engine, future=True)
+    with factory() as db, db.begin():
+        db.add(User(id="user_1", email_verified=False, is_admin=False))
     yield factory
     engine.dispose()
 

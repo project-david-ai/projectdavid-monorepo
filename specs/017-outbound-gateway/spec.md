@@ -13,7 +13,10 @@ repository ships, the governed deployment of every service of the API's image, a
 The rules that [contracts/proposed-invariants.md](contracts/proposed-invariants.md) proposed are
 catalogued with their tests and required mutants (principle VIII), and the gaps that it proposed
 (`PG-03` to `PG-08`) are `GAP-59` to `GAP-64`, all closed. What the build changed from the design,
-and why, is in [research.md](research.md), section 11; the measurements are in section 10.
+and why, is in [research.md](research.md), section 11; the measurements are in section 10. Rechecked
+on 2026-12-26 against `dev` at e0e16e4: what a caller reads when a bound refuses a tunnel, and what
+the record says of refusals over a bound, did not keep FR-012 and FR-015 ([tasks.md](tasks.md),
+Phase 2); the first is closed (GAP-197, 2026-12-26).
 
 **Input**: Two questions. First, fill the gap that ordinary agent Runs leave: their outbound
 connections (MCP servers, web reads, favicons) leave Core directly, guarded only by Core's
@@ -181,7 +184,9 @@ is missing or differs; the migration plan's checks are commands that read only.
    an unprivileged user with no capability, read-only, with only its own settings.
 2. **Given** a deployment whose compose file has no plane, **When** it upgrades Core, **Then** web
    reads and MCP calls fail closed with today's texts for an unreachable destination, the log names
-   the cause at start and once a minute, and nothing else of Core changes.
+   the cause (`agent egress plane unreachable`) from the first connection that fails, at most once a
+   minute, and nothing else of Core changes. At start Core checks that its clients can take the
+   plane's backend, not that the socket exists.
 3. **Given** the governed deployment tool, **When** it deploys a version, **Then** it replaces the pin
    of every service that runs a Core image, recreates the plane with the API, and checks the plane's
    health with the others.
@@ -209,7 +214,7 @@ fields, and a canary path, header and body never appear in the captured logs.
 
 1. **Given** one owner holds the most tunnels allowed at once, **When** their Run opens another,
    **Then** it is refused with `bound`, the web read or MCP call reports the fixed text for a bound,
-   and another owner's tunnel opens.
+   and another owner's tunnel opens (INV-GWY-04; GAP-197, closed 2026-12-26).
 2. **Given** an MCP server that streams without end, **When** the tunnel passes its byte bound or
    its lifetime, **Then** the plane cuts it, records `cut`, and Core's MCP client sees a closed
    connection, as for a server that hung up.
@@ -248,7 +253,8 @@ at all: model providers, the billing service and the git host's API are reached 
 operator plane that lets only the destinations that the operator configured through. An MCP-aware
 plane would let a client that the platform does not trust (a coding session, an external agent)
 call an owner's MCP tools without ever holding their credential, with the plane injecting it, as
-AgentCore's gateway and Claude Code's GitHub proxy do for their targets.
+AgentCore's gateway and Claude Code's GitHub proxy do for their targets. A design of the closed
+API, not built: [closed-api-design.md](closed-api-design.md).
 
 **Why this priority**: neither has a client that needs it today. A closed API needs the network of
 Core's API, the router and the web server to be laid out again; an MCP-aware plane is needed only
@@ -270,6 +276,8 @@ once an untrusted client calls MCP tools.
   the plane refuses to start when a listed network contains its own address (research D7).
 - SearxNG's engines change (an engine added in its settings): its hosts are refused until the
   operator adds them to `AGENT_EGRESS_SEARCH_HOSTS`; the record names each refused host.
+- A burst of refusals over a bound: one record line a second carries `count`; the lines of the
+  burst's other refusals are not written (FR-015).
 - IPv6: the plane refuses what Core's policy refuses; its real-kernel proof uses IPv4 tables (as
   the coding proxy's does), and the build adds an IPv6 check where the runner supports it.
 - A plain `http://` page: it is tunnelled like any other connection; the plane forwards bytes to
@@ -283,7 +291,8 @@ once an untrusted client calls MCP tools.
 
 - **FR-001**: In gateway mode, every connection of Core whose destination a tenant or a model can
   influence (MCP calls and discovery, web reads with their redirects and the page's own requests,
-  the SERP read, favicons) MUST be opened as a tunnel through the agent egress plane's socket, to
+  favicons) MUST be opened as a tunnel through the
+  agent egress plane's socket, to
   the address that Core's policy pinned, after Core's policy, which is unchanged (`INV-GWY-01`).
 - **FR-002**: The modules of Core that open outbound clients MUST be a closed list, each entry
   naming its destination class (the plane; a fixed service of the stack; an endpoint the operator
@@ -324,12 +333,18 @@ once an untrusted client calls MCP tools.
   pins is missing or ambiguous.
 - **FR-012**: Refusals of the plane MUST reach callers as the classes that Core's policy raises
   today, so that every route keeps its status and every model-facing text stays fixed; a bound
-  is the only new text.
+  is the only new text. The plane's client raises `OutboundBoundReached`, a kind of
+  `OutboundPolicyError`, and a web read and an MCP call each give the model one fixed text for it
+  (INV-GWY-04; GAP-197, closed 2026-12-26).
 - **FR-013**: The migration plan MUST give a deployment that runs a compose file of its own the
   exact change, the read-only checks, the rollback and the credential to rotate (constitution,
   development workflow).
 - **FR-014**: Ordinary chat, the coding proxies' behaviour, every route's status codes and the SDK
   MUST be unchanged; only the network path of the listed connections changes.
+- **FR-015** (from dev at e0e16e4): Refusals over a bound MUST be written at most once a second with
+  the number that the line stands for (`INV-GWY-04`), and a line MUST NOT count one owner's refusals
+  under another owner's name, nor MUST the count of the last refusals of a burst be lost
+  (GAP-231, closed 2026-12-27).
 
 ### Key Entities *(include if feature involves data)*
 

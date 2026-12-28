@@ -675,8 +675,8 @@ server, the last in plan mode too (INV-COD-50, section 13):
    the same reply are refused with that text too, and nobody is asked about them. What the model asks for once it
    has read that the shell is new, in this text or in the answer to a view, is for the new shell and runs there,
    and so is the first command of a Run. Text typed into a command counts as a command. A new start of the shell
-   (`reset`), the file editor, whose paths are absolute, and the platform's own run of the tests need no shell of
-   before. In build mode nobody decides between two calls: a command runs in the session that there is, and its
+   (`reset`), the file editor, whose paths are absolute, and the platform's own calls before a Run ends need no
+   shell of before. In build mode nobody decides between two calls: a command runs in the session that there is, and its
    answer says when that one is new (section 3).
 
    Within the session the guest holds the same line (T183, research E118): it types no approved command in a
@@ -874,7 +874,8 @@ is a Run of its own that searches and reads the Run's workspace and answers with
    number (no client writes that key, INV-AUT-03). Each explorer runs through Core's own `POST
    /v1/completions`, streamed, with the owner's key and the Run's provider credential (a managed
    model sends none, a registered key goes by its id), so that it is admitted, billed and recorded
-   like any other Run of its owner. The explorers run in parallel, each for at most the operator's
+   like any other Run of its owner. It asks for no reasoning effort, so the model's default applies
+   (spec.md, FR-114). The explorers run in parallel, each for at most the operator's
    time.
 5. Core admits an explorer's call only while the Run is in progress and the call is open, and only
    for an explorer of a Run of the same owner that declares explorers in the same environment, whose

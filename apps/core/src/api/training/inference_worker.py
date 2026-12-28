@@ -403,11 +403,13 @@ class VLLMDeployment:
         enforce_eager: bool = False,  # True = disable CUDA graphs (slower but useful for OOM debugging)
         limit_mm_per_prompt: dict = None,  # e.g. {"image": 2, "video": 0} — caps vision token counts per request
         mm_processor_kwargs: dict = None,  # e.g. {"min_pixels": 784, "max_pixels": 50176} — overrides family registry
+        deployment_id: str = None,
     ):
         from vllm import AsyncEngineArgs, AsyncLLMEngine
         from vllm.lora.request import LoRARequest
 
         self.model_endpoint = model_endpoint
+        self.deployment_id = deployment_id
         self.lora_modules = lora_modules or {}
         self._mm_processor_kwargs_override = mm_processor_kwargs or {}
 
@@ -538,6 +540,16 @@ class VLLMDeployment:
 
         log.info("✅ VLLMDeployment ready — model=%s", model_endpoint)
 
+    def _adapter_for(self, model_name):
+        """The LoRA request that ``model_name`` asks for, or None for the base model."""
+        name = str(model_name).removeprefix("vllm/")
+        adapter = self._lora_requests.get(name)
+        if adapter is None and len(self._lora_requests) == 1:
+            dep = getattr(self, "deployment_id", None)
+            if dep and name in (dep, _deployment_name(dep)):
+                adapter = next(iter(self._lora_requests.values()))
+        return adapter
+
     async def __call__(self, request):
         """
         Handle raw completions requests from the Sovereign Forge path.
@@ -550,10 +562,10 @@ class VLLMDeployment:
             choices[0].text   ← delta text
         This matches what _http_stream in VLLMRawStream expects.
 
-        LoRA lookup: the model field may be either the fine_tuned_model_id
-        (ftm_...) or the deployment ID (vllm_dep_...). If no matching LoRA
-        request is found by name and exactly one adapter is loaded, the
-        loaded adapter is used automatically.
+        LoRA lookup: an adapter is served only under its own id, the
+        fine_tuned_model_id (ftm_...), or under this deployment's id (dep_... or
+        vllm_dep_...). Any other name, the base model's included, gets the base
+        model (INV-TRN-03).
         """
         import json as _json
 
@@ -582,15 +594,7 @@ class VLLMDeployment:
             max_tokens=max_tokens,
         )
 
-        lora_request = self._lora_requests.get(model_name)
-        if lora_request is None and len(self._lora_requests) == 1:
-            lora_request = next(iter(self._lora_requests.values()))
-            log.debug(
-                "VLLMDeployment: model field '%s' did not match a LoRA key — "
-                "using sole loaded adapter '%s'.",
-                model_name,
-                next(iter(self._lora_requests.keys())),
-            )
+        lora_request = self._adapter_for(model_name)
 
         request_id = f"req_{int(time.time() * 1000)}"
 
@@ -802,6 +806,17 @@ class InferenceReconciler:
             .all()
         )
 
+    def _cancel_deleted_models(self, db: Session) -> None:
+        """Take down what serves a model that is deleted or gone, however that came about
+        (INV-TRN-03)."""
+        from projectdavid_common.schemas.enums import StatusEnum
+
+        for dep in self._get_pending_deployments(db):
+            model = dep.fine_tuned_model
+            if dep.fine_tuned_model_id and (model is None or model.deleted_at):
+                dep.status = StatusEnum.cancelling
+        db.commit()
+
     def _get_cancelling_deployments(self, db: Session) -> list:
         from projectdavid_common.schemas.enums import StatusEnum
 
@@ -956,6 +971,7 @@ class InferenceReconciler:
             max_num_seqs=max_num_seqs,
             max_num_batched_tokens=max_num_batched_tokens,
             lora_modules=lora_modules,
+            deployment_id=dep.id,
             max_lora_rank=max_lora_rank,
             quantization=quantization,
             dtype=dtype,
@@ -1070,6 +1086,7 @@ class InferenceReconciler:
             # -----------------------------------------------------------------
             # Phase 1 — explicit cancellation always wins.
             # -----------------------------------------------------------------
+            self._cancel_deleted_models(db)
             cancelling = self._get_cancelling_deployments(db)
             applications = self._get_serve_applications()
             if applications is None:

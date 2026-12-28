@@ -11,7 +11,7 @@ A service of the stack, `agent-egress`, that runs Core's API image with its own 
 two kinds of tunnels:
 
 - Core's: every connection of Core whose destination a tenant or a model chooses (MCP calls and
-  discovery, web reads and every request of a page, the SERP read, favicons), on `core.sock`;
+  discovery, web reads and every request of a page, favicons), on `core.sock`;
 - SearxNG's: every request of the metasearch service to its engines, on `search.sock`, through the
   relay in SearxNG's namespace ([network-placement.md](network-placement.md)).
 
@@ -70,12 +70,13 @@ and never sends a byte of its own into the tunnel after its answer.
 | `200 Connection established`, then bytes both ways | checked, bounded and connected | (the connection proceeds) |
 | `400` with `Gateway-Refusal: bad_request` | a malformed head | `OutboundPolicyError` with today's text for a refused destination |
 | `403` with `Gateway-Refusal: not_permitted` | an address, origin or port that the purpose does not allow | `OutboundPolicyError` with today's text for a refused destination |
-| `429` with `Gateway-Refusal: bound` | a bound reached | `OutboundPolicyError("The outbound gateway's limits were reached.")` |
+| `429` with `Gateway-Refusal: bound` | a bound reached | `OutboundBoundReached("The outbound gateway's limits were reached.")`, a kind of `OutboundPolicyError` |
 | `502` with `Gateway-Refusal: unreachable` | the connection was refused or reset | the HTTP client's connection error, as for an unreachable server today |
 | `504` with `Gateway-Refusal: timeout` | no connection within 10 seconds | the HTTP client's connect timeout, as today |
 
 A tunnel that a bound cuts closes both sides; Core's client sees a closed connection, as from a
-server that hung up.
+server that hung up. A model reads of a bound in one fixed text, by a web read and by an MCP call
+(INV-GWY-04).
 
 ## 4. SearxNG's socket (`search.sock`)
 
@@ -121,7 +122,11 @@ One JSON line per tunnel on the plane's standard output, when the tunnel ends or
 
 Never a path, a query, a header value other than the head's own fields, a body or a bearer token.
 The host is the origin's host name that Core sent (for search, the target name), cut to 253
-characters; the plane does not use it to decide anything for Core's tunnels.
+characters; the plane does not use it to decide anything for Core's tunnels. Refusals with the
+outcome `bound` are counted for each socket, owner and Run (`INV-GWY-04`): each of those writes at
+most one line a second, which carries `count`, the number it stands for (absent for one), and the
+host of the last of them. A count that is still pending is written when the second has passed, and
+when the plane stops.
 
 ## 7. Core's side (`INV-GWY-01`)
 

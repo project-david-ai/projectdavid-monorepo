@@ -256,8 +256,8 @@ mutants:
     invariant: INV-COD-04
     file: apps/core/src/api/entities_api/routers/workspaces_router.py
     edits:
-      - find: "            created = coding_workspaces.create(owner_id, thread_id)\n            _unbind(db, thread_id)\n"
-        replace: "            created = coding_workspaces.create(owner_id, thread_id)\n"
+      - find: "            _outlived(db, owner_id, thread_id)\n            _unbind(db, thread_id)\n"
+        replace: "            _outlived(db, owner_id, thread_id)\n"
     tests: [test_coding_git.py::test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_their_owner]
     rationale: "An empty workspace that replaces a clone keeps the clone's binding."
 
@@ -2578,8 +2578,8 @@ mutants:
     invariant: INV-COD-26
     file: apps/core/src/api/entities_api/routers/workspaces_router.py
     edits:
-      - find: "            host=config.host.host,\n"
-        replace: ""
+      - find: "            socket=socket,\n            host=config.host.host,\n"
+        replace: "            socket=socket,\n"
     tests: [test_coding_git.py::test_links_and_bindings_count_only_on_the_deployments_own_git_host]
     rationale: "A workspace's clone is not told the deployment's host."
 
@@ -3837,7 +3837,7 @@ mutants:
     invariant: INV-INF-16
     file: apps/core/src/api/entities_api/services/anthropic_messages_service.py
     edits:
-      - find: "    return _EFFORTS[effort]\n"
+      - find: "    return effort\n"
         replace: "    return None\n"
     tests: [test_openai_compat.py::test_everything_a_message_accepts_without_applying_is_named]
     rationale: The effort a caller asks for never reaches a model that takes one.
@@ -4316,8 +4316,8 @@ mutants:
     invariant: PI-21
     file: apps/core/src/api/entities_api/services/coding_frames.py
     edits:
-      - find: "        except RedisError:\n            raise HTTPException(status_code=503, detail=TEXT_UNAVAILABLE) from None\n    except BaseException:\n"
-        replace: "        except RedisError:\n            pass\n    except BaseException:\n"
+      - find: "        except RedisError:\n            raise HTTPException(status_code=503, detail=TEXT_UNAVAILABLE) from None\n"
+        replace: "        except RedisError:\n            pass\n"
     tests: [test_coding_agent.py::test_only_a_streamed_coding_run_keeps_running_and_any_other_is_cancelled_when_its_stream_closes]
     rationale: "A Run keeps running without a buffer: when its stream closes, its owner can follow nothing of it."
 
@@ -5518,7 +5518,7 @@ mutants:
     invariant: INV-COD-01
     file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
     edits:
-      - find: "            elif name == coding_explore.TOOL and coding_explore.declared(\n                getattr(self, \"_coding\", None)\n            ):\n"
+      - find: "            elif name == coding_explore.TOOL and routed_on_condition(\n                name, coding, allowed_platform_tool_names\n            ):\n"
         replace: "            elif name == coding_explore.TOOL:\n"
     tests: [test_coding_agent.py::test_a_run_that_does_not_declare_explorers_runs_none]
     rationale: "A Run that does not declare explorers runs the platform's explore handler."

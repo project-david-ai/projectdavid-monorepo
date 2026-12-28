@@ -15,6 +15,17 @@ class OutboundPolicyError(RuntimeError):
     """A destination could not be safely authorized."""
 
 
+class OutboundBoundReached(OutboundPolicyError):
+    """A bound of the egress plane was reached (spec 017): nothing was judged of the
+    destination."""
+
+
+#: What a model is told of a bound: nothing of the address, or of whose bound it was.
+BOUND_TEXT = (
+    "The platform's limit on outbound connections was reached. Try again later."
+)
+
+
 class DestinationUnresolved(OutboundPolicyError):
     """The name did not resolve: no address was found, so none was refused."""
 

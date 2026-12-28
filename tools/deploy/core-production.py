@@ -115,6 +115,64 @@ def config():
     return json.loads(compose('config', '--format', 'json'))
 
 
+SUPERVISOR_CAPABILITIES = frozenset({'DAC_OVERRIDE', 'KILL', 'SETGID', 'SETUID'})
+
+
+def sandbox_boundary(model, unresolved):
+    """What the sandbox's container boundary lacks in the effective configuration (spec 013,
+    INV-SBX-11): names of controls and services only, never a value, for the configuration holds
+    credentials. ``unresolved`` is the configuration with its ``env_file`` entries kept, or None
+    where Compose cannot give it."""
+    services = model.get('services') or {}
+    sandbox = services.get('sandbox') or {}
+    missing = []
+    networks = sorted(sandbox.get('networks') or {})
+    if not networks or sandbox.get('network_mode'):
+        missing.append('the sandbox has no network of its own')
+    for name in networks:
+        network = (model.get('networks') or {}).get(name) or {}
+        if not network.get('internal'):
+            missing.append(f'network {name} is not internal')
+        options = network.get('driver_opts') or {}
+        families = ('ipv4', 'ipv6') if network.get('enable_ipv6') else ('ipv4',)
+        if any(options.get(f'com.docker.network.bridge.gateway_mode_{family}') != 'isolated'
+               for family in families):
+            missing.append(f'network {name} has no isolated gateway mode')
+        others = sorted(other for other, service in services.items()
+                        if other not in ('sandbox', 'api') and name in (service.get('networks') or {}))
+        if others:
+            missing.append(f'network {name} is shared with ' + ', '.join(others))
+    if sandbox.get('privileged'):
+        missing.append('the sandbox is privileged')
+    # Every capability dropped but the four of the image's supervisor (INV-SBX-09).
+    dropped = 'ALL' in (sandbox.get('cap_drop') or [])
+    if not dropped:
+        missing.append("the sandbox keeps Docker's default capabilities")
+    if set(sandbox.get('cap_add') or []) - (SUPERVISOR_CAPABILITIES if dropped else set()):
+        missing.append('the sandbox has added capabilities')
+    for key, what in (('devices', 'the sandbox has devices'),
+                      ('device_cgroup_rules', 'the sandbox has device rules'),
+                      ('ports', 'the sandbox publishes ports')):
+        if sandbox.get(key):
+            missing.append(what)
+    if unresolved is None:
+        missing.append('env_file could not be checked')
+    elif ((unresolved.get('services') or {}).get('sandbox') or {}).get('env_file'):
+        missing.append('the sandbox reads an env_file')
+    return missing
+
+
+def report_sandbox_boundary(model):
+    """Say what the sandbox's boundary lacks. It does not stop a deployment: a deployment changes
+    image pins only, and whether the boundary is required is the maintainer's decision."""
+    try:
+        unresolved = json.loads(compose('config', '--format', 'json', '--no-env-resolution'))
+    except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+        unresolved = None
+    for what in sandbox_boundary(model, unresolved) or ['nothing missing']:
+        print(f'Sandbox boundary: {what}', flush=True)
+
+
 def atomic_write(path, data):
     info = path.stat()
     if not stat.S_ISREG(info.st_mode) or path.is_symlink():
@@ -248,6 +306,7 @@ def deploy(version, digests, apply=False):
     before = config()
     validate_platform_storage(before)
     validate_workload_identity(before)
+    report_sandbox_boundary(before)
     others = companions(before)
     proposed = replace_images(original.decode(), target, others).encode()
     moving = SERVICES + others

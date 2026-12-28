@@ -67,8 +67,74 @@ this mismatch automatically before any action is taken.
 
 ---
 
+## Upgrading to this release
+
+Read these before `pdavid --mode up --force-recreate`.
+
+**Ports.** MySQL (3307, 3308), Redis (6379), Ray Serve (8002), the Ray dashboard (8265), the Ray
+client port (10001) and Ollama (11434) are published on 127.0.0.1 only, and the shipped proxy no
+longer serves Ray or Jaeger. From another machine, use an SSH tunnel
+(`ssh -L 8265:127.0.0.1:8265 <host>`). Before a GPU node joins the Ray cluster, set
+`RAY_BIND_ADDRESS` in `.env` to the head's private address. Redis now asks for a password and
+Qdrant for a key; `pdavid` writes both into `.env`.
+
+**Limits.** These are new. Set the variable in `.env` to change one.
+
+| Limit | Variable | Default | Beyond it |
+|---|---|---|---|
+| One upload | `FILE_MAX_UPLOAD_BYTES` | 500 MiB | 413 |
+| Files of one user | `FILE_MAX_COUNT_PER_OWNER` | 10,000 | 409 |
+| Bytes of one user's files | `FILE_MAX_BYTES_PER_OWNER` | 10 GiB | 409 |
+| A file sent as base64 | `FILE_BASE64_MAX_BYTES` | 100 MiB | 413: use a download link |
+| Vector stores of one user | `VECTOR_STORE_MAX_PER_OWNER` | 100 | 409 |
+| Stores one file search names | `FILE_SEARCH_MAX_STORES` | 10 | 422; an existing Assistant with more gets no file search |
+| Messages in one page | (fixed) | 1,000 | 422 |
+| A training dataset file | `TRAINING_MAX_DATASET_BYTES`, `TRAINING_MAX_DATASET_RECORDS` | 100 MiB, 500,000 records | refused |
+| One user's unfinished training jobs, preparations | `TRAINING_MAX_UNFINISHED_JOBS`, `TRAINING_MAX_PREPARATIONS` | 10, 2 | 429 |
+
+A user who is already over the file limits can upload nothing until they are under them. A deleted
+file counts until it is destroyed, 48 hours later by default (`SOFT_DELETE_GRACE_HOURS`).
+
+**Runs.**
+- A Run's `temperature`, `top_p`, `max_completion_tokens` and vector stores are now applied. A
+  `tool_choice`, `response_format`, `truncation_strategy` or `max_prompt_tokens` that Core cannot
+  apply is refused with 422. What older SDKs send by themselves (`temperature` 1.0, `top_p` 1.0,
+  `tool_choice` `none`, `max_completion_tokens` 1000, `max_prompt_tokens` 500) is read as not set.
+- A Run takes at most 200 turns over all the requests that continue it.
+- Deep research fails with a message on vLLM, NVIDIA and ServiceNow models.
+
+**Accounts and data.**
+- Provisioning an administrator's account (`POST /v1/admin/users/provision`) is refused with 409.
+- A thread or Assistant from before owners were recorded gets one only where it has a single user
+  and no account was ever erased. The others can be managed by nobody until you assign an owner,
+  after checking who it belongs to:
+
+  ```sql
+  SELECT id FROM threads WHERE owner_id IS NULL;
+  SELECT id FROM assistants WHERE owner_id IS NULL;
+  UPDATE threads SET owner_id = '<user id>' WHERE id = '<thread id>';
+  ```
+- An account erasure now removes every version of the account's files on a versioned S3 bucket.
+  The storage role needs `s3:ListBucketVersions` and `s3:DeleteObjectVersion` for that, or the
+  erasure answers 503 (the storage guide's policy has both). To keep versions, set
+  `STORAGE_S3_HARD_DELETE_VERSIONS=false`.
+
+**Training.** Let running jobs and dataset preparations finish first. The new release marks a job
+failed when its worker reports nothing for five minutes, and an earlier worker reports nothing.
+
+---
+
 ## Data Safety
 
 Neither update path touches your data volumes. The only action that affects
-data is `pdavid --nuke`, which requires explicit interactive confirmation
-and should never be part of a routine update.
+data is `pdavid --nuke`, which requires explicit interactive confirmation,
+removes this stack's containers, volumes and images and nothing else on the
+host, and should never be part of a routine update.
+
+Uploads that an earlier release stored on the shared path (`STORAGE_BACKEND=local`) are readable
+by the API alone, so their indexing fails. Make them readable by the API's group once, then add
+the files to their vector stores again:
+
+```bash
+sudo chmod -R g+rX <runtime directory>/shared_data
+```

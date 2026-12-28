@@ -93,6 +93,8 @@ RUN_STALLED = (
 RUN_ALREADY_EXECUTING = (
     "This run is already being executed by another worker. Try again in a moment."
 )
+# The reply of a Run that was cancelled while it was answered without a stream.
+RUN_CANCELLED = "The run was cancelled."
 # The error frame of a stream whose Run was taken over by a newer attempt (INV-HRN-08).
 RUN_SUPERSEDED = (
     "This run is now executed by another worker, so this stream was closed."
@@ -106,6 +108,7 @@ ACTION_OUTCOME_UNKNOWN = (
 )
 # Stored in Run.last_error when a coding Run's system message, task, request and newest exchange
 # no longer fit the model's window: no call is sent (spec 016 phase 3, INV-COD-13).
+RESEARCH_NOT_AVAILABLE = "Deep research is not available on this model."
 CONTEXT_EXHAUSTED = "The conversation no longer fits the model's context."
 # Stored in Run.last_error when a coding Run went in circles: its last steps made only calls that
 # had been made, with the same results, and no further call is sent (spec 016, INV-COD-54).
@@ -164,9 +167,10 @@ class OutputLimitExceeded(SafeError):
 
     code = "output_limit_exceeded"
 
-    def __init__(self):
+    def __init__(self, public_message: Optional[str] = None):
         super().__init__(
-            "The model reached its output token limit before completing the answer."
+            public_message
+            or "The model reached its output token limit before completing the answer."
         )
 
 
@@ -175,8 +179,10 @@ class ContextWindowExceeded(SafeError):
 
     code = "context_window_exceeded"
 
-    def __init__(self):
-        super().__init__("This conversation exceeds the model's context window.")
+    def __init__(self, public_message: Optional[str] = None):
+        super().__init__(
+            public_message or "This conversation exceeds the model's context window."
+        )
 
 
 class ProviderConfigError(SafeError):
@@ -201,15 +207,11 @@ TERMINAL_ERROR_CODES = frozenset(
 
 
 def terminal_error_code(exc: BaseException) -> Optional[str]:
-    """Return an allowlisted terminal error code without exposing raw exception text."""
+    """The code of a failure whose type says what failed (spec 005 FR-025), never read off the
+    words of an exception: they may be a server's, and a server may write anything."""
     code = getattr(exc, "code", None)
     if isinstance(exc, SafeError) and code in TERMINAL_ERROR_CODES:
         return code
-    text = str(exc).lower()
-    if "(length)" in text or "max_output_tokens" in text or "max_tokens" in text:
-        return "output_limit_exceeded"
-    if "context_window" in text or "context window" in text or "model_length" in text:
-        return "context_window_exceeded"
     return None
 
 

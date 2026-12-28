@@ -70,7 +70,10 @@ class UserService:
             get_storage_backend,
         )
 
-        from src.api.entities_api.services.storage_erasure import purge_through_service
+        from src.api.entities_api.services.storage_erasure import (
+            erase_object,
+            purge_through_service,
+        )
 
         storage_rows = (
             db.query(FileStorage)
@@ -119,7 +122,7 @@ class UserService:
                 backend = get_storage_backend(storage_system)
                 for path in paths:
                     if not purge_through_service(backend, path):
-                        backend.delete(path, missing_ok=True)
+                        erase_object(backend, path)
             except Exception:
                 raise HTTPException(
                     503, "Physical file erasure is incomplete; retry required."

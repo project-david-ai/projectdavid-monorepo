@@ -1125,16 +1125,13 @@ def test_nothing_stores_or_reads_the_webhook_fields_an_assistant_accepts(code_ro
             count = len(re.findall(r"\bwebhook_(?:url|secret)\b", text))
             if count:
                 mentions[relative.as_posix()] = count
-    # The schemas accept the two fields (an Assistant is created with them) and nothing else
-    # names them: no row, no sender, no signature. A sender that is added must send only where
-    # the outbound network policy allows (constitution VI) and must change this proof with it.
-    assert set(mentions) == {
-        "packages/common/src/projectdavid_common/schemas/assistants_schema.py"
+    # No schema has the two fields any more; the only code that names them refuses them
+    # (INV-AGT-07): no row, no sender, no signature. A sender that is added must send only
+    # where the outbound network policy allows (constitution VI) and must change this proof.
+    assert mentions == {
+        "packages/common/src/projectdavid_common/schemas/assistants_schema.py": 2,
+        "apps/core/src/api/entities_api/services/assistants_service.py": 2,
     }
-    assert (
-        mentions["packages/common/src/projectdavid_common/schemas/assistants_schema.py"]
-        == 5
-    )
 
 
 # --- INV-AUT-20: the audit of old Run metadata only reads --------------------------------------------------
@@ -1347,8 +1344,8 @@ def test_nothing_attaches_a_vector_store_to_an_assistant_without_the_owners_chec
     ):
         assert not hasattr(VectorStoreDBService, name), name
 
-    # the one place that sets what an Assistant answers with reads the owner's stores only
-    # (proved above); no other production code changes the list
+    # an update takes no store list (proved above); the only statement left that touches
+    # the name empties it when an Assistant is deleted
     writers = sorted(
         path.relative_to(code_root).as_posix()
         for path in (code_root / "apps/core/src").rglob("*.py")

@@ -12,6 +12,7 @@ from .association_reconciliation import lock_active_store
 from .embeddings import VECTOR_SIZE, EmbeddingRuntime
 from .lifecycle import IngestionConflict
 from .query_client import MAX_QUERY_LENGTH, encode_query
+from .storage_entitlement import require_read
 from .visibility import query_visible_store, store_identity
 
 
@@ -40,6 +41,7 @@ def query_text_store(
     data: TextSearch,
     expected_collection=None,
     session_factory=SessionLocal,
+    encoded=None,
 ):
     """Authorize before encoding, release locks, then reauthorize before read.
 
@@ -48,6 +50,7 @@ def query_text_store(
     """
     with session_factory.begin() as db:
         store = lock_active_store(db, owner_id, store_id)
+        require_read(db, owner_id)  # before the encoder works for nothing
         identity = store_identity(store)
         collection_name, model, size, distance = identity
         if expected_collection is not None and collection_name != expected_collection:
@@ -68,9 +71,15 @@ def query_text_store(
                 status_code=503, detail="Unsupported store embedding model."
             ) from None
 
-    vector = encode_query(
-        owner_id=owner_id, embedding_model=model, text=data.query_text
-    )
+    # ``encoded`` keeps the vector of this query by model for a caller that searches several
+    # stores of one owner: they cost one turn of the encoder.
+    vector = None if encoded is None else encoded.get(model)
+    if vector is None:
+        vector = encode_query(
+            owner_id=owner_id, embedding_model=model, text=data.query_text
+        )
+        if encoded is not None:
+            encoded[model] = vector
     return query_visible_store(
         manager,
         owner_id=owner_id,

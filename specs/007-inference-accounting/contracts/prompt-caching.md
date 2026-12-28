@@ -78,7 +78,7 @@ a clock by the hour with cuts in steps (section 4), and whether a report of cach
 | Model | `prompt_reuse` | What is known | Does it save money |
 |---|---|---|---|
 | Ergo 1.0 (`global`, `us`) | yes | implicit and explicit caching, a price for reads and one for writes ([card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)) | yes |
-| Kimi K3.1 Pro | yes | the same ([card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3-1-highspeed.html)) | yes |
+| Kimi K3.1 | yes | the same ([card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3-1-highspeed.html)) | yes |
 | Kimi K3 | yes | the same ([card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html)) | yes |
 | GPT-OSS 120B and 20B | yes | no caching on the card ([120B](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-oss-120b.html)) and no price for it, but Core settles a call whose usage reports cached tokens, so its requests are marked | no: the billing service charges a cached token like any other |
 | Qwen3 Coder Next, Qwen3 Next, Qwen3 VL | no | no caching on the card ([Coder Next](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-qwen-qwen3-coder-next.html)), and no price for it | no: every call pays for its whole prompt |
@@ -111,11 +111,13 @@ nothing before it. Kimi's worker, as that release built it, says in its place wh
 second (`Run started at: ...`): the calls of a Run go on from one another, and a chat's next Run goes on
 from the instructions and tools. A Kimi request also names a cache point after the instructions, in the
 explicit mode, unless `BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE` is set to anything but `true` (on by default since
-2026-12-26); the owner's mark (section 5) stands before it. AWS says of open-weight models that in the explicit
-mode only what stands up to a cache point is stored
+2026-12-26); the owner's mark (section 5) stands before it. A research Run's final call, and a context
+that does not begin with a system message that holds text, name none. AWS says of open-weight models that
+in the explicit mode only what stands up to a cache point is stored
 ([prompt caching](https://aws.amazon.com/blogs/machine-learning/use-prompt-caching-with-open-weight-models-on-amazon-bedrock/)),
 so with the switch on a Run's history is not stored by these requests. What that costs on Kimi has not been
-measured.
+measured. Whether to go back to the implicit mode or to name a second point at the end of the history is
+open (FR-035, tasks T040).
 
 The managed vision models (Kimi, Qwen3 VL) are never cut: their context is whole, and a request that does
 not fit is refused before it is admitted.

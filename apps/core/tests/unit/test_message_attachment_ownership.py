@@ -86,9 +86,9 @@ def test_formatted_history_propagates_thread_owner(
     db.query.return_value.filter.return_value.first.return_value = SimpleNamespace(
         owner_id="owner_1"
     )
-    db.query.return_value.filter.return_value.order_by.return_value.all.return_value = (
-        []
-    )
+    ordered = db.query.return_value.filter.return_value.order_by.return_value
+    ordered.all.return_value = []
+    ordered.limit.return_value.all.return_value = []  # the public route reads a page
     monkeypatch.setattr(message_module, "SessionLocal", lambda: session)
 
     service = MessageService()

@@ -8,9 +8,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from projectdavid_common import UtilsInterface
 
-from src.api.training.db.database import wait_for_db
+from src.api.training.db.database import SessionLocal, wait_for_db
 from src.api.training.routers import training_router
-from src.api.training.services.lease_service import acquire_api_lease, renew_api_lease
+from src.api.training.services.lease_service import (
+    acquire_api_lease,
+    release_api_lease,
+    renew_api_lease,
+)
+from src.api.training.services.liveness import SWEEP_SECONDS, sweep
 from src.api.training.services.training_service import get_redis_client
 
 logging_utility = UtilsInterface.LoggingUtility()
@@ -49,6 +54,22 @@ async def cluster_maintenance_loop(r):
             os._exit(1)
 
 
+def _sweep_once(r):
+    with SessionLocal() as db:
+        sweep(db, r)
+
+
+async def sweeper_loop(r):
+    """End the jobs and preparations whose process stopped, and queue lost jobs again
+    (INV-TRN-06). It runs off the event loop."""
+    while True:
+        try:
+            await asyncio.to_thread(_sweep_once, r)
+        except Exception as exc:
+            logging_utility.error("Training sweeper failed: %s", exc)
+        await asyncio.sleep(SWEEP_SECONDS)
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # LIFESPAN
 # ──────────────────────────────────────────────────────────────────────────────
@@ -75,17 +96,19 @@ async def lifespan(app: FastAPI):
     # This avoids GCC port conflicts and requires no Ray init here.
 
     maintenance_task = asyncio.create_task(cluster_maintenance_loop(r))
+    sweeper_task = asyncio.create_task(sweeper_loop(r))
 
     yield
 
     # ── Shutdown ──
     maintenance_task.cancel()
+    sweeper_task.cancel()
     # Explicitly release the lease so a new instance can start immediately
     # without waiting for the 30s TTL to expire
-    r.delete("cluster:active_training_api")
-    logging_utility.info(
-        f"🔓 Instance [{INSTANCE_ID}] released Master lease. Cluster is free."
-    )
+    if release_api_lease(r, INSTANCE_ID):
+        logging_utility.info(
+            f"🔓 Instance [{INSTANCE_ID}] released Master lease. Cluster is free."
+        )
 
 
 # ──────────────────────────────────────────────────────────────────────────────

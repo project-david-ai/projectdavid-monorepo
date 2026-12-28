@@ -10,7 +10,6 @@ from projectdavid_common.constants.timeouts import DEFAULT_TIMEOUT  # noqa: F401
 from pydantic import ValidationError
 
 from projectdavid.clients.base_client import BaseAPIClient
-from projectdavid.clients.vectors import VectorStoreClient
 
 ent_validator = ValidationInterface()
 
@@ -52,35 +51,6 @@ class AssistantsClient(BaseAPIClient):
     # ------------------------------------------------------------------ #
     #  INTERNAL HELPERS
     # ------------------------------------------------------------------ #
-    def _collect_vector_store_ids(
-        self,
-        tools: Optional[List[Dict[str, Any]]],
-        tool_resources: Optional[Dict[str, Dict[str, Any]]],
-    ) -> List[str]:
-        """
-        Return a de-duplicated, ordered list of vector_store_ids found in:
-          • tools[*]['vector_store_ids']
-          • tool_resources['file_search']['vector_store_ids']
-        """
-        ids: List[str] = []
-
-        if tools:
-            for cfg in tools:
-                ids.extend(cfg.get("vector_store_ids", []))
-
-        if tool_resources:
-            fs_res = tool_resources.get("file_search", {})
-            ids.extend(fs_res.get("vector_store_ids", []))
-
-        # preserve source-order but drop dupes
-        seen: set = set()
-        ordered_unique: List[str] = []
-        for i in ids:
-            if i not in seen:
-                seen.add(i)
-                ordered_unique.append(i)
-        return ordered_unique
-
     @staticmethod
     def _parse_response(response: httpx.Response) -> Any:
         try:
@@ -192,26 +162,7 @@ class AssistantsClient(BaseAPIClient):
             assistant_id = validated_resp.id
             logging_utility.info("Assistant created with id=%s", assistant_id)
 
-            # ── 2. attach any referenced vector stores ─────────────────
-            vs_ids = self._collect_vector_store_ids(tools, tool_resources)
-            if vs_ids:
-                vectors_client = VectorStoreClient(
-                    base_url=self.base_url, api_key=self.api_key
-                )
-                for vs_id in vs_ids:
-                    try:
-                        vectors_client.attach_vector_store_to_assistant(
-                            vector_store_id=vs_id, assistant_id=assistant_id
-                        )
-                        logging_utility.info("→ attached vector_store %s", vs_id)
-                    except Exception as err:
-                        logging_utility.warning(
-                            "Vector-store attach failed (%s → %s): %s",
-                            vs_id,
-                            assistant_id,
-                            err,
-                        )
-
+            # Core links the vector stores of ``tool_resources`` when it creates the Assistant.
             return validated_resp
 
         except ValidationError as e:

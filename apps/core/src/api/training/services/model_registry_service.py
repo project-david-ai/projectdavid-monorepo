@@ -15,6 +15,8 @@ from src.api.training.models.models import (
     FineTunedModel,
     InferenceDeployment,
 )
+from src.api.training.services.activation import blocking_deployments
+from src.api.training.services.job_state import take_down_model
 from src.api.training.services.registry_service import RegistryService
 
 logging_utility = LoggingUtility()
@@ -204,15 +206,20 @@ class ModelRegistryService:
     ) -> List[FineTunedModel]:
         """Return paginated fine-tuned models for a user."""
         return (
-            self.db.query(FineTunedModel)
-            .filter(
-                FineTunedModel.user_id == user_id,
-                FineTunedModel.deleted_at.is_(None),
-            )
+            self._listed(user_id)
             .order_by(FineTunedModel.created_at.desc())
             .offset(offset)
             .limit(limit)
             .all()
+        )
+
+    def count_fine_tuned_models(self, user_id: str) -> int:
+        return self._listed(user_id).count()
+
+    def _listed(self, user_id: str):
+        return self.db.query(FineTunedModel).filter(
+            FineTunedModel.user_id == user_id,
+            FineTunedModel.deleted_at.is_(None),
         )
 
     def get_fine_tuned_model(
@@ -240,6 +247,8 @@ class ModelRegistryService:
         model = self.get_fine_tuned_model(model_id, user_id)
         model.deleted_at = int(time.time())
         model.is_active = False
+        # A deleted model is served to nobody (INV-TRN-03).
+        take_down_model(self.db, model.id)
         self.db.commit()
         return {"status": "deleted", "model_id": model_id}
 
@@ -266,6 +275,16 @@ class ModelRegistryService:
 
         self.db.commit()
         return {"status": "success", "message": "Cluster resources released."}
+
+    def _hold_the_gpu(self) -> None:
+        """Refuse if another activation took the GPU since this one cleared it; else hold back
+        every other until the new deployment is committed (INV-TRN-10)."""
+        if blocking_deployments(self.db):
+            self.db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Another activation took the GPU meanwhile. Try again.",
+            )
 
     def activate_model(
         self,
@@ -315,6 +334,7 @@ class ModelRegistryService:
             internal_hostname=serve_route,
         )
 
+        self._hold_the_gpu()
         model.is_active = True
         self.db.add(deployment)
         self.db.commit()
@@ -367,6 +387,7 @@ class ModelRegistryService:
             internal_hostname=serve_route,
         )
 
+        self._hold_the_gpu()
         self.db.add(deployment)
         self.db.commit()
 

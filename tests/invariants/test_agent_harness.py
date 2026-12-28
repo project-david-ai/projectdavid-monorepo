@@ -452,10 +452,7 @@ def test_the_worker_core_builds_for_each_provider_runs_an_agent_mode_run_in_the_
         InferenceArbiter,
     )
 
-    assert set(inference_provider_selector.TOP_LEVEL_ROUTING_MAP) == {
-        *WORKER_MODELS,
-        "deepseek-ai/",
-    }
+    assert set(inference_provider_selector.TOP_LEVEL_ROUTING_MAP) == set(WORKER_MODELS)
     model = WORKER_MODELS[provider]
     bundle = _bundle(make, agent_mode=agent_mode)
     bundle.assistant.agent_mode = agent_mode
@@ -1040,6 +1037,32 @@ def test_the_turn_budget_belongs_to_the_run_and_not_to_the_call(db, make):
     assert [
         e.details["turn"] for e in _events(db, run.id) if e.event_type == v.TURN_STARTED
     ] == [1, 2, 3]
+
+
+@pytest.mark.invariant("INV-HRN-05")
+def test_the_turn_budget_is_the_one_read_with_the_lease(db, make, monkeypatch):
+    # The engine reads the Run before it takes the lease. What another worker wrote since is
+    # read again with the lease, and that count holds.
+    from src.api.entities_api.services.native_execution_service import (
+        NativeExecutionService,
+    )
+
+    bundle = _bundle(make)
+    db.get(Run, bundle.run.id).current_turn = 2
+    db.commit()
+    read = NativeExecutionService.retrieve_run
+
+    async def read_before_it_was_written(self, run_id):
+        return (await read(self, run_id)).model_copy(update={"current_turn": 0})
+
+    monkeypatch.setattr(
+        NativeExecutionService, "retrieve_run", read_before_it_was_written
+    )
+    frames, run, engine = _play(db, bundle, ["tool", "tool"], max_turns=3)
+
+    assert engine.played == ["tool"]
+    assert _status(run) == "failed"
+    assert run.last_error == "Maximum conversation turns exceeded"
 
 
 @pytest.mark.invariant("PI-15")
@@ -2285,3 +2308,250 @@ def test_the_recovery_program_only_lists_until_it_is_told_to_apply(db, make, cap
     assert "CLOSED: 1" in capsys.readouterr().out
     db.expire_all()
     assert _status(db.get(Run, bundle.run.id)) == "failed"
+
+
+@pytest.mark.invariant("INV-HRN-05")
+def test_runs_that_wait_for_their_clients_do_not_hide_a_lost_worker(db, make):
+    from src.api.entities_api.daemons import agent_run_recovery as recovery
+
+    for _ in range(3):  # handed back long ago: they are the oldest attempts of all
+        waiting = _bundle(make)
+        handed = asyncio.run(open_session(waiting.run.id, budget=200)).session
+        asyncio.run(handed.release("action_required"))
+        _age_lease(db, handed.epoch_id, 100_000)
+    lost = []
+    for age in (8000, 7200):
+        bundle = _bundle(make)
+        session = asyncio.run(open_session(bundle.run.id, budget=200)).session
+        _age_lease(db, session.epoch_id, age)
+        lost.append(bundle.run.id)
+
+    found = recovery.scan(db, older_than_seconds=3600, limit=3)
+    assert [s.run_id for s in found] == lost
+    # one pass still takes no more than it is told to
+    assert [s.run_id for s in recovery.scan(db, older_than_seconds=3600, limit=1)] == lost[:1]
+    assert recovery.close(lost[0], older_than_seconds=3600) is True
+
+
+@pytest.mark.invariant("INV-HRN-05")
+def test_the_recovery_program_starts_with_the_api_and_a_failed_pass_does_not_stop_it(
+    db, make, code_root, monkeypatch
+):
+    import configparser
+
+    from src.api.entities_api.daemons import agent_run_recovery as recovery
+
+    config = configparser.RawConfigParser()
+    config.read_string(
+        (code_root / "apps/core/docker/api/supervisord.conf").read_text(
+            encoding="utf-8"
+        )
+    )
+    program = config["program:agent_run_recovery"]
+    assert program["autostart"] == "true" and program["autorestart"] == "true"
+    words = program["command"].split()
+    assert (code_root / "apps/core" / words[1].removeprefix("/app/")).is_file()
+
+    bundle = _bundle(make)
+    lost = asyncio.run(open_session(bundle.run.id, budget=200)).session
+    _age_lease(db, lost.epoch_id, 7200)
+
+    class Stopped(Exception):
+        pass
+
+    passes: list = []
+    scan = recovery.scan
+
+    def flaky(*args, **kwargs):
+        passes.append(1)
+        if len(passes) == 1:
+            raise RuntimeError("the database is away")
+        return scan(*args, **kwargs)
+
+    def sleep(seconds):
+        assert seconds == 300
+        if len(passes) == 2:
+            raise Stopped
+
+    monkeypatch.setattr(recovery, "scan", flaky)
+    monkeypatch.setattr(recovery, "_sleep", sleep)
+    monkeypatch.delenv("AGENT_RUN_RECOVERY_INTERVAL_SECONDS", raising=False)
+    with pytest.raises(Stopped):
+        recovery.main(words[2:])  # as the program is started
+    db.expire_all()
+    assert _status(db.get(Run, bundle.run.id)) == "failed"
+
+    # 0 switches it off: no pass is made
+    def stop(seconds):
+        raise Stopped
+
+    monkeypatch.setattr(recovery, "_sleep", stop)
+    monkeypatch.setenv("AGENT_RUN_RECOVERY_INTERVAL_SECONDS", "0")
+    with pytest.raises(Stopped):
+        recovery.main(words[2:])
+    assert len(passes) == 2
+
+
+# =================================================================================================
+# INV-HRN-09  After a takeover every call of the Run has its answer
+# =================================================================================================
+
+
+def _reply(bundle, session, *call_ids, tool="perform_web_search"):
+    """The reply in which the model asked for these calls, as the engine saves it."""
+    from src.api.entities_api.services.message_service import MessageService
+
+    calls = [
+        {"id": call_id, "type": "function", "function": {"name": tool, "arguments": "{}"}}
+        for call_id in call_ids
+    ]
+    MessageService().save_assistant_message_chunk(
+        thread_id=bundle.thread.id,
+        content=json.dumps(calls),
+        role="assistant",
+        assistant_id=bundle.assistant.id,
+        sender_id=bundle.assistant.id,
+        is_last_chunk=True,
+        run_id=bundle.run.id,
+        harness_epoch_id=session.epoch_id,
+    )
+
+
+def _answers(db, bundle):
+    """The tool messages of the thread, in order."""
+    db.expire_all()
+    rows = (
+        db.query(Message)
+        .filter(Message.thread_id == bundle.thread.id, Message.role == "tool")
+        .order_by(Message.sequence_no)
+        .all()
+    )
+    return [(row.tool_call_id, row.content) for row in rows]
+
+
+def _recover(db, bundle, session):
+    """Lose the worker of ``session`` and take the Run over, as the engine does."""
+    _stale(db, session.epoch_id)
+    opened = asyncio.run(open_session(bundle.run.id, budget=200))
+    engine = _engine(True, bundle.thread, bundle.assistant, [])
+    engine._native_exec.harness = opened.session
+    asyncio.run(
+        opened.session.resolve_unresolved(
+            engine._native_exec,
+            opened.unresolved,
+            is_client_tool=lambda name: name == "my_function",
+        )
+    )
+    return opened.session, engine
+
+
+UNKNOWN = safe_errors.ACTION_OUTCOME_UNKNOWN
+
+
+@pytest.mark.invariant("INV-HRN-09")
+def test_a_call_for_which_no_action_was_made_is_answered(db, make):
+    # The worker was lost while the first call of its reply ran: the second had no Action yet.
+    bundle = _bundle(make)
+    lost = asyncio.run(open_session(bundle.run.id, budget=200)).session
+    _reply(bundle, lost, "call_1", "call_2")
+    _open_action(bundle, lost, "perform_web_search", "call_1", processing=True)
+
+    _recover(db, bundle, lost)
+
+    assert _answers(db, bundle) == [("call_1", UNKNOWN), ("call_2", UNKNOWN)]
+
+
+@pytest.mark.invariant("INV-HRN-09")
+def test_an_action_that_ended_before_its_answer_was_written_is_answered(db, make):
+    from projectdavid_common import ValidationInterface
+
+    from src.api.entities_api.services.actions_service import ActionService
+
+    bundle = _bundle(make)
+    lost = asyncio.run(open_session(bundle.run.id, budget=200)).session
+    _reply(bundle, lost, "call_done")
+    action = _open_action(bundle, lost, "file_search", "call_done", processing=True)
+    ActionService().update_action_status(
+        action.id,
+        ValidationInterface.ActionUpdate(status="completed"),
+        harness_epoch_id=lost.epoch_id,
+    )
+
+    _recover(db, bundle, lost)
+
+    assert _answers(db, bundle) == [("call_done", UNKNOWN)]
+    assert db.get(Action, action.id).status == "completed"
+
+
+@pytest.mark.invariant("INV-HRN-09")
+def test_a_takeover_that_died_between_its_writes_is_finished_by_the_next_once(db, make):
+    bundle = _bundle(make)
+    lost = asyncio.run(open_session(bundle.run.id, budget=200)).session
+    _reply(bundle, lost, "call_1")
+    action = _open_action(bundle, lost, "perform_web_search", "call_1", processing=True)
+    # The first takeover ended the Action and was lost before it wrote the answer.
+    _stale(db, lost.epoch_id)
+    first = asyncio.run(open_session(bundle.run.id, budget=200))
+    engine = _engine(True, bundle.thread, bundle.assistant, [])
+    engine._native_exec.harness = first.session
+    asyncio.run(
+        engine._native_exec.update_action_status(action.id, "failed", result={})
+    )
+    assert _answers(db, bundle) == []
+
+    second, _ = _recover(db, bundle, first.session)
+    assert _answers(db, bundle) == [("call_1", UNKNOWN)]
+    # A further takeover writes nothing again.
+    _recover(db, bundle, second)
+    assert _answers(db, bundle) == [("call_1", UNKNOWN)]
+
+
+@pytest.mark.invariant("INV-HRN-09")
+def test_an_earlier_answer_of_the_same_call_id_does_not_stand_for_a_later_call(db, make):
+    bundle = _bundle(make)
+    lost = asyncio.run(open_session(bundle.run.id, budget=200)).session
+    _reply(bundle, lost, "call_0")
+    from projectdavid_common import ValidationInterface
+    from src.api.entities_api.services.message_service import MessageService
+
+    MessageService().submit_tool_output_internal(
+        ValidationInterface.MessageCreate(
+            thread_id=bundle.thread.id,
+            assistant_id=bundle.assistant.id,
+            role="tool",
+            content="the first answer",
+            tool_call_id="call_0",
+        )
+    )
+    # Providers that number the calls of each reply from zero use the id again.
+    _reply(bundle, lost, "call_0")
+
+    _recover(db, bundle, lost)
+
+    assert _answers(db, bundle) == [("call_0", "the first answer"), ("call_0", UNKNOWN)]
+
+
+@pytest.mark.invariant("INV-HRN-09")
+def test_a_call_that_waits_for_its_client_is_left_unanswered(db, make):
+    bundle = _bundle(make)
+    lost = asyncio.run(open_session(bundle.run.id, budget=200)).session
+    _reply(bundle, lost, "call_c", tool="my_function")
+    action = _open_action(bundle, lost, "my_function", "call_c")
+
+    _recover(db, bundle, lost)
+
+    assert _answers(db, bundle) == []
+    assert db.get(Action, action.id).status == "pending"
+
+
+@pytest.mark.invariant("INV-HRN-09")
+def test_a_worker_lost_before_any_action_was_made_leaves_no_call_unanswered(db, make):
+    bundle = _bundle(make)
+    lost = asyncio.run(open_session(bundle.run.id, budget=200)).session
+    _reply(bundle, lost, "call_1")
+    _stale(db, lost.epoch_id)
+
+    frames, run, engine = _play(db, bundle, ["answer"])
+
+    assert _status(run) == "completed"
+    assert _answers(db, bundle) == [("call_1", UNKNOWN)]

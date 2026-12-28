@@ -55,8 +55,8 @@ class SessionLaunchRequest:
     ``GIT_GUEST_PATH``, beside the egress socket or without it (INV-COD-19).
 
     ``start_dir`` is the workspace's baseline, mounted alone and read-only at ``start_path`` in a
-    session that can change the workspace: the project's tests are run on it too, to tell a new
-    failure from one that was there (INV-COD-42).
+    session that can change the workspace: the look at the end of a Run compares the workspace
+    with what was there before, running nothing of the project (INV-COD-42).
 
     ``hosts`` is mounted alone and read-only over the root's ``/etc/hosts``, where that names no
     ``localhost``: a session has no resolver, so nothing else gives that name an address.

@@ -57,7 +57,7 @@ NEIGHBOUR = "redis"
 CREDENTIAL = re.compile(
     r"KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL|DATABASE_URL|DB_URL|REDIS_URL"
 )
-SANDBOX_CREDENTIAL = "ADMIN_API_KEY"
+SANDBOX_CREDENTIAL = "SANDBOX_SERVICE_KEY"
 #: A credential that no service reads, added to the configuration file.
 UNREAD = "BOUNDARY_CANARY_UNREAD_SECRET"
 #: Set by Docker itself in every container.

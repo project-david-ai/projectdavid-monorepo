@@ -8,7 +8,7 @@ and whose grace period has elapsed, or whose permanent deletion intent was
 already committed.
 
 Soft-delete stamps deleted_at and sets status=deleted but intentionally preserves
-the Qdrant collection so that a restore is possible within the grace window.  This
+the Qdrant collection for the grace window.  No route restores a deleted store.  This
 daemon performs the final irreversible destruction once that window closes.
 
 Deletion order:
@@ -23,6 +23,7 @@ Usage
 
 Environment variables:
   QDRANT_URL               — Internal Qdrant URL (default: http://qdrant:6333)
+  QDRANT_API_KEY           — the stack's Qdrant key, sent with every request
   CHECK_INTERVAL_SECONDS   — daemon polling interval seconds  (default: 300)
   SOFT_DELETE_GRACE_HOURS  — hours after deleted_at before purge (default: 48)
   DRY_RUN                  — "true" to log without deleting   (default: false)
@@ -63,6 +64,7 @@ log = logging.getLogger("soft-delete-vs-purge")
 # ─── Config ───────────────────────────────────────────────────────────────────
 
 QDRANT_URL: str = os.getenv("QDRANT_URL", "http://qdrant:6333").rstrip("/")
+QDRANT_API_KEY: str = os.getenv("QDRANT_API_KEY", "")
 CHECK_INTERVAL: int = int(os.getenv("CHECK_INTERVAL_SECONDS", "300"))
 GRACE_HOURS: int = int(os.getenv("SOFT_DELETE_GRACE_HOURS", "48"))
 DRY_RUN: bool = os.getenv("DRY_RUN", "false").lower() == "true"
@@ -83,12 +85,13 @@ def delete_qdrant_collection(collection_name: str) -> bool:
         log.info("[DRY_RUN] Would DELETE Qdrant collection: %s", collection_name)
         return True
     try:
-        resp = httpx.delete(url, timeout=10.0)
+        headers = {"api-key": QDRANT_API_KEY} if QDRANT_API_KEY else {}
+        resp = httpx.delete(url, headers=headers, timeout=10.0)
         if resp.status_code == 404 or (
             resp.status_code == 200 and resp.json().get("result") is True
         ):
             # Confirm absence, rather than treating an HTTP acknowledgement as proof.
-            check = httpx.get(url, timeout=10.0)
+            check = httpx.get(url, headers=headers, timeout=10.0)
             if check.status_code == 404:
                 log.debug("Qdrant collection removed (or absent): %s", collection_name)
                 return True

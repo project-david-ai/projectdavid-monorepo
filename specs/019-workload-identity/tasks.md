@@ -23,10 +23,11 @@ operator's, after approval.
 - [X] T010 Lab run on a systemd host ([quickstart.md](quickstart.md)); the permission matrix against the IAM policy simulator
 - [X] T011 The runbook, this spec, the storage module's note, the baseline's context map
 - [X] T012 `verify_live_permissions.py` for the story's test-object checks
+- [X] T018 [US1] Terraform: IAM paths and permissions boundaries, and the cutover's transition trust; the runbook changes the host's role last (FR-011, FR-014, INV-WLD-02)
 
 ## Phase 3: the cutover (operator, after approval; the runbook's steps)
 
-- [ ] T013 Recovery point; apply the identities in interim; move the host to its new role (steps 1, 2)
-- [ ] T014 Install the broker; recreate the two services with the overlay; check with test objects (steps 3, 4)
-- [ ] T015 Remove the host role's data access; load the guard; set the metadata options; preflight (steps 5 to 7)
-- [ ] T016 Management-only profiles for the other hosts; remove the storage policy from the old role and revoke its sessions; rotate what it could read; verify backups (steps 8, 9)
+- [ ] T013 Recovery point; apply the identities, the workload roles trusting the host's present role too (step 1)
+- [ ] T014 Install the broker; recreate the two services with the overlay; check with test objects (steps 2, 3)
+- [ ] T015 Load the guard; set the metadata options; change the host's role; end the transition; preflight (steps 4 to 7)
+- [ ] T016 Other hosts; remove the storage policy from the old role and revoke its sessions; rotate what it could read; verify backups (steps 8, 9)

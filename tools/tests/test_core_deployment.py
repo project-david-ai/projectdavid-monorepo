@@ -34,10 +34,22 @@ COMPANIONS = ('agent-egress', 'searxng-relay')
 WITH_PLANE = BASE + ''.join(f'  {s}:\n    image: {host.REPO}api:1.72.0\n' for s in COMPANIONS)
 
 
+def sandbox_model():
+    """The shipped stack's sandbox, API and networks as ``docker compose config`` gives them."""
+    stack = yaml.safe_load((ROOT / 'packages/platform/docker-compose.yml').read_text())
+    return {
+        'services': {name: {**{k: v for k, v in service.items() if k != 'environment'},
+                            'networks': {n: None for n in service.get('networks') or ['default']}}
+                     for name, service in stack['services'].items() if name in ('sandbox', 'api')},
+        'networks': {name: dict(network or {}) for name, network in stack['networks'].items()},
+    }
+
+
 class DeploymentTests(unittest.TestCase):
     def test_unified_production_compose_assembly(self):
-        with patch.object(host, 'run') as run:
-            host.compose('config', '--format', 'json', timeout=60)
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(host, 'ROOT', Path(directory)), patch.object(host, 'run') as run:
+                host.compose('config', '--format', 'json', timeout=60)
         run.assert_called_once_with(
             'docker', 'compose', '-p', 'projectdavid-runtime',
             '-f', 'docker-compose.yml',
@@ -271,6 +283,7 @@ class DeploymentTests(unittest.TestCase):
             base.write_bytes(BASE.encode())
             config = {'services': {s: {'image': f'{host.REPO}{s}:1.72.0'} for s in host.SERVICES}}
             with (patch.object(host, 'ROOT', root), patch.object(host, 'config', return_value=config),
+                  patch.object(host, 'report_sandbox_boundary'),
                       patch.object(host, 'validate_platform_storage'),
                   patch.object(host, 'live_id', return_value='old'), patch.object(host, 'image_id', return_value='old'),
                   patch.object(host, 'container', return_value='cid'), patch.object(host, 'healthy'),
@@ -305,6 +318,7 @@ class DeploymentTests(unittest.TestCase):
 
                 with (patch.object(host, 'ROOT', root), patch.object(host, 'STATE', root),
                       patch.object(host, 'config', side_effect=fake_config),
+                      patch.object(host, 'report_sandbox_boundary'),
                       patch.object(host, 'validate_platform_storage'),
                       patch.object(host, 'live_id', side_effect=old.__getitem__),
                       patch.object(host, 'image_id', side_effect=ids.__getitem__),
@@ -371,6 +385,7 @@ class DeploymentTests(unittest.TestCase):
 
             with (patch.object(host, 'ROOT', root), patch.object(host, 'STATE', root),
                   patch.object(host, 'config', side_effect=fake_config),
+                  patch.object(host, 'report_sandbox_boundary'),
                       patch.object(host, 'validate_platform_storage'),
                   patch.object(host, 'live_id', side_effect=old.__getitem__),
                   patch.object(host, 'image_id', side_effect=ids.__getitem__),
@@ -404,6 +419,7 @@ class DeploymentTests(unittest.TestCase):
             recreated = []
             with (patch.object(host, 'ROOT', root), patch.object(host, 'STATE', root),
                   patch.object(host, 'config', side_effect=lambda: before if base.read_text() == BASE else after),
+                  patch.object(host, 'report_sandbox_boundary'),
                   patch.object(host, 'validate_platform_storage'),
                   patch.object(host, 'validate_workload_identity',
                                side_effect=[None, RuntimeError('Workload identity preflight failed')]),
@@ -481,6 +497,55 @@ class DeploymentTests(unittest.TestCase):
         self.assertLess(run.index('describe-instances'), run.index('ssm send-command'))
         policy = json.loads((ROOT / 'tools/deploy/core-iam-policy.json').read_text())
         self.assertIn('ec2:DescribeInstances', [s['Action'] for s in policy['Statement']])
+
+
+    def test_sandbox_boundary_of_the_shipped_stack_lacks_nothing(self):
+        model = sandbox_model()
+        self.assertEqual(host.sandbox_boundary(model, model), [])
+
+    def test_sandbox_boundary_names_each_missing_control_and_no_value(self):
+        model = sandbox_model()
+        model['networks']['sandbox_network'] = {'driver': 'bridge'}
+        model['services']['other'] = {'networks': {'sandbox_network': None}}
+        model['services']['sandbox'].update(
+            privileged=True, cap_add=['SYS_ADMIN'], devices=[{'source': '/dev/fuse'}],
+            device_cgroup_rules=['c 10:229 rwm'], ports=[{'target': 8000}])
+        unresolved = {'services': {'sandbox': {'env_file': [{'path': '/runtime/.env'}]}}}
+        self.assertEqual(host.sandbox_boundary(model, unresolved), [
+            'network sandbox_network is not internal',
+            'network sandbox_network has no isolated gateway mode',
+            'network sandbox_network is shared with other',
+            'the sandbox is privileged',
+            'the sandbox has added capabilities',
+            'the sandbox has devices',
+            'the sandbox has device rules',
+            'the sandbox publishes ports',
+            'the sandbox reads an env_file',
+        ])
+        self.assertEqual(host.sandbox_boundary({'services': {'sandbox': {}}}, None),
+                         ['the sandbox has no network of its own',
+                          "the sandbox keeps Docker's default capabilities",
+                          'env_file could not be checked'])
+        model = sandbox_model()
+        model['networks']['sandbox_network']['enable_ipv6'] = True
+        del model['networks']['sandbox_network']['driver_opts'][
+            'com.docker.network.bridge.gateway_mode_ipv6']
+        self.assertEqual(host.sandbox_boundary(model, model),
+                         ['network sandbox_network has no isolated gateway mode'])
+
+    def test_sandbox_boundary_report_never_stops_a_deployment_or_prints_a_value(self):
+        model = sandbox_model()
+        model['services']['sandbox']['environment'] = {'SECRET': 'not-for-the-log'}
+        for response in (json.dumps(model), RuntimeError('docker compose failed (exit 1)')):
+            with self.subTest(response=type(response).__name__), \
+                    patch.object(host, 'compose', side_effect=[response]) as compose, \
+                    patch('builtins.print') as printed:
+                host.report_sandbox_boundary(model)
+            self.assertEqual(compose.call_args.args, ('config', '--format', 'json', '--no-env-resolution'))
+            lines = [call.args[0] for call in printed.call_args_list]
+            expected = 'nothing missing' if isinstance(response, str) else 'env_file could not be checked'
+            self.assertEqual(lines, [f'Sandbox boundary: {expected}'])
+            self.assertNotIn('not-for-the-log', ''.join(lines))
 
 
 if __name__ == '__main__':

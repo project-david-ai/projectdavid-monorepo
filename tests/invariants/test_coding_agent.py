@@ -44,6 +44,7 @@ import threading
 import time
 import zipfile
 from datetime import datetime
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -2547,6 +2548,13 @@ def test_an_owners_erasure_removes_the_messages_that_wait_for_their_runs(
             for name in names:
                 keys.pop(name, None)
 
+        # The fence of a thread's history, which this account has none of.
+        def rpush(self, *args):
+            pass
+
+        def expire(self, *args):
+            pass
+
         def close(self):
             pass
 
@@ -2684,6 +2692,7 @@ def frame_store(monkeypatch):
     store = _Streams()
     monkeypatch.setattr(coding_frames, "redis_client", lambda: store)
     monkeypatch.setattr(coding_frames, "_KEPT", set())
+    monkeypatch.setattr(coding_frames, "_HELD", Counter())
     monkeypatch.setattr(coding_frames, "BLOCK_MILLISECONDS", 100)
     monkeypatch.setattr(coding_frames, "IDLE_SECONDS", 0.2)
     return store
@@ -3475,6 +3484,13 @@ def test_an_owners_erasure_removes_the_buffers_of_their_runs(db, make, monkeypat
             for name in names:
                 keys.pop(name, None)
 
+        # The fence of a thread's history, which this account has none of.
+        def rpush(self, *args):
+            pass
+
+        def expire(self, *args):
+            pass
+
         def close(self):
             pass
 
@@ -4144,8 +4160,8 @@ def test_an_import_reads_only_a_file_of_the_threads_owner(db, make, monkeypatch)
     thread = make.thread(owner)
     reads, imported = [], []
 
-    def fetch(db_, file_id, destination, *, limit):
-        reads.append(file_id)
+    def fetch(db_, file_id, destination, *, limit, owner_id):
+        reads.append((file_id, owner_id))
         destination.write_bytes(b"archive")
 
     def import_archive(owner_id, thread_id, archive):
@@ -4174,7 +4190,7 @@ def test_an_import_reads_only_a_file_of_the_threads_owner(db, make, monkeypatch)
 
     mine = make.file(owner)
     assert put(mine.id)[0] is None
-    assert reads == [mine.id]
+    assert reads == [(mine.id, owner.id)]
     assert imported == [(owner.id, thread.id, b"archive")]
 
 
@@ -8285,3 +8301,129 @@ def test_the_sandbox_takes_an_explorers_admission_as_reading_with_no_network_and
     del plain["explorer"]
     answered.append(plain)
     assert "parent_run_id" not in asyncio.run(core_artifacts.admit_coding_call("token"))
+
+
+@pytest.mark.invariant("PI-21")
+def test_an_owner_keeps_a_bounded_number_of_runs_running(frame_store, monkeypatch):
+    from fastapi import HTTPException
+
+    from src.api.entities_api.services import coding_frames
+
+    monkeypatch.setenv("CODING_KEPT_RUNS_PER_OWNER", "1")
+    monkeypatch.setattr(coding_frames, "_lease_state", lambda run_id: None)
+    ran: list = []
+
+    async def go():
+        gate = asyncio.Event()
+
+        async def stream(run_id):
+            ran.append(run_id)
+            await gate.wait()
+            yield "data: end\n\n"
+
+        await coding_frames.start("owner-a", "run-1", stream("run-1"))
+        with pytest.raises(HTTPException) as refused:
+            await coding_frames.start("owner-a", "run-2", stream("run-2"))
+        assert (refused.value.status_code, refused.value.detail) == (
+            429,
+            coding_frames.TEXT_TOO_MANY,
+        )
+        # another owner's Runs do not count against this one's
+        await coding_frames.start("owner-b", "run-3", stream("run-3"))
+        gate.set()
+        await asyncio.wait_for(coding_frames.kept_runs(), 10)
+        assert ran == ["run-1", "run-3"], "nothing of the refused Run ran"
+        # a Run that ended gives its place back
+        await coding_frames.start("owner-a", "run-4", stream("run-4"))
+        await asyncio.wait_for(coding_frames.kept_runs(), 10)
+        assert not coding_frames._HELD
+
+    asyncio.run(go())
+
+
+@pytest.mark.invariant("PI-21")
+def test_a_kept_run_that_cannot_start_gives_its_place_back(frame_store, monkeypatch):
+    from fastapi import HTTPException
+
+    from src.api.entities_api.harness import lease
+    from src.api.entities_api.services import coding_frames
+
+    monkeypatch.setenv("CODING_KEPT_RUNS_PER_OWNER", "1")
+    monkeypatch.setattr(
+        coding_frames, "_lease_state", lambda run_id: lease.HELD
+    )
+
+    async def stream():
+        yield "data: never\n\n"
+
+    async def go():
+        for _ in range(2):
+            with pytest.raises(HTTPException) as refused:
+                await coding_frames.start("owner-a", "run-1", stream())
+            assert refused.value.status_code == 409
+        assert not coding_frames._HELD
+
+    asyncio.run(go())
+
+
+@pytest.mark.invariant("INV-COD-04")
+@pytest.mark.parametrize("made", ["empty", "imported", "cloned"])
+def test_a_thread_deleted_while_its_workspace_is_made_keeps_none(
+    db, make, monkeypatch, made
+):
+    from src.api.entities_api.services.threads_service import ThreadService
+
+    routes = importlib.import_module("src.api.entities_api.routers.workspaces_router")
+    owner = make.user()
+    thread = make.thread(owner)
+    owner_id, thread_id = owner.id, thread.id
+    source = make.file(owner).id if made == "imported" else None
+    held: set = set()  # the workspaces that the sandbox holds
+
+    def delete(*key):
+        held.discard(key)
+        return True
+
+    def make_it(owner_id_, thread_id_, *args, **kwargs):
+        # The thread's own deletion looks for its workspace before there is one.
+        ThreadService().delete_thread(thread_id_, owner_id_)
+        held.add((owner_id_, thread_id_))
+        return {"thread_id": thread_id_}
+
+    workspaces, git = routes.coding_workspaces, routes.coding_git
+    monkeypatch.setattr(workspaces, "delete_after_thread", delete)
+    monkeypatch.setattr(workspaces, "delete", delete)
+    monkeypatch.setattr(workspaces, "create", make_it)
+    monkeypatch.setattr(workspaces, "import_archive", make_it)
+    monkeypatch.setattr(workspaces, "clone", lambda *a, **k: (make_it(*a), "base"))
+    monkeypatch.setattr(workspaces, "status", lambda *args: None)
+    monkeypatch.setattr(
+        workspaces,
+        "fetch_archive",
+        lambda db_, file_id, destination, *, limit, owner_id: destination.write_bytes(
+            b"a"
+        ),
+    )
+    binding = (
+        SimpleNamespace(clone_seconds=30, host=SimpleNamespace(host="github.com")),
+        1,
+        SimpleNamespace(id=1, full_name="owner/repository", default_branch="main"),
+        "agent/branch",
+        None,
+        None,
+    )
+    monkeypatch.setattr(git, "prepare_binding", lambda *args: binding)
+    monkeypatch.setattr(git, "open_clone_socket", lambda *args: ("socket", "key"))
+    monkeypatch.setattr(git, "close_clone_socket", lambda *args: None)
+    request = {
+        "empty": None,
+        "imported": routes.WorkspacePut(source_file_id=source),
+        "cloned": routes.WorkspacePut(repository="https://github.com/owner/repository"),
+    }[made]
+
+    told = answer(
+        routes.put_workspace, thread_id, request, db=db, auth_key=principal(owner_id)
+    )
+
+    assert told == (404, routes.TEXT_THREAD_MISSING)
+    assert held == set(), "no workspace outlives its thread"

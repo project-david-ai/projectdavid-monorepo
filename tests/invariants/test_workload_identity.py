@@ -497,8 +497,22 @@ def test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about(deplo
     for key, file in (("core_api", "core-api"), ("ingestion", "ingestion"), ("purger", "storage-purger")):
         assert f'{key} = templatefile("${{path.module}}/policies/{file}.json", local.values)' in flat
     trust = block('data "aws_iam_policy_document"', "workload_trust")
-    assert "identifiers = [aws_iam_role.core_host.arn]" in trust and "ec2.amazonaws.com" not in trust
-    assert "max_session_duration = 3600" in block('resource "aws_iam_role"', "workload")
+    assert "identifiers = compact([aws_iam_role.core_host.arn, var.transition_role_arn])" in trust
+    assert "ec2.amazonaws.com" not in trust
+    # core_instance_arn limits whoever is trusted to that instance's credentials, and the role
+    # of a cutover, which other hosts may hold, is not trusted without that limit.
+    assert 'for_each = var.core_instance_arn != "" ? [var.core_instance_arn] : []' in trust
+    assert 'variable = "ec2:SourceInstanceARN"' in trust
+    workload = block('resource "aws_iam_role"', "workload")
+    assert "max_session_duration = 3600" in workload
+    assert 'condition = var.transition_role_arn == "" || var.core_instance_arn != ""' in workload
+    # An account may only let roles be made under its own paths and permissions boundaries.
+    for name, kind in (("workload", "each.key"), ("core_host", '"core_host"'), ("management_only", '"management_only"')):
+        role = block('resource "aws_iam_role"', name)
+        assert f'path = lookup(var.role_paths, {kind}, "/")' in role, name
+        assert f"permissions_boundary = lookup(var.permissions_boundaries, {kind}, null)" in role, name
+    for name in ("core_host", "management_only"):
+        assert "path = var.instance_profile_path" in block('resource "aws_iam_instance_profile"', name), name
     host = block('resource "aws_iam_role_policy"', "core_host_no_data")
     assert "count = var.interim_mode ? 0 : 1" in host and "policies/no-data.json" in host
     interim = block('resource "aws_iam_role_policy"', "core_host_interim")
@@ -932,7 +946,7 @@ def test_the_bytes_of_a_failed_upload_are_removed_with_their_versions(db, make, 
     with _purger(monkeypatch, CONFIRMED) as requests, pytest.raises(HTTPException):
         FileService(db).upload_file(upload, request)
     assert len(requests) == 1 and backend.keys == set()
-    assert json.loads(requests[0])["key"].startswith("objects/file_")
+    assert json.loads(requests[0])["key"].startswith("objects/pd-up-")
     # and deleting by id goes the same way
     with _purger(monkeypatch, CONFIRMED) as requests:
         FileService(db)._backend_for("s3").delete("file_2_b.txt", missing_ok=True)
@@ -1041,10 +1055,15 @@ def test_a_compose_model_that_breaks_the_rules_is_refused_without_printing_a_val
     def volumes(*mounts):
         return [m for m in api["volumes"] if m is not own_mount] + list(mounts)
 
-    # A service that holds the Docker socket could ask any socket: the shipped training
-    # worker does, so a host that runs one is refused.
+    # A service that holds the Docker socket could ask any socket. The shipped training
+    # worker holds none, and a host file that gives it one is refused.
     training = _compose(shipped, deploy.directory / OVERLAY, _values(config), ("training",))
-    failures, output = _model_report(deploy, config, training)
+    assert _model_report(deploy, config, training)[0] == 0
+    worker = training["services"]["training-worker"]
+    socket = {"type": "bind", "source": "/var/run/docker.sock", "target": "/run/docker.sock"}
+    holding = {**worker, "volumes": [*worker["volumes"], socket]}
+    held = {**training, "services": {**training["services"], "training-worker": holding}}
+    failures, output = _model_report(deploy, config, held)
     assert failures == 1 and "compose training-worker: mounts the Docker socket" in output
 
     bad = [

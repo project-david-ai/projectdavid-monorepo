@@ -4,6 +4,17 @@
 
 * **platform:** pin Core images to :1.91 (Core 1.91.0)
 
+## [1.60.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.59.0...platform-v1.60.0) (2026-12-28)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.93 (Core 1.93.0)
+
+
+### Features
+
+* rebuild the specs from dev and close the gaps they found ([b3d0faf](https://github.com/project-david-ai/projectdavid-monorepo/commit/b3d0fafc838f1f777952d3c8ae3a63ff1f22a677))
+
 ## [1.59.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.58.1...platform-v1.59.0) (2026-12-27)
 
 ### Core image reconciliation

@@ -47,9 +47,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `P=packages/platform
   does not exist, so a request that escapes the interception fails in the browser.
   `git grep -n 'connect_over_cdp\|context\.route(\|UNREACHABLE_PROXY =' -- $C/services/web_reader.py`;
   `git grep -n '^MAX_\|_SECONDS = ' -- $C/services/web_egress.py`.
-- **E4** The SERP search reads `html.duckduckgo.com` through the same reader, so it passes the same
-  policy.
-  `git grep -n 'def perform_serp_search\|html\.duckduckgo\.com' -- $C/services/web_reader.py`.
+- **E4** (the SERP read of `html.duckduckgo.com`) had no caller and was removed on 2026-12-27
+  (009 T031).
 - **E5** The favicon resolver resolves the host itself, requires every answer public and connects
   to the pinned address with the name as TLS name, from Core.
   `git grep -n 'def _resolve_public\|def _fetch_icon\|sni_hostname' -- $C/services/favicon_resolver.py`.
@@ -87,7 +86,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `P=packages/platform
   `git grep -n 'resolve_public_destination\|resolve_operator_destination' -- $C/egress/proxy.py`.
 - **E12** The modules of Core that open outbound clients, by destination: tenant- or model-chosen
   (the MCP transport and registration service, the web egress, the favicon resolver); a fixed
-  service of the stack (the sandbox and its drain, the coding tool and workspaces, SearxNG, the
+  service of the stack (the sandbox, its drain and the relay of a computer shell's viewers, the coding tool and workspaces, SearxNG, the
   browser over CDP, the vector store, the ingestion query service, Core's own API for delegations,
   Firecrawl clients at `localhost:3002`, which no compose file runs); an endpoint the operator
   configured (the model providers, the managed billing service, the platform tools' billing service,

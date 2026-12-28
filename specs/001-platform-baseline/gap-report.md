@@ -101,25 +101,29 @@ decides nothing: INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 restated, ame
 platform runs no test before a coding Run ends: INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and
 INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended before its release) |
 **Constitution**: v8.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (214 invariants, 134 gaps: 2 open, 132 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (298 invariants, 211 gaps: 3 open, 208 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and 3227 of 3227 required mutants of those guards are killed by the suite. The
+enforced in code, and each of its 3649 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
-- **5 critical, all closed** (two on 2026-12-11, one on 2026-12-14, one on 2026-12-16, one on
-  2026-12-18): any tenant could read any thread by id (GAP-01), a model could make the web reader
+- **7 critical, all closed** (two on 2026-12-11, one on 2026-12-14, one on 2026-12-16, one on
+  2026-12-18, two on 2026-12-26: the shipped stacks published their data stores and Ray to the
+  network (GAP-214), and a tenant could register and delete another's file as a dataset
+  (GAP-210)): any tenant could read any thread by id (GAP-01), a model could make the web reader
   fetch internal and cloud metadata addresses (GAP-04), the configuration that the platform
   generated ran the code a model wrote with no isolation (GAP-21, sandbox context), the endpoint
   that two inference workers send a prompt to could be chosen by a field of the Run, outside the
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **28 high, all closed** (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
+- **57 high, all closed**. 29 of them were found
+  by the brownfield reading of `dev` on 2026-12-26 and 27 (the tables below); the others were
+  (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
   2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20, three on 2026-12-21, two on
   2026-12-22, nine on 2026-12-23): thread
   enumeration of any user (GAP-02), forgeable message senders that also corrupt erasure (GAP-03),
@@ -153,7 +157,8 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
-- **77 medium** and **22 low**, all closed but two medium: GAP-53, open by decision since 2026-12-19
+- **113 medium** and **34 low**, all closed but three medium: GAP-223, on a versioned bucket a file
+  deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
   completed on its model's word). The others were closed (GAP-126 on 2026-12-24, GAP-80 to GAP-94,
@@ -453,6 +458,52 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-21 | critical | closed 2026-12-14 | IX | INV-SBX-09 | The configuration the platform generated ran generated code with no isolation |
 | GAP-33 | critical | closed 2026-12-16 | VI, XI | INV-AUT-05 | The metadata of a Run chose where the vLLM and Ollama workers sent the prompt, outside the outbound policy |
 | GAP-48 | critical | closed 2026-12-18 | IX | INV-SBX-10 | The computer shell ran outside the sandbox with the service's environment |
+| GAP-214 | critical | closed 2026-12-26 | I, V | INV-ARC-05 | The shipped stacks let anyone on the network use their data stores and run code on Ray |
+| GAP-210 | critical | closed 2026-12-26 | I | INV-TRN-04 | A tenant could register another tenant's file as a dataset, train on it and delete it |
+| GAP-215 | high | closed 2026-12-26 | V | INV-ARC-06 | Every inference image let one fixed key of the repository's log in as root |
+| GAP-216 | high | closed 2026-12-26 | III | INV-DST-04 | A new installation was given an address of its API that no client could parse |
+| GAP-218 | high | closed 2026-12-26 | VII, VIII | INV-SDK-02 | The SDK asked for a release of the shared package that lacked a name it imports |
+| GAP-219 | high | closed 2026-12-26 | III | INV-TRN-06 | A training job or preparation whose process died stayed unfinished for ever |
+| GAP-212 | high | closed 2026-12-26 | III | INV-TRN-02 | A cancelled training job could complete with a model, and a finished one stay cancelling |
+| GAP-213 | high | closed 2026-12-26 | III | INV-TRN-07 | An account that had ever trained could not be erased, and training copies of its data stayed |
+| GAP-211 | high | closed 2026-12-26 | I, XI | INV-TRN-05 | Anyone could take down or replace what was served through the legacy model routes |
+| GAP-150 | high | closed 2026-12-26 | II | INV-IAM-13 | Another account's Run held an erasure open for good |
+| GAP-151 | high | closed 2026-12-26 | I | INV-CNV-01, INV-AGT-01 | A thread or assistant without an owner belonged to everyone it was shared with |
+| GAP-152 | high | closed 2026-12-26 | III | INV-AGT-06 | An explicit null in an update left an assistant unreadable |
+| GAP-153 | high | closed 2026-12-26 | II | INV-CNV-10 | A deleted message stayed in the history that a model is sent |
+| GAP-154 | high | closed 2026-12-26 | I | INV-IAM-14 | Naming a user in a thread told their email address and full name |
+| GAP-155 | high | closed 2026-12-26 | I | INV-CNV-12 | A thread's history was read and deleted by scanning every account's messages |
+| GAP-159 | high | closed 2026-12-26 | II | INV-IAM-16 | Erasure left what only the erased account wrote in what it had shared |
+| GAP-156 | medium | closed 2026-12-26 | VII | INV-CNV-13, INV-AGT-07 | Assistant and message routes accepted fields that they dropped |
+| GAP-157 | medium | closed 2026-12-26 | II | INV-IAM-04 | Assistant, thread, message and scratchpad writes took no erasure fence |
+| GAP-158 | medium | closed 2026-12-26 | V | INV-IAM-15 | Provisioning with an administrator's email address returned an administrator's key |
+| GAP-161 | high | closed 2026-12-26 | III, X | INV-RUN-13 | Two inference requests for one Run both executed it |
+| GAP-160 | high | closed 2026-12-26 | III | INV-RUN-10 | A Run of DeepSeek Flash could never be served and blocked its thread |
+| GAP-162 | high | closed 2026-12-26 | III | PI-19 | A call without a result stayed alone in every later context of its thread |
+| GAP-170 | high | closed 2026-12-26 | V, XII | INV-INF-19 | Every provider key that callers sent stayed in a client for the life of the process |
+| GAP-174 | medium | closed 2026-12-26 | V | INV-INF-07 | A 422 reply repeated the request, the provider secret in it |
+| GAP-173 | medium | closed 2026-12-26 | X | INV-INF-09 | A call that the provider would not serve kept its owner's hold |
+| GAP-164 | medium | closed 2026-12-26 | VII, X | INV-RUN-10 | A buffered reply lost why its Run failed |
+| GAP-166 | medium | closed 2026-12-26 | III | PI-22 | The owner's metadata write of a Run could lose what the engine wrote |
+| GAP-171 | medium | closed 2026-12-26 | VII, X | INV-INF-11 | Ergo and GPT-OSS were sent reasoning efforts that they do not take |
+| GAP-167 | medium | closed 2026-12-26 | X, XII | INV-RUN-16 | The events stream of an ended Run never ended and read on the event loop |
+| GAP-180 | high | closed 2026-12-26 | II | INV-KNW-06 | A failed source read or a dead process kept an erasure waiting for good |
+| GAP-181 | high | closed 2026-12-26 | IV | INV-TOL-08, INV-TOL-09 | An interrupted `file_search` left its billing attempt open |
+| GAP-190 | high | closed 2026-12-26 | IV | INV-TOL-08 | A cancelled or closed metered call asked for no release |
+| GAP-191 | high | closed 2026-12-26 | IV | INV-TOL-09 | Nothing finished a metered call that did not finish itself |
+| GAP-182 | high | closed 2026-12-26 | II | INV-KNW-07 | The purge dropped a file's row and kept its bytes |
+| GAP-185 | high | closed 2026-12-26 | I | INV-KNW-03 | An administrator read, changed and deleted any owner's vector store |
+| GAP-192 | high | closed 2026-12-26 | XII | INV-TOL-10 | A page that a Run opened could hold every tenant's requests, or take the process's memory |
+| GAP-193 | high | closed 2026-12-26 | XII | INV-TOL-11 | A tenant's MCP server could send results and tool lists of any size into the process that serves every tenant |
+| GAP-221 | low | closed 2026-12-26 | X | PI-21 | Nothing bounded how many coding Runs one owner kept running |
+| GAP-222 | low | closed 2026-12-26 | III | INV-COD-04 | A thread deleted while its workspace was made left the workspace behind |
+| GAP-165 | medium | closed 2026-12-27 | X | INV-RUN-15 | A research deadline that passed while the client was slow cancelled the Run |
+| GAP-168 | medium | closed 2026-12-27 | X | INV-RUN-15 | A research report was not checked on seven workers: an uncited answer completed the Run |
+| GAP-163 | medium | closed 2026-12-27 | X, XII | INV-RUN-14 | A run's settings were accepted and had no effect |
+| GAP-169 | low | closed 2026-12-27 | VII | INV-RUN-17 | A failure's code was guessed from the words of an exception, and three of the four codes had no raiser |
+| GAP-176 | low | closed 2026-12-27 | VII | INV-INF-16 | Kimi was sent high where a caller of Anthropic's dialect asked for xhigh or max |
+| GAP-179 | low | closed 2026-12-27 | XII | INV-INF-24 | A vision request's images were decoded on the event loop, holding up every other request |
+| GAP-178 | low | closed 2026-12-27 | X | INV-INF-20 | Managed calls were charged and recorded, but the usage routes answered 503 unless the operator set a second switch |
 | GAP-02 | high | closed 2026-12-12 | I | INV-CNV-03 | `GET /v1/threads/user/{user_id}[/records]` lists any user's threads |
 | GAP-03 | high | closed 2026-12-12 | I, II | INV-CNV-07 | A message's `sender_id` comes from the request body |
 | GAP-06 | high | closed 2026-12-12 | I | INV-KNW-02 | Soft-deleted files stay readable by id, as base64 and through earlier links |
@@ -477,6 +528,29 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-101 | high | closed 2026-12-23 | IX | INV-SBX-06 | The memory limit of a gVisor sandbox was held to a wrong count |
 | GAP-107 | high | closed 2026-12-23 | V, IX | INV-COD-16 | The egress proxy asked less of a request than its rule says |
 | GAP-108 | high | closed 2026-12-23 | V | INV-SDK-01 | The settings of the command-line client were not held to its user's |
+| GAP-200 | high | closed 2026-12-26 | II | INV-SBX-12 | Any tenant's open socket made every account's erasure drain wait without bound |
+| GAP-201 | high | closed 2026-12-26 | IX | INV-SBX-13 | The Code Interpreter rewrote the program before it ran it |
+| GAP-202 | medium | closed 2026-12-26 | IX, XII | INV-SBX-14 | The limits of the computer shell did not hold for its commands and their output |
+| GAP-203 | medium | closed 2026-12-26 | IX, XII | INV-SBX-14 | A client that stopped reading outlasted the wall-time limit |
+| GAP-204 | medium | closed 2026-12-26 | IX | INV-SBX-14 | An execution failed on a long line and after 30 silent seconds |
+| GAP-205 | medium | closed 2026-12-26 | XII | INV-SBX-15 | Files that were not returned vanished without a word, and uploads had no bound |
+| GAP-206 | medium | closed 2026-12-26 | XII | INV-SBX-16 | Nothing bounded how much of the sandbox one account could hold |
+| GAP-207 | medium | closed 2026-12-26 | IX | INV-SBX-10 | The sandbox image held a setuid Firejail and network tools that nothing used |
+| GAP-208 | medium | closed 2026-12-26 | X | INV-HRN-09 | A takeover left calls of the lost worker without an answer |
+| GAP-209 | medium | closed 2026-12-26 | X | INV-HRN-05 | The recovery program could miss every lost worker behind Runs that wait for their clients |
+| GAP-236 | medium | closed 2026-12-27 | IX | INV-SBX-17 | The sandbox container held the platform's administrator key |
+| GAP-237 | low | closed 2026-12-27 | IX | INV-SBX-18 | A browser could not watch a computer shell |
+| GAP-217 | medium | closed 2026-12-26 | V | INV-DST-03 | The generated `.env` was readable by other users of the host and its secrets were printed |
+| GAP-196 | medium | closed 2026-12-26 | II | INV-TOL-08 | A billing hold was asked for an account that was being erased |
+| GAP-183 | medium | closed 2026-12-26 | V | INV-KNW-08 | A download link showed HTML, SVG and script files in the browser, on the API's origin |
+| GAP-184 | medium | closed 2026-12-26 | V | INV-KNW-09 | The signature of a download link was written to traces and to the shipped proxy's access log |
+| GAP-194 | medium | closed 2026-12-26 | XII | INV-TOL-10 | One tenant's page search or web reads could hold up every tenant |
+| GAP-195 | medium | closed 2026-12-26 | II | INV-TOL-12 | Disabling an MCP registration left the Runs of its Assistants queued, and their owner's erasure waiting |
+| GAP-197 | medium | closed 2026-12-26 | VI | INV-GWY-04 | A bound of the egress plane reached the model as a refused address, or as a class name |
+| GAP-198 | medium | closed 2026-12-26 | XI | INV-AUT-02 | The dispatcher routed three names that neither the registry nor its proof knew |
+| GAP-189 | medium | closed 2026-12-27 | XII | INV-KNW-10 | Some names could not be stored or sent and answered 500 |
+| GAP-186 | medium | closed 2026-12-27 | XII | INV-KNW-11, INV-KNW-12, INV-KNW-13 | Nothing bounded what one owner stores, what one search costs or what one document holds |
+| GAP-187 | medium | closed 2026-12-27 | XII | INV-KNW-22 | One search and one raw upload read everything a store already held |
 | GAP-05 | medium | closed 2026-12-12 | III | INV-IAM-09 | `PUT /v1/users/{id}` answers 200 and persists nothing |
 | GAP-07 | medium | closed 2026-12-12 | V | PI-10 | The caller chooses a signed link's lifetime without an upper bound |
 | GAP-08 | medium | closed 2026-12-12 | V | INV-DST-02 | `PDAVID_PUBLIC_KEY_B64` and a future-dated grace marker defeat licensing |
@@ -489,6 +563,13 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-17 | medium | closed 2026-12-12 | IV | INV-LED-05 | The event hash chain has no in-product verifier or external anchor |
 | GAP-18 | medium | closed 2026-12-12 | V | INV-ARC-03 | Core sent and stored the text of the exception that was caught |
 | GAP-19 | medium | closed 2026-12-13 | III | PI-13 | A model turn that streamed only reasoning was saved as an empty wrapper and completed the run |
+| GAP-199 | low | closed 2026-12-27 | VI | INV-TOL-13 | A redirect from sec.gov handed the operator's contact to another host |
+| GAP-230 | low | closed 2026-12-27 | VI | INV-TOL-14 | A tenant server's malformed tool list answered 500 |
+| GAP-231 | low | closed 2026-12-27 | VI | INV-GWY-04 | Refusals over a bound were counted under another owner or lost |
+| GAP-188 | low | closed 2026-12-27 | I | INV-KNW-15 | A chosen store or record id said whether another tenant had it |
+| GAP-238 | medium | closed 2026-12-27 | X | INV-RUN-21 | A cancelled Run's reply stream broke off instead of ending |
+| GAP-239 | high | closed 2026-12-27 | III | INV-KNW-18 | Uploads on local storage could not be indexed |
+| GAP-240 | low | closed 2026-12-27 | X | INV-RUN-21 | A cancel left an unhandled error from the provider's stream |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
 | GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
@@ -502,6 +583,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-47 | medium | closed 2026-12-18 | III | PI-17 | Two tool calls written back to back were lost |
 | GAP-50 | medium | closed 2026-12-18 | II | PI-18 | Erasure could delete the usage record of a call that had not ended |
 | GAP-51 | medium | closed 2026-12-19 | III | PI-17 | An Ollama model failed the turn after every tool call |
+| GAP-223 | medium | open (2026-12-26) | II | INV-IAM-17 | A file deleted before an erasure keeps its old versions on a versioned bucket |
 | GAP-53 | medium | open (2026-12-19) | III | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange |
 | GAP-55 | medium | closed 2026-12-19 | III, IX | INV-COD-11 | The cut-off rule of coding Runs never fired on the workers that read the stream normaliser themselves |
 | GAP-57 | medium | closed 2026-12-20 | III, IV | INV-COD-21, INV-COD-24 | A push whose answer was lost was sent to the host again and recorded as rejected although it had landed |
@@ -1512,9 +1594,9 @@ that loops longest and calls tools with side effects.
   engine starts its counter from it, so the turns of every call count against the budget.
 - **Regression tests**: `test_the_turn_budget_belongs_to_the_run_and_not_to_the_call`.
 - **Guard**: M-HRN05-05 and M-HRN05-06.
-- **What it does not do**: ordinary chat keeps its counting, because publishing `current_turn` on
-  the read model releases a package and changes ordinary chat (follow-up T018 of
-  [014 tasks](../014-agent-harness/tasks.md)); and `Assistant.max_turns` stays advisory (T017).
+- **What it does not do**: ordinary chat kept its counting until 2026-12-27, when `current_turn`
+  was put on the Run read models (INV-RUN-20, T018 of
+  [014 tasks](../014-agent-harness/tasks.md)); `Assistant.max_turns` stays advisory (T017).
 
 ## Execution authority gaps (closed on 2026-12-16)
 
@@ -3761,14 +3843,349 @@ Found by an independent reading of the whole change that asked what becomes of t
 - **What it does not do**: a process that is killed at once, or lost with its machine, still leaves its Runs. An owner
   frees the thread by cancelling the Run (`POST /v1/runs/{run_id}/cancel`), also one that an older version left.
 
+## Identity, conversation and agent configuration gaps (closed on 2026-12-26)
+
+Found by a reading of the three contexts, each shown by a probe on the production services.
+
+### GAP-150: another account's Run held an erasure open for good (high, closed)
+
+An account shared an assistant, the other user ran it, and the share was taken back. Its erasure then answered 409 for
+good although nothing of its own was running. An erasure now depends on its own account alone: the other account's Runs
+keep their records, without the tool declarations and resources they had copied from an assistant that goes
+(INV-IAM-13). Proof: `test_erasure_content.py`. Guard: M-IAM13-01.
+
+### GAP-151: a resource without an owner belonged to everyone it was shared with (high, closed)
+
+After the owner of a shared thread or assistant was erased, each participant or shared user was treated as its owner:
+they could rewrite the assistant's instructions, remove its shares and delete it and the thread. Such a resource is now
+managed by nobody (a share still carries the use of an assistant), and migration `5c2e9a1f7b34` names an owner where
+there is one participant or user and no account was ever erased (INV-CNV-01, INV-AGT-01). Where an account was erased
+before, the only remaining participant or user may be somebody it shared with, so no owner is named: an operator can
+name one. Guard: M-AGT-01, M-CNV01-01, M-AGT01-01, M-AGT01-02.
+
+### GAP-152: an explicit null left an assistant unreadable (high, closed)
+
+`PUT {"temperature": null}` was committed and answered 500; the assistant, the owner's list and every Run of it then
+failed. A field that must have a value now answers 422 when sent as null, and a row that holds one is read with the
+default (INV-AGT-06). Guard: M-AGT06-01, M-AGT06-02.
+
+### GAP-153: a deleted message stayed in the history that a model is sent (high, closed)
+
+Deleting a message left it in the copy of the thread's history that Redis holds, from which the next Run built its
+context. The copy is now dropped before the deletion is committed, no history loaded during a deletion is kept, and when
+the copy cannot be dropped the request answers 503 and deletes nothing (INV-CNV-10). Guard: M-CNV10-07, M-CNV10-08.
+
+### GAP-154: naming a user in a thread told their profile (high, closed)
+
+A stranger's id as a participant returned that user's email address and full name. A thread read now carries the
+caller's own profile and the ids of the others (INV-IAM-14). Guard: M-IAM14-01. Whether a user must consent to being
+named at all is open for the owner.
+
+### GAP-155: a thread's history was read and deleted by a scan of all messages (high, closed)
+
+The messages had no index on their thread, so the cost of one tenant's request grew with the messages of all. Migration
+`8d41b6c0f2a9` adds `(thread_id, sequence_no)`, built while writes go on (INV-CNV-12). Guard: M-CNV12-01.
+
+### GAP-159: erasure left what only the erased account wrote in what it had shared (high, closed)
+
+A kept shared thread still held the owner's messages that named no sender, the tool outputs with what its Runs had read
+and its metadata; a shared assistant kept its instructions; and the purge, which counted from the thread's creation,
+could delete a kept thread, the others' messages with it, at its next pass. Everything the erased account wrote is now
+removed, its assistants included; a thread that another account takes part in, wrote in or ran on is kept for that
+account, managed by nobody, and purged a stated time after the erasure (INV-IAM-16). Guard: M-IAM16-01 to
+M-IAM16-09. Not covered: a reply or tool output from before these records named a Run or an Action, in a thread of
+another account.
+
+### GAP-158: provisioning gave an administrator's key to whoever named the email (medium, closed)
+
+The provisioning route looked at no `is_admin`: an external account with an administrator's verified email received a
+key with the administrator's rights, and the administrator's name was replaced. It answers 409 now and writes nothing
+(INV-IAM-15). Proof: `test_iam.py` and a Core unit test. Guard: M-IAM15-01.
+
+### GAP-157: writes that took no erasure fence (medium, closed)
+
+Creating, changing, deleting and sharing assistants, threads, messages and scratchpads did not call the erasure fence,
+so a request admitted before the quarantine could still change the account, and another account could name one under
+erasure as a participant or share target. Every request writer takes the fence in its own transaction now; one that
+names another user takes it for that user too, after the caller's right is decided (INV-IAM-04). Guard: M-IAM04-01 to
+M-IAM04-07.
+
+### GAP-156: accepted fields were dropped without a word (medium, closed)
+
+An assistant took a webhook that no column held, dropped the ids of a users list that named no account and took a list
+of vector stores that nothing kept, answering it back as attached; the assistant message route dropped metadata,
+attachments and tool ids; a list of content parts answered 500. Each is now stored or refused with 422 (INV-AGT-07,
+INV-CNV-13).
+## Metered tools, knowledge and the gateway (closed on 2026-12-26)
+
+### GAP-181, GAP-190, GAP-191, GAP-196: a metered `file_search` could be left open (closed)
+
+A cancel or a deadline during the admission, or a client that went away, passed every handler of
+`file_search_mixin.py`, so the row stayed pending and no release was asked; a cancel during the
+settlement dropped it; a settle or release that failed was only logged, a dead worker's row was
+never looked at again, and a quarantined account was still asked for a hold. Now
+`services/tool_invocation_lifecycle.py` ends every call once, in tasks of its own, the row
+records what the billing service confirmed (migration `7c49b44fd8b6`), and
+`daemons/reconcile_tool_invocations.py`, which the API container runs, finishes the rest on proof
+that a call cannot continue. INV-TOL-08 and INV-TOL-09.
+
+### GAP-180: an account could be left impossible to erase (closed)
+
+A read of an uploaded source that failed or was refused counted as a write whose outcome was
+unknown, so its activity record stayed and the account's erasure answered 409 for good; so did
+the record of a killed ingestion worker or query encoder. Now a read keeps no record, each
+ingestion process holds a database lock of its own, and the document worker removes the records
+whose lock is free (`services/ingestion/activity.py`). INV-KNW-06.
+
+### GAP-182: the purge dropped a file's row and kept its bytes (closed)
+
+`purge_soft_deleted_files.py` and `purge_expired_files.py` forced `SHARED_PATH` on every storage
+backend, so a local copy under another `STORAGE_LOCAL_ROOT` looked absent and its rows were deleted
+with the bytes in place. The override is now used for legacy samba rows only. INV-KNW-07.
+
+### GAP-185: administrators read and changed any owner's vector store (closed)
+
+`vectors_router.py` let an administrator through on every attachment, raw-vector and search route,
+on the reads of a store and on its deletion. Those routes now answer only the owner, and anyone
+else, an administrator too, like a missing store (404). INV-KNW-03.
+
+### GAP-192: a page that a Run opened could stall the whole service (closed)
+
+`web_reader.py` converted the whole document that a page's scripts had built on the event loop, and
+its output was not bounded. The document is now cut at a stated size before it is converted on
+threads of its own, what is written is bounded, and the page's own words are cut. INV-TOL-10.
+
+### GAP-193: a tenant's MCP server could send any amount (closed)
+
+An MCP response was read whole whatever its size, and the result stored. The transport now bounds
+each response while it reads it and asks for it uncompressed, a tool list is bounded across its
+pages, and a response past the bound is a fixed error to the model. INV-TOL-11.
+
+### GAP-183: a download link ran a file on the API's origin (closed)
+
+The signed download sent every `image/` and `text/` type inline, so an uploaded or model-written
+HTML or SVG file ran on the API's origin when its link was opened. It now sends inline only PNG,
+JPEG, GIF, WebP, PDF and plain text, with a sandbox policy on all of them but PDF, and everything
+else as an attachment. INV-KNW-08.
+
+### GAP-184: download links were written to traces and to the proxy's log (closed)
+
+The span of `GET /v1/files/download` held the whole address with its signature, and so did the
+shipped proxy's access log. The route now gets no span, the shipped `nginx.conf` files log none of
+its requests, and the route's own lines are gone. INV-KNW-09.
+
+### GAP-194: one tenant's page search or reads could hold up every tenant (closed)
+
+A search of a cached page compiled the model's words into a regular expression and ran it over the
+whole page on the event loop, and nothing bounded how many of the browser's sessions one tenant
+held. The query is now limited and the scan runs off the loop in segments, and each owner gets a
+share of the browser. INV-TOL-10.
+
+### GAP-195: a disabled MCP server stranded Runs (closed)
+
+Disabling a registration made every later Run of an Assistant that used it fail to start, and stay
+queued. Its tools are now left out of the Run, which ends as any other. INV-TOL-12.
+
+### GAP-197: a bound of the egress plane was reported as a refused address (closed)
+
+A tunnel refused over a bound told a web read that the address is not public and an MCP call only a
+class name. Both now answer one fixed text for a bound. INV-GWY-04.
+
+### GAP-198: Tool names routed outside the registry (closed)
+
+The dispatcher sent invoke_skill, task_tracker and explore to platform handlers on a condition of
+the Run. The registry of routed names did not list them and the proof read only comparisons with a
+string literal. Each gate held, and nothing would have caught a handler added without one. The
+decision now lists each name with its condition, the dispatcher reads it from there, and the proof
+reads every branch.
+
+### GAP-189: Names that could not be stored or sent (closed)
+
+The storage key held the client's file name, and the download header held it as it was. A share
+refuses some characters and a file system a long name, so an upload answered 500, and a name outside
+Latin-1 could not be put in a header. The key is now the file's id with a sanitised end of the name,
+a name longer than its column is refused, and a download encodes the real name (RFC 5987).
+
+### GAP-186: Unbounded storage, search and ingestion (closed)
+
+Nothing limited the stores or bytes of an owner, the stores one search call searched or the time and
+memory of one document, and a download held the whole object in memory. Each now has a limit with a
+default that an operator can set, downloads are read as they are sent, each document is parsed in a
+bounded child process and owners with files due take turns.
+
+### GAP-187: A search and an upload read all that a store held (closed)
+
+Each raw search locked every raw point of the store and sent their ids to the vector database, and
+each recorded point summed every inventory row of the store under the owner's lock. A search now
+checks each hit against its row and asks again past hidden ones, the ledger keeps the store's
+total, and an index on files by owner and expiry finds the expired ones. A search still reads one
+row for each processed file of the store.
+
+### GAP-199: The operator's contact on a redirect (closed)
+
+The reader chose the User-Agent for the first address and the egress followed a redirect to another
+origin with every header but Authorization, so a sec.gov page that redirected elsewhere sent the
+operator's e-mail address there. The headers that depend on the host are now chosen again for every
+hop.
+
+### GAP-230: A malformed tool list of a server (closed)
+
+A tenant's MCP server that listed duplicate or empty tool names was answered with a 500 on look-up
+and on attach, because the list was adapted outside the handler that answers 502. Both paths now
+answer 502 with a fixed detail.
+
+### GAP-231: Refusal counts of the agent egress plane (closed)
+
+The plane kept one counter of bound refusals for each socket and wrote it on the next line with that
+refusal's owner, so one owner's burst was recorded as another's, and the last refusals of a burst
+were written nowhere. The counters are now kept for each socket, owner and Run, and a pending count
+is written when its second has passed and when the plane stops.
+
+### GAP-188: A chosen id and another tenant's (closed)
+
+The store route took the client's shared_id as the store's primary key, and the raw file record
+routes the client's file_id as the record's, so a name that another tenant had used answered 409 or
+500. The ids are now the server's, made of the owner (or the store) and the name sent: two tenants
+who send one name get two records, and only one's own repeat is refused (409). The record paths
+accept the name that was sent or the server's id.
+
+## Old versions left by erasure (registered open on 2026-12-26)
+
+### GAP-223: a file deleted before the erasure keeps its old versions (medium, open)
+
+An account erasure removes every version of the files the account still has, unless
+`STORAGE_S3_HARD_DELETE_VERSIONS` is `false` (INV-IAM-17, 2026-12-27). With bucket versioning on,
+the variable unset and no purge service, deleting a file leaves a delete marker over its versions,
+and no record names a file that was deleted before the erasure, so those bytes stay until the
+bucket's own rules remove them. A lifecycle rule that expires noncurrent versions (the storage
+guide's), the variable set to `true`, or workload identities (spec 019) close it in a deployment.
+It stays open: purging at every deletion by default would end the protection that versioning gives
+against a mistaken deletion.
+
+## What a run of the whole stack showed (closed on 2026-12-27)
+
+The platform's own compose stack was brought up from the branch and driven through nginx with the
+SDK: health, a chat, a client's function, a coding Run in the sandbox, an upload indexed and
+searched, a cancel and the usage summary. Three faults showed that no test had reached, all also
+on `dev` at 751d308.
+
+### GAP-239: uploads on local storage could not be indexed (high, closed)
+
+The local backend left every stored file readable by its writer alone, and the ingestion worker
+runs as a user of its own, so with `STORAGE_BACKEND=local`, the default of a new install, every
+file that was added to a vector store failed. Stored files are now 0640, the platform compose
+files make the worker a member of the API's group, and `UPDATING.md` says how to open the uploads
+that an earlier release stored. The same backend's health check raised a `NameError` for a missing
+root instead of saying unhealthy; that is fixed too.
+
+### GAP-238: a cancel broke a reply's stream off (medium, closed)
+
+The engine ends a cancelled Run with a cancellation that the completion route did not catch, so a
+streamed reply broke off without its end (the SDK raised a transport error) and a buffered one got
+no answer. A streamed reply now ends with a `cancelled` status frame and `[DONE]`, a buffered one
+with 409 and `run_cancelled`; a request whose client left stays cancelled.
+
+### GAP-240: a cancel left an unhandled error from the provider's stream (low, closed)
+
+The stream that a cancel cuts is left to be collected, which closes it, while the accounting scope
+of the turn closes it too. A generator that is being closed cannot be closed again meanwhile, so
+Core logged an unretrieved error for each such cancel, and when the collection came first the scope
+counted its own cleanup as failed. A tracked stream is now closed by one of the two at a time.
+
+## Training application gaps (closed on 2026-12-26)
+
+### GAP-210: a dataset could name another tenant's file (critical, closed)
+
+- **Where it was**: `training/services/dataset_service.py` and `training/worker.py`. Registration
+  took any `file_id`; preparation and the worker read the storage record of that id, and a hard
+  delete marked the file deleted. None of them named the owner.
+- **Impact**: a tenant who knew another tenant's file id could train a model on the file and
+  delete it.
+- **Resolution**: a dataset is registered only over a live file of the caller (404 otherwise), the
+  bytes of a dataset are read only through the owner check, and a hard delete marks only the
+  owner's own file (spec 010, task T008). A row written before this that names another owner's
+  file fails at preparation and training.
+- **Regression tests**: `test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner`
+  and `::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner`.
+- **Guard**: M-TRN04-01 to M-TRN04-04.
+- **What it does not do**: it does not look for rows written before it; a deployment that ran
+  training can list them with a join of `datasets` on `files` where the two owners differ.
+
+### GAP-211: the legacy model routes changed serving without an administrator (high, closed)
+
+- **Where it was**: `training/routers/fine_tuned_models_router.py`. `POST /{model_id}/deactivate`
+  and `POST /base/{base_model_id}/deactivate` authenticated nobody; `activate`,
+  `base/{id}/activate` and `deactivate-all` took any key, and `deactivate_all_models` deletes every
+  deployment, whoever owns it. The shipped gateway forwards these routes.
+- **Impact**: one tenant, or anyone who reached the gateway, removed every deployment or replaced
+  it.
+- **Resolution**: the five routes require an administrator (401 without a key, 403 for a tenant);
+  they stay for the SDK's deprecated `client.models` calls. A test walks every route of the
+  training application (spec 010, task T009).
+- **Regression tests**: `test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving`
+  and `::test_the_legacy_activation_and_teardown_still_serve_an_administrator`.
+- **Guard**: M-TRN05-01 to M-TRN05-04.
+
+### GAP-212: a training job's status changes were not conditional (high, closed)
+
+- **Where it was**: `training/worker.py` and `services/training_service.py::cancel_training_job`.
+- **Impact**: a cancel that met the worker could end as `completed` with a model; a job that ended
+  between the cancel's read and write stayed `cancelling` and held its dataset; a redelivered
+  message ran a finished job again; the model's owner came from the queue message.
+- **Resolution**: each change of a job's or a preparation's status is one conditional update on the
+  status it leaves (`services/job_state.py`); the worker takes the owner from the job row
+  (spec 010, task T010).
+- **Regression tests**: `test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored`,
+  `::test_a_job_that_was_cancelled_is_neither_started_nor_completed` and
+  `::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs`.
+- **Guard**: M-TRN02-01 to M-TRN02-05, and M-TRN-02 as before.
+
+### GAP-219: a job or preparation whose process died never ended (high, closed)
+
+- **Where it was**: `training/worker.py` and `services/dataset_service.py::prepare`.
+- **Impact**: a job left `in_progress` by a dead worker, or a dataset left `processing` by a
+  stopped API, stayed so for ever; the dataset could not be deleted; a message popped by a worker
+  that died before its claim left the job `queued` for ever.
+- **Resolution**: claimed jobs and preparations keep a heartbeat (`services/liveness.py`); the
+  training API sweeps every minute, ends what has been silent for five minutes, removes a stopped
+  job's partial adapter and queues a lost job again (spec 010, task T011).
+- **Regression tests**: `test_training.py::test_a_job_whose_worker_stops_fails_and_leaves_nothing`,
+  `::test_a_job_that_is_worked_on_keeps_its_heartbeat`,
+  `::test_a_preparation_that_stops_fails_and_can_be_started_again` and
+  `::test_a_queued_job_whose_message_was_lost_is_queued_again`.
+- **Guard**: M-TRN06-01 to M-TRN06-05.
+- **What it does not do**: a worker of an earlier release keeps no heartbeat, so the worker and
+  the API are upgraded together.
+
+### GAP-213: a trained account could not be erased (high, closed)
+
+- **Where it was**: `services/account_erasure.py::erase_user` and `training/unsloth_train.py`.
+- **Impact**: erasure answered 409 for ever once a dataset, job or fine-tuned model row existed;
+  the account's jobs ran on under the quarantine; copies of the dataset stayed in the shared
+  Hugging Face cache and `/tmp/outputs`.
+- **Resolution**: `services/training_erasure.py` stops jobs and deployments at the quarantine,
+  erasure waits for the work to end and removes adapters and rows, and the trainer works in a
+  per-run directory that the worker removes (spec 010, task T012).
+- **Regression tests**: `test_training.py::test_erasure_removes_every_trace_of_an_accounts_training`,
+  `::test_the_quarantine_stops_training_and_erasure_waits_for_its_end`,
+  `::test_erasure_refuses_while_the_adapter_directory_cannot_be_reached`,
+  `::test_no_training_starts_or_yields_a_model_for_an_account_being_erased`,
+  `::test_the_worker_leaves_no_copy_of_a_dataset_behind` and
+  `::test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch`.
+- **Guard**: M-TRN07-01 to M-TRN07-10.
+- **What it does not do**: copies made by earlier releases (the `datasets` directory of the
+  Hugging Face cache, `/tmp/outputs` in the worker) are removed by the operator.
+
 ## Other observations (not invariant violations)
 
-- `api_key_router` is included twice in `routers/__init__.py` (lines 45 and 47): duplicate
-  routes and OpenAPI operations.
-- `routers/samba_router.py` is not mounted anywhere. It is the only caller of
-  `FileService.get_file_as_signed_url`, and it calls four `FileService` read methods without the
-  required `user_id`, so it could not run even if it were mounted. Deleting it is the
-  maintainer's decision.
+- `api_key_router` was included twice in `routers/__init__.py`: duplicate routes and OpenAPI
+  operations. Fixed 2026-12-26 (T044): it is mounted once, and
+  `apps/core/tests/unit/test_router_wiring.py` refuses a route that is mounted twice and a router
+  module that is not mounted.
+- `routers/samba_router.py` was not mounted anywhere. It was the only caller of
+  `FileService.get_file_as_signed_url`, and it called four `FileService` read methods without the
+  required `user_id`, and took the owner of an upload from a form field, so mounting it would have
+  crossed tenants. Removed 2026-12-26 (T044); the method now has no caller.
 - `projectdavid_common.constants.platform` holds a second copy of the run monitor's two
   constants, and its `ACTION_REQUIRED_STATUS` is the member name `"pending_action"` as well (its
   `TERMINAL_STATUSES` is a correct set of strings). Nothing imports either one, so no behaviour
@@ -3792,7 +4209,9 @@ Found by an independent reading of the whole change that asked what becomes of t
   `RunService.create_run` copies none of them into the new run and nothing in Core reads them
   from a run: a caller who sets a cap gets a run whose read model shows `null` (found while
   converging the run context, 2026-12-12). Either store and enforce them or take them off the
-  request model; that is a product decision.
+  request model; that is a product decision. (Decided and closed 2026-12-27 as GAP-163: a cap on
+  completions is stored and applied, the other two are refused unless they are what a released SDK
+  sends by itself.)
 - The run purge daemon makes three passes, and only the first is about expired runs: `queued`
   runs and `pending_action` runs created more than `STUCK_RUN_MAX_AGE_HOURS` (24 hours by
   default) ago are hard-deleted too, behind the same evidence guard (PI-12), and their actions go
@@ -3870,8 +4289,8 @@ Found by an independent reading of the whole change that asked what becomes of t
   is stored and read by the research workers only, so the engine's default of 200 is the one turn
   budget of every other Run (M1); the model route `deepseek-ai/deepseek-flash` calls
   `stream_flash` outside the loop with tools disabled, so Agent Mode does not apply to it (M2);
-  the `Run` read model of `projectdavid_common` has no `current_turn`, so ordinary chat counts its
-  turns from zero at every call as well (M4); `delegate_engineer_task` routes to a handler that
+  the `Run` read model of `projectdavid_common` had no `current_turn`, so ordinary chat counted its
+  turns from zero at every call as well (M4, since 2026-12-27 counted over all calls, INV-RUN-20); `delegate_engineer_task` routes to a handler that
   does not exist (the Network Engineer feature was backed out in February 2026; a call is answered
   in fixed words since GAP-42, 2026-12-16); and the purge
   daemon skips a Run that has ledger events, so an Agent Mode Run, which now has them, is kept for
@@ -3916,10 +4335,11 @@ Found by an independent reading of the whole change that asked what becomes of t
 
 ## What was verified and what was not
 
-- **Verified offline**: 3228 invariant test cases against the real production code (222 invariants,
-  18 contexts), 3227 required mutants (all killed), registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. 156 of the cases and 14 of the mutants need a MySQL server
-  on the same machine: about 13 minutes and 2 minutes. The other tests take about 2 to 13 minutes on 4 cores
+- **Verified offline** (2026-12-28): 3734 invariant test cases against the real production code (298
+  invariants, 18 contexts), 3645 required mutants, registry checks for catalogue, markers, kill
+  list, closed gaps and rendered contracts. 225 of the cases and 47 of the mutants need a MySQL server
+  on the same machine. Earlier measurements: about 13 minutes and 2 minutes for those, and about 2 to 13
+  minutes on 4 cores for the other tests
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server
   on 2026-12-22, while 242 mutants ran beside it for most of it, 663 seconds for the 2273 after the second reading of the merged coding agent the
   same day, 698 seconds for the 2210 after the eight minor points of an

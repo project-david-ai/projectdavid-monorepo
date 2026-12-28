@@ -10,7 +10,6 @@ provider in the stack.
 
 - NVIDIA GPU with drivers installed
 - [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html)
-- Docker socket accessible at `/var/run/docker.sock`
 - HuggingFace token for gated model downloads (optional but recommended)
 
 ## Starting the training stack
@@ -34,12 +33,18 @@ and only starts the new services — existing containers are untouched.
 | Service | Port | Purpose |
 |---|---|---|
 | `training-api` | `9001` | REST API for datasets, training jobs, and model registry |
-| `training-worker` | — | GPU worker, Ray head node, DeploymentSupervisor actor |
-| Ray dashboard | `8265` | Cluster visibility — http://localhost:8265 |
-| Ray client | `10001` | External node join protocol |
+| `training-worker` | — | GPU worker that runs the training jobs of the queue |
+| `inference-worker` | — | Ray head node; serves deployed models with Ray Serve |
+| Ray dashboard | `8265` | Cluster visibility — http://localhost:8265, on this host only |
+| Ray client | `10001` | Ray client protocol, on this host only |
 
-The `training-worker` also spawns vLLM containers dynamically via the Docker SDK
-when models are activated — this is independent of the static `--vllm` service.
+Ray and Ray Serve ask their callers for no credential: the compose files publish them on
+127.0.0.1. Reach the dashboard from another host with `ssh -L 8265:127.0.0.1:8265 <host>`.
+
+Activated models are served by the `inference-worker` with Ray Serve, independent of the static
+`--vllm` service. No container of the stack uses the Docker socket, and the training and
+inference services receive only the settings that they read: add one of your own, such as a
+proxy, in a compose override file.
 
 ## Configuration
 
@@ -63,14 +68,17 @@ pdavid configure --set HF_TOKEN=hf_abc123
 
 On any machine with a GPU and the NVIDIA Container Toolkit:
 
-1. Set `RAY_ADDRESS=ray://<head_ip>:10001` in `.env`
-2. Run:
+The head's Ray ports are not published to the network, so a node joins over a private overlay
+(Tailscale, `TAILSCALE_AUTH_KEY`) or over a private network whose address the head names in
+`RAY_BIND_ADDRESS`.
+
+1. Run on the new node:
    ```bash
-   docker compose -f docker-compose.yml -f docker-compose.training.yml up -d training-worker
+   pdavid worker --join <head_ip>
    ```
 
-Ray discovers the node automatically. Cluster capacity increases immediately.
-No code changes required.
+It starts an inference worker that joins the head's Ray cluster, so cluster capacity increases
+immediately. No code changes required.
 
 ## Activating a model for inference
 
@@ -94,5 +102,5 @@ client.models.activate_base(
 client.models.activate("ftm_abc123")
 ```
 
-The deployment is scheduled by Ray, the vLLM container is spawned dynamically,
+The deployment is scheduled by Ray and served by Ray Serve on the inference worker,
 and the InferenceResolver routes requests to the correct endpoint automatically.

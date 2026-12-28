@@ -1,0 +1,65 @@
+# Mutants of rules added while the workers' branches were put together (2026-12-26).
+version: 1
+mutants:
+  - id: M-IAM-58
+    invariant: INV-IAM-17
+    file: apps/core/src/api/entities_api/services/user_service.py
+    edits:
+      - find: "                        erase_object(backend, path)\n"
+        replace: "                        backend.delete(path, missing_ok=True, purge_versions=False)\n"
+    tests: [test_knowledge.py::test_erasure_removes_every_version_where_the_deployment_deletes_versions]
+    rationale: "An erased account's files stay in the bucket as old versions."
+
+  - id: M-IAM-91
+    invariant: INV-IAM-17
+    file: apps/core/src/api/entities_api/services/storage_erasure.py
+    edits:
+      - find: "    if getattr(backend, \"backend_name\", None) != \"s3\" or _versions_are_kept():\n"
+        replace: "    if True:\n"
+    tests: [test_knowledge.py::test_erasure_leaves_no_version_with_the_default_settings]
+    rationale: "An erasure keeps the versions wherever the operator has written nothing."
+
+  - id: M-IAM-92
+    invariant: INV-IAM-17
+    file: apps/core/src/api/entities_api/services/storage_erasure.py
+    edits:
+      - find: "    if getattr(backend, \"backend_name\", None) != \"s3\" or _versions_are_kept():\n"
+        replace: "    if getattr(backend, \"backend_name\", None) != \"s3\":\n"
+    tests: [test_knowledge.py::test_erasure_keeps_versions_where_the_operator_says_so]
+    rationale: "An operator who keeps versions on purpose loses them at an erasure."
+
+  - id: M-IAM-93
+    invariant: INV-IAM-17
+    file: apps/core/src/api/entities_api/services/storage_erasure.py
+    edits:
+      - find: "        if _store_error_code(error) != \"NotImplemented\":\n            raise\n"
+        replace: "        raise\n"
+    tests: [test_knowledge.py::test_erasure_deletes_from_a_store_that_has_no_listing_of_versions]
+    rationale: "No account can be erased on a store that does not list versions."
+
+  - id: M-IAM-94
+    invariant: INV-IAM-17
+    file: apps/core/src/api/entities_api/services/storage_erasure.py
+    edits:
+      - find: "        if _store_error_code(error) != \"NotImplemented\":\n            raise\n"
+        replace: ""
+    tests: [test_knowledge.py::test_erasure_is_not_reported_while_the_versions_may_not_be_removed]
+    rationale: "An erasure is reported complete while every version of the files remains."
+
+  - id: M-SBX09-32
+    invariant: INV-SBX-09
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    cap_drop:\n      - ALL\n    cap_add:\n      - DAC_OVERRIDE\n"
+        replace: "    cap_add:\n      - DAC_OVERRIDE\n"
+    tests: [test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured]
+    rationale: "The sandbox container of the platform package keeps every capability of Docker's."
+
+  - id: M-SBX09-33
+    invariant: INV-SBX-09
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - DAC_OVERRIDE\n      - KILL\n      - SETGID\n      - SETUID\n    security_opt:\n      - seccomp:unconfined\n"
+        replace: "      - DAC_OVERRIDE\n      - KILL\n      - SETGID\n      - SETUID\n      - SYS_ADMIN\n    security_opt:\n      - seccomp:unconfined\n"
+    tests: [test_sandbox.py::test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured]
+    rationale: "The generated sandbox container gets back the capability to mount and more."

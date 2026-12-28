@@ -4,39 +4,25 @@
 
 **Created**: 2026-12-17
 
-**Status**: Approved on 2026-12-17. Phase 1 (the route) is built and merged into `dev` (2026-12-18);
-phase 2a (coding tools in gVisor sessions, no network) and phase 2b (an allow-listed network through
-the platform's egress proxy) are built by one pull request, which carries constitution 2.0.0 and
-3.0.0 and was merged into `dev` on 2026-12-19; phase 2c (pushes from sessions through a git proxy of
-the platform, decided on 2026-12-19) is built by the next pull request, which carries constitution
-4.0.0, and phase 3 (condensation for coding Runs) and phase 4's tooling (the SWE-bench comparison,
-whose runs are the operator's) joined that pull request the same day and need no amendment, as do
-pull requests from a session's branch that Core opens at the owner's request (tasks T074), the
-deployment's own GitHub host (tasks T072), OpenAI's Responses API on the route (tasks T048) and
-Anthropic's Messages API on it (tasks T076); the operator's private origins for the egress proxy
-(tasks T058) carry 5.0.0 and the owner's network credentials that the egress proxy adds (tasks
-T047) carry 6.0.0, and the cache of anonymous downloads that the egress proxy keeps in memory (tasks
-T083) needs no amendment; what remains of the later phases (tasks.md) is design. The design changes
-themselves added no code, route, setting or image. The rules that the design needs are written as proposed invariants and two
-proposed gaps in [contracts/proposed-invariants.md](contracts/proposed-invariants.md). Each becomes
-a catalogued invariant, with its tests and required mutants, in the change that builds its phase
-(principle VIII): phase 1's in the contexts `identity`, `accounting` and `training`, phase 2's in
-the new context `coding` ([contracts/invariants.md](contracts/invariants.md)). The constitution
-amendment that the design needs (principles IX and VI) is in [plan.md](plan.md), applied in steps by
-phase 2: step 1 is version 2.0.0, step 2 version 3.0.0 and step 3 version 4.0.0, and step 4 (the
-operator's private origins, T058) version 5.0.0 and step 5 (the owner's credentials that the egress
-proxy adds, T047) version 6.0.0. The decisions that belong to the maintainer are M1 to M22 in
-[research.md](research.md); M4, network for sessions, was decided on 2026-12-17: an allow-list
-(research D17). M15 (a self-hosted route may also serve the open models the deployment runs itself)
-and M16 (an ACP mode of the CLI for editors) were decided the same day (research D31, D35). The
-review of this design approved it and its phased plan on 2026-12-17: it accepted M2, M3, the open
-parts of M4, M7, M10 and M14 as proposed, and the maintainer provides the model data of M8; M1, M5,
-M6, M9, M11 and M12 stay open (research, section 7; M13's later phases were all built on
-2026-12-20), and M17 to M22, added since, are open too:
-phase 2c is built with the proposed answers of M18 and M19, the network credentials of T047 with
-that of M21 and the cache of T083 with that of M22, which the maintainer may still change,
-phase 3 leaves ordinary Runs on the legacy truncation, as FR-030 asks, until M11 is decided, and
-GitLab and Bitbucket are not served until M20 is.
+**Status**: Approved on 2026-12-17. Built and in `dev` (this status reverse engineered from `dev` at
+`e0e16e4` on 2026-12-26): phases 1 to 3, the tooling of phase 4, every later item that was decided
+(the route's Responses and Messages dialects, the operator's git host and pull requests, approve mode,
+steering, Runs that keep running when their stream closes, explorers, network credentials, the
+download cache, the capabilities route, web tools and MCP servers, the repository's guide and skills,
+the task list) and what was built for long Runs. Not done: the maintainer's model data (T013), runs
+against a test deployment and a self-hosted one (T016, T030), the operator's push through a test app
+(T071), the evaluation runs (T043), and what the convergence of 2026-12-26 found (tasks.md, phase
+38). The rules that the design needs were written as proposed invariants and two proposed gaps in
+[contracts/proposed-invariants.md](contracts/proposed-invariants.md) and were catalogued, with their
+tests and required mutants, by the change that built each phase (principle VIII): phase 1's in the
+contexts `identity`, `accounting` and `training`, phase 2's and the later ones in the context `coding`
+([contracts/invariants.md](contracts/invariants.md)). The constitution amendments that the design
+needed are in [plan.md](plan.md): principle IX and VI in steps (2.0.0, 3.0.0, 4.0.0, then 5.0.0 for
+the operator's private origins and 6.0.0 for the owner's network credentials), and principle X for how
+a coding Run ends (up to 8.0.0). The maintainer's decisions M1 to M24 are in
+[research.md](research.md), section 7: all are decided (most on 2026-12-21, M23 and M24 on
+2026-12-23), but the model data of M8 is still to come in part. Phase 3 leaves ordinary Runs on the
+legacy truncation, as FR-030 asks (M11), and GitLab and Bitbucket are not served (M20).
 
 **Input**: The request to turn a coding-agent design, agreed in discussion, into a Spec Kit design.
 The design builds a coding agent on Core's own agent loop, harness ([014](../014-agent-harness/spec.md))
@@ -61,8 +47,9 @@ the credential outside the session, to one branch that the platform names, creat
 fast-forwarded only ([contracts/git-push.md](contracts/git-push.md)); this supersedes the rule that
 results are only exported (research D18, D49).
 
-What exists, verified on `dev` at `cb63f42` (each fact with its source and a command that reproduces
-it in [research.md](research.md), section 2):
+What existed before this work, verified on `dev` at `cb63f42` on 2026-12-17 (history, not today's
+state; each fact with its source and a command that reproduces it in [research.md](research.md),
+section 2):
 
 - Core's only inference route is `POST /v1/completions`. It takes the key in `X-API-Key`, names a
   thread, Run, Assistant and message in its body and streams Core's own frames. Its stateless mode
@@ -85,8 +72,9 @@ it in [research.md](research.md), section 2):
   proxy.
 
 This context specifies the coding agent in four phases, the second in three pull requests (2a, 2b
-and 2c), and a reference CLI as a later phase. Its proposed rules are `INV-COD-01` to `INV-COD-24`
-for the new context `coding` (this spec), `INV-INF-08` to `INV-INF-14` for `accounting`
+and 2c), and later phases. The design proposed the rules `INV-COD-01` to `INV-COD-24` for the new
+context `coding` (this spec; later tasks added `INV-COD-25` to `INV-COD-55`), `INV-INF-08` to
+`INV-INF-14` for `accounting`
 ([007](../007-inference-accounting/spec.md)), `INV-IAM-10` for `identity`
 ([002](../002-identity-access/spec.md)), `INV-TRN-03` for `training`
 ([010](../010-training/spec.md)) and the process invariant `PI-16`, with two proposed gaps: `PG-01`
@@ -114,11 +102,12 @@ prompts.
 lets owners spend their managed credit with the tools they already use, and it is the route through
 which phase 4 runs the open-source baseline on the same model.
 
-**Independent Test** (planned, phase 1): a contract test drives the route with the official OpenAI
-Python client over a scripted managed provider, streamed and not streamed, through a three-turn
-tool-calling exchange; a second test replays the request shape that OpenHands sends (text as a list
-of parts, `tool_choice`, `stream_options`, and the `prompt_cache_key` that it sends with every
-request, research O23).
+**Independent Test** (phase 1, built): `tests/invariants/test_openai_compat.py` drives the real
+application over a scripted managed provider, streamed and not streamed, through tool-calling
+exchanges, with the request shape that OpenHands sends (text as a list of parts, `tool_choice`,
+`stream_options`, and the `prompt_cache_key` that it sends with every request, research O23). The
+run with the official OpenAI Python client and OpenHands against a deployment with the managed
+models is tasks T016.
 
 **Acceptance Scenarios**:
 
@@ -170,7 +159,7 @@ before the provider is called and settled before success is announced, exactly a
 **Why this priority**: the route sells managed inference; a second billing path, an attempt that
 nobody owns or a success marker before settlement would lose money or charge the wrong account.
 
-**Independent Test** (planned, phase 1): the transport's existing test doubles (scripted provider,
+**Independent Test** (phase 1, built): the transport's existing test doubles (scripted provider,
 scripted billing service) count claims, admissions, settlements and rejections for each outcome:
 success, refusal before admission, insufficient credit, provider refusal, provider failure, missing
 final usage, client disconnect.
@@ -199,7 +188,7 @@ managed catalogue only, no stored content, no executed tool, and errors that say
 **Why this priority**: a route that accepted a new header everywhere, stored prompts, ran tools or
 forwarded provider error text would weaken principles I, II and V for every tenant.
 
-**Independent Test** (planned, phase 1): tests for both headers on the two routes and on an
+**Independent Test** (phase 1, built): tests for both headers on the two routes and on an
 unrelated route, an erased owner, an expired key, a private model, a provider credential in the
 body, and a log capture that searches for canary text from the request and the reply.
 
@@ -229,9 +218,11 @@ shell and iterates. The owner exports the result as a diff file.
 **Why this priority**: this is the coding agent itself; without it the platform only resells model
 calls.
 
-**Independent Test** (planned, phase 2): a Run with a scripted model over a real gVisor session
-imports a small repository, views a file, makes one replacement, runs its tests in the shell,
-exports the diff, and checks that the diff holds exactly the change.
+**Independent Test** (phase 2a, built): `tests/invariants/test_coding_agent.py` runs Core's real
+engine with a scripted model over the sandbox service and the real guest helper (run as an ordinary
+process), and the real-runtime probes `apps/core/tests/sandbox_isolation/test_coding_sessions.py`
+prove the isolation of a real gVisor session. The whole path against a running deployment (import,
+view, one replacement, the tests in the shell, the exported diff) is tasks T030.
 
 **Acceptance Scenarios**:
 
@@ -305,7 +296,7 @@ attempt.
 could outlive its owner's attempt, act after a takeover, reach another workspace or run again after
 a crash, every guarantee of specs 013 and 014 would be lost for coding Runs.
 
-**Independent Test** (planned, phase 2): two attempts of one Run race for the session; the newer
+**Independent Test** (phase 2a, built): two attempts of one Run race for the session; the newer
 wins, the older one's next call executes nothing; a cancelled Run's session is gone; isolation
 probes from the real-runtime suite of spec 013 run inside a coding session; a symbolic link to a
 path outside the workspace cannot be followed by an edit.
@@ -468,10 +459,10 @@ hosted platform and a self-hosted Core.
 hard to adopt; the SDK has no workspace methods and no events for coding calls today (research E26,
 E27).
 
-**Independent Test** (planned, phase 2a): an SDK test over a scripted Core stream maps each coding
-frame to its event; an end-to-end test with a scripted model uploads a directory, runs, receives
-every frame in order and downloads the diff; a canary test finds the frames' content in no table,
-ledger event or log line.
+**Independent Test** (phase 2a, built in part): an SDK test over a scripted Core stream maps each
+coding frame to its event, and a canary test finds the frames' content in no table, ledger event or
+log line. The end-to-end run of a client built on the SDK against a running deployment (upload a
+directory, run, receive every frame in order, download the diff) is tasks T030.
 
 **Acceptance Scenarios**:
 
@@ -520,7 +511,8 @@ models and any managed models the deployment has.
 that serves only managed models would leave those deployments with an empty route and no window for
 condensation.
 
-**Independent Test** (planned, phases 1 to 3): on the self-host stack with an active vLLM
+**Independent Test** (phases 1 to 3; built, not yet run on a self-host stack, tasks T016 and
+T030): on the self-host stack with an active vLLM
 deployment of a Hugging Face model, the OpenAI client lists it with its window and completes a
 tool-calling exchange through the route with `OPENAI_COMPAT_SOURCES=managed,local`, and a coding
 Run imports, edits, tests and exports a repository with it; no call reaches the managed billing
@@ -709,8 +701,12 @@ server.
 - A request carries `n` above 1, `logprobs`, a JSON response format, `stop` for a model that does
   not honour it, legacy `functions` or a tool that is not a function: refused with 400 naming the
   parameter, before anything is spent.
-- The reading of a change names a fault that is none: the model judges it and may say why it disagrees;
-  only the tests decide whether the work holds, and the reading is not made again in the Run.
+- A request names a reasoning effort that the model's registry entry does not list: refused with 400
+  naming the parameter, before anything is spent. A model that reasons and lists no values is meant to take
+  `low`, `medium` and `high` alone, and any other value is refused the same way (FR-113).
+- The reading of a change, where the operator switched it on, names a fault that is none: the model judges it
+  and may say why it disagrees; the platform decides nothing from it (whether the work holds is for the tests
+  that the model runs and for the owner), and the reading is not made again in the Run.
 - A summary leaves out a file that was edited, or a model writes one that states otherwise: the files that
   stand behind it are read from the editor's calls, so none of them is lost.
 - A request's messages and completion budget exceed the model's window: the provider refuses it,
@@ -817,6 +813,10 @@ server.
   many of the frames it asked for are gone; a frame longer than 1 MiB is held as a note of its size,
   which the stream that started the Run still gets whole; the request that started the Run is let
   go once it falls more than 8 MiB behind, and its client follows the buffer.
+- An owner starts many coding Runs that keep running and closes their streams (T080): each is bounded (its
+  turn budget, its buffer, the owner's sessions, admission before every managed call), and an owner keeps at
+  most `CODING_KEPT_RUNS_PER_OWNER` (8) running at once: a further one is answered 429 and nothing runs
+  (T239, PI-21, since 2026-12-26).
 - The owner streams a Run that keeps running again, asking again that it keep running (T080):
   refused (409) while a worker executes it; once it is not executed, the new stream replaces the
   Run's buffer, and a follower of the old one is told that its stream is gone. Two such requests in
@@ -1185,9 +1185,9 @@ Phase 2 (coding tools):
   it; where the next one waited for its owner's yes, the model MUST first be told of the new shell (FR-052,
   T183). The end of each MUST be told once, with its own exit code, with the next answer of either tool, and
   every answer of the terminal MUST name those that run, both by number and by command (T153, T159), with how to
-  wait for one and how to stop it in the answer that gives it its number. At most four may run in a session, and one
-  more, never a second (T184), that the platform's own check has found in the terminal, all of them
-  within the session's own bounds, and none MUST outlive it; a session that has taken another one's place
+  wait for one and how to stop it in the answer that gives it its number. At most four may run in a session, all of
+  them within the session's own bounds (the one more that T184 allowed for the platform's own check went with that
+  check, T233), and none MUST outlive it; a session that has taken another one's place
   MUST say so. In approve mode each of these calls MUST wait for the owner like any other. Contract:
   contracts/coding-tools.md, sections 2, 3 and 7. Invariant: INV-COD-46.
 - **FR-077** (what a call is for; tasks T127 and T129, built on 2026-12-23): Each tool MUST ask the model
@@ -1398,7 +1398,9 @@ Every phase:
   MUST be able to ask, when they stream it, that the Run go on when its stream closes; Core MUST
   refuse the request for any other Run and for a Run that is not streamed, and every other Run
   MUST still be cancelled when its stream closes. The request MUST be refused while a worker
-  executes the Run and when the Run's buffer cannot be opened, and nothing MUST run then. The Run
+  executes the Run, when the Run's buffer cannot be opened and, with 429, when the owner keeps as
+  many Runs running as a setting allows (another owner's Runs MUST NOT count), and nothing MUST run
+  then. The Run
   MUST then run apart from the request that started it, counted as its owner's activity for
   account erasure, and MUST end only at its owner's cancel, its own end or a stop of the process,
   which MUST cancel it. Its frames MUST go to a buffer that belongs to the owner, holds at most 8
@@ -1652,6 +1654,25 @@ Clients and self-hosted deployments (contract: contracts/clients-and-self-hostin
   for the tests that the model runs (FR-073) and for the owner. Contract: contracts/work-check.md. Invariant:
   INV-COD-41.
 
+Reasoning effort (reverse engineered from `dev` at `e0e16e4`; built by commit 421067f outside Spec Kit):
+
+- **FR-113** (reasoning effort on the route): The route MUST take `reasoning_effort` (Chat Completions),
+  `reasoning.effort` (Responses) as `none`, `low`, `medium`, `high`, `xhigh` or `max`, and `output_config.effort`
+  (Messages) as `low`, `medium`, `high`, `xhigh` or `max`, where `xhigh` and `max` are sent as `high` to a model that does not list them (on Messages; Chat Completions and Responses refuse them), and MUST
+  refuse any other value. For a model that takes no reasoning effort an explicit value MUST be refused before
+  anything is claimed, but the Messages dialect's, which MUST be accepted and named as not applied. Where a model's
+  registry entry lists the values that it takes, another value MUST be refused before anything is claimed, and
+  the model list MUST show the values. A reasoning model that lists none MUST be sent only `low`, `medium` or
+  `high` (built 2026-12-26). A call whose request names no value MUST be sent with the model's registry
+  default. Contracts: contracts/chat-completions.md, responses-api.md, anthropic-messages.md. Proof:
+  `apps/core/tests/unit/test_reasoning_effort_orchestration.py`. No invariant.
+- **FR-114** (reasoning effort of a coding Run): A coding Run's own calls to a model that lists values MUST use
+  the request's effort, else the Run's, else the Assistant's, else the model's default, as the Run path records
+  and checks it (spec 005). The calls that the platform makes for the Run itself (a summary, the reading of the
+  change) and the Runs of its explorers carry no effort of the Run's: they use the model's registry default.
+  For a model that lists none, the Run route refuses a request that names a value (422) and does not apply the
+  Run's or the Assistant's. No invariant.
+
 ### Key Entities *(include if feature involves data)*
 
 - **CodingWorkspace** (aggregate): the files of one thread's coding work: the tree that sessions
@@ -1901,6 +1922,11 @@ the sandbox service nor a client can change (research D52). Full model:
   what the reading was sent does not correct the estimate of the Run's next call; a Run whose window holds a million
   tokens is condensed at its working size and keeps the edited files behind its summary; and a printed line of pytest's
   progress reaches the model with one blank before its share, also when the terminal is read in pieces.
+- **SC-033** (FR-113, FR-114): Against the real application with a scripted managed provider, for each public managed
+  model and each value on each dialect, the provider receives only a value that the model lists, or `low`, `medium` or
+  `high` for a reasoning model that lists none, or the registry default when the request names none; every other value
+  is refused naming the parameter, with no usage attempt and no billing call (GAP-171 closed 2026-12-26 for
+  reasoning models that list none).
 
 ## Assumptions
 
@@ -1911,15 +1937,16 @@ the sandbox service nor a client can change (research D52). Full model:
   16,384), with which the phases were built and measured. Core itself has no default: a coding Run
   uses the model that its caller names. Kimi's 2,048-token completion cap is too small for file
   creation.
-- Spec 015 (execution authority) is in review at the time of writing. Where it lands first, the
-  coding tools join its single registry of routed tools and its read-only keys are refused by
-  completions; where it does not, the coding tools join the platform tool gate that exists
-  (`_PLATFORM_TOOL_NAMES` in `tool_routing_mixin.py`).
+- Spec 015 (execution authority) was in review when this was written and is implemented now (`dev` at
+  `e0e16e4`): the coding tool's functions are in its single registry of routed tools
+  (`services/tool_authority.py`), gated by the Run's own snapshot (INV-COD-01), and its read-only keys are
+  refused by completions.
 - The workspace belongs to a thread, not a Run, because a coding task spans several user messages
   and plan and build Runs on one thread share it (research.md, D14).
-- Session limits, network bounds, retention and condensation thresholds are proposed defaults, not
-  measurements; phases 2 and 3 measure them as spec 013 measured the sandbox ([013
-  benchmarks](../013-execution-sandbox/benchmarks.md)).
+- Session limits, network bounds, retention and condensation thresholds were proposed as defaults, not
+  measurements, to be measured as spec 013 measured the sandbox ([013
+  benchmarks](../013-execution-sandbox/benchmarks.md)); the session limits were confirmed by the measurement
+  of research.md, section 10 (M6, decided on 2026-12-21).
 - gVisor lets a sandbox with no network connect to a host socket mounted into it when started with
   `--host-uds=open`, and the package tools in use honour the proxy variables and a CA bundle given
   by a variable (research.md, section 6); both were measured in phase 2b (for pip, git and

@@ -1,0 +1,859 @@
+# Required mutation kill list of the rules that the 2026-12-26 convergence added to run execution,
+# the execution ledger and inference accounting (specs/005-run-execution, 006-execution-ledger,
+# 007-inference-accounting). Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-RUN-13: one request at a time
+  - id: M-RUN13-01
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/services/run_claim.py
+    edits:
+      - find: "    if _live(meta.get(EXECUTION_CLAIM_KEY)):\n        raise Claimed(status)\n"
+        replace: ""
+    tests: ["test_run_execution.py::test_a_second_request_for_a_run_is_refused_before_it_calls_a_model"]
+    rationale: No claim is checked, so two requests for one Run call the model twice.
+
+  - id: M-RUN13-02
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/services/run_claim.py
+    edits:
+      - find: "    if status in ENDED_STATUSES:\n        raise HTTPException(status_code=409, detail=TEXT_ENDED)\n"
+        replace: ""
+    tests: [test_run_execution.py::test_a_run_that_has_ended_is_not_executed_again]
+    rationale: A request executes a Run that has ended.
+
+  - id: M-RUN13-03
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/services/run_claim.py
+    edits:
+      - find: "    return time.time() - int(claim.get(\"seen_at\") or 0) <= lease.stall_seconds()\n"
+        replace: "    return True\n"
+    tests: [test_run_execution.py::test_the_claim_of_a_worker_that_was_lost_runs_out]
+    rationale: The claim of a killed worker never expires, and its Run can never be executed again.
+
+  - id: M-RUN13-04
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/services/run_claim.py
+    edits:
+      - find: "                if not await run_tracked_sync(\n                    _write, self.run_id, self.holder, drop=False\n                ):\n                    return\n"
+        replace: "                return\n"
+    tests: [test_run_execution.py::test_a_request_renews_its_claim_while_it_executes]
+    rationale: A request that executes for longer than the stall window loses its claim to another one.
+
+  - id: M-RUN13-05
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/services/run_claim.py
+    edits:
+      - find: "            if not handed_over or time.monotonic() >= deadline:\n                raise\n"
+        replace: "            raise\n"
+    tests: [test_run_execution.py::test_a_run_that_waits_for_its_client_is_handed_on_once_its_request_has_ended]
+    rationale: A client that answers before its request has ended is refused.
+
+  - id: M-RUN13-06
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/services/run_claim.py
+    edits:
+      - find: "            handed_over = held.status == StatusEnum.pending_action.value\n"
+        replace: "            handed_over = True\n"
+    tests: [test_run_execution.py::test_a_run_that_is_held_while_it_executes_is_refused_at_once]
+    rationale: A request waits for a Run that another one is executing instead of being refused.
+
+  - id: M-RUN13-07
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "        finally:\n            await claim.release()\n"
+        replace: "        finally:\n            pass\n"
+    tests: [test_run_execution.py::test_a_second_request_for_a_run_is_refused_before_it_calls_a_model]
+    rationale: A request that has ended keeps the Run.
+
+  - id: M-RUN13-08
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "            if self.claim is not None and not self.claim.started:\n                await self.claim.release()\n"
+        replace: "            pass\n"
+    tests: [test_run_execution.py::test_a_client_that_left_before_the_execution_began_holds_nothing]
+    rationale: A client that left before the execution began holds the Run until its claim expires.
+
+  - id: M-RUN13-09
+    invariant: INV-RUN-13
+    file: apps/core/src/api/entities_api/services/run_metadata_policy.py
+    edits:
+      - find: "        EXECUTION_CLAIM_KEY,\n        \"batfish_owner_user_id\",\n"
+        replace: "        \"batfish_owner_user_id\",\n"
+    tests: [test_run_execution.py::test_the_claim_is_the_engines_alone]
+    rationale: A client writes the claim, and so takes it from the request that executes the Run.
+
+  # ---------------------------------------------------------------- INV-RUN-10: a model not served
+  - id: M-RUN10-60
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/services/unserved_models.py
+    edits:
+      - find: "    if isinstance(model, str) and model.strip().lower().startswith(\"deepseek-ai/\"):\n"
+        replace: "    if False:\n"
+    tests: [test_run_execution.py::test_a_model_that_is_not_served_is_refused_before_anything_runs]
+    rationale: A run of a model that cannot be served is admitted, stays queued and blocks its thread.
+
+  # ---------------------------------------------------------------- PI-19: every call has its result
+  - id: M-PI19-60
+    invariant: PI-19
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        normalized = complete_tool_exchanges(self._normalize_roles(full_context))\n"
+        replace: "        normalized = self._normalize_roles(full_context)\n"
+    tests: [test_run_execution.py::test_the_context_answers_the_call_that_a_cancelled_run_left_in_its_thread]
+    rationale: A call that a cancelled Run left without a result is sent to every later model call alone.
+
+  - id: M-PI19-61
+    invariant: PI-19
+    file: apps/core/src/api/entities_api/services/tool_exchanges.py
+    edits:
+      - find: "        if position in placed:\n            continue\n"
+        replace: ""
+    tests: [test_run_execution.py::test_each_call_is_answered_once_and_directly_after_the_message_that_made_it]
+    rationale: A result that was stored late is sent twice, the second time away from its call.
+
+  - id: M-PI19-62
+    invariant: PI-19
+    file: apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py
+    edits:
+      - find: "                if action is not None:\n                    try:\n                        await self.submit_tool_output(\n                            thread_id=thread_id,\n                            assistant_id=assistant_id,\n                            tool_call_id=tool_call_id,\n                            content=TEXT_DELEGATION_STOPPED,\n"
+        replace: "                if False:\n                    try:\n                        await self.submit_tool_output(\n                            thread_id=thread_id,\n                            assistant_id=assistant_id,\n                            tool_call_id=tool_call_id,\n                            content=TEXT_DELEGATION_STOPPED,\n"
+    tests: [test_run_execution.py::test_a_delegation_that_the_research_deadline_stops_records_its_result]
+    rationale: A delegation that the research deadline stops leaves its call without a result.
+
+  # ---------------------------------------------------------------- INV-INF-19: bounded clients
+  - id: M-INF19-01
+    invariant: INV-INF-19
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "    while len(_ACTIVE_CLIENTS) > MAX_CACHED_CLIENTS:\n        _retire(_ACTIVE_CLIENTS.pop(next(iter(_ACTIVE_CLIENTS))))\n"
+        replace: ""
+    tests: [test_provider_clients.py::test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes]
+    rationale: Every key that a caller sends keeps a client and its sockets for the life of the process.
+
+  - id: M-INF19-02
+    invariant: INV-INF-19
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "    if not client.calls:\n        await client.aclose()\n"
+        replace: "    await client.aclose()\n"
+    tests:
+      - test_provider_clients.py::test_a_dropped_client_stays_open_while_an_exchange_uses_it
+      - test_provider_clients.py::test_a_client_dropped_and_used_before_its_close_runs_serves_that_exchange
+    rationale: Other keys close a client under the reply that it is reading.
+
+  - id: M-INF19-03
+    invariant: INV-INF-19
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "    _watch_idle_clients()\n    return client\n"
+        replace: "    return client\n"
+    tests: [test_provider_clients.py::test_a_client_that_nothing_uses_is_dropped_without_another_request]
+    rationale: A revoked key stays held until another request happens to arrive.
+
+  - id: M-INF19-04
+    invariant: INV-INF-19
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "    task = loop.create_task(_close_if_unused(client))\n    _CLOSING.add(task)\n    task.add_done_callback(_CLOSING.discard)\n"
+        replace: "    pass\n"
+    tests: [test_provider_clients.py::test_distinct_keys_keep_a_bounded_number_of_clients_and_the_oldest_goes]
+    rationale: A dropped client is never closed and keeps its connections.
+
+  - id: M-INF19-05
+    invariant: INV-INF-19
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "            if self.retired and not self.calls:\n"
+        replace: "            if False:\n"
+    tests: [test_provider_clients.py::test_a_dropped_client_stays_open_while_an_exchange_uses_it]
+    rationale: A client that was dropped while in use is never closed.
+
+  - id: M-INF19-06
+    invariant: INV-INF-19
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "    if value is not None and len(value.encode(\"utf-8\")) > MAX_API_KEY_BYTES:\n"
+        replace: "    if False:\n"
+    tests: [test_provider_clients.py::test_a_request_takes_no_key_longer_than_a_registered_one_may_be]
+    rationale: A request keeps a key of any size in the process.
+
+  # ---------------------------------------------------------------- INV-INF-07: no value comes back
+  - id: M-INF07-60
+    invariant: INV-INF-07
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "    app.add_exception_handler(RequestValidationError, _invalid_request)\n"
+        replace: ""
+    tests: [test_credentials.py::test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back]
+    rationale: FastAPI's 422 sends the provider secret that the request carried back to the caller.
+
+  # ---------------------------------------------------------------- INV-INF-09: refused, not served
+  - id: M-INF09-60
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                        if response.status_code in _REFUSED_UNSERVED:\n"
+        replace: "                        if False:\n"
+    tests: ["test_openai_compat.py::test_a_call_that_was_not_served_gives_its_hold_back_at_once[the key is not taken]"]
+    rationale: An expired provider key holds the credit of the longest reply of every owner who tries.
+
+  - id: M-RUN10-61
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "                        parsed.get(\"content\")\n                        or parsed.get(\"message\")\n"
+        replace: "                        parsed.get(\"message\")\n"
+    tests: [test_run_execution.py::test_a_buffered_reply_says_why_the_run_failed]
+    rationale: A buffered reply loses the words of the failure and answers Unknown error.
+
+  # ---------------------------------------------------------------- PI-22: the owner's metadata write
+  - id: M-PI22-61
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            run = row.with_for_update().one_or_none()\n"
+        replace: "            run = row.one_or_none()\n"
+    tests: [test_run_record_locks.py::test_the_owners_metadata_write_takes_the_runs_row_first]
+    rationale: The owner's metadata write takes no turn with the engine's writes of the Run.
+
+  # ---------------------------------------------------------------- INV-INF-11: efforts a model takes
+  - id: M-INF11-60
+    invariant: INV-INF-11
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        return self.supported_reasoning_efforts or _PLAIN_EFFORTS\n"
+        replace: "        return self.supported_reasoning_efforts or tuple(_EFFORTS)\n"
+    tests: [test_openai_compat.py::test_a_model_that_lists_no_efforts_takes_the_plain_three]
+    rationale: Ergo and GPT-OSS are sent efforts that they do not take.
+
+  # ---------------------------------------------------------------- INV-RUN-16: the events end
+  - id: M-RUN16-01
+    invariant: INV-RUN-16
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "            if status in ENDED_STATUSES:\n"
+        replace: "            if False:\n"
+    tests: ["test_run_execution.py::test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop[completed]"]
+    rationale: The stream of an ended Run stays open for as long as its client does.
+
+  - id: M-RUN16-02
+    invariant: INV-RUN-16
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "                run = await run_tracked_sync(run_svc.retrieve_run, run_id)\n"
+        replace: "                run = run_svc.retrieve_run(run_id)\n"
+    tests: ["test_run_execution.py::test_the_events_of_an_ended_run_end_and_are_read_off_the_event_loop[completed]"]
+    rationale: Every held stream reads the database twice a second on the event loop.
+
+  # ---------------------------------------------------------------- INV-RUN-15: research deadlines
+  - id: M-RUN15-01
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/utilities/deadlines.py
+    edits:
+      - find: "    while True:\n        try:\n            async with asyncio.timeout(\n                None if deadline is None else max(0, deadline - time.time())\n            ):\n                item = await anext(stream)\n        except StopAsyncIteration:\n            return\n        yield item\n"
+        replace: "    async with asyncio.timeout(\n        None if deadline is None else max(0, deadline - time.time())\n    ):\n        async for item in stream:\n            yield item\n"
+    tests: [test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research]
+    rationale: The timeout is held around the yield and cancels the reader, which cancels the Run.
+
+  - id: M-RUN15-02
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                async for chunk in before_deadline(execution, deadline):\n"
+        replace: "                async for chunk in before_deadline(execution, None):\n"
+    tests: ["test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research[tool]"]
+    rationale: A tool batch is not bounded by the research deadline, which then closes nothing.
+
+  - id: M-RUN15-03
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py
+    edits:
+      - find: "                async for chunk in before_deadline(normalized, deadline):\n"
+        replace: "                async for chunk in before_deadline(normalized, None):\n"
+    tests: ["test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research[model]"]
+    rationale: A model's reply is not bounded by the research deadline, which then closes nothing.
+
+  - id: M-RUN15-04
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "    _core_owns_research_output = True\n"
+        replace: ""
+    tests: ["test_run_execution.py::test_a_research_report_that_cites_a_page_read_is_stored_by_the_engine_once[default]"]
+    rationale: The Default worker does not leave its report to the engine, so research is refused there.
+
+  - id: M-RUN15-05
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
+    edits:
+      - find: "            if message_to_save and not defer_research_final and turn.kept:\n"
+        replace: "            if message_to_save and turn.kept:\n"
+      - find: "            if not defer_research_final and turn.ends:\n"
+        replace: "            if turn.ends:\n"
+    tests: ["test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run[llama]"]
+    rationale: The Llama worker stores its report and completes the Run before the engine judges it.
+
+  - id: M-RUN15-06
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
+    edits:
+      - find: "            if not defer_research_final and turn.ends:\n"
+        replace: "            if turn.ends:\n"
+    tests: ["test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run[hermes]"]
+    rationale: The Hermes worker completes a research Run that the engine has not judged.
+
+  - id: M-RUN15-07
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                raise SafeError(RESEARCH_NOT_AVAILABLE)\n"
+        replace: "                pass\n"
+    tests: ["test_run_execution.py::test_a_research_report_that_cites_nothing_read_never_completes_a_run[nvidia]"]
+    rationale: A worker that cannot research answers a research Run as an ordinary one.
+
+  - id: M-RUN15-08
+    invariant: INV-RUN-15
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py
+    edits:
+      - find: "                if not api_key and not managed_research_scope_matches(\n"
+        replace: "                if not api_key and managed_research_scope_matches(\n"
+    tests: ["test_run_execution.py::test_the_managed_gpt_oss_worker_runs_research_with_cores_credential"]
+    rationale: The managed GPT-OSS worker asks for a caller's provider key and research fails before a model call.
+
+  # ---------------------------------------------------------------- INV-RUN-14: a Run's settings
+  - id: M-RUN14-01
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "    if name in SDK_PLACEHOLDERS and value == SDK_PLACEHOLDERS[name]:\n        return None\n"
+        replace: ""
+    tests: [test_run_execution.py::test_a_run_records_what_its_models_are_asked_with]
+    rationale: The values that a released SDK sends by itself override the Assistant's, or are refused.
+
+  - id: M-RUN14-02
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "            settings[name] = getattr(assistant, name, None)\n"
+        replace: "            settings[name] = None\n"
+    tests: [test_run_execution.py::test_a_run_records_what_its_models_are_asked_with]
+    rationale: A Run records 0.7 and 0.9 whatever its Assistant says.
+
+  - id: M-RUN14-03
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "        if value is not None and value not in kept:\n"
+        replace: "        if False:\n"
+    tests: ["test_run_execution.py::test_a_run_setting_that_core_cannot_apply_is_refused[tool_choice]"]
+    rationale: A setting that Core does not apply is accepted and has no effect.
+
+  - id: M-RUN14-04
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "        if model.startswith(\"bedrock/\"):\n"
+        replace: "        if False:\n"
+    tests: [test_run_execution.py::test_sampling_is_refused_on_a_model_that_takes_none]
+    rationale: A managed model is asked with no sampling, so the setting has no effect.
+
+  - id: M-RUN14-05
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "    return value if value is not None else worker.assistant_config.get(name, default)\n"
+        replace: "    return worker.assistant_config.get(name, default)\n"
+    tests: ["test_run_execution.py::test_every_worker_asks_its_model_with_the_runs_settings[qwen]"]
+    rationale: The workers ask with the Assistant's sampling, not the Run's.
+
+  - id: M-RUN14-06
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
+    edits:
+      - find: "        if asked is None:\n            return configured\n"
+        replace: "        if True:\n            return configured\n"
+    tests: ["test_run_execution.py::test_every_worker_asks_its_model_with_the_runs_settings[default]"]
+    rationale: A Run's cap on completions bounds no call.
+
+  - id: M-RUN14-07
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py
+    edits:
+      - find: "            **({\"max_completion_tokens\": cap} if cap else {}),\n"
+        replace: ""
+    tests: [test_run_execution.py::test_a_runs_cap_bounds_its_research_workers_too]
+    rationale: A research worker's calls are not bounded by the cap of the Run it works for.
+
+  - id: M-RUN14-08
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "            resources = {**resources, \"file_search\": {\"vector_store_ids\": []}}\n"
+        replace: "            pass\n"
+    tests: [test_run_execution.py::test_a_runs_file_search_searches_the_stores_that_it_records]
+    rationale: A Run that clears its tool resources searches the Assistant's stores all the same.
+
+  - id: M-RUN14-09
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/clients/vllm_raw_stream.py
+    edits:
+      - find: "        sampled = {\"top_p\": top_p} if top_p is not None else {}\n"
+        replace: "        sampled = {}\n"
+    tests: ["test_run_execution.py::test_every_worker_asks_its_model_with_the_runs_settings[vllm]"]
+    rationale: The vLLM path drops the Run's top_p.
+
+  - id: M-RUN14-10
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                \"temperature\": run.temperature,\n"
+        replace: "                \"temperature\": run.temperature if run.temperature is not None else 0.7,\n"
+    tests: ["test_run_execution.py::test_a_run_without_sampling_values_sends_none_of_the_read_models_fill_ins"]
+    rationale: An Assistant that names no temperature is asked with the read model's.
+
+  - id: M-RUN14-11
+    invariant: INV-RUN-14
+    file: apps/core/migrations/versions/00f5cdadec88_runs_in_flight_keep_their_assistants_settings.py
+    edits:
+      - find: "        \"WHERE status NOT IN ('completed', 'failed', 'cancelled', 'expired')\"\n"
+        replace: "        \"WHERE status IN ('completed', 'failed', 'cancelled', 'expired')\"\n"
+    tests: ["test_run_execution.py::test_a_run_under_way_at_the_upgrade_keeps_to_its_assistants_values"]
+    rationale: A Run under way at the upgrade is asked with the SDK's placeholders that its row holds.
+
+  # ---------------------------------------------------------- spec 007 FR-022 to FR-032
+
+  - id: M-INF20-01
+    invariant: INV-INF-20
+    file: apps/core/src/api/entities_api/services/inference_usage_query_service.py
+    edits:
+      - find: "    conditions = [attempt.owner_user_id == owner_user_id]\n"
+        replace: "    conditions = [attempt.owner_user_id.is_not(None)]\n"
+    tests: ["test_inference_accounting.py::test_usage_reads_show_the_callers_own_attempts_only"]
+    rationale: Usage summaries and lists show every owner's attempts.
+
+  - id: M-INF20-02
+    invariant: INV-INF-20
+    file: apps/core/src/api/entities_api/services/inference_usage_query_service.py
+    edits:
+      - find: "                *conditions, InferenceUsageAttempt.attempt_id == attempt_id\n"
+        replace: "                InferenceUsageAttempt.attempt_id == attempt_id\n"
+    tests: ["test_inference_accounting.py::test_usage_reads_show_the_callers_own_attempts_only"]
+    rationale: Any owner's attempt can be read by its id.
+
+  - id: M-INF21-01
+    invariant: INV-INF-21
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "        return raw_api_key  # Transitional compatibility for non-Hyperbolic providers.\n"
+        replace: "        return raw_api_key or os.getenv(\"TOGETHER_API_KEY\")\n"
+    tests: ["test_credentials.py::test_a_providers_model_is_called_only_with_a_key_of_the_callers_own"]
+    rationale: An operator's key stands in for a caller who names none.
+
+  - id: M-INF21-02
+    invariant: INV-INF-21
+    file: apps/core/src/api/entities_api/orchestration/workers/togeterai/together_default.py
+    edits:
+      - find: "            api_key=api_key,\n"
+        replace: "            api_key=api_key or os.getenv(\"TOGETHER_API_KEY\"),\n"
+    tests: ["test_credentials.py::test_a_provider_worker_calls_with_the_key_of_the_request_or_not_at_all"]
+    rationale: A worker calls the provider with the operator's key when the request has none.
+
+  - id: M-INF22-01
+    invariant: INV-INF-22
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
+    edits:
+      - find: "                    run_effort=(\n                        run_reasoning_effort\n                        if self.assistant_id == _original_assistant_id\n                        else None\n                    ),\n"
+        replace: "                    run_effort=run_reasoning_effort,\n"
+    tests: ["test_inference_accounting.py::test_a_run_that_was_handed_over_takes_the_other_assistants_effort"]
+    rationale: A Run that was handed over sends the first Assistant's effort to the second's calls.
+
+  - id: M-INF22-02
+    invariant: INV-INF-22
+    file: apps/core/src/api/entities_api/clients/bedrock_models.py
+    edits:
+      - find: "    for candidate in (request_effort, run_effort, assistant_effort):\n"
+        replace: "    for candidate in (run_effort, request_effort, assistant_effort):\n"
+    tests: ["test_inference_accounting.py::test_a_run_sends_kimi_the_first_effort_of_its_request_run_and_assistant[request]"]
+    rationale: The Run's stored effort overrides the request's.
+
+  - id: M-INF22-03
+    invariant: INV-INF-22
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                    effective_reasoning_effort = validate_reasoning_effort(\n                        effective_model, requested_effort\n                    )\n"
+        replace: "                    effective_reasoning_effort = requested_effort\n"
+    tests: ["test_inference_accounting.py::test_an_effort_that_a_runs_model_does_not_take_is_refused_before_anything"]
+    rationale: A Run records an effort that its model does not take.
+
+  - id: M-INF23-01
+    invariant: INV-INF-23
+    file: apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py
+    edits:
+      - find: "        limit = spec.completion_cap if max_tokens is None else max_tokens\n"
+        replace: "        limit = 2048 if max_tokens is None else max_tokens\n"
+    tests: ["test_inference_accounting.py::test_a_run_on_auto_asks_admission_for_the_models_whole_cap"]
+    rationale: A Run on Auto is cut off at a legacy default far below the model's cap.
+
+  - id: M-INF23-02
+    invariant: INV-INF-23
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "        return code\n    return None\n"
+        replace: "        return None\n    return None\n"
+    tests: ["test_inference_accounting.py::test_a_run_without_credit_never_reaches_the_provider_and_says_why"]
+    rationale: A lack of credit reaches the caller without its code.
+
+  - id: M-INF24-01
+    invariant: INV-INF-24
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "            if count > MAX_IMAGES:\n"
+        replace: "            if count > MAX_IMAGES + 1:\n"
+    tests: ["test_inference_accounting.py::test_a_managed_vision_model_is_sent_small_png_and_jpeg_data_of_the_user_only"]
+    rationale: Five images go to the model.
+
+  - id: M-INF24-02
+    invariant: INV-INF-24
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "                or width * height > MAX_PIXELS\n"
+        replace: "                or width * height > 4 * MAX_PIXELS\n"
+    tests: ["test_inference_accounting.py::test_a_managed_vision_model_is_sent_small_png_and_jpeg_data_of_the_user_only"]
+    rationale: An image of four times the pixel bound is decoded and sent.
+
+  - id: M-INF24-03
+    invariant: INV-INF-24
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                            File.user_id == user_id,\n"
+        replace: ""
+    tests: ["test_inference_accounting.py::test_a_runs_images_are_read_from_the_thread_owners_own_files_only"]
+    rationale: Another owner's file is authorised as a Run's image.
+
+  - id: M-INF25-01
+    invariant: INV-INF-25
+    file: apps/core/src/api/entities_api/services/inference_usage_query_service.py
+    edits:
+      - find: "        result[\"upstream_model\"] = None\n"
+        replace: ""
+    tests: ["test_inference_accounting.py::test_a_managed_model_is_stored_under_its_internal_name_and_shown_under_its_public_one"]
+    rationale: Usage shows the upstream name of a managed attempt.
+
+  - id: M-INF25-02
+    invariant: INV-INF-25
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            model=to_public_model_id(r.model or \"\") if public else (r.model or \"\"),\n"
+        replace: "            model=r.model or \"\",\n"
+    tests: ["test_inference_accounting.py::test_a_managed_model_is_stored_under_its_internal_name_and_shown_under_its_public_one"]
+    rationale: A Run shows its owner the internal route.
+
+  - id: M-INF27-01
+    invariant: INV-INF-27
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "        if provider_key_id is not None or raw_api_key is not None:\n            raise HTTPException(\n                status_code=422,\n                detail=\"Managed inference does not accept provider credentials.\",\n"
+        replace: "        if False:\n            raise HTTPException(\n                status_code=422,\n                detail=\"Managed inference does not accept provider credentials.\",\n"
+    tests: ["test_inference_accounting.py::test_a_managed_model_is_served_only_while_switched_on_and_takes_no_key"]
+    rationale: A managed model takes a caller's key.
+
+  - id: M-INF27-02
+    invariant: INV-INF-27
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "            not allow_managed\n            or os.getenv("
+        replace: "            os.getenv("
+    tests: ["test_inference_accounting.py::test_a_managed_model_is_served_only_while_switched_on_and_takes_no_key"]
+    rationale: A stateless completion serves a managed model.
+
+  - id: M-INF28-01
+    invariant: INV-INF-28
+    file: apps/core/src/api/entities_api/clients/managed_billing_bridge.py
+    edits:
+      - find: "                follow_redirects=False,\n"
+        replace: "                follow_redirects=True,\n"
+    tests: ["test_inference_accounting.py::test_the_billing_service_is_asked_once_with_the_secret_and_no_proxy_or_redirect"]
+    rationale: A redirect of the billing service is followed with its secret.
+
+  - id: M-INF28-02
+    invariant: INV-INF-28
+    file: apps/core/src/api/entities_api/clients/managed_billing_bridge.py
+    edits:
+      - find: "    secret: str = field(repr=False)\n"
+        replace: "    secret: str = field()\n"
+    tests: ["test_inference_accounting.py::test_the_billing_service_is_asked_once_with_the_secret_and_no_proxy_or_redirect"]
+    rationale: The bridge's secret is printed with the object.
+
+  - id: M-INF29-01
+    invariant: INV-INF-29
+    file: packages/platform/projectdavid_platform/billing_provisioning.py
+    edits:
+      - find: "    if path.exists():\n        if not path.is_file():\n"
+        replace: "    if False:\n        if not path.is_file():\n"
+    tests: ["test_managed_bridge_policy.py::test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on"]
+    rationale: A later run replaces the bridge's secrets.
+
+  - id: M-INF29-02
+    invariant: INV-INF-29
+    file: packages/platform/projectdavid_platform/billing_provisioning.py
+    edits:
+      - find: "                    f\"MANAGED_BILLING_BRIDGE_SECRET_FILE={CORE_MANAGED_SECRET_MOUNT}\",\n"
+        replace: "                    f\"MANAGED_BILLING_BRIDGE_SECRET_FILE={CORE_MANAGED_SECRET_MOUNT}\",\n                    \"MANAGED_BILLING_ROUTING_ENABLED=true\",\n"
+    tests: ["test_managed_bridge_policy.py::test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on"]
+    rationale: Local provisioning turns managed routing on.
+
+  # ---------------------------------------------------------- INV-RUN-17: typed failure codes
+
+  - id: M-RUN17-01
+    invariant: INV-RUN-17
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "        return ProviderConfigError\n"
+        replace: "        return None\n"
+    tests: ["test_run_execution.py::test_a_providers_refusal_carries_the_code_that_its_status_says[401]"]
+    rationale: A key that the provider refuses fails the Run without its code.
+
+  - id: M-RUN17-02
+    invariant: INV-RUN-17
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                return ContextWindowExceeded\n"
+        replace: "                return None\n"
+    tests: ["test_run_execution.py::test_a_providers_refusal_carries_the_code_that_its_status_says[too-long]"]
+    rationale: A provider's refusal of a context that is too long has no code.
+
+  - id: M-RUN17-03
+    invariant: INV-RUN-17
+    file: apps/core/src/api/entities_api/utilities/safe_errors.py
+    edits:
+      - find: "        return code\n    return None\n"
+        replace: "        return code\n    if \"max_tokens\" in str(exc):\n        return \"output_limit_exceeded\"\n    return None\n"
+    tests: ["test_run_execution.py::test_no_code_is_read_off_the_words_of_an_exception"]
+    rationale: A code is read off the words of an exception again.
+
+  - id: M-RUN17-04
+    invariant: INV-RUN-17
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                            raise OutputLimitExceeded(REPLY_CUT_OFF)\n"
+        replace: "                            raise SafeError(REPLY_CUT_OFF)\n"
+    tests: ["test_run_execution.py::test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[True-REPLY_CUT_OFF]"]
+    rationale: A coding Run whose replies are cut off fails without the code.
+
+  - id: M-RUN17-05
+    invariant: INV-RUN-17
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                        if self._provider_finish_reason == \"length\":\n"
+        replace: "                        if False:\n"
+    tests: ["test_run_execution.py::test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[False-EMPTY_REPLY]"]
+    rationale: A reply that its thoughts filled up to the limit fails without the code.
+
+  - id: M-RUN17-06
+    invariant: INV-RUN-17
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            code = terminal_error_code(exc)\n"
+        replace: "            code = None\n"
+    tests: ["test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call", "test_run_execution.py::test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[True-REPLY_CUT_OFF]"]
+    rationale: The engine's last guard drops the failure's code.
+
+  # ---------------------------------------------------------------- INV-RUN-18: a call Core runs
+  - id: M-RUN18-01
+    invariant: INV-RUN-18
+    file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
+    edits:
+      - find: "                {\"status\": StatusEnum.processing.value}\n"
+        replace: "                {}\n"
+    tests: ["test_run_execution.py::test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it"]
+    rationale: A call of an MCP server waits as pending, so it is listed as the client's to run.
+
+  - id: M-RUN18-02
+    invariant: INV-RUN-18
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "        if user_id is not None and core_runs(db, action):\n"
+        replace: "        if False:\n"
+    tests: ["test_run_execution.py::test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it"]
+    rationale: An owner writes or removes the Action of a call while Core runs it.
+
+  - id: M-RUN18-03
+    invariant: INV-RUN-18
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            self._refuse_an_answer_to_what_core_runs(db, message)\n"
+        replace: ""
+    tests: ["test_run_execution.py::test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it"]
+    rationale: A client's tool output answers a call that Core is running.
+
+  - id: M-RUN18-04
+    invariant: INV-RUN-18
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "    return attached.first() is not None\n"
+        replace: "    return True\n"
+    tests: ["test_run_execution.py::test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it"]
+    rationale: Every Action that is being worked on counts as Core's, so a client cannot finish its own.
+
+  # ---------------------------------------------------------------- INV-RUN-06: paging a run list
+  - id: M-RUN06-01
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "            status_filter=status_filter,\n            after=after,\n"
+        replace: "            status_filter=status_filter,\n"
+    tests: ["test_run_execution.py::test_a_run_list_that_has_more_is_read_on_from_its_last_run"]
+    rationale: The list of all runs ignores the cursor and answers its first page again.
+
+  - id: M-RUN06-02
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/routers/runs_router.py
+    edits:
+      - find: "            thread_id=thread_id,\n            after=after,\n"
+        replace: "            thread_id=thread_id,\n"
+    tests: ["test_run_execution.py::test_a_run_list_that_has_more_is_read_on_from_its_last_run"]
+    rationale: A thread's run list ignores the cursor, so the rest cannot be read.
+
+  - id: M-RUN06-03
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            return self._page(listed, q, limit=limit, order=order, after=after)\n"
+        replace: "            return self._page(listed, listed, limit=limit, order=order, after=after)\n"
+    tests: ["test_run_execution.py::test_a_run_list_that_has_more_is_read_on_from_its_last_run"]
+    rationale: A list filtered by status refuses its own cursor once that run has changed status.
+
+  - id: M-RUN06-04
+    invariant: INV-RUN-06
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "                    | ((Run.created_at == cursor.created_at) & (Run.id > cursor.id))\n"
+        replace: ""
+    tests: ["test_run_execution.py::test_a_run_list_that_has_more_is_read_on_from_its_last_run"]
+    rationale: A run of the same second as the last one of a page is never listed.
+
+  # ------------------------------------------------- INV-RUN-19: what ended research left
+  - id: M-RUN19-01
+    invariant: INV-RUN-19
+    file: apps/core/src/api/entities_api/services/research_cleanup.py
+    edits:
+      - find: "    return held.first() is not None\n"
+        replace: "    return False\n"
+    tests: ["test_run_execution.py::test_what_research_still_needs_stays[a retention hold]"]
+    rationale: A research tree under a retention hold loses its worker threads and Assistants.
+
+  - id: M-RUN19-02
+    invariant: INV-RUN-19
+    file: apps/core/src/api/entities_api/services/research_cleanup.py
+    edits:
+      - find: "        if getattr(run.status, \"value\", run.status) not in ENDED_STATUSES:\n"
+        replace: "        if False:\n"
+    tests: ["test_run_execution.py::test_what_research_still_needs_stays[the root run goes on]"]
+    rationale: Research that is still running loses what it works with.
+
+  - id: M-RUN19-03
+    invariant: INV-RUN-19
+    file: apps/core/src/api/entities_api/services/research_cleanup.py
+    edits:
+      - find: "        if max(at or 0 for at in ended) >= before:\n"
+        replace: "        if False:\n"
+    tests: ["test_run_execution.py::test_what_research_still_needs_stays[ended lately]"]
+    rationale: Research that has just ended loses its records before the time an operator set.
+
+  - id: M-RUN19-04
+    invariant: INV-RUN-19
+    file: apps/core/src/api/entities_api/services/research_cleanup.py
+    edits:
+      - find: "        return None  # somebody else used the thread\n"
+        replace: "        pass\n"
+    tests: ["test_run_execution.py::test_what_research_still_needs_stays[a run of the owner's]"]
+    rationale: A worker's thread that its owner used since is deleted with what they wrote.
+
+  - id: M-RUN19-05
+    invariant: INV-RUN-19
+    file: apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py
+    edits:
+      - find: "        purge_research_leftovers()\n\n"
+        replace: "\n"
+    tests: ["test_run_execution.py::test_the_thread_purge_removes_what_research_left"]
+    rationale: No daemon removes what research left.
+
+  - id: M-RUN19-06
+    invariant: INV-RUN-19
+    file: apps/core/src/api/entities_api/services/research_cleanup.py
+    edits:
+      - find: "        finding = reconciler.reconcile_terminal(actor.id, dry_run=dry_run)\n"
+        replace: "        finding = reconciler.reconcile_terminal(actor.id, dry_run=True)\n"
+    tests: ["test_run_execution.py::test_the_temporary_assistants_and_worker_threads_of_ended_research_go"]
+    rationale: A supervisor whose Run ended away from its engine is never retired, so it stays.
+
+  # ------------------------------------------------------- INV-AUT-09: web tools on opt-in
+  - id: M-AUT09-05
+    invariant: INV-AUT-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
+    edits:
+      - find: "            web_access_setting = self.assistant_config.get(\"web_access\", False)\n"
+        replace: "            web_access_setting = self.assistant_config.get(\"decision_telemetry\", False)\n"
+    tests: ["test_run_execution.py::test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in[nvidia-False]"]
+    rationale: The NVIDIA worker offers web tools to an Assistant that did not opt in.
+
+  - id: M-AUT09-06
+    invariant: INV-AUT-09
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py
+    edits:
+      - find: "            web_access_setting = self.assistant_config.get(\"web_access\", False)\n"
+        replace: "            web_access_setting = self.assistant_config.get(\"decision_telemetry\", False)\n"
+    tests: ["test_run_execution.py::test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in[servicenow-False]"]
+    rationale: The ServiceNow worker offers web tools to an Assistant that did not opt in.
+
+  # ------------------------------------------------------- INV-RUN-10: a server that goes silent
+  - id: M-RUN10-70
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/clients/ollama_client.py
+    edits:
+      - find: "        async with httpx.AsyncClient(timeout=seconds) as client:\n"
+        replace: "        async with httpx.AsyncClient(timeout=None) as client:\n"
+    tests: ["test_run_execution.py::test_an_ollama_server_that_stops_answering_fails_the_call"]
+    rationale: The Ollama call waits for ever on a server that stopped answering.
+
+  - id: M-RUN10-71
+    invariant: INV-RUN-10
+    file: apps/core/src/api/entities_api/clients/ollama_client.py
+    edits:
+      - find: "    except TimeoutException as exc:\n        raise ModelServerSilent(\n"
+        replace: "    except ZeroDivisionError as exc:\n        raise ModelServerSilent(\n"
+    tests: ["test_run_execution.py::test_a_run_whose_ollama_server_goes_silent_fails_with_that_reason"]
+    rationale: A silent server fails the Run as an internal error, with no reason.
+
+  # ------------------------------------------------------- INV-INF-16: efforts of the dialect
+  - id: M-INF16-70
+    invariant: INV-INF-16
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "        and request.reasoning_effort not in entry.efforts()\n    ):\n        request.reasoning_effort = \"high\"\n"
+        replace: "    ):\n        request.reasoning_effort = \"high\"\n"
+    tests: ["test_openai_compat.py::test_a_model_that_takes_the_highest_efforts_is_sent_them"]
+    rationale: Kimi is sent high where its caller asked for xhigh or max.
+
+  # ------------------------------------------------------- INV-INF-24: images checked off the loop
+  - id: M-INF24-70
+    invariant: INV-INF-24
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                messages = await asyncio.to_thread(\n                    prepare_managed_vision_request,\n"
+        replace: "                messages = prepare_managed_vision_request(\n"
+    tests: ["test_inference_accounting.py::test_a_runs_images_are_checked_off_the_event_loop_before_the_claim"]
+    rationale: Large images are decoded on the event loop and hold up every other request.
+
+  # ------------------------------------------------------- INV-INF-20: billed usage is readable
+  - id: M-INF20-70
+    invariant: INV-INF-20
+    file: apps/core/src/api/entities_api/clients/inference_accounting_context.py
+    edits:
+      - find: "        or os.getenv(\"MANAGED_BILLING_TRANSPORT_ENABLED\") == \"true\"\n"
+        replace: ""
+    tests: ["test_inference_accounting.py::test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch"]
+    rationale: An owner is charged for calls that the usage routes then refuse to show.

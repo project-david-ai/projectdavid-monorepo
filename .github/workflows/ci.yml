@@ -264,6 +264,32 @@ jobs:
       - name: Build and check ${{ matrix.package }} (sdist, wheel, twine check; nothing is uploaded)
         run: python tools/ci/build_check.py ${{ matrix.package }}
 
+  floors:
+    name: floors (${{ matrix.package }})
+    needs: changes
+    if: needs.changes.outputs.has_libraries == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.lint_matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: |
+            ${{ matrix.python }}
+            3.12
+
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+
+      # Installs each shared package at the floor that ${{ matrix.package }} declares for it and
+      # imports every module, so an upgrade of one package alone cannot pass pip and fail at import.
+      - name: Import ${{ matrix.package }} at its declared floors
+        run: python tools/ci/floors.py ${{ matrix.package }} --python ${{ matrix.python }}
+
   core:
     name: core
     needs: changes
@@ -290,7 +316,7 @@ jobs:
     name: ci-gate
     # The one required check. `always()` so it still runs (and fails) when an upstream job failed.
     if: always()
-    needs: [changes, repo-checks, invariants, lint, test, build, core]
+    needs: [changes, repo-checks, invariants, lint, test, floors, build, core]
     runs-on: ubuntu-latest
     steps:
       - name: Decide
