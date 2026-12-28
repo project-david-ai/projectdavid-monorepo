@@ -30,6 +30,14 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.94.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.93.1...core-v1.94.0) (2026-12-28)
+
+
+### Features
+
+* **core:** add dual-key credential and HMAC rotation CLI and runbook ([3030abf](https://github.com/project-david-ai/projectdavid-monorepo/commit/3030abfd0b02ed1aaf9c05fee046bf87b4f80d9a))
+* **core:** add dual-key credential and HMAC rotation CLI and runbook ([d1e2834](https://github.com/project-david-ai/projectdavid-monorepo/commit/d1e283441b984daa19d4be3d8ab3570af12f85b2))
+
 ## [1.93.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.93.0...core-v1.93.1) (2026-12-28)
 
 

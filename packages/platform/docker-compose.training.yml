@@ -38,7 +38,7 @@ services:
   # training-api — Fine-tuning REST API (no GPU required)
   # ---------------------------------------------------------------------------
   training-api:
-    image: thanosprime/projectdavid-core-training-api:1.93
+    image: thanosprime/projectdavid-core-training-api:1.94
     container_name: training_api
     restart: unless-stopped
     environment:
@@ -89,7 +89,7 @@ services:
   # training-worker — GPU worker + Ray head node
   # ---------------------------------------------------------------------------
   training-worker:
-    image: thanosprime/projectdavid-core-training-worker:1.93
+    image: thanosprime/projectdavid-core-training-worker:1.94
     container_name: training_worker
     restart: unless-stopped
     # The image's default command is the training API's.
