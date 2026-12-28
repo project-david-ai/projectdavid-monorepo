@@ -53,6 +53,23 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.132.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.131.0...sdk-v1.132.0) (2026-12-28)
+
+
+### Features
+
+* rebuild the specs from dev and close the gaps they found ([b3d0faf](https://github.com/project-david-ai/projectdavid-monorepo/commit/b3d0fafc838f1f777952d3c8ae3a63ff1f22a677))
+* **sdk:** make a read-only API key ([82be936](https://github.com/project-david-ai/projectdavid-monorepo/commit/82be936e44bc892bd73e0e2de8683c355e798290))
+* **sdk:** read the progress of an Agent Mode Run (spec 014 T021) ([4ae344a](https://github.com/project-david-ai/projectdavid-monorepo/commit/4ae344a8fad3f20b45b097217b6d0516d5a03f59))
+
+
+### Bug Fixes
+
+* **core:** page the lists of messages and threads ([66aed60](https://github.com/project-david-ai/projectdavid-monorepo/commit/66aed60cd3533991072f95314830f5e068582856))
+* **packages:** declare floors that hold every imported name, and check them in CI ([54b71bc](https://github.com/project-david-ai/projectdavid-monorepo/commit/54b71bcd1fd6f5017422ad91c42f56269707a949))
+* **runs:** a run is held to the settings it records ([660e341](https://github.com/project-david-ai/projectdavid-monorepo/commit/660e341daf8766cffeb8e67019c76ef81510e1c9))
+* **sdk:** creating an assistant with vector stores no longer warns of a failed attach ([4f8223b](https://github.com/project-david-ai/projectdavid-monorepo/commit/4f8223b946b85ef1c059551d309a749abe0ce2d2))
+
 ## [1.131.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.130.0...sdk-v1.131.0) (2026-12-26)
 
 

@@ -34,6 +34,23 @@
 
 * add public execution ledger response contracts ([df4377b](https://github.com/project-david-ai/entities-common/commit/df4377bef1ac334c3b45debc0d8993c897a3bfac))
 
+## [0.86.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/common-v0.85.0...common-v0.86.0) (2026-12-28)
+
+
+### Features
+
+* count written cache tokens in usage summaries and a Run's turns across calls ([b310804](https://github.com/project-david-ai/projectdavid-monorepo/commit/b310804db3452a354084b034cd2bd6fdf79d5808))
+* rebuild the specs from dev and close the gaps they found ([b3d0faf](https://github.com/project-david-ai/projectdavid-monorepo/commit/b3d0fafc838f1f777952d3c8ae3a63ff1f22a677))
+
+
+### Bug Fixes
+
+* **common:** declare the license of the LICENSE file, and check it for every package ([f8fb8ae](https://github.com/project-david-ai/projectdavid-monorepo/commit/f8fb8ae7f2c9aa7eebe53bb2740fef7c34b24ab6))
+* **core:** bound a scratchpad and drop its keys with its thread ([ba44cda](https://github.com/project-david-ai/projectdavid-monorepo/commit/ba44cdabe76360c046ea975da667c53f26b36011))
+* **core:** bound the lifetime of an API key ([654c86d](https://github.com/project-david-ai/projectdavid-monorepo/commit/654c86db7d2fbe1de3dbe005fc22ff46f3bd5f82))
+* **core:** fence writes against erasure and drop no accepted field ([e0b219c](https://github.com/project-david-ai/projectdavid-monorepo/commit/e0b219c6cdd7b7f9d69e76f4bf1b06d99034431a))
+* **core:** record when an API key was last used ([19a94ac](https://github.com/project-david-ai/projectdavid-monorepo/commit/19a94ac5127ad52e051f7b39b2127c34fc4538ec))
+
 ## [0.85.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/common-v0.84.1...common-v0.85.0) (2026-12-25)
 
 
