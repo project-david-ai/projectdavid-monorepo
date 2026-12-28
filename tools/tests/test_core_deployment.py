@@ -36,8 +36,9 @@ WITH_PLANE = BASE + ''.join(f'  {s}:\n    image: {host.REPO}api:1.72.0\n' for s 
 
 class DeploymentTests(unittest.TestCase):
     def test_unified_production_compose_assembly(self):
-        with patch.object(host, 'run') as run:
-            host.compose('config', '--format', 'json', timeout=60)
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(host, 'ROOT', Path(directory)), patch.object(host, 'run') as run:
+                host.compose('config', '--format', 'json', timeout=60)
         run.assert_called_once_with(
             'docker', 'compose', '-p', 'projectdavid-runtime',
             '-f', 'docker-compose.yml',

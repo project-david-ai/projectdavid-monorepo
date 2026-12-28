@@ -2513,8 +2513,8 @@ mutants:
     invariant: INV-KNW-02
     file: packages/services/src/projectdavid_services/services/file_service.py
     edits:
-      - find: "            file_record = self._owned_by(self._live_file(file_id), user_id)\n            if not file_record:\n                return None\n"
-        replace: "            file_record = self._owned_by(\n                self.db.query(File).filter(File.id == file_id).first(), user_id\n            )\n            if not file_record:\n                return None\n"
+      - find: "            file_record = self._owned_by(self._live_file(file_id), user_id)\n            if not file_record:\n                return None\n\n            return {\n"
+        replace: "            file_record = self._owned_by(\n                self.db.query(File).filter(File.id == file_id).first(), user_id\n            )\n            if not file_record:\n                return None\n\n            return {\n"
     tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
     rationale: File metadata by id is served for a soft-deleted file.
 
@@ -2540,8 +2540,8 @@ mutants:
     invariant: INV-KNW-02
     file: packages/services/src/projectdavid_services/services/file_service.py
     edits:
-      - find: "        try:\n            file_record = self._live_file(file_id)\n            if not file_record:\n                logging_utility.warning(\n                    \"get_file_as_base64_internal: file_id=%s not found.\", file_id\n"
-        replace: "        try:\n            file_record = self.db.query(File).filter(File.id == file_id).first()\n            if not file_record:\n                logging_utility.warning(\n                    \"get_file_as_base64_internal: file_id=%s not found.\", file_id\n"
+      - find: "        try:\n            file_record = self._owned_by(self._live_file(file_id), user_id)\n            if not file_record:\n                return None\n\n            file_storage = (\n"
+        replace: "        try:\n            file_record = self._owned_by(self.db.query(File).filter(File.id == file_id).first(), user_id)\n            if not file_record:\n                return None\n\n            file_storage = (\n"
     tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
     rationale: A soft-deleted file is still hydrated into messages by the trusted internal path.
 

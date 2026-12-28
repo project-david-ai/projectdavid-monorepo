@@ -113,6 +113,7 @@ def process_job(job_id: str, user_id: str):
     from projectdavid_common.utilities.identifier_service import (
         IdentifierService as _IdentifierService,
     )
+    from projectdavid_orm.projectdavid_orm.models import File as _File
     from projectdavid_orm.projectdavid_orm.models import FileStorage as _FileStorage
     from sqlalchemy.orm import Session
 
@@ -247,6 +248,20 @@ def process_job(job_id: str, user_id: str):
             return
 
         dataset = db.query(_Dataset).filter(_Dataset.id == job.dataset_id).first()
+        if not dataset or not dataset.user_id or not dataset.file_id:
+            raise RuntimeError("Training dataset source file is unavailable.")
+
+        file_record = (
+            db.query(_File)
+            .filter(
+                _File.id == dataset.file_id,
+                _File.user_id == dataset.user_id,
+                _File.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if not file_record:
+            raise RuntimeError("Training dataset source file is unavailable.")
 
         logging_utility.info(f"🚀 Node {_NODE_ID} claiming Training Job: {job_id}")
         job.status = _StatusEnum.in_progress
@@ -262,6 +277,8 @@ def process_job(job_id: str, user_id: str):
             .filter(_FileStorage.file_id == dataset.file_id)
             .first()
         )
+        if not storage or not storage.storage_path:
+            raise RuntimeError("Training dataset storage record is unavailable.")
         local_data_path = _os.path.join(_LOCAL_SCRATCH, f"{job_id}.jsonl")
         storage_backend = _get_storage_backend(
             storage.storage_system,

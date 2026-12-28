@@ -395,12 +395,14 @@ class NativeExecutionService:
         )
 
     # ------------------------------------------------------------------
-    # File retrieval  (trusted internal path — no ownership check)
+    # File retrieval  (owner-scoped internal path)
     # ------------------------------------------------------------------
 
-    def get_file_as_base64_internal_sync(self, file_id: str) -> Optional[str]:
+    def get_file_as_base64_internal_sync(
+        self, file_id: str, *, user_id: str
+    ) -> Optional[str]:
         """
-        Synchronous internal file retrieval — returns a BASE64 string or None.
+        Synchronous owner-scoped internal file retrieval — returns BASE64 or None.
 
         Not for message attachment hydration; that path must use owner-scoped
         FileService retrieval through MessageService.
@@ -408,9 +410,12 @@ class NativeExecutionService:
         FileService is lazy-imported here to avoid a circular import:
           NativeExecutionService → MessageService → NativeExecutionService
 
-        Returns None (never raises) when the file is missing, expired, or the
-        Samba download fails.  Callers should treat None as "skip this attachment".
+        Returns None (never raises) when ``user_id`` is missing, does not own
+        the file, the file is missing or soft-deleted, or storage retrieval fails.
         """
+        if not isinstance(user_id, str) or not user_id.strip():
+            return None
+
         # Lazy import: FileService → SambaClient → heavy deps; also avoids
         # the NativeExec → MessageService → NativeExec circular import chain.
         from src.api.entities_api.services.file_service import FileService
@@ -418,20 +423,25 @@ class NativeExecutionService:
         try:
             with SessionLocal() as db:
                 file_svc = FileService(db)
-                return file_svc.get_file_as_base64_internal(file_id)
+                return file_svc.get_file_as_base64_internal(file_id, user_id=user_id)
         except Exception as e:
             LOG.warning(
-                "NativeExec ▸ get_file_as_base64_internal_sync: file_id=%s failed (%s).",
-                file_id,
-                str(e),
+                "NativeExec ▸ get_file_as_base64_internal_sync failed (%s).",
+                type(e).__name__,
             )
             return None
 
-    async def get_file_as_base64_internal(self, file_id: str) -> Optional[str]:
+    async def get_file_as_base64_internal(
+        self, file_id: str, *, user_id: str
+    ) -> Optional[str]:
         """
-        Async wrapper — use this from async orchestrator contexts.
+        Async wrapper — requires the originating tenant's ``user_id``.
         """
-        return await run_tracked_sync(self.get_file_as_base64_internal_sync, file_id)
+        if not isinstance(user_id, str) or not user_id.strip():
+            return None
+        return await run_tracked_sync(
+            self.get_file_as_base64_internal_sync, file_id, user_id=user_id
+        )
 
     # ------------------------------------------------------------------
     # Vector Store
