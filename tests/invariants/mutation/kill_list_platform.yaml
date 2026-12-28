@@ -396,7 +396,7 @@ mutants:
     invariant: INV-ARC-08
     file: apps/core/docker/inference/Dockerfile
     edits:
-      - find: "\"projectdavid-orm==1.27.0\""
+      - find: "\"projectdavid-orm==1.29.0\""
         replace: "\"projectdavid-orm>=1.12.0\""
     tests: [test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs]
     rationale: "Each build takes the newest release of the database models, ahead of the API that migrates."

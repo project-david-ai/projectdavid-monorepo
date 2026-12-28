@@ -1179,22 +1179,22 @@ portalocker==4.4.2 \
     --hash=sha256:7ac85bb2aa3c7873bf2ac72586fc6154afa4671ac786994a16617a6b7ccb3e5e \
     --hash=sha256:e661b91af34fc1806740f8e0e42990fe55cd85cbae55675ac48a400a9656a51b
     # via qdrant-client
-projectdavid-common==0.85.0 \
-    --hash=sha256:1a0868b07fc5cd0e76ca2479820c3a2951f2fbb93f4deaa3289b91d1be3aecc1 \
-    --hash=sha256:5728b8d848b5372d5a3439fd84730d2d8a0d924f9aac7f39581447684d6f3a26
+projectdavid-common==0.86.0 \
+    --hash=sha256:293e1da7ed22b972f7f280a66e6692ee902c5dd12d39d497a98b71386d89bb3e \
+    --hash=sha256:5fd1614325fddff3b46731f57b0350eda7534cac4a7d701319c222461091e59c
     # via
     #   -r ingestion_requirements.in
     #   projectdavid-services
-projectdavid-orm==1.27.0 \
-    --hash=sha256:36011996b88510f43df995037df2905a4454876f9187a9f794f2a1b2e8f4267e \
-    --hash=sha256:f1690583d5cafe1da3b50215fcff0185cfa367dd6996144398ff9ab3b4501723
+projectdavid-orm==1.29.0 \
+    --hash=sha256:cc510aa490e906d7f46d415fe8ab00a61e8d0a91d6d8166cdd8876cc56478343 \
+    --hash=sha256:fbe7d79912e03755fc67d7747eb09e5a4852c400592940cbcca0b01dac3483f2
     # via
     #   -r ingestion_requirements.in
     #   projectdavid-common
     #   projectdavid-services
-projectdavid-services==1.5.0 \
-    --hash=sha256:af52e5dc2b5e1a2112f6eb9b5dcdd2717cb8f49f05afdaec6e60cb8f10f6bdc4 \
-    --hash=sha256:f131d130bdae16db0338f02e4171e219c60fc9dbd47e21c929311d5f1627118f
+projectdavid-services==1.6.0 \
+    --hash=sha256:75d804979a115baf4db9a732e38b2802ac1b06a1d5b0bf28a0ba1f74d77de5a3 \
+    --hash=sha256:b95a916e3411c005c7102d70062aa6ae7370b92bf38d5ec781a4ef9648d94d4d
     # via -r ingestion_requirements.in
 protobuf==7.36.2 \
     --hash=sha256:497d0463ff3316681da6c0b9e8d06cb465d61abce00b613ab42226175644d1bb \

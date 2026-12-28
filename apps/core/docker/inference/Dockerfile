@@ -31,8 +31,8 @@ RUN pip install --no-cache-dir \
     "ray[serve]==2.40.0" \
     "pymysql==1.1.2" \
     "sqlalchemy==2.0.44" \
-    "projectdavid-common==0.85.0" \
-    "projectdavid-orm==1.27.0" \
+    "projectdavid-common==0.86.0" \
+    "projectdavid-orm==1.29.0" \
     "passlib==1.7.4" \
     "python-dotenv==1.1.1" \
     && python3 -c "import huggingface_hub"
