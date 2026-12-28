@@ -4,7 +4,8 @@
 # touch a backup bucket. The policies are the JSON files in policies/, which the tests and the
 # IAM policy simulator read as well. Attaching a profile to an instance, and the instance's
 # metadata options, are cutover steps (../README.md): this creates identities and changes no
-# running instance.
+# running instance. An account that only lets roles be made under certain IAM paths and with
+# permissions boundaries gets them through role_paths and permissions_boundaries.
 terraform {
   required_version = ">= 1.6.0"
 
@@ -66,13 +67,14 @@ data "aws_iam_policy_document" "ec2_trust" {
 }
 
 # Only the Core host's role may assume a workload's role; with core_instance_arn, only from
-# the credentials of that one instance.
+# the credentials of that one instance. During a cutover the role that the Core host still has
+# may assume them too (transition_role_arn), and then only from that instance.
 data "aws_iam_policy_document" "workload_trust" {
   statement {
     actions = ["sts:AssumeRole"]
     principals {
       type        = "AWS"
-      identifiers = [aws_iam_role.core_host.arn]
+      identifiers = compact([aws_iam_role.core_host.arn, var.transition_role_arn])
     }
     dynamic "condition" {
       for_each = var.core_instance_arn != "" ? [var.core_instance_arn] : []
@@ -89,9 +91,18 @@ data "aws_iam_policy_document" "workload_trust" {
 resource "aws_iam_role" "workload" {
   for_each             = local.workload_names
   name                 = "${var.name_prefix}-${each.value}"
+  path                 = lookup(var.role_paths, each.key, "/")
+  permissions_boundary = lookup(var.permissions_boundaries, each.key, null)
   assume_role_policy   = data.aws_iam_policy_document.workload_trust.json
   max_session_duration = 3600
   tags                 = var.tags
+
+  lifecycle {
+    precondition {
+      condition     = var.transition_role_arn == "" || var.core_instance_arn != ""
+      error_message = "transition_role_arn needs core_instance_arn: other hosts may hold that role too."
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "workload" {
@@ -113,9 +124,11 @@ resource "aws_iam_role_policy" "workload_key" {
 
 # ------------------------------------------------------------------------------------- hosts
 resource "aws_iam_role" "core_host" {
-  name               = "${var.name_prefix}-core-host"
-  assume_role_policy = data.aws_iam_policy_document.ec2_trust.json
-  tags               = var.tags
+  name                 = "${var.name_prefix}-core-host"
+  path                 = lookup(var.role_paths, "core_host", "/")
+  permissions_boundary = lookup(var.permissions_boundaries, "core_host", null)
+  assume_role_policy   = data.aws_iam_policy_document.ec2_trust.json
+  tags                 = var.tags
 }
 
 resource "aws_iam_role_policy" "core_host_assume" {
@@ -158,15 +171,18 @@ resource "aws_iam_role_policy_attachment" "core_host_extra" {
 
 resource "aws_iam_instance_profile" "core_host" {
   name = "${var.name_prefix}-core-host"
+  path = var.instance_profile_path
   role = aws_iam_role.core_host.name
   tags = var.tags
 }
 
 resource "aws_iam_role" "management_only" {
-  for_each           = toset(var.management_only_hosts)
-  name               = "${var.name_prefix}-${each.key}-host"
-  assume_role_policy = data.aws_iam_policy_document.ec2_trust.json
-  tags               = var.tags
+  for_each             = toset(var.management_only_hosts)
+  name                 = "${var.name_prefix}-${each.key}-host"
+  path                 = lookup(var.role_paths, "management_only", "/")
+  permissions_boundary = lookup(var.permissions_boundaries, "management_only", null)
+  assume_role_policy   = data.aws_iam_policy_document.ec2_trust.json
+  tags                 = var.tags
 }
 
 resource "aws_iam_role_policy" "management_only" {
@@ -185,6 +201,7 @@ resource "aws_iam_role_policy_attachment" "management_only_ssm" {
 resource "aws_iam_instance_profile" "management_only" {
   for_each = aws_iam_role.management_only
   name     = "${var.name_prefix}-${each.key}-host"
+  path     = var.instance_profile_path
   role     = each.value.name
   tags     = var.tags
 }

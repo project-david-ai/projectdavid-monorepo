@@ -35,21 +35,24 @@ Design, limits and lab results: [specs/019-workload-identity](../../../../specs/
 ## Cutover
 
 Take a recovery point first (a database backup, and confirm bucket versioning). Do not release
-until step 7 passes: from step 4 on, a release fails its preflight and rolls back.
+until step 7 passes: from step 3 on, a release fails its preflight and rolls back. The host keeps
+the role it has until step 5, so everything before that step is undone on the host alone.
 
-1. **Identities.** In `terraform/`, plan and apply with `interim_mode=true`, so that the new host
-   role can do what the old one could. Set `name_prefix`, `data_bucket_name`, `object_prefix`
-   (the value of `STORAGE_S3_PREFIX`), `backup_bucket_names`, and `kms_key_arn` if the bucket uses
-   SSE-KMS. Name your other hosts in `management_only_hosts`, for step 8. If a bucket policy names
-   the old role, to allow or to deny it, add the new roles.
+1. **Identities.** In `terraform/`, plan and apply. Set `name_prefix`, `data_bucket_name`,
+   `object_prefix` (the value of `STORAGE_S3_PREFIX`), `backup_bucket_names`, and `kms_key_arn` if
+   the bucket uses SSE-KMS. If the Core host has a role today that holds the storage rights, set
+   `transition_role_arn` to it and `core_instance_arn` to the host: the workload roles then trust
+   that role too, from that instance only, so the two services can move to the broker first. The
+   role holds those rights already, so this gives nobody anything new. If your account only lets
+   roles be made under certain IAM paths and with permissions boundaries, set `role_paths`,
+   `permissions_boundaries` and `instance_profile_path`. Name in `management_only_hosts` the other
+   hosts that step 8 gives a role of their own. If a bucket policy names the old role, to allow or
+   to deny it, add the new roles.
    Check the policies (read-only):
    ```bash
    python3 permission_matrix.py --bucket BUCKET --prefix PREFIX --backup-bucket BACKUPS
    ```
-2. **Host role.** Replace the Core host's instance profile with the output
-   `core_host_instance_profile`, restart the SSM agent, and confirm that a Session Manager session
-   opens and that the application still uploads and downloads a file.
-3. **Broker.** Copy this directory to the host. Write the configuration from
+2. **Broker.** Copy this directory to the host. Write the configuration from
    `workload-identity.example.json` with your region, Compose project, the Terraform outputs, the
    bucket, the prefix and the user ids of the two containers (`docker exec CONTAINER id -u`). Then:
    ```bash
@@ -57,7 +60,7 @@ until step 7 passes: from step 4 on, a release fails its preflight and rolls bac
    sudo /usr/bin/python3 -I /usr/local/lib/projectdavid/workload_broker.py \
      --config /etc/projectdavid/workload-identity.json --check    # assumes every role once
    ```
-4. **Services.** Copy `docker-compose.workload-identity.yml` beside the runtime's
+3. **Services.** Copy `docker-compose.workload-identity.yml` beside the runtime's
    `docker-compose.yml`, install this version of `tools/deploy/core-production.py` where the
    deployment engine runs it, and recreate the two services with the runtime's usual files plus
    the overlay:
@@ -72,15 +75,20 @@ until step 7 passes: from step 4 on, a release fails its preflight and rolls bac
    docker exec -i API python - finish --key KEY < verify_live_permissions.py
    ```
    Add `--backup-bucket NAME` to any step to check that the backups cannot be listed.
-5. **Host without data.** Apply Terraform again with `interim_mode=false`. The two services use the
-   broker, so nothing changes for them. On the host, `aws s3api head-bucket --bucket BUCKET` now
-   answers 403.
-6. **Firewall and metadata options.**
+4. **Firewall and metadata options.**
    ```bash
    sudo ./install.sh --enable-guard
    aws ec2 modify-instance-metadata-options --instance-id INSTANCE --http-endpoint enabled \
      --http-tokens required --http-put-response-hop-limit 1 --http-protocol-ipv6 disabled
    ```
+5. **Host role.** Replace the Core host's instance profile with the output
+   `core_host_instance_profile`, then restart the SSM agent and the broker
+   (`systemctl restart projectdavid-workload-broker`) so that both take the new role. Confirm that
+   a Session Manager session opens, that the `--check` of step 2 passes, that
+   `aws s3api head-bucket --bucket BUCKET` on the host now answers 403, and that the application
+   still uploads and downloads a file. Going back from here means giving the host its old profile
+   again, so have someone who may do that at hand.
+6. **End the transition.** If you set `transition_role_arn`, clear it and apply again.
 7. **Preflight.** The model holds settings, so pipe it straight in and do not print it:
    ```bash
    docker compose -p PROJECT -f docker-compose.yml [-f ...] -f docker-compose.workload-identity.yml \
@@ -90,33 +98,39 @@ until step 7 passes: from step 4 on, a release fails its preflight and rolls bac
    It must end with `all checks passed`. Set the workflow variable `CORE_WORKLOAD_IDENTITY` to
    `enforced`, so that a release also checks the metadata options. Then remove any temporary
    metadata rules: `sudo ./retire-temporary-rules.sh CHAIN`.
-8. **Other hosts and old credentials.** Give the other hosts their management-only profiles once you
-   have confirmed that they use no AWS storage, and keep their containers from the metadata
+8. **Other hosts and old credentials.** Give the other hosts their management-only profiles, or
+   let them keep the old role. Change a host's role only once you have confirmed that it uses no
+   AWS storage, and check what else it uses its role for, such as publishing metrics or logs: a
+   new role has only what Terraform gives it. Either way, keep their containers from the metadata
    service too: copy this directory there, run `sudo ./install.sh --no-workloads --enable-guard`,
-   set the hop limit to 1 as in step 6, and check with
+   set the hop limit to 1 as in step 4, and check with
    `sudo /usr/bin/python3 -I /usr/local/lib/projectdavid/workload_preflight.py --no-workloads`.
-   Remove the storage policy from the old shared role,
-   and revoke its active sessions (IAM, the role, "Revoke sessions"): a container may have taken
-   credentials before the cutover. The AWS managed policy for Systems Manager also allows reading
-   any Parameter Store value, so rotate secrets kept there that a container could have read.
+   Then remove the storage policy from the old shared role, and revoke its active sessions (IAM,
+   the role, "Revoke sessions"): a container may have taken credentials before the cutover. The
+   AWS managed policy for Systems Manager also allows reading any Parameter Store value, so rotate
+   secrets kept there that a container could have read.
 9. **Backups.** Confirm that the next scheduled database backup succeeds.
 
 ## Rollback (interim mode)
 
-Restores the two services' access without giving any other container the metadata service:
+Restores the two services' access without giving any other container the metadata service. They
+then use the host's own role again, so that role needs their storage rights. Until step 5 the host
+still has the role it had, which holds them. After step 5, give the host that profile back first,
+or apply Terraform with `interim_mode=true`, which gives the new host role the workloads' policies
+(a permissions boundary that keeps the host away from storage rules this out).
 
-1. Apply Terraform with `interim_mode=true`.
-2. Set `"mode": "interim"` in the configuration and run `sudo ./install.sh --config FILE` and
+1. Set `"mode": "interim"` in the configuration and run `sudo ./install.sh --config FILE` and
    `sudo ./install.sh --enable-guard`.
-3. Set the hop limit to 2 (the command in step 6, with `--http-put-response-hop-limit 2`).
-4. Beside `docker-compose.yml`, replace `docker-compose.workload-identity.yml` with
+2. Set the hop limit to 2 (the command in step 4, with `--http-put-response-hop-limit 2`).
+3. Beside `docker-compose.yml`, replace `docker-compose.workload-identity.yml` with
    `docker-compose.workload-identity-interim.yml`, and recreate `api` and `ingestion-worker`.
-5. Run the preflight with the interim overlay; set `CORE_WORKLOAD_IDENTITY` to `interim`.
+4. Run the preflight with the interim overlay; set `CORE_WORKLOAD_IDENTITY` to `interim`.
 
 In this mode erasure removes versions as it did before the cutover, so check that
 `STORAGE_S3_HARD_DELETE_VERSIONS` is still what it was then.
 
-Return to the enforced mode with cutover steps 3 to 7. Only one of the two overlays may be present.
+Return to the enforced mode with cutover steps 2 to 7. If the host is back on its old role, set
+`transition_role_arn` (step 1) again first. Only one of the two overlays may be present.
 
 ## Operating it
 

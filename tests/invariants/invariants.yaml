@@ -5634,8 +5634,9 @@ invariants:
       and may neither read nor remove a version; the ingestion worker reads current objects
       only; the purge service lists and removes versions under the prefix and reads and writes
       nothing; the Core host's own role may only assume these three (and, in the interim mode
-      alone, holds their rights as well); the other hosts' roles manage them and reach no data;
-      and no role reaches a backup bucket, whatever else is attached to it.
+      alone, holds their rights as well); during a cutover alone the role the host had before may
+      assume them too, and only from that instance; the other hosts' roles manage them and reach
+      no data; and no role reaches a backup bucket, whatever else is attached to it.
     status: enforced
     code:
       - apps/core/deploy/workload-identity/terraform/main.tf

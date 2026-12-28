@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 296 | 2 | 0 | 298 |
 
-1650 test functions prove them, 211 gaps are registered (3 open, 208 closed) and 3645 mutants are required to be killed.
+1650 test functions prove them, 211 gaps are registered (3 open, 208 closed) and 3649 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -2563,11 +2563,11 @@ Where a deployment uses workload identities, a container gets cloud credentials 
 
 ### INV-WLD-02: aggregate WorkloadIdentity, enforced
 
-Each identity may do its own work and nothing else: the API reads, writes and deletes (leaving a delete marker) the objects under the deployment's prefix and lists that prefix, and may neither read nor remove a version; the ingestion worker reads current objects only; the purge service lists and removes versions under the prefix and reads and writes nothing; the Core host's own role may only assume these three (and, in the interim mode alone, holds their rights as well); the other hosts' roles manage them and reach no data; and no role reaches a backup bucket, whatever else is attached to it.
+Each identity may do its own work and nothing else: the API reads, writes and deletes (leaving a delete marker) the objects under the deployment's prefix and lists that prefix, and may neither read nor remove a version; the ingestion worker reads current objects only; the purge service lists and removes versions under the prefix and reads and writes nothing; the Core host's own role may only assume these three (and, in the interim mode alone, holds their rights as well); during a cutover alone the role the host had before may assume them too, and only from that instance; the other hosts' roles manage them and reach no data; and no role reaches a backup bucket, whatever else is attached to it.
 
 - Code: `apps/core/deploy/workload-identity/terraform/main.tf`, `apps/core/deploy/workload-identity/terraform/policies`, `apps/core/deploy/workload-identity/permission_matrix.py::intended`
 - Tests: `test_workload_identity.py`: `test_each_role_may_do_its_own_work_and_nothing_else`, `test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about`, `test_the_live_permission_check_passes_each_role_and_fails_a_role_with_more`
-- Mutants: M-WLD02-01 to M-WLD02-07
+- Mutants: M-WLD02-01 to M-WLD02-11
 
 ### INV-WLD-03: aggregate MetadataGuard, enforced
 
