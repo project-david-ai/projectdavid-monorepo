@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3645 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3649 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1679,6 +1679,10 @@ The list has 3645 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-WLD02-05 | INV-WLD-02 | `apps/core/deploy/workload-identity/terraform/policies/never-backups.json.tftpl` | Another attached policy can let an application role read or overwrite the backups. | `test_each_role_may_do_its_own_work_and_nothing_else` |
 | M-WLD02-06 | INV-WLD-02 | `apps/core/deploy/workload-identity/terraform/main.tf` | The Core host's role loses the refusal of the backups. | `test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about` |
 | M-WLD02-07 | INV-WLD-02 | `apps/core/deploy/workload-identity/verify_live_permissions.py` | The check at the cutover calls an operation that succeeded a denial. | `test_the_live_permission_check_passes_each_role_and_fails_a_role_with_more` |
+| M-WLD02-08 | INV-WLD-02 | `apps/core/deploy/workload-identity/terraform/main.tf` | A role that several hosts hold may assume the workloads' roles from any of them. | `test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about` |
+| M-WLD02-09 | INV-WLD-02 | `apps/core/deploy/workload-identity/terraform/main.tf` | Naming the Core instance no longer limits who may assume the workloads' roles. | `test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about` |
+| M-WLD02-10 | INV-WLD-02 | `apps/core/deploy/workload-identity/terraform/main.tf` | The workloads' roles are made without the limit that the account's owner set for them. | `test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about` |
+| M-WLD02-11 | INV-WLD-02 | `apps/core/deploy/workload-identity/terraform/main.tf` | The Core host's role is made outside the path its account allows, so the apply fails. | `test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about` |
 | M-WLD03-01 | INV-WLD-03 | `apps/core/deploy/workload-identity/metadata-guard.nft` | The guard runs after connection tracking and Docker's own rules. | `test_the_guard_drops_every_forwarded_packet_to_a_metadata_service` |
 | M-WLD03-02 | INV-WLD-03 | `apps/core/deploy/workload-identity/metadata-guard.nft` | A container reaches the container credential service over IPv6. | `test_the_guard_drops_every_forwarded_packet_to_a_metadata_service` |
 | M-WLD03-03 | INV-WLD-03 | `apps/core/deploy/workload-identity/workload_preflight.py` | The interim rules, which let a bridge reach metadata, pass in the enforced mode. | `test_the_guard_drops_every_forwarded_packet_to_a_metadata_service` |
