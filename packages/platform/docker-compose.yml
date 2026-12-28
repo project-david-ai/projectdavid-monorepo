@@ -48,15 +48,17 @@ services:
     container_name: my_mysql_cosmic_catalyst
     restart: always
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-default}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?pdavid generates it into .env}
       MYSQL_DATABASE: entities_db
       MYSQL_USER: api_user
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-default}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?pdavid generates it into .env}
     volumes:
       - mysql_data:/var/lib/mysql
+    # Every data store is published to this host only and asks for a credential of the
+    # deployment. From another machine, reach it through an SSH tunnel or a private network.
     ports:
-      - "3307:3306"
-      - "3308:3306"
+      - "127.0.0.1:3307:3306"
+      - "127.0.0.1:3308:3306"
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       interval: 10s
@@ -76,6 +78,7 @@ services:
       QDRANT__STORAGE__STORAGE_PATH: "/qdrant/storage"
       QDRANT__SERVICE__GRPC_PORT: "6334"
       QDRANT__LOG_LEVEL: "INFO"
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?pdavid generates it into .env}
     networks:
       - my_custom_network
 
@@ -84,8 +87,9 @@ services:
     image: redis:7@sha256:a5995dfdf108997f8a7c9587f54fad5e94ed5848de5236a6b28119e99efd67e0
     container_name: redis
     restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?pdavid generates it into .env}"]
     ports:
-      - "6379:6379"    # expose to host — Tailscale-only access
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     networks:
@@ -170,6 +174,8 @@ services:
     restart: always
     environment:
       - COLLECTOR_OTLP_ENABLED=true
+    ports:
+      - "127.0.0.1:16686:16686"  # UI: it asks for no sign-in, so this host only
     networks:
       - my_custom_network
 
@@ -183,10 +189,11 @@ services:
       - DATABASE_URL=${DATABASE_URL}
       - SANDBOX_SERVER_URL=http://sandbox:8000
       - QDRANT_URL=http://qdrant:6333
+      - QDRANT_API_KEY=${QDRANT_API_KEY:?pdavid generates it into .env}
       - INGESTION_EMBEDDING_MODEL=microsoft/harrier-oss-v1-0.6b@f9b9dc8d367d443f2479d27aa5d8d2850c0774ee
       - INGESTION_QUERY_URL=http://ingestion-worker:9011
       - INGESTION_QUERY_TOKEN=${INGESTION_QUERY_TOKEN:?Generate the internal ingestion token}
-      - REDIS_URL=redis://redis:6379/0
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - BROWSER_WS_ENDPOINT=ws://browser:3000
       - DEFAULT_SECRET_KEY=${DEFAULT_SECRET_KEY}
       - SEARXNG_URL=http://searxng:8080
@@ -221,7 +228,7 @@ services:
       - STORAGE_S3_MAX_ATTEMPTS=${STORAGE_S3_MAX_ATTEMPTS-}
       - STORAGE_S3_CONNECT_TIMEOUT=${STORAGE_S3_CONNECT_TIMEOUT-}
       - STORAGE_S3_READ_TIMEOUT=${STORAGE_S3_READ_TIMEOUT-}
-      - ASSISTANTS_BASE_URL=${ASSISTANTS_BASE_URL:-http://localhost:80}
+      - ASSISTANTS_BASE_URL=${ASSISTANTS_BASE_URL:-http://api:9000}
       - DOWNLOAD_BASE_URL=${DOWNLOAD_BASE_URL:-http://localhost:80/v1/files/download}
     # API entrypoint runs Alembic before the listener is available.
     healthcheck:
@@ -273,9 +280,17 @@ services:
     image: thanosprime/projectdavid-core-ingestion-worker:1.92
     restart: unless-stopped
     stop_grace_period: 12m
+    # The image's user is not root. As a member of the API's group it reads the uploads that the
+    # API stores on the shared path (STORAGE_BACKEND=local); no other user can (INV-KNW-18).
+    group_add:
+      - "0"
     environment:
       - DATABASE_URL=${DATABASE_URL}
       - QDRANT_URL=http://qdrant:6333
+      - QDRANT_API_KEY=${QDRANT_API_KEY:?pdavid generates it into .env}
+      # The limits of parsing one document, from .env where it sets them.
+      - INGESTION_PARSE_SECONDS
+      - INGESTION_PARSE_MEMORY_MB
       # Only the storage settings are shared. Never import the API env_file.
       - STORAGE_BACKEND=${STORAGE_BACKEND:?Set STORAGE_BACKEND in the runtime .env to samba, s3 or local}
       - STORAGE_LOCAL_ROOT=${STORAGE_LOCAL_ROOT:-/app/shared_data}
@@ -315,8 +330,17 @@ services:
     image: thanosprime/projectdavid-core-sandbox:1.92
     container_name: sandbox_api
     restart: always
-    # What gVisor, the default runtime, needs from the container and nothing more: no added
-    # capability and no device (measured, specs/013-execution-sandbox; INV-SBX-09).
+    # What gVisor, the default runtime, needs from the container and nothing more (measured,
+    # specs/013-execution-sandbox; INV-SBX-09): Docker's seccomp and AppArmor profiles off, no
+    # device, and of Docker's capabilities only the four that the image's supervisor, which
+    # runs as root, uses to run the service as its unprivileged user.
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+      - KILL
+      - SETGID
+      - SETUID
     security_opt:
       - seccomp:unconfined
       - apparmor:unconfined
@@ -333,9 +357,11 @@ services:
       - coding_git:/run/coding-git:ro
     # Only the names that the sandbox service reads, never the whole .env (INV-SBX-11). A name
     # with no value takes it from .env or the shell, and stays unset when neither has it.
-    # ADMIN_API_KEY is the one credential: the service calls the API's internal routes with it.
+    # SANDBOX_SERVICE_KEY is the one credential: the API accepts it for its internal sandbox
+    # routes and nothing else (INV-SBX-17). The setup tools write it into .env; a .env that
+    # you keep by hand needs it (openssl rand -hex 32).
     environment:
-      - ADMIN_API_KEY
+      - SANDBOX_SERVICE_KEY
       - SANDBOX_API_BASE_URL
       - SANDBOX_RUNTIME
       - SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE
@@ -355,6 +381,10 @@ services:
       - SANDBOX_LIMIT_TMP_MB
       - SANDBOX_LIMIT_WORKSPACE_MB
       - SANDBOX_LIMIT_OUTPUT_MB
+      # What one account may hold at a time (spec 013 FR-019): each has a default.
+      - SANDBOX_EXECUTIONS_PER_OWNER
+      - SANDBOX_SHELLS_PER_OWNER
+      - SANDBOX_RUN_WORKSPACE_BYTES_PER_OWNER
       # Coding sessions (spec 016): every one has a bounded default.
       - CODING_ENVIRONMENTS
       - CODING_WORKSPACE_ROOT
@@ -560,7 +590,7 @@ services:
       USERID: ${SAMBA_USERID:-1000}
       GROUPID: ${SAMBA_GROUPID:-1000}
       TZ: UTC
-      USER: "samba_user;${SMBCLIENT_PASSWORD:-default}"
+      USER: "samba_user;${SMBCLIENT_PASSWORD:?pdavid generates it into .env}"
       SHARE: "cosmic_share;/samba/share;yes;no;no;samba_user"
       GLOBAL: |
         server min protocol = NT1
@@ -601,6 +631,9 @@ services:
     image: nginx:alpine@sha256:e7257f1ef28ba17cf7c248cb8ccf6f0c6e0228ab9c315c152f9c203cd34cf6d1
     container_name: nginx_proxy
     restart: always
+    # Changes with nginx.conf, so that an upgrade recreates the proxy with it.
+    labels:
+      - "projectdavid.nginx-config=7d45cb100a38"
     ports:
       - "80:80"
     volumes:
@@ -628,11 +661,6 @@ services:
     profiles: ["vllm", "training"]
     runtime: nvidia
     shm_size: '5gb'
-    cap_add:
-      - NET_ADMIN
-      - SYS_MODULE
-    devices:
-      - /dev/net/tun
     environment:
       - NODE_ID=${NODE_ID:-}
       - RAY_ADDRESS=${RAY_ADDRESS:-}
@@ -640,7 +668,6 @@ services:
       - RAY_CLIENT_SERVER_PORT=${RAY_CLIENT_SERVER_PORT:-10001}
       - SERVE_HTTP_PORT=8000
       - DATABASE_URL=${DATABASE_URL}
-      - REDIS_URL=redis://redis:6379/0
       - SHARED_PATH=/mnt/training_data
       - MODEL_HUB_RUNTIME_ROOT=/opt/projectdavid/model-hub/models
       - HF_TOKEN=${HF_TOKEN:-}
@@ -663,9 +690,12 @@ services:
       # Leave unset for local-only or airgapped deployments.
       - TAILSCALE_AUTH_KEY=${TAILSCALE_AUTH_KEY:-}
     ports:
-      - "8002:8000"    # Ray Serve HTTP (VLLM_BASE_URL resolves here)
-      - "8265:8265"    # Ray dashboard — http://localhost:8265
-      - "10001:10001"  # Ray client server (worker nodes join via this)
+      # Ray and Ray Serve ask their callers for no credential: this host only. To
+      # reach the Ray client port over a private network, name that interface's
+      # address in RAY_BIND_ADDRESS.
+      - "127.0.0.1:8002:8000"    # Ray Serve HTTP (VLLM_BASE_URL resolves here)
+      - "127.0.0.1:8265:8265"    # Ray dashboard — http://localhost:8265
+      - "${RAY_BIND_ADDRESS:-127.0.0.1}:10001:10001"  # Ray client server
       # Ray GCS stays container-internal; external workers join via Ray Client :10001.
     volumes:
       - tailscale_state:/var/lib/tailscale
@@ -695,17 +725,31 @@ services:
     restart: unless-stopped
     profiles: ["training"]
     command: ["python", "/app/src/api/training/worker.py"]
-    env_file:
-      - .env
     runtime: nvidia
     shm_size: '5gb'
     environment:
       - NODE_ID=${NODE_ID:-}
       - DATABASE_URL=${DATABASE_URL}
-      - REDIS_URL=redis://redis:6379/0
-      - ASSISTANTS_BASE_URL=http://api:80
-      - WORKER_API_KEY=${ADMIN_API_KEY}
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - SHARED_PATH=/mnt/training_data
+      # The storage settings that this service reads, from .env where it sets them.
+      - STORAGE_BACKEND
+      - STORAGE_LOCAL_ROOT
+      - STORAGE_S3_BUCKET
+      - STORAGE_S3_REGION
+      - STORAGE_S3_PREFIX
+      - STORAGE_S3_ENDPOINT_URL
+      - STORAGE_S3_ALLOW_INSECURE_ENDPOINT
+      - STORAGE_S3_KMS_KEY_ID
+      - STORAGE_S3_HARD_DELETE_VERSIONS
+      - STORAGE_S3_MAX_ATTEMPTS
+      - STORAGE_S3_CONNECT_TIMEOUT
+      - STORAGE_S3_READ_TIMEOUT
+      - SMBCLIENT_SERVER
+      - SMBCLIENT_SHARE
+      - SMBCLIENT_USERNAME
+      - SMBCLIENT_PASSWORD
+      - SMBCLIENT_PORT
       - HF_TOKEN=${HF_TOKEN:-}
       - HF_HOME=/root/.cache/huggingface
       - HF_HUB_OFFLINE=0
@@ -713,7 +757,6 @@ services:
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility
       - PYTHONUNBUFFERED=1
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
       - ${SHARED_PATH:-./shared_data}:/mnt/training_data
       - ${HF_CACHE_PATH:-~/.cache/huggingface}:/root/.cache/huggingface
     depends_on:
@@ -736,18 +779,40 @@ services:
     container_name: training_api
     restart: unless-stopped
     profiles: ["vllm", "training"]
-    env_file:
-      - .env
     environment:
       - DATABASE_URL=${DATABASE_URL}
-      - SECRET_KEY=${SECRET_KEY}
-      - DEFAULT_SECRET_KEY=${DEFAULT_SECRET_KEY}
-      - REDIS_URL=redis://redis:6379/0
-      - ASSISTANTS_BASE_URL=http://api:80
-      - WORKER_API_KEY=${ADMIN_API_KEY}
-      - SANDBOX_AUTH_SECRET=${SANDBOX_AUTH_SECRET}
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - SHARED_PATH=/mnt/training_data
       - MODEL_HUB_RUNTIME_ROOT=/opt/projectdavid/model-hub/models
+      # The storage settings that this service reads, from .env where it sets them.
+      - STORAGE_BACKEND
+      - STORAGE_LOCAL_ROOT
+      - STORAGE_S3_BUCKET
+      - STORAGE_S3_REGION
+      - STORAGE_S3_PREFIX
+      - STORAGE_S3_ENDPOINT_URL
+      - STORAGE_S3_ALLOW_INSECURE_ENDPOINT
+      - STORAGE_S3_KMS_KEY_ID
+      - STORAGE_S3_HARD_DELETE_VERSIONS
+      - STORAGE_S3_MAX_ATTEMPTS
+      - STORAGE_S3_CONNECT_TIMEOUT
+      - STORAGE_S3_READ_TIMEOUT
+      - SMBCLIENT_SERVER
+      - SMBCLIENT_SHARE
+      - SMBCLIENT_USERNAME
+      - SMBCLIENT_PASSWORD
+      - SMBCLIENT_PORT
+      # Optional settings of job and deployment requests, from .env where it sets them.
+      - DEFAULT_NODE_ID
+      - INFERENCE_POLL_INTERVAL
+      - SCRATCH_PATH
+      - MIN_SAMBA_FREE_GB
+      - MIN_SCRATCH_FREE_GB
+      # The limits of one tenant's training, from .env where it sets them.
+      - TRAINING_MAX_DATASET_BYTES
+      - TRAINING_MAX_DATASET_RECORDS
+      - TRAINING_MAX_UNFINISHED_JOBS
+      - TRAINING_MAX_PREPARATIONS
       - PYTHONUNBUFFERED=1
     ports:
       - "9001:9001"

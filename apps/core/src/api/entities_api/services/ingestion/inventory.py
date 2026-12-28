@@ -44,55 +44,45 @@ def clock_us(db):
     )
 
 
-def _pauses(db, payer, store_id=None):
-    if not lifecycle_available(db):
-        return set()
-    pauses = table(
-        "pd_inventory_pauses",
-        column("payer"),
-        column("store_id"),
-        column("unit_kind"),
-        column("unit_id"),
-    )
-    stmt = select(pauses.c.unit_kind, pauses.c.unit_id).where(pauses.c.payer == payer)
-    if store_id is not None:
-        stmt = stmt.where(pauses.c.store_id == store_id)
-    return set(db.execute(stmt.with_for_update()).tuples())
+def _store_tail(db, store_id):
+    """The store's last ledger entry, which holds its version and its current byte total:
+    every change of what a store holds appends one, so no row of the store has to be summed.
+
+    The index is named: while the ledger's statistics are stale, MySQL takes the table for
+    small and scans it, and a locking scan locks the entries of every payer and store.
+    """
+    return db.execute(
+        text(
+            "SELECT store_seq,to_bytes FROM pd_native_events "
+            "FORCE INDEX (uq_pde_store_seq) WHERE store_id=:s "
+            "ORDER BY store_seq DESC LIMIT 1 FOR UPDATE"
+        ),
+        {"s": store_id},
+    ).one_or_none()
 
 
-def store_bytes(db, payer, store_id):
-    """Current logical byte total; suspended units retain publication identity."""
-    params = {"p": payer, "s": store_id}
-    paused = _pauses(db, payer, store_id)
-    total = sum(
-        int(row[1])
-        for row in db.execute(
-            text(
-                "SELECT assoc,nbytes FROM pd_native_bytes "
-                "WHERE payer=:p AND store_id=:s FOR UPDATE"
-            ),
-            params,
-        )
-        if ("native", row[0]) not in paused
-    )
-    if inspect(db.connection()).has_table("pd_raw_bytes"):
-        total += sum(
-            int(row[1])
-            for row in db.execute(
-                text(
-                    "SELECT point_id,nbytes FROM pd_raw_bytes "
-                    "WHERE payer=:p AND store_id=:s FOR UPDATE"
-                ),
-                params,
-            )
-            if ("raw", row[0]) not in paused
-        )
-    return total
+def _owner_tail(db, payer):
+    """The payer's last ledger entry, read by its index for the same reason."""
+    return db.execute(
+        text(
+            "SELECT owner_seq,at_us FROM pd_native_events "
+            "FORCE INDEX (uq_pde_owner_seq) WHERE payer=:p "
+            "ORDER BY owner_seq DESC LIMIT 1 FOR UPDATE"
+        ),
+        {"p": payer},
+    ).one_or_none()
 
 
 def _forget_pause(db, kind, key):
     """A permanent detach retires the pause, never the immutable events."""
-    if (kind, key["a"]) not in _pauses(db, key["p"], key["s"]):
+    state = db.execute(
+        text(
+            "SELECT payer,store_id FROM pd_inventory_pauses "
+            "WHERE unit_kind=:kind AND unit_id=:a FOR UPDATE"
+        ),
+        dict(key, kind=kind),
+    ).one_or_none()
+    if state is None or tuple(state) != (key["p"], key["s"]):
         return False
     require(
         db.execute(
@@ -144,19 +134,10 @@ def record(db, claim, kind, evidence=None, *, stamp=None):
                  FROM pd_native_bytes WHERE assoc=:a FOR UPDATE""",
         key,
     ).fetchone()
-    owner_tail = sql(
-        """SELECT owner_seq,at_us FROM pd_native_events
-                        WHERE payer=:p ORDER BY owner_seq DESC LIMIT 1 FOR UPDATE""",
-        key,
-    ).fetchone()
+    owner_tail = _owner_tail(db, key["p"])
     seq, latest = owner_tail if owner_tail else (0, 0)
-    store_tail = sql(
-        """SELECT store_seq FROM pd_native_events WHERE store_id=:s
-                        ORDER BY store_seq DESC LIMIT 1 FOR UPDATE""",
-        key,
-    ).fetchone()
-    version = store_tail[0] if store_tail else 0
-    before = store_bytes(db, key["p"], key["s"])
+    store_tail = _store_tail(db, key["s"])
+    version, before = store_tail if store_tail else (0, 0)
     require(stamp >= latest, "nonmonotonic effective time")
     if kind == "publish":
         if lifecycle_available(db):
@@ -474,19 +455,10 @@ def _record_raw(
             and int(published[2] - published[1]) == nbytes,
             "raw publication evidence missing",
         )
-    owner_tail = sql(
-        """SELECT owner_seq,at_us FROM pd_native_events WHERE payer=:p
-                        ORDER BY owner_seq DESC LIMIT 1 FOR UPDATE""",
-        key,
-    ).fetchone()
+    owner_tail = _owner_tail(db, key["p"])
     seq, latest = owner_tail if owner_tail else (0, 0)
-    store_tail = sql(
-        """SELECT store_seq FROM pd_native_events WHERE store_id=:s
-                        ORDER BY store_seq DESC LIMIT 1 FOR UPDATE""",
-        key,
-    ).fetchone()
-    version = store_tail[0] if store_tail else 0
-    before = store_bytes(db, payer, store_id)
+    store_tail = _store_tail(db, store_id)
+    version, before = store_tail if store_tail else (0, 0)
 
     require(stamp >= latest, "nonmonotonic effective time")
     if kind == "publish":
@@ -677,25 +649,13 @@ def _transition(db, row, *, raw, paused, stamp):
         found and found[0] == receipt and found[2] - found[1] == row.nbytes,
         "lifecycle publication evidence missing",
     )
-    tail = db.execute(
-        text(
-            "SELECT owner_seq,at_us FROM pd_native_events WHERE payer=:p "
-            "ORDER BY owner_seq DESC LIMIT 1 FOR UPDATE"
-        ),
-        key,
-    ).one_or_none()
-    version = db.execute(
-        text(
-            "SELECT store_seq FROM pd_native_events WHERE store_id=:s "
-            "ORDER BY store_seq DESC LIMIT 1 FOR UPDATE"
-        ),
-        key,
-    ).scalar_one_or_none()
+    tail = _owner_tail(db, p)
+    store_tail = _store_tail(db, s)
     require(
-        tail and version and stamp >= tail.at_us,
+        tail and store_tail and stamp >= tail.at_us,
         "late or nonmonotonic lifecycle evidence",
     )
-    before = store_bytes(db, p, s)
+    version, before = store_tail
     after = before + (-row.nbytes if paused else row.nbytes)
     require(0 <= after < 2**63, "invalid lifecycle byte total")
     if paused:
@@ -765,6 +725,18 @@ def flush_due_expiries(db, payer, stamp):
 
     epoch = datetime(1970, 1, 1)
     cutoff = epoch + timedelta(microseconds=stamp)
+    # Ask the files first, through their owner-and-expiry index: this runs for every upload,
+    # and few or none have expired however many are stored. A plain read: a locking range read
+    # would also lock the gap that the owner's next file is written into.
+    expired = (
+        db.execute(
+            select(File.id).where(File.user_id == payer, File.expires_at <= cutoff)
+        )
+        .scalars()
+        .all()
+    )
+    if not expired:
+        return 0
     native = table(
         "pd_native_bytes", column("payer"), column("source_id"), column("assoc")
     )
@@ -775,7 +747,7 @@ def flush_due_expiries(db, payer, stamp):
             .where(
                 native.c.payer == payer,
                 File.user_id == payer,
-                File.expires_at.is_not(None),
+                File.id.in_(expired),
                 File.expires_at <= cutoff,
             )
             .order_by(File.expires_at, File.id, native.c.assoc)

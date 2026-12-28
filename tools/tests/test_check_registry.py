@@ -26,6 +26,7 @@ class RegistryTests(unittest.TestCase):
             target = tmp / pkg["path"]
             target.mkdir(parents=True)
             shutil.copy(root / pkg["path"] / "pyproject.toml", target / "pyproject.toml")
+            shutil.copy(root / pkg["path"] / "LICENSE", target / "LICENSE")
             for name in pkg.get("dependency_files", []) + pkg.get("requirements_files", []):
                 shutil.copy(root / pkg["path"] / name, target / name)
             for extra in json.loads((root / "release-please-config.json").read_text())["packages"][pkg["path"]].get("extra-files", []):
@@ -43,6 +44,17 @@ class RegistryTests(unittest.TestCase):
         manifest["packages/orm"] = "0.0.1"
         path.write_text(json.dumps(manifest))
         self.assertTrue(any("packages/orm" in p and "0.0.1" in p for p in check_registry.check(tmp)))
+
+    def test_a_license_other_than_that_of_the_file_is_reported(self):
+        tmp = self.make_copy()
+        path = tmp / "packages" / "common" / "pyproject.toml"
+        declared = 'license = { text = "PolyForm Noncommercial License 1.0.0" }'
+        text = path.read_text()
+        self.assertIn(declared, text)
+        path.write_text(text.replace(declared, 'license = { text = "MIT" }'))
+        self.assertTrue(any("common: pyproject.toml declares" in p for p in check_registry.check(tmp)))
+        path.write_text(text.replace(declared, declared + '\nclassifiers = ["License :: OSI Approved :: MIT License"]'))
+        self.assertTrue(any("common: classifier" in p for p in check_registry.check(tmp)))
 
     def test_missing_dependency_edge_is_reported(self):
         tmp = self.make_copy()

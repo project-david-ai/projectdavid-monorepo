@@ -114,6 +114,14 @@ class AdminProvisioningService:
             user = by_reference or by_email
             user_created = user is None
 
+            # An external account, a verified email address included, never yields the
+            # credential of an administrator, nor renames one (INV-IAM-15).
+            if user is not None and user.is_admin:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="An administrator account cannot be provisioned.",
+                )
+
             if user is None:
                 user = User(
                     id=UtilsInterface.IdentifierService.generate_user_id(),

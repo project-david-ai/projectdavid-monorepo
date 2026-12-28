@@ -1,7 +1,9 @@
 import threading
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from projectdavid_common import UtilsInterface
 
 from src.api.entities_api.db.database import wait_for_databases
@@ -9,6 +11,9 @@ from src.api.entities_api.observability.tracing import setup_tracing
 from src.api.entities_api.routers import api_router
 from src.api.entities_api.routers.anthropic_compat_router import (
     router as anthropic_compat_router,
+)
+from src.api.entities_api.routers.computer_viewer_router import (
+    router as computer_viewer_router,
 )
 from src.api.entities_api.routers.openai_compat_router import (
     router as openai_compat_router,
@@ -22,6 +27,18 @@ from src.api.entities_api.services.request_activity import RequestActivityMiddle
 logging_utility = UtilsInterface.LoggingUtility()
 
 wait_for_databases()
+
+
+async def _invalid_request(
+    request: Request, refused: RequestValidationError
+) -> JSONResponse:
+    """FastAPI's 422 without the values of the request, which may hold a secret (INV-INF-07).
+
+    Each error names the place (``loc``), what was wrong (``msg``) and its ``type``.
+    """
+    named = ("type", "loc", "msg")
+    errors = [{key: error[key] for key in named} for error in refused.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 def create_app(init_db: bool = True) -> FastAPI:
@@ -48,6 +65,7 @@ def create_app(init_db: bool = True) -> FastAPI:
     )
 
     app.add_middleware(RequestActivityMiddleware)
+    app.add_exception_handler(RequestValidationError, _invalid_request)
 
     # Spec 017: with AGENT_EGRESS_UNSAFE_DIRECT, Core says at start that the connections that a
     # tenant or a model directs leave without the agent egress plane.
@@ -57,6 +75,8 @@ def create_app(init_db: bool = True) -> FastAPI:
     app.add_event_handler("startup", agent_egress_client.check_routing)
 
     app.include_router(api_router, prefix="/v1")
+    # A browser watches a computer shell here: the sandbox publishes no port (spec 013 T030).
+    app.include_router(computer_viewer_router)
 
     # The OpenAI-compatible routes (spec 016) exist only when the operator turns them on; when
     # off they answer like any unknown path.

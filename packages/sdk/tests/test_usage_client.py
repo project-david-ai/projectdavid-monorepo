@@ -18,6 +18,7 @@ FIELDS = (
     "total_tokens",
     "cached_input_tokens",
     "reasoning_output_tokens",
+    "cache_write_input_tokens",
 )
 FILTERS = {
     "start_us": 0,
@@ -47,8 +48,8 @@ def _measurement(values, count, total):
 
 
 def _breakdown():
-    provider = dict(zip(FIELDS, (10, 5, 15, 0, None)))
-    estimated = dict(zip(FIELDS, (2, 1, 3, None, None)))
+    provider = dict(zip(FIELDS, (10, 5, 15, 0, None, 6)))
+    estimated = dict(zip(FIELDS, (2, 1, 3, None, None, None)))
     return {
         **provider,
         "attempt_count": 2,
@@ -71,8 +72,7 @@ def _summary(group_by=None):
 
 def _attempt():
     return {
-        **dict(zip(FIELDS, (10, 5, 15, 0, None))),
-        "cache_write_input_tokens": None,
+        **dict(zip(FIELDS, (10, 5, 15, 0, None, None))),
         "attempt_id": "attempt_a",
         "provider": "hyperbolic",
         "requested_model": "hyperbolic/model",
@@ -143,6 +143,7 @@ def test_summary_without_filters(usage):
     assert result.estimated.total_tokens == 3
     assert result.cached_input_tokens == 0
     assert result.reasoning_output_tokens is None
+    assert result.cache_write_input_tokens == 6
     assert result.provider_reported.coverage.total_tokens.unknown_attempts == 1
     assert result.model_dump(mode="json") == _summary()
 

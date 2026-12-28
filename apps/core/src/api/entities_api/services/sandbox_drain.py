@@ -5,9 +5,11 @@ import os
 import httpx
 from fastapi import HTTPException
 
+from src.api.entities_api.services.sandbox_key import key_for_sandbox
+
 
 def require_sandbox_drain(user_id: str) -> None:
-    key = os.getenv("ADMIN_API_KEY")
+    key = key_for_sandbox()
     url = os.getenv("SANDBOX_SERVER_URL")
     if not key or not url:
         raise HTTPException(503, "Sandbox drain configuration unavailable.")

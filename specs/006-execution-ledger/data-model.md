@@ -129,3 +129,16 @@ actor (slot `agent`, role `agent_harness`); and the harness writes fourteen even
 epoch's chain (`agent_session_*`, `agent_lease_expired`, `agent_turn_started`, `agent_checkpoint`,
 `agent_action_*`, `agent_run_*`) whose details use the allow-list, which gained `turn` and
 `turn_budget`. Only a Run that was created in Agent Mode gets any of it (INV-HRN-01).
+
+## Use by deep research (from dev at e0e16e4)
+
+A research tree uses the same tables ([005](../005-run-execution/spec.md) FR-023). The supervisor is an
+actor (slot `supervisor`) of the first Run's epoch; each worker's Run has an epoch under the same
+`root_run_id`. `link_research_delegation` writes the delegation, `delegation_linked` into the parent's
+epoch and `research_worker_assigned` into the worker's; `research_worker_retired` goes into the worker's
+when its actor is retired. The budget events (`research_tool_admitted`, `research_retrieval`,
+`research_search_blocked`, `research_excerpt`, `research_synthesis`) all go into the first Run's latest
+epoch: `research_control` takes that Run's row, reads them and appends under the lock. In them the
+details are codes (`tool_name`, `checkpoint_id` = the Run that acted, `status`), the evidence digest is
+that of the call, the address or the excerpt, and an excerpt's reference is the id of the tool's message.
+No address, text or credential is written (009 FR-020).

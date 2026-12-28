@@ -39,7 +39,11 @@ def main():
         return
     if not args.owner_id or not args.store_id:
         parser.error("--owner-id and --store-id are required")
-    client = QdrantClient(url=os.environ["QDRANT_URL"], timeout=30)
+    client = QdrantClient(
+        url=os.environ["QDRANT_URL"],
+        api_key=os.getenv("QDRANT_API_KEY") or None,
+        timeout=30,
+    )
     try:
         result = reconcile_page(
             client,

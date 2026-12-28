@@ -177,9 +177,8 @@ def test_research_exclusion_precedes_pagination(inventory):
         "asst_named_description",
         "asst_false_flag",
     ]
-    third = page(inventory, limit=2, cursor=second.next_cursor)
-    assert [item.id for item in third.items] == ["asst_legacy_visible"]
-    assert not third.has_more and third.next_cursor is None
+    # an assistant without an owner is in nobody's list (INV-AGT-01)
+    assert not second.has_more and second.next_cursor is None
 
 
 @pytest.mark.parametrize(

@@ -932,7 +932,7 @@ def test_the_bytes_of_a_failed_upload_are_removed_with_their_versions(db, make, 
     with _purger(monkeypatch, CONFIRMED) as requests, pytest.raises(HTTPException):
         FileService(db).upload_file(upload, request)
     assert len(requests) == 1 and backend.keys == set()
-    assert json.loads(requests[0])["key"].startswith("objects/file_")
+    assert json.loads(requests[0])["key"].startswith("objects/pd-up-")
     # and deleting by id goes the same way
     with _purger(monkeypatch, CONFIRMED) as requests:
         FileService(db)._backend_for("s3").delete("file_2_b.txt", missing_ok=True)
@@ -1041,10 +1041,15 @@ def test_a_compose_model_that_breaks_the_rules_is_refused_without_printing_a_val
     def volumes(*mounts):
         return [m for m in api["volumes"] if m is not own_mount] + list(mounts)
 
-    # A service that holds the Docker socket could ask any socket: the shipped training
-    # worker does, so a host that runs one is refused.
+    # A service that holds the Docker socket could ask any socket. The shipped training
+    # worker holds none, and a host file that gives it one is refused.
     training = _compose(shipped, deploy.directory / OVERLAY, _values(config), ("training",))
-    failures, output = _model_report(deploy, config, training)
+    assert _model_report(deploy, config, training)[0] == 0
+    worker = training["services"]["training-worker"]
+    socket = {"type": "bind", "source": "/var/run/docker.sock", "target": "/run/docker.sock"}
+    holding = {**worker, "volumes": [*worker["volumes"], socket]}
+    held = {**training, "services": {**training["services"], "training-worker": holding}}
+    failures, output = _model_report(deploy, config, held)
     assert failures == 1 and "compose training-worker: mounts the Docker socket" in output
 
     bad = [

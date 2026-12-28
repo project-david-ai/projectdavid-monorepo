@@ -10,6 +10,9 @@
 ([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
 `dev` (commit 25af2f7). Do not modify the existing code.
 
+**Updated**: 2026-12-26, reverse engineered again from `dev` at e0e16e4: reasoning effort,
+instructions sent only when given, the training clients and the package's requirements (FR-003).
+
 The `projectdavid` SDK is the main client of the platform. It conforms to the run status language
 that Run execution ([005](../005-run-execution/spec.md)) publishes; its `HttpRunMonitor` polls a
 run and calls back when the status changes, when a tool call is required and when the run ends.
@@ -97,6 +100,10 @@ people.
 - **FR-002** (the command's settings): The command-line client MUST take its settings from its
   options, from the environment that it was started with and from what it remembers itself, and MUST
   open no `.env` file. Invariant: INV-SDK-01 (enforced; GAP-108 closed on 2026-12-23).
+- **FR-003** (requirements): The package's requirements MUST name releases of the shared packages
+  that hold every name it imports. The same holds for every library of the repository, and CI
+  installs each at its floors and imports all of it (`tools/ci/floors.py`). Invariant: INV-SDK-02
+  (enforced; GAP-218 closed on 2026-12-26, [tasks.md](tasks.md) T024).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -121,6 +128,9 @@ Full model: [data-model.md](data-model.md).
   installs it, in a process of its own, from an environment inside a checkout, and by 3 cases of the
   SDK package's own tests, one of them for the editor's mode; 5 required mutants (M-SDK01-01 to -05)
   are killed.
+- **SC-004**: An installation that satisfies the package's requirements imports it: INV-SDK-02 is
+  proved by 5 test functions (6 cases), 4 required mutants (M-SDK02-01 to -04) are killed, and the
+  `floors` job of CI installs each library at its floors. GAP-218 (high) is closed (2026-12-26).
 
 ## Assumptions
 
@@ -255,3 +265,11 @@ Full model: [data-model.md](data-model.md).
   told of), and a call of `invoke_skill` names the skill in `CodingCallEvent.name`. The CLI prints the list when it
   changes and says at the end which tasks are done and which are not, and the ACP mode sends it as the agent's
   plan. No method and no status is added, and PI-11 is unchanged; an older SDK skips the new frame.
+- Reasoning effort (since 2026-12-24): `assistants.create_assistant` and `update_assistant`,
+  `runs.create_run` and the inference stream methods take `reasoning_effort` (`none`, `low`,
+  `medium`, `high`, `xhigh` or `max`, `projectdavid_common`'s `ReasoningEffort`); the server
+  decides what a model supports. `runs.create_run` sends `instructions` only when the caller gives
+  them. No status is added, and PI-11 is unchanged.
+- `client.datasets`, `client.training`, `client.registry`, `client.deployments` and the legacy
+  `client.models` call the training application ([010](../010-training/spec.md)); no invariant of
+  this context covers them.

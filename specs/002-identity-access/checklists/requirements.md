@@ -23,7 +23,9 @@ quality. It does not mean implementation work is complete.
 
 ## Requirement completeness
 
-- [x] CHK005 Every functional requirement names the invariant that makes it testable
+- [ ] CHK005 Every functional requirement names the invariant that makes it testable (open
+  2026-12-26: FR-015 and FR-016 have none, and FR-017 to FR-020 name proposed invariants that are
+  not catalogued yet)
 - [x] CHK006 Every acceptance scenario that fails today names its gap
 - [x] CHK007 No `[NEEDS CLARIFICATION]` markers remain (404 for foreign ids is research decision D5)
 - [x] CHK008 Edge cases cover in-flight requests, blocked erasure, lock order and layered guards

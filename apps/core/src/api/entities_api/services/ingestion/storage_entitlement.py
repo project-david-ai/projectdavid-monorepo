@@ -112,10 +112,21 @@ def owner(db, payer):
     )
 
 
+def _refuse_the_unfunded(row):
+    """A renewal that was refused is answered as missing credit (402), not as an outage.
+
+    Every other state that does not serve (between a cut-off and its renewal, a renewal in
+    flight, a billing service that cannot be reached) is answered as unavailable.
+    """
+    if row.phase == "closed" and row.quoted_at_us is not None:
+        raise StorageCreditUnavailable("Insufficient vector storage credit.")
+
+
 def require_read(db, payer):
     """Fail closed at the database-clock boundary, even during Portal outages."""
     row = owner(db, payer)
     if row is not None:
+        _refuse_the_unfunded(row)
         require(
             row.phase in ("open", "activating") and _clock(db) < row.funded_until_us
         )
@@ -127,6 +138,7 @@ def require_metered(db, payer, *, shadow, count=1):
     row = owner(db, payer)
     if row is not None:
         require(shadow and count > 0)
+        _refuse_the_unfunded(row)
         require(row.phase == "open" and _clock(db) < row.funded_until_us)
         require(_pending(db, payer) is None)
     return row
@@ -540,7 +552,15 @@ def _renew(db, bridge, row, snapshot, *, quarantined):
                 indexed_bytes=row.indexed_bytes,
             )
         except StorageCreditUnavailable:
-            _clear_renewal(db, row, "closed")
+            # The quote's time stays: a closed wallet that has one was refused, not only cut off.
+            _update(
+                db,
+                row.payer,
+                phase="closed",
+                renewal_id=None,
+                binding_digest=None,
+                activation_us=None,
+            )
             return "denied"
         actual = _clock(db)
         if (

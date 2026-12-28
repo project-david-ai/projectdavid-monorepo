@@ -40,7 +40,7 @@ attempt is claimed, so a refused request spends nothing.
 | `tool_choice` | `auto`, `none`, `required` (with tools), or `{"type": "function", "name": ...}` naming a declared function outside a namespace |
 | `stream` | `true` or `false` (default `false`) |
 | `max_output_tokens` | 1 to the model's completion cap; absent means the cap |
-| `reasoning.effort` | `low`, `medium` or `high`, for a model whose family supports it, as `reasoning_effort` on Chat Completions; any other value is 400 `invalid_value` |
+| `reasoning.effort` | `none`, `low`, `medium`, `high`, `xhigh` or `max`, checked as `reasoning_effort` on Chat Completions (chat-completions.md, section 3; spec.md, FR-113): any other value is 400 `invalid_value` |
 | `text.format` | `{"type": "text"}` only |
 | `truncation` | `disabled` only (the default) |
 | `background`, `store` | `false` (the defaults); `store` `true` is accepted and not applied (below) |

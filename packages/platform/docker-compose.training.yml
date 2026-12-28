@@ -3,9 +3,8 @@
 # Sovereign Forge opt-in overlay — fine-tuning pipeline + Ray compute mesh.
 #
 # Adds:
-#   training-api   — REST API for datasets, jobs, and model registry (:9001)
-#   training-worker — GPU worker: Ray head node, DeploymentSupervisor actor,
-#                     dynamic vLLM container spawning via Docker SDK
+#   training-api    — REST API for datasets, jobs, and model registry (:9001)
+#   training-worker — GPU worker that runs training jobs from the queue
 #
 # USAGE:
 #   pdavid --mode up --training
@@ -19,19 +18,19 @@
 #   - NVIDIA GPU with drivers installed
 #   - NVIDIA Container Toolkit
 #     https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html
-#   - /var/run/docker.sock accessible (worker spawns vLLM containers via Docker SDK)
 #   - HF_TOKEN set in .env for gated model downloads
 #     pdavid configure --set HF_TOKEN=hf_abc123
 #
 # SCALE-OUT:
-#   To join a second GPU machine to the Ray cluster, set on the remote machine:
-#     RAY_ADDRESS=ray://<head_ip>:10001
-#   Then: docker compose -f docker-compose.yml -f docker-compose.training.yml up -d training-worker
-#   No code changes required — Ray discovers the node automatically.
+#   A second GPU machine joins the inference worker's Ray cluster with
+#     pdavid worker --join <head_ip>
+#   The head publishes its Ray ports on 127.0.0.1 only, and Ray asks for no
+#   credential: join over a private network and name its address on the head
+#   in RAY_BIND_ADDRESS.
 #
 # IMAGE PINNING
 # ─────────────
-# Pinned: 2026-04-07 | Core: v1.27.x
+# The same images as docker-compose.yml; a release moves both.
 
 services:
 
@@ -39,24 +38,43 @@ services:
   # training-api — Fine-tuning REST API (no GPU required)
   # ---------------------------------------------------------------------------
   training-api:
-    # v1.27.x — upgrade to next core release on next bump
-    image: thanosprime/projectdavid-core-training-api@sha256:e10f351081de1e927214a2a0e68a6e3c539b0480357ac77bf877c0a14177469a
+    image: thanosprime/projectdavid-core-training-api:1.92
     container_name: training_api
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
       - DATABASE_URL=${DATABASE_URL}
-      - SECRET_KEY=${SECRET_KEY}
-      - DEFAULT_SECRET_KEY=${DEFAULT_SECRET_KEY}
-      - REDIS_URL=redis://redis:6379/0
-      - ASSISTANTS_BASE_URL=http://api:9000
-      - WORKER_API_KEY=${ADMIN_API_KEY}
-      - SANDBOX_AUTH_SECRET=${SANDBOX_AUTH_SECRET}
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - SHARED_PATH=/mnt/training_data
+      # The storage settings that this service reads, from .env where it sets them.
+      - STORAGE_BACKEND
+      - STORAGE_LOCAL_ROOT
+      - STORAGE_S3_BUCKET
+      - STORAGE_S3_REGION
+      - STORAGE_S3_PREFIX
+      - STORAGE_S3_ENDPOINT_URL
+      - STORAGE_S3_ALLOW_INSECURE_ENDPOINT
+      - STORAGE_S3_KMS_KEY_ID
+      - STORAGE_S3_HARD_DELETE_VERSIONS
+      - STORAGE_S3_MAX_ATTEMPTS
+      - STORAGE_S3_CONNECT_TIMEOUT
+      - STORAGE_S3_READ_TIMEOUT
+      - SMBCLIENT_SERVER
+      - SMBCLIENT_SHARE
+      - SMBCLIENT_USERNAME
+      - SMBCLIENT_PASSWORD
+      - SMBCLIENT_PORT
+      # Optional settings of job and deployment requests, from .env where it sets them.
+      - DEFAULT_NODE_ID
+      - INFERENCE_POLL_INTERVAL
+      - SCRATCH_PATH
+      - MIN_SAMBA_FREE_GB
+      - MIN_SCRATCH_FREE_GB
+      # The limits of one tenant's training, from .env where it sets them.
+      - TRAINING_MAX_DATASET_BYTES
+      - TRAINING_MAX_DATASET_RECORDS
+      - TRAINING_MAX_UNFINISHED_JOBS
+      - TRAINING_MAX_PREPARATIONS
       - PYTHONUNBUFFERED=1
-      # training-api queries Ray via dashboard HTTP API only.
-      # No direct GCS connection — RAY_ADDRESS not needed here.
     ports:
       - "9001:9001"
     volumes:
@@ -71,42 +89,44 @@ services:
   # training-worker — GPU worker + Ray head node
   # ---------------------------------------------------------------------------
   training-worker:
-    # v1.27.x — upgrade to next core release on next bump
-    image: thanosprime/projectdavid-core-training-worker@sha256:e10f351081de1e927214a2a0e68a6e3c539b0480357ac77bf877c0a14177469a
+    image: thanosprime/projectdavid-core-training-worker:1.92
     container_name: training_worker
     restart: unless-stopped
-    # The published image has an incorrect default CMD (uvicorn).
-    # This override boots the correct Ray head node + DeploymentSupervisor entrypoint.
+    # The image's default command is the training API's.
     # NOTE: do NOT mount ./src:/app/src here — it would shadow the image's /app/src
     # and hide worker.py, causing "No such file or directory" at startup.
     command: ["python", "/app/src/api/training/worker.py"]
-    env_file:
-      - .env
     runtime: nvidia
     shm_size: '5gb'
     environment:
-      - RAY_CLIENT_SERVER_PORT=10001
-      - TRAINING_PROFILE=${TRAINING_PROFILE:-standard}
+      - NODE_ID=${NODE_ID:-}
       - DATABASE_URL=${DATABASE_URL}
-      - REDIS_URL=redis://redis:6379/0
-      - ASSISTANTS_BASE_URL=http://api:9000
-      - WORKER_API_KEY=${ADMIN_API_KEY}
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - SHARED_PATH=/mnt/training_data
+      # The storage settings that this service reads, from .env where it sets them.
+      - STORAGE_BACKEND
+      - STORAGE_LOCAL_ROOT
+      - STORAGE_S3_BUCKET
+      - STORAGE_S3_REGION
+      - STORAGE_S3_PREFIX
+      - STORAGE_S3_ENDPOINT_URL
+      - STORAGE_S3_ALLOW_INSECURE_ENDPOINT
+      - STORAGE_S3_KMS_KEY_ID
+      - STORAGE_S3_HARD_DELETE_VERSIONS
+      - STORAGE_S3_MAX_ATTEMPTS
+      - STORAGE_S3_CONNECT_TIMEOUT
+      - STORAGE_S3_READ_TIMEOUT
+      - SMBCLIENT_SERVER
+      - SMBCLIENT_SHARE
+      - SMBCLIENT_USERNAME
+      - SMBCLIENT_PASSWORD
+      - SMBCLIENT_PORT
       - HF_TOKEN=${HF_TOKEN:-}
       - HF_HOME=/root/.cache/huggingface
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility
       - PYTHONUNBUFFERED=1
-      # Ray: unset = start as head node (default).
-      # Set to ray://<head_ip>:10001 to join an existing cluster as a worker.
-      - RAY_ADDRESS=${RAY_ADDRESS:-}
-      - RAY_DASHBOARD_PORT=${RAY_DASHBOARD_PORT:-8265}
-    ports:
-      - "8265:8265"    # Ray dashboard — http://localhost:8265
-      - "10001:10001"  # Ray client protocol (external node join)
     volumes:
-      # Docker SDK access — required for dynamic vLLM container spawning
-      - /var/run/docker.sock:/var/run/docker.sock
       - ${SHARED_PATH:-./shared_data}:/mnt/training_data
       - ${HF_CACHE_PATH:-~/.cache/huggingface}:/root/.cache/huggingface
     depends_on:

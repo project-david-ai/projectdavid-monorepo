@@ -156,10 +156,17 @@ class ThreadsClient(BaseAPIClient):
             logging_utility.error("Error updating thread metadata: %s", str(e))
             raise
 
-    def list_threads(self, user_id: str) -> List[str]:
+    def list_threads(
+        self, user_id: str, limit: Optional[int] = None, after: Optional[str] = None
+    ) -> List[str]:
+        """The user's thread ids, the newest first: at most ``limit`` of them (10000 by
+        default), from behind the thread ``after``."""
         logging_utility.info("Listing threads for user: %s", user_id)
+        page = {k: v for k, v in (("limit", limit), ("after", after)) if v is not None}
         try:
-            response = self.client.get(f"/v1/threads/user/{user_id}")
+            response = self.client.get(
+                f"/v1/threads/user/{user_id}", params=page or None
+            )
             response.raise_for_status()
             # backend returns JSON array directly, e.g. ["t1","t2"]
             return response.json()

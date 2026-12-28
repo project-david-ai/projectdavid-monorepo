@@ -360,8 +360,11 @@ class CodeInterpreterMixin:
                 )
             user_content = raw_output or "❌ Code execution failed."
         else:
-            llm_content = raw_output or "[Code executed successfully.]"
-            user_content = llm_content
+            user_content = raw_output or "[Code executed successfully.]"
+            # A program that is one expression prints nothing: the model is told how to see it.
+            llm_content = raw_output or (
+                "[Code executed successfully. It printed nothing: use print() to see a value.]"
+            )
 
         # 6. Close out current stream — send clean user_content, never raw llm_content
         yield json.dumps(

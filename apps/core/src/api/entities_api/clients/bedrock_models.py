@@ -370,7 +370,10 @@ QWEN_VL_COMMISSIONING_MODEL = "bedrock/qwen.qwen3-vl-235b-a22b"
 
 
 def permits_qwen_vl_commissioning(model: str, owner_user_id: str) -> bool:
-    """Temporary server-side gate for the exact authenticated Core owner."""
+    """Temporary server-side gate for the exact authenticated Core owner.
+
+    Qwen3 VL is public today, so no caller needs it. It stays for the day the registry takes
+    the model back: a private model is then still served to the owner who is named."""
     owner = os.getenv("MANAGED_QWEN_VL_COMMISSIONING_USER_ID")
     internal = resolve_managed_model_id(model) or model
     return (

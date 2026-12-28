@@ -7,7 +7,7 @@ Hard-purges File records that have been soft-deleted (deleted_at IS NOT NULL)
 and whose grace period has elapsed.
 
 Soft-delete stamps deleted_at but preserves the physical Samba bytes and the
-DB row so that a restore is possible within the grace window.  This daemon
+DB row for the grace window.  No route restores a deleted file.  This daemon
 is what actually performs the final irreversible destruction once the window
 has closed.
 
@@ -15,6 +15,12 @@ Deletion order (safest first):
   a. Remove the physical file from the Samba share
   b. Delete FileStorage row  (or let CASCADE handle it)
   c. Delete File row
+
+Once a day it also looks for the objects of uploads that stopped before their commit, which
+no row names (services/orphaned_uploads.py). It only counts them, unless
+PURGE_ORPHANED_UPLOADS=true: a removal can't be undone, and where two databases write to one
+bucket and prefix, or the database was restored from an older copy, an object without a row
+here may be a file that is still wanted.
 
 Usage
   DRY_RUN=true python purge_soft_deleted_files.py --once
@@ -121,12 +127,15 @@ def purge_soft_deleted(session) -> tuple[int, int]:
     def remove(targets):
         from projectdavid_services.storage import get_storage_backend
 
+        # Only a legacy Samba row is found through SHARED_PATH, where the share is mounted.
+        # Every other copy is where its backend's settings put it: forcing SHARED_PATH on a
+        # local copy under STORAGE_LOCAL_ROOT found nothing there, and its row was deleted.
         def _factory(system):
             if system == "samba":
                 if os.getenv("STORAGE_BACKEND", "local").strip().lower() == "local":
                     return get_storage_backend("local", local_root_override=SHARED_PATH)
                 return get_storage_backend("samba", local_root_override=SHARED_PATH)
-            return get_storage_backend(system, local_root_override=SHARED_PATH)
+            return get_storage_backend(system)
 
         return remove_storage_replicas(targets, backend_factory=_factory)
 
@@ -166,6 +175,50 @@ def purge_soft_deleted(session) -> tuple[int, int]:
     return attempted, deleted
 
 
+_swept_on = None  # the day whose sweep for orphaned uploads is complete
+
+
+def sweep_uploads(session) -> None:
+    """Once a day, count the bytes of uploads that stopped before their commit, and remove them
+    where the operator has said so (PURGE_ORPHANED_UPLOADS)."""
+    global _swept_on
+    today = time.strftime("%Y%m%d", time.gmtime())
+    if _swept_on == today:
+        return
+    from src.api.entities_api.services.file_service import FileService
+    from src.api.entities_api.services.orphaned_uploads import (
+        BATCH,
+        sweep_orphaned_uploads,
+    )
+
+    remove = os.getenv("PURGE_ORPHANED_UPLOADS", "false").strip().lower() == "true"
+    report_only = DRY_RUN or not remove
+    try:
+        backend = FileService(session)._resolve_write_backend()
+        try:
+            found = sweep_orphaned_uploads(session, backend, dry_run=report_only)
+        finally:
+            backend.close()
+    except Exception as exc:
+        log.warning("Orphaned upload sweep failed | %s", type(exc).__name__)
+        return
+    finally:
+        session.rollback()
+    if report_only:
+        if found:
+            log.warning(
+                "Uploads that no record names: %d%s. They are removed only with "
+                "PURGE_ORPHANED_UPLOADS=true (and DRY_RUN off).",
+                found,
+                " or more" if found >= BATCH else "",
+            )
+        _swept_on = today
+        return
+    log.info("Orphaned uploads removed: %d", found)
+    if found < BATCH:
+        _swept_on = today
+
+
 # ─── Entry points ─────────────────────────────────────────────────────────────
 
 
@@ -179,6 +232,7 @@ def run_once() -> None:
     db = SessionLocal()
     try:
         attempted, deleted = purge_soft_deleted(db)
+        sweep_uploads(db)
     finally:
         db.close()
     log.info("Done. %d/%d files hard-purged.", deleted, attempted)
@@ -196,6 +250,7 @@ def run_daemon() -> None:
             db = SessionLocal()
             try:
                 attempted, deleted = purge_soft_deleted(db)
+                sweep_uploads(db)
             finally:
                 db.close()
             log.info("Cycle complete. %d/%d files hard-purged.", deleted, attempted)

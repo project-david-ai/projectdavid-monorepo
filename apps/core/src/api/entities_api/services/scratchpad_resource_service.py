@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import Scratchpad, Thread
+from src.api.entities_api.services.erasure_state import erasure_state, fence_write
 
 validator = ValidationInterface()
 
@@ -79,6 +80,16 @@ class ScratchpadResourceService:
 
         return scratchpad
 
+    def assert_mutable(self, user_id: str) -> None:
+        """409 once the account is being erased: the fence of the writes that Redis holds,
+        which no transaction can cover (INV-IAM-04)."""
+        with self._session_factory() as db:
+            if erasure_state(db, user_id) is not None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Account deletion is pending or complete.",
+                )
+
     def create_scratchpad(
         self,
         scratchpad: validator.ScratchpadCreate,
@@ -88,6 +99,7 @@ class ScratchpadResourceService:
         """Create the canonical Scratchpad for an owned Thread."""
 
         with self._session_factory() as db:
+            fence_write(db, user_id)
             self._owned_thread(
                 db,
                 thread_id=scratchpad.thread_id,
@@ -147,6 +159,7 @@ class ScratchpadResourceService:
         """
 
         with self._session_factory() as db:
+            fence_write(db, user_id)
             self._owned_thread(
                 db,
                 thread_id=thread_id,
@@ -288,6 +301,7 @@ class ScratchpadResourceService:
         )
 
         with self._session_factory() as db:
+            fence_write(db, user_id)
             row = self._owned_scratchpad(
                 db,
                 scratchpad_id=scratchpad_id,
@@ -313,6 +327,7 @@ class ScratchpadResourceService:
         """Delete only the tenant-owned Scratchpad SQL record."""
 
         with self._session_factory() as db:
+            fence_write(db, user_id)
             row = self._owned_scratchpad(
                 db,
                 scratchpad_id=scratchpad_id,

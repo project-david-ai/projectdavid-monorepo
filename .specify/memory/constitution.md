@@ -1,4 +1,26 @@
 <!--
+Sync Impact Report (8.1.0)
+- Version change: 8.0.0 -> 8.1.0 (MINOR: principle XII is added; principles I to V and X, the severity
+  scale and the deployment rule gain requirements; nothing is weakened or removed). It takes effect when
+  the pull request that carries it merges.
+- Why: on 2026-12-26 the maintainer asked for every specification to be rebuilt from the code on `dev`,
+  much of which was written without them, and for every gap to be closed without further questions. The
+  pass found behaviour that no principle judged: resources without an owner that users could manage, an
+  erasure that another account could hold open, work and storage that a request could size without bound,
+  money held by work that had ended, data stores published without a credential.
+- Principles modified: I (a resource without a known owner; an administrator and tenant content), II (an
+  erasure always completes and keeps nothing only the account wrote), III (a field is applied or
+  refused), IV (metered work ends its hold), V (signed links, tenant content on the platform's origin,
+  image logins), X (one request executes a Run at a time, outside Agent Mode too).
+- Principle added: XII, what a caller sizes has a bound that the platform sets.
+- Sections modified: Domain model and invariant catalogue (the severity scale); Development workflow and
+  repository boundaries (services without authentication and data stores).
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
+  this file).
+- Dependent documents: the specs of 001 to 017 and the catalogue follow in the same pull request.
+-->
+
+<!--
 Sync Impact Report (8.0.0)
 - Version change: 7.1.0 -> 8.0.0 (MAJOR: principle X is weakened, accepted by the maintainer on 2026-12-25 and
   2026-12-26).
@@ -721,7 +743,10 @@ one). A tenant MUST NOT be able to enumerate, read or infer the existence of ano
 resources: a foreign id answers exactly like a missing one (404). What tenants share beneath the
 platform is held to the same rule: where all of them reach a provider through one account of the
 operator's, no tenant MUST ever be served, or learn from a count, a price or a time, what another
-tenant's request left in the prompt cache that the provider keeps for that account. Rationale: the
+tenant's request left in the prompt cache that the provider keeps for that account. A resource whose
+owner the server does not know is managed by nobody, and no fallback turns a right to use it into a
+right to change, share or delete it. An administrator manages accounts, keys and the platform's
+settings; reading or changing what an owner stored takes ownership of an administrator too. Rationale: the
 platform stores conversations, files and credentials of many customers in one database; one missing
 check is a cross-tenant breach.
 Invariants: INV-IAM-02, INV-IAM-07, INV-IAM-08, INV-CNV-01 to 05, INV-CNV-07, INV-CNV-09,
@@ -737,7 +762,11 @@ ledger, inference accounting, credential issuance) MUST refuse new work for the 
 same transaction and lock order (user, receipt, resource). Quarantine deletes nothing; deletion
 is a later, retryable step, and it MUST wait until the work admitted before the quarantine has
 ended and recorded its evidence: requests in progress, detached workers, and model calls that run
-on after their caller has gone, in whichever process they run. Ending such work is not new work,
+on after their caller has gone, in whichever process they run. An erasure that began can always
+complete once the account's own work has ended: it never waits for another account's work, and
+refusing to erase is no end state. Deletion removes what the account owns and wrote, in every
+context; what must be kept (the evidence of billed work, what another owner's work needs) holds
+nothing that only the erased account wrote, and nobody can manage it. Ending such work is not new work,
 so its end MUST stay recordable while erasure is pending; only proof that the work cannot
 continue, never its age, may close it in its place. Rationale: erasure must not race with new
 work, a failed erasure must leave enough state to finish it, and the evidence of work already
@@ -751,7 +780,8 @@ transaction that writes it. Status and its timestamps move together; terminal st
 (a finished run cannot be cancelled, a cancelled run cannot be revived, a terminal epoch is never
 reused); server-owned fields (ids, owners, clocks, usage, reserved metadata) are never writable by
 clients; every accepted change is persisted, and a change that cannot be persisted is rejected
-rather than acknowledged. Rationale: these rules are what clients, workers and reconcilers rely
+rather than acknowledged; a field that a request accepts is applied or refused, never silently
+dropped. Rationale: these rules are what clients, workers and reconcilers rely
 on when they act concurrently.
 Invariants: INV-RUN-01 to 07, INV-CNV-06, INV-CNV-08, INV-AGT-02 to 04, INV-IAM-09, INV-TRN-02,
 INV-LED-01 to 04, INV-LED-07, INV-AUT-03, INV-AUT-14.
@@ -763,7 +793,10 @@ identity snapshot and an attempt's identity are immutable; events form a per-epo
 evidence references are opaque; usage counts are never self-contradictory and never invented;
 dispatch happens at most once per attempt; recovery needs explicit proof of inactivity;
 reconciliation repairs only what is already terminal; retention purge never deletes a run that
-anchors evidence, a hold or a delegation. The steps and the checkpoints of an Agent Mode Run
+anchors evidence, a hold or a delegation. Work that holds money, an inference call or a metered tool
+call, is admitted before it runs and ends with one recorded outcome, and its hold is settled or
+released whatever ends the work; what a process that died left open is finished from the record by
+a later pass. The steps and the checkpoints of an Agent Mode Run
 (principle X) are evidence of the same standard: written by the transaction that makes the step,
 naming identities and never content, and recomputable from the rows. Rationale: billing, audits
 and incident reviews depend on this record being both complete and honest.
@@ -778,7 +811,10 @@ credential that the owner stored for a host, to the egress proxy of the owner's 
 IX); keyed fingerprints and signers fail closed when their key is missing or malformed (no fallback
 secrets). Signed links are minted by the owner, unalterable and short-lived. Errors that reach a
 client or a persisted public field are fixed messages: no raw exception text, hosts, credentials
-or other tenants' identifiers. Rationale: a leak through a log line, an error message or a default
+or other tenants' identifiers. A signed link is a bearer secret, and its signature stays out of
+logs and traces. Nothing that a tenant or a model wrote is run by a browser on the platform's
+origin. An image that the repository builds accepts no login or key that its operator did not
+configure. Rationale: a leak through a log line, an error message or a default
 secret is still a leak.
 Invariants: INV-IAM-01, INV-IAM-03, INV-INF-04, INV-INF-06, INV-INF-07, PI-09, PI-10, INV-ARC-03,
 INV-DST-01, INV-DST-02, INV-AUT-07, INV-AUT-18, INV-COD-23, INV-COD-29, INV-COD-30.
@@ -910,7 +946,8 @@ and no Run is stopped for how long it takes or what it costs. Once in a Run, bef
 the change read by a call of the Run's model that has seen nothing of the Run; such a call is admitted and
 recorded like every other, has no tools, proves nothing, and what it finds reaches the Run as the platform's
 words. A call of a coding Run stays bounded also on a model whose window holds far more than the Run has use
-for: its context is condensed to a working size well under that window. What any Run sends its model, an
+for: its context is condensed to a working size well under that window.
+Outside Agent Mode too, one request executes a Run at a time, and none after the Run has ended. What any Run sends its model, an
 agent's or a chat's, is its thread's own conversation and is built to grow at its end, so that a
 provider's prompt cache can serve one call from the one before it: the model is told one time at all
 the calls of a Run, and where its host keeps such a cache a history that no longer fits is cut or
@@ -963,6 +1000,17 @@ running. Where a rule needs a new check it extends the existing gate; it does no
 authorisation system.
 Invariants: INV-AUT-01 to 22.
 
+### XII. What a caller sizes has a bound that the platform sets
+
+What a caller's input makes the platform keep or do (memory, connections, rows, processes, files,
+decoding, time) has a bound that the platform sets. A body, a page, a tool result, a query, a file or
+a dataset that a tenant or a model chose is bounded before it is read whole, processed or kept; work
+that grows with it does not run on the loop that serves other tenants; and what one owner holds at
+once (sandboxes, running work, uploads, clients, connections) is bounded, so that another owner is
+still served. A bound that an operator may raise has a default. Rationale: one tenant must not be
+able to stall or exhaust the service for the others, and a single request that is large enough does
+that without any other fault.
+
 ## Domain model and invariant catalogue
 
 - The domain model (bounded contexts, aggregates, value objects, process invariants) is
@@ -977,8 +1025,11 @@ Invariants: INV-AUT-01 to 22.
 - Invariant ids are stable. A retired invariant keeps its id with a note; a new one takes the
   next number in its context.
 - Severity of a gap: critical (cross-tenant data exposure or server-side request forgery
-  reachable by any tenant), high (cross-tenant read of identifiers or integrity loss), medium
-  (misleading or weakened guarantees), low (missing information).
+  reachable by any tenant, or code execution or a data store open to whoever reaches a host's
+  ports), high (cross-tenant read of identifiers, integrity loss, money charged wrongly or held for
+  good, data that an erasure leaves behind or an erasure that cannot complete, or one tenant
+  stalling or exhausting the service for others), medium (misleading or weakened guarantees), low
+  (missing information).
 
 ## Development workflow and repository boundaries
 
@@ -995,7 +1046,8 @@ Invariants: INV-AUT-01 to 22.
   code. The pull request that adds or tightens one MUST change every compose file and every
   generator of one that the repository ships, and the invariant suite MUST hold a check that finds
   those files by itself and fails when one of them lacks the control, so that a file added later
-  cannot escape it. A release does not reach a deployment that runs a compose file of its own: the
+  cannot escape it. A service of a shipped stack that does not authenticate its callers is published
+  on the loopback interface only, and a shipped data store requires a credential. A release does not reach a deployment that runs a compose file of its own: the
   feature's migration plan MUST give such a deployment the exact change, the read-only checks that
   show the control in place where the stack serves, the rollback, and the credentials to rotate
   when the old arrangement exposed them. For that deployment the control is in place only once
@@ -1019,4 +1071,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 8.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-26
+**Version**: 8.1.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-26

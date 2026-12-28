@@ -1,10 +1,14 @@
 # src/api/entities_api/services/web_reader.py
 import asyncio
+import contextlib
 import copy
 import json
 import logging
 import os
 import re
+import threading
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional
 from urllib.parse import urlsplit
 
@@ -20,7 +24,11 @@ from src.api.entities_api.services.favicon_resolver import (
     favicon_origin,
     resolve_favicon,
 )
-from src.api.entities_api.services.outbound_network_policy import OutboundPolicyError
+from src.api.entities_api.services.outbound_network_policy import (
+    BOUND_TEXT,
+    OutboundBoundReached,
+    OutboundPolicyError,
+)
 from src.api.entities_api.services.web_egress import (
     EgressResponse,
     PinnedWebEgress,
@@ -74,6 +82,40 @@ BROWSER_HARDENING_SCRIPT = """
 """.replace(
     "__UDP_APIS__", json.dumps(list(UDP_BROWSER_APIS))
 )
+# How much of one page the reader takes, converts and keeps (specs/009-tool-integration, FR-016,
+# INV-TOL-10). The document is cut in the browser, so that a page whose scripts build a larger one
+# never reaches Core whole, and again in Core, because a page can change its own objects. The
+# conversion stops when its output is full: nested lists and quotes make it far larger than the
+# document, which is also why they are followed only this deep.
+MAX_DOCUMENT_CHARS = 4_000_000
+MAX_PAGE_CHARS = 1_000_000
+MAX_NESTING = 8
+# The page's own words about itself.
+MAX_TITLE_CHARS = 500
+MAX_DESCRIPTION_CHARS = 2_000
+MAX_ADDRESS_CHARS = 2_048
+PAGE_CUT_NOTICE = "\n\n[The page was cut here: the rest of it was not kept.]"
+# Conversions run on threads of their own: they never hold the event loop, and they never take the
+# threads of the default pool, which other work of the process waits for.
+_CONVERSIONS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="web-convert")
+# Runs in every document before the page's own scripts. It serialises the document with natives
+# taken then, and hands back no more than it is asked for.
+DOCUMENT_SCRIPT = """
+(() => {
+  if (typeof Element !== "function") return;
+  const serialise = Object.getOwnPropertyDescriptor(Element.prototype, "outerHTML").get;
+  const apply = Reflect.apply;
+  const cut = String.prototype.slice;
+  Object.defineProperty(window, "__pdDocument", {
+    value: (limit) => {
+      const root = document.documentElement;
+      return root ? apply(cut, apply(serialise, root, []), [0, limit]) : "";
+    },
+    writable: false,
+    configurable: false,
+  });
+})();
+"""
 POLICY_REFUSAL = (
     "❌ Error: The web reader only fetches public internet addresses; "
     "this URL is not permitted."
@@ -102,6 +144,12 @@ def _navigation_headers(url: str) -> Optional[Dict[str, str]]:
     return headers
 
 
+def _hop_headers(url: str) -> Dict[str, str]:
+    """What is chosen again for each hop: the operator's contact goes to sec.gov alone."""
+    headers = _navigation_headers(url) or NAVIGATION_HEADERS
+    return {"User-Agent": headers["User-Agent"]}
+
+
 def _http_failure(status: int, headers: Dict[str, str]) -> Optional[str]:
     """Return bounded, trusted diagnostics, never remote error-page instructions."""
     if any(
@@ -122,6 +170,121 @@ def _http_failure(status: int, headers: Dict[str, str]) -> Optional[str]:
     return f"❌ Error [WEB_HTTP_FAILURE]: HTTP {status}. Use another source."
 
 
+# The browser takes a fixed number of sessions for the whole deployment (10 in the shipped
+# compose files): one tenant's reads wait for their own, not for every other tenant's (FR-016).
+DEFAULT_BROWSER_SESSIONS_PER_OWNER = 4
+BROWSER_WAIT_SECONDS = 60.0
+
+
+def _sessions_per_owner() -> int:
+    value = os.getenv("WEB_BROWSER_SESSIONS_PER_OWNER", "").strip()
+    if value.isdigit() and int(value) > 0:
+        return int(value)
+    return DEFAULT_BROWSER_SESSIONS_PER_OWNER
+
+
+class _Shares:
+    """How many reads of each owner hold a browser session now, in this process."""
+
+    def __init__(self) -> None:
+        self._held: Counter = Counter()
+        self._lock = threading.Lock()
+
+    def _take(self, owner: str) -> bool:
+        with self._lock:
+            if self._held[owner] >= _sessions_per_owner():
+                return False
+            self._held[owner] += 1
+            return True
+
+    @contextlib.asynccontextmanager
+    async def of(self, owner: str):
+        """One of the owner's sessions, waited for; False when none came free in time."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + BROWSER_WAIT_SECONDS
+        taken = self._take(owner)
+        while not taken and loop.time() < deadline:
+            await asyncio.sleep(0.05)
+            taken = self._take(owner)
+        try:
+            yield taken
+        finally:
+            if taken:
+                with self._lock:
+                    self._held[owner] -= 1
+                    if not self._held[owner]:
+                        del self._held[owner]
+
+
+_BROWSER_SHARES = _Shares()
+
+
+class _Full(Exception):
+    """The conversion has written all that is kept of a page."""
+
+
+class _PageMarkdown(html2text.HTML2Text):
+    """HTML to Markdown, bounded in what it writes. One for each page: it keeps the state of the
+    page that it reads."""
+
+    def __init__(self, room: int) -> None:
+        super().__init__()
+        self.ignore_links = False
+        self.ignore_images = False  # ALLOW images (rendered as markdown links)
+        self.images_to_alt = True  # Use alt text for accessibility
+        self.ignore_tables = False
+        self.body_width = 0
+        self._room = room
+        self._deeper = {"ul": 0, "ol": 0, "blockquote": 0}
+
+    def handle_tag(self, tag, attrs, start):
+        # An abbreviation's text is collected by appending to one string, in quadratic time.
+        if tag == "abbr":
+            return
+        if tag in self._deeper:
+            depth = self.blockquote if tag == "blockquote" else len(self.list)
+            if start and depth >= MAX_NESTING:
+                self._deeper[tag] += 1
+                return
+            if not start and self._deeper[tag]:
+                self._deeper[tag] -= 1
+                return
+        super().handle_tag(tag, attrs, start)
+
+    def o(self, data, puredata=False, force=False):
+        # One call writes a prefix before every line of its data: it is given only what fits.
+        super().o(data[: self._room], puredata, force)
+
+    def outtextf(self, s: str) -> None:
+        super().outtextf(s[: self._room])
+        self._room -= len(s)
+        if self._room <= 0:
+            raise _Full
+
+    def written(self) -> str:
+        """What was written when the conversion stopped."""
+        return "".join(self.outtextlist).replace("&nbsp_place_holder;", " ")
+
+
+def _page_markdown(html: str) -> str:
+    """The Markdown of a document, cut to what is kept of a page. Pure Python: run it off the
+    event loop."""
+    converter = _PageMarkdown(MAX_PAGE_CHARS)
+    cut = len(html) >= MAX_DOCUMENT_CHARS
+    try:
+        text = converter.handle(html[:MAX_DOCUMENT_CHARS])
+    except _Full:
+        cut = True
+        text = converter.written()
+    return text + PAGE_CUT_NOTICE if cut else text
+
+
+def _short_address(value: object) -> str:
+    """An address that a page declares, or nothing where it is too long to be one."""
+    address = value if isinstance(value, str) else ""
+    return address if len(address) <= MAX_ADDRESS_CHARS else ""
+
+
 class UniversalWebReader:
     """
     The 'Eyes' of the agent.
@@ -136,18 +299,6 @@ class UniversalWebReader:
 
     def __init__(self, cache_service: WebSessionCache):
         self.cache = cache_service
-
-        # HTML to Markdown Configuration
-        self.converter = html2text.HTML2Text()
-        self.converter.ignore_links = False
-
-        # --- RICH MEDIA CONFIGURATION ---
-        self.converter.ignore_images = (
-            False  # ALLOW images (rendered as markdown links)
-        )
-        self.converter.images_to_alt = True  # Use alt text for accessibility
-        self.converter.ignore_tables = False
-        self.converter.body_width = 0
 
         # Config
         self.CHUNK_SIZE = 4000
@@ -174,8 +325,8 @@ class UniversalWebReader:
         The same reader, with the cache of one tenant only (INV-AUT-16).
 
         What the reader loaded for one tenant is not what another tenant scrolls or
-        searches. The copy shares the converter and the settings; only its cache view
-        differs, so every method below keeps its signature.
+        searches. The copy shares the settings; only its cache view differs, so every
+        method below keeps its signature.
         """
         view = copy.copy(self)
         view.cache = self.cache.for_tenant(tenant)
@@ -267,49 +418,6 @@ class UniversalWebReader:
             text[i : i + self.CHUNK_SIZE] for i in range(0, len(text), self.CHUNK_SIZE)
         ]
 
-    async def perform_serp_search(self, query: str) -> str:
-        """
-        Action: Search the Web (DuckDuckGo).
-        Returns a numbered list of results with URLs for the Agent to select from.
-        """
-        # We use the HTML-only version of DDG which is lighter and easier to parse
-        search_url = f"https://html.duckduckgo.com/html/?q={query}"
-
-        logger.info("🔎 Performing SERP Search")
-
-        # Reuse your existing browser infrastructure!
-        raw_markdown = await self.read(search_url, force_refresh=True)
-
-        # --- PARSE THE MARKDOWN TO CLEAN LIST ---
-        lines = raw_markdown.split("\n")
-        results = []
-        count = 0
-
-        # Simple parser logic: look for links that look like external results
-        for i, line in enumerate(lines):
-            if count >= 5:
-                break  # Top 5 results
-
-            # DDG HTML results usually look like: [Title](url) \n Snippet
-            # We filter out internal DDG links
-            if "](" in line and "duckduckgo.com" not in line:
-                # Extract URL using regex
-                match = re.search(r"\((https?://[^)]+)\)", line)
-                if match:
-                    url = match.group(1)
-                    title = line.split("](")[0].strip("[")
-
-                    # Create a clean entry
-                    results.append(f"{count+1}. **{title}**\n   LINK: {url}")
-                    count += 1
-
-        if not results:
-            return "❌ No search results found. Try a broader query."
-
-        header = f"--- 🔎 SEARCH RESULTS FOR: '{query}' ---\n"
-        instructions = "\n\n👉 SYSTEM HINT: To read a result, use `read_web_page(url='...')` on one of the links above."
-        return header + "\n".join(results) + instructions
-
     # --- NETWORK LAYER (Remote Only) ---
 
     async def _fetch_via_browserless(self, url: str) -> str:
@@ -325,23 +433,33 @@ class UniversalWebReader:
         headers = _navigation_headers(url)
         if headers is None:
             return "❌ Error [WEB_CLIENT_IDENTITY_REQUIRED]: SEC automated-client contact is not configured. Use an accessible alternative source."
-        async with PinnedWebEgress(owner_id=self.owner) as egress:
-            try:
-                document = await egress.fetch("GET", url, headers=headers)
-            except OutboundPolicyError:
-                logger.warning("Web read refused by the outbound network policy")
-                return POLICY_REFUSAL
-            except (httpx.TimeoutException, asyncio.TimeoutError) as exc:
-                logger.warning("Web fetch timed out: %s", type(exc).__name__)
-                return "❌ Error [WEB_TIMEOUT]: Page acquisition timed out. Use another source."
-            except Exception as exc:
-                logger.error("Web fetch failed: %s", type(exc).__name__)
-                return "❌ Error [WEB_FETCH_FAILURE]: Page acquisition failed. Use another source."
-            failure = _http_failure(document.status, document.headers)
-            if failure:
-                logger.warning("Page navigation failed: HTTP %s", document.status)
-                return failure
-            return await self._render(url, document, egress)
+        async with _BROWSER_SHARES.of(self.owner or "") as admitted:
+            if not admitted:
+                return "❌ Error [WEB_BUSY]: Too many pages of yours are being read at once. Read this one after another has finished."
+            async with PinnedWebEgress(owner_id=self.owner) as egress:
+                try:
+                    document = await egress.fetch(
+                        "GET", url, headers=headers, per_hop=_hop_headers
+                    )
+                except OutboundBoundReached:
+                    logger.warning(
+                        "Web read refused: a bound of the gateway was reached"
+                    )
+                    return f"❌ Error [WEB_LIMIT_REACHED]: {BOUND_TEXT}"
+                except OutboundPolicyError:
+                    logger.warning("Web read refused by the outbound network policy")
+                    return POLICY_REFUSAL
+                except (httpx.TimeoutException, asyncio.TimeoutError) as exc:
+                    logger.warning("Web fetch timed out: %s", type(exc).__name__)
+                    return "❌ Error [WEB_TIMEOUT]: Page acquisition timed out. Use another source."
+                except Exception as exc:
+                    logger.error("Web fetch failed: %s", type(exc).__name__)
+                    return "❌ Error [WEB_FETCH_FAILURE]: Page acquisition failed. Use another source."
+                failure = _http_failure(document.status, document.headers)
+                if failure:
+                    logger.warning("Page navigation failed: HTTP %s", document.status)
+                    return failure
+                return await self._render(url, document, egress)
 
     async def _render(
         self, url: str, document: EgressResponse, egress: PinnedWebEgress
@@ -366,6 +484,7 @@ class UniversalWebReader:
                     service_workers="block",
                 )
                 await context.add_init_script(script=BROWSER_HARDENING_SCRIPT)
+                await context.add_init_script(script=DOCUMENT_SCRIPT)
                 await context.route(
                     "**/*", lambda route: self._handle_route(route, egress, primed)
                 )
@@ -411,6 +530,17 @@ class UniversalWebReader:
                 }"""
                 )
 
+                # The page chooses these words: each is cut before it is used or kept.
+                metadata = {
+                    "title": str(metadata["title"] or "")[:MAX_TITLE_CHARS],
+                    "description": str(metadata["description"] or "")[
+                        :MAX_DESCRIPTION_CHARS
+                    ],
+                    "image": _short_address(metadata["image"]),
+                    "page_url": _short_address(metadata.get("page_url")),
+                    "favicon": _short_address(metadata.get("favicon")),
+                }
+
                 # Some challenge/error pages return HTTP 200. Use only narrow
                 # document-title indicators, not matches in article bodies.
                 title = metadata["title"].strip()
@@ -451,11 +581,15 @@ class UniversalWebReader:
                 }"""
                 )
 
-                # Extract HTML
-                html = await page.content()
+                # Extract HTML, no more of it than is converted
+                html = await page.evaluate(
+                    "limit => window.__pdDocument(limit)", MAX_DOCUMENT_CHARS
+                )
 
-                # Convert Body to Markdown
-                markdown_body = self.converter.handle(html)
+                # Convert Body to Markdown, off the loop that serves every tenant
+                markdown_body = await asyncio.get_running_loop().run_in_executor(
+                    _CONVERSIONS, _page_markdown, html
+                )
 
                 # --- CONSTRUCT RICH RESPONSE ---
                 # Prepend the Hero Image and Description to the Markdown content

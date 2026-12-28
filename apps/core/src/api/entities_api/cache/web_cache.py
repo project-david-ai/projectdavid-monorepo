@@ -29,6 +29,14 @@ REDIS_WEB_TTL = int(os.getenv("REDIS_WEB_TTL_SECONDS", "3600"))
 # ✅ ADD: Default Redis URL from your docker-compose environment
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
 
+# A page search (specs/009-tool-integration, FR-016, INV-TOL-10): the model writes the query, and the
+# page's own site the text that it scans.
+MAX_SEARCH_CHARS = 400
+MAX_SEARCH_WORDS = 32
+_GAP = r"\s{1,100}"  # the whitespace that formatting may put between two words
+_SEGMENT = 100_000
+_OVERLAP = MAX_SEARCH_CHARS + 100 * MAX_SEARCH_WORDS  # no match is longer
+
 FAVICON_DATA_PREFIX = "data:image/png;base64,"
 MAX_FAVICON_DATA_LENGTH = 8192
 
@@ -156,7 +164,7 @@ class WebSessionCache:
             "timestamp": asyncio.get_event_loop().time(),
         }
 
-        data = json.dumps(payload)
+        data = await asyncio.to_thread(json.dumps, payload)
 
         if isinstance(self.redis, AsyncRedis):
             await self.redis.set(key, data, ex=REDIS_WEB_TTL)
@@ -201,56 +209,80 @@ class WebSessionCache:
         Returns extracted context windows around the match, not the whole page.
         This prevents 'Context Pollution' by filtering the noise on the server side.
         """
+        terms = query.split()
+        if not terms:
+            return "❌ Error: Search query is empty."
+        if len(query) > MAX_SEARCH_CHARS or len(terms) > MAX_SEARCH_WORDS:
+            return (
+                "❌ Error: Search query is too long. Use at most "
+                f"{MAX_SEARCH_CHARS} characters and {MAX_SEARCH_WORDS} words."
+            )
+
         data = await self.get_session(url)
 
         if not data:
             return "❌ Error: Cache miss. This URL has not been loaded."
 
-        chunks = data["chunks"]
-        terms = query.split()
-        if not terms:
-            return "❌ Error: Search query is empty."
+        # The scan takes as long as the page and the query make it: off the event loop.
+        return await asyncio.to_thread(_search_page, data, query, terms)
 
-        # Chunks are contiguous slices of the original document. Match across
-        # their boundaries and tolerate whitespace introduced by formatting.
-        text = "".join(chunks)
-        pattern = re.compile(
-            r"\s+".join(re.escape(term) for term in terms), re.IGNORECASE
-        )
-        boundaries = [0]
-        for chunk in chunks:
-            boundaries.append(boundaries[-1] + len(chunk))
 
-        results = []
-        limit = 15
-        truncated = False
-        previous_end = -1
-        for match in pattern.finditer(text):
-            # Do not return duplicate evidence already visible in a snippet.
-            if match.end() <= previous_end:
-                continue
-            if len(results) == limit:
-                truncated = True
+def _matches(pattern: "re.Pattern[str]", text: str):
+    """The matches of ``pattern``, found a segment at a time: one call of the regular expression
+    engine holds the interpreter, and with it the event loop, until it returns."""
+    position = 0
+    for start in range(0, len(text), _SEGMENT):
+        end = start + _SEGMENT
+        reach = min(len(text), end + _OVERLAP)
+        for match in pattern.finditer(text, max(start, position), reach):
+            if match.start() >= end:
                 break
+            position = match.end()
+            yield match
 
-            first_page = bisect_right(boundaries, match.start()) - 1
-            last_page = bisect_right(boundaries, match.end() - 1) - 1
-            start_context = max(0, match.start() - 250)
-            end_context = min(len(text), match.end() + 250)
-            snippet = text[start_context:end_context]
-            page_label = (
-                f"PAGE {first_page}"
-                if first_page == last_page
-                else f"PAGES {first_page}-{last_page}"
-            )
-            results.append(f"--- 📄 FOUND IN {page_label} ---\n...{snippet}...")
-            previous_end = end_context
 
-        if not results:
-            return f"❌ Keyword '{query}' not found in any of the {len(chunks)} pages."
+def _search_page(data: Dict, query: str, terms: list) -> str:
+    """What a search of one cached page answers."""
+    chunks = data["chunks"]
 
-        output = [f"--- 🔍 SEARCH RESULTS: '{query}' in {data['url']} ---"]
-        output.extend(results)
-        if truncated:
-            output.append("Additional matches omitted (15-result limit).")
-        return "\n".join(output)
+    # Chunks are contiguous slices of the original document. Match across
+    # their boundaries and tolerate whitespace introduced by formatting.
+    text = "".join(chunks)
+    pattern = re.compile(_GAP.join(re.escape(term) for term in terms), re.IGNORECASE)
+    boundaries = [0]
+    for chunk in chunks:
+        boundaries.append(boundaries[-1] + len(chunk))
+
+    results = []
+    limit = 15
+    truncated = False
+    previous_end = -1
+    for match in _matches(pattern, text):
+        # Do not return duplicate evidence already visible in a snippet.
+        if match.end() <= previous_end:
+            continue
+        if len(results) == limit:
+            truncated = True
+            break
+
+        first_page = bisect_right(boundaries, match.start()) - 1
+        last_page = bisect_right(boundaries, match.end() - 1) - 1
+        start_context = max(0, match.start() - 250)
+        end_context = min(len(text), match.end() + 250)
+        snippet = text[start_context:end_context]
+        page_label = (
+            f"PAGE {first_page}"
+            if first_page == last_page
+            else f"PAGES {first_page}-{last_page}"
+        )
+        results.append(f"--- 📄 FOUND IN {page_label} ---\n...{snippet}...")
+        previous_end = end_context
+
+    if not results:
+        return f"❌ Keyword '{query}' not found in any of the {len(chunks)} pages."
+
+    output = [f"--- 🔍 SEARCH RESULTS: '{query}' in {data['url']} ---"]
+    output.extend(results)
+    if truncated:
+        output.append("Additional matches omitted (15-result limit).")
+    return "\n".join(output)

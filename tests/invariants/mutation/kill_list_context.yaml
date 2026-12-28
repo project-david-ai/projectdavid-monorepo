@@ -349,7 +349,7 @@ mutants:
     edits:
       - find: "        words = condensation.summary_words(self._condensation_summary_share(config))\n"
         replace: "        words = condensation.SUMMARY_WORDS\n"
-    tests: [test_coding_model_calls.py::test_each_family_is_asked_for_a_summary_as_for_its_other_replies]
+    tests: [test_coding_model_calls.py::test_a_summary_with_less_output_is_asked_for_in_fewer_words]
     rationale: "Kimi is asked for more words than it can write at once: the summary is cut off, paid for and of no use."
 
   - id: M-COD13-39

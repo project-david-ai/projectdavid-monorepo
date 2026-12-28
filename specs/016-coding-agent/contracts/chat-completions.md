@@ -69,7 +69,7 @@ field below is checked before the attempt is claimed, so a refused request spend
 | `stream` | `true` or `false` (default `false`) |
 | `stream_options.include_usage` | when `true`, a usage chunk precedes `[DONE]` |
 | `max_completion_tokens`, `max_tokens` | either (the same value if both); 1 to the model's completion cap; absent means the cap |
-| `reasoning_effort` | `low`, `medium` or `high`, for a model whose family supports it; otherwise 400 |
+| `reasoning_effort` | `none`, `low`, `medium`, `high`, `xhigh` or `max` (spec.md, FR-113; since commit 421067f); for a model that takes no effort 400 `unsupported_parameter`; where the model list gives `supported_reasoning_efforts`, one of those, else 400 `invalid_value`; a model that takes an effort and lists none takes only `low`, `medium` or `high`, else 400 `invalid_value`; absent means the model's registry default |
 | `stop` | a string or a list of 1 to 4 non-empty strings, sent to the provider as a list, for Qwen3 Next 80B A3B and Qwen3 Coder Next (decided on 2026-12-18, research M8 and O22); otherwise 400. `null`, `""` and `[]` mean none, for every model |
 
 ### Accepted and not applied
@@ -218,7 +218,7 @@ it.
 | Status | `type` | `code` | When |
 |---|---|---|---|
 | 400 | `invalid_request_error` | `unsupported_parameter`, `invalid_value`, `unknown_parameter` | section 3; `param` names the field, whatever JSON value it holds (a list or an object where a word belongs is `invalid_value`), and is null for a body that is not a JSON object, nests more than 200 lists and objects inside each other or holds a number that JSON cannot carry, such as `NaN` or `1e999` (tasks T101, GAP-70; T137, GAP-114) |
-| 400 | `invalid_request_error` | `context_length_exceeded` | the provider confirms that the messages and the requested completion exceed the model's window: its 400 `validation_error` with no parameter and a message that gives the maximum context length (research O22; decided on 2026-12-18, M8). Classified, never forwarded; `param` is `messages`; the hold is released. A refusal of any other shape is 502 `upstream_error` and its hold waits for reconciliation. Or, for a managed vision model, the request is longer than Core itself sends one at once, whatever its window holds: 131,072 bytes of messages and tools (their JSON in ASCII), of which each image counts 16,384. The text then names that limit, and nothing was claimed or held (tasks T139, GAP-116) |
+| 400 | `invalid_request_error` | `context_length_exceeded` | the provider confirms that the messages and the requested completion exceed the model's window: its 400 `validation_error` with no parameter and a message that gives the maximum context length (research O22; decided on 2026-12-18, M8). Classified, never forwarded; `param` is `messages`; the hold is released. A refusal of any other shape is 502 `upstream_error` and its hold waits for reconciliation. Or, for a managed vision model, the request is longer than Core itself sends one at once, whatever its window holds: 4,000,000 bytes of messages and tools (their JSON in ASCII), of which each image counts 16,384. The text then names that limit, and nothing was claimed or held (tasks T139, GAP-116) |
 | 400 | `invalid_request_error` | `invalid_value` | an image that Core does not send a managed vision model (section 3): `param` names its message, and the text is the one of Core's own that says why, such as `Managed vision requires a PNG or JPEG data URI.` |
 | 400 | `invalid_request_error` | `provider_rejected` | the provider confirms the request invalid for another reason |
 | 401 | `invalid_request_error` | `invalid_api_key` | section 2 |
@@ -260,6 +260,9 @@ therefore not retried, and an agent out of credit stops.
   with the input.
 - `max_input_bytes`, only on the managed vision models, is what Core sends the model at most in one request
   (section 7): 131,072, far less than `context_window`, which stays the model's own (tasks T139).
+- `supports_reasoning_effort` says whether a managed model takes a reasoning effort, and
+  `supported_reasoning_efforts`, on each model that takes one, which values it takes: those of its
+  registry entry (Kimi K3 and K3.1), else `low`, `medium` and `high` (section 3; spec.md, FR-113).
 - `GET /v1/models/{model}` returns one entry, or 404 `model_not_found` like an unknown model.
 
 ## 9. Logs and records

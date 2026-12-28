@@ -23,8 +23,8 @@ dependencies = [
   "python-multipart",
   "pysmb",
   "fastapi",
-  "projectdavid-common",
-  "projectdavid-orm>=1.6.2"
+  "projectdavid-common>=0.85.0",
+  "projectdavid-orm>=1.27.0"
 ]
 
 

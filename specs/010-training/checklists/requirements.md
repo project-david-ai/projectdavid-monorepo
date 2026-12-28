@@ -6,7 +6,8 @@
 
 **Feature**: [spec.md](../spec.md)
 
-**Note**: Reviewed by the author against the code on `dev` at 25af2f7.
+**Note**: Reviewed by the author against the code on `dev` at 25af2f7, and again on 2026-12-26
+at e0e16e4 (FR-004 to FR-013).
 
 **Review Ownership**: A maintainer confirms each item when reviewing the pull request.
 
@@ -30,4 +31,5 @@ quality. It does not mean implementation work is complete.
 
 - [x] CHK008 Every invariant of the context is proved by at least one test (`test_registry.py`)
 - [x] CHK009 Every enforced invariant has a required mutant
-- [x] CHK010 The context has no registered gap, so no Convergence task is needed
+- [x] CHK010 The context has no registered open gap; what the pass of 2026-12-26 found is
+  registered and closed (GAP-210 to GAP-213, GAP-219)

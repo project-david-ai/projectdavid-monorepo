@@ -1,4 +1,4 @@
-import hmac
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -14,6 +14,7 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel
+from sandbox.services import owner_limits
 from sandbox.services.account_drain import (
     DEFAULT_ROOTS,
     DrainBlocked,
@@ -26,6 +27,7 @@ from sandbox.services.coding.settings import CodingConfigError, workspace_root_f
 from sandbox.services.core_artifacts import (
     admit_session,
     admit_session_context,
+    from_the_api,
     verify_pending_erasure,
 )
 from sandbox.services.logging_service import LoggingUtility
@@ -40,6 +42,10 @@ logging_utility = LoggingUtility()
 v1_router = APIRouter()
 room_manager = RoomManager()
 CODE_EXECUTION_SUBPROTOCOL = "projectdavid.code.v2"
+#: How long an admitted execution socket may wait before it sends its code.
+FIRST_FRAME_SECONDS = 30
+#: How long a client that is turned away at a bound gets to take the answer.
+REFUSAL_SECONDS = 10
 
 
 async def validate_token(
@@ -80,11 +86,45 @@ async def websocket_execute(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
     user_id = admission.owner_id
+    # An answer that arrives once the account's drain has begun starts nothing.
+    if not activity.admits(user_id):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
 
     logging_utility.info(f"Execution connection established for User: {user_id}")
+    most = owner_limits.executions_per_owner()
+    with owner_limits.held.one("execution", user_id, most) as within:
+        if not within:
+            await _turn_away(
+                websocket, {"error": owner_limits.TOO_MANY_EXECUTIONS.format(most=most)}
+            )
+            return
+        with activity.working(user_id):
+            await _serve_execution(websocket, token, admission, framed_stdout)
 
+
+async def _turn_away(websocket, *messages: dict) -> None:
+    """Say why the account gets nothing more, then close: it may try again later."""
     try:
-        data = await websocket.receive_text()
+        for message in messages:
+            await asyncio.wait_for(websocket.send_json(message), REFUSAL_SECONDS)
+        await asyncio.wait_for(
+            websocket.close(code=status.WS_1013_TRY_AGAIN_LATER), REFUSAL_SECONDS
+        )
+    except Exception:
+        logging_utility.warning("A refused sandbox client did not take the answer.")
+
+
+async def _serve_execution(websocket, token, admission, framed_stdout: bool) -> None:
+    user_id = admission.owner_id
+    try:
+        try:
+            data = await asyncio.wait_for(
+                websocket.receive_text(), timeout=FIRST_FRAME_SECONDS
+            )
+        except asyncio.TimeoutError:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
         parsed_data = json.loads(data)
 
         # Validate input
@@ -121,10 +161,19 @@ async def websocket_execute(
                         or current.run_id != admission.run_id
                         or (current.artifact_upload_token is None)
                         != (admission.artifact_upload_token is None)
+                        or not activity.admits(current.owner_id)
                     ):
                         raise RuntimeError("Sandbox admission changed.")
                 except Exception:
                     await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                    return
+                full = await asyncio.to_thread(
+                    owner_limits.workspaces_full,
+                    os.path.join(os.getcwd(), "account_executions"),
+                    current.owner_id,
+                )
+                if full is not None:
+                    await _turn_away(websocket, {"error": full})
                     return
                 await execute(current)
 
@@ -163,11 +212,14 @@ async def websocket_endpoint(
     )
     if user_id is None:
         return
+    if not activity.admits(user_id):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
 
     # 3. Handle Frontend UI (Viewer)
     if role == "viewer":
         logging_utility.info(f"Viewer UI connected to Room: {room}")
-        await room_manager.connect(room, websocket)
+        await room_manager.connect(room, websocket, user_id, viewer=True)
         try:
             # Keep the connection alive and listen for the client disconnecting
             while True:
@@ -181,10 +233,21 @@ async def websocket_endpoint(
 
     # 4. Handle AI SDK (Executor)
     logging_utility.info(f"Shell session started for User: {user_id} in Room: {room}")
-    session = PersistentShellSession(
-        websocket, room, room_manager, elevated=elevated, owner_id=user_id
-    )
-    await session.start()
+    most = owner_limits.shells_per_owner()
+    with owner_limits.held.one("shell", user_id, most) as within:
+        if not within:
+            words = owner_limits.TOO_MANY_SHELLS.format(most=most)
+            await _turn_away(
+                websocket,
+                {"type": "shell_error", "thread_id": room, "content": words},
+                {"type": "command_complete", "thread_id": room},
+            )
+            return
+        with activity.working(user_id):
+            session = PersistentShellSession(
+                websocket, room, room_manager, elevated=elevated, owner_id=user_id
+            )
+            await session.start()
 
 
 class AccountDrainRequest(BaseModel):
@@ -195,8 +258,7 @@ class AccountDrainRequest(BaseModel):
 async def account_drain_endpoint(
     request: AccountDrainRequest, x_api_key: str = Header(default="")
 ):
-    key = os.getenv("ADMIN_API_KEY")
-    if not key or not hmac.compare_digest(key.encode(), x_api_key.encode()):
+    if not await from_the_api(x_api_key):
         raise HTTPException(status_code=403, detail="Sandbox drain denied.")
     try:
         await verify_pending_erasure(request.owner_id)
@@ -208,6 +270,10 @@ async def account_drain_endpoint(
     # workspaces are drained with the owner's other sandbox directories; other owners'
     # live sessions are the only processes the drain runs beside (spec 016, INV-COD-04).
     # Without a coding service the drain is the one it always was.
+    # Nothing new starts for the account from here on. Its viewers are no work and are
+    # closed; its executions, shells and sessions are waited for, and only its own.
+    activity.begin_erasure(request.owner_id)
+    await room_manager.close_viewers(request.owner_id)
     coding = coding_installed.service()
     beside = {}
     try:
@@ -226,7 +292,7 @@ async def account_drain_endpoint(
             beside["roots"] = (*DEFAULT_ROOTS, Path(root))
         drain_account(
             request.owner_id,
-            rooms_busy=bool(room_manager.sessions or room_manager.connections),
+            rooms_busy=room_manager.busy_for(request.owner_id),
             **beside,
         )
     except (DrainBlocked, OSError, CodingConfigError):

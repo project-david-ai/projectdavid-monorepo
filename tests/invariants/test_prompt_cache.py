@@ -40,11 +40,12 @@ from src.api.entities_api.cache import message_cache
 from src.api.entities_api.clients import bedrock_models, prompt_cache
 from src.api.entities_api.orchestration.engine import orchestrator_core
 from src.api.entities_api.services.api_key_service import ApiKeyService
+from src.api.entities_api.services.message_service import MessageService
 from src.api.entities_api.utilities.conversation_truncator import (
     ConversationTruncator,
 )
 
-from invariant_support import SharedRedis
+from invariant_support import SharedRedis, http_status
 
 compat = importlib.import_module("test_openai_compat")
 condensing = importlib.import_module("test_coding_condensation")
@@ -623,6 +624,120 @@ def test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_
         assert read.get_history_sync("t") == held
     assert begins == sorted(begins)
     assert sorted(set(begins)) == list(range(0, 301, 50))
+
+
+def _held(lists, thread_id):
+    return [json.loads(m)["content"] for m in lists.lrange(f"thread:{thread_id}:history", 0, -1)]
+
+
+def _written(db, make, thread_owner):
+    thread = make.thread(thread_owner)
+    assistant = make.assistant(thread_owner)
+    service = MessageService()
+    return thread, [
+        service.create_message(
+            ValidationInterface.MessageCreate(
+                thread_id=thread.id,
+                assistant_id=assistant.id,
+                role="user",
+                content=content,
+            ),
+            user_id=thread_owner.id,
+        )
+        for content in ("my password is hunter2", "what did I say?")
+    ]
+
+
+@pytest.mark.invariant("INV-CNV-10")
+def test_a_deleted_message_leaves_the_history_that_a_model_is_sent(
+    db, make, monkeypatch
+):
+    """GAP-153: a deleted message stayed in the thread's copy in Redis, which each later message
+    kept alive, so a password that its owner had deleted went on reaching the provider."""
+    lists = _Lists()
+    cache = message_cache.MessageCache(redis=lists)
+    monkeypatch.setattr(message_cache, "get_sync_message_cache", lambda: cache)
+    owner = make.user()
+    thread, (secret, later) = _written(db, make, owner)
+    cache.get_history_sync(thread.id)
+    assert "my password is hunter2" in _held(lists, thread.id)
+
+    MessageService().delete_message(secret.id, owner.id)
+    assert _held(lists, thread.id) == []
+    assert [m["content"] for m in cache.get_history_sync(thread.id)] == [later.content]
+    cache.append_message_sync(thread.id, {"role": "user", "content": "more"})
+    assert "my password is hunter2" not in _held(lists, thread.id)
+
+
+@pytest.mark.invariant("INV-CNV-10")
+def test_a_history_loaded_while_a_message_is_deleted_is_not_kept(db, make, monkeypatch):
+    """A load that read the thread before the deletion was committed stores what it read after
+    the deletion answered."""
+    from src.api.entities_api.services.message_service import MessageService as Service
+
+    lists = _Lists()
+    cache = message_cache.MessageCache(redis=lists)
+    monkeypatch.setattr(message_cache, "get_sync_message_cache", lambda: cache)
+    owner = make.user()
+    thread, (secret, later) = _written(db, make, owner)
+    read = Service.get_raw_messages_internal
+
+    def read_then_delete(self, thread_id):
+        loaded = read(self, thread_id)
+        Service().delete_message(secret.id, owner.id)
+        return loaded
+
+    monkeypatch.setattr(Service, "get_raw_messages_internal", read_then_delete)
+    cache.get_history_sync(thread.id)
+    monkeypatch.setattr(Service, "get_raw_messages_internal", read)
+    assert "my password is hunter2" not in _held(lists, thread.id)
+    assert [m["content"] for m in cache.get_history_sync(thread.id)] == [later.content]
+
+
+@pytest.mark.invariant("INV-CNV-10")
+def test_nothing_is_deleted_while_the_history_cannot_be_dropped(db, make, monkeypatch):
+    class _Gone(_Lists):
+        def rpush(self, key, *values):
+            raise ConnectionError("Redis is away")
+
+    cache = message_cache.MessageCache(redis=_Gone())
+    monkeypatch.setattr(message_cache, "get_sync_message_cache", lambda: cache)
+    owner = make.user()
+    _, (secret, _) = _written(db, make, owner)
+    assert http_status(MessageService().delete_message, secret.id, owner.id) == 503
+    assert db.get(Message, secret.id) is not None
+
+
+@pytest.mark.invariant("INV-IAM-16")
+def test_an_erasure_fences_the_histories_that_it_takes_from(db, make, erase, monkeypatch):
+    """A Run of another account that loads a kept thread while its owner is erased must not keep
+    what it read."""
+    lists = _Lists()
+    owner, other = make.user(), make.user()
+    thread = make.thread(owner, participants=[other])
+    thread_id, owner_id = thread.id, owner.id
+    erase.module.Redis.from_url = lambda *args, **kwargs: lists
+    lists.scan_iter = lambda match, count: iter(())
+    lists.close = lambda: None
+    assert erase(owner_id) == (204, None)
+    message_cache.MessageCache(redis=lists).set_history_sync(
+        thread_id, [{"role": "user", "content": "the erased owner's words"}]
+    )
+    assert _held(lists, thread_id) == []
+
+
+@pytest.mark.invariant("INV-IAM-16")
+@pytest.mark.parametrize("family", ["qwen"])
+def test_a_tool_message_of_a_chat_records_its_run(db, make, managed, monkeypatch, family):
+    chat = _Chat(db, make, monkeypatch, managed, family)
+    chat.post("Look it up.")
+    chat.run([whole("I look.", model_calls.LS), whole("Done.")])
+    (tool,) = db.execute(
+        select(Message).where(
+            Message.thread_id == chat.bundle.thread.id, Message.role == "tool"
+        )
+    ).scalars()
+    assert tool.run_id == chat.last_run.id
 
 
 # --- INV-INF-18: one cache, many owners ----------------------------------------------------------

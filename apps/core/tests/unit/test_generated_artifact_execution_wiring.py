@@ -83,9 +83,10 @@ def test_scoped_upload_failure_never_falls_back(transport, monkeypatch, tmp_path
     artifact.write_text("x\n1\n")
     upload = AsyncMock(side_effect=RuntimeError("upload rejected"))
     monkeypatch.setattr(module, "upload_artifact", upload)
-    uploaded, failed = asyncio.run(handler._upload_generated_files("owner"))
+    uploaded, failed, left = asyncio.run(handler._upload_generated_files("owner"))
     assert uploaded == []
     assert failed == ["sales.csv"]
+    assert left == []
     assert module.load_uploads(handler.generated_files_dir) == {}
     upload.assert_awaited_once_with(
         "owner", "sales.csv", str(artifact), upload_token="capability"
@@ -324,7 +325,7 @@ def test_subprocess_environment_and_partial_registration(
         "owner", run_id="run_1", framed_stdout=True, artifact_upload_token="capability"
     )
     proc = SimpleNamespace(
-        stdout=SimpleNamespace(readline=AsyncMock(return_value=b"")),
+        stdout=SimpleNamespace(read=AsyncMock(return_value=b"")),
         wait=AsyncMock(return_value=0),
         returncode=0,
     )

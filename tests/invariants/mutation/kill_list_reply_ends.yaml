@@ -95,8 +95,8 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "raise SafeError(REPLY_CUT_OFF if cut else REPLY_BROKEN)\n"
-        replace: "raise RuntimeError(REPLY_CUT_OFF if cut else REPLY_BROKEN)\n"
+      - find: "                        if cut:\n                            raise OutputLimitExceeded(REPLY_CUT_OFF)\n                        raise SafeError(REPLY_BROKEN)\n"
+        replace: "                        raise RuntimeError(REPLY_CUT_OFF if cut else REPLY_BROKEN)\n"
     tests: [test_coding_reply_ends.py::test_the_owner_pays_for_one_more_cut_off_reply_in_a_row]
     rationale: "The owner reads that something failed inside, and not that the model's replies were cut off."
 
@@ -371,8 +371,8 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "raise SafeError(REPLY_CUT_OFF if cut else REPLY_BROKEN)\n"
-        replace: "raise SafeError(REPLY_CUT_OFF)\n"
+      - find: "                        if cut:\n                            raise OutputLimitExceeded(REPLY_CUT_OFF)\n                        raise SafeError(REPLY_BROKEN)\n"
+        replace: "                        raise SafeError(REPLY_CUT_OFF)\n"
     tests:
       - "test_coding_reply_ends.py::test_a_coding_run_asks_for_one_reply_more_in_a_row[cut off-with a call that nobody can read]"
     rationale: "A Run that ends at a call that nobody can read tells its owner to allow more output tokens."
@@ -391,7 +391,7 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py
     edits:
-      - find: "                            self._calls_begun = chunk.get(\"calls\") or 0\n"
+      - find: "                        self._calls_begun = chunk.get(\"calls\") or 0\n"
         replace: ""
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[kimi]"
@@ -1380,8 +1380,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
     edits:
-      - find: "            if message_to_save and turn.kept:\n"
-        replace: "            if message_to_save:\n"
+      - find: "            if message_to_save and not defer_research_final and turn.kept:\n"
+        replace: "            if message_to_save and not defer_research_final:\n"
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[hermes]"
     rationale: "The Hermes worker saves the thoughts of a turn that said nothing as the agent's message."
@@ -1390,8 +1390,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
     edits:
-      - find: "            if turn.ends:\n"
-        replace: "            if True:\n"
+      - find: "            if not defer_research_final and turn.ends:\n"
+        replace: "            if not defer_research_final:\n"
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[hermes]"
     rationale: "The Hermes worker completes the Run at the end of such a turn, and the engine's next try finds it ended."
@@ -1400,8 +1400,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
     edits:
-      - find: "            if not tool_calls_batch and turn.ends:\n"
-        replace: "            if not tool_calls_batch:\n"
+      - find: "            if not tool_calls_batch and not defer_research_final and turn.ends:\n"
+        replace: "            if not tool_calls_batch and not defer_research_final:\n"
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[hermes]"
     rationale: "The Hermes worker tells the client that the Run is complete at the end of such a turn."
@@ -1410,8 +1410,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
     edits:
-      - find: "            if message_to_save and turn.kept:\n"
-        replace: "            if message_to_save:\n"
+      - find: "            if message_to_save and not defer_research_final and turn.kept:\n"
+        replace: "            if message_to_save and not defer_research_final:\n"
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[llama]"
     rationale: "The Llama worker saves the thoughts of a turn that said nothing as the agent's message."
@@ -1420,8 +1420,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
     edits:
-      - find: "            if turn.ends:\n"
-        replace: "            if True:\n"
+      - find: "            if not defer_research_final and turn.ends:\n"
+        replace: "            if not defer_research_final:\n"
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[llama]"
     rationale: "The Llama worker completes the Run at the end of such a turn, and the engine's next try finds it ended."
@@ -1430,8 +1430,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
     edits:
-      - find: "            if not tool_calls_batch and turn.ends:\n"
-        replace: "            if not tool_calls_batch:\n"
+      - find: "            if not tool_calls_batch and not defer_research_final and turn.ends:\n"
+        replace: "            if not tool_calls_batch and not defer_research_final:\n"
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[llama]"
     rationale: "The Llama worker tells the client that the Run is complete at the end of such a turn."
@@ -1470,8 +1470,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
     edits:
-      - find: "            if message_to_save and turn.kept:\n"
-        replace: "            if message_to_save:\n"
+      - find: "            if message_to_save and not defer_research_final and turn.kept:\n"
+        replace: "            if message_to_save and not defer_research_final:\n"
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[ollama]"
     rationale: "The Ollama worker saves the thoughts of a turn that said nothing as the agent's message."
@@ -1480,8 +1480,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
     edits:
-      - find: "            if turn.ends:\n"
-        replace: "            if True:\n"
+      - find: "            if not defer_research_final and turn.ends:\n"
+        replace: "            if not defer_research_final:\n"
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[ollama]"
     rationale: "The Ollama worker completes the Run at the end of such a turn, and the engine's next try finds it ended."
@@ -1490,8 +1490,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
     edits:
-      - find: "            if not tool_calls_batch and turn.ends:\n"
-        replace: "            if not tool_calls_batch:\n"
+      - find: "            if not tool_calls_batch and not defer_research_final and turn.ends:\n"
+        replace: "            if not tool_calls_batch and not defer_research_final:\n"
     tests:
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[ollama]"
     rationale: "The Ollama worker tells the client that the Run is complete at the end of such a turn."

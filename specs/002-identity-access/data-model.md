@@ -19,22 +19,43 @@ ids refer to [contracts/invariants.md](contracts/invariants.md).
 | `created_at`, `updated_at` | clocks | |
 
 Mutation fence (INV-IAM-04): `require_mutable_user` answers 404 for an unknown user and 409 for
-a user with an erasure receipt, inside the caller's transaction. Today it is called by the API
-key, user, assistant, run, execution ledger, usage accounting, vector store and ingestion paths.
+a user with an erasure receipt, inside the caller's transaction. From dev at e0e16e4, it is called
+by the API key service (create, protect, revoke), the user service, the Playground bootstrap, the
+run service, the execution ledger, the native execution service, usage accounting, the coding
+steering, approval and credential services, the vector store routes, the ingestion services and
+the expired-file purge. The request writers of assistants, threads, messages and scratchpads call
+`fence_write`, which takes it for the caller and, after the caller's right is decided, refuses a
+named user (participant, share target) under erasure; the scratchpad's notes in Redis are checked
+before and after their write (INV-IAM-04). Provisioning reads the receipt itself.
 
 ### ApiKey (root)
 
 | Field | Meaning | Rule |
 |---|---|---|
-| `prefix` | 8-character lookup prefix | lookup only; never proof of possession |
+| `prefix` | 8-character lookup prefix | lookup only; never proof of possession; a key begins `ea_`, a read-only one `ro_` |
 | `hashed_key` | bcrypt hash of the full secret | the only stored form of the secret (INV-IAM-01) |
 | `user_id` | owner | resolved by authentication (INV-IAM-02) |
-| `is_active`, `expires_at` | revocation and expiry | admission requires active and unexpired (INV-IAM-02) |
-| `is_protected` | platform service key | outside self-service management (INV-IAM-03) |
-| `key_name`, `created_at`, `last_used_at` | descriptive | |
+| `is_active`, `expires_at` | revocation and expiry | admission requires active and unexpired (INV-IAM-02); `expires_at` is now plus the lifetime in days that the request names (from 1 to 36500, else 422), or empty for a key that never expires |
+| `is_protected` | platform service key | outside self-service management (INV-IAM-03); set only by the administrator route |
+| `key_name` (at most 100 characters), `created_at` | descriptive | |
+| `last_used_at` | published by the key routes | the last admitted request, written by the admission at most every five minutes, in a transaction of its own (T029); a refused request and a failed write leave it; revoking keeps it |
 
 Admission (`get_api_key`): find by prefix, verify the full secret against the hash, require
 active and unexpired, require no erasure receipt for the owner, resolve the owner.
+
+### Routes that manage users and keys (from dev at e0e16e4)
+
+| Route | Who | Does |
+|---|---|---|
+| `POST /v1/users` | administrator | creates a user (409 for a taken email) |
+| `GET /v1/users/{id}`, `PUT /v1/users/{id}` | the user or an administrator | reads or updates the profile (403 otherwise) |
+| `DELETE /v1/users/{id}` | administrator, not for itself | erases the account (204, 409 pending, 503, 404) |
+| `POST`, `GET /v1/users/{id}/apikeys`; `GET`, `DELETE .../{prefix}` | the user or an administrator | ordinary keys; protected keys behave as missing |
+| `GET /v1/auth/validate-key` | any key | the key's owner |
+| `POST /v1/admin/users/provision` | administrator | one user and one fresh key of a named kind for an external account (`full_name`, `email`, `external_reference`, `key_name`); the provider value of such a user is a constant of the service |
+| `POST /v1/admin/users/{id}/keys` | administrator | an ordinary key for that user (name and lifetime; never read-only) |
+| `PUT /v1/admin/users/{id}/keys/{prefix}/protection` | administrator | protects an active key |
+| `GET /v1/admin/users/{id}/protected-resources` | administrator | state of a named key and of the Playground assistant |
 
 ### AccountErasure (root, the receipt)
 
@@ -48,7 +69,8 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
 
 1. **Quarantine** (`begin_erasure`, one idempotent transaction): lock the user row, lock the
    receipt, write `pending`, deactivate every API key including protected ones. Nothing is
-   deleted.
+   deleted. After the commit, the account's queued training jobs are cancelled, running ones asked to
+   stop and the deployments of its fine-tuned models taken down (010 FR-010, INV-TRN-07).
 2. **Fence**: from the commit on, authentication (INV-IAM-02), run admission (PI-01, in
    [005](../005-run-execution/spec.md)), ledger admission (INV-LED-08, in
    [006](../006-execution-ledger/spec.md)) and accounting (PI-03, in
@@ -56,14 +78,30 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
 3. **Reconcile** (`erase_user`): refuse with 409 while admitted requests are still active (a
    managed call that runs on after its caller left counts until it has recorded its end and its
    request to settle has returned), runs are not terminal, ingestion has not drained, an inference
-   attempt of the account is reserved or streaming in any process (PI-18), or sandboxes, datasets,
-   training jobs or fine-tuned models remain; otherwise delete the account's resources and mark
-   the receipt `complete`. A refused attempt keeps the receipt `pending` for a retry.
+   attempt of the account is reserved or streaming in any process (PI-18), a training job or
+   preparation of the account is still working (INV-TRN-07), or sandboxes remain; otherwise delete
+   the account's resources and mark the receipt `complete`. A refused attempt keeps the receipt
+   `pending` for a retry.
 4. **The end of admitted work** goes on while the receipt is pending: an ingestion worker
    acknowledges its job, and an inference attempt records its terminal observation, or an operator
    closes it with proof that its call cannot run
    (`python -m src.api.entities_api.daemons.recover_inference_attempts`, PI-04). Only an owner that
    is gone refuses it (INV-IAM-04).
+
+### What the completion removes, keeps and refuses (from dev at e0e16e4)
+
+| | |
+|---|---|
+| Removed | the account's Runs, Actions and ledger records; messages by thread (of the threads below), by sender and by Run, and the tool outputs of its Runs that name their Action instead; scratchpads; git link and workspace bindings; datasets, training jobs, fine-tuned models, their deployments and adapter directories (INV-TRN-07); threads that no other account takes part in, wrote in or ran on; the account's assistants, shared or not (soft-deleted ones included); credentials; keys; the user row. A thread or assistant without an owner whose only participant or user is the account goes with it |
+| Removed from Redis | the cached configurations of the removed assistants, the histories of affected threads (fenced for five minutes, so that a load under way keeps nothing, INV-CNV-10), scratchpad keys, inventory, coding steering and frame keys; a Redis that cannot be reached answers 503 |
+| Minimised | audit rows of the account and of the removed ids lose user, entity, address and details |
+| Kept | a thread that another account takes part in, wrote in or ran on: without an owner, without the erased account's messages, metadata and tool resources, with the time of the erasure in `meta_data.erasure_orphaned_at`, and with the other accounts' messages, Runs and participants; a Run of another account on a removed assistant, without its tool declarations and resources (INV-IAM-13, INV-IAM-16) |
+| Refused (409, stays pending) | requests still counted; a Run of the account not ended; ingestion not drained; a model call not ended; sandboxes left; a training job or preparation still working, or training files that cannot be reached; an execution actor not retired; a delegation across accounts; a retention hold not released |
+
+A thread that is kept has no owner: nobody changes, deletes or runs on it (INV-CNV-01). The thread
+purge (`daemons/purge_orphaned_threads.py`) deletes it, with its messages,
+`ORPHAN_THREAD_RETENTION_DAYS` (30) after the erasure; an ownerless thread without that record is
+purged by its creation time.
 
 ## Relationships to other contexts
 

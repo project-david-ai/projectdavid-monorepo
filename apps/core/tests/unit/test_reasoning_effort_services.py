@@ -19,6 +19,12 @@ from src.api.entities_api.services.assistants_service import AssistantService
 from src.api.entities_api.services.runs_service import RunService
 
 
+@pytest.fixture(autouse=True)
+def _no_erasure_fence(monkeypatch):
+    """The sessions here are doubles; the fence has its own proofs (INV-IAM-04)."""
+    monkeypatch.setattr(assistants_mod, "fence_write", lambda *args, **kwargs: None)
+
+
 class _FakeDB:
     def __init__(self, *, assistant=None, thread=None, existing_assistant=None):
         self.assistant = assistant

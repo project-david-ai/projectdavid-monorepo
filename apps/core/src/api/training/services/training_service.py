@@ -14,8 +14,14 @@ from projectdavid_common.utilities.identifier_service import IdentifierService
 from sqlalchemy.orm import Session
 
 from src.api.training.models.models import TrainingJob
-from src.api.training.services.dataset_service import DatasetService
+from src.api.training.services import limits
+from src.api.training.services.dataset_service import (
+    BLOCKING_JOB_STATUSES,
+    DatasetService,
+)
 from src.api.training.services.disk_preflight import DiskPreflight
+from src.api.training.services.job_state import move
+from src.api.training.services.liveness import QUEUE_NAME, queue_message
 from src.api.training.services.safe_errors import JOB_FAILED
 from src.api.training.services.training_config_resolver import resolve_training_config
 
@@ -134,28 +140,18 @@ class TrainingService:
         disk_results = DiskPreflight().run()
         failed = [r for r in disk_results if not r.ok]
         if failed:
-            detail = {
-                "error": "Insufficient storage for training job",
-                "failures": [
-                    {
-                        "path": r.path,
-                        "free_gb": r.free_gb,
-                        "required_gb": r.required_gb,
-                        "reason": r.reason,
-                    }
-                    for r in failed
-                ],
-                "hint": (
-                    "Free up space on the listed paths, or adjust "
-                    "MIN_SAMBA_FREE_GB / MIN_SCRATCH_FREE_GB env vars."
-                ),
-            }
+            # Which paths, how full they are and what to change are the operator's to read:
+            # logged, never answered (INV-ARC-03).
             logging_utility.warning(
-                "Training job rejected on disk preflight for user %s: %s",
+                "Training job rejected on disk preflight for user %s: %s. Free space on "
+                "these paths, or adjust MIN_SAMBA_FREE_GB / MIN_SCRATCH_FREE_GB.",
                 user_id,
-                detail,
+                [(r.path, r.free_gb, r.required_gb, r.reason) for r in failed],
             )
-            raise HTTPException(status_code=507, detail=detail)
+            raise HTTPException(
+                status_code=507,
+                detail={"error": "Insufficient storage for training job"},
+            )
 
         # 3. Resolve user-supplied config into fully-specified execution plan.
         #    Re-validate via TrainingConfig here so the resolver always sees a
@@ -171,6 +167,26 @@ class TrainingService:
             user_config = TrainingConfig(**config)
 
         resolved_config = resolve_training_config(user_config)
+
+        # An owner's unfinished jobs are bounded (INV-TRN-08); the owner's row is held until the
+        # new job is committed, so that two requests cannot both pass the count.
+        limits.lock_owner(self.db, user_id)
+        unfinished = (
+            self.db.query(TrainingJob.id)
+            .filter(TrainingJob.status.in_(BLOCKING_JOB_STATUSES))
+            .filter(TrainingJob.user_id == user_id)
+            .with_for_update()
+            .all()
+        )
+        if len(unfinished) >= limits.MAX_UNFINISHED_JOBS:
+            self.db.rollback()
+            raise HTTPException(
+                status_code=429,
+                detail=(
+                    f"At most {limits.MAX_UNFINISHED_JOBS} training jobs may be unfinished "
+                    "at once. Wait for one to end or cancel it."
+                ),
+            )
 
         job_id = IdentifierService.generate_prefixed_id("job")
         now = int(time.time())
@@ -234,18 +250,28 @@ class TrainingService:
         limit: int = 50,
         offset: int = 0,
     ) -> List[TrainingJob]:
-        query = self.db.query(TrainingJob).filter(
-            TrainingJob.user_id == user_id,
-            TrainingJob.deleted_at.is_(None),
-        )
-        if status:
-            query = query.filter(TrainingJob.status == status)
+        query = self._listed(user_id, status)
         return (
             query.order_by(TrainingJob.created_at.desc())
             .offset(offset)
             .limit(limit)
             .all()
         )
+
+    def count_training_jobs(
+        self, user_id: str, status: Optional[StatusEnum] = None
+    ) -> int:
+        """How many jobs of the owner a list with ``status`` pages through."""
+        return self._listed(user_id, status).count()
+
+    def _listed(self, user_id: str, status: Optional[StatusEnum]):
+        query = self.db.query(TrainingJob).filter(
+            TrainingJob.user_id == user_id,
+            TrainingJob.deleted_at.is_(None),
+        )
+        if status:
+            query = query.filter(TrainingJob.status == status)
+        return query
 
     # ------------------------------------------------------------------
     # Job lifecycle
@@ -307,27 +333,17 @@ class TrainingService:
 
         if job.status == StatusEnum.queued:
             # Queued jobs: flip straight to CANCELLED.
-            # The worker inspects DB status on claim and will skip.
-            job.status = StatusEnum.cancelled
-            job.cancelled_at = now
-            job.updated_at = now
-
-            try:
-                self.db.commit()
-                logging_utility.info(
-                    "Training job %s cancelled while queued (user %s)",
-                    job_id,
-                    user_id,
-                )
-            except Exception as e:
-                self.db.rollback()
-                logging_utility.error(
-                    "DB commit failed cancelling queued job %s: %s", job_id, e
-                )
-                raise HTTPException(
-                    status_code=500, detail="Database error during cancellation."
-                )
-
+            # The worker claims only queued jobs, so it will never start this one.
+            if not self._cancel_from(
+                job_id, StatusEnum.queued, StatusEnum.cancelled, now
+            ):
+                # A worker claimed it meanwhile: cancel it as it is now.
+                return self.cancel_training_job(job_id, user_id)
+            logging_utility.info(
+                "Training job %s cancelled while queued (user %s)",
+                job_id,
+                user_id,
+            )
             return {
                 "job_id": job_id,
                 "status": StatusEnum.cancelled.value,
@@ -339,20 +355,11 @@ class TrainingService:
             # In-progress: flip to CANCELLING, set Redis signal.
             # The worker polls the Redis key between subprocess stdout reads
             # and initiates two-stage subprocess shutdown (SIGTERM → grace → SIGKILL).
-            job.status = StatusEnum.cancelling
-            job.cancelled_at = now
-            job.updated_at = now
-
-            try:
-                self.db.commit()
-            except Exception as e:
-                self.db.rollback()
-                logging_utility.error(
-                    "DB commit failed flagging job %s for cancellation: %s", job_id, e
-                )
-                raise HTTPException(
-                    status_code=500, detail="Database error during cancellation."
-                )
+            if not self._cancel_from(
+                job_id, StatusEnum.in_progress, StatusEnum.cancelling, now
+            ):
+                # It ended meanwhile: answer with its outcome.
+                return self.cancel_training_job(job_id, user_id)
 
             # Set the cancel signal. If Redis is unreachable, the DB flip is
             # authoritative — worker does a periodic DB check as a backstop,
@@ -388,6 +395,32 @@ class TrainingService:
             detail=f"Cannot cancel job in unexpected status: {current_status}",
         )
 
+    def _cancel_from(
+        self, job_id: str, leaving: StatusEnum, status: StatusEnum, now: int
+    ) -> bool:
+        """One conditional change of a cancel; False when the job no longer has ``leaving``."""
+        try:
+            changed = move(
+                self.db,
+                TrainingJob,
+                job_id,
+                (leaving,),
+                status,
+                cancelled_at=now,
+                updated_at=now,
+            )
+            if not changed:
+                self.db.rollback()
+                return False
+            self.db.commit()
+        except Exception as e:
+            self.db.rollback()
+            logging_utility.error("DB commit failed cancelling job %s: %s", job_id, e)
+            raise HTTPException(
+                status_code=500, detail="Database error during cancellation."
+            )
+        return True
+
     # ------------------------------------------------------------------
     # Diagnostics
     # ------------------------------------------------------------------
@@ -418,19 +451,19 @@ class TrainingService:
 
     def _enqueue(self, job: TrainingJob) -> None:
         try:
-            payload = json.dumps(
-                {
-                    "job_id": job.id,
-                    "user_id": job.user_id,
-                    "target_node": job.node_id,
-                }
-            )
-            self.r.lpush("training_jobs", payload)
+            self.r.lpush(QUEUE_NAME, queue_message(job))
             logging_utility.info("Training job %s enqueued to Redis.", job.id)
         except Exception as e:
             logging_utility.error("Failed to enqueue job %s to Redis: %s", job.id, e)
-            job.status = StatusEnum.failed
             job.config = {**(job.config or {}), "queue_error": JOB_FAILED}
+            move(
+                self.db,
+                TrainingJob,
+                job.id,
+                (StatusEnum.queued,),
+                StatusEnum.failed,
+                failed_at=int(time.time()),
+            )
             self.db.commit()
             raise HTTPException(
                 status_code=500, detail="Failed to enqueue training job to worker."

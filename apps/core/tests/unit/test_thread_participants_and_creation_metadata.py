@@ -14,7 +14,7 @@ from sqlalchemy.engine import create_engine
 from sqlalchemy.orm import Session
 
 import src.api.entities_api.services.threads_service as threads_module
-from src.api.entities_api.models.models import Base, Thread, User
+from src.api.entities_api.models.models import AccountErasure, Base, Thread, User
 from src.api.entities_api.services.threads_service import ThreadService
 
 # The routers package re-exports each router under its module's name.
@@ -30,6 +30,7 @@ def engine():
         engine,
         tables=[
             User.__table__,
+            AccountErasure.__table__,
             Thread.__table__,
             Base.metadata.tables["thread_participants"],
         ],

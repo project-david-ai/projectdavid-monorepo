@@ -536,7 +536,7 @@ mutants:
     edits:
       - find: "        measure = condensation.VISION if managed_vision else condensation.BY_WINDOW\n"
         replace: "        measure = condensation.VISION\n"
-    tests: ["test_coding_condensation.py::test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges[managed]"]
+    tests: ["test_coding_condensation.py::test_a_model_without_the_vision_bound_is_sized_by_its_characters"]
     rationale: "Every model is held to the bound of the vision models."
 
   - id: M-COD13-25

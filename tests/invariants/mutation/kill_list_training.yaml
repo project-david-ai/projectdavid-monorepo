@@ -1,0 +1,531 @@
+# Required mutants of the training application's rules (spec 010, tasks T008 to T018).
+# Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  - id: M-TRN04-01
+    invariant: INV-TRN-04
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "            FileModel.user_id == user_id,\n"
+        replace: ""
+    tests:
+      - test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner
+      - test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner
+    rationale: A tenant registers, trains on and deletes another tenant's file (GAP-210).
+
+  - id: M-TRN04-02
+    invariant: INV-TRN-04
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "            FileModel.deleted_at.is_(None),\n"
+        replace: ""
+    tests: [test_training.py::test_a_dataset_is_registered_only_over_a_live_file_of_its_owner]
+    rationale: A file in the recycle bin is registered again and trained on.
+
+  - id: M-TRN04-03
+    invariant: INV-TRN-04
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "    if owned_file(db, file_id, user_id) is None:\n        return None\n"
+        replace: ""
+    tests: [test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner]
+    rationale: A row that names another owner's file is prepared and trained on.
+
+  - id: M-TRN04-04
+    invariant: INV-TRN-04
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "            file_row = owned_file(self.db, file_id, dataset.user_id)\n"
+        replace: "            file_row = self.db.query(FileModel).filter(FileModel.id == file_id).first()\n"
+    tests: [test_training.py::test_training_reads_and_deletes_only_a_file_of_the_datasets_owner]
+    rationale: A hard delete of such a row removes the other owner's file.
+
+  - id: M-TRN05-01
+    invariant: INV-TRN-05
+    file: apps/core/src/api/training/routers/fine_tuned_models_router.py
+    edits:
+      - find: "    model_id: str,\n    user_id: str = Depends(get_admin_user_id),\n    db: Session = Depends(get_db),\n):\n    \"\"\"Take a"
+        replace: "    model_id: str,\n    db: Session = Depends(get_db),\n):\n    \"\"\"Take a"
+    tests: [test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving]
+    rationale: Anyone without a key takes a fine-tuned model's deployment down (GAP-211).
+
+  - id: M-TRN05-02
+    invariant: INV-TRN-05
+    file: apps/core/src/api/training/routers/fine_tuned_models_router.py
+    edits:
+      - find: "    base_model_id: str,\n    user_id: str = Depends(get_admin_user_id),\n    db: Session = Depends(get_db),\n):\n    \"\"\"Shutdown"
+        replace: "    base_model_id: str,\n    db: Session = Depends(get_db),\n):\n    \"\"\"Shutdown"
+    tests: [test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving]
+    rationale: Anyone without a key takes a base model's deployment down.
+
+  - id: M-TRN05-03
+    invariant: INV-TRN-05
+    file: apps/core/src/api/training/routers/fine_tuned_models_router.py
+    edits:
+      - find: "    if not _is_admin(user_id, db):\n"
+        replace: "    if False:\n"
+    tests: [test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving]
+    rationale: Any tenant removes every deployment through the legacy routes.
+
+  - id: M-TRN05-04
+    invariant: INV-TRN-05
+    file: apps/core/src/api/training/routers/deployments_router.py
+    edits:
+      - find: "    if not _is_admin(current_user_id, db):\n"
+        replace: "    if False:\n"
+    tests: [test_training.py::test_every_training_route_authenticates_and_only_an_administrator_changes_serving]
+    rationale: Any tenant activates and tears down deployments.
+
+  - id: M-TRN02-01
+    invariant: INV-TRN-02
+    file: apps/core/src/api/training/services/job_state.py
+    edits:
+      - find: ".filter(model.id == row_id, model.status.in_(leaving))"
+        replace: ".filter(model.id == row_id)"
+    tests:
+      - test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored
+      - test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed
+    rationale: Every status change rewrites whatever it finds (GAP-212).
+
+  - id: M-TRN02-02
+    invariant: INV-TRN-02
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "            (_StatusEnum.queued,),\n            _StatusEnum.in_progress,\n"
+        replace: "            (_StatusEnum.queued, _StatusEnum.cancelled, _StatusEnum.completed),\n            _StatusEnum.in_progress,\n"
+    tests:
+      - test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed
+      - test_training.py::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs
+    rationale: A job cancelled before its start, or one that has ended, is run.
+
+  - id: M-TRN02-03
+    invariant: INV-TRN-02
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "            (_StatusEnum.in_progress,),\n            _StatusEnum.completed,\n"
+        replace: "            (_StatusEnum.in_progress, _StatusEnum.cancelling),\n            _StatusEnum.completed,\n"
+    tests: [test_training.py::test_a_job_that_was_cancelled_is_neither_started_nor_completed]
+    rationale: A cancel that arrives as the trainer ends is answered and then completed with a model.
+
+  - id: M-TRN02-04
+    invariant: INV-TRN-02
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "        owner_id = job.user_id\n"
+        replace: "        owner_id = user_id\n"
+    tests: [test_training.py::test_a_message_delivered_again_runs_nothing_and_the_owner_is_the_jobs]
+    rationale: The model belongs to whoever the queue message names.
+
+  - id: M-TRN02-05
+    invariant: INV-TRN-02
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "                (leaving,),\n"
+        replace: "                (leaving, StatusEnum.in_progress, StatusEnum.completed),\n"
+    tests: [test_training.py::test_a_cancel_that_meets_the_worker_answers_with_what_is_stored]
+    rationale: A cancel overwrites what happened between its read and its write.
+
+  - id: M-TRN06-01
+    invariant: INV-TRN-06
+    file: apps/core/src/api/training/services/liveness.py
+    edits:
+      - find: "            TrainingJob.status.in_((StatusEnum.in_progress, StatusEnum.cancelling)),\n"
+        replace: "            TrainingJob.status.in_((StatusEnum.cancelling,)),\n"
+    tests: [test_training.py::test_a_job_whose_worker_stops_fails_and_leaves_nothing]
+    rationale: A job whose worker died stays in progress for ever (GAP-219).
+
+  - id: M-TRN06-02
+    invariant: INV-TRN-06
+    file: apps/core/src/api/training/services/liveness.py
+    edits:
+      - find: "        while not self._stop.wait(HEARTBEAT_SECONDS):\n"
+        replace: "        while False:\n"
+    tests: [test_training.py::test_a_job_that_is_worked_on_keeps_its_heartbeat]
+    rationale: A job that is being worked on is given up and its outcome lost.
+
+  - id: M-TRN06-03
+    invariant: INV-TRN-06
+    file: apps/core/src/api/training/services/liveness.py
+    edits:
+      - find: "        .filter(Dataset.status == StatusEnum.processing, Dataset.updated_at < cutoff)\n"
+        replace: "        .filter(Dataset.status == StatusEnum.failed, Dataset.updated_at < cutoff)\n"
+    tests: [test_training.py::test_a_preparation_that_stops_fails_and_can_be_started_again]
+    rationale: A preparation whose process died stays processing, and its dataset cannot be deleted.
+
+  - id: M-TRN06-04
+    invariant: INV-TRN-06
+    file: apps/core/src/api/training/services/liveness.py
+    edits:
+      - find: "    lost = [job for job in waiting if job.id not in queued]\n"
+        replace: "    lost = []\n"
+    tests: [test_training.py::test_a_queued_job_whose_message_was_lost_is_queued_again]
+    rationale: A job whose message was lost with its worker stays queued for ever.
+
+  - id: M-TRN06-05
+    invariant: INV-TRN-06
+    file: apps/core/src/api/training/services/liveness.py
+    edits:
+      - find: "            remove_adapter(shared_root, output_path)\n"
+        replace: "            pass\n"
+    tests: [test_training.py::test_a_job_whose_worker_stops_fails_and_leaves_nothing]
+    rationale: What a stopped job had written stays on the shared volume.
+
+  - id: M-TRN07-01
+    invariant: INV-TRN-07
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        erase_training(db, user_id)\n"
+        replace: "        pass\n"
+    tests: [test_training.py::test_erasure_removes_every_trace_of_an_accounts_training]
+    rationale: An account that ever trained cannot be erased.
+
+  - id: M-TRN07-02
+    invariant: INV-TRN-07
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "    stop_training(user_id)\n"
+        replace: "    pass\n"
+    tests: [test_training.py::test_the_quarantine_stops_training_and_erasure_waits_for_its_end]
+    rationale: Training goes on for an account under erasure and the erasure never completes.
+
+  - id: M-TRN07-03
+    invariant: INV-TRN-07
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        require_training_drain(db, user_id)\n"
+        replace: "        pass\n"
+    tests: [test_training.py::test_the_quarantine_stops_training_and_erasure_waits_for_its_end]
+    rationale: Rows and adapters are removed under a worker that still writes them.
+
+  - id: M-TRN07-04
+    invariant: INV-TRN-07
+    file: apps/core/src/api/entities_api/services/training_erasure.py
+    edits:
+      - find: "                remove_adapter(shared, path)\n"
+        replace: "                pass\n"
+    tests: [test_training.py::test_erasure_removes_every_trace_of_an_accounts_training]
+    rationale: The adapters trained on the account's data stay on the shared volume.
+
+  - id: M-TRN07-05
+    invariant: INV-TRN-07
+    file: apps/core/src/api/entities_api/services/training_erasure.py
+    edits:
+      - find: "        if not os.path.isdir(shared):\n"
+        replace: "        if False:\n"
+    tests: [test_training.py::test_erasure_refuses_while_the_adapter_directory_cannot_be_reached]
+    rationale: Without the mount the adapters are kept and their only record is deleted.
+
+  - id: M-TRN07-06
+    invariant: INV-TRN-07
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "        if _owner_is_being_erased(db, owner_id):\n"
+        replace: "        if False:\n"
+    tests: [test_training.py::test_no_training_starts_or_yields_a_model_for_an_account_being_erased]
+    rationale: A queued job of an account under erasure is trained.
+
+  - id: M-TRN07-07
+    invariant: INV-TRN-07
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "        erased = _owner_is_being_erased(db, owner_id)\n"
+        replace: "        erased = False\n"
+    tests: [test_training.py::test_no_training_starts_or_yields_a_model_for_an_account_being_erased]
+    rationale: A job that runs into the erasure records a model for the account.
+
+  - id: M-TRN07-08
+    invariant: INV-TRN-07
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "        shutil.rmtree(scratch_path, ignore_errors=True)\n"
+        replace: "        pass\n"
+    tests: [test_training.py::test_the_worker_leaves_no_copy_of_a_dataset_behind]
+    rationale: The trainer's cache of the dataset stays in the worker.
+
+  - id: M-TRN07-09
+    invariant: INV-TRN-07
+    file: apps/core/src/api/training/worker.py
+    edits:
+      - find: "            shutil.rmtree(path, ignore_errors=True)\n"
+        replace: "            pass\n"
+    tests: [test_training.py::test_the_worker_leaves_no_copy_of_a_dataset_behind]
+    rationale: Copies left by a worker that stopped are never removed.
+
+  - id: M-TRN07-10
+    invariant: INV-TRN-07
+    file: apps/core/src/api/training/unsloth_train.py
+    edits:
+      - find: "        cache_dir=os.path.join(scratch, \"datasets\"),\n"
+        replace: ""
+    tests: [test_training.py::test_the_trainer_keeps_its_copies_of_the_data_in_the_runs_scratch]
+    rationale: The dataset is cached in the Hugging Face cache that every run and service shares.
+
+  - id: M-TRN08-01
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "        if _too_large(source.bytes):\n"
+        replace: "        if False:\n"
+    tests: [test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read]
+    rationale: A file of any size is registered as a dataset.
+
+  - id: M-TRN08-02
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "            refused = _too_large(source.bytes)\n"
+        replace: "            refused = None\n"
+    tests: [test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read]
+    rationale: An oversize file is read into the training API before it is refused.
+
+  - id: M-TRN08-03
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "                    refused = _too_large(len(file_bytes))\n"
+        replace: "                    refused = None\n"
+    tests: [test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read]
+    rationale: A file whose record understates it is split whatever its size.
+
+  - id: M-TRN08-04
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "        if total > limits.MAX_DATASET_RECORDS:\n"
+        replace: "        if False:\n"
+    tests: [test_training.py::test_a_dataset_over_the_limits_is_refused_before_it_is_read]
+    rationale: A dataset of any number of records is accepted.
+
+  - id: M-TRN08-05
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "await asyncio.to_thread(\n                        _split_and_validate, file_bytes, fmt, 0.1\n"
+        replace: "_split_and_validate(\n                        file_bytes, fmt, 0.1\n"
+    tests: [test_training.py::test_preparations_split_off_the_event_loop_and_only_a_few_at_once]
+    rationale: One tenant's large file stops every request and the lease renewal.
+
+  - id: M-TRN08-06
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "                async with _SPLITS:\n"
+        replace: "                if True:\n"
+    tests: [test_training.py::test_preparations_split_off_the_event_loop_and_only_a_few_at_once]
+    rationale: Any number of datasets are held in memory at once.
+
+  - id: M-TRN08-07
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "        if len(unfinished) >= limits.MAX_UNFINISHED_JOBS:\n"
+        replace: "        if False:\n"
+    tests: [test_training.py::test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations]
+    rationale: One tenant fills the training queue.
+
+  - id: M-TRN08-08
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "        if len(running) >= limits.MAX_PREPARATIONS:\n"
+        replace: "        if False:\n"
+    tests: [test_training.py::test_a_tenant_holds_a_bounded_number_of_jobs_and_preparations]
+    rationale: One tenant starts preparations without bound.
+
+  - id: M-TRN08-09
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/routers/datasets_router.py
+    edits:
+      - find: "    limit: int = Query(50, ge=1, le=MAX_PAGE),\n"
+        replace: "    limit: int = 50,\n"
+    tests: [test_training.py::test_a_page_of_any_list_is_bounded]
+    rationale: A list answers with as many rows as asked.
+
+  - id: M-TRN08-10
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/app.py
+    edits:
+      - find: "    if release_api_lease(r, INSTANCE_ID):\n"
+        replace: "    if r.delete(\"cluster:active_training_api\"):\n"
+    tests: [test_training.py::test_a_stopping_instance_releases_only_its_own_lease]
+    rationale: An instance that stops frees the lease that another holds, so two become master.
+
+  - id: M-TRN03-03
+    invariant: INV-TRN-03
+    file: apps/core/src/api/entities_api/services/inference_resolver.py
+    edits:
+      - find: "            | FineTunedModel.deleted_at.is_(None)\n"
+        replace: "            | FineTunedModel.user_id.is_not(None)\n"
+    tests: [test_openai_compat.py::test_a_deleted_fine_tuned_model_is_answered_like_an_unknown_one]
+    rationale: A deleted model is served for as long as its deployment row stands.
+
+  - id: M-TRN03-04
+    invariant: INV-TRN-03
+    file: apps/core/src/api/training/services/model_registry_service.py
+    edits:
+      - find: "        # A deleted model is served to nobody (INV-TRN-03).\n        take_down_model(self.db, model.id)\n"
+        replace: ""
+    tests: [test_training.py::test_deleting_a_fine_tuned_model_takes_its_deployments_down]
+    rationale: Deleting a model leaves it deployed and holding its GPU.
+
+  - id: M-TRN03-05
+    invariant: INV-TRN-03
+    file: apps/core/src/api/training/inference_worker.py
+    edits:
+      - find: "            self._cancel_deleted_models(db)\n"
+        replace: ""
+    tests: [test_platform_exposure.py::test_the_model_server_takes_a_deleted_models_deployment_down]
+    rationale: A model deleted by any other way stays served by the model server.
+
+  - id: M-ARC03-90
+    invariant: INV-ARC-03
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "                detail={\"error\": \"Insufficient storage for training job\"},\n"
+        replace: "                detail={\"error\": \"Insufficient storage for training job\", \"failures\": [r.path for r in failed]},\n"
+    tests: [test_training.py::test_the_disk_preflight_tells_a_tenant_nothing_of_the_server]
+    rationale: Any tenant reads the server's paths and how full they are.
+
+  - id: M-TRN09-01
+    invariant: INV-TRN-09
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "                Dataset.id == dataset_id,\n                Dataset.user_id == user_id,\n"
+        replace: "                Dataset.id == dataset_id,\n"
+    tests: [test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records]
+    rationale: A tenant reads, prepares and deletes another's dataset by its id.
+
+  - id: M-TRN09-02
+    invariant: INV-TRN-09
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "            Dataset.user_id == user_id,\n            Dataset.deleted_at.is_(None),\n"
+        replace: "            Dataset.deleted_at.is_(None),\n"
+    tests: [test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records]
+    rationale: A tenant's list shows everyone's datasets.
+
+  - id: M-TRN09-03
+    invariant: INV-TRN-09
+    file: apps/core/src/api/training/services/model_registry_service.py
+    edits:
+      - find: "            query = query.filter(FineTunedModel.user_id == user_id)\n"
+        replace: "            pass\n"
+    tests: [test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records]
+    rationale: A tenant reads and deletes another's model by its id.
+
+  - id: M-TRN09-04
+    invariant: INV-TRN-09
+    file: apps/core/src/api/training/services/model_registry_service.py
+    edits:
+      - find: "            FineTunedModel.user_id == user_id,\n            FineTunedModel.deleted_at.is_(None),\n"
+        replace: "            FineTunedModel.deleted_at.is_(None),\n"
+    tests: [test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records]
+    rationale: A tenant's list shows everyone's models.
+
+  - id: M-TRN09-05
+    invariant: INV-TRN-09
+    file: apps/core/src/api/training/routers/datasets_router.py
+    edits:
+      - find: "        total=service.count(user_id, status_filter),\n"
+        replace: "        total=len(datasets),\n"
+    tests: [test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records]
+    rationale: The total of datasets is the page's length.
+
+  - id: M-TRN09-06
+    invariant: INV-TRN-09
+    file: apps/core/src/api/training/routers/training_jobs_router.py
+    edits:
+      - find: "        total=service.count_training_jobs(user_id, status_filter),\n"
+        replace: "        total=len(jobs),\n"
+    tests: [test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records]
+    rationale: The total of jobs is the page's length.
+
+  - id: M-TRN09-07
+    invariant: INV-TRN-09
+    file: apps/core/src/api/training/routers/fine_tuned_models_router.py
+    edits:
+      - find: "        total=service.count_fine_tuned_models(user_id),\n"
+        replace: "        total=len(models),\n"
+    tests: [test_training.py::test_a_tenant_reads_lists_counts_and_deletes_only_their_own_records]
+    rationale: The total of models is the page's length.
+
+  - id: M-TRN10-03
+    invariant: INV-TRN-10
+    file: apps/core/src/api/training/services/deployment_service.py
+    edits:
+      - find: "        if not blocking:\n"
+        replace: "        if True:\n"
+    tests: ["test_training.py::test_a_second_activation_is_refused_while_one_holds_the_gpu"]
+    rationale: A second model is activated beside the one that holds the GPU.
+
+  - id: M-TRN10-04
+    invariant: INV-TRN-10
+    file: apps/core/src/api/training/services/activation.py
+    edits:
+      - find: "BLOCKING = (StatusEnum.pending, StatusEnum.active, StatusEnum.cancelling)\n"
+        replace: "BLOCKING = (StatusEnum.pending, StatusEnum.active)\n"
+    tests: ["test_training.py::test_a_second_activation_is_refused_while_one_holds_the_gpu"]
+    rationale: A model is activated while the previous one still holds the GPU.
+
+  - id: M-TRN10-05
+    invariant: INV-TRN-10
+    file: apps/core/src/api/training/inference_worker.py
+    edits:
+      - find: "                if self._gpu_capacity_available(dep):\n"
+        replace: "                if True:\n"
+    tests: ["test_platform_exposure.py::test_a_teardown_ends_only_when_ray_serve_has_let_go"]
+    rationale: A teardown is reported done while the GPU is still taken.
+
+  - id: M-TRN11-01
+    invariant: INV-TRN-11
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "        if dataset.status == StatusEnum.processing:\n"
+        replace: "        if False:\n"
+    tests: ["test_training.py::test_a_dataset_that_is_prepared_or_in_use_is_not_deleted"]
+    rationale: A dataset is deleted under its preparation.
+
+  - id: M-TRN11-02
+    invariant: INV-TRN-11
+    file: apps/core/src/api/training/services/dataset_service.py
+    edits:
+      - find: "        if active_jobs:\n"
+        replace: "        if False:\n"
+    tests: ["test_training.py::test_a_dataset_that_is_prepared_or_in_use_is_not_deleted"]
+    rationale: A dataset is deleted under a job that reads it.
+
+  - id: M-TRN11-03
+    invariant: INV-TRN-11
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "        if current_status != StatusEnum.active.value:\n"
+        replace: "        if False:\n"
+    tests: ["test_training.py::test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued"]
+    rationale: A job trains on a file that was never validated.
+
+  - id: M-TRN11-04
+    invariant: INV-TRN-11
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "        if not _is_model_in_hf_cache(base_model):\n"
+        replace: "        if False:\n"
+    tests: ["test_training.py::test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued"]
+    rationale: The worker downloads whatever model a tenant names.
+
+  - id: M-TRN11-05
+    invariant: INV-TRN-11
+    file: apps/core/src/api/training/services/training_service.py
+    edits:
+      - find: "                StatusEnum.failed,\n                failed_at=int(time.time()),\n"
+        replace: "                StatusEnum.queued,\n                failed_at=int(time.time()),\n"
+    tests: ["test_training.py::test_a_job_needs_a_ready_dataset_and_a_cached_model_and_fails_if_not_queued"]
+    rationale: A job that no worker will ever hear of stays queued.
+
+  - id: M-TRN08-11
+    invariant: INV-TRN-08
+    file: apps/core/src/api/training/app.py
+    edits:
+      - find: "            os._exit(1)\n"
+        replace: "            pass\n"
+    tests: ["test_training.py::test_an_instance_that_loses_the_master_lease_stops"]
+    rationale: Two instances write as master.

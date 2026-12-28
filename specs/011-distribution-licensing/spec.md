@@ -10,10 +10,15 @@
 ([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
 `dev` (commit 25af2f7). Do not modify the existing code.
 
+**Updated**: 2026-12-26, reverse engineered again from `dev` at e0e16e4: what the platform CLI does
+on the operator's machine is now described (FR-003 to FR-012, User Stories 3 and 4). Where the code
+does not keep a requirement, it stands and a task of that day's convergence names it
+([tasks.md](tasks.md), Phase 5); those registered as gaps name them.
+
 Distribution and licensing covers the operator's side of the platform: the `projectdavid_platform`
 CLI that installs and runs a deployment validates an offline license signed by Project David,
 and allows a finite grace period without one. It is a separate deployment concern with no tenant
-data. Its rules are the invariants `INV-DST-01` and `INV-DST-02` in
+data. Its rules are the invariants `INV-DST-01`, `INV-DST-02`, `INV-DST-03` and `INV-DST-04` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_distribution.py`. Where the code does not keep a rule, the rule still
 stands and the shortfall is a registered gap.
@@ -72,6 +77,49 @@ can replace the trust anchor or extend the grace period beyond its length.
    not a file), **When** the CLI runs, **Then** there is no grace period and no crash
    (INV-DST-02).
 
+### User Story 3 - One command installs the platform with secrets of its own (Priority: P1)
+
+An operator runs the CLI in an empty directory and gets a working stack whose secrets were made for
+this installation, readable by the operator alone.
+
+**Why this priority**: the generated file holds every credential of the deployment and every
+address its services use.
+
+**Independent Test**: generate a runtime in an empty directory under umask 022 and read the file's
+mode, its values and the command's output (`tests/invariants/test_distribution.py`).
+
+**Acceptance Scenarios**:
+
+1. **Given** an empty directory, **When** the stack is first started, **Then** `.env` holds random
+   secrets of this installation and every address in it is well formed (INV-DST-04; GAP-216,
+   closed).
+2. **Given** the same, **Then** `.env` is readable by its owner only and no secret is printed unless
+   the operator asks for it (INV-DST-03; GAP-217, closed).
+3. **Given** a caller that asks `bootstrap-admin` to write the admin key to a file, **When** it
+   succeeds, **Then** the key is in a file that only its owner reads, written atomically, and the
+   answer does not contain it.
+
+---
+
+### User Story 4 - Upgrades and destructive commands do no silent harm (Priority: P2)
+
+An operator upgrades the package, or asks it to destroy the stack.
+
+**Why this priority**: an upgrade must not lose the operator's choices, and a destructive command
+must destroy only what it says.
+
+**Independent Test**: upgrade a generated directory with an edited `.env`; run `--nuke` on a host
+with other containers (the package's `tests/test_nuke_and_join.py` checks that only Compose runs,
+on the stack's own files; not run on a Docker host).
+
+**Acceptance Scenarios**:
+
+1. **Given** a generated runtime with operator values, **When** a newer release runs there, **Then**
+   missing settings are added, obsolete generated defaults are migrated, and no value or secret
+   that was set is replaced.
+2. **Given** the operator confirms `--nuke`, **Then** only this stack's containers, volumes and
+   images are removed.
+
 ### Edge Cases
 
 - A license signed with a naive timestamp used to raise `TypeError` instead of returning invalid
@@ -92,11 +140,57 @@ can replace the trust anchor or extend the grace period beyond its length.
   dated more than a day ahead of the clock, is no grace at all. Invariant: INV-DST-02 (GAP-08,
   closed).
 
+FR-003 to FR-012 were reverse engineered from `dev` at e0e16e4. Unless one is named, they have no
+catalogued invariant yet; "not kept" names the task. The package's own tests
+(`packages/platform/tests`) exercise the credential handoff, the reconciliation, the storage
+checks, the env defaults, the billing provisioning, what `configure` stores, what `--nuke` removes
+and which image a joining worker runs.
+
+- **FR-003** (first run): The first `up` writes `.env` with secrets made for the installation, and
+  every value that a service reads from it MUST be usable as written, addresses included.
+  Invariant: INV-DST-04 (GAP-216, closed).
+- **FR-004** (the operator's secrets): `.env` MUST be readable by its owner only, and the CLI MUST
+  NOT print a secret that the operator did not ask to see. Invariant: INV-DST-03 (GAP-217, closed);
+  an `.env` that pdavid generated is tightened, an operator's own is named in a warning, and on
+  Windows the folder's permissions decide. `configure` MUST store a value exactly as given: it
+  writes the form that Docker Compose and python-dotenv read back, and refuses a value that no
+  form can carry (T020).
+- **FR-005** (admin credential): `bootstrap-admin` can hand the admin key to a file that only its
+  owner reads, written atomically, with the answer carrying no key; it also gives the runtime a
+  stable, non-secret instance id.
+- **FR-006** (storage profiles): `--environment dev` selects the Samba backend and `sovereign` the
+  local one; an existing `.env` that names another backend, or lacks the database address or a
+  generated secret, is refused; before `up`, the CLI checks that the API and the ingestion worker
+  agree on the storage backend, without logging the composed configuration.
+- **FR-007** (upgrades): A newer release adds missing settings and services through a generated
+  overlay, migrates obsolete generated defaults, never replaces a value or a secret that is set,
+  never edits the operator's own files and never adds a host bind without the operator's review.
+  Where a local value or file is still exactly what a release shipped and it exposed a service (a
+  publication beyond the loopback interface, a proxy route without authentication), the overlay
+  replaces it; exposure of the operator's own stays and is named in a warning.
+- **FR-008** (optional billing bridges): `provision-billing` is off until run; it writes the bridge
+  secrets readable by their owner only and a compose overlay that turns the bridges on. The public
+  package MUST depend on nothing outside this repository (not kept: T019).
+- **FR-009** (workers): `worker --join` adds a GPU host to the cluster with the inference worker of
+  the same release as the stack: the image that the packaged compose file of the installed
+  package names, so the joining host installs the head node's version of the package (T022).
+- **FR-010** (destructive commands): `--nuke`, after the operator types the confirmation, MUST
+  remove only this stack's containers, volumes and images: Compose takes down the stack's own
+  project, and nothing prunes the host (T021).
+- **FR-011** (the license exemption): Only the frozen executable built from
+  `packages/platform/standalone/` runs without a license check; the package never does, and it
+  refuses to start when its validator is missing.
+- **FR-012** (license metadata): Every published package MUST declare the license of its `LICENSE`
+  file. The repository's registry check (`tools/ci/check_registry.py`, run on every pull request)
+  holds each package's metadata against it (kept since 2026-12-26, T018).
+
 ### Key Entities *(include if feature involves data)*
 
 - **License** (value object, validated offline): Ed25519-signed payload with organisation and
   expiry; the result carries a status (`valid`, `grace`, `expired`, `invalid`, `missing`).
 - **Grace marker**: the local record of the first unlicensed run.
+- **Runtime directory**: the generated `.env`, the compose files (packaged or generated) and the
+  secrets and instance id that the CLI writes there.
 
 Full model: [data-model.md](data-model.md).
 
@@ -104,13 +198,15 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: Both licensing invariants are proved by at least one test (9 test functions);
-  checked by `test_registry.py`.
-- **SC-002**: All 13 required licensing mutants are killed; checked by
+- **SC-001**: All 4 invariants of this context (all aggregate) are proved by at least one test
+  (14 test functions); checked by `test_registry.py`.
+- **SC-002**: All 20 required licensing and distribution mutants are killed; checked by
   `python mutation/run_kill_list.py --context distribution`.
 - **SC-003**: GAP-08 (medium) is closed (2026-12-12): the anchor is pinned in code and a marker
   that cannot be read or is dated ahead gives no grace, both detected by their strict expected
-  failures turning into unexpected passes and kept as regression tests.
+  failures turning into unexpected passes and kept as regression tests. The convergence of
+  2026-12-26 found defects in the CLI's installation and upgrade behaviour that await registration
+  ([tasks.md](tasks.md), Phase 5).
 
 ## Assumptions
 

@@ -28,7 +28,7 @@ assistants are built inside Core and do not pass that check.
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping, Optional
 
 from fastapi import HTTPException
 
@@ -76,6 +76,30 @@ ROUTED_TOOL_NAMES: frozenset[str] = (
     | DELEGATION_TOOL_NAMES
     | CODING_TOOL_NAMES
 )
+
+# The names the dispatcher routes to a platform handler only on a condition of the Run (spec 015
+# FR-025), each with its condition, which the dispatcher reads from here. For any other Run the
+# name is not the platform's: a function of the Assistant that has it is the client's. A condition
+# takes the coding tool's declaration as the engine read it from the Run (or None) and the
+# platform names that the Run may call. The module imports nothing that runs (INV-AUT-10), so
+# the names and the explorers' field are written out; the proofs hold them to the coding tool's.
+CONDITIONAL_TOOL_NAMES: Mapping[
+    str, Callable[[Optional[Mapping[str, Any]], frozenset[str]], bool]
+] = {
+    # the coding tool serves it, and the Assistant has no function of the name (INV-COD-52, 53)
+    "invoke_skill": lambda coding, allowed: "invoke_skill" in allowed,
+    "task_tracker": lambda coding, allowed: "task_tracker" in allowed,
+    # the Run's own snapshot declares explorers (spec 016 T081)
+    "explore": lambda coding, allowed: bool(coding) and coding.get("explore") is True,
+}
+
+
+def routed_on_condition(
+    name: str, coding: Optional[Mapping[str, Any]], allowed: frozenset[str]
+) -> bool:
+    """Whether this Run routes the conditional name ``name`` to the platform's handler."""
+    condition = CONDITIONAL_TOOL_NAMES.get(name)
+    return condition is not None and condition(coding, allowed)
 
 
 def authorised_tool_names(tools: Any) -> frozenset[str]:

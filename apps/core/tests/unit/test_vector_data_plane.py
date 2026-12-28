@@ -94,6 +94,7 @@ def boundary(monkeypatch, tmp_path):
             db.commit()
             events = []
             service = Mock()
+            service.count_stores.return_value = 1
             service.get_vector_store_by_id.side_effect = lambda sid: db.get(
                 VectorStore, sid
             )

@@ -1,19 +1,16 @@
 # Project David monorepo
 
 The public Project David code in one repository: the Python libraries and the core application
-that today live in six separate repositories, with their full history, their tags and a CI and
+that used to live in six separate repositories, with their full history, their tags and a CI and
 release setup that understands how they depend on each other.
 
-> **Status: parallel build, not production.** This repository was built *beside* the existing
-> ones. Nothing here publishes to PyPI or Docker Hub, and the legacy repositories and their
-> release pipelines stay the source of truth until the cutover described in
-> [MIGRATION.md](MIGRATION.md). Do not change anything under `packages/` or `apps/` in the
-> meantime: the legacy repositories keep receiving commits, a catch-up import merges them here,
-> and edits made here would conflict with it.
+This repository is the source of truth. It releases the libraries to PyPI and Core's images to
+Docker Hub, and the six repositories the code came from are archived.
+[MIGRATION.md](MIGRATION.md) records the move.
 
 ## What is in it
 
-| Directory | Distribution | Legacy repository | Released as |
+| Directory | Distribution | Came from (archived) | Released as |
 |---|---|---|---|
 | `packages/orm` | `projectdavid-orm` | `projectdavid-orm` | PyPI |
 | `packages/common` | `projectdavid-common` | `entities-common` | PyPI |
@@ -26,22 +23,29 @@ Not part of it: the documentation site (a later decision), the landing page, the
 infrastructure and the private portal. The portal gets its own private monorepo so the public and
 private boundary stays where it is today.
 
-Each package keeps its own README, licence, `pyproject.toml` and `.github/` folder exactly as
-imported. The nested `.github/` folders and `.releaserc*` files are inert here (GitHub only reads
-the root `.github/`) and are retired at cutover.
+Each package keeps its own README, licence and `pyproject.toml`. The `.github/` folders and
+`.releaserc*` files that came in with the import are still in the package directories and do
+nothing: GitHub only reads the root `.github/`, and release-please plans the releases.
 
 ## Where things are
 
 ```
-packages/…, apps/core     the imported code, byte-identical to the legacy repositories
-.github/workflows/        ci.yml, _core.yml, release.yml, promote.yml
+packages/…, apps/core     the code
+specs/                    the specifications, one folder per context (requirements, plan, tasks)
+tests/invariants/         the domain invariant suite and its mutation kill list
+.github/workflows/        ci.yml (calls _core.yml and _invariants.yml), release.yml, promote.yml,
+                          invariants-nightly.yml, sandbox-isolation.yml, deploy-core.yml
 .github/actions/          free-disk-space (room for the huge inference image build)
+.github/settings/         the repository settings as files; tools/github/ applies them
 tools/ci/                 which packages a change touches, per-package lint/test/build, checks
-tools/release/            release helpers (released packages, core image pins, baseline reset)
+tools/release/            release candidates, the tags to publish, core image pins
+tools/deploy/             deployment of a released Core (used by deploy-core.yml)
 tools/migration/          history import, catch-up sync, tag push, verification
-tools/tests/              tests for all of the above (standard library, no pytest needed)
+tools/eval/, tools/sandbox-bench/
+                          evaluation and the sandbox benchmark
+tools/tests/              tests for the tooling (standard library, no pytest needed)
 release-please-config.json, .release-please-manifest.json
-MIGRATION.md  RELEASING.md  ARCHITECTURE.md  AGENTS.md
+AGENTS.md  ARCHITECTURE.md  RELEASING.md  MIGRATION.md  LOCAL_DEV_SETUP.md
 ```
 
 ## Try it
@@ -54,33 +58,33 @@ python tools/ci/changes.py --base origin/dev
 python tools/ci/run_package.py orm test
 python tools/ci/run_package.py sdk lint --python 3.12
 
-# Build the sdist and wheel and run twine check; --compare-with proves a wheel equals a legacy build
-python tools/ci/build_check.py sdk --compare-with ../projectdavid
+# Build the sdist and wheel and run twine check (nothing is uploaded)
+python tools/ci/build_check.py sdk
 
-# Repository checks that CI runs on every pull request (needs pyyaml; the round trip also needs git-filter-repo)
+# Repository checks that CI runs on every pull request (needs pyyaml; the importer round trip also
+# needs git-filter-repo)
 python tools/ci/check_registry.py
 python tools/ci/check_publish_guards.py
 python -m unittest discover -s tools/tests -t tools/tests
-
-# Prove that every legacy commit, tag and file is here, from git objects alone (read-only on the legacy repos)
-python tools/migration/verify_import.py --workdir /tmp/verify
 ```
+
+The domain invariant suite runs in CI on every change (setup:
+[`specs/001-platform-baseline/quickstart.md`](specs/001-platform-baseline/quickstart.md)).
 
 ## Branches and pull requests
 
 There are two long-lived branches, `main` and `dev`, and no others: no feature, per-package or
-baseline branches live here. Coding and testing happen on `dev`. A "Promote dev to main" pull request
-moves verified work to `main`, and releases are cut from `main`. Until the cutover `main` is frozen:
-nothing is promoted, and the cutover is the first promotion. A pull request needs a head branch while
-it is open (yours, or one a release job creates); the repository deletes it when the pull request is
-merged. `ci-gate` is the only status check a
-branch ruleset needs to require; it passes when every job that had to run passed and fails when
-any failed or was cancelled. Commit messages are conventional commits, which release-please reads
-(see [RELEASING.md](RELEASING.md)).
+baseline branches live here. Work lands on `dev` through pull requests. `main` follows `dev` only
+through a "Promote dev to main" pull request that a maintainer reviews and merges, and releases are
+cut from `main`. A pull request needs a head branch while it is open (yours, or one a release job
+creates); `.github/settings/repository.json` has the repository delete it when the pull request is
+merged. `ci-gate` is the one status check that the rulesets in `.github/settings/` require; it
+passes when every job that had to run passed and fails when any failed or was cancelled. Commit
+messages are conventional commits, which release-please reads (see [RELEASING.md](RELEASING.md)).
 
 ## More
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): why it is built this way, how CI decides what to run
-- [RELEASING.md](RELEASING.md): how a release happens, the two switches, how to rehearse one
-- [MIGRATION.md](MIGRATION.md): what was done, what to validate, the cutover runbook and rollback
+- [RELEASING.md](RELEASING.md): how a release happens and which switches allow it
+- [MIGRATION.md](MIGRATION.md): the record of the move from the six repositories
 - [AGENTS.md](AGENTS.md): short rules for coding agents working in this repository

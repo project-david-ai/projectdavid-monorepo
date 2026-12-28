@@ -122,13 +122,6 @@ def test_soft_deleting_stays_owner_only_and_happens_once(service):
     assert service.get_file_by_id("file_live", user_id="owner") is None
 
 
-def test_hard_deletion_still_reaches_a_soft_deleted_file(service):
-    # Purging the bytes of a file the owner already deleted must stay possible.
-    assert service.delete_file_by_id("file_gone", user_id="owner") is True
-    assert service.db.get(File, "file_gone") is None
-    service.samba_client.delete_file.assert_called_once_with("file_gone_notes.txt")
-
-
 # --- fixed error messages -------------------------------------------------------------------
 
 
@@ -159,15 +152,11 @@ def test_a_storage_failure_reaches_the_client_as_a_fixed_message(service, read):
             "Failed to retrieve file.",
         ),
         (
-            lambda files: files.delete_file_by_id("file_live", user_id="owner"),
-            "Failed to delete file.",
-        ),
-        (
             lambda files: files.soft_delete_file_by_id("file_live", user_id="owner"),
             "Failed to soft-delete file.",
         ),
     ],
-    ids=["metadata", "delete", "soft_delete"],
+    ids=["metadata", "soft_delete"],
 )
 def test_a_database_failure_reaches_the_client_as_a_fixed_message(
     service, monkeypatch, read, message

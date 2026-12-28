@@ -31,6 +31,7 @@ class FineTunedModel(Base):
     __tablename__ = "fine_tuned_models"
     id = Column(String, primary_key=True)
     user_id = Column(String)
+    deleted_at = Column(Integer)
 
 
 class InferenceDeployment(Base):

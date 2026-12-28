@@ -317,7 +317,9 @@ session's network (phase 2b) are in [egress-and-abuse.md](egress-and-abuse.md), 
 
 A workspace is deleted when it expires (never while a session is live or is being opened on it, or
 while an import, a clone or an export works on it), when its owner deletes it, when its thread is deleted (at
-once if the sandbox service is reachable, otherwise when it expires) and by the erasure of its
+once if the sandbox service is reachable, otherwise when it expires; one that was still being
+made then is deleted as soon as it is made, and its request is answered like a missing thread's)
+and by the erasure of its
 owner: the sandbox's account drain (`services/account_drain.py`), which removes an account's
 sandbox directories from fixed roots and refuses while the sandbox is busy, gains the coding
 workspace root, so the deletion stays a later, retryable step as principle II requires. From the

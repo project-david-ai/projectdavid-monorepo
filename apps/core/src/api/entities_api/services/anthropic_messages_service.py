@@ -83,14 +83,8 @@ _REFUSED = frozenset({"container", "mcp_servers", "thread", "fallbacks"})
 _ROLES = frozenset({"user", "assistant", "system"})
 _THINKING = frozenset({"adaptive", "enabled", "disabled"})
 _DISPLAY = frozenset({"summarized", "omitted"})
-# The route's efforts are Chat Completions' three; the two above them ask for the most there is.
-_EFFORTS = {
-    "low": "low",
-    "medium": "medium",
-    "high": "high",
-    "xhigh": "high",
-    "max": "high",
-}
+# A model that lists no `xhigh` or `max` is sent `high` for them (FR-113).
+_EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
 _MEDIA = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
 # The one context edit that holds already: the route never sends earlier thinking to a model.
 _CLEAR_THINKING = "clear_thinking_20251015"
@@ -480,7 +474,7 @@ def _output_config(raw) -> Optional[str]:
         return None
     if not _one_of(effort, _EFFORTS):
         raise invalid("output_config.effort")
-    return _EFFORTS[effort]
+    return effort
 
 
 def _context_management(raw) -> None:

@@ -901,9 +901,15 @@ def test_the_owners_cancel_ends_a_call_to_a_server_that_does_not_answer(
         server=_Server(never),
         on_frame=on_frame,
     )
-    with pytest.raises(asyncio.CancelledError):
-        seen.go()
+    said = seen.go()
     assert stopped == [True]
+    # the reply that the cancel cut says so and ends (INV-RUN-21)
+    assert said.endswith("data: [DONE]\n\n")
+    assert seen.frames[-1] == {
+        "type": "status",
+        "status": "cancelled",
+        "run_id": seen.bundle.run.id,
+    }
     assert model_calls._run(db, seen).status == "cancelled"
     (action,) = _actions(db, seen)
     assert action.status == "cancelled" and _answers(db, seen) == []
@@ -1803,3 +1809,38 @@ def test_an_address_without_its_scheme_is_the_owners_alone_to_write():
         "docs.example/x,": "https://docs.example/x,",
     }
     assert coding_outside.addresses(text) == {}
+
+
+# ------------------------------------------------------- a disabled registration (INV-TOL-12)
+@pytest.mark.invariant("INV-TOL-12")
+def test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none(
+    db, make, managed, monkeypatch, web
+):
+    """The owner disables a server that their Assistant has tools of, then asks for a Run."""
+    from projectdavid_orm.projectdavid_orm.models import McpServerRegistration
+    from src.api.entities_api.services.mcp_registration_service import (
+        McpRegistrationService,
+    )
+
+    server = _Server(lambda arguments: TOLD)
+    script = [whole(None, FILE)]  # the model asks for the tool all the same
+    seen = _play(db, make, monkeypatch, managed, script, server=server)
+    _without_coding(db, seen)
+    owner_id = seen.bundle.owner.id
+    registration = db.query(McpServerRegistration).filter_by(owner_id=owner_id).one()
+    McpRegistrationService().update_server(
+        server_id=registration.id,
+        registration=validator.McpServerRegistrationUpdate(enabled=False),
+        user_id=owner_id,
+    )
+
+    said = _finished(db, seen)  # the Run has an outcome, and it is not a wait
+
+    assert server.sessions == 0 and server.calls == []
+    offered = [
+        tool.get("function", {}).get("name")
+        for body in seen.calls
+        for tool in body.get("tools") or []
+    ]
+    assert offered and ALIAS not in offered
+    assert TOLD not in said

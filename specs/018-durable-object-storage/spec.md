@@ -29,7 +29,7 @@ Date: 2026-12-22.
 ### Already decoupled / ephemeral working storage
 - **Sandbox execution workspaces:** Ephemeral local disk under account/run hash; durable outputs published over HTTP to `/v1/internal/sandbox/artifacts` and `/v1/internal/sandbox/execution-artifacts`.
 - **Portal & SDK:** HTTP `/v1/...` only (no direct share/S3 access).
-- **Unmounted legacy router:** `apps/core/src/api/entities_api/routers/samba_router.py` (remains unmounted).
+- **Legacy router:** the unmounted `apps/core/src/api/entities_api/routers/samba_router.py` was removed on 2026-12-26 (001 T044).
 
 ### Deferred (Phase 2 follow-up)
 - **Training LoRA adapter directories:** `models/{ftm_id}` written directly to `SHARED_PATH` by `apps/core/src/api/training/worker.py` and read directly as a filesystem directory by `apps/core/src/api/training/inference_worker.py` (`disk_preflight.py` checks `SHARED_PATH`).
@@ -44,7 +44,7 @@ Date: 2026-12-22.
 | `STORAGE_S3_PREFIX` | `""` | Optional key namespace (normalized, traversal-free). |
 | `STORAGE_S3_REGION` | required when `s3` | AWS region. |
 | `STORAGE_S3_ENDPOINT_URL` | optional | S3-compatible endpoint; HTTPS enforced unless `STORAGE_S3_ALLOW_INSECURE_ENDPOINT=true`. |
-| `STORAGE_S3_HARD_DELETE_VERSIONS` | `false` | When `true`, `delete()` removes all object versions and delete markers for GDPR/hard erasure. |
+| `STORAGE_S3_HARD_DELETE_VERSIONS` | unset | When `true`, `delete()` removes all object versions and delete markers. Unset, only an account erasure does ([002](../002-identity-access/spec.md), INV-IAM-17). When `false`, nothing does. |
 
 No AWS credentials, access keys, or secret keys are accepted in application settings; production uses the standard workload IAM credential chain.
 
@@ -55,7 +55,7 @@ No AWS credentials, access keys, or secret keys are accepted in application sett
 - **No multipart ETag hashing:** Integrity uses streaming SHA-256 (`pd-sha256` user metadata + S3 `ChecksumSHA256` where applicable). Migration/reconciliation computes full SHA-256 on both source and target.
 - **No silent fallback or cross-tenant keys:** `normalize_storage_key()` rejects traversal, wildcards, control chars, backslashes, and absolute paths. Authorization and tenant ownership stay strictly DB-enforced via `File.user_id` before any storage access (`INV-IAM-08`, `INV-KNW-01`, `INV-KNW-02`).
 - **Ambiguous write/commit outcomes:** `FileService.upload_file()` deletes newly uploaded bytes only when upload succeeded and DB commit was not attempted. If `db.commit()` raises ambiguously, bytes are preserved for reconciliation rather than risking dangling DB rows.
-- **Versioned erasure:** Bucket versioning protects against accidental loss; lifecycle expires noncurrent versions and aborts incomplete multipart uploads. Enabling `STORAGE_S3_HARD_DELETE_VERSIONS=true` lets hard delete / GDPR erasure remove all object versions.
+- **Versioned erasure:** Bucket versioning protects against accidental loss; lifecycle expires noncurrent versions and aborts incomplete multipart uploads. An account erasure removes every version of the files the account still has, unless `STORAGE_S3_HARD_DELETE_VERSIONS=false`; versions of files deleted before it go when the lifecycle rule removes them (GAP-223). `STORAGE_S3_HARD_DELETE_VERSIONS=true` removes all versions at every deletion.
 
 ## Migration & Rollback Runbook
 

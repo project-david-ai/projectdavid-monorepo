@@ -21,6 +21,12 @@ in `tests/invariants/test_inference_accounting.py` and `tests/invariants/test_op
 requests that meet, on a MySQL server, in `tests/invariants/test_mysql_meetings.py`). Where the code
 does not keep a rule, the rule still stands and the shortfall is a registered gap.
 
+**Updated 2026-12-26**: the passages marked "from dev at e0e16e4" were reverse engineered from
+`dev` at e0e16e4 (self-service and administrator routes, provisioning, the scope of erasure). The
+same pass found behaviour that breaks a rule of this context, with a task for each in
+[tasks.md](tasks.md), Phase 13. GAP-150 (INV-IAM-13), GAP-154 (INV-IAM-14) and GAP-159
+(INV-IAM-16) are closed, and so are GAP-157 (INV-IAM-04) and GAP-158 (INV-IAM-15).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Only valid keys get in (Priority: P1)
@@ -57,6 +63,15 @@ authentication or protected_keys"`.
    Run, **When** it was found to match its hash once, **Then** the next requests with it compute no
    hash, and it is refused at the very next request after its row was revoked, replaced or has
    expired; **Given** any other key, **Then** its hash is computed at every request (INV-IAM-12).
+7. (from dev at e0e16e4) **Given** a user's key that may write, **When** it calls
+   `POST /v1/users/{own id}/apikeys`, **Then** a new key is made and its secret returned once,
+   with an optional name (at most 100 characters), an optional lifetime in days (at least 1;
+   without one it never expires, whether or not the calling key expires) and, with the query
+   `read_only=true`, the right to read only. `GET` lists the user's ordinary keys (the active
+   ones; all of them with `include_inactive=true`) or reads one by its prefix, and `DELETE`
+   revokes one. An administrator may do the same for any user; any other user id answers 403.
+8. (from dev at e0e16e4) **Given** a valid key, **When** `GET /v1/auth/validate-key` is called,
+   **Then** it returns the id of the key's owner.
 
 ---
 
@@ -92,6 +107,19 @@ unknown_user"` and `python -m pytest test_inference_accounting.py test_openai_co
    records; **Given** a call that died with its process, **Then** an operator closes its attempt
    only with proof that it cannot run, never because of its age; another tenant's calls neither
    block the erasure nor go with it (PI-18, INV-IAM-04).
+5. **Given** an account whose work has ended, **When** its erasure is completed, **Then** what
+   it owns goes: its assistants, shared or not, the threads that no other account takes part in,
+   wrote in or ran on, its scratchpads, its messages (by sender and by Run, the tool outputs of
+   its Runs included), its Runs and their evidence, its credentials, keys and user row and its
+   cached keys in Redis, and its audit rows lose their identifiers. A thread that another account
+   takes part in, wrote in or ran on is kept for that account: without anything that only the
+   erased account wrote, with no owner, so that nobody manages it (INV-CNV-01), and with the time
+   of the erasure in its metadata, from which the thread purge counts its retention
+   (`ORPHAN_THREAD_RETENTION_DAYS`, 30 by default) (INV-IAM-16).
+6. **Given** a Run that another account made on an assistant or a thread of the account, also
+   after the share was removed, **When** the erasure is completed, **Then** it completes; the Run
+   keeps its record, without the tool declarations and resources that it had copied from an
+   assistant that goes (INV-IAM-13).
 
 ---
 
@@ -152,8 +180,50 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
    **Then** A gets the assistant's answer first: only an owner learns whether that user exists
    (INV-IAM-08).
 
+---
+
+### User Story 5 - Administrators provision accounts and service credentials (Priority: P2)
+
+(from dev at e0e16e4) An administrator creates users, provisions an account that an external
+application signed in, makes and protects keys for it, reads the state of its protected
+resources and erases it.
+
+**Why this priority**: these routes hand out credentials for other people's accounts; only an
+administrator's key reaches them.
+
+**Independent Test**: `cd apps/core && python -m pytest tests/unit/test_admin_provisioning_service.py
+tests/unit/test_protected_api_keys.py tests/unit/test_account_quarantine.py`; no invariant test
+covers provisioning.
+
+**Acceptance Scenarios**:
+
+1. **Given** a key of a user who is not an administrator, **When** a route under `/v1/admin`,
+   `POST /v1/users` or `DELETE /v1/users/{id}` is called, **Then** the answer is 403.
+2. **Given** an administrator, **When** `POST /v1/users` creates a user, **Then** it answers 201;
+   an email that another account holds answers 409 (a second account for one external identity
+   is stopped by the unique constraint and answers 500 today).
+3. **Given** an administrator, **When** `POST /v1/admin/users/provision` names a verified email,
+   a full name, an external reference and a key name, **Then** one user holds that reference or
+   email, verified; its ordinary keys of that name are revoked, one new one is returned and
+   protected keys stay. A reference and an email that match two users answer 409, as do an
+   account under erasure and a match on an administrator, and nothing is changed (INV-IAM-15).
+4. **Given** an administrator, **When** `POST /v1/admin/users/{id}/keys` is called, **Then** an
+   ordinary key is made for that user; `PUT .../keys/{prefix}/protection` turns an active key
+   into a protected one (204; 404 when there is none), which self-service no longer sees; and
+   `GET .../protected-resources?key_prefix=` reports the state of that key and of the user's
+   Playground assistant, without any secret (409 for an account under erasure or an
+   administrator's account, 404 for an unknown user).
+5. **Given** an administrator, **When** `DELETE /v1/users/{own id}` is called, **Then** it is
+   refused (403). For another id the answer is 204 once erasure completed, 409 while it is
+   pending, 503 when a service it needs is unavailable and 404 when completion cannot be
+   confirmed.
+
 ### Edge Cases
 
+- Erasure on a versioned bucket removes every version of the files the account still has,
+  unless the operator keeps versions (`STORAGE_S3_HARD_DELETE_VERSIONS=false`; INV-IAM-17). A
+  role that may not list or remove versions makes the erasure answer 503. Files deleted before
+  the erasure keep their versions until the bucket removes them (GAP-223, open).
 - Erasure while requests are in flight: quarantine admits no new request, and completion is
   refused (409) while already admitted requests are still counted, so the receipt stays pending
   and erasure can be retried.
@@ -196,9 +266,12 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   key, so a billing service that holds credit for an account settles or releases it before it asks
   for the erasure; an erasure started in Core alone leaves such holds to the service's own
   reconciliation.
-- Erasure of an account that still has non-terminal runs, sandboxes, datasets, training jobs or
-  fine-tuned models: completion is refused (409) and the receipt stays pending; nothing is
-  deleted half-way.
+- Erasure of an account that still has non-terminal runs or sandboxes: completion is refused (409)
+  and the receipt stays pending; nothing is deleted half-way.
+- Erasure of an account that trained (INV-TRN-07, in [010](../010-training/spec.md)): the quarantine
+  cancels its queued jobs and asks the running ones to stop, and the erasure waits until no worker
+  or preparation works for it. Its adapters, deployments, fine-tuned models, training jobs and
+  datasets then go with it.
 - Concurrency between erasure and key issuance: both lock the user row, then the receipt, then
   the keys, and so does a key's revocation. SQLite ignores row locks, so these requests, two accounts
   that an application asks for with a key and two erasures meet on a MySQL server, at each step of
@@ -222,12 +295,28 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   administrator's to change.
 - Naming a user as a thread participant, or as the one to share an assistant with, is itself a
   lookup of that user, so the owner learns whether the id exists; user ids are random and only
-  an owner can reach the lookup (INV-IAM-08).
+  an owner can reach the lookup (INV-IAM-08). The answer of a thread create or read carries the
+  caller's own profile and only the ids of the other participants, so naming a user's id tells
+  nobody that user's email or name (INV-IAM-14).
 - Some 403s stay because they say nothing about an id: another user's id on the users routes
   and on the API key routes (refused before the user is looked up), the administrator routes,
   the signature check of a signed link or a sandbox token, the key-type check on a caller's own
   registrations, and the inference route's thread and assistant checks against a run the caller
   owns.
+- (from dev at e0e16e4) Requests in progress are counted in the process that serves them. The
+  Core image runs one API process (`uvicorn` under supervisord, without workers), so the count
+  sees every request; with more than one API process an erasure would not see the requests of
+  another (reviewed, not tested).
+- The engine records the Run on every tool message that it writes; a tool output from before
+  that names the Action of its Run, by which an erasure finds it in another account's thread. A
+  reply or a tool output that names neither, in a thread of another account, cannot be
+  attributed and stays (INV-IAM-16).
+- (from dev at e0e16e4) Provisioning matches an account by the external reference or by the
+  email, and takes the caller's word that the email was verified.
+- (from dev at e0e16e4) A key is made for 1 to 36500 days or for good: a longer lifetime
+  answers 422 (task T028). `last_used_at` is the time of
+  the last request a key was admitted for, written at most every five minutes by the admission of
+  either application; a revoked key keeps it (task T029).
 
 ## Requirements *(mandatory)*
 
@@ -244,7 +333,8 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   unknown user MUST be not found (404), and every mutation path MUST take this fence in its own
   transaction; the end of work admitted before the quarantine (an ingestion worker's
   acknowledgement, an inference attempt's terminal observation or proven recovery) is not new work
-  and MUST still be recorded. Invariant: INV-IAM-04.
+  and MUST still be recorded. A write that names another user takes the fence for that user too.
+  Invariant: INV-IAM-04.
 - **FR-005** (receipt privacy): The erasure receipt MUST be keyed by a domain-separated,
   versioned SHA-256 of the user id and MUST NOT store the user id. Invariant: INV-IAM-05.
 - **FR-006** (external identity): An external identity MUST map to at most one user.
@@ -281,6 +371,30 @@ the other contexts are listed under GAP-10 in [contracts/invariants.md](contract
   its caller left MUST keep its owner active until it has recorded its end and its request to
   settle has returned; only proof that a call cannot run, never its age, MUST close its attempt in
   its place. Invariant: PI-18 (since 2026-12-18; was violated: GAP-50).
+- **FR-015** (key self-service, from dev at e0e16e4): A user MUST be able to create, list, read
+  and revoke their own ordinary keys, and an administrator those of any user; a key is made with
+  an optional name and an optional lifetime, and may be made read-only; no answer after the one
+  that creates it MUST carry a secret or a hash. Covered by INV-IAM-01 to INV-IAM-03 where they
+  apply; the routes have no invariant of their own.
+- **FR-016** (administration, from dev at e0e16e4): Only an administrator MUST create a user,
+  erase an account, make or protect a key of another user, read a user's protected resources or
+  provision a user; an administrator MUST NOT erase their own account.
+- **FR-017** (provisioning, from dev at e0e16e4): Provisioning MUST converge one verified
+  external account to one user and one active ordinary key of the given name, revoke the earlier
+  ordinary keys of that name and leave protected keys; it MUST refuse an account under erasure
+  and MUST NOT return a credential of an administrator account or change that account. Invariant:
+  INV-IAM-15.
+- **FR-018** (what erasure keeps, from dev at e0e16e4): Erasure MUST delete what only the account
+  holds, and a resource that it keeps for others MUST NOT hold content that only the account
+  wrote, MUST NOT pass to anyone else's management and MUST NOT be deleted by housekeeping before
+  a stated retention period from the erasure. Invariants: INV-IAM-16, INV-CNV-01, INV-AGT-01.
+- **FR-019** (erasure can finish, from dev at e0e16e4): An erasure that has begun MUST be able to
+  complete once the account's own work has ended: no record of another tenant may hold it open.
+  Invariant: INV-IAM-13.
+- **FR-020** (profiles are private, from dev at e0e16e4): A user's email and name MUST NOT be
+  given to another tenant who holds nothing but the user's id. The participants of a thread see
+  each other by id alone; whether a user must consent to being named is open. Invariant:
+  INV-IAM-14.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -294,27 +408,27 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 14 invariants of this context (12 aggregate, 2 process) are proved by at least
-  one test (54 test functions: 27 in `test_iam.py`; 11 more that prove INV-IAM-08 on the routes of
-  the other contexts, in `test_conversation.py`, `test_runs.py`, `test_assistants.py`,
-  `test_knowledge.py`, `test_coding_agent.py` and `test_execution_authority_boundaries.py`; 4 that
-  prove INV-IAM-10 in `test_openai_compat.py`; 3 that prove PI-18, 1 in
-  `test_inference_accounting.py` and 2 in `test_openai_compat.py`; and 9 in
-  `test_mysql_meetings.py`, in which two requests meet on a MySQL server); checked by
-  `test_registry.py`.
-- **SC-002**: All 75 required identity mutants are killed (M-IAM-01 to M-IAM-45, M-IAM10-01 to
-  M-IAM10-04, M-IAM11-01 to M-IAM11-06, M-IAM12-01 to M-IAM12-08, M-PI02-01 to M-PI02-04 and
-  M-PI18-01 to M-PI18-08; M-IAM-44, M-IAM-45, M-PI02-03, M-PI02-04 and M-PI18-08 on MySQL); checked by
-  `python mutation/run_kill_list.py --context identity`, and with `--mysql` for those five.
+- **SC-001**: All 19 invariants of this context (17 aggregate, 2 process) are proved by at least one test
+  (74 test functions, some of them on a MySQL server); checked by `test_registry.py`. INV-IAM-17 is proved as far
+  as it is kept (GAP-223).
+- **SC-002**: All 103 required identity mutants are killed; checked by
+  `python mutation/run_kill_list.py --context identity`, and with `--mysql`
+  for M-IAM-44, M-IAM-45, M-PI02-03, M-PI02-04 and M-PI18-08.
 - **SC-003**: After remediation, the 6 gaps of this context (GAP-05, GAP-10, GAP-50, GAP-77, GAP-78
   and GAP-83, all medium) are closed. GAP-05 and GAP-10 were detected by their strict expected failures
   turning into unexpected passes and closed on 2026-12-12; GAP-50 was raised in a review and
   registered and closed together on 2026-12-18, and GAP-77, raised in another, and GAP-78, which the
   first run on a MySQL server showed, on 2026-12-22. GAP-83, which the coding agent's own time for
   each call showed (its other part is that of [016](../016-coding-agent/spec.md)), followed on
-  2026-12-23. None is open.
+  2026-12-23. The pass of 2026-12-26 raised GAP-150, GAP-154 and GAP-159, registered and closed
+  the same day, as were GAP-157 and GAP-158; GAP-223 (old
+  versions of files that were deleted before an erasure) stays open.
 - **SC-004**: Zero admission paths accept an account under erasure (PI-02 together with PI-01,
   PI-03 and INV-LED-08 in the contexts that own them).
+- **SC-005**: Every erasure that began can be completed by retrying it once the account's own
+  work has ended.
+- **SC-006**: After a completed erasure, no tenant can read content that only the erased account
+  wrote, but for the unattributable records of the edge case above.
 
 ## Assumptions
 
@@ -359,3 +473,7 @@ Full model: [data-model.md](data-model.md).
   other route, so the hash, the expiry, the erasure fence and the kind of key apply unchanged, and
   they answer every refusal in OpenAI's error shape with one fixed text. No other route reads the
   bearer (INV-IAM-10).
+- (from dev at e0e16e4) Administrators are trusted: an administrator's key manages every user's
+  keys and starts erasures, and the application that provisions accounts passes only addresses
+  it has verified. A key that may write can make further keys for its owner, also ones that never
+  expire; if a key's expiry is meant to contain a leaked key, that is a decision still to be made.

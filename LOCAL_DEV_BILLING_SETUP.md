@@ -52,7 +52,6 @@ BEDROCK_API_KEY_FILE=<CONTAINER_PATH_TO_BEDROCK_KEY>
 # Managed inference
 INFERENCE_USAGE_PERSISTENCE=1
 MANAGED_BILLING_ROUTING_ENABLED=true
-MANAGED_QWEN_VL_COMMISSIONING_USER_ID=<COMMISSIONING_USER_ID>
 
 # Security contact
 PROJECTDAVID_SEC_CONTACT=<SECURITY_CONTACT_EMAIL>
@@ -139,8 +138,6 @@ Start Portal using its existing development launcher.
 
 - Bedrock credential mounting is not yet automated.
 - Platform-tool billing requires an existing secret and policy.
-- The commissioning user ID requirement for ordinary managed
-  inference remains unverified.
 - The exact Portal startup command remains to be documented.
 - This procedure requires a platform release incorporating
   the latest configuration changes.

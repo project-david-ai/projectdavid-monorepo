@@ -40,6 +40,7 @@ from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_ma
     get_delegated_model,
 )
 from src.api.entities_api.services.coding_condensation import turn_note
+from src.api.entities_api.services.run_settings import sampling
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
@@ -68,6 +69,9 @@ class DefaultBaseWorker(
     # Override in subclasses for providers with per-request image caps.
     # None = unlimited.
     VISION_MAX_IMAGES: Optional[int] = None
+
+    # The engine judges a research report (INV-RUN-15).
+    _core_owns_research_output = True
 
     def __init__(
         self,
@@ -380,10 +384,8 @@ class DefaultBaseWorker(
             # 8. THE STREAM LOOP
             # ------------------------------------------------------------------
             _max_tokens = self._completion_budget(model)
-            _temperature = self.assistant_config.get(
-                "temperature", kwargs.get("temperature", 0.6)
-            )
-            _top_p = self.assistant_config.get("top_p", None)
+            _temperature = sampling(self, "temperature", kwargs.get("temperature", 0.6))
+            _top_p = sampling(self, "top_p")
 
             LOG.info(
                 "INFERENCE PARAMS ▸ max_tokens=%s | temperature=%s | top_p=%s",
@@ -491,7 +493,12 @@ class DefaultBaseWorker(
                     f"🚀[L3 NATIVE MODE] Turn 1 Batch size: {len(tool_calls_batch)}"
                 )
 
-            if message_to_save and turn.kept:
+            # A research role's report is stored, and the Run completed, by the engine once it
+            # has judged it (INV-RUN-15).
+            defer_research_final = bool(
+                getattr(self, "_research_output_role", None) and not tool_calls_batch
+            )
+            if message_to_save and not defer_research_final and turn.kept:
                 await self.finalize_conversation(
                     message_to_save,
                     thread_id,
@@ -507,7 +514,7 @@ class DefaultBaseWorker(
 
             if g97_native_mode and stop_event.is_set():
                 return
-            if turn.ends:
+            if not defer_research_final and turn.ends:
                 await self._native_exec.update_run_status(run_id, final_status)
 
             if g97_native_mode and tool_calls_batch:
@@ -519,7 +526,7 @@ class DefaultBaseWorker(
                 for event in g97_native_events:
                     yield json.dumps(event)
 
-            if not tool_calls_batch and turn.ends:
+            if not tool_calls_batch and not defer_research_final and turn.ends:
                 yield json.dumps(
                     {"type": "status", "status": "complete", "run_id": run_id}
                 )

@@ -14,7 +14,10 @@ at the maintainer's request. The controls that the investigation found already i
 in [research.md](research.md) and are unchanged. Four of the fixes are product decisions with no
 single right answer: the safest option that keeps existing behaviour was built, and the
 alternative is named in research.md section 8. The maintainer decided M10, which is done, and
-accepted M1, M2 and M3 as built in the review of 2026-12-17.
+accepted M1, M2 and M3 as built in the review of 2026-12-17. Rechecked on 2026-12-26 against `dev`
+at e0e16e4: the dispatcher routes three names that the registry and the proof of FR-002 do not
+know, on a condition of the Run (FR-025; [tasks.md](tasks.md), Phase 4). Closed the same day (T048,
+GAP-198).
 
 **Input**: The feature request "Agent Execution Security & Authorisation" (a draft deliverable
 that is cross-cutting to the agent harness): establish and verify independent authorisation
@@ -68,8 +71,9 @@ one_set_of_names or consumer_or_mcp or declaration_cannot_be_read or ephemeral_a
 **Acceptance Scenarios**:
 
 1. **Given** an Assistant that declares nothing, or only a function of its own, **When** the model
-   calls each of the twelve routed tool names in one batch, **Then** no handler runs and the model
-   is told, call by call, that the tool is not available to this assistant (INV-AUT-01).
+   calls each routed tool name in one batch (twelve when this was written, fourteen since the coding
+   tool of [016](../016-coding-agent/spec.md)), **Then** no handler runs and the model is told, call
+   by call, that the tool is not available to this assistant (INV-AUT-01).
 2. **Given** an Assistant that declares a platform tool type, **When** the model calls every routed
    name, **Then** exactly the functions that type provides run, and the delegation tools, which no
    type provides, do not (INV-AUT-01).
@@ -90,6 +94,12 @@ one_set_of_names or consumer_or_mcp or declaration_cannot_be_read or ephemeral_a
    or by a malformed entry), **Then** the model is told in fixed words that name only the tool, and
    no Action, no MCP lookup, no client hand-over and no status change follows; **Given** a
    declaration that cannot be read, **Then** every consumer call is refused (INV-AUT-09).
+7. **Given** a research worker, **When** it calls `update_scratchpad`, also where its Assistant
+   lists the scratchpad, **Then** it is refused and the thread's scratchpad is unchanged (from dev at
+   e0e16e4, FR-026).
+8. **Given** a name that is routed only on a condition of the Run (`invoke_skill`, `task_tracker`,
+   `explore`), **When** the condition does not hold, **Then** the name is the Assistant's own function
+   and passes the consumer gate like any other (from dev at e0e16e4, FR-025).
 
 ---
 
@@ -499,6 +509,16 @@ webhook_fields or audit or removed_engineer"`.
   checks; a client's message write pays one Assistant read, a Run creation one fewer, and a web tool
   pays one read of the Run's owner the first time a Run uses it. Proved by the existing suites and by
   the measurement in [quickstart.md](quickstart.md), not by a rule of this context alone.
+- **FR-025** (conditional names, from dev at e0e16e4): A name that the dispatcher routes to a platform
+  handler only on a condition of the Run (`invoke_skill` and `task_tracker`, where the coding tool
+  serves them and the Assistant has no function of that name; `explore`, where the Run's own snapshot
+  declares explorers) MUST be authorised by that condition and by nothing else, MUST otherwise stay the
+  Assistant's own, MUST stand in the registry of the decision with its condition and MUST be read by
+  the proof of FR-002 like every other branch (`CONDITIONAL_TOOL_NAMES`; T048).
+- **FR-026** (research workers, from dev at e0e16e4): A research worker MUST NOT write the thread's
+  scratchpad, whatever its Assistant lists: the gate takes the name out of what the worker may call and
+  the dispatcher answers in the fixed words of a refusal. Proved by Core's unit test
+  `test_research_worker_dispatch.py::test_worker_cannot_overwrite_shared_scratchpad`.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -524,12 +544,10 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All twenty-two invariants of the context (`INV-AUT-01` to `INV-AUT-22`) are proved by
-  at least one test (47 test functions in `test_execution_authority.py` and
-  `test_execution_authority_boundaries.py`, which hold 48: the other proves GAP-36 under
-  INV-ARC-03; plus the route walk of `INV-IAM-08` in `test_iam.py`, none an expected failure);
-  checked by `test_registry.py`.
-- **SC-002**: All 107 required mutants of the context and the one of INV-ARC-03 are killed, as an
-  unprivileged user as in CI; checked by `python mutation/run_kill_list.py --context authority`.
+  at least one test (51 test functions, most of them in `test_execution_authority.py` and
+  `test_execution_authority_boundaries.py`, none an expected failure); checked by `test_registry.py`.
+- **SC-002**: All 116 required mutants of the context are killed, as an unprivileged user as in CI;
+  checked by `python mutation/run_kill_list.py --context authority`.
 - **SC-003**: GAP-31 (medium), GAP-32 (high), GAP-33 (critical), GAP-34 to GAP-36 (low), GAP-37
   (high), GAP-38 to GAP-43 (low) and GAP-44 (medium) are closed with regression tests and required
   mutants; no gap of the context is open and none is encoded as a strict expected failure.

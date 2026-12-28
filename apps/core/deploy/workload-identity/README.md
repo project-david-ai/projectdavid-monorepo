@@ -28,8 +28,9 @@ Design, limits and lab results: [specs/019-workload-identity](../../../../specs/
 - `STORAGE_BACKEND=s3`, bucket versioning on, and the release that contains this feature deployed.
 - The deployment role may call `ec2:DescribeInstances`
   ([tools/deploy/core-iam-policy.json](../../../../tools/deploy/core-iam-policy.json)).
-- The shipped training worker (Compose profile `training`) mounts the Docker socket. A container
-  with that socket can reach any workload's socket, so the preflight refuses a host that runs one.
+- A container with the Docker socket can reach any workload's socket, so the preflight refuses a
+  host that runs one. The shipped training worker (Compose profile `training`) mounts none; a host
+  Compose file that still gives it one must drop it first.
 
 ## Cutover
 

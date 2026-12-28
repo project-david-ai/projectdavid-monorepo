@@ -56,13 +56,9 @@ def test_terminal_error_code_allowlist():
     assert terminal_error_code(OutputLimitExceeded()) == "output_limit_exceeded"
     assert terminal_error_code(ContextWindowExceeded()) == "context_window_exceeded"
     assert terminal_error_code(ProviderConfigError()) == "provider_config_error"
-    assert (
-        terminal_error_code(BrokenAnswer("The model's answer broke off (length)"))
-        == "output_limit_exceeded"
-    )
-    assert (
-        terminal_error_code(ValueError("exceeds model_context_window_exceeded"))
-        == "context_window_exceeded"
-    )
+    # The words of an exception give no code: they may be a server's (spec 005 FR-025).
+    assert terminal_error_code(BrokenAnswer("broke off (length)")) is None
+    assert terminal_error_code(ValueError("model_context_window_exceeded")) is None
+    assert terminal_error_code(RuntimeError("max_tokens is too large")) is None
     assert terminal_error_code(RuntimeError("secret internal failure")) is None
     assert terminal_error_code(Mock()) is None

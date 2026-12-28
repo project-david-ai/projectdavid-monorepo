@@ -47,6 +47,8 @@ class RunTokenCounts(BaseModel):
     total_tokens: Optional[_NonNegative]
     cached_input_tokens: Optional[_NonNegative]
     reasoning_output_tokens: Optional[_NonNegative]
+    # Older servers omit this field; absence is unknown, never zero.
+    cache_write_input_tokens: Optional[_NonNegative] = None
 
 
 class RunTokenCoverage(BaseModel):
@@ -63,6 +65,7 @@ class RunTokenFieldCoverage(BaseModel):
     total_tokens: RunTokenCoverage
     cached_input_tokens: RunTokenCoverage
     reasoning_output_tokens: RunTokenCoverage
+    cache_write_input_tokens: Optional[RunTokenCoverage] = None
 
 
 class RunUsageMeasurement(RunTokenCounts):
@@ -117,6 +120,11 @@ class Run(BaseModel):
     assistant_id: str
     cancelled_at: Optional[int]
     completed_at: Optional[int]
+    # The model turns the Run has taken, over all the calls that continued it. Older servers
+    # omit it.
+    current_turn: Optional[int] = Field(
+        default=None, json_schema_extra={"readOnly": True}
+    )
     created_at: int
     expires_at: int
     failed_at: Optional[int]
@@ -196,6 +204,9 @@ class RunReadDetailed(BaseModel):
     assistant_id: str
     cancelled_at: Optional[int] = None
     completed_at: Optional[int] = None
+    current_turn: Optional[int] = Field(
+        default=None, json_schema_extra={"readOnly": True}
+    )
     created_at: int
     expires_at: Optional[int] = None
     failed_at: Optional[int] = None

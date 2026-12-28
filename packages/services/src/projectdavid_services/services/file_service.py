@@ -3,10 +3,11 @@ import hashlib
 import hmac
 import io
 import os
+import re
 import shutil
 import tempfile
 from datetime import datetime
-from typing import Callable, Optional, Tuple
+from typing import Callable, Iterator, Optional, Tuple
 from urllib.parse import urlencode
 
 from fastapi import HTTPException
@@ -14,6 +15,7 @@ from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_common.constants.mime_types import SUPPORTED_MIME_TYPES, get_mime_type
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_orm import File, FileStorage, User
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..storage import (
@@ -26,6 +28,29 @@ from ..storage.samba_backend import SambaStorageBackend
 from ..utilities.samba_client import SambaClient
 
 logging_utility = LoggingUtility()
+
+#: What of a file's name goes into its storage key: the characters that every file system and
+#: share takes, and no more of them than it takes.
+_NOT_IN_A_KEY = re.compile(r"[^A-Za-z0-9._-]+")
+_KEY_NAME_CHARS = 100
+
+
+#: What one upload and one owner may store, where the operator sets nothing else.
+DEFAULT_MAX_UPLOAD_BYTES = 500 * 1024 * 1024
+DEFAULT_MAX_OWNER_FILES = 10_000
+DEFAULT_MAX_OWNER_BYTES = 10 * 1024**3
+
+
+def _limit(name: str, default: int) -> int:
+    value = os.getenv(name, "").strip()
+    return int(value) if value.isdigit() and int(value) > 0 else default
+
+
+def _key_name(filename: str) -> str:
+    """The end of a name, safe to store under (specs/008-knowledge, FR-009)."""
+    return _NOT_IN_A_KEY.sub("_", filename)[-_KEY_NAME_CHARS:]
+
+
 validator = ValidationInterface()
 
 # The longest lifetime a signed download link may be given: one day. Core's signed-url route
@@ -179,6 +204,8 @@ class FileService:
                 or any(ord(char) < 32 or ord(char) == 127 for char in filename)
             ):
                 raise HTTPException(status_code=400, detail="Invalid filename.")
+            if len(filename) > File.filename.type.length:
+                raise HTTPException(status_code=400, detail="Filename too long.")
             mime_type = self.validate_file_type(
                 filename, getattr(file, "content_type", None)
             )
@@ -190,6 +217,7 @@ class FileService:
                     file.file.seek(0)
                     shutil.copyfileobj(file.file, f)
                 sha256_hex, file_size = compute_file_sha256(temp_file_path)
+                self._require_room(request.user_id, file_size)
                 file_metadata = File(
                     id=self.identifier_service.generate_file_id(),
                     object="file",
@@ -203,7 +231,10 @@ class FileService:
                 )
                 self.db.add(file_metadata)
                 self.db.flush()
-                remote_path = f"{file_metadata.id}_{filename}"
+                # The day in the key lets Core's purge program find what an upload that
+                # stopped before its commit left behind (specs/008-knowledge).
+                day = datetime.utcnow().strftime("%Y%m%d")
+                remote_path = f"pd-up-{day}-{file_metadata.id}_{_key_name(filename)}"
                 self.db.add(
                     FileStorage(
                         file_id=file_metadata.id,
@@ -268,59 +299,27 @@ class FileService:
             except Exception:
                 logging_utility.warning("Failed to close upload stream.")
 
-    # ──────────────────────────────────────────────────────────────────
-    # Delete  — ownership enforced
-    # ──────────────────────────────────────────────────────────────────
+    def _require_room(self, user_id: str, size: int) -> None:
+        """Refuse what would take the owner past a limit (specs/008-knowledge, FR-017).
 
-    def delete_file_by_id(self, file_id: str, *, user_id: str) -> bool:
+        Uploads that run at the same moment can pass it by their own number.
         """
-        Delete a file by ID.
-        Returns False (→ 404 at router) if the file does not exist or is not
-        the caller's: another tenant's file answers like a missing one.
-        """
-        try:
-            file_record = self._owned_by(
-                self.db.query(File).filter(File.id == file_id).first(), user_id
+        if size > _limit("FILE_MAX_UPLOAD_BYTES", DEFAULT_MAX_UPLOAD_BYTES):
+            raise HTTPException(status_code=413, detail="The file is too large.")
+        # Every record counts until it is gone: its bytes are still stored.
+        files, held = (
+            self.db.query(func.count(File.id), func.coalesce(func.sum(File.bytes), 0))
+            .filter(File.user_id == user_id)
+            .one()
+        )
+        if files >= _limit(
+            "FILE_MAX_COUNT_PER_OWNER", DEFAULT_MAX_OWNER_FILES
+        ) or held + size > _limit("FILE_MAX_BYTES_PER_OWNER", DEFAULT_MAX_OWNER_BYTES):
+            raise HTTPException(
+                status_code=409,
+                detail="Storage limit reached: delete files first. "
+                "A deleted file counts until it is destroyed.",
             )
-            if not file_record:
-                logging_utility.warning(
-                    f"File with ID {file_id} not found in database for this user"
-                )
-                return False
-
-            storage_locations = (
-                self.db.query(FileStorage).filter(FileStorage.file_id == file_id).all()
-            )
-            for storage_location in storage_locations:
-                try:
-                    legacy_client = getattr(self, "samba_client", None)
-                    if (
-                        storage_location.storage_system == "samba"
-                        and legacy_client is not None
-                    ):
-                        legacy_client.delete_file(storage_location.storage_path)
-                    else:
-                        backend = self._backend_for(storage_location.storage_system)
-                        try:
-                            backend.delete(
-                                storage_location.storage_path, missing_ok=True
-                            )
-                        finally:
-                            if backend is not getattr(self, "storage_backend", None):
-                                backend.close()
-                except Exception as e:
-                    logging_utility.error(
-                        f"Failed to delete file from storage ({storage_location.storage_system}): {type(e).__name__}"
-                    )
-            self.db.delete(file_record)
-            self.db.commit()
-            return True
-        except HTTPException:
-            raise
-        except Exception as e:
-            self.db.rollback()
-            logging_utility.error(f"Error deleting file with ID {file_id}: {str(e)}")
-            raise HTTPException(status_code=500, detail="Failed to delete file.") from e
 
     # ──────────────────────────────────────────────────────────────────
     # Soft-delete  — ownership enforced, physical bytes preserved
@@ -521,9 +520,10 @@ class FileService:
 
     def get_file_with_metadata(
         self, file_id: str, *, user_id: str
-    ) -> Tuple[io.BytesIO, str, str]:
+    ) -> Tuple[Iterator[bytes], str, str]:
         """
-        Returns (file-like-object, filename, mime_type) for download use.
+        Returns (chunks, filename, mime_type) for download use: the object is read as it is
+        sent, never whole.
         Raises 404 if the file does not exist, was soft-deleted, or is not the caller's:
         there is no way to skip the ownership check.
 
@@ -531,13 +531,41 @@ class FileService:
         Core passes the file's own owner as ``user_id`` there, because the link's
         signature has already proved the request legitimate.
         """
-        file_obj = self.get_file_as_object(file_id, user_id=user_id)
-        file_record = self._live_file(file_id)
+        file_record = self._owned_by(self._live_file(file_id), user_id)
         if not file_record:
-            raise HTTPException(status_code=404, detail="File metadata not found")
+            raise HTTPException(status_code=404, detail="File not found")
+        file_storage = (
+            self.db.query(FileStorage).filter(FileStorage.file_id == file_id).first()
+        )
+        if not file_storage:
+            raise HTTPException(status_code=404, detail="File storage record not found")
+        backend = None
+        try:
+            backend = self._backend_for(getattr(file_storage, "storage_system", None))
+            chunks = backend.open_stream(file_storage.storage_path)
+        except Exception as e:
+            if backend is not None:
+                self._release(backend)
+            logging_utility.error(
+                "Error streaming file ID %s: %s", file_id, type(e).__name__
+            )
+            raise HTTPException(
+                status_code=500, detail="Failed to retrieve file."
+            ) from e
+
+        def stream() -> Iterator[bytes]:
+            try:
+                yield from chunks
+            finally:
+                self._release(backend)
+
         filename = file_record.filename or f"{file_id}"
         mime_type = file_record.mime_type or "application/octet-stream"
-        return (file_obj, filename, mime_type)
+        return (stream(), filename, mime_type)
+
+    def _release(self, backend: StorageBackend) -> None:
+        if backend is not getattr(self, "storage_backend", None):
+            backend.close()
 
     def get_file_as_signed_url(
         self,

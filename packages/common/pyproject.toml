@@ -10,7 +10,7 @@ readme = "README.md"
 authors = [
   { name = "Francis N.", email = "engineering@projectdavid.co.uk" }
 ]
-license = { text = "MIT" }
+license = { text = "PolyForm Noncommercial License 1.0.0" }
 keywords = ["shared", "internal", "utilities", "schemas"]
 requires-python = ">=3.10"
 

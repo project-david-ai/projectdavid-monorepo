@@ -12,10 +12,10 @@ pip install -r /tmp/core-reqs.txt pytest pyyaml
 
 cd tests/invariants
 python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about 12 min on 4 cores)
-python -m pytest                       # everything, including the 3227 required mutants (about 90 min on 4 cores)
+python -m pytest                       # everything, including the 3645 required mutants (about 100 min on 4 cores)
 ```
 
-The tests that let two requests meet on MySQL (marker `mysql`, and 14 of the mutants) are skipped
+The tests that let two requests meet on MySQL (marker `mysql`, and 45 of the mutants) are skipped
 without a server. CI always runs them; to run them here, start one that lasts as long as you need it:
 
 ```bash
@@ -36,8 +36,10 @@ Expected: every test passes and every mutant is killed, and one test is an expec
 GAP-53 (an ordinary Run's context, cut by the legacy truncation, loses its task first), open by
 decision since 2026-12-19 until the maintainer decides whether ordinary Runs adopt the
 condensation of coding Runs (see [005](../005-run-execution/tasks.md) and
-[016](../016-coding-agent/research.md), M11); every other gap is closed. A gap that is registered
-and not yet fixed is a strict expected failure; an `XPASS(strict)` failure means that a gap was fixed: update the invariant's
+[016](../016-coding-agent/research.md), M11). GAP-97 (a coding Run ends as completed on its
+model's word) is open too, accepted by the maintainer on 2026-12-26, and recorded without a test;
+every other registered gap is closed. A gap that is registered and not yet fixed is a strict expected
+failure; an `XPASS(strict)` failure means that a gap was fixed: update the invariant's
 `status` in `invariants.yaml` and the gap entry in `gaps.yaml`, then re-render the contracts.
 
 ## Work with the kill list

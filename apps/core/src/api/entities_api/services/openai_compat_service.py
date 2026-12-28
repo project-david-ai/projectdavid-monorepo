@@ -303,6 +303,8 @@ class ProviderProtocolError(Exception):
 _TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _ROLES = frozenset({"system", "developer", "user", "assistant", "tool"})
 _EFFORTS = frozenset({"none", "low", "medium", "high", "xhigh", "max"})
+# What a model takes that takes an effort and lists no values of its own (Ergo, GPT-OSS).
+_PLAIN_EFFORTS = ("low", "medium", "high")
 _HONOURED = frozenset(
     {
         "model",
@@ -775,6 +777,12 @@ class CatalogueEntry:
     # Customer-facing responses always serialize `id`, never `internal_id`.
     internal_id: Optional[str] = None
 
+    def efforts(self) -> tuple:
+        """The reasoning efforts that the model takes."""
+        if self.reasoning_effort is None:
+            return ()
+        return self.supported_reasoning_efforts or _PLAIN_EFFORTS
+
     def describe(self) -> dict:
         body = {
             "id": self.id,
@@ -791,10 +799,8 @@ class CatalogueEntry:
             body["supports_tools"] = self.tools
             body["supports_vision"] = self.vision
             body["supports_reasoning_effort"] = self.reasoning_effort is not None
-            if self.supported_reasoning_efforts:
-                body["supported_reasoning_efforts"] = list(
-                    self.supported_reasoning_efforts
-                )
+            if self.efforts():
+                body["supported_reasoning_efforts"] = list(self.efforts())
         return body
 
 
@@ -941,10 +947,17 @@ def check_for_model(request: ChatRequest, entry: CatalogueEntry) -> int:
             raise unsupported(request.effort_param)
         request.reasoning_effort = None
         request.ignored = tuple(sorted({*request.ignored, request.effort_param}))
+    # Anthropic's two highest levels ask for the most there is: the model's `high` where it
+    # lists neither.
+    if (
+        request.effort_hint
+        and request.reasoning_effort in ("xhigh", "max")
+        and request.reasoning_effort not in entry.efforts()
+    ):
+        request.reasoning_effort = "high"
     if (
         request.reasoning_effort is not None
-        and entry.supported_reasoning_efforts
-        and request.reasoning_effort not in entry.supported_reasoning_efforts
+        and request.reasoning_effort not in entry.efforts()
     ):
         raise invalid(request.effort_param)
     if request.stop and not entry.stop:

@@ -9,6 +9,13 @@ from projectdavid_common import ValidationInterface
 import src.api.entities_api.services.message_service as message_module
 from src.api.entities_api.services.message_service import MessageService
 
+
+@pytest.fixture(autouse=True)
+def _no_erasure_fence(monkeypatch):
+    """The sessions here are doubles; the fence has its own proofs (INV-IAM-04)."""
+    monkeypatch.setattr(message_module, "fence_write", lambda *args, **kwargs: None)
+
+
 validator = ValidationInterface()
 
 

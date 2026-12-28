@@ -6,7 +6,9 @@ Run it in the sandbox container (or on a candidate host) before an upgrade and
 whenever executions are refused: gVisor is the default runtime, and a host that
 cannot run it refuses every execution instead of running code without a sandbox.
 It never changes anything except starting one throwaway sandbox for the runtime's
-self-test. Exit status 0 means the runtime is ready. ``--runtime none`` or
+self-test. In a container it also reports, by names only, what the container can reach
+(INV-SBX-11): settings beyond the listed ones, services of the platform that resolve and
+a route beyond its own network. That report does not change the exit status. Exit status 0 means the runtime is ready. ``--runtime none`` or
 ``firejail`` is refused unless the acknowledgement of an unsafe runtime is set.
 ``--debug`` keeps runsc's own logs of that self-test and prints their error lines:
 when gVisor cannot start, they say why (the one line in the report is only the last).
@@ -22,8 +24,10 @@ import json
 import os
 import platform
 import re
+import socket
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -40,6 +44,103 @@ from sandbox.services.isolation.selection import (
     resolve_runtime_name,
     unenforced_limits,
 )
+
+#: The settings that the compose files hand to the sandbox container: the names that the
+#: service reads (a test keeps this list equal to them).
+LISTED_SETTINGS = frozenset(
+    """
+ADMIN_API_KEY SANDBOX_SERVICE_KEY SANDBOX_API_BASE_URL SANDBOX_RUNTIME SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE
+SANDBOX_EXECUTIONS_PER_OWNER SANDBOX_SHELLS_PER_OWNER SANDBOX_RUN_WORKSPACE_BYTES_PER_OWNER
+SANDBOX_GVISOR_CGROUPS SANDBOX_GVISOR_DEBUG_LOG SANDBOX_GVISOR_PLATFORM
+SANDBOX_GVISOR_PYTHONPATH SANDBOX_GVISOR_RO_PATHS SANDBOX_GVISOR_RUNSC SANDBOX_GVISOR_STATE_DIR
+SANDBOX_LIMIT_CPU_SECONDS SANDBOX_LIMIT_FILE_SIZE_MB SANDBOX_LIMIT_MEMORY_MB
+SANDBOX_LIMIT_OPEN_FILES SANDBOX_LIMIT_OUTPUT_MB SANDBOX_LIMIT_PROCESSES SANDBOX_LIMIT_TMP_MB
+SANDBOX_LIMIT_WALL_SECONDS SANDBOX_LIMIT_WORKSPACE_MB
+CODING_CALL_MAX_TIMEOUT_SECONDS CODING_CALL_TIMEOUT_SECONDS CODING_EGRESS_RUN_DIR
+CODING_ENVIRONMENTS CODING_GIT_RUN_DIR CODING_MAX_EDIT_BYTES CODING_MAX_OUTPUT_CHARS
+CODING_NO_OUTPUT_SECONDS CODING_SESSIONS_PER_OWNER CODING_SESSIONS_TOTAL CODING_SESSION_CPUS
+CODING_SESSION_CPU_SECONDS CODING_SESSION_IDLE_SECONDS CODING_SESSION_LIFETIME_SECONDS
+CODING_SESSION_MEMORY_BYTES CODING_SESSION_PROCESSES CODING_SESSION_TMP_BYTES CODING_UNDO_DEPTH
+CODING_WORKSPACES_PER_OWNER CODING_WORKSPACE_BYTES CODING_WORKSPACE_RETENTION_SECONDS
+CODING_WORKSPACE_ROOT
+""".split()
+)
+
+#: What a container of the sandbox image holds without a compose file: the image's own
+#: settings and those that Docker adds.
+IMAGE_NAMES = frozenset(
+    "GPG_KEY HOME HOSTNAME LANG PATH PYTHONUNBUFFERED PYTHON_SHA256 PYTHON_VERSION TERM".split()
+)
+
+#: The names under which the platform's compose files run their other services. None of them
+#: may resolve in the sandbox container: only the API shares its network.
+OTHER_SERVICES = tuple(
+    """
+db my_mysql_cosmic_catalyst qdrant qdrant_server redis browser browserless_chromium searxng
+searxng-relay searxng_relay otel-collector otel_collector jaeger jaeger_ui ingestion-worker
+coding-egress coding_egress coding-git coding_git agent-egress agent_egress samba samba_server
+router pd_router nginx nginx_proxy inference-worker inference_worker training-worker
+training_worker training-api training_api
+""".split()
+)
+
+
+def _resolving(names, resolve, seconds: float = 10.0) -> list[str]:
+    """Those of ``names`` that resolve, each looked up apart so that a slow resolver ends."""
+
+    def found(name: str) -> str | None:
+        try:
+            resolve(name, None)
+        except OSError:
+            return None
+        return name
+
+    pool = ThreadPoolExecutor(max_workers=len(names) or 1)
+    lookups = [pool.submit(found, name) for name in names]
+    done, _ = wait(lookups, timeout=seconds)
+    pool.shutdown(wait=False, cancel_futures=True)
+    return sorted(result for lookup in done if (result := lookup.result()))
+
+
+def _routes_beyond(proc_root: str) -> list[str]:
+    """The routes that lead out of the container's own network, by interface and family."""
+    found = set()
+    for line in (_read(os.path.join(proc_root, "net", "route")) or "").splitlines()[1:]:
+        fields = line.split()
+        if len(fields) > 7:
+            interface, destination, gateway = fields[0], fields[1], fields[2]
+            if gateway != "00000000" or (destination, fields[7]) == ("00000000",) * 2:
+                found.add(f"{interface} (IPv4)")
+    for line in (
+        _read(os.path.join(proc_root, "net", "ipv6_route")) or ""
+    ).splitlines():
+        fields = line.split()
+        if len(fields) == 10 and fields[9] != "lo":
+            default = set(fields[0]) == {"0"} and fields[1] == "00"
+            if default or set(fields[4]) != {"0"}:
+                found.add(f"{fields[9]} (IPv6)")
+    return sorted(found)
+
+
+def boundary_report(
+    environ: Mapping[str, str], *, resolve=socket.getaddrinfo, proc_root: str = "/proc"
+) -> dict[str, list[str]]:
+    """What the sandbox container can see and reach, by names only (INV-SBX-11)."""
+    report = {
+        "settings_beyond_the_listed_ones": sorted(
+            set(environ) - LISTED_SETTINGS - IMAGE_NAMES
+        ),
+        "services_that_resolve": _resolving(OTHER_SERVICES, resolve),
+        "routes_beyond_its_network": _routes_beyond(proc_root),
+    }
+    # A key of a user of the platform, which has a two-letter prefix, is more than the
+    # sandbox needs: it needs ``SANDBOX_SERVICE_KEY`` and no other (INV-SBX-17).
+    wider = ["ADMIN_API_KEY"] if environ.get("ADMIN_API_KEY") else []
+    if re.match(r"[a-z]{2}_", environ.get("SANDBOX_SERVICE_KEY") or ""):
+        wider.append("SANDBOX_SERVICE_KEY")
+    if wider:
+        report["platform_api_key_held_as"] = wider
+    return report
 
 
 def _read(path: str) -> str | None:
@@ -168,9 +269,13 @@ def coding_report(environ: Mapping[str, str], *, gvisor_ready: bool) -> dict[str
     return {"ready": reason is None, "reason": reason, "environments": environments}
 
 
-def collect(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
+def collect(
+    environ: Mapping[str, str] | None = None, *, boundary: bool = False
+) -> dict[str, Any]:
     environ = os.environ if environ is None else environ
     report: dict[str, Any] = {"host": host_facts()}
+    if boundary and report["host"]["in_container"]:
+        report["boundary"] = boundary_report(environ)
     if legacy_switch_set(environ):
         report["notes"] = [
             "DISABLE_FIREJAIL=true no longer chooses anything; SANDBOX_RUNTIME chooses the "
@@ -223,7 +328,7 @@ def render(report: Mapping[str, Any]) -> str:
         lines.append(f"note: {note}")
     if "error" in report:
         lines.append(f"configuration error: {report['error']}")
-        return "\n".join(lines)
+        return "\n".join(lines + _boundary_lines(report))
     runtime = report["runtime"]
     lines.append(
         f"runtime: {runtime['name']} (chosen by {runtime['chosen_by']}); "
@@ -270,10 +375,26 @@ def render(report: Mapping[str, Any]) -> str:
             lines.append(f"  {key}: {value} ({how or 'not enforced by this runtime'})")
     if limits["not_enforceable"]:
         lines.append("  NOT ENFORCED: " + ", ".join(limits["not_enforceable"]))
+    lines.extend(_boundary_lines(report))
     lines.append("host:")
     for key, value in report["host"].items():
         lines.append(f"  {key}: {value}")
     return "\n".join(lines)
+
+
+def _boundary_lines(report: Mapping[str, Any]) -> list[str]:
+    boundary = report.get("boundary")
+    if boundary is None:
+        return []
+    lines = ["container boundary (names only):"]
+    for key, names in boundary.items():
+        lines.append(f"  {key.replace('_', ' ')}: {', '.join(names) or 'none'}")
+    if any(boundary.values()):
+        lines.append(
+            "  CHECK: this container sees or reaches more than the sandbox service needs "
+            "(specs/013-execution-sandbox/migration-plan.md, section 9)."
+        )
+    return lines
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -295,7 +416,7 @@ def main(argv: list[str] | None = None) -> int:
         environ["SANDBOX_RUNTIME"] = args.runtime
     if args.debug and not environ.get("SANDBOX_GVISOR_DEBUG_LOG"):
         environ["SANDBOX_GVISOR_DEBUG_LOG"] = tempfile.mkdtemp(prefix="runsc-debug-")
-    report = collect(environ)
+    report = collect(environ, boundary=True)
     print(json.dumps(report, indent=2) if args.json else render(report))
     return 0 if report.get("ready") else 1
 

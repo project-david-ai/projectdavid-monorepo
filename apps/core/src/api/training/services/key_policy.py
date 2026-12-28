@@ -9,13 +9,11 @@ other.
 * A read-only key (prefix ``ro_``) may only use the safe methods.
 * A key whose owner has an erasure receipt is refused like an invalid key (constitution II).
 
-It also asks nothing of the ORM that the image's release may lack. The image pins ``bcrypt==3.2.0``
-and every release of the ORM from 1.18.0, the first with the erasure receipts, requires
-``bcrypt==4.0.1``, so the image resolves an older release (1.13.0 when this was written) that has
-no ``AccountErasure`` model. The receipts are therefore read through a description of the table
-that this module carries: its name and the two columns it reads. A proof checks that the
-description names what the model names. The table is created by Core's migrations, in the database
-that both applications share.
+It also asks nothing of the ORM that the image's release may lack: the image pins a release of
+its own (``training_reqs_unhashed.txt``), which has lagged behind Core's before. The receipts are
+therefore read through a description of the table that this module carries: its name and the two
+columns it reads. A proof checks that the description names what the model names. The table is
+created by Core's migrations, in the database that both applications share.
 """
 
 from __future__ import annotations

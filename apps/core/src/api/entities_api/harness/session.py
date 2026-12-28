@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Tuple
 
 from projectdavid_orm.projectdavid_orm.execution_ledger import RunExecutionEpoch
 from sqlalchemy import or_, select
@@ -44,6 +44,7 @@ from src.api.entities_api.services.execution_ledger_service import (
 )
 from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
+from src.api.entities_api.utilities.reply_calls import call_ids
 from src.api.entities_api.utilities.safe_errors import ACTION_OUTCOME_UNKNOWN
 
 LOG = LoggingUtility()
@@ -306,52 +307,99 @@ class HarnessSession:
         *,
         is_client_tool: Callable[[str], bool],
     ) -> int:
-        """Close the Actions that a lost worker left open, without running anything again.
+        """Close what a lost worker left open, without running anything again.
 
         An Action of a tool that the client runs and that has not been answered still waits for
         its client and is left alone. Every other open Action has an unknown outcome: it is
-        failed, the thread gets a tool message that says so (a model call that follows an
-        assistant tool call without its answer is refused by most providers), and the ledger
-        records it. Returns the number of Actions closed.
+        failed and the ledger records it. Then every call of the Run's replies that no later
+        tool message answers gets one that says so: a model call that follows an assistant tool
+        call without its answer is refused by most providers. That covers a call for which no
+        Action was made yet, one whose Action had ended before its answer was written and one
+        that a takeover which died between its writes left, and a second takeover writes nothing
+        twice. Returns the number of Actions closed.
         """
-        closed = 0
+        waiting: set = set()
+        closed: List[Unresolved] = []
         for item in items:
             if item.status in _AWAITING_CLIENT and is_client_tool(item.tool_name):
+                if item.tool_call_id:
+                    waiting.add(item.tool_call_id)
                 continue
             await native_exec.update_action_status(
                 item.action_id,
                 "failed",
                 result={"outcome": "unknown", "detail": ACTION_OUTCOME_UNKNOWN},
             )
-            if item.tool_call_id and not await self._has_tool_message(item):
-                await native_exec.submit_tool_output(
-                    thread_id=self.thread_id,
-                    assistant_id=self.assistant_id,
-                    tool_call_id=item.tool_call_id,
-                    content=ACTION_OUTCOME_UNKNOWN,
-                    action_id=item.action_id,
-                    is_error=True,
-                )
-            await self._record_unresolved(item)
-            closed += 1
-        return closed
+            closed.append(item)
 
-    async def _has_tool_message(self, item: Unresolved) -> bool:
-        def work(db: Session) -> bool:
-            return (
-                db.execute(
-                    select(Message.id)
-                    .where(
-                        Message.thread_id == self.thread_id,
-                        Message.role == "tool",
-                        Message.tool_call_id == item.tool_call_id,
-                    )
-                    .limit(1)
-                ).first()
-                is not None
+        for call_id, action_id in await self._unanswered(closed, waiting):
+            await native_exec.submit_tool_output(
+                thread_id=self.thread_id,
+                assistant_id=self.assistant_id,
+                tool_call_id=call_id,
+                content=ACTION_OUTCOME_UNKNOWN,
+                action_id=action_id,
+                is_error=True,
             )
+        for item in closed:
+            await self._record_unresolved(item)
+        return len(closed)
 
-        return bool(await self._transaction(work))
+    async def _unanswered(
+        self, closed: List[Unresolved], waiting: set
+    ) -> List[Tuple[str, Optional[str]]]:
+        """``(call id, action id)`` of every call to answer, in the order the replies made them.
+
+        A call is answered by a tool message that follows the last reply that asked for its id:
+        some providers use an id again in a later reply, and an answer written now can only be
+        read as the answer to that later one. The Actions just closed whose call stands in no
+        reply are answered if the thread holds no answer at all.
+        """
+
+        def work(db: Session) -> List[Tuple[str, Optional[str]]]:
+            replies = db.execute(
+                select(Message.sequence_no, Message.content)
+                .where(
+                    Message.thread_id == self.thread_id,
+                    Message.run_id == self.run_id,
+                    Message.role == "assistant",
+                )
+                .order_by(Message.sequence_no)
+            ).all()
+            asked: dict = {}  # call id -> place of the last reply that asked for it
+            for sequence, content in replies:
+                for call_id in call_ids(content):
+                    asked.pop(call_id, None)
+                    asked[call_id] = sequence
+            answers = db.execute(
+                select(Message.sequence_no, Message.tool_call_id).where(
+                    Message.thread_id == self.thread_id, Message.role == "tool"
+                )
+            ).all()
+            actions = dict(
+                db.execute(
+                    select(Action.tool_call_id, Action.id)
+                    .where(Action.run_id == self.run_id)
+                    .order_by(Action.triggered_at, Action.id)
+                ).all()
+            )
+            found: List[Tuple[str, Optional[str]]] = [
+                (call_id, actions.get(call_id))
+                for call_id, sequence in asked.items()
+                if call_id not in waiting
+                and not any(
+                    answered == call_id and at > sequence for at, answered in answers
+                )
+            ]
+            written = {answered for _, answered in answers}
+            for item in closed:
+                call_id = item.tool_call_id
+                if call_id and call_id not in asked and call_id not in written:
+                    found.append((call_id, item.action_id))
+                    written.add(call_id)
+            return found
+
+        return await self._transaction(work)
 
     async def _record_unresolved(self, item: Unresolved) -> None:
         def work(db: Session) -> None:

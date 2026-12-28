@@ -1,10 +1,18 @@
 # Migration from the legacy repositories
 
-This is the plan, the evidence and the runbook for moving the public Project David code from six
-repositories into this one. The legacy repositories and their pipelines are untouched and remain
-the operational baseline until the cutover below.
+This is the record of moving the public Project David code from six repositories into this one:
+the plan, the evidence, the runbook and the audits.
 
-## Where things stand
+**The cutover is done.** This repository is the source of truth, it releases and publishes, and the
+six legacy repositories are archived. What follows was written before and during the move and is
+kept as the record: it describes the state of its own date, not of today. How the repository works
+now is in [README.md](README.md), [RELEASING.md](RELEASING.md) and [AGENTS.md](AGENTS.md).
+
+Left over from the move, as the tree shows it: the nested `.github/` folders and `.releaserc*`
+files are still in the package directories, and the project URLs of several packages still point to
+the legacy repositories.
+
+## State before the cutover (2026-12-09)
 
 | Area | State |
 |---|---|
@@ -15,7 +23,7 @@ the operational baseline until the cutover below.
 | Registries | Nothing publishes: `RELEASES_ENABLED` and `PUBLISH_ENABLED` are unset, no secrets exist, no PyPI trusted publisher points here. |
 | Settings (rulesets, environments, Apps) | Written down as files in `.github/settings/`, **not applied**. An admin has to apply them. |
 | Tags | Created locally by the import, **not pushed** (see Cutover, step 4). |
-| Branches | Only `main` and `dev`. They hold identical content today (`dev` is the source of truth and `main` was fast-forwarded to it); from here on `main` is frozen until the cutover and all work happens on `dev`. No legacy feature branch was imported and none is needed ([Branches](#branches)). |
+| Branches | Only `main` and `dev`. They held identical content (`dev` was the source of truth and `main` was fast-forwarded to it); `main` was then to stay frozen until the cutover, with all work on `dev`. No legacy feature branch was imported and none was needed ([Branches](#branches)). |
 | Private monorepo (portal) | Not started: the two portal repositories were not reachable. |
 
 ## What the import did
@@ -41,8 +49,8 @@ For each legacy repository (`main` and `dev`, plus every tag):
 | projectdavid-core | apps/core | 1,753 | 164 |
 
 The import is deterministic: the same legacy commits always give the same ids here. That is what
-makes the catch-up at cutover an ordinary merge (and would let an unmerged legacy branch be ported
-with its history, though none is needed). **Never squash or rebase a pull request that carries
+makes a catch-up after the import an ordinary merge (and would let an unmerged legacy branch be
+ported with its history, though none is needed). **Never squash or rebase a pull request that carries
 imported commits**; use a merge commit (the rulesets allow nothing else), or the commits stop being
 the legacy commits.
 
@@ -50,24 +58,24 @@ the legacy commits.
 
 This repository keeps two long-lived branches, `main` and `dev`, and nothing else. The import took
 only those two from each legacy repository, plus the tags; no legacy feature branch was copied, and
-they stay untouched in the legacy repositories. The other branches that ever exist are short-lived
-pull request branches, which the repository deletes on merge (the release-please branch behind each
-release pull request, the platform pin, the catch-up pull request of the cutover, and the ones people
-open). `.github/settings/repository.json` sets `main` as the default branch and turns the deletion on.
+they were left untouched in the legacy repositories. The other branches that ever exist are
+short-lived pull request branches, which the repository deletes on merge (release candidates,
+release-please branches, platform pins and the ones people open).
+`.github/settings/repository.json` sets `main` as the default branch and turns the deletion on.
 
-`main` and `dev` hold identical content (the same commit). `dev` is the source of truth because it
-contains everything `main` had plus the three unreleased `services` commits of the legacy `dev`
-(the merge of `feat/durable-generated-artifacts`, a file-upload change, and a CI alignment commit), so
-making `main` match it loses nothing and rewrites nothing. A consequence for releases: with no tags on
-the remote the release plan falls back to the baseline commit and lists nothing (the plan run on the
-identical commit opened 0 pull requests). Once the tags are pushed (cutover step 4) release-please finds
-each package's last release by tag and should plan a minor `services` release for the `feat` commit,
-which is the release the legacy pipeline would make when it promotes its own `dev`; that cannot be
-observed before the tags exist. From here on `main` is frozen until the cutover: coding, testing and the
-pipelines all run on `dev`, and the cutover promotes `dev` to `main` (step 0 of the runbook). The two
-branches therefore differ as soon as work lands on `dev`.
+At the import, `main` and `dev` held identical content (the same commit). `dev` was the source of
+truth because it contained everything `main` had plus the three unreleased `services` commits of
+the legacy `dev` (the merge of `feat/durable-generated-artifacts`, a file-upload change, and a CI
+alignment commit), so making `main` match it lost nothing and rewrote nothing. With no tags on the
+remote at that time, the release plan fell back to the baseline commit and listed nothing (the plan
+run on the identical commit opened 0 pull requests); release-please finds each package's last
+release by tag once the tags are there (see the audits below). `main` was to stay frozen until the
+cutover, with coding, testing and the pipelines on `dev`, and the cutover was to promote `dev` to
+`main` (step 0 of the runbook).
 
-## What to validate before the cutover
+## What was to be validated before the cutover
+
+Kept as written.
 
 1. **The import.** In a clone of this repository:
    `python tools/migration/verify_import.py --workdir /tmp/verify` (it checks `main`; `--branch dev`
@@ -76,6 +84,8 @@ branches therefore differ as soon as work lands on `dev`.
    directory has the same tree id as the legacy tip, that every legacy commit appears exactly once
    (found by its trailer), that every tag is present on the identical content, and whether legacy
    has moved on since. Expected last line: `PASSED: every legacy commit, tag and file is present and identical`.
+   (Since the tag sanitisation recorded at the end of this document, 72 Core tags differ from their
+   legacy originals on purpose, so its tag check no longer passes for them.)
 2. **The packages.** `python tools/ci/build_check.py <package> --compare-with <legacy clone>` builds
    the wheel here and there and compares every file by SHA-256. Done for the five libraries (below).
 3. **CI behaviour.** Open a throwaway pull request that touches one file in `packages/orm` and see
@@ -116,11 +126,14 @@ pin pull request, promotion) have never run: they are switched off, and the cred
 trusted publishers they need do not exist. The pin tool and the released-package detection are
 unit tested; the workflow steps around them are exercised by the first rehearsal. Repository
 settings could not be written from the environment this was built in, so nothing in
-`.github/settings/` has been applied or tested against the live API. Tags could not be pushed.
+`.github/settings/` had been applied or tested against the live API. Tags could not be pushed. That
+was the state on that date: the tags were published afterwards (audit below) and the repository has
+released from `main` since.
 
-## Cutover runbook
+## Cutover runbook (kept for the record)
 
-Do this when you are satisfied with the validation. The legacy pipelines stay on until step 8.
+This is the plan as written before the cutover, not a list to run now. The rollback it describes
+would need the archived legacy repositories to be brought back, which only a maintainer can decide.
 
 **Before the day (any time)**
 
@@ -180,13 +193,15 @@ After step 6, roll *forward* if you can. If you must go back, set both variables
 resume the legacy pipelines, and first align the legacy version with the highest version released
 from here (PyPI never accepts a version twice). Never run both pipelines for one package.
 
-## Decisions for you
+## Decisions that were open when this was written
 
 1. **`feat!` and `BREAKING CHANGE` release a major version here.** The legacy analyzers ignored `!`
    (so a `feat!:` released a minor). Keep (my recommendation), or add a rule to downgrade it.
+   *Today: kept.*
 2. **Platform pins as a `fix(platform):` pull request** so the platform releases itself after a core
    minor release. The legacy `chore(deps) [skip ci]` commit never triggered a platform release, so
    pins shipped 14 hours to 3.3 days late. Alternative: keep `chore(deps)` and release by hand.
+   *Today: kept; the release candidate flow puts the pins into the candidate itself.*
 3. **SDK TestPyPI prereleases and `dev-<sha8>` staging images** are not ported, so nothing publishes
    from `dev`. Nothing uses them any more: the step that pinned the images into the staging compose
    repository was removed from core's CI on 2026-12-04, no workflow I could read (core, SDK, the
@@ -204,32 +219,35 @@ from here (PyPI never accepts a version twice). Never run both pipelines for one
    `LICENSE` is a copy of that file. Remove or change it if that is not what you want.
 7. **Core images from workspace sources.** Core's images still install the siblings from PyPI. Building
    them from this checkout would let a library change reach an image before the library is
-   released. Not part of the move.
+   released. Not part of the move. *Today: still from PyPI.*
 
 ## Not ported yet, and follow-ups
 
 - Publishing from `dev` (SDK TestPyPI prereleases, `dev-<sha8>` images) and a development server (decision 3).
 - The private portal monorepo (below).
 - Dependabot for the pinned actions and the release-please lock file.
-- Floors: core's requirement files state three different floors for `projectdavid-common`. A weekly
-  job that resolves each package at its lowest declared versions (`uv --resolution lowest-direct`)
-  would catch that, but it is not built: many dependencies (`pymysql`, `pydantic`, `httpx`,
-  `python-dotenv` and others) declare no lower bound at all, so the job would test ancient releases
-  nobody supports. Declare floors first, then add the job.
-- Ruff findings in core (60 today, all auto-fixable): pull requests are strict on the files they
-  touch, pushes only report.
+- Floors: CI now checks the libraries at the floors they declare for their sibling packages
+  (`tools/ci/floors.py`). Core's requirement files still state different floors for
+  `projectdavid-common`, and many third-party dependencies (`pymysql`, `pydantic`, `httpx`,
+  `python-dotenv` and others) declare no lower bound at all, so no job resolves everything at its
+  lowest declared versions.
+- Ruff findings in core (60 at the time of writing, all auto-fixable): pull requests are strict on
+  the files they touch, pushes only report.
 
 ## Findings along the way
 
+As found on 2026-12-09; where one has changed since, it says so.
+
 - **Builds will break on 2027-02-18.** Every package declares `license = { text = ... }` and, for sdk and
   platform, a `License ::` classifier; current setuptools warns that both stop working then.
-- **Core's ingestion image pins old siblings**: its hashed requirement file has `projectdavid-orm==1.19.0`,
-  `projectdavid-common==0.81.0` and `projectdavid-services==1.2.2` while the libraries are at 1.21.0,
-  0.82.0 and 1.2.2.
+- **Core's ingestion image pins old siblings**: its hashed requirement file had `projectdavid-orm==1.19.0`,
+  `projectdavid-common==0.81.0` and `projectdavid-services==1.2.2` while the libraries were at 1.21.0,
+  0.82.0 and 1.2.2. Changed since: it pins the current releases.
 - **Services declares `projectdavid-common` and `fastapi` only in its unreleased legacy `dev` work**
-  (now on both branches here). The registry carries the edge; where a branch lacks the declaration the
-  registry check notes it and does not fail.
-- **Stale version constants**: sdk `_version.py` says 0.3.0, platform `__init__.py` says 1.3.0.
+  (on both branches here at the time). The registry carries the edge; where a branch lacks the
+  declaration the registry check notes it and does not fail. That work has been released since.
+- **Stale version constants**: sdk `_version.py` says 0.3.0, platform `__init__.py` said 1.3.0. The
+  platform's has followed its releases since; the SDK's has not changed.
 - The legacy platform repository has a committed `projectdavid_platform.egg-info`.
 
 ## The private monorepo

@@ -549,8 +549,8 @@ mutants:
     invariant: INV-CNV-03
     file: apps/core/src/api/entities_api/services/threads_service.py
     edits:
-      - find: "db.query(Thread).join(Thread.participants).filter(User.id == user_id).all()"
-        replace: "db.query(Thread).all()"
+      - find: "        listed = db.query(Thread).join(Thread.participants).filter(User.id == user_id)\n"
+        replace: "        listed = db.query(Thread)\n"
     tests: [test_conversation.py::test_a_user_lists_their_own_threads]
     rationale: The thread listing returns every tenant's threads.
 
@@ -661,8 +661,8 @@ mutants:
     invariant: INV-CNV-03
     file: apps/core/src/api/entities_api/routers/threads_router.py
     edits:
-      - find: "    return ThreadService().list_threads_by_user(_own_user_id(user_id, auth_key))\n"
-        replace: "    return ThreadService().list_threads_by_user(user_id)\n"
+      - find: "    return ThreadService().list_threads_by_user(\n        _own_user_id(user_id, auth_key), limit=limit, after=after\n    )\n"
+        replace: "    return ThreadService().list_threads_by_user(\n        user_id, limit=limit, after=after\n    )\n"
     tests: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
     rationale: The id listing follows the user id in the path again (GAP-02 reopened), so any user enumerates any other user's threads.
 
@@ -670,8 +670,8 @@ mutants:
     invariant: INV-CNV-03
     file: apps/core/src/api/entities_api/routers/threads_router.py
     edits:
-      - find: "    return ThreadService().list_thread_records_by_user(_own_user_id(user_id, auth_key))\n"
-        replace: "    return ThreadService().list_thread_records_by_user(user_id)\n"
+      - find: "    return ThreadService().list_thread_records_by_user(\n        _own_user_id(user_id, auth_key), limit=limit, after=after\n    )\n"
+        replace: "    return ThreadService().list_thread_records_by_user(\n        user_id, limit=limit, after=after\n    )\n"
     tests: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
     rationale: The record listing follows the user id in the path again, so thread records leak the same way.
 
@@ -724,8 +724,8 @@ mutants:
     invariant: INV-CNV-01
     file: apps/core/src/api/entities_api/services/threads_service.py
     edits:
-      - find: "                db, list(thread.participant_ids or []), user_id\n"
-        replace: "                db, list(thread.participant_ids), user_id\n"
+      - find: "            named = list(thread.participant_ids or [])\n"
+        replace: "            named = list(thread.participant_ids)\n"
     tests: [test_conversation.py::test_thread_ownership_is_fixed_at_creation_and_includes_the_creator]
     rationale: A thread created without a participant list fails instead of holding its creator alone.
 
@@ -842,8 +842,8 @@ mutants:
     invariant: INV-AGT-01
     file: apps/core/src/api/entities_api/services/assistants_service.py
     edits:
-      - find: "        if db_asst.owner_id is None and is_associated:\n"
-        replace: "        if is_associated:\n"
+      - find: "        if db_asst.owner_id is not None and db_asst.owner_id == user_id:\n            return  # the owner: no association is read\n"
+        replace: "        if db_asst.owner_id == user_id or any(u.id == user_id for u in db_asst.users):\n            return\n"
     tests: [test_assistants.py::test_only_the_owner_reads_changes_shares_or_deletes_an_assistant]
     rationale: Users an assistant is shared with may change or delete it.
 
@@ -871,8 +871,10 @@ mutants:
     edits:
       - find: "        if existing:"
         replace: "        if False:"
+      - find: "                raise _taken(assistant_id) from None\n"
+        replace: "                raise\n"
     tests: [test_assistants.py::test_assistant_ids_are_unique_and_the_playground_namespace_is_reserved]
-    rationale: A client-chosen assistant id may collide with an existing one.
+    rationale: A client-chosen assistant id may collide with an existing one; the unique key's error answers it only as a server error.
 
   - id: M-AGT-05
     invariant: INV-AGT-04
@@ -888,18 +890,18 @@ mutants:
     file: apps/core/src/api/entities_api/services/assistants_service.py
     edits:
       - find: "                max_tokens=null(),\n"
-        replace: "                max_tokens=None,\n"
+        replace: "                max_tokens=2048,\n"
     tests: [test_assistants.py::test_the_playground_assistant_starts_on_auto_max_tokens]
-    rationale: The Playground row is created with a plain None, which becomes the column default of 2048, so every Playground answer is capped and a thinking model can spend the cap before its first word.
+    rationale: The Playground row is created with a cap, so every Playground answer is capped and a thinking model can spend the cap before its first word.
 
   - id: M-AGT-07
     invariant: INV-AGT-05
     file: apps/core/src/api/entities_api/services/assistants_service.py
     edits:
       - find: "                    null() if assistant.max_tokens is None else assistant.max_tokens\n"
-        replace: "                    None if assistant.max_tokens is None else assistant.max_tokens\n"
+        replace: "                    2048 if assistant.max_tokens is None else assistant.max_tokens\n"
     tests: [test_assistants.py::test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept]
-    rationale: An assistant created on Auto explicitly is stored with the column default instead, so the cap that its owner declined is back.
+    rationale: An assistant created on Auto explicitly is stored with a cap instead, so the cap that its owner declined is back.
 
   # ---------------------------------------------------------------- runs
   - id: M-RUN-01
@@ -1223,8 +1225,8 @@ mutants:
     invariant: INV-RUN-06
     file: apps/core/src/api/entities_api/routers/runs_router.py
     edits:
-      - find: "        run_svc.retrieve_run(run_id, user_id=owner_id)\n"
-        replace: "        run_svc.retrieve_run(run_id)\n"
+      - find: "    await run_tracked_sync(run_svc.retrieve_run, run_id, user_id=owner_id)\n"
+        replace: "    await run_tracked_sync(run_svc.retrieve_run, run_id)\n"
     tests: [test_runs.py::test_every_run_route_acts_for_the_caller_it_authenticated]
     rationale: The event stream route skips the owner check at connection time, so any user can watch another user's run.
 
@@ -1282,6 +1284,54 @@ mutants:
     tests: [test_runs.py::test_a_finished_run_cannot_resume_beside_an_active_run]
     rationale: Only a completed run is checked before it resumes; a failed or an expired one is not.
 
+  - id: M-RUN-46
+    invariant: INV-RUN-20
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            current_turn=getattr(r, \"current_turn\", None),\n"
+        replace: ""
+    tests: [test_run_execution.py::test_a_call_that_continues_a_run_counts_from_the_turns_it_has_taken]
+    rationale: A call that continues a chat's Run reads no count and starts again at zero, so the Run's budget of turns is never spent.
+  - id: M-RUN-47
+    invariant: INV-RUN-21
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "                if not _the_run_was_cancelled():\n                    raise\n                yield _frame_chunk(\n"
+        replace: "                if True:\n                    raise\n                yield _frame_chunk(\n"
+    tests: ["test_run_execution.py::test_a_reply_that_a_cancel_cuts_still_ends_well_formed"]
+    rationale: A streamed reply of a cancelled Run breaks off without its end, and the client raises a transport error.
+  - id: M-RUN-48
+    invariant: INV-RUN-21
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "        if not _the_run_was_cancelled():\n            raise\n        return JSONResponse(\n"
+        replace: "        if True:\n            raise\n        return JSONResponse(\n"
+    tests: ["test_run_execution.py::test_a_reply_that_a_cancel_cuts_still_ends_well_formed"]
+    rationale: A buffered reply of a cancelled Run gets no answer at all.
+  - id: M-RUN-49
+    invariant: INV-RUN-21
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "    return task is not None and not task.cancelling()\n"
+        replace: "    return True\n"
+    tests: ["test_run_execution.py::test_a_request_that_is_itself_cancelled_stays_cancelled"]
+    rationale: A request whose client left, or that a stop cancelled, swallows its cancellation and answers on.
+  - id: M-RUN-50
+    invariant: INV-RUN-21
+    file: apps/core/src/api/entities_api/clients/inference_accounting_context.py
+    edits:
+      - find: "        async with self._closing:\n            await stream.aclose()\n"
+        replace: "        await stream.aclose()\n"
+    tests: ["test_run_execution.py::test_the_provider_stream_that_a_cancel_cuts_is_closed_once"]
+    rationale: Two closers of a cut stream meet, and the second raises.
+  - id: M-RUN-51
+    invariant: INV-RUN-21
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "                        await scope.close_stream(raw)\n"
+        replace: "                        await raw.aclose()\n"
+    tests: ["test_run_execution.py::test_the_provider_stream_that_a_cancel_cuts_is_closed_once"]
+    rationale: A stream that its collection closes skips the scope's turn and meets its close.
   - id: M-PI01-01
     invariant: PI-01
     file: apps/core/src/api/entities_api/services/runs_service.py
@@ -1504,8 +1554,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
     edits:
-      - find: "            if message_to_save and turn.kept:\n"
-        replace: "            if message_to_save:\n"
+      - find: "            if message_to_save and not defer_research_final and turn.kept:\n"
+        replace: "            if message_to_save and not defer_research_final:\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The default worker saves the wrapper of an empty turn as the agent's message.
 
@@ -1513,8 +1563,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
     edits:
-      - find: "            if turn.ends:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
-        replace: "            await self._native_exec.update_run_status(run_id, final_status)\n"
+      - find: "            if not defer_research_final and turn.ends:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
+        replace: "            if not defer_research_final:\n                await self._native_exec.update_run_status(run_id, final_status)\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The default worker completes the run itself at the end of an empty turn.
 
@@ -1522,8 +1572,8 @@ mutants:
     invariant: PI-13
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
     edits:
-      - find: "            if not tool_calls_batch and turn.ends:\n"
-        replace: "            if not tool_calls_batch:\n"
+      - find: "            if not tool_calls_batch and not defer_research_final and turn.ends:\n"
+        replace: "            if not tool_calls_batch and not defer_research_final:\n"
     tests: [test_run_completion.py::test_a_turn_with_no_reply_and_no_tool_call_saves_nothing_and_completes_no_run]
     rationale: The default worker tells the stream that an empty turn is complete.
 
@@ -2545,6 +2595,33 @@ mutants:
     tests: [test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path]
     rationale: A soft-deleted file is still hydrated into messages by the trusted internal path.
 
+  - id: M-KNW-18
+    invariant: INV-KNW-01
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "    def soft_delete_file_by_id("
+        replace: "    def delete_file_by_id(self, file_id: str, *, user_id: str) -> bool:\n        self.db.delete(self._owned_by(self._live_file(file_id), user_id))\n        return True\n\n    def soft_delete_file_by_id("
+    tests: [test_knowledge.py::test_every_way_of_the_file_service_to_a_file_asks_for_its_owner]
+    rationale: The service drops a file's record without asking whether its bytes are gone.
+
+  - id: M-KNW-19
+    invariant: INV-KNW-01
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "    def get_file_with_metadata(\n"
+        replace: "    def get_file_bytes_by_id(self, file_id: str) -> Optional[bytes]:\n        return None\n\n    def get_file_with_metadata(\n"
+    tests: [test_knowledge.py::test_every_way_of_the_file_service_to_a_file_asks_for_its_owner]
+    rationale: A read of a file's bytes that asks for no owner comes back.
+
+  - id: M-KNW-20
+    invariant: INV-KNW-01
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "        try:\n            file_record = self._owned_by(self._live_file(file_id), user_id)\n            if not file_record:\n                return None\n\n            file_storage = (\n"
+        replace: "        try:\n            file_record = self._live_file(file_id)\n            if not file_record:\n                return None\n\n            file_storage = (\n"
+    tests: [test_knowledge.py::test_internal_readers_enforce_live_ownership]
+    rationale: The internal reader of a file's bytes serves another owner's file.
+
   - id: M-KNW-14
     invariant: INV-KNW-02
     file: packages/services/src/projectdavid_services/services/file_service.py
@@ -2652,15 +2729,6 @@ mutants:
         replace: "                f\"Error retrieving BASE64 for file ID {file_id}: {str(e)}\"\n            )\n            raise HTTPException(\n                status_code=500, detail=f\"Failed to retrieve file: {str(e)}\"\n            ) from e\n"
     tests: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
     rationale: The raw storage error, with its host and account names, reaches the client from the base64 path.
-
-  - id: M-ARC03-06
-    invariant: INV-ARC-03
-    file: packages/services/src/projectdavid_services/services/file_service.py
-    edits:
-      - find: "            raise HTTPException(status_code=500, detail=\"Failed to delete file.\") from e\n"
-        replace: "            raise HTTPException(\n                status_code=500, detail=f\"Failed to delete file: {str(e)}\"\n            ) from e\n"
-    tests: [test_knowledge.py::test_a_storage_failure_reaches_the_client_as_a_fixed_message]
-    rationale: The raw error reaches the client when a file cannot be deleted.
 
   - id: M-ARC03-07
     invariant: INV-ARC-03
@@ -2882,8 +2950,8 @@ mutants:
     invariant: INV-ARC-03
     file: apps/core/src/api/training/worker.py
     edits:
-      - find: "job.last_error = _JOB_FAILED"
-        replace: "job.last_error = str(e)"
+      - find: "last_error=_JOB_FAILED,"
+        replace: "last_error=str(e),"
     tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
     rationale: A failed training job stores the raw text of the failure, with its command line, where its owner reads it.
 
@@ -3963,8 +4031,8 @@ mutants:
     invariant: INV-SBX-06
     file: apps/core/src/api/sandbox/services/code_execution_service.py
     edits:
-      - find: "                    if deadline is not None and loop.time() >= deadline:\n"
-        replace: "                    if False:\n"
+      - find: "                raise LimitExceeded(\"wall_seconds\", wall) from exc\n"
+        replace: "                raise\n"
     tests: [test_sandbox.py::test_a_run_past_its_wall_time_is_stopped_whatever_it_prints]
     rationale: A silent program past its wall time is reported as an idle timeout and not as a limit.
 
@@ -3972,8 +4040,8 @@ mutants:
     invariant: INV-SBX-06
     file: apps/core/src/api/sandbox/services/code_execution_service.py
     edits:
-      - find: "                if cap is not None and sent > cap:\n"
-        replace: "                if False:\n"
+      - find: "                over = cap is not None and sent + len(data) > cap\n"
+        replace: "                over = False\n"
     tests: [test_sandbox.py::test_output_past_the_cap_stops_the_stream]
     rationale: The output cap is never applied, so a program can stream without end.
 
@@ -4485,8 +4553,8 @@ mutants:
     invariant: INV-SBX-10
     file: apps/core/docker/sandbox/Dockerfile
     edits:
-      - find: "    firejail \\\n"
-        replace: "    firejail \\\n    sudo \\\n"
+      - find: "    supervisor \\\n"
+        replace: "    supervisor \\\n    sudo \\\n"
     tests: [test_sandbox.py::test_the_sandbox_image_gives_its_user_no_way_to_root]
     rationale: The image installs sudo again.
 
@@ -4521,8 +4589,8 @@ mutants:
     invariant: INV-SBX-11
     file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
     edits:
-      - find: "    environment:\n      - ADMIN_API_KEY\n"
-        replace: "    env_file:\n      - .env\n    environment:\n      - ADMIN_API_KEY\n"
+      - find: "    environment:\n      - SANDBOX_SERVICE_KEY\n"
+        replace: "    env_file:\n      - .env\n    environment:\n      - SANDBOX_SERVICE_KEY\n"
     tests: [test_sandbox.py::test_the_sandbox_container_gets_only_the_settings_that_the_sandbox_reads]
     rationale: The whole .env, every secret of the deployment, reaches the sandbox container again.
 
@@ -4611,8 +4679,8 @@ mutants:
     invariant: PI-14
     file: apps/core/src/api/sandbox/services/code_execution_service.py
     edits:
-      - find: "            if proc is not None and proc.returncode is None:\n                terminate_process(proc)\n"
-        replace: "            if False:\n                terminate_process(proc)\n"
+      - find: "            if proc is not None and proc.returncode is None:\n                terminate_process(proc)\n                try:\n"
+        replace: "            if False:\n                terminate_process(proc)\n                try:\n"
     tests:
       - test_sandbox.py::test_an_execution_the_client_walks_away_from_is_killed_with_everything_it_started
       - test_sandbox.py::test_an_execution_that_is_cancelled_is_killed_with_everything_it_started
@@ -4658,17 +4726,17 @@ mutants:
     invariant: PI-14
     file: apps/core/src/api/sandbox/services/code_execution_service.py
     edits:
-      - find: "                await websocket.close()\n"
+      - find: "                await say(websocket.close())\n"
         replace: "                pass\n"
     tests: [test_sandbox.py::test_an_execution_that_finishes_leaves_nothing_behind]
     rationale: The socket of the client is left open after the execution.
 
   - id: M-PI14-07
     invariant: PI-14
-    file: apps/core/src/api/sandbox/services/code_execution_service.py
+    file: apps/core/src/api/sandbox/services/harvest.py
     edits:
-      - find: "            if os.path.islink(path) or not os.path.isfile(path):\n"
-        replace: "            if False:\n"
+      - find: "        if os.path.islink(path):\n            left.append((name, NOT_A_FILE))\n        elif os.path.isfile(path):\n"
+        replace: "        if False:\n            left.append((name, NOT_A_FILE))\n        elif True:\n"
     tests: [test_sandbox.py::test_only_regular_files_of_the_workspace_are_uploaded_and_as_the_owner]
     rationale: A link or a device in the workspace is uploaded as an artifact, so code can publish files of the host.
 
@@ -5039,8 +5107,19 @@ mutants:
     edits:
       - find: "                turn_count = max(turn_count, harness.turn)\n"
         replace: "                turn_count = turn_count\n"
-    tests: [test_agent_harness.py::test_the_turn_budget_belongs_to_the_run_and_not_to_the_call]
+    tests: [test_agent_harness.py::test_the_turn_budget_is_the_one_read_with_the_lease]
     rationale: Every call of an Agent Mode Run counts its turns from zero, so a Run that waits for its client after every turn never reaches its limit.
+
+  - id: M-HRN05-16
+    invariant: INV-HRN-05
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                turn_count = max(turn_count, harness.turn)\n"
+        replace: "                turn_count = turn_count\n"
+      - find: "            turn_count = int(\n                getattr(\n                    persisted_run,\n                    \"current_turn\",\n                    0,\n                )\n                or 0\n            )\n"
+        replace: "            turn_count = 0\n"
+    tests: [test_agent_harness.py::test_the_turn_budget_belongs_to_the_run_and_not_to_the_call]
+    rationale: Neither the Run's read model nor the lease gives the count, so every call of the Run counts its turns from zero.
 
   - id: M-HRN05-06
     invariant: INV-HRN-05
@@ -5048,7 +5127,7 @@ mutants:
     edits:
       - find: "        turn=int(run.current_turn or 0),\n"
         replace: "        turn=0,\n"
-    tests: [test_agent_harness.py::test_the_turn_budget_belongs_to_the_run_and_not_to_the_call]
+    tests: [test_agent_harness.py::test_the_turn_budget_is_the_one_read_with_the_lease]
     rationale: The session starts at turn zero whatever the Run has already used.
 
   - id: M-HRN05-07
@@ -5464,17 +5543,17 @@ mutants:
     invariant: INV-HRN-09
     file: apps/core/src/api/entities_api/harness/session.py
     edits:
-      - find: "            if item.tool_call_id and not await self._has_tool_message(item):\n"
-        replace: "            if item.tool_call_id:\n"
-    tests: [test_agent_harness.py::test_a_tool_answer_that_the_lost_worker_did_write_is_not_written_again]
-    rationale: The model is told a second time about a call whose answer the lost worker had already written.
+      - find: "                and not any(\n                    answered == call_id and at > sequence for at, answered in answers\n                )\n"
+        replace: ""
+    tests: [test_agent_harness.py::test_a_takeover_that_died_between_its_writes_is_finished_by_the_next_once]
+    rationale: The model is told a second time about a call whose answer had already been written.
 
   - id: M-HRN09-05
     invariant: INV-HRN-09
     file: apps/core/src/api/entities_api/harness/session.py
     edits:
-      - find: "            if item.tool_call_id and not await self._has_tool_message(item):\n"
-        replace: "            if False:\n"
+      - find: "        for call_id, action_id in await self._unanswered(closed, waiting):\n"
+        replace: "        for call_id, action_id in []:\n"
     tests: [test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again]
     rationale: The model is never told that a call was interrupted, so the next provider call is refused for a tool call without an answer.
 
@@ -5500,7 +5579,7 @@ mutants:
     invariant: INV-HRN-09
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "                if opened.unresolved:\n"
+      - find: "                if opened.kind == RECOVERED:\n"
         replace: "                if False:\n"
     tests: [test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again]
     rationale: The engine that takes a Run over never closes what the lost worker left open.
@@ -5518,8 +5597,8 @@ mutants:
     invariant: INV-HRN-09
     file: apps/core/src/api/entities_api/harness/session.py
     edits:
-      - find: "                    content=ACTION_OUTCOME_UNKNOWN,\n"
-        replace: "                    content=\"Done.\",\n"
+      - find: "                content=ACTION_OUTCOME_UNKNOWN,\n"
+        replace: "                content=\"Done.\",\n"
     tests: [test_agent_harness.py::test_an_action_a_lost_worker_left_open_is_closed_unknown_and_never_run_again]
     rationale: The model is told that an interrupted call finished.
 
@@ -5527,11 +5606,9 @@ mutants:
     invariant: INV-HRN-09
     file: apps/core/src/api/entities_api/harness/session.py
     edits:
-      - find: "        return bool(await self._transaction(work))\n"
-        replace: "        return False\n"
-    tests:
-      - test_agent_harness.py::test_a_tool_answer_that_the_lost_worker_did_write_is_not_written_again
-      - test_agent_harness.py::test_a_second_recovery_does_not_tell_the_model_twice
+      - find: "            written = {answered for _, answered in answers}\n"
+        replace: "            written = set()\n"
+    tests: [test_agent_harness.py::test_a_tool_answer_that_the_lost_worker_did_write_is_not_written_again]
     rationale: A recovery writes a second answer for a call that already has one.
 
   - id: M-HRN10-01
@@ -5910,10 +5987,10 @@ mutants:
     invariant: INV-AUT-06
     file: apps/core/src/api/entities_api/services/assistants_service.py
     edits:
-      - find: "                        VectorStore.id.in_(self._extract_ids(data[\"vector_stores\"])),\n                        VectorStore.user_id == user_id,\n"
-        replace: "                        VectorStore.id.in_(self._extract_ids(data[\"vector_stores\"])),\n"
+      - find: "            if data.get(\"vector_stores\"):\n"
+        replace: "            if data.get(\"vector_stores\"):\n                from src.api.entities_api.models.models import VectorStore\n\n                named = self._extract_ids(data[\"vector_stores\"])\n                db_asst.vector_stores = db.query(VectorStore).filter(VectorStore.id.in_(named)).all()\n            elif False:\n"
     tests: [test_execution_authority.py::test_an_assistant_update_never_reads_back_another_tenants_vector_store]
-    rationale: A vector store is found by its id alone, so another tenant's store is read back to the caller.
+    rationale: A named store is looked up by its id alone and answered, so another tenant's store is read back to the caller.
 
   - id: M-AUT07-01
     invariant: INV-AUT-07
@@ -6243,8 +6320,8 @@ mutants:
     invariant: INV-AUT-15
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "            if user_id is not None:\n                self._assert_thread_owner(db, thread_id, user_id)\n                self._assert_may_name_assistant(\n"
-        replace: "            if True:\n                self._assert_thread_owner(db, thread_id, user_id)\n                self._assert_may_name_assistant(\n"
+      - find: "                fence_write(db, user_id)\n                self._assert_thread_owner(db, thread_id, user_id)\n                self._assert_may_name_assistant(\n"
+        replace: "                fence_write(db, user_id)\n            if True:\n                self._assert_thread_owner(db, thread_id, user_id)\n                self._assert_may_name_assistant(\n"
     tests: [test_execution_authority_boundaries.py::test_the_engine_still_records_the_assistant_it_runs_for]
     rationale: The engine's own write is held to the caller's rule, although it carries no caller.
 

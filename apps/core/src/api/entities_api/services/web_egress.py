@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from typing import Mapping, Optional
+from typing import Callable, Mapping, Optional
 from urllib.parse import urljoin
 
 import httpx
@@ -138,15 +138,23 @@ class PinnedWebEgress:
         url: str,
         headers: Optional[Mapping[str, str]] = None,
         body: Optional[bytes] = None,
+        per_hop: Optional[Callable[[str], Mapping[str, str]]] = None,
     ) -> EgressResponse:
-        """Fetch *url* under the policy, following redirects here; never return one."""
+        """Fetch *url* under the policy, following redirects here; never return one.
+
+        ``per_hop`` gives the headers that depend on where a request goes: it is asked again
+        for the address of every redirect.
+        """
         forwarded = {
             name: value
             for name, value in (headers or {}).items()
             if name.lower() not in _REQUEST_HEADERS_DROPPED
         }
         for _hop in range(MAX_REDIRECTS + 1):
-            response, location = await self._send(method, url, forwarded, body)
+            chosen = per_hop(url) if per_hop else {}
+            response, location = await self._send(
+                method, url, {**forwarded, **chosen}, body
+            )
             if location is None:
                 return response
             if response.status == 303 or (

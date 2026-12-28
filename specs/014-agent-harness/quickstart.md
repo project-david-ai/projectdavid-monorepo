@@ -7,9 +7,9 @@ the invariant suite is in [001 quickstart](../001-platform-baseline/quickstart.m
 
 ```bash
 cd tests/invariants
-python -m pytest test_agent_harness.py                 # 85 passed (58 functions), none expected to fail
+python -m pytest test_agent_harness.py                 # 90 passed (61 functions), none expected to fail
 python -m pytest test_registry.py                      # catalogue, tests, kill list and specs agree
-python mutation/run_kill_list.py --context harness     # 110 mutants, about 2.5 min with 3 jobs
+python mutation/run_kill_list.py --context harness     # 119 mutants (110 took about 2.5 min with 3 jobs)
 python mutation/run_kill_list.py --check               # fragments still match the code
 ```
 
@@ -89,8 +89,8 @@ python /app/src/api/entities_api/daemons/agent_run_recovery.py --older-than-seco
 
 It never closes a Run that is held, released to a client or younger than `--older-than-seconds`
 (default 3600, never below the stall window), and it rereads the lease under the Run's lock, so a
-worker that renews between the scan and the repair keeps its Run. Nothing schedules it
-([tasks.md](tasks.md) T020). Closing a Run closes its open Actions as failed with an unknown
+worker that renews between the scan and the repair keeps its Run. The API's container runs it
+with `--apply --serve`, a pass every `AGENT_RUN_RECOVERY_INTERVAL_SECONDS` (300; 0 makes none). Closing a Run closes its open Actions as failed with an unknown
 outcome: **no tool is run again**, so look at the effect of a call before repeating it.
 
 ## 5. Settings

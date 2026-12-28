@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import secrets
+from types import SimpleNamespace
+
 import pytest
 from projectdavid_common import ValidationInterface
-from projectdavid_orm import Assistant
+from pydantic import ValidationError
+from projectdavid_orm import Assistant, VectorStore
+from projectdavid_orm.enums import StatusEnum
+from sqlalchemy import text
 from src.api.entities_api.services.assistants_service import (
     PLAYGROUND_ASSISTANT_PREFIX,
     AssistantService,
+    SummaryFilters,
     playground_assistant_id,
 )
 from src.api.entities_api.services.mcp_tool_config import (
@@ -314,3 +321,138 @@ def test_auto_max_tokens_is_stored_as_null_and_a_cap_the_owner_sets_is_kept(
     assert _stored(db, playground.id).max_tokens == 4096
     assert set_cap(None).max_tokens is None
     assert _stored(db, playground.id).max_tokens is None
+
+
+# --- INV-AGT-06: an accepted update leaves the assistant readable ----------------------------
+
+
+@pytest.mark.invariant("INV-AGT-06")
+@pytest.mark.parametrize("field", sorted(validator.AssistantUpdate.model_fields))
+def test_no_update_field_set_to_null_leaves_an_assistant_unreadable(
+    db, make, service, field
+):
+    """GAP-152: one ``PUT {"temperature": null}`` answered 500 after the NULL was committed, and
+    from then on the assistant, its owner's whole list and every Run that read it failed."""
+    owner, shared = make.user(), make.user()
+    assistant = make.assistant(owner, shared_with=[shared])
+    before = (
+        assistant.name,
+        assistant.model,
+        assistant.temperature,
+        list(assistant.tool_configs),
+        len(assistant.users),
+    )
+    change = validator.AssistantUpdate(**{field: None})
+
+    status = http_status(service.update_assistant, assistant.id, change, owner.id)
+
+    assert status in (None, 422), field
+    stored = _stored(db, assistant.id)
+    if status == 422:
+        assert (
+            stored.name,
+            stored.model,
+            stored.temperature,
+            list(stored.tool_configs),
+            len(stored.users),
+        ) == before
+    read = service.retrieve_assistant(assistant.id, owner.id)
+    assert read.model and read.temperature is not None and read.tools
+    assert [a.id for a in service.list_assistants_by_user(owner.id)] == [assistant.id]
+    assert service.retrieve_assistant_internal(assistant.id).model
+    page = service.list_summaries(db, owner.id, SummaryFilters())
+    assert [a.id for a in page.items] == [assistant.id]
+
+
+@pytest.mark.invariant("INV-AGT-06")
+def test_a_null_that_an_earlier_update_stored_is_read_with_the_default(
+    db, make, service
+):
+    owner = make.user()
+    assistant = make.assistant(owner)
+    for column in ("model", "temperature", "top_p", "response_format", "max_turns"):
+        db.execute(
+            text(f"UPDATE assistants SET {column} = NULL WHERE id = :id"),
+            {"id": assistant.id},
+        )
+    db.commit()
+
+    read = service.retrieve_assistant(assistant.id, owner.id)
+
+    assert (
+        read.model,
+        read.temperature,
+        read.top_p,
+        read.response_format,
+        read.max_turns,
+    ) == ("", 1.0, 1.0, "auto", 1)
+    assert service.list_assistants_by_user(owner.id)[0].id == assistant.id
+
+
+# --- INV-AGT-07: an assistant route stores what it accepts, or refuses it -----------------------
+
+
+def _store(db, owner):
+    row = VectorStore(
+        id=f"vs_{secrets.token_hex(6)}",
+        name="store",
+        user_id=owner.id,
+        collection_name=f"col_{secrets.token_hex(6)}",
+        vector_size=8,
+        distance_metric="Cosine",
+        status=StatusEnum.active,
+        file_count=0,
+    )
+    db.add(row)
+    db.commit()
+    return row
+
+
+@pytest.mark.invariant("INV-AGT-07")
+@pytest.mark.parametrize(
+    "field, value",
+    [("webhook_url", "https://example.invalid/hook"), ("webhook_secret", "s" * 16)],
+)
+def test_no_webhook_is_accepted_and_dropped(db, make, service, field, value):
+    """GAP-156: both schemas took a webhook that no column held; an update even answered it
+    back."""
+    for schema in (validator.AssistantCreate, validator.AssistantUpdate):
+        with pytest.raises(ValidationError):
+            schema(name="a", model="m", **{field: value})
+    # the schema of an older release of the shared package has the fields: Core refuses them
+    owner = make.user()
+    assistant = make.assistant(owner)
+    old_create = validator.AssistantCreate(name="a", model="m")
+    old_create.__dict__[field] = value
+    old_update = SimpleNamespace(model_dump=lambda **kwargs: {field: value})
+    assert http_status(service.create_assistant, old_create, owner.id) == 422
+    status = http_status(service.update_assistant, assistant.id, old_update, owner.id)
+    assert status == 422
+    assert db.query(Assistant).count() == 1
+
+
+@pytest.mark.invariant("INV-AGT-07")
+def test_a_share_list_is_taken_whole_or_not_at_all(db, make, service):
+    """A mistyped id removed every share that the list was meant to keep, without a word."""
+    owner, shared = make.user(), make.user()
+    assistant = make.assistant(owner, shared_with=[shared])
+
+    change = validator.AssistantUpdate(users=[shared.id, "user_mistyped"])
+    assert http_status(service.update_assistant, assistant.id, change, owner.id) == 422
+    assert [u.id for u in _stored(db, assistant.id).users] == [shared.id]
+    # the same id twice is one share
+    twice = validator.AssistantUpdate(users=[shared.id, shared.id])
+    service.update_assistant(assistant.id, twice, owner.id)
+    assert [u.id for u in _stored(db, assistant.id).users] == [shared.id]
+
+
+@pytest.mark.invariant("INV-AGT-07")
+def test_a_store_list_is_refused_and_never_dropped(db, make, service):
+    """The answer of an update listed the caller's stores as attached; nothing held them."""
+    owner = make.user()
+    assistant = make.assistant(owner)
+    mine = _store(db, owner)
+    change = validator.AssistantUpdate(name="renamed", vector_stores=[mine.id])
+
+    assert http_status(service.update_assistant, assistant.id, change, owner.id) == 422
+    assert _stored(db, assistant.id).name == "assistant"

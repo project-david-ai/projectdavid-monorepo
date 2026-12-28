@@ -102,11 +102,13 @@ provided** cell is a property of a development runtime and no longer a registere
   (T026). The service and runsc run as an unprivileged user, and the container reaches only the API
   (INV-SBX-11), so an escape from gVisor lands in a container with nothing but the sandbox's own
   settings and one neighbour. INV-SBX-09 pins the settings and forbids anything wider (privileged,
-  host namespaces, the engine socket, an added capability or device); profiles derived from
-  Docker's defaults in place of the two `unconfined` settings are T024.
+  host namespaces, the engine socket, another capability or a device). Every capability of
+  Docker's is dropped but DAC_OVERRIDE, KILL, SETGID and SETUID, which the image's supervisor, the
+  one process that runs as root, uses to run the service as its user (2026-12-27, measured);
+  profiles derived from Docker's defaults in place of the two `unconfined` settings are T024.
 - **R4 A detached process under `none`.** A background process that detaches from the program
-  survives the end of an execution under `none` (measured). Firejail holds the execution until its
-  idle timeout and then kills the group; gVisor tears everything down. The remedy is to stop using
+  survives the end of an execution under `none` (measured). Firejail holds the execution until the
+  wall-time limit and then kills the group; gVisor tears everything down. The remedy is to stop using
   `none` outside development; adding a kill after the leader is reaped would race with pid reuse
   (D11).
 - **R5 The unsafe runtimes remain selectable behind the acknowledgement.** `none` and Firejail share
@@ -122,14 +124,15 @@ provided** cell is a property of a development runtime and no longer a registere
 - **R6 The computer shell has no network and no elevated mode.** Since 2026-12-18 it runs one
   `bash` per session through the runtime (INV-SBX-10; GAP-48 closed), and its own Firejail call,
   its network filter and `sudo` are gone. Commands that download fail until the coding agent's
-  egress allow-list exists (T028), and a viewer outside the stack needs a route through the API or
-  the reverse proxy (T030). Under the unsafe runtimes the shell has what generated code has there
+  egress allow-list exists (T028), and a viewer watches through the API's relay, which asks the
+  sandbox for the viewer's role only (INV-SBX-18). Under the unsafe runtimes the shell has what generated code has there
   (T20).
-- **R13 The sandbox's one credential is an admin key.** The service calls the API's internal sandbox
-  routes with `ADMIN_API_KEY`, and those routes accept an admin key, so a process that escaped
-  gVisor in the container could use it against the API, the one service it reaches. The code in the
-  sandbox never sees it (INV-SBX-01). A credential that the API accepts for those routes alone is
-  T027.
+- **R13 What the sandbox's one credential opens.** `SANDBOX_SERVICE_KEY` opens the API's internal
+  sandbox routes and no other (INV-SBX-17): a process that escaped gVisor in the container could
+  admit a session for a signed token it holds, report coding events and store files as any owner it
+  names, and nothing more. The code in the sandbox never sees the key (INV-SBX-01). A deployment
+  whose own compose file passes `ADMIN_API_KEY` instead holds a key that opens every route until
+  its operator replaces it; the doctor reports it.
 - **R14 The network boundary depends on the engine.** The isolated gateway mode needs Docker Engine
   28.0 or later: with `internal: true` alone, a container still reached the host's own services
   through its bridge's address (measured on Docker Engine 29). The migration plan makes the engine
@@ -142,16 +145,18 @@ provided** cell is a property of a development runtime and no longer a registere
   applies section 9.2 of the migration plan, and a tool that upgrades by image pins only, as the
   governed Core deployment does, never applies it. Until then T21 stays open there, although the
   shell itself moves into the runtime with the new image (T20). The checks of section 9.3 tell
-  whether a deployment has the boundary; T031 and T032 would put them into the upgrade and the
-  doctor.
+  whether a deployment has the boundary, and the sandbox's doctor reports it from inside the
+  container (T032); T031 would put the check into the upgrade.
 - **R7 The agent runtime around the sandbox.** Code that runs inside an AgentCore microVM can reach
   the execution role's credentials and, on instances, share a filesystem with other agents
   ([architecture-note.md](architecture-note.md)). The sandbox layer is what keeps model-written
   code from using that reach; it is not replaced by the microVM.
 - **R8 Side channels** (timing, shared caches) between tenants on one host are not addressed.
 - **R9 The regex blocklist** in the handler is not a control (D10).
-- **R10 Rate and abuse.** How many executions a tenant may start, and what they may cost, is an
-  application-level policy outside this context.
+- **R10 Rate and abuse.** What one tenant holds at a time is bounded (programs, computer shells and
+  saved run workspaces; INV-SBX-16). How many executions a tenant may start over time, and what they
+  may cost, is an application-level policy outside this context, and the bounds are per tenant, not
+  for the host as a whole.
 - **Unverified here:** what the production sandbox container runs today and what its host allows
   (T021), and whether a deployment with a compose file of its own has the boundary of INV-SBX-11
   (T029); aarch64; SELinux hosts; rootless Docker; Docker Desktop; kernels and Docker versions other

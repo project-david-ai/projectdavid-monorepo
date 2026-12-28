@@ -6,9 +6,10 @@
 
 **Status**: Implemented. An Assistant that has Agent Mode on gets a harness around every Run that it
 starts: one worker at a time, a record of every step, a checkpoint at every turn boundary, a way to
-stop that works from any process, and an explicit end. Ordinary chat is not changed. All four gaps of
-this context are closed (GAP-27 to GAP-30). The decisions that belong to the maintainer are listed
-in [research.md](research.md).
+stop that works from any process, and an explicit end. Ordinary chat is not changed. All eleven
+registered gaps of this context are closed (GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73, GAP-74,
+GAP-121, and GAP-208 and GAP-209, which a second reading of the code found on 2026-12-26).
+The decisions that belong to the maintainer are listed in [research.md](research.md).
 
 **Input**: The feature request "Project David Agent Harness" (from the short-term deliverable "Agent
 Mode MVP" of 2026-12-04; priority high; target repository `projectdavid-core`, which is `apps/core`
@@ -31,7 +32,7 @@ Run's and an Action's status, and reuses the execution ledger. Its rules are the
 `INV-HRN-01` to `INV-HRN-10` and the process invariant `PI-15` in
 [contracts/invariants.md](contracts/invariants.md), proved by `tests/invariants/test_agent_harness.py`
 (offline, in every CI run). Where the code does not keep a rule the rule still stands, and the
-shortfall is a registered gap; none is open.
+shortfall is a registered gap or, until it is registered, a task; no registered gap is open.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -206,7 +207,9 @@ second_recovery or did_write or between_the_scan"`.
    call takes the Run over, **Then** each is closed as failed with the result `{"outcome":
    "unknown"}`, the thread gets one tool message in fixed words for each call that has no answer,
    the ledger records each as unresolved with the reason `outcome_unknown`, and no tool runs again
-   (INV-HRN-09; GAP-28 closed).
+   (INV-HRN-09; GAP-28 closed). The same holds for a call of the lost worker's reply that had no
+   Action yet, one whose Action had ended before its answer was written, and one that an earlier
+   takeover left because it stopped between its writes (GAP-208 closed).
 8. **Given** an Action whose tool the client runs and that still waits for it, or a call whose answer
    the lost worker had already written, **When** the Run is taken over, **Then** the first is left
    alone and the second gets no second message (INV-HRN-09).
@@ -267,8 +270,9 @@ only has to be shown, safely.
   leaves it alone, and only a Run that ends without completing closes it.
 - **A Run that completes while an Action still waits for a client.** Completion is the engine's own
   verdict: it changes no Action (research.md, M9) and ends the attempt.
-- **The model route that leaves the loop.** `deepseek-ai/deepseek-flash` is streamed outside the
-  engine with tools disabled; Agent Mode does not apply to it (research.md, M2).
+- **No model route leaves the loop.** `deepseek-ai/deepseek-flash` was streamed outside the engine
+  with tools disabled. It could not be built (005 T066) and is not served since 2026-12-26, so every
+  Run is executed by the engine (research.md, M2).
 - **Delegated Runs.** The Run of a research worker is part of its parent's execution; it gets no
   session and the harness records nothing for it.
 - **The calls of an Agent Mode Run are accounted under the attempt's actor.** The engine binds the
@@ -303,6 +307,16 @@ only has to be shown, safely.
   an explore call's Action, the harness's Action hook writes a `coding_explore_finished` event of
   the attempt with counts and the outcome. The harness still adds no table, no status, no queue
   and no process: an explorer is an ordinary Run that the same engine runs (016: INV-COD-28).
+
+- **What a takeover answers.** A takeover answers from the replies of the Run, not only from the
+  Actions that are still open: every call that no later tool message answers gets the fixed words,
+  where "later" means after the last reply that asked for the call's id, since some providers use
+  an id again. A call that waits for its client is not answered, and a second takeover writes
+  nothing twice (INV-HRN-09; GAP-208 closed).
+- **A recovery scan over many waiting Runs.** An attempt handed back to a client waits with no time
+  limit, so such attempts become the oldest of all. The scan leaves them out in its query and counts
+  its `--limit` over the stalled Runs only, so they cannot hide a lost worker (INV-HRN-05; GAP-209
+  closed).
 
 ## Requirements *(mandatory)*
 
@@ -342,8 +356,9 @@ only has to be shown, safely.
   a newer one exists; an engine that cannot open its session MUST NOT execute the Run; the recovery
   program MUST reread the lease under the Run's lock. Invariant: INV-HRN-08 (GAP-28 closed).
 - **FR-009** (no replay): What a lost worker left open MUST be closed as an unknown outcome and told to
-  the model once, and no tool MUST run again; an Action that waits for the client MUST be left alone.
-  Invariant: INV-HRN-09 (GAP-28 closed).
+  the model once, for every call of the Run that no tool message answers, and no tool MUST run again;
+  an Action that waits for the client MUST be left alone. Invariant: INV-HRN-09 (GAP-28, GAP-208
+  closed).
 - **FR-010** (progress): The progress of an Agent Mode Run MUST be readable by its owner and MUST carry
   no content. Invariant: INV-HRN-10.
 - **FR-011** (one transaction): Whichever process ends an Agent Mode Run, its status, its open
@@ -351,6 +366,10 @@ only has to be shown, safely.
 - **FR-012** (compatibility): The Run, Action and ledger routes, the SDK and the status vocabulary
   MUST be unchanged. Proved by the existing suites (INV-RUN-01 to 07, INV-LED-01 to 08, PI-11) and by
   INV-HRN-01 and INV-HRN-02, not by a rule of this context alone.
+- **FR-013** (release and close): Before a session hands the Run back or closes, its heartbeat MUST
+  be stopped and a renewal that is under way MUST be waited for, so that no renewal follows a release;
+  a close that is itself cancelled MUST NOT cancel the renewal. Invariant: INV-HRN-08. From `dev` at
+  e0e16e4 (c8effec).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -369,12 +388,12 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All eleven invariants of the context (`INV-HRN-01` to `INV-HRN-10`, `PI-15`) are proved
-  by at least one test (73 test functions, 177 cases, 73 of them on a MySQL server, none an expected
+  by at least one test (85 test functions, 193 cases, 73 of them on a MySQL server, none an expected
   failure); checked by `test_registry.py`.
-- **SC-002**: All 110 required harness mutants are killed, as an unprivileged user as in CI; checked
-  by `python mutation/run_kill_list.py --context harness`.
+- **SC-002**: All 119 required harness mutants are killed, as an unprivileged user as in CI; checked
+  by `python mutation/run_kill_list.py --context harness` (CI runs the kill list nightly).
 - **SC-003**: GAP-27 (high), GAP-28 (high), GAP-29 (medium) and GAP-30 (medium), and what was found
-  later (GAP-65, GAP-73 and GAP-74, high, and GAP-71 and GAP-121, medium), are closed with regression tests and
+  later (GAP-65, GAP-73 and GAP-74, high, and GAP-71 and GAP-121, medium), and GAP-208 and GAP-209 (medium), are closed with regression tests and
   required mutants; no gap of the context is open and none is encoded as a strict expected failure.
 - **SC-004**: Ordinary chat is the same: every other test of the invariant suite (run as a whole,
   including the rest of the context suites) passes unchanged, and so do the Core unit tests. Four

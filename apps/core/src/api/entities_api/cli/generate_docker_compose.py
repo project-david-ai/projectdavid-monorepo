@@ -19,14 +19,16 @@ services:
     container_name: my_mysql_cosmic_catalyst
     restart: always
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set it in .env}
       MYSQL_DATABASE: entities_db
       MYSQL_USER: api_user
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set it in .env}
     volumes:
       - mysql_data:/var/lib/mysql
+    # Every data store is published to this host only and asks for a credential of the
+    # deployment. From another machine, reach it through an SSH tunnel or a private network.
     ports:
-      - "3307:3306"
+      - "127.0.0.1:3307:3306"
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       interval: 10s
@@ -40,14 +42,15 @@ services:
     container_name: qdrant_server
     restart: always
     ports:
-      - "6333:6333"
-      - "6334:6334"
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
     volumes:
       - qdrant_storage:/qdrant/storage
     environment:
       QDRANT__STORAGE__STORAGE_PATH: "/qdrant/storage"
       QDRANT__SERVICE__GRPC_PORT: "6334"
       QDRANT__LOG_LEVEL: "INFO"
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?Set it in .env}
     networks:
       - my_custom_network
 
@@ -55,8 +58,9 @@ services:
     image: redis:7
     container_name: redis
     restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Set it in .env}"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     networks:
@@ -130,8 +134,8 @@ services:
     environment:
       - COLLECTOR_OTLP_ENABLED=true
     ports:
-      - "16686:16686"
-      - "14250:14250"
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:14250:14250"
     networks:
       - my_custom_network
 
@@ -143,8 +147,8 @@ services:
     volumes:
       - ./docker/otel/otel-config.yaml:/etc/otel-config.yaml
     ports:
-      - "4317:4317"
-      - "4318:4318"
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
     depends_on:
       - jaeger
     networks:
@@ -159,7 +163,7 @@ services:
     restart: unless-stopped
     profiles: ["ai"]
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama_data:/root/.ollama
     networks:
@@ -176,18 +180,34 @@ services:
     container_name: training_api
     restart: unless-stopped
     profiles: ["training"]
-    env_file:
-      - .env
     environment:
       - DATABASE_URL=${DATABASE_URL}
-      - SECRET_KEY=${SECRET_KEY}
-      - DEFAULT_SECRET_KEY=${DEFAULT_SECRET_KEY}
-      - REDIS_URL=redis://redis:6379/0
-      - ASSISTANTS_BASE_URL=http://api:9000
-      - WORKER_API_KEY=${ADMIN_API_KEY}
-      - SANDBOX_AUTH_SECRET=${SANDBOX_AUTH_SECRET}
-      - PROJECT_DAVID_CREDENTIAL_KEY=${PROJECT_DAVID_CREDENTIAL_KEY}
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - SHARED_PATH=/mnt/training_data
+      # The storage settings that this service reads, from .env where it sets them.
+      - STORAGE_BACKEND
+      - STORAGE_LOCAL_ROOT
+      - STORAGE_S3_BUCKET
+      - STORAGE_S3_REGION
+      - STORAGE_S3_PREFIX
+      - STORAGE_S3_ENDPOINT_URL
+      - STORAGE_S3_ALLOW_INSECURE_ENDPOINT
+      - STORAGE_S3_KMS_KEY_ID
+      - STORAGE_S3_HARD_DELETE_VERSIONS
+      - STORAGE_S3_MAX_ATTEMPTS
+      - STORAGE_S3_CONNECT_TIMEOUT
+      - STORAGE_S3_READ_TIMEOUT
+      - SMBCLIENT_SERVER
+      - SMBCLIENT_SHARE
+      - SMBCLIENT_USERNAME
+      - SMBCLIENT_PASSWORD
+      - SMBCLIENT_PORT
+      # Optional settings of job and deployment requests, from .env where it sets them.
+      - DEFAULT_NODE_ID
+      - INFERENCE_POLL_INTERVAL
+      - SCRATCH_PATH
+      - MIN_SAMBA_FREE_GB
+      - MIN_SCRATCH_FREE_GB
       - PYTHONUNBUFFERED=1
     ports:
       - "9001:9001"
@@ -220,10 +240,28 @@ services:
               count: all
               capabilities: [gpu]
     environment:
-      - REDIS_URL=redis://redis:6379/0
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - SHARED_PATH=/mnt/training_data
       - HF_CACHE_PATH=/root/.cache/huggingface
       - DATABASE_URL=${DATABASE_URL}
+      # The storage settings that this service reads, from .env where it sets them.
+      - STORAGE_BACKEND
+      - STORAGE_LOCAL_ROOT
+      - STORAGE_S3_BUCKET
+      - STORAGE_S3_REGION
+      - STORAGE_S3_PREFIX
+      - STORAGE_S3_ENDPOINT_URL
+      - STORAGE_S3_ALLOW_INSECURE_ENDPOINT
+      - STORAGE_S3_KMS_KEY_ID
+      - STORAGE_S3_HARD_DELETE_VERSIONS
+      - STORAGE_S3_MAX_ATTEMPTS
+      - STORAGE_S3_CONNECT_TIMEOUT
+      - STORAGE_S3_READ_TIMEOUT
+      - SMBCLIENT_SERVER
+      - SMBCLIENT_SHARE
+      - SMBCLIENT_USERNAME
+      - SMBCLIENT_PASSWORD
+      - SMBCLIENT_PORT
       - NODE_ID=${NODE_ID:-}
       - PYTHONUNBUFFERED=1
       - NVIDIA_VISIBLE_DEVICES=all
@@ -254,11 +292,6 @@ services:
     container_name: inference_worker
     restart: unless-stopped
     profiles: ["training"]
-    cap_add:
-      - NET_ADMIN
-      - SYS_MODULE
-    devices:
-      - /dev/net/tun
     deploy:
       resources:
         reservations:
@@ -281,9 +314,12 @@ services:
       - HF_TOKEN=${HF_TOKEN:-}
       - HF_HUB_OFFLINE=0
     ports:
-      - "8002:8000"
-      - "8265:8265"
-      - "10001:10001"
+      # Ray and Ray Serve ask their callers for no credential: this host only. To
+      # reach the Ray client port over a private network, name that interface's
+      # address in RAY_BIND_ADDRESS.
+      - "127.0.0.1:8002:8000"
+      - "127.0.0.1:8265:8265"
+      - "${RAY_BIND_ADDRESS:-127.0.0.1}:10001:10001"
     volumes:
       - ${SHARED_PATH:-./shared_data}:/mnt/training_data
       - ${HF_CACHE_PATH}:/root/.cache/huggingface
@@ -305,10 +341,11 @@ services:
       - DATABASE_URL=${DATABASE_URL}
       - SANDBOX_SERVER_URL=http://sandbox:8000
       - QDRANT_URL=http://qdrant:6333
+      - QDRANT_API_KEY=${QDRANT_API_KEY:?Set it in .env}
       - INGESTION_EMBEDDING_MODEL=microsoft/harrier-oss-v1-0.6b@f9b9dc8d367d443f2479d27aa5d8d2850c0774ee
       - INGESTION_QUERY_URL=http://ingestion-worker:9011
       - INGESTION_QUERY_TOKEN=${INGESTION_QUERY_TOKEN:?Generate the internal ingestion token}
-      - REDIS_URL=redis://redis:6379/0
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - BROWSER_WS_ENDPOINT=ws://browser:3000
       - DEFAULT_SECRET_KEY=${DEFAULT_SECRET_KEY}
       - SEARXNG_URL=http://searxng:8080
@@ -378,6 +415,7 @@ services:
     environment:
       - DATABASE_URL=${DATABASE_URL}
       - QDRANT_URL=http://qdrant:6333
+      - QDRANT_API_KEY=${QDRANT_API_KEY:?Set it in .env}
       - SMBCLIENT_SERVER=${SMBCLIENT_SERVER:-samba}
       - SMBCLIENT_SHARE=${SMBCLIENT_SHARE:-cosmic_share}
       - SMBCLIENT_USERNAME=${SMBCLIENT_USERNAME:-samba_user}
@@ -431,8 +469,17 @@ services:
       dockerfile: docker/sandbox/Dockerfile
     container_name: sandbox_api
     restart: always
-    # What gVisor, the default runtime, needs from the container and nothing more: no added
-    # capability and no device (measured, specs/013-execution-sandbox; INV-SBX-09).
+    # What gVisor, the default runtime, needs from the container and nothing more (measured,
+    # specs/013-execution-sandbox; INV-SBX-09): Docker's seccomp and AppArmor profiles off, no
+    # device, and of Docker's capabilities only the four that the image's supervisor, which
+    # runs as root, uses to run the service as its unprivileged user.
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+      - KILL
+      - SETGID
+      - SETUID
     security_opt:
       - seccomp:unconfined
       - apparmor:unconfined
@@ -451,9 +498,11 @@ services:
       - coding_git:/run/coding-git:ro
     # Only the names that the sandbox service reads, never the whole .env (INV-SBX-11). A name
     # with no value takes it from .env or the shell, and stays unset when neither has it.
-    # ADMIN_API_KEY is the one credential: the service calls the API's internal routes with it.
+    # SANDBOX_SERVICE_KEY is the one credential: the API accepts it for its internal sandbox
+    # routes and nothing else (INV-SBX-17). The setup tools write it into .env; a .env that
+    # you keep by hand needs it (openssl rand -hex 32).
     environment:
-      - ADMIN_API_KEY
+      - SANDBOX_SERVICE_KEY
       - SANDBOX_API_BASE_URL
       - SANDBOX_RUNTIME
       - SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE
@@ -473,6 +522,10 @@ services:
       - SANDBOX_LIMIT_TMP_MB
       - SANDBOX_LIMIT_WORKSPACE_MB
       - SANDBOX_LIMIT_OUTPUT_MB
+      # What one account may hold at a time (spec 013 FR-019): each has a default.
+      - SANDBOX_EXECUTIONS_PER_OWNER
+      - SANDBOX_SHELLS_PER_OWNER
+      - SANDBOX_RUN_WORKSPACE_BYTES_PER_OWNER
       # Coding sessions (spec 016): every one has a bounded default.
       - CODING_ENVIRONMENTS
       - CODING_WORKSPACE_ROOT
@@ -683,12 +736,12 @@ services:
       - USERID=1000
       - GROUPID=1000
       - TZ=UTC
-      - USER=samba_user;${SMBCLIENT_PASSWORD}
+      - USER=samba_user;${SMBCLIENT_PASSWORD:?Set it in .env}
       - SHARE=cosmic_share;/samba/share;yes;no;no;samba_user
       - "GLOBAL=server min protocol = NT1"
     ports:
-      - "1139:139"
-      - "1445:445"
+      - "127.0.0.1:1139:139"
+      - "127.0.0.1:1445:445"
     volumes:
       - ${SHARED_PATH}:/samba/share
     networks:

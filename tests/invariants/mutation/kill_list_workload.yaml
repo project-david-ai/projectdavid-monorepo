@@ -281,7 +281,7 @@ mutants:
     invariant: INV-WLD-05
     file: apps/core/src/api/entities_api/services/user_service.py
     edits:
-      - find: "                    if not purge_through_service(backend, path):\n                        backend.delete(path, missing_ok=True)\n"
+      - find: "                    if not purge_through_service(backend, path):\n                        erase_object(backend, path)\n"
         replace: "                    backend.delete(path, missing_ok=True)\n"
     tests: [test_workload_identity.py::test_account_erasure_stops_while_a_version_may_remain]
     rationale: "Account erasure reports success and keeps every version of the user's files."

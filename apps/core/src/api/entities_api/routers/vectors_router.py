@@ -87,6 +87,14 @@ router = APIRouter()
 log = UtilsInterface.LoggingUtility()
 
 
+RECORD_EXISTS = "A file with this id is already recorded in the store."
+
+
+def max_stores_per_owner() -> int:
+    value = os.getenv("VECTOR_STORE_MAX_PER_OWNER", "").strip()
+    return int(value) if value.isdigit() and int(value) > 0 else 100
+
+
 @lru_cache(maxsize=1)
 def get_vector_runtime():
     return VectorStoreManager()
@@ -123,12 +131,12 @@ def _storage_call(operation, *args, **kwargs):
 
 
 def _require_store_access(
-    store_id: str, db: Session, auth_key: ApiKeyModel, service: VectorStoreDBService
+    store_id: str, auth_key: ApiKeyModel, service: VectorStoreDBService
 ):
+    # Its owner only: an administrator manages accounts and settings, and reads or changes
+    # what an owner stored with that owner's key (constitution I).
     store = service.get_vector_store_by_id(store_id)
-    if not store or (
-        store.user_id != auth_key.user_id and not _is_admin(auth_key.user_id, db)
-    ):
+    if not store or store.user_id != auth_key.user_id:
         raise HTTPException(status_code=404, detail="Vector store not found.")
     if store.status == ValidationInterface.StatusEnum.deleted:
         raise HTTPException(status_code=404, detail="Vector store not found.")
@@ -140,6 +148,40 @@ def _lock_store_for_write(db, store, store_id):
     if locked.collection_name != store.collection_name:
         raise HTTPException(status_code=404, detail="Vector store not found.")
     return locked
+
+
+def _store_id(owner_id: str, named: str) -> str:
+    """The id of a new store is the server's, made of its owner and the name that the caller sent.
+
+    Two owners who send the same name get two stores, so no answer says that another tenant
+    has it (GAP-188); the owner who sends it again, a retried create, is told that it exists.
+    """
+    return "vect_" + hashlib.sha256(f"{owner_id}\0{named}".encode()).hexdigest()[:32]
+
+
+def _record_id(store_id: str, named: str) -> str:
+    """The same for the record of a raw file, within its store."""
+    return "vsf_" + hashlib.sha256(f"{store_id}\0{named}".encode()).hexdigest()[:32]
+
+
+def _named_record(db: Session, store_id: str, named: str) -> str:
+    """The record that a path means: that id, else the raw file that the caller named so."""
+    literal = select(VectorStoreFile.id).where(
+        VectorStoreFile.id == named, VectorStoreFile.vector_store_id == store_id
+    )
+    if db.execute(literal).first() is not None:
+        return named
+    return _record_id(store_id, named)
+
+
+def _refuse_a_kept_record(db: Session, store_id: str, named: str) -> None:
+    """409 where the store has that record already. The caller holds the store's lock."""
+    kept = select(VectorStoreFile.id).where(
+        VectorStoreFile.vector_store_id == store_id,
+        VectorStoreFile.id.in_((named, _record_id(store_id, named))),
+    )
+    if db.execute(kept.with_for_update()).first() is not None:
+        raise HTTPException(status_code=409, detail=RECORD_EXISTS)
 
 
 # ── Vector Store CRUD ─────────────────────────────────────────────────────────
@@ -175,8 +217,7 @@ def create_vector_store(
         )
 
     log.info(
-        "Create vector-store %s  owner=%s  requested_by=%s",
-        data.shared_id,
+        "Create vector-store  owner=%s  requested_by=%s",
         owner_id,
         auth_key.user_id,
     )
@@ -190,11 +231,22 @@ def create_vector_store(
         data.distance_metric,
     )
     service = VectorStoreDBService(db)
-    if service.get_vector_store_by_id(data.shared_id) is not None:
+    store_id = _store_id(owner_id, data.shared_id)
+    # A store that was made under the name itself counts for its own owner only.
+    kept = service.get_vector_store_by_id(data.shared_id)
+    if (kept is not None and kept.user_id == owner_id) or (
+        service.get_vector_store_by_id(store_id) is not None
+    ):
         raise HTTPException(status_code=409, detail="Vector store already exists.")
+    # Each store is a collection of the vector database (specs/008-knowledge, FR-017).
+    if service.count_stores(owner_id) >= max_stores_per_owner():
+        raise HTTPException(
+            status_code=409,
+            detail="Vector store limit reached: delete a vector store first.",
+        )
     runtime = get_vector_runtime()
     collection_name = new_collection_name()
-    log.info("Allocating collection %s for store %s", collection_name, data.shared_id)
+    log.info("Allocating collection %s for store %s", collection_name, store_id)
     _storage_call(
         runtime.create_store,
         store_name=collection_name,
@@ -203,7 +255,7 @@ def create_vector_store(
     )
     try:
         return service.create_vector_store(
-            shared_id=data.shared_id,
+            shared_id=store_id,
             name=data.name,
             user_id=owner_id,
             vector_size=data.vector_size,
@@ -274,9 +326,7 @@ def get_vector_store_by_collection(
 ):
     service = VectorStoreDBService(db)
     store = service.get_vector_store_by_collection_name(name)
-    if not store or (
-        store.user_id != auth_key.user_id and not _is_admin(auth_key.user_id, db)
-    ):
+    if not store or store.user_id != auth_key.user_id:
         raise HTTPException(status_code=404, detail="Collection not found.")
     if store.status == ValidationInterface.StatusEnum.deleted:
         raise HTTPException(status_code=404, detail="Vector store not found.")
@@ -294,9 +344,7 @@ def get_vector_store(
 ):
     service = VectorStoreDBService(db)
     store = service.get_vector_store_by_id(vector_store_id)
-    if not store or (
-        store.user_id != auth_key.user_id and not _is_admin(auth_key.user_id, db)
-    ):
+    if not store or store.user_id != auth_key.user_id:
         raise HTTPException(status_code=404, detail="Vector store not found.")
     if store.status == ValidationInterface.StatusEnum.deleted:
         raise HTTPException(status_code=404, detail="Vector store not found.")
@@ -310,8 +358,9 @@ def get_vector_store(
     description=(
         "Deletes a vector store.\n\n"
         "- **Soft-delete** (default, `permanent=false`) → stamps `deleted_at` and sets "
-        "`status=deleted`. The DB record and Qdrant collection are preserved and can be "
-        "restored. The store becomes invisible to all normal read/write paths immediately.\n\n"
+        "`status=deleted`. The store becomes invisible to all normal read/write paths "
+        "immediately. No route restores it: its record and Qdrant collection are destroyed "
+        "after a grace period (48 hours by default).\n\n"
         "- **Hard-delete** (`permanent=true`) → permanently destroys the DB record and the "
         "backing Qdrant collection. Irreversible deletion intent is committed before "
         "collection cleanup; failed cleanup is retried against the hidden store."
@@ -334,9 +383,7 @@ def delete_vector_store(
     )
     service = VectorStoreDBService(db)
     store = service.get_vector_store_by_id(vector_store_id)
-    if not store or (
-        store.user_id != auth_key.user_id and not _is_admin(auth_key.user_id, db)
-    ):
+    if not store or store.user_id != auth_key.user_id:
         raise HTTPException(status_code=404, detail="Vector store not found.")
 
     def remove_collection(name):
@@ -392,7 +439,7 @@ def add_file(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
-    store = _require_store_access(vector_store_id, db, auth_key, service)
+    store = _require_store_access(vector_store_id, auth_key, service)
     if isinstance(file_data, NativeAttachmentCreate):
         try:
             result = _storage_call(
@@ -413,9 +460,10 @@ def add_file(
         raise HTTPException(
             status_code=409, detail="Native stores require uploaded source attachments."
         )
+    _refuse_a_kept_record(db, vector_store_id, file_data.file_id)
     return service.create_vector_store_file(
         vector_store_id=vector_store_id,
-        file_id=file_data.file_id,
+        file_id=_record_id(vector_store_id, file_data.file_id),
         file_name=file_data.file_name,
         file_path=file_data.file_path,
         status=file_data.status or ValidationInterface.StatusEnum.completed,
@@ -433,7 +481,7 @@ def list_files(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
-    store = _require_store_access(vector_store_id, db, auth_key, service)
+    store = _require_store_access(vector_store_id, auth_key, service)
     return _storage_call(
         read_attachments,
         db,
@@ -452,15 +500,13 @@ def get_file(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    store = _require_store_access(
-        vector_store_id, db, auth_key, VectorStoreDBService(db)
-    )
+    store = _require_store_access(vector_store_id, auth_key, VectorStoreDBService(db))
     return _storage_call(
         read_attachments,
         db,
         store.user_id,
         vector_store_id,
-        association_id=file_id,
+        association_id=_named_record(db, vector_store_id, file_id),
         collection_name=store.collection_name,
     )
 
@@ -476,7 +522,7 @@ def delete_file(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
-    store = _require_store_access(vector_store_id, db, auth_key, service)
+    store = _require_store_access(vector_store_id, auth_key, service)
     # Managed attachments must be detached by association ID. Metered raw
     # points become invisible when their SQL rows and events commit.
     locked_store = _lock_store_for_write(db, store, vector_store_id)
@@ -540,9 +586,7 @@ def detach_native_file(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Hide a managed attachment; retain its source and cleanup locator."""
-    store = _require_store_access(
-        vector_store_id, db, auth_key, VectorStoreDBService(db)
-    )
+    store = _require_store_access(vector_store_id, auth_key, VectorStoreDBService(db))
     detached = _storage_call(
         detach_association, db, store.user_id, vector_store_id, file_id
     )
@@ -563,7 +607,7 @@ def update_file_status(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
-    store = _require_store_access(vector_store_id, db, auth_key, service)
+    store = _require_store_access(vector_store_id, auth_key, service)
     # Serialize the legacy status mutation with native ingestion admission and
     # claims. Native association status belongs exclusively to the lifecycle.
     require_mutable_user(db, store.user_id)
@@ -582,6 +626,7 @@ def update_file_status(
         or locked_store.status == StoreStatus.deleted
     ):
         raise HTTPException(status_code=404, detail="Vector store not found.")
+    file_id = _named_record(db, vector_store_id, file_id)
     row = db.execute(
         select(VectorStoreFile)
         .where(
@@ -608,7 +653,7 @@ def _replay_raw_upload(data, store_id, receipt):
     record = None
     if data.file:
         record = ValidationInterface.VectorStoreFileRead(
-            id=data.file.file_id,
+            id=_record_id(store_id, data.file.file_id),
             vector_store_id=store_id,
             file_name=data.file.file_name,
             file_path=data.file.file_path,
@@ -638,7 +683,7 @@ def upsert_vectors(
     ] = None,
 ):
     service = VectorStoreDBService(db)
-    store = _require_store_access(vector_store_id, db, auth_key, service)
+    store = _require_store_access(vector_store_id, auth_key, service)
     store = _lock_store_for_write(db, store, vector_store_id)
     if getattr(store, "embedding_model", None) is not None:
         raise HTTPException(
@@ -662,6 +707,8 @@ def upsert_vectors(
                     detail="Idempotency-Key already used for a different upload.",
                 )
             return _replay_raw_upload(data, store.id, receipt)
+    if data.file is not None:  # before any point is written
+        _refuse_a_kept_record(db, store.id, data.file.file_id)
     enrolled = _storage_call(
         require_metered, db, store.user_id, shadow=shadow, count=len(data.vectors)
     )
@@ -749,7 +796,8 @@ def upsert_vectors(
             if data.file:
                 record = service.create_vector_store_file(
                     vector_store_id=vector_store_id,
-                    **data.file.model_dump(exclude={"status"}),
+                    **data.file.model_dump(exclude={"status", "file_id"}),
+                    file_id=_record_id(vector_store_id, data.file.file_id),
                     status=data.file.status or ValidationInterface.StatusEnum.completed,
                     commit=False,
                 )
@@ -794,7 +842,8 @@ def upsert_vectors(
         try:
             record = service.create_vector_store_file(
                 vector_store_id=vector_store_id,
-                **data.file.model_dump(exclude={"status"}),
+                **data.file.model_dump(exclude={"status", "file_id"}),
+                file_id=_record_id(vector_store_id, data.file.file_id),
                 status=data.file.status or ValidationInterface.StatusEnum.completed,
             )
         except Exception as exc:
@@ -820,7 +869,7 @@ def search_vectors(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
-    store = _require_store_access(vector_store_id, db, auth_key, service)
+    store = _require_store_access(vector_store_id, auth_key, service)
     if isinstance(data, TextSearch):
         owner_id, collection_name = store.user_id, store.collection_name
         # Read-only HTTP authorization transaction: release the snapshot before

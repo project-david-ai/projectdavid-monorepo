@@ -4,6 +4,7 @@ from redis import Redis as SyncRedis
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
 from src.api.entities_api.cache.message_cache import MessageCache
+from src.api.entities_api.cache.scratchpad_cache import ScratchpadCache
 
 
 def get_sync_invalidator() -> AssistantCache:
@@ -25,3 +26,11 @@ def get_sync_message_cache() -> MessageCache:
     client = SyncRedis.from_url(redis_url, decode_responses=True)
 
     return MessageCache(redis=client)
+
+
+def get_sync_scratchpad_cache() -> ScratchpadCache:
+    """A ScratchpadCache for the sync services that remove keys."""
+    redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+    client = SyncRedis.from_url(redis_url, decode_responses=True)
+
+    return ScratchpadCache(redis=client)

@@ -179,12 +179,19 @@ class CodingMixin:
 
         The Assistant's maximum when it sets one; for a coding Run that leaves it on Auto, the
         model's completion cap (FR-021), because the worker's default is too small to write a
-        file; otherwise Auto, as before.
+        file; otherwise Auto, as before. A ``max_completion_tokens`` that the Run request set
+        bounds each of them (specs/005 INV-RUN-14).
         """
         configured = self.assistant_config.get("max_tokens", None)
-        if configured is not None or not getattr(self, "_coding", None):
+        if configured is None and getattr(self, "_coding", None):
+            configured = coding_tool.completion_cap(model)
+        asked = (getattr(self, "_run_settings", None) or {}).get(
+            "max_completion_tokens"
+        )
+        if asked is None:
             return configured
-        return coding_tool.completion_cap(model)
+        limit = configured or coding_tool.completion_cap(model)
+        return asked if limit is None else min(asked, limit)
 
     async def _refuse_cut_off_calls(
         self,

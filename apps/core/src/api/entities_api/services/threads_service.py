@@ -1,21 +1,28 @@
 import json
 import time
 from copy import deepcopy
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_common.utilities.logging_service import LoggingUtility
-from sqlalchemy import exists
+from sqlalchemy import and_, exists, or_
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
-from src.api.entities_api.models.models import Message, Thread, User
+from src.api.entities_api.models.models import Message, Scratchpad, Thread, User
 from src.api.entities_api.services import coding_git, coding_workspaces
-from src.api.entities_api.utilities.cache_utils import get_sync_message_cache
+from src.api.entities_api.services.erasure_state import fence_write, refuse_erasing
+from src.api.entities_api.utilities.cache_utils import (
+    get_sync_message_cache,
+    get_sync_scratchpad_cache,
+)
 
 logging_utility = LoggingUtility()
 validator = ValidationInterface()
+
+#: The most threads one page of a listing holds, and what a listing without ``limit`` answers.
+THREAD_PAGE_MAX = 10_000
 
 
 class ThreadService:
@@ -53,16 +60,13 @@ class ThreadService:
         A participant already knows the thread exists and may read it, so a
         participant who is not the owner is told the truth (403).
 
-        Fast path: owner_id column (add via migration to unlock this).
-        Fallback:  thread_participants association table (works today,
-                   remove once owner_id is NOT NULL and back-filled).
+        A thread without an owner, such as one that the erasure of its owner kept
+        for its participants, is changed, deleted and run on by nobody
+        (INV-CNV-01): a right to read never becomes a right to manage.
         """
         if db_thread.owner_id is not None:
             if db_thread.owner_id == user_id:
                 return
-        elif user_id in {u.id for u in db_thread.participants}:
-            # Fallback during back-fill window.
-            return
 
         if ThreadService._is_reader(db_thread, user_id):
             raise HTTPException(
@@ -96,9 +100,10 @@ class ThreadService:
         """Create a new thread, record the creator as owner, and attach participants."""
         # A thread created without participants has only its creator.
         with SessionLocal() as db:
-            participants = self._resolve_participants(
-                db, list(thread.participant_ids or []), user_id
-            )
+            named = list(thread.participant_ids or [])
+            fence_write(db, user_id, named)
+            participants = self._resolve_participants(db, named, user_id)
+            refuse_erasing(db, named)
 
             db_thread = Thread(
                 id=UtilsInterface.IdentifierService.generate_thread_id(),
@@ -115,7 +120,7 @@ class ThreadService:
 
             db.commit()
             db.refresh(db_thread)
-            return self._create_thread_read_detailed(db_thread)
+            return self._create_thread_read_detailed(db_thread, user_id)
 
     def get_thread(
         self,
@@ -127,7 +132,7 @@ class ThreadService:
         with SessionLocal() as db:
             db_thread = self._get_thread_or_404(thread_id, db)
             self._assert_reader(db_thread, user_id)
-            return self._create_thread_read_detailed(db_thread)
+            return self._create_thread_read_detailed(db_thread, user_id)
 
     def delete_thread(
         self,
@@ -137,6 +142,7 @@ class ThreadService:
         logging_utility.info("Deleting thread and clearing history: %s", thread_id)
         with SessionLocal() as db:
             try:
+                fence_write(db, user_id)
                 # Locked, so that a second request to delete it waits and then finds it gone.
                 db_thread = self._get_thread_or_404(thread_id, db, lock=True)
 
@@ -145,6 +151,12 @@ class ThreadService:
 
                 # 1. DB Cleanup
                 owner_id = db_thread.owner_id
+                # The thread's Scratchpads go with its row; their keys are removed below.
+                scratchpads = (
+                    db.query(Scratchpad.owner_id, Scratchpad.id)
+                    .filter(Scratchpad.thread_id == thread_id)
+                    .all()
+                )
                 db.query(Message).filter(Message.thread_id == thread_id).delete()
                 # The workspace's repository binding goes with its thread (spec 016 2c).
                 coding_git.delete_binding(db, thread_id)
@@ -166,6 +178,18 @@ class ThreadService:
                 except Exception as e:
                     logging_utility.error(f"Failed to invalidate message cache: {e}")
 
+                # The working memory goes with the thread (spec 003 FR-016).
+                try:
+                    get_sync_scratchpad_cache().forget_thread_sync(
+                        thread_id, scratchpads
+                    )
+                except Exception as e:
+                    logging_utility.error(
+                        "Failed to remove the scratchpad keys of thread %s: %s",
+                        thread_id,
+                        type(e).__name__,
+                    )
+
                 return validator.ThreadDeleted(id=thread_id)
 
             except HTTPException:
@@ -175,12 +199,24 @@ class ThreadService:
                 logging_utility.error("Error deleting thread: %s", str(e))
                 raise HTTPException(status_code=500, detail="Delete failed")
 
-    def list_threads_by_user(self, user_id: str) -> List[str]:
+    def list_threads_by_user(
+        self,
+        user_id: str,
+        *,
+        limit: int = THREAD_PAGE_MAX,
+        after: Optional[str] = None,
+    ) -> List[str]:
         with SessionLocal() as db:
-            threads = self._threads_for_user(db, user_id)
+            threads = self._threads_for_user(db, user_id, limit=limit, after=after)
             return [thread.id for thread in threads]
 
-    def list_thread_records_by_user(self, user_id: str) -> List[validator.ThreadRead]:
+    def list_thread_records_by_user(
+        self,
+        user_id: str,
+        *,
+        limit: int = THREAD_PAGE_MAX,
+        after: Optional[str] = None,
+    ) -> List[validator.ThreadRead]:
         """Return thread records with durable conversation materialization state."""
         with SessionLocal() as db:
             materialized_exists = (
@@ -189,15 +225,15 @@ class ThreadService:
                 .where(Message.role == "user")
             )
 
-            rows = (
+            listed = (
                 db.query(
                     Thread,
                     materialized_exists.label("materialized"),
                 )
                 .join(Thread.participants)
                 .filter(User.id == user_id)
-                .all()
             )
+            rows = self._page(db, listed, user_id, limit, after).all()
 
             return [
                 self._create_thread_read(
@@ -214,6 +250,7 @@ class ThreadService:
         user_id: str,  # ← NEW
     ) -> validator.ThreadReadDetailed:
         with SessionLocal() as db:
+            fence_write(db, user_id)
             db_thread = self._get_thread_or_404(thread_id, db)
 
             # ── Ownership check ──────────────────────────────────────────────
@@ -230,7 +267,7 @@ class ThreadService:
             db_thread.meta_data = merged_metadata
             db.commit()
             db.refresh(db_thread)
-            return self._create_thread_read_detailed(db_thread)
+            return self._create_thread_read_detailed(db_thread, user_id)
 
     def update_thread(
         self,
@@ -238,16 +275,19 @@ class ThreadService:
         thread_update: validator.ThreadUpdate,
         user_id: str,  # ← NEW
     ) -> validator.ThreadReadDetailed:
-        logging_utility.info(f"Attempting to update thread with id: {thread_id}")
-        logging_utility.info(f"Update data: {thread_update.dict()}")
-
         with SessionLocal() as db:
+            update_data = thread_update.dict(exclude_unset=True)
+            # The names of what changes, never the values: metadata is the tenant's own text.
+            logging_utility.info(
+                "Updating thread %s, fields: %s", thread_id, sorted(update_data)
+            )
+            named = list(update_data.get("participant_ids") or [])
+            fence_write(db, user_id, named)
             db_thread = self._get_thread_or_404(thread_id, db)
 
             # ── Ownership check ──────────────────────────────────────────────
             self._assert_owner(db_thread, user_id)
-
-            update_data = thread_update.dict(exclude_unset=True)
+            refuse_erasing(db, named)
 
             if "meta_data" in update_data and update_data["meta_data"] is not None:
                 # Thread.meta_data is a plain JSON column: mutating the stored dict in
@@ -274,7 +314,7 @@ class ThreadService:
             db.commit()
             db.refresh(db_thread)
             logging_utility.info(f"Successfully updated thread with id: {thread_id}")
-            return self._create_thread_read_detailed(db_thread)
+            return self._create_thread_read_detailed(db_thread, user_id)
 
     # ──────────────────────────────────────────────────────────
     # Internal helpers
@@ -303,11 +343,35 @@ class ThreadService:
         return list(held.values())
 
     @staticmethod
-    def _threads_for_user(db: Session, user_id: str) -> List[Thread]:
+    def _threads_for_user(
+        db: Session, user_id: str, *, limit: int, after: Optional[str]
+    ) -> List[Thread]:
         """Canonical participant-filtered query shared by both list APIs."""
-        return (
-            db.query(Thread).join(Thread.participants).filter(User.id == user_id).all()
-        )
+        listed = db.query(Thread).join(Thread.participants).filter(User.id == user_id)
+        return ThreadService._page(db, listed, user_id, limit, after).all()
+
+    @staticmethod
+    def _page(
+        db: Session, listed: Any, user_id: str, limit: int, after: Optional[str]
+    ) -> Any:
+        """One page of a listing of ``user_id``'s threads: the newest first, ``limit`` at most,
+        from behind the thread ``after``, which must be one of the user's own list."""
+        if after is not None:
+            cursor = (
+                db.query(Thread.created_at)
+                .join(Thread.participants)
+                .filter(User.id == user_id, Thread.id == after)
+                .first()
+            )
+            if cursor is None:
+                raise HTTPException(status_code=404, detail="Thread not found")
+            listed = listed.filter(
+                or_(
+                    Thread.created_at < cursor.created_at,
+                    and_(Thread.created_at == cursor.created_at, Thread.id < after),
+                )
+            )
+        return listed.order_by(Thread.created_at.desc(), Thread.id.desc()).limit(limit)
 
     def _get_thread_or_404(
         self, thread_id: str, db: Session, *, lock: bool = False
@@ -364,10 +428,17 @@ class ThreadService:
         )
 
     def _create_thread_read_detailed(
-        self, db_thread: Thread
+        self, db_thread: Thread, viewer_id: Optional[str] = None
     ) -> validator.ThreadReadDetailed:
+        # A user's email and name go to that user alone: naming somebody's id in a thread
+        # must not tell their profile (INV-IAM-14). Administrators read profiles through
+        # the users routes.
         participants = [
-            ValidationInterface.UserBase.from_orm(user)
+            (
+                ValidationInterface.UserBase.from_orm(user)
+                if user.id == viewer_id
+                else ValidationInterface.UserBase(id=user.id)
+            )
             for user in db_thread.participants
         ]
         return validator.ThreadReadDetailed(

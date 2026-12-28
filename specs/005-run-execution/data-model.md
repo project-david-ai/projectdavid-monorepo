@@ -12,13 +12,14 @@ Invariant ids refer to [contracts/invariants.md](contracts/invariants.md).
 |---|---|---|
 | `id`, `user_id`, `created_at` | identity, owner, clock | server-assigned (INV-RUN-02) |
 | `thread_id`, `assistant_id` | where and what runs | owned thread; owned or shared assistant (INV-RUN-02) |
-| `model` | effective model | resolved once, trimmed, never blank (INV-RUN-03) |
+| `model` | effective model | resolved at admission, trimmed, never blank (INV-RUN-03); from dev at e0e16e4: the first inference request of a `queued` run may replace it (FR-018) |
+| `reasoning_effort` | effort fixed at admission (from dev at e0e16e4) | the run request's (422 when the model does not support it), else the Assistant's where the model supports it, else none; the effort of a call is the inference request's, then this, then the Assistant's, then the model's default (FR-020) |
 | `status` | lifecycle state (`StatusEnum`) | written through `_apply_status_transition`; admin-only through the API (INV-RUN-07) |
 | `started_at`, `completed_at`, `failed_at`, `cancelled_at` | lifecycle clocks | exactly the current terminal status's timestamp, written only by a status transition (INV-RUN-04; GAP-13 closed 2026-12-12); `started_at` is also a lifecycle field a patch may write |
 | `expires_at` | the deadline, stamped by the server at admission one hour after `created_at` | server-assigned (INV-RUN-02); not a terminal timestamp, and no status change moves it (INV-RUN-04); informational: the run's read model returns it and no Core code decides on it (the purge looks at the status and at `created_at`) |
 | `usage` | token usage | read model fed by the usage attempt ledger; never patched (INV-RUN-06) |
 | `current_turn`, `last_error`, `incomplete_details`, `meta_data` | lifecycle fields | the only fields a patch may write (`MUTABLE_RUN_FIELDS`), together with `started_at`; a patch that carries `completed_at`, `failed_at` or `usage` is refused (422), whole. `last_error` and `incomplete_details` are the failure text: a failure keeps it, as does a change between two active statuses, and completion, cancellation, expiry and the return to an active status from a terminal one clear it; the engine writes none of these fields into a cancelled run (409; INV-RUN-04, GAP-76 closed 2026-12-22). `last_error` is a 256-character column: the engine stores a fixed message in it, or the words of a failure raised for the caller cut to the width, never the text of an exception, and the `failed` transition does not wait for that write (INV-ARC-03; GAP-18 closed 2026-12-12). A run that reaches its turn limit stores `Maximum conversation turns exceeded` there, and the turn limit and the size of the last tool batch in `incomplete_details`; a run whose model ends two turns in a row with no reply and no tool call stores `EMPTY_REPLY` (PI-13); a run whose call to its model failed stores the words of that failure, on every worker (INV-RUN-10), and a coding run whose second reply in a row that is of no use was cut off at its limit or did not arrive whole stores `REPLY_CUT_OFF` or `REPLY_BROKEN` (INV-COD-39 and INV-COD-36 of [016](../016-coding-agent/data-model.md)) |
-| instructions, tools, generation settings, `required_action`, `tool_resources` | execution inputs and outputs | written by admission and the worker |
+| instructions, tools, generation settings, `required_action`, `tool_resources` | execution inputs and outputs | written by admission and the worker. Admission records what the models are asked with (FR-020, INV-RUN-14, `services/run_settings.py`): `temperature` and `top_p` (the request's, else the Assistant's), `max_completion_tokens` (the request's cap, else null), `max_prompt_tokens` null, `tool_choice` `auto`, `parallel_tool_calls` true, `response_format` `text`, `truncation_strategy` `auto` and `tool_resources` (the request's, else the Assistant's). Every worker takes the sampling and the cap from the run, and file search searches the stores that the run records |
 
 **Action** (entity inside Run, table `actions`): a tool call (`tool_call_id`, `tool_name`,
 `function_args`, `turn_index`) awaiting its `result`, with `status`, `is_processed` and
@@ -118,6 +119,54 @@ What the code enforces:
   `runs_service.py`.
 - The published string of `StatusEnum.pending_action` is `action_required`; the SDK compares
   against the string (PI-11; GAP-09 in [012](../012-client-sdk/spec.md) was closed on 2026-12-12).
+
+## A client's tool call (from dev at e0e16e4)
+
+`consumer_tool_handlers_mixin._handover_to_consumer`: a declared function of the client's becomes an
+Action (`pending`), a `tool_call_manifest` frame (`run_id`, `action_id`, `tool_call_id`, `tool`, `args`)
+and the run status `action_required`; the call turn of the assistant is a message of the thread. The
+client stores the result (`POST /v1/messages/tools`) and asks `POST /v1/completions` for the same run.
+An undeclared function gets an error result and no Action. A call of an MCP tool takes the same Action
+and status while Core runs it and stores its result itself. Nothing writes a result for a call whose run
+ends before one came: only the context of a coding run fills the hole (`coding_condensation._whole`)
+(FR-022).
+
+## Deep research (from dev at e0e16e4)
+
+| Object | What it is |
+|---|---|
+| supervisor | a temporary Assistant of the run's owner (`is_research_ephemeral`), tools: scratchpad and `delegate_research_task`, `max_tokens` 8192; it executes the run under the run's id; reserved in the ledger as the `supervisor` actor and removed when the run has ended |
+| worker | a temporary Assistant (`is_research_worker`), web search and scratchpad, `max_turns` 24, on a thread and a run of its own; the Assistant is removed when the run has ended, the thread stays |
+| worker's run metadata | `root_run_id`, `parent_run_id`, `parent_action_id`, `scratch_pad_thread`, `batfish_owner_user_id`; the parent's `delegated_model` says which model the worker runs on. All are the engine's own keys (INV-AUT-03) |
+| turns | a supervisor gets 8 research turns and a worker 12, then one synthesis call without tools, and one correction call if its citations do not hold (FR-024) |
+| budgets | FR-020 of [009](../009-tool-integration/spec.md), counted from the ledger events of the tree's first run ([006](../006-execution-ledger/data-model.md)) |
+| frames on the parent's stream | `research_status`, `scratchpad_status`, `web_status` and `delegation` chunks |
+
+The engine judges a research report and alone stores it and completes the run, on every worker that
+runs research. The NVIDIA, ServiceNow and vLLM workers run none, and a deep research run on them
+fails before a model is asked. A research deadline bounds the wait for the next part of a reply or of
+a tool's work, not the time that the reader of the stream takes (INV-RUN-15).
+
+## Reading a run (from dev at e0e16e4)
+
+`GET /v1/runs/{run_id}/events` polls the run every half second, off the event loop, and ends: with one
+`action_required` event per pending call once the run waits for its client, or with one last event
+named after the run's status once the run has ended (INV-RUN-16). `GET /v1/runs`,
+`/v1/threads/{thread_id}/runs` and `/v1/assistants/{assistant_id}/runs` take `limit` (1 to 100, 20),
+`order` and `after`, the id of the last run of the page before, and answer `has_more`; a cursor that
+is not a run of the list is 422 (INV-RUN-06). The status filter of `/v1/runs` may leave out the
+cursor's run by then: the cursor only marks the place.
+
+## Failure codes (from dev at e0e16e4)
+
+`safe_errors.terminal_error_code` puts a `code` on the error frame from the type of the failure alone,
+never from the words of an exception (INV-RUN-17): `insufficient_credit` from the billing service's
+refusal; `output_limit_exceeded` where the Run ends on replies cut off at their limit of output tokens;
+`context_window_exceeded` where its context no longer fits or a provider refuses it as too long;
+`provider_config_error` where a provider answers the caller's key or model with 401, 403 or 404. No code
+is stored on the run. The buffered form of
+`/v1/completions` answers the frame's words (`content`) and its `code`, with 402 for
+`insufficient_credit` (FR-025).
 
 ## Purge (PI-12)
 

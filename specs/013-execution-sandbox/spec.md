@@ -8,9 +8,13 @@
 that do not separate tenants (`none`, `firejail`) run generated code only behind an explicit
 acknowledgement meant for local development; every runtime starts from the hardened limits. The
 computer shell runs in the same runtime as generated code, and the sandbox container holds only the
-settings that the sandbox reads and shares a network with the API alone. All eight gaps of this
-context are closed (GAP-20 to GAP-25, GAP-48 and GAP-49). The deployer's upgrade steps and the
-rollback are in [migration-plan.md](migration-plan.md).
+settings that the sandbox reads and shares a network with the API alone. All registered gaps of
+this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207, GAP-236 and GAP-237). A second reading of
+the code (2026-12-26, `dev` at e0e16e4) found further work, now built as FR-017 to FR-019 and
+INV-SBX-12 to INV-SBX-16, and the sandbox's own key and the viewer's relay as FR-020, FR-021, INV-SBX-17
+and INV-SBX-18; the known shortfalls left are under Edge Cases, with their tasks in
+[tasks.md](tasks.md), Phase 3. The deployer's upgrade steps and the rollback are in
+[migration-plan.md](migration-plan.md).
 
 **Input**: The draft story "Code Interpreter: hardened multi-tenant execution sandbox", proposed
 by the project's maintainer (gVisor preferred, Kata Containers and Firecracker as alternatives),
@@ -31,12 +35,13 @@ contexts applies to what it does; only the sandbox stands between it and another
 context specifies that sandbox: the sandbox service under `apps/core/src/api/sandbox/`, the
 isolation runtime seam in `apps/core/src/api/sandbox/services/isolation/`, the computer shell that
 the same service starts, and the container that the compose files start the service in. Its rules
-are the invariants `INV-SBX-01` to `INV-SBX-11` and the process invariant `PI-14` in
+are the invariants `INV-SBX-01` to `INV-SBX-18` and the process invariant `PI-14` in
 [contracts/invariants.md](contracts/invariants.md), proved by `tests/invariants/test_sandbox.py`
 (offline, in every CI run), by the probes against the real runtimes in
 `apps/core/tests/sandbox_isolation` and by the container boundary check on a real Docker engine
 (CI workflow `sandbox-isolation`). Where the code does not
-keep a rule the rule still stands, and the shortfall is a registered gap; none is open.
+keep a rule the rule still stands, and the shortfall is a registered gap or, until it is registered,
+a task; no registered gap is open.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -222,12 +227,14 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
    output cap is reached), **When** it is cleaned up, **Then** the shell and everything it started
    are gone and its workspace is removed (INV-SBX-10).
 4. **Given** the sandbox image, **When** its user runs a command, **Then** it has no way to root:
-   no `sudo`, no sudoers rule, and the service runs as the unprivileged user (INV-SBX-10).
+   no `sudo`, no sudoers rule, no setuid or setgid file and no network tool, and the service runs
+   as the unprivileged user (INV-SBX-10; GAP-207 closed).
 5. **Given** a compose file that the platform ships, **When** it starts the sandbox, **Then** the
-   container gets only the names that the sandbox service reads, `ADMIN_API_KEY` being the one
-   credential among them, never the whole configuration file; it joins only a network that the API
+   container gets only the names that the sandbox service reads, `SANDBOX_SERVICE_KEY` being the
+   one credential among them (INV-SBX-17), never the whole configuration file; it joins only a network that the API
    alone shares, which is internal and whose bridge has no gateway address on the host; it
-   publishes no port and adds no capability or device (INV-SBX-11, INV-SBX-09; GAP-49 closed).
+   publishes no port, adds no device and drops every capability but the four of the image's
+   supervisor (INV-SBX-11, INV-SBX-09; GAP-49 closed).
 6. **Given** a real Docker engine, **When** the boundary check runs with canary values for every
    credential of the configuration file, **Then** only the sandbox's credential arrives, and from
    the sandbox container nothing answers but its own network: not the stack's services, not a port
@@ -237,7 +244,7 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
 ### Edge Cases
 
 - A background process that detaches from the program and outlives it survives the end of an
-  execution under `none`; Firejail holds the execution until its idle timeout and then kills the
+  execution under `none`; Firejail holds the execution until the wall-time limit and then kills the
   group; under gVisor nothing survives, because the sandbox is torn down. PI-14 promises the kill
   for a process that still runs. This is a measured limitation of `none`
   ([threat-model.md](threat-model.md)), not a gap, and `none` runs only behind the acknowledgement.
@@ -255,7 +262,7 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
   first ([migration-plan.md](migration-plan.md)).
 - The development compose file used to publish the sandbox's port so that a browser could watch
   the computer shell directly (`SHELL_SERVER_EXTERNAL_URL`). The sandbox publishes no port now; a
-  viewer outside the stack needs a route through the API or the reverse proxy (follow-up T030).
+  viewer connects to the API, which relays it (FR-021).
 - Memory is polled every half second, in every sandbox and whatever else is measured: a spike shorter than that is
   not seen. The address-space limit inside the sandbox bounds such a spike (a coding session has none, because
   Node.js reserves more than a session may hold), and an operator with a delegated cgroup can add a hard
@@ -270,6 +277,43 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
 - A limit that a runtime cannot enforce is reported, not hidden: `none` enforces wall time and
   output in the service and memory and workspace size in the watchdog, and is the only runtime that
   leaves CPU time, file size, open files, processes and `/tmp` size to the operating system.
+
+The cases below were reverse engineered from `dev` at e0e16e4 on 2026-12-26. Each is behaviour as
+built; where it falls short of a requirement or of the constitution, the task that closes it is
+named ([tasks.md](tasks.md), Phase 3).
+
+- **The limits of a computer shell.** Each command ends at the wall-time limit; the output limit
+  counts from each command on, what background processes print afterwards included; an idle timer
+  of 300 s, which every command and every harvest request starts again, also ends the session
+  (INV-SBX-14).
+- **A client that stops reading** delays neither a limit nor the end of the sandbox: every message
+  is waited for a bounded time, and a shell whose client does not take one within 10 s ends
+  (INV-SBX-14).
+- **Silence and long lines.** There is no limit on silence but the wall-time limit, and a line of
+  output arrives whole, up to 128 KiB in one message (INV-SBX-14).
+- **The code that runs is the code that was sent.** The handler takes away a Markdown fence around
+  it and adds the standard imports above it (after a docstring and `from __future__` imports). A
+  program that does not parse as sent may lose an indentation common to all of it, and typographic
+  quotes outside a literal become plain ones, only if it then parses. A single expression is no
+  longer wrapped in `print()`: the program prints what it prints (FR-017), and where it prints
+  nothing the model is told to use `print`.
+- **What a harvest or an upload returns.** Only regular files at the top of the workspace, at most
+  100 of them, and of a computer shell only files of at most 50 MiB. Every other file, and every
+  failed upload, is named to the client with its reason before the workspace is removed; a shell
+  uploads four at a time (INV-SBX-15).
+- **Erasure and other tenants.** The drain answers 409 while the drained account has an execution, a
+  shell, a task or a sandbox process of its own, or something runs whose owner is not known; Core's
+  erasure of the account then stays pending and is retried. Another owner's work, viewers included,
+  does not postpone it. A helper process of the service that belongs to no owner (the `runsc delete`
+  that ends an execution) can answer one try with 409, and the next try passes (FR-018).
+- **How many at once.** One owner runs at most 8 programs and holds at most 4 computer shells at a
+  time, and no program of a Run starts while the owner's saved run workspaces hold 10 GiB; the
+  answer at a bound is fixed words, and another owner is served meanwhile (FR-019; coding sessions
+  and workspaces have bounds of their own, 016). What an execution may cost in money is an
+  application policy outside this context.
+- **Released images.** Release builds were configured without gVisor (`INSTALL_GVISOR=false`) from
+  c4ca317 (2026-12-16) until 1f9fd12 (2026-12-17); the suite now fails when a workflow names
+  either build argument of the image (FR-014, T054).
 
 ## Requirements *(mandatory)*
 
@@ -293,7 +337,9 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
 - **FR-005** (limits): Nine limits (wall time, CPU time, memory, processes, file size, open files,
   scratch space, workspace size, output) MUST be explicit, hardened by default for every runtime,
   strictly parsed, and a limit a runtime cannot enforce MUST be reported. Memory MUST be charged by what
-  the sandbox really holds. Invariants: INV-SBX-05 (GAP-24 closed), INV-SBX-06 (GAP-101 and GAP-131 closed).
+  the sandbox really holds. A limit MUST end an execution and each shell command whatever its client
+  does, and the output limit of a shell MUST count background output too. Invariants: INV-SBX-05
+  (GAP-24 closed), INV-SBX-06 (GAP-101 and GAP-131 closed), INV-SBX-14 (GAP-202 to GAP-204 closed).
 - **FR-006** (disposal): A workspace MUST be disposed of completely whatever the code left in it,
   by the handler, the sweepers and the erasure drain alike. The sweepers wait while a process that
   may hold a workspace runs; the processes of live coding sessions, whose sandboxes mount only
@@ -323,7 +369,10 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
 - **FR-012** (computer shell): The computer shell MUST run in the runtime that runs generated code,
   with the same allowlisted environment, closed sandbox, network policy and disposal; an elevated
   shell, a refused configuration or a runtime that failed its check MUST refuse the session, and the
-  image MUST give its user no way to root. Invariant: INV-SBX-10 (GAP-48 closed).
+  image MUST give its user no way to root: it holds no `sudo` or sudoers rule, no setuid or setgid
+  file, no file capability and no network tool that nothing uses. Firejail, whose package installs
+  it setuid root, is installed only by a build that asks for it (`INSTALL_FIREJAIL=true`), for the
+  unsafe runtime of local development. Invariant: INV-SBX-10 (GAP-48 and GAP-207 closed).
 - **FR-013** (container boundary): Every compose file that starts the sandbox MUST give its
   container only the settings that the sandbox service reads, never a whole configuration file, and
   a network that only the API shares, with no route out and no gateway address of the host's on
@@ -344,6 +393,44 @@ tests/sandbox_isolation/container_boundary.py environment` and `... network` in 
   (016, INV-COD-19), on the operator's git host, which since 016 T072 may also be a GHE.com
   subdomain or a GitHub Enterprise Server (016, INV-COD-26).
   Invariants: INV-SBX-11, INV-SBX-09 (GAP-49 closed).
+- **FR-014** (released images): A released sandbox image MUST hold the pinned gVisor runtime: the
+  image installs it by default, its build fails when the installed `runsc` is not the pinned release,
+  and no release build passes an argument that leaves it out. Invariant: INV-SBX-09 (the default of
+  the Dockerfile and what the workflows pass, T054). From `dev` at e0e16e4 (1f9fd12, 06da249).
+- **FR-015** (computer session and harvest): A computer shell session MUST end, with everything it
+  started and its workspace, when the client leaves, the shell exits, a limit stops it or 300 s pass
+  without a command or a harvest request. A harvest, asked for by the client or made at the end of
+  the session, MUST upload the regular files of at most 50 MiB at the top of the workspace, at most
+  100 of them, as the owner's files and announce each to the room with a signed link that lives ten
+  minutes, and MUST name every other file with its reason (INV-SBX-15, GAP-205 closed). Reverse
+  engineered from `dev` at e0e16e4.
+- **FR-016** (admission and artifacts): The sandbox service MUST admit a socket only on Core's answer
+  for the signed token that it carries, MUST store a generated file only through Core's internal
+  artifact routes and as the owner that Core named, and Core MUST refuse both for an account under
+  erasure. Reverse engineered from `dev` at e0e16e4 ([data-model.md](data-model.md), "Admission and
+  artifacts"); proved by INV-AUT-12 ([015](../015-execution-authority/spec.md)) and the Core unit
+  tests `test_sandbox_account_ownership.py` and `test_generated_artifact_registration.py`.
+- **FR-017** (the program as sent): The program that runs MUST be the program that was sent: apart
+  from a Markdown fence around it and the standard imports added above it, the service MUST NOT
+  rewrite it. A program that does not parse as sent may be repaired (a common indentation,
+  typographic quotes) only if it then parses. Invariant: INV-SBX-13 (GAP-201 closed).
+- **FR-018** (drain and other owners): The drain of one account MUST wait for that account's own
+  work only, and end or wait out that work before it removes the account's files (constitution,
+  principle II); another owner's sessions MUST NOT postpone it. Nothing starts for the account once
+  its drain began, its viewers are closed, and a socket that was admitted but sends no code is
+  closed after 30 seconds. Invariant: INV-SBX-12 (GAP-200 closed).
+- **FR-019** (bounds per owner): The service MUST bound, for each owner, the programs running at
+  once, the computer shells open at once and the disk of the saved run workspaces, each with a
+  default that an operator may replace, and MUST serve another owner while one is at a bound.
+  Invariant: INV-SBX-16 (GAP-206 closed).
+- **FR-020** (the service's credential): The sandbox service MUST need no credential of the
+  platform but a key of its own, which the API accepts on its internal sandbox routes and nowhere
+  else; the compose files that the platform ships MUST hand the container that key and no
+  administrator's key, and a deployment that still passes the administrator's key MUST keep
+  working (constitution, principle IX). Invariant: INV-SBX-17 (GAP-236 closed).
+- **FR-021** (watching a shell): A browser MUST be able to watch a computer shell through the API,
+  with a viewer's ticket for that room, without reaching the sandbox and without sending it
+  anything; one owner holds a bounded number of viewers. Invariant: INV-SBX-18 (GAP-237 closed).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -360,14 +447,16 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All twelve invariants of the context (`INV-SBX-01` to `INV-SBX-11`, `PI-14`) are
-  proved by at least one test (74 test functions, 140 cases, none an expected failure); checked by
-  `test_registry.py`.
-- **SC-002**: All 125 required sandbox mutants are killed, as an unprivileged user as in CI; checked
-  by `python mutation/run_kill_list.py --context sandbox`.
+- **SC-001**: All nineteen invariants of the context (`INV-SBX-01` to `INV-SBX-18`, `PI-14`) are
+  proved by at least one test (112 test functions, 192 cases: 109 functions in `test_sandbox.py` and 3
+  in `test_coding_agent.py`; none an expected failure); checked by `test_registry.py`.
+- **SC-002**: All 190 required sandbox mutants are killed, as an unprivileged user as in CI; checked
+  by `python mutation/run_kill_list.py --context sandbox` (CI runs the kill list nightly).
 - **SC-003**: GAP-20 (medium), GAP-21 (critical), GAP-22 (high), GAP-23 (high), GAP-24 (medium),
-  GAP-25 (medium), GAP-48 (critical) and GAP-49 (high) are closed with regression tests and required
-  mutants; no gap of the context is open and none is encoded as a strict expected failure.
+  GAP-25 (medium), GAP-48 (critical), GAP-49 (high), GAP-101 (high), GAP-131 (high), GAP-236 (medium), GAP-237 (low) and GAP-200 to
+  GAP-207 (GAP-200 and GAP-201 high, the others medium) are closed with regression tests and
+  required mutants; no registered gap of the context is open and none is encoded as a strict
+  expected failure.
 - **SC-004**: The 28 programs of the compatibility set give the same result under the hardened
   runtime as without it (measured here, [benchmarks.md](benchmarks.md)).
 - **SC-005**: The probes against the real runtimes (`apps/core/tests/sandbox_isolation`) agree
@@ -396,9 +485,10 @@ Full model: [data-model.md](data-model.md).
   `DISABLE_FIREJAIL=true`, which selected `none`; if production uses it, generated code ran there
   with the privileges of the service, and the upgrade changes that behaviour (gVisor, or a refusal
   where the host cannot run it).
-- The sandbox service's internal routes on the API accept an admin key, so `ADMIN_API_KEY` is the
-  one credential the sandbox container holds. A credential that allows only those routes is a
-  follow-up (T027); until then the boundary limits what holds the key and what it can reach.
+- The sandbox container holds one credential, `SANDBOX_SERVICE_KEY`, which opens the API's
+  internal sandbox routes and nothing else (INV-SBX-17). A deployment whose own compose file
+  passes `ADMIN_API_KEY` keeps working and holds that key until its operator replaces it
+  ([migration-plan.md](migration-plan.md), section 13).
 - The AWS facts in [architecture-note.md](architecture-note.md) were read from the AWS
   documentation on 2026-12-14; nothing was run on AWS.
 - Other bounded contexts reach this one through the sandbox service's WebSocket protocol:

@@ -201,7 +201,7 @@ mutants:
     invariant: INV-COD-32
     file: apps/core/src/api/entities_api/services/coding_workspaces.py
     edits:
-      - find: "    return bool(environ.get(\"SANDBOX_SERVER_URL\")) and bool(\n        environ.get(\"ADMIN_API_KEY\")\n    )\n"
+      - find: "    return bool(environ.get(\"SANDBOX_SERVER_URL\")) and bool(\n        environ.get(\"SANDBOX_SERVICE_KEY\") or environ.get(\"ADMIN_API_KEY\")\n    )\n"
         replace: "    return bool(environ.get(\"SANDBOX_SERVER_URL\"))\n"
     tests: [test_coding_capabilities.py::test_coding_is_available_where_a_call_can_reach_a_sandbox_and_not_otherwise]
     rationale: "A sandbox address without the service key counts as configured, though every call would be refused."

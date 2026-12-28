@@ -1,0 +1,791 @@
+# Required mutation kill list: knowledge (spec 008), tool integration (009), execution authority
+# (015) and the outbound gateway (017), from the convergence of 2026-12-26. Same schema as
+# kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-TOL-08
+  - id: M-TOL08-01
+    invariant: INV-TOL-08
+    file: apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py
+    edits:
+      - find: "                    await attempt.close(\"cancelled\", \"cancelled\")\n"
+        replace: "                    pass\n"
+    tests:
+      - test_tooling.py::test_a_search_whose_stream_is_closed_at_the_first_event_is_released
+      - test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released
+    rationale: "A cancelled or closed search leaves its attempt pending and its money held."
+
+  - id: M-TOL08-02
+    invariant: INV-TOL-08
+    file: apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py
+    edits:
+      - find: "        held = self._admitting is not None\n        if held:\n"
+        replace: "        held = self._admitting is not None\n        if held and self._admitting.done():\n"
+    tests:
+      - test_tooling.py::test_a_search_cancelled_while_it_is_admitted_is_released
+    rationale: "The release overtakes the admission, so the hold that follows it stays."
+
+  - id: M-TOL08-03
+    invariant: INV-TOL-08
+    file: apps/core/src/api/entities_api/services/tool_invocation_service.py
+    edits:
+      - find: "        require_mutable_user(db, owner_user_id)\n\n        existing"
+        replace: "        existing"
+    tests: [test_tooling.py::test_a_quarantined_account_gets_no_admission]
+    rationale: "Money is held for an account that is being erased."
+
+  - id: M-TOL08-04
+    invariant: INV-TOL-08
+    file: apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py
+    edits:
+      - find: "        with CancelScope(shield=True):\n            await asyncio.shield(task)\n"
+        replace: "        await task\n"
+    tests: [test_tooling.py::test_a_search_cancelled_while_it_is_settled_is_settled]
+    rationale: "A cancel cuts the settlement of a search that was answered."
+
+  - id: M-TOL08-05
+    invariant: INV-TOL-08
+    file: apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py
+    edits:
+      - find: "            held = not isinstance(\n                self._admitting.exception(), InsufficientPlatformToolCredit\n            )\n"
+        replace: "            held = True\n"
+    tests:
+      - test_tooling.py::test_a_search_that_is_refused_for_credit_holds_nothing_and_asks_for_nothing
+    rationale: "A release is asked, for ever, for an admission that was refused."
+
+  # ---------------------------------------------------------------- INV-TOL-09
+  - id: M-TOL09-01
+    invariant: INV-TOL-09
+    file: apps/core/src/api/entities_api/daemons/reconcile_tool_invocations.py
+    edits:
+      - find: "    return action is None or _value(action.status) in _ENDED_ACTION\n"
+        replace: "    return True\n"
+    tests:
+      - test_tooling.py::test_a_dead_workers_attempt_is_closed_only_when_its_call_cannot_continue
+    rationale: "A call that may still be running is closed in its place."
+
+  - id: M-TOL09-04
+    invariant: INV-TOL-09
+    file: apps/core/docker/api/supervisord.conf
+    edits:
+      - find: "command=python -m src.api.entities_api.daemons.reconcile_tool_invocations --serve\n"
+        replace: "command=python -m src.api.entities_api.daemons.reconcile_tool_invocations\n"
+    tests:
+      - test_tooling.py::test_the_reconciler_of_metered_calls_starts_with_the_api
+    rationale: "The pass runs once at the start and never again."
+
+  - id: M-TOL09-02
+    invariant: INV-TOL-09
+    file: apps/core/src/api/entities_api/services/tool_invocation_service.py
+    edits:
+      - find: "                TOOL_INVOCATION_ATTEMPTS.c.confirmed_at_us.is_(None),\n                TOOL_INVOCATION_ATTEMPTS.c.terminal_status != \"pending\",\n"
+        replace: "                TOOL_INVOCATION_ATTEMPTS.c.asked_at_us.is_(None),\n                TOOL_INVOCATION_ATTEMPTS.c.terminal_status != \"pending\",\n"
+    tests:
+      - test_tooling.py::test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed
+    rationale: "A settlement or release that failed once is never asked again."
+
+  - id: M-TOL09-03
+    invariant: INV-TOL-09
+    file: apps/core/src/api/entities_api/services/tool_invocation_lifecycle.py
+    edits:
+      - find: "            type(exc).__name__,\n        )\n        return False\n"
+        replace: "            type(exc).__name__,\n        )\n"
+    tests:
+      - test_tooling.py::test_a_settlement_or_release_that_failed_is_asked_again_until_confirmed
+    rationale: "A failed request is recorded as confirmed."
+
+  # ---------------------------------------------------------------- INV-KNW-06
+  - id: M-KNW06-01
+    invariant: INV-KNW-06
+    file: apps/core/src/api/entities_api/services/ingestion/execution.py
+    edits:
+      - find: "        downloader(lifecycle, claim, destination)\n"
+        replace: "        drain.remote_uncertain = True\n        downloader(lifecycle, claim, destination)\n        drain.remote_uncertain = False\n"
+    tests:
+      - test_knowledge.py::test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting
+    rationale: A read that fails keeps a record that nothing removes, and the account cannot be erased.
+
+  - id: M-KNW06-02
+    invariant: INV-KNW-06
+    file: apps/core/src/api/entities_api/services/ingestion/activity.py
+    edits:
+      - find: "    gone = [other for other in others if is_free(other)]\n"
+        replace: "    gone = list(others)\n"
+    tests:
+      - test_knowledge.py::test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone
+    rationale: Records of a process that still runs are removed, and erasure overtakes its writes.
+
+  - id: M-KNW06-03
+    invariant: INV-KNW-06
+    file: apps/core/src/api/entities_api/services/ingestion/activity.py
+    edits:
+      - find: "        if not is_free(other):\n            continue\n"
+        replace: ""
+    tests:
+      - test_knowledge.py::test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone
+    rationale: A process whose dropped lock was taken back loses its records.
+
+  - id: M-KNW06-04
+    invariant: INV-KNW-06
+    file: apps/core/src/api/entities_api/services/ingestion/worker.py
+    edits:
+      - find: "        if self.lock is not None and not self.lock.held():\n            return False\n"
+        replace: ""
+    tests: [test_knowledge.py::test_a_process_that_does_not_hold_its_lock_records_no_work]
+    rationale: Work is recorded that another process would take for abandoned.
+
+  - id: M-KNW07-01
+    invariant: INV-KNW-07
+    file: apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py
+    edits:
+      - find: "            return get_storage_backend(system)\n"
+        replace: "            return get_storage_backend(system, local_root_override=SHARED_PATH)\n"
+    tests:
+      - "test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written"
+    rationale: "The purge looks for a local copy in the wrong place and deletes its row."
+
+  - id: M-KNW07-02
+    invariant: INV-KNW-07
+    file: apps/core/src/api/entities_api/daemons/purge_expired_files.py
+    edits:
+      - find: "            return get_storage_backend(system)\n"
+        replace: "            return get_storage_backend(system, local_root_override=SHARED_PATH)\n"
+    tests:
+      - "test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written"
+    rationale: "The expiry purge looks for a local copy in the wrong place and deletes its row."
+
+  - id: M-KNW-16
+    invariant: INV-KNW-03
+    file: apps/core/src/api/entities_api/routers/vectors_router.py
+    edits:
+      - find: "    store = service.get_vector_store_by_id(store_id)\n    if not store or store.user_id != auth_key.user_id:\n"
+        replace: "    store = service.get_vector_store_by_id(store_id)\n    if not store or (\n        store.user_id != auth_key.user_id\n        and not _is_admin(auth_key.user_id, service.db)\n    ):\n"
+    tests:
+      - "test_knowledge.py::test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store"
+    rationale: "An administrator reads and changes the content of another tenant's store."
+
+  - id: M-KNW-17
+    invariant: INV-KNW-03
+    file: apps/core/src/api/entities_api/routers/vectors_router.py
+    edits:
+      - find: "    store = service.get_vector_store_by_id(vector_store_id)\n    if not store or store.user_id != auth_key.user_id:\n        raise HTTPException(status_code=404, detail=\"Vector store not found.\")\n    if store.status"
+        replace: "    store = service.get_vector_store_by_id(vector_store_id)\n    if not store or (\n        store.user_id != auth_key.user_id and not _is_admin(auth_key.user_id, db)\n    ):\n        raise HTTPException(status_code=404, detail=\"Vector store not found.\")\n    if store.status"
+    tests:
+      - "test_knowledge.py::test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store"
+    rationale: "An administrator reads another tenant's store."
+
+  - id: M-TOL10-01
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "                markdown_body = await asyncio.get_running_loop().run_in_executor(\n                    _CONVERSIONS, _page_markdown, html\n                )\n"
+        replace: "                markdown_body = _page_markdown(html)\n"
+    tests:
+      - "test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole"
+    rationale: "The conversion of one tenant's page holds the loop that serves every tenant."
+
+  - id: M-TOL10-02
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "        text = converter.handle(html[:MAX_DOCUMENT_CHARS])\n"
+        replace: "        text = converter.handle(html)\n"
+    tests:
+      - "test_tooling.py::test_a_large_page_holds_up_no_other_work_and_is_not_kept_whole"
+    rationale: "A page that does not keep to the browser-side cut is converted whole."
+
+  - id: M-TOL10-03
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "    converter = _PageMarkdown(MAX_PAGE_CHARS)\n"
+        replace: "    converter = _PageMarkdown(10**12)\n"
+    tests:
+      - "test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written"
+    rationale: "All that is written of a page is kept."
+
+  - id: M-TOL10-04
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "            if start and depth >= MAX_NESTING:\n"
+        replace: "            if start and depth >= 10**9:\n"
+    tests:
+      - "test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written"
+    rationale: "Nesting multiplies the prefix that is written before every line."
+
+  - id: M-TOL10-05
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "      return root ? apply(cut, apply(serialise, root, []), [0, limit]) : \"\";\n"
+        replace: "      return root ? apply(serialise, root, []) : \"\";\n"
+    tests:
+      - "test_tooling.py::test_the_document_is_cut_in_the_browser_whatever_its_page_changes"
+    rationale: "A page whose scripts build a larger document than is converted reaches Core whole."
+
+  - id: M-TOL10-06
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "                    \"title\": str(metadata[\"title\"] or \"\")[:MAX_TITLE_CHARS],\n"
+        replace: "                    \"title\": str(metadata[\"title\"] or \"\"),\n"
+    tests:
+      - "test_tooling.py::test_what_is_kept_of_a_page_is_bounded_however_it_is_written"
+    rationale: "A page chooses how much of itself its title is."
+
+  - id: M-TOL11-01
+    invariant: INV-TOL-11
+    file: apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py
+    edits:
+      - find: "            response.stream = _BoundedStream(response.stream, self._max_response_bytes)\n"
+        replace: "            pass\n"
+    tests:
+      - "test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so"
+      - "test_tooling.py::test_a_tool_list_is_bounded_page_by_page_and_as_a_whole"
+    rationale: "A response of any size is read."
+
+  - id: M-TOL11-02
+    invariant: INV-TOL-11
+    file: apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py
+    edits:
+      - find: "        headers[\"Accept-Encoding\"] = \"identity\"\n"
+        replace: "        pass\n"
+    tests:
+      - "test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so"
+    rationale: "A server is invited to compress, and the bound counts what is sent, not what is kept."
+
+  - id: M-TOL11-03
+    invariant: INV-TOL-11
+    file: apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py
+    edits:
+      - find: "        if encoding in (\"\", \"identity\"):\n"
+        replace: "        if True:\n"
+    tests:
+      - "test_tooling.py::test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read"
+    rationale: "A compressed response is decompressed after its bound."
+
+  - id: M-TOL11-04
+    invariant: INV-TOL-11
+    file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
+    edits:
+      - find: "                if refused:\n                    return self.refused_result(refused[0])\n                return self.failure_result(exc)\n\n        return self._adapt_result(result)\n"
+        replace: "                return self.failure_result(exc)\n\n        return self._adapt_result(result)\n"
+    tests:
+      - "test_tooling.py::test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so"
+    rationale: "The model is not told in the fixed line."
+
+  - id: M-TOL11-05
+    invariant: INV-TOL-11
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "                        if room < 0:\n"
+        replace: "                        if room < -(10**12):\n"
+    tests:
+      - "test_tooling.py::test_a_tool_list_is_bounded_page_by_page_and_as_a_whole"
+    rationale: "A hundred pages of tools are kept."
+
+  - id: M-KNW08-01
+    invariant: INV-KNW-08
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "        \"text/plain\",\n    }\n)\n"
+        replace: "        \"text/plain\",\n        \"text/html\",\n        \"image/svg+xml\",\n    }\n)\n"
+    tests:
+      - "test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin"
+    rationale: "A file that runs is shown in the browser."
+
+  - id: M-KNW08-02
+    invariant: INV-KNW-08
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "        headers[\"Content-Security-Policy\"] = SHOWN_POLICY\n"
+        replace: "        pass\n"
+    tests:
+      - "test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin"
+    rationale: "What is shown keeps the rights of the origin."
+
+  - id: M-KNW09-01
+    invariant: INV-KNW-09
+    file: apps/core/src/api/entities_api/observability/tracing.py
+    edits:
+      - find: "        excluded_urls=\",\".join(filter(None, (excluded, UNTRACED_ROUTES))),\n"
+        replace: ""
+    tests:
+      - "test_knowledge.py::test_a_download_link_reaches_no_trace"
+    rationale: "The download route is traced with its whole address."
+
+  - id: M-KNW09-02
+    invariant: INV-KNW-09
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "        /v1/files/download   0;\n"
+        replace: ""
+    tests:
+      - "test_knowledge.py::test_no_shipped_proxy_writes_a_download_link_to_its_access_log"
+    rationale: "The proxy writes a download link to its access log."
+
+  - id: M-TOL10-07
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/cache/web_cache.py
+    edits:
+      - find: "        if len(query) > MAX_SEARCH_CHARS or len(terms) > MAX_SEARCH_WORDS:\n"
+        replace: "        if False:\n"
+    tests:
+      - "test_tooling.py::test_a_page_search_is_bounded_and_runs_off_the_loop"
+    rationale: "A query of any length scans the page."
+
+  - id: M-TOL10-08
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/cache/web_cache.py
+    edits:
+      - find: "        return await asyncio.to_thread(_search_page, data, query, terms)\n"
+        replace: "        return _search_page(data, query, terms)\n"
+    tests:
+      - "test_tooling.py::test_a_page_search_is_bounded_and_runs_off_the_loop"
+    rationale: "One tenant's search holds the loop that serves every tenant."
+
+  - id: M-TOL12-01
+    invariant: INV-TOL-12
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "                if not registration.enabled:\n                    continue\n"
+        replace: "                if not registration.enabled:\n                    raise RuntimeError(\"disabled\")\n"
+    tests:
+      - "test_coding_outside.py::test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none"
+    rationale: "A disabled server stops the Run before it starts."
+
+  - id: M-TOL12-02
+    invariant: INV-TOL-12
+    file: apps/core/src/api/entities_api/cache/assistant_cache.py
+    edits:
+      - find: "            disabled = await run_tracked_sync(disabled_mcp_tool_names, assistant_id)\n"
+        replace: "            disabled = set()\n"
+    tests:
+      - "test_coding_outside.py::test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none"
+    rationale: "A model is offered a tool that no server answers."
+
+  - id: M-TOL10-09
+    invariant: INV-TOL-10
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "            if self._held[owner] >= _sessions_per_owner():\n"
+        replace: "            if False:\n"
+    tests:
+      - "test_tooling.py::test_one_tenants_reads_cannot_hold_every_browser_session"
+    rationale: "One tenant's reads hold every browser session."
+
+  - id: M-GWY04-15
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/services/agent_egress_client.py
+    edits:
+      - find: "                raise OutboundBoundReached(TEXT_BOUND)\n"
+        replace: "                raise OutboundPolicyError(TEXT_BOUND)\n"
+    tests:
+      - "test_tooling.py::test_a_bound_of_the_plane_reaches_the_model_in_one_text"
+    rationale: "A bound is one refusal among others."
+
+  - id: M-GWY04-16
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "                except OutboundBoundReached:\n                    logger.warning(\n                        \"Web read refused: a bound of the gateway was reached\"\n                    )\n                    return f\"\u274c Error [WEB_LIMIT_REACHED]: {BOUND_TEXT}\"\n"
+        replace: ""
+    tests:
+      - "test_tooling.py::test_a_bound_of_the_plane_reaches_the_model_in_one_text"
+    rationale: "A web read says that the address is not permitted."
+
+  - id: M-GWY04-17
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
+    edits:
+      - find: "        if self._reached_a_bound(exc):\n            return self.refused_result(BOUND_TEXT)\n"
+        replace: ""
+    tests:
+      - "test_tooling.py::test_a_bound_of_the_plane_reaches_the_model_in_one_text"
+    rationale: "A Run's MCP call names a class for a bound."
+
+  - id: M-AUT02-05
+    invariant: INV-AUT-02
+    file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
+    edits:
+      - find: "            elif name == coding_explore.TOOL and routed_on_condition(\n                name, coding, allowed_platform_tool_names\n            ):\n"
+        replace: "            elif name == coding_explore.TOOL:\n"
+    tests:
+      - "test_execution_authority.py::test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names"
+      - "test_execution_authority.py::test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition"
+    rationale: "A conditional branch loses its condition, so every Assistant's function named explore starts explorer sub-runs under the caller's account."
+
+  - id: M-AUT02-06
+    invariant: INV-AUT-02
+    file: apps/core/src/api/entities_api/services/tool_authority.py
+    edits:
+      - find: "    \"invoke_skill\": lambda coding, allowed: \"invoke_skill\" in allowed,\n"
+        replace: "    \"invoke_skill\": lambda coding, allowed: True,\n"
+    tests:
+      - "test_execution_authority.py::test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition"
+    rationale: "The registry's condition of invoke_skill is removed, so an Assistant's own function of that name runs the platform's handler."
+
+  - id: M-KNW10-01
+    invariant: INV-KNW-10
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "                remote_path = f\"pd-up-{day}-{file_metadata.id}_{_key_name(filename)}\"\n"
+        replace: "                remote_path = f\"pd-up-{day}-{file_metadata.id}_{filename}\"\n"
+    tests:
+      - "test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused"
+    rationale: "The client's name goes into the storage key, so a long or unusual name fails in storage."
+
+  - id: M-KNW10-02
+    invariant: INV-KNW-10
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "    plain = \"\".join(c if \" \" <= c <= \"~\" and c not in '\"\\\\' else \"_\" for c in name)\n"
+        replace: "    plain = name\n"
+    tests:
+      - "test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused"
+    rationale: "The real name goes into the header as it is, so another script answers 500 and a quote adds parameters."
+
+  - id: M-KNW11-01
+    invariant: INV-KNW-11
+    file: apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py
+    edits:
+      - find: "        if too_many_stores(vector_store_ids):\n"
+        replace: "        if False:\n"
+    tests:
+      - "test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores"
+    rationale: "A list written before the bound is searched whole."
+
+  - id: M-KNW11-02
+    invariant: INV-KNW-11
+    file: apps/core/src/api/entities_api/services/ingestion/text_search.py
+    edits:
+      - find: "    vector = None if encoded is None else encoded.get(model)\n"
+        replace: "    vector = None\n"
+    tests:
+      - "test_tooling.py::test_the_stores_of_one_search_cost_one_encoding"
+    rationale: "Each store takes its own turn of the one encoder slot, which answers 503 to every other tenant meanwhile."
+
+  - id: M-KNW11-03
+    invariant: INV-KNW-11
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "            refuse_too_many_stores(assistant.tool_resources)\n"
+        replace: "            pass\n"
+    tests:
+      - "test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores"
+    rationale: "An Assistant is created with any number of stores."
+
+  - id: M-KNW12-01
+    invariant: INV-KNW-12
+    file: apps/core/src/api/entities_api/services/ingestion/execution.py
+    edits:
+      - find: "        for chunk in parse_apart(\n            destination, runtime.fits, beat=lambda: lifecycle.heartbeat(claim)\n        ):\n"
+        replace: "        from .processor import iter_chunks\n\n        for chunk in iter_chunks(destination, runtime.fits):\n"
+    tests:
+      - "test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other"
+    rationale: "The worker parses in its own process, where a document that never ends stops ingestion for every owner."
+
+  - id: M-KNW12-02
+    invariant: INV-KNW-12
+    file: apps/core/src/api/entities_api/services/ingestion/parse_process.py
+    edits:
+      - find: "        \"INGESTION_PARSE_SECONDS\", DEFAULT_PARSE_SECONDS\n"
+        replace: "        \"INGESTION_PARSE_SECONDS_UNREAD\", DEFAULT_PARSE_SECONDS\n"
+    tests:
+      - "test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other"
+    rationale: "The operator's time limit is not read, so a parser holds the worker far longer."
+
+  - id: M-KNW12-03
+    invariant: INV-KNW-12
+    file: apps/core/src/api/entities_api/services/ingestion/parse_process.py
+    edits:
+      - find: "    _bound_memory(memory_mb)\n"
+        replace: "    pass\n"
+    tests:
+      - "test_knowledge.py::test_a_parser_has_a_bounded_memory"
+    rationale: "A document takes all of the host's memory."
+
+  - id: M-KNW12-04
+    invariant: INV-KNW-12
+    file: apps/core/src/api/entities_api/services/ingestion/lifecycle.py
+    edits:
+      - find: "            after_owner = after_owner or \"\"\n"
+        replace: "            after_owner = \"\"\n"
+    tests:
+      - "test_knowledge.py::test_ingestion_takes_owners_in_turn"
+    rationale: "One owner's backlog is processed before anyone else's file."
+
+  - id: M-KNW13-01
+    invariant: INV-KNW-13
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "                self._require_room(request.user_id, file_size)\n"
+        replace: "                pass\n"
+    tests:
+      - "test_knowledge.py::test_what_one_owner_stores_is_bounded"
+    rationale: "An owner uploads any size and any amount."
+
+  - id: M-KNW13-02
+    invariant: INV-KNW-13
+    file: apps/core/src/api/entities_api/routers/vectors_router.py
+    edits:
+      - find: "    if service.count_stores(owner_id) >= max_stores_per_owner():\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_knowledge.py::test_what_one_owner_stores_is_bounded"
+    rationale: "An owner creates any number of collections."
+
+  - id: M-KNW13-03
+    invariant: INV-KNW-13
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "    if record and record[\"bytes\"] > _max_base64_bytes():\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_knowledge.py::test_what_one_owner_stores_is_bounded"
+    rationale: "One request holds a large file and its text in memory."
+
+  - id: M-KNW13-04
+    invariant: INV-KNW-13
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "            chunks = backend.open_stream(file_storage.storage_path)\n"
+        replace: "            chunks = iter([backend.get_bytes(file_storage.storage_path)])\n"
+    tests:
+      - "test_knowledge.py::test_a_download_reads_the_object_as_it_sends_it"
+    rationale: "A download holds the whole object in memory."
+
+  - id: M-TOL13-01
+    invariant: INV-TOL-13
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "                        \"GET\", url, headers=headers, per_hop=_hop_headers\n"
+        replace: "                        \"GET\", url, headers=headers\n"
+    tests:
+      - "test_tooling.py::test_the_operators_contact_reaches_sec_gov_alone"
+    rationale: "The contact follows a redirect to any host."
+
+  - id: M-TOL13-02
+    invariant: INV-TOL-13
+    file: apps/core/src/api/entities_api/services/web_egress.py
+    edits:
+      - find: "                method, url, {**forwarded, **chosen}, body\n"
+        replace: "                method, url, forwarded, body\n"
+    tests:
+      - "test_tooling.py::test_the_operators_contact_reaches_sec_gov_alone"
+    rationale: "The headers chosen for a hop are not applied."
+
+  - id: M-TOL14-01
+    invariant: INV-TOL-14
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "    except ValueError as exc:\n        raise HTTPException(status_code=502, detail=TEXT_UNUSABLE_TOOL_LIST) from exc\n"
+        replace: "    except ImportError as exc:\n        raise HTTPException(status_code=502, detail=TEXT_UNUSABLE_TOOL_LIST) from exc\n"
+    tests:
+      - "test_tooling.py::test_a_tool_list_that_cannot_be_used_is_the_servers_fault"
+    rationale: "A server's bad list is the platform's 500 again."
+
+  - id: M-GWY04-18
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "        key = (socket_name, line[\"owner\"], line[\"run\"])\n"
+        replace: "        key = (socket_name, \"\", \"\")\n"
+    tests:
+      - "test_outbound_gateway.py::test_each_owners_refusals_are_counted_apart_and_none_is_lost"
+    rationale: "One owner's refusals are recorded under another's name."
+
+  - id: M-GWY04-19
+    invariant: INV-GWY-04
+    file: apps/core/src/api/entities_api/agentegress/plane.py
+    edits:
+      - find: "                state.timer.cancel()\n            self._flush(state)\n"
+        replace: "                state.timer.cancel()\n"
+    tests:
+      - "test_outbound_gateway.py::test_each_owners_refusals_are_counted_apart_and_none_is_lost"
+    rationale: "The last refusals of a burst are written nowhere."
+
+  - id: M-TOL15-01
+    invariant: INV-TOL-15
+    file: apps/core/src/api/entities_api/services/web_reader.py
+    edits:
+      - find: "    # --- NETWORK LAYER (Remote Only) ---\n"
+        replace: "    async def perform_serp_search(self, query: str) -> str:\n        return await self.read(f\"https://html.duckduckgo.com/html/?q={query}\")\n\n    # --- NETWORK LAYER (Remote Only) ---\n"
+    tests:
+      - "test_tooling.py::test_core_builds_no_search_engine_address_from_a_models_words"
+    rationale: "A model's words are put into a search engine's address as they are."
+
+  - id: M-TOL16-01
+    invariant: INV-TOL-16
+    file: packages/platform/projectdavid_platform/.env.example
+    edits:
+      - find: "# PROJECTDAVID_SEC_CONTACT=\n"
+        replace: ""
+    tests:
+      - "test_tooling.py::test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file"
+    rationale: "An operator does not learn that reads of sec.gov wait for a contact address."
+
+  - id: M-IAM-90
+    invariant: INV-IAM-08
+    file: apps/core/src/api/entities_api/routers/tool_invocations_router.py
+    edits:
+      - find: "    _admin_id: str = Depends(_require_admin),\n"
+        replace: "    auth_key: ApiKeyModel = Depends(get_api_key),\n"
+      - find: "            detail=\"Tool invocation not found.\",\n        )\n    return record\n"
+        replace: "            detail=\"Tool invocation not found.\",\n        )\n    _require_admin(db, auth_key)\n    return record\n"
+    tests:
+      - "test_iam.py::test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_one"
+    rationale: "Anyone learns which tool invocations exist: the record is looked up before the administrator check."
+
+  - id: M-KNW14-01
+    invariant: INV-KNW-14
+    file: apps/core/src/api/entities_api/routers/vectors_router.py
+    edits:
+      - find: "immediately. No route restores it: its record and Qdrant collection are destroyed "
+        replace: "immediately and can be restored. Its record and Qdrant collection are destroyed "
+    tests:
+      - "test_knowledge.py::test_no_published_text_promises_to_restore_a_deleted_store_or_file"
+    rationale: "A tenant is told that a deleted store can be restored; it is destroyed and nothing restores it."
+
+  - id: M-KNW15-01
+    invariant: INV-KNW-15
+    file: apps/core/src/api/entities_api/routers/vectors_router.py
+    edits:
+      - find: "    return \"vect_\" + hashlib.sha256(f\"{owner_id}\\0{named}\".encode()).hexdigest()[:32]\n"
+        replace: "    return named\n"
+    tests:
+      - "test_knowledge.py::test_a_chosen_id_says_nothing_about_another_tenant"
+    rationale: "A store's id is the one the client chose again, so a foreign one answers 409."
+
+  - id: M-KNW15-02
+    invariant: INV-KNW-15
+    file: apps/core/src/api/entities_api/routers/vectors_router.py
+    edits:
+      - find: "    return \"vsf_\" + hashlib.sha256(f\"{store_id}\\0{named}\".encode()).hexdigest()[:32]\n"
+        replace: "    return named\n"
+    tests:
+      - "test_knowledge.py::test_a_chosen_id_says_nothing_about_another_tenant"
+    rationale: "A raw record's key is the client's file id again, so a foreign one fails."
+
+  - id: M-KNW13-05
+    invariant: INV-KNW-13
+    file: apps/core/src/api/entities_api/routers/vectors_router.py
+    edits:
+      - find: "@lru_cache(maxsize=1)\ndef get_vector_runtime():\n"
+        replace: "def get_vector_runtime():\n"
+      - find: "def max_stores_per_owner() -> int:\n"
+        replace: "@lru_cache(maxsize=1)\ndef max_stores_per_owner() -> int:\n"
+    tests:
+      - "test_knowledge.py::test_the_vector_runtime_is_made_once_and_the_store_cap_is_read_each_time"
+    rationale: "The cache moves from the vector database client to the store cap: a client for each call, and a setting read once."
+
+  - id: M-KNW16-01
+    invariant: INV-KNW-16
+    file: apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py
+    edits:
+      - find: "    if row.phase == \"closed\" and row.quoted_at_us is not None:\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_knowledge.py::test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them"
+    rationale: "An owner without credit is told that the funding service is unavailable."
+
+  - id: M-KNW16-02
+    invariant: INV-KNW-16
+    file: apps/core/src/api/entities_api/services/ingestion/lifecycle.py
+    edits:
+      - find: "            if not _funded(db, user_id):\n"
+        replace: "            if False:\n"
+    tests:
+      - "test_knowledge.py::test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them"
+    rationale: "A file is embedded for an owner who cannot pay, on every attempt, and then fails."
+
+  - id: M-KNW16-03
+    invariant: INV-KNW-16
+    file: apps/core/src/api/entities_api/services/ingestion/text_search.py
+    edits:
+      - find: "        require_read(db, owner_id)  # before the encoder works for nothing\n"
+        replace: ""
+    tests:
+      - "test_knowledge.py::test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them"
+    rationale: "The query is encoded before anyone asks whether the search may run."
+
+  - id: M-KNW16-04
+    invariant: INV-KNW-16
+    file: apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py
+    edits:
+      - find: "                activation_us=None,\n            )\n            return \"denied\"\n"
+        replace: "                activation_us=None,\n                quoted_at_us=None,\n            )\n            return \"denied\"\n"
+    tests:
+      - "test_knowledge.py::test_a_refused_renewal_is_told_apart_from_a_cut_off"
+    rationale: "A refusal leaves no trace, so it reads like a cut-off that waits for its renewal."
+
+  - id: M-KNW17-01
+    invariant: INV-KNW-17
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "                remote_path = f\"pd-up-{day}-{file_metadata.id}_{_key_name(filename)}\"\n"
+        replace: "                remote_path = f\"{file_metadata.id}_{_key_name(filename)}\"\n"
+    tests:
+      - "test_knowledge.py::test_bytes_that_an_upload_left_behind_are_removed_a_day_later"
+    rationale: "An upload's key does not say what wrote it or when, so bytes without a row stay for good."
+
+  - id: M-KNW17-02
+    invariant: INV-KNW-17
+    file: apps/core/src/api/entities_api/services/orphaned_uploads.py
+    edits:
+      - find: "        if found and found.group(1) <= newest:\n"
+        replace: "        if found:\n"
+    tests:
+      - "test_knowledge.py::test_bytes_that_an_upload_left_behind_are_removed_a_day_later"
+    rationale: "The bytes of an upload that is still in flight are removed under it."
+
+  - id: M-KNW17-03
+    invariant: INV-KNW-17
+    file: apps/core/src/api/entities_api/services/orphaned_uploads.py
+    edits:
+      - find: "            if key in named:\n                continue\n"
+        replace: ""
+    tests:
+      - "test_knowledge.py::test_bytes_that_an_upload_left_behind_are_removed_a_day_later"
+    rationale: "The bytes of a file that has its records are removed."
+
+  - id: M-KNW17-04
+    invariant: INV-KNW-17
+    file: apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py
+    edits:
+      - find: "    report_only = DRY_RUN or not remove\n"
+        replace: "    report_only = DRY_RUN\n"
+    tests:
+      - "test_knowledge.py::test_the_purge_program_removes_stopped_uploads_only_where_the_operator_says_so"
+    rationale: "Objects without a record are removed unasked, also where another database still names them."
+
+  - id: M-KNW18-01
+    invariant: INV-KNW-18
+    file: packages/services/src/projectdavid_services/storage/local_backend.py
+    edits:
+      - find: "_STORED_MODE = 0o640\n"
+        replace: "_STORED_MODE = 0o600\n"
+    tests:
+      - "test_knowledge.py::test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does"
+    rationale: "A stored file is its writer's alone, so the indexing of every local upload fails."
+
+  - id: M-KNW18-02
+    invariant: INV-KNW-18
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    group_add:\n      - \"0\"\n"
+        replace: ""
+    tests:
+      - "test_knowledge.py::test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does"
+    rationale: "The worker is not a member of the API's group, so it cannot read the uploads."
+
+  - id: M-KNW18-03
+    invariant: INV-KNW-18
+    file: packages/services/src/projectdavid_services/storage/local_backend.py
+    edits:
+      - find: "_STORED_MODE = 0o640\n"
+        replace: "_STORED_MODE = 0o644\n"
+    tests:
+      - "test_knowledge.py::test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does"
+    rationale: "Every user of the host reads every tenant's uploads."

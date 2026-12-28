@@ -64,8 +64,8 @@ their proposed answers. What the build changed from the design is in research.md
 
 ## Later (recorded, not planned; US6)
 
-- [ ] T024 [US6] Design a closed API: an API with no route to the internet, the operator's destinations (model providers, billing, the git host's API) through an operator plane, and the network of the API, the router and the web server laid out again
-- [ ] T025 [US6] Design an MCP-aware plane for an untrusted client (a coding session, an external agent) that injects the owner's credential, once such a client needs MCP tools
+- [X] T024 [US6] Design a closed API: an API with no route to the internet, the operator's destinations (model providers, billing, the git host's API) through an operator plane, and the network of the API, the router and the web server laid out again [designed 2026-12-27 in [closed-api-design.md](closed-api-design.md), not built: building it waits for the maintainer's decisions listed there, and for a need]
+- [ ] T025 [US6] Design an MCP-aware plane for an untrusted client (a coding session, an external agent) that injects the owner's credential, once such a client needs MCP tools [waits for a client that needs MCP tools, then for the maintainer's design decision]
 
 ## Dependencies
 
@@ -81,3 +81,8 @@ their proposed answers. What the build changed from the design is in research.md
 - M5 the search host list (proposed) or any public host at port 443
 - M6 the later steps stay design only (proposed)
 - M7 web reads to any port, as today (proposed), or a refused list
+
+## Phase 2: Convergence (2026-12-26)
+
+- [X] T027 MEDIUM [US4] Tell the model and the caller that a bound was reached, per FR-012 and US4 acceptance 1 (contradicts): `apps/core/src/api/entities_api/services/web_reader.py:331-333` answers every `OutboundPolicyError`, the plane's "limits were reached" included, with "The web reader only fetches public internet addresses; this URL is not permitted", and `orchestration/mcp_tool_executor.py:165-200` answers an MCP call with the class name only (probe: a plane double that refuses with `429 bound` made a web read answer with the public-address refusal; the MCP path read). Done when: a web read that fails on a bound and an MCP call that fails on a bound each give the model one fixed text for a bound, which says nothing of the address or the owner, and a test drives each path through a plane that refuses with `bound`. [done 2026-12-26: GAP-197, INV-GWY-04; `OutboundBoundReached`; M-GWY04-15 to 17]
+- [X] T028 LOW [US4] Count refusals over a bound under their own owner, per FR-015 and INV-GWY-04 (partial): `apps/core/src/api/entities_api/agentegress/plane.py:605-616` keeps one counter per socket and `:623-651` writes it on the next line with that refusal's owner, Run and host, and the last refusals of a burst are never written (probe: owner B's one line carried `count` 100, 99 of them owner A's; 50 refusals at the end of a burst were written nowhere). Done when: counters are kept per owner (and Run where the line names one), a pending count is written when the second ends and at stop, the contract's field list names `count`, and a test shows two owners' bursts counted apart. [done 2026-12-27: GAP-231, INV-GWY-04]

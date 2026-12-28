@@ -3,12 +3,15 @@
 """
 purge_orphaned_threads.py
 ─────────────────────────
-GDPR / housekeeping daemon — two complementary thread cleanup passes.
+GDPR / housekeeping daemon — two complementary thread cleanup passes, and one over
+what ended deep research left behind.
 
 Pass 1 — Orphaned threads  (GDPR)
-  Threads whose owner was erased: owner_id IS NULL.
+  Threads without an owner: owner_id IS NULL, such as those that an erasure kept for
+  their other participants.
   Messages must be deleted manually (no FK cascade on Message.thread_id).
-  Retained for ORPHAN_THREAD_RETENTION_DAYS before deletion (default: 30).
+  Retained for ORPHAN_THREAD_RETENTION_DAYS before deletion (default: 30), counted
+  from the erasure that kept the thread; without one on record, from its creation.
 
 Pass 2 — Abandoned threads  (housekeeping)
   Threads whose owner still exists but that were never used:
@@ -18,6 +21,11 @@ Pass 2 — Abandoned threads  (housekeeping)
   Retained for ABANDONED_THREAD_RETENTION_DAYS before deletion (default: 7).
   thread_participants rows cascade automatically (FK ondelete=CASCADE).
   No messages to delete by definition.
+
+Pass 3 — Research leftovers  (spec 005 FR-023)
+  The threads of deep research workers and the temporary research Assistants whose Runs all
+  ended RESEARCH_LEFTOVER_RETENTION_HOURS ago (default: 24) and that no evidence retention
+  hold needs. Their Runs, Actions and execution ledger stay (services/research_cleanup.py).
 
 Key schema facts (from models.py)
 ──────────────────────────────────
@@ -36,6 +44,7 @@ Environment variables  (same .env the API uses)
   DATABASE_URL                    — resolved automatically via database.py
   ORPHAN_THREAD_RETENTION_DAYS    — orphan retention in days      (default: 30)
   ABANDONED_THREAD_RETENTION_DAYS — abandoned retention in days   (default: 7)
+  RESEARCH_LEFTOVER_RETENTION_HOURS — research leftovers, hours   (default: 24)
   CHECK_INTERVAL_SECONDS          — daemon polling interval        (default: 3600)
   PURGE_BATCH_SIZE                — rows per batch deletion        (default: 200)
   DRY_RUN                         — "true" to log without deleting (default: false)
@@ -83,6 +92,7 @@ load_dotenv()
 
 # ── Reuse the centralised engine / session factory ────────────────────────────
 from src.api.entities_api.db.database import SessionLocal, wait_for_databases
+from src.api.entities_api.services.erasure_content import ORPHANED_AT, stored_mapping
 
 # ── Logging ───────────────────────────────────────────────────────────────────
 
@@ -98,6 +108,9 @@ log = logging.getLogger("purge-orphaned-threads")
 
 ORPHAN_RETENTION_DAYS: int = int(os.getenv("ORPHAN_THREAD_RETENTION_DAYS", "30"))
 ABANDONED_RETENTION_DAYS: int = int(os.getenv("ABANDONED_THREAD_RETENTION_DAYS", "7"))
+RESEARCH_RETENTION_HOURS: int = int(
+    os.getenv("RESEARCH_LEFTOVER_RETENTION_HOURS", "24")
+)
 CHECK_INTERVAL: int = int(os.getenv("CHECK_INTERVAL_SECONDS", "3600"))
 BATCH_SIZE: int = int(os.getenv("PURGE_BATCH_SIZE", "200"))
 DRY_RUN: bool = os.getenv("DRY_RUN", "false").lower() == "true"
@@ -146,87 +159,76 @@ def _batch_delete(session, batch_ids: list[str], label: str) -> tuple[int, int]:
 # ── Pass 1: Orphaned threads (owner erased → owner_id IS NULL) ────────────────
 
 
+def _past_retention(meta_data, cutoff: int) -> bool:
+    """Whether an ownerless thread created before the cutoff is due.
+
+    One that an erasure kept is due when the erasure lies before the cutoff too.
+    """
+    orphaned_at = stored_mapping(meta_data).get(ORPHANED_AT)
+    return not (isinstance(orphaned_at, int) and orphaned_at >= cutoff)
+
+
 def purge_orphaned_threads(session) -> tuple[int, int]:
     """
-    Delete threads with owner_id IS NULL older than ORPHAN_RETENTION_DAYS,
+    Delete the ownerless threads whose ORPHAN_RETENTION_DAYS have passed,
     plus their messages (no FK cascade on Message.thread_id).
 
     Returns (threads_deleted, messages_deleted).
     """
     cutoff = _cutoff_epoch(ORPHAN_RETENTION_DAYS)
-
-    count_row = session.execute(
-        text(
-            """
-            SELECT COUNT(*) AS cnt
-            FROM   threads
-            WHERE  owner_id   IS NULL
-              AND  created_at  < :cutoff
-            """
-        ),
-        {"cutoff": cutoff},
-    ).fetchone()
-
-    total = count_row.cnt if count_row else 0
-    log.info(
-        "[orphaned] Threads with owner_id=NULL older than %d day(s): %d  (cutoff epoch=%d)",
-        ORPHAN_RETENTION_DAYS,
-        total,
-        cutoff,
-    )
-
-    if total == 0:
-        log.info("[orphaned] Nothing to purge.")
-        return 0, 0
-
-    if DRY_RUN:
-        log.info(
-            "[orphaned][DRY_RUN] Would delete %d thread(s) and their messages.", total
-        )
-        return total, 0
-
     threads_deleted = messages_deleted = 0
+    after = ""
 
     while True:
+        # By id, so that a batch of threads that are not yet due is passed over.
         rows = session.execute(
             text(
                 """
-                SELECT id FROM threads
+                SELECT id, meta_data FROM threads
                 WHERE  owner_id   IS NULL
                   AND  created_at  < :cutoff
+                  AND  id          > :after
+                ORDER BY id
                 LIMIT  :batch_size
                 """
             ),
-            {"cutoff": cutoff, "batch_size": BATCH_SIZE},
+            {"cutoff": cutoff, "after": after, "batch_size": BATCH_SIZE},
         ).fetchall()
 
         if not rows:
             break
+        after = rows[-1].id
 
-        batch_ids = [r.id for r in rows]
-        try:
-            t, m = _batch_delete(session, batch_ids, "orphaned")
-        except Exception as exc:
-            session.rollback()
-            log.error("[orphaned] Batch failed — rolled back | %s", exc, exc_info=True)
-            raise
+        due = [r.id for r in rows if _past_retention(r.meta_data, cutoff)]
+        if due and DRY_RUN:
+            threads_deleted += len(due)
+        elif due:
+            try:
+                t, m = _batch_delete(session, due, "orphaned")
+            except Exception as exc:
+                session.rollback()
+                log.error(
+                    "[orphaned] Batch failed — rolled back | %s", exc, exc_info=True
+                )
+                raise
+            threads_deleted += t
+            messages_deleted += m
+            log.info(
+                "[orphaned] Batch: threads=%d  messages=%d  (running: %d / %d)",
+                t,
+                m,
+                threads_deleted,
+                messages_deleted,
+            )
 
-        threads_deleted += t
-        messages_deleted += m
-        log.info(
-            "[orphaned] Batch: threads=%d  messages=%d  (running: %d / %d)",
-            t,
-            m,
-            threads_deleted,
-            messages_deleted,
-        )
-
-        if len(batch_ids) < BATCH_SIZE:
+        if len(rows) < BATCH_SIZE:
             break
         time.sleep(0.05)
 
     log.info(
-        "[orphaned] Complete — threads: %d  messages: %d",
+        "[orphaned]%s Past %d day(s) of retention — threads: %d  messages: %d",
+        "[DRY_RUN] would delete." if DRY_RUN else "",
+        ORPHAN_RETENTION_DAYS,
         threads_deleted,
         messages_deleted,
     )
@@ -342,11 +344,31 @@ def purge_abandoned_threads(session) -> int:
     return threads_deleted
 
 
+# ── Pass 3: Research leftovers ───────────────────────────────────────────────
+
+
+def purge_research_leftovers() -> tuple[int, int]:
+    """Threads and temporary Assistants of deep research whose Runs ended long enough ago."""
+    from src.api.entities_api.services.research_cleanup import remove_research_leftovers
+
+    threads, assistants = remove_research_leftovers(
+        before=int(time.time()) - RESEARCH_RETENTION_HOURS * 3600, dry_run=DRY_RUN
+    )
+    log.info(
+        "[research]%s Ended %d hour(s) ago — threads: %d  assistants: %d",
+        "[DRY_RUN] would delete." if DRY_RUN else "",
+        RESEARCH_RETENTION_HOURS,
+        threads,
+        assistants,
+    )
+    return threads, assistants
+
+
 # ── Combined cycle ────────────────────────────────────────────────────────────
 
 
 def run_cycle() -> None:
-    """Run both passes inside a single DB session lifecycle."""
+    """Run the passes, the first two inside a single DB session lifecycle."""
     db = SessionLocal()
     try:
         log.info("── Pass 1: orphaned threads ──────────────────────────────")
@@ -354,6 +376,9 @@ def run_cycle() -> None:
 
         log.info("── Pass 2: abandoned threads ─────────────────────────────")
         abandoned_t = purge_abandoned_threads(db)
+
+        log.info("── Pass 3: research leftovers ────────────────────────────")
+        purge_research_leftovers()
 
         log.info(
             "Cycle summary — orphaned: %d threads / %d messages  |  abandoned: %d threads",

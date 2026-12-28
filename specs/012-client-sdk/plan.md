@@ -1,6 +1,6 @@
 # Implementation Plan: Client SDK (published language consumer)
 
-**Branch**: `012-client-sdk` | **Date**: 2026-12-10 | **Spec**: [spec.md](spec.md)
+**Branch**: `012-client-sdk` | **Date**: 2026-12-10, updated 2026-12-26 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `/specs/012-client-sdk/spec.md`
 
@@ -17,11 +17,14 @@ task in `packages/sdk` (2026-12-12), so PI-11 is enforced. The shared method is 
 **Language/Version**: Python 3.12 for the suite; the SDK requires Python 3.10 or later
 
 **Primary Dependencies**: `packages/sdk/src/projectdavid/utils/run_monitor.py` (`HttpRunMonitor`);
-the status vocabulary from `projectdavid_common` (`enums.py::StatusEnum`)
+the status vocabulary from `projectdavid_common` (`enums.py::StatusEnum`); the package requires
+`projectdavid_common>=0.85.0`, the release that added `ReasoningEffort` (INV-SDK-02; `tools/ci/floors.py`
+proves every library's floors, T024)
 
 **Storage**: none (client side)
 
-**Testing**: pytest: the proofs in `tests/invariants/test_sdk.py` against an in-process stand-in
+**Testing**: pytest: the proofs in `tests/invariants/test_package_floors.py` for INV-SDK-02, and in
+`tests/invariants/test_sdk.py` against an in-process stand-in
 for the run API, 24 unit tests of the monitor in the SDK package
 (`packages/sdk/tests/unit/test_run_monitor.py`), and the required kill list
 (`python mutation/run_kill_list.py --context sdk`); no gap of this context is open, so it has no
@@ -36,13 +39,13 @@ strict expected failure
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; the convergence task
 changes `packages/sdk` on the maintainer's request to close every gap (2026-12-12); offline
 
-**Scale/Scope**: 2 aggregates (RunMonitor, CommandLineClient), 1 process and 1 aggregate invariant,
-2 gaps (closed)
+**Scale/Scope**: 3 aggregates (RunMonitor, CommandLineClient, PublishedPackage), 1 process and
+2 aggregate invariants, 3 gaps (closed), 1 convergence task of 2026-12-26 (done)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.0.0.*
+v8.0.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -53,7 +56,7 @@ v1.0.0.*
 | V Secrets never leave, errors say nothing | Passes | the command sends its user's key to the platform that its user named (INV-SDK-01, GAP-108 closed on 2026-12-23) |
 | VI Outbound access policy-gated | Not applicable | |
 | VII One published language | Passes | the monitor compares the strings the server publishes, taken from the values of `StatusEnum` (GAP-09 closed) |
-| VIII Invariants are executable | Passes | PI-11 is proved by 3 test functions and guarded by 10 required mutants |
+| VIII Invariants are executable | Passes | 3 of 3 invariants proved, 19 required mutants |
 
 The baseline failed principle VII here because it described existing behaviour (the monitor
 compared against tuples instead of the published strings); the failure was GAP-09, closed by task

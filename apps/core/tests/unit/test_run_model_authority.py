@@ -304,7 +304,7 @@ def test_stateful_buffered_inference_dispatches_persisted_model():
     assert body["model"] == "hyperbolic/overridden"
     assert body["content"] == "model-authority-ok"
     assert run.model == "hyperbolic/overridden"
-    db.commit.assert_not_called()
+    db.commit.assert_called_once()  # the request's claim of the Run
 
 
 def test_stateful_streaming_inference_dispatches_persisted_model():
@@ -323,7 +323,7 @@ def test_stateful_streaming_inference_dispatches_persisted_model():
     assert "model-authority-ok" in data
     assert "[DONE]" in data
     assert run.model == "together-ai/base-model"
-    db.commit.assert_not_called()
+    db.commit.assert_called_once()  # the request's claim of the Run
 
 
 @pytest.mark.parametrize("stream", [False, True])
@@ -350,7 +350,7 @@ def test_research_worker_budget_is_forwarded_from_assistant(stream, metadata, mo
     assert calls[0]["max_turns"] == 8
     assert calls[0]["model"] == model
     assert run.model == model
-    db.commit.assert_not_called()
+    db.commit.assert_called_once()  # the request's claim of the Run
     if stream:
         assert "model-authority-ok" in result
         assert "[DONE]" in result

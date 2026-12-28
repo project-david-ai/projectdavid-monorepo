@@ -35,7 +35,7 @@ services:
     volumes:
       - ollama_data:/root/.ollama
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"  # Ollama asks for no key: this host only
     networks:
       - my_custom_network
     deploy:
@@ -58,7 +58,7 @@ services:
     volumes:
       - "${HF_CACHE_PATH:-~/.cache/huggingface}:/root/.cache/huggingface"
     ports:
-      - "8001:8000"
+      - "127.0.0.1:8001:8000"  # vLLM asks for no key: this host only
     command: >
       --model ${VLLM_MODEL:-Qwen/Qwen2.5-VL-3B-Instruct}
       --dtype float16

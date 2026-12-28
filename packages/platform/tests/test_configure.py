@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from dotenv import dotenv_values
 from typer.testing import CliRunner
 
 from projectdavid_platform.start_orchestration import app
@@ -141,3 +142,38 @@ class TestConfigureInvalidInput:
         # No .env file present
         result = runner.invoke(app, ["configure", "--set", "HF_TOKEN=hf_abc123"])
         assert result.exit_code != 0
+
+
+class TestConfigureStoresTheValueAsGiven:
+    """``configure`` stores exactly what it was given (spec 011 FR-004)."""
+
+    VALUES = [
+        r"C:\Users\Jane\models",
+        "C:\\Program Files\\models\\",
+        r"\1 \g<0> back-references",
+        "pa$word",
+        "abc #def",
+        'say "hi"',
+        "'quoted'",
+        " padded ",
+    ]
+
+    @pytest.mark.parametrize("key", ["HF_TOKEN", "NEW_CUSTOM_VAR"])
+    @pytest.mark.parametrize("value", VALUES)
+    def test_the_value_is_read_back_as_given(self, populated_env, key, value):
+        result = runner.invoke(app, ["configure", "--set", f"{key}={value}"])
+
+        assert result.exit_code == 0, result.output
+        stored = dotenv_values(populated_env, interpolate=False)
+        assert stored[key] == value
+        assert stored["LOG_LEVEL"] == "INFO"
+
+    def test_a_value_that_env_cannot_carry_is_refused_and_nothing_written(
+        self, populated_env
+    ):
+        before = populated_env.read_text()
+
+        result = runner.invoke(app, ["configure", "--set", "HF_TOKEN=two\nlines"])
+
+        assert result.exit_code != 0
+        assert populated_env.read_text() == before

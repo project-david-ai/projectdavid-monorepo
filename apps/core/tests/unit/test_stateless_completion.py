@@ -442,7 +442,7 @@ def test_stateful_buffered_completion_retains_existing_processing_path():
         "model": "together-ai/example/model",
         "elapsed_s": body["elapsed_s"],
     }
-    db.commit.assert_not_called()
+    db.commit.assert_called_once()  # the request's claim of the Run
     native.retrieve_run.assert_awaited_once_with("run_1")
     native.retrieve_assistant.assert_awaited_once_with("assistant_1")
     get_api_key.assert_awaited_once()

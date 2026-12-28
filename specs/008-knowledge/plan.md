@@ -1,6 +1,6 @@
 # Implementation Plan: Knowledge (files, vector stores, ingestion)
 
-**Branch**: `008-knowledge` | **Date**: 2026-12-10 | **Spec**: [spec.md](spec.md)
+**Branch**: `008-knowledge` | **Date**: 2026-12-10 | **Updated**: 2026-12-26 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `/specs/008-knowledge/spec.md`
 
@@ -14,27 +14,39 @@ required mutants. Two rules were only partly kept; their 3 gaps (GAP-06, GAP-07,
 closed by convergence tasks in Core and the services package, so all 7 invariants are enforced.
 The shared method is recorded in [001 research](../001-platform-baseline/research.md).
 
+On 2026-12-26 the context was reverse-engineered again from `dev` at e0e16e4: a shadow inventory
+of vector content, metered vector storage, the billing of `file_search`, the text search path and
+the file storage backends had been built without a change here. They are described by FR-008 to
+FR-019. Ten shortfalls (GAP-180 to GAP-189, not yet catalogued) and the missing proofs are the
+tasks of Phase 6 in [tasks.md](tasks.md).
+
 ## Technical Context
 
 **Language/Version**: Python 3.12 for the suite; Core runs on Python 3.11 and 3.12; the services
 package requires Python 3.10 or later
 
 **Primary Dependencies**: Core's `files_router.py` and `vectors_router.py`, the ingestion modules
-under `services/ingestion/` (`lifecycle.py`, `visibility.py`, `association_reconciliation.py`,
-`source_deletion.py`), the services package's `FileService` and `SambaClient`; `hmac` for link
-signatures; schemas `files_schema.py` and `vectors_schema.py`
+under `services/ingestion/`, `clients/vector_storage_bridge.py`,
+`clients/platform_tool_billing_bridge.py`, `services/tool_invocation_service.py`,
+`orchestration/mixins/file_search_mixin.py`, the services package's `FileService` and `storage`
+package; `hmac` for link signatures; schemas `files_schema.py` and `vectors_schema.py`
 
-**Storage**: MySQL tables `files`, `file_storage`, `vector_stores`, `vector_store_files`; Samba
-for file bytes; Qdrant for vectors. The suite uses one SQLite database per test bound to Core's
-`SessionLocal` and in-process stand-ins for Samba and Qdrant
+**Storage**: MySQL (tables `files`, `file_storage`, `vector_stores`, `vector_store_files`,
+`ingestion_activities`, `tool_invocation_attempts`, the `pd_*` inventory and storage billing
+tables); the configured file backend (local by default, S3 or Samba,
+[018](../018-durable-object-storage/spec.md)); Qdrant for vectors. The suite uses one SQLite
+database per test bound to Core's `SessionLocal` and in-process stand-ins for Samba and Qdrant.
+The inventory accounting uses SQL that only MySQL runs
 
-**Testing**: pytest: the proofs in `tests/invariants/test_knowledge.py`, unit tests of the fixes
+**Testing**: pytest: the proofs in `tests/invariants/test_knowledge.py` and, on MySQL, in the
+`test_mysql_vector_*.py` modules (raw uploads, inventory, storage billing), unit tests of the fixes
 in the services package (`tests/test_file_read_paths.py`) and in Core
-(`tests/unit/test_files_router_deleted_and_lifetime.py`), and the required kill list
-(`python mutation/run_kill_list.py --context knowledge`); no gap of this context is open, so it
-has no strict xfail
+(`tests/unit/test_files_router_deleted_and_lifetime.py`, the `test_native_ingestion_*.py`
+files, `test_vector_data_plane.py`, `test_platform_tool_billing.py`), and the required kill list
+(`python mutation/run_kill_list.py --context knowledge`, and with `--mysql`)
 
-**Target Platform**: the Core API container and its ingestion workers
+**Target Platform**: the Core API container (with its purge daemons and the storage billing
+daemon), the ingestion worker and the query encoder (private port 9011)
 
 **Project Type**: web service plus a library (the services package)
 
@@ -43,29 +55,35 @@ on 4 cores
 
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; the convergence tasks
 change `apps/core` and `packages/services` on the maintainer's request to close every gap
-(2026-12-12); offline; signing secrets generated at test time
+(2026-12-12); offline; signing secrets generated at test time. Platform-tool billing
+(`PLATFORM_TOOL_BILLING_TRANSPORT_ENABLED`), the shadow inventory (`VECTOR_INVENTORY_SHADOW`) and
+storage billing (`VECTOR_STORAGE_BILLING_TRANSPORT`) are off by default
 
 **Scale/Scope**: 2 aggregates (File, VectorStore with VectorStoreFile), 1 value object (signed
-link), 7 invariants (5 aggregate, 2 process), 3 gaps (all closed)
+link), 20 invariants (18 aggregate, 2 process), 12 gaps (all closed). Ingestion is one
+process that takes one document at a time for all owners; the query encoder runs one encoding at a
+time
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.0.0.*
+v8.0.0 (2026-12-26).*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes | a foreign file id answers like a missing one on every read path, in the signing route and in the services signer (GAP-10, owned by [002](../002-identity-access/spec.md), closed 2026-12-12). Closed: GAP-06 (high, 2026-12-12) every read path of a soft-deleted file, including a link minted before the deletion, answers 404 |
-| II Erasure fenced and durable | Passes | store use and ingestion take the erasure fence; erasure waits for ingestion to drain |
-| III Aggregates own their invariants | Passes | admission, visibility and publication are decided inside the store's ingestion services |
-| IV Evidence append-only and verifiable | Not applicable | no evidence records |
-| V Secrets never leave, errors say nothing | Passes | GAP-07 (link lifetime bounded to a day), GAP-14 (no fallback signing secret) and GAP-16 (fixed storage-error messages in the services file service) closed 2026-12-12; the same pattern in Core's other routers (GAP-18 in [001](../001-platform-baseline/spec.md)) closed 2026-12-12 |
-| VI Outbound access policy-gated | Not applicable | storage and vector database are internal infrastructure |
+| I Tenant isolation | Passes | a foreign file id answers like a missing one on every read path (GAP-10 of [002](../002-identity-access/spec.md) and GAP-06, closed 2026-12-12); an administrator has no reach into an owner's vector store (GAP-185, closed 2026-12-26) and a chosen id says nothing about another tenant (GAP-188, closed 2026-12-27) |
+| II Erasure fenced and durable | **Fails** | store use and ingestion take the erasure fence, and erasure waits for ingestion to drain; but a failed source read, a user's own action during it or a dead worker leaves evidence that blocks erasure for good (GAP-180), and the purge daemon can drop a file's row and keep its bytes (GAP-182) |
+| III Aggregates own their invariants | Passes | admission, visibility and publication are decided inside the store's ingestion services; a tool attempt's terminal state is final |
+| IV Evidence append-only and verifiable | Passes | inventory events and tool invocation attempts are written once and replayed (INV-KNW-19) |
+| V Secrets never leave, errors say nothing | **Fails** | GAP-07, GAP-14, GAP-16 and GAP-18 closed 2026-12-12; a download link's signature is written to the traces (GAP-184) |
+| VI Outbound access policy-gated | Not applicable | storage, vector database, encoder and billing bridges are operator-configured; no tenant or model chooses a destination |
 | VII One published language | Passes | GAP-14 closed: the services signer signs the payload Core verifies |
-| VIII Invariants are executable | Passes | 7 of 7 invariants proved, 29 of 29 mutants killed (M-KNW-08 to M-KNW-14 guard GAP-06, M-KNW-15 guards the owner check of the services soft delete, M-PI10-05 to M-PI10-11 guard GAP-07 and GAP-14) |
+| VIII Invariants are executable | Passes | 24 of 24 invariants proved, 95 required mutants (since 2026-12-27 FR-018 and FR-019 have theirs, INV-KNW-19 and INV-KNW-20, and FR-017's cost rule INV-KNW-22) |
+| IX to XI (sandbox, agent execution, authority) | Passes | `file_search` searches only stores of the Run's owner that the Assistant names; a model supplies the query and its options (`top_k`, filters), never a store |
 
-The baseline failed principles I, V and VII here because it describes existing behaviour; the
-gaps are closed (tasks T008 to T010, and GAP-10 of 002), so all three pass.
+No principle names two rules that this context needs: that money held for work is always settled
+or released (GAP-181), and that a download does not run a tenant's content on the platform's
+origin (GAP-183). See the 2026-12-26 report.
 
 ## Project Structure
 
@@ -75,7 +93,7 @@ gaps are closed (tasks T008 to T010, and GAP-10 of 002), so all three pass.
 specs/008-knowledge/
 ├── spec.md                  # what the context promises
 ├── plan.md                  # this file
-├── data-model.md            # File, signed links, VectorStore, ingestion
+├── data-model.md            # File, signed links, VectorStore, ingestion, billing records
 ├── contracts/
 │   └── invariants.md        # generated: this context's invariants, gaps and mutants
 ├── checklists/
@@ -84,31 +102,47 @@ specs/008-knowledge/
 ```
 
 Research, the gap report and the quickstart are shared:
-[001-platform-baseline](../001-platform-baseline/).
+[001-platform-baseline](../001-platform-baseline/). The operator notes of the inventory and the
+storage pilot are in `apps/core/docs/vector-storage-inventory.md`.
 
 ### Source Code (repository root)
 
 ```text
 apps/core/src/api/entities_api/
-├── routers/files_router.py              # metadata, base64, soft delete, generate_signed_url,
-│                                        # _verify_sig, download, MAX_SIGNED_URL_LIFETIME_SECONDS
-├── routers/vectors_router.py
-├── routers/samba_router.py              # not mounted, calls FileService without user_id: cannot run
+├── routers/files_router.py              # upload, metadata, base64, soft and hard delete,
+│                                        # generate_signed_url, _verify_sig, download
+├── routers/vectors_router.py            # stores, attachments, raw vectors, search
+├── routers/tool_invocations_router.py   # an administrator reads one tool attempt
+├── clients/vector_storage_bridge.py     # Core's side of storage billing
+├── clients/platform_tool_billing_bridge.py
+├── orchestration/mixins/file_search_mixin.py   # the tool, its admission and settlement
+├── services/tool_invocation_service.py
+├── observability/tracing.py             # instruments every route (GAP-184)
+├── daemons/purge_soft_deleted_files.py, purge_soft_deleted_vector_stores.py,
+│   purge_expired_files.py, reconcile_vector_storage_billing.py, reconcile_vector_inventory.py
 ├── utilities/samba_client.py            # storage only: its signer was deleted (GAP-14)
 └── services/ingestion/
     ├── lifecycle.py                     # admit, claim, publish, retry with backoff (PI-08)
+    ├── worker.py, execution.py, activity.py     # the runner and its drain evidence
+    ├── processor.py, embeddings.py, vector_writer.py
+    ├── query_runtime.py, query_client.py, text_search.py, native_api.py
     ├── visibility.py                    # query_visible_store (INV-KNW-04)
     ├── association_reconciliation.py    # lock_active_store (INV-KNW-03)
-    └── source_deletion.py               # soft_delete_source (INV-KNW-02)
-apps/core/tests/unit/test_files_router_deleted_and_lifetime.py   # the router's guards (new)
+    ├── source_reconciliation.py, source_deletion.py, store_deletion.py   # INV-KNW-02
+    ├── inventory.py, inventory_reconciliation.py, physical_reconciliation.py,
+    └── erasure_inventory.py, storage_entitlement.py
+apps/core/tests/unit/test_files_router_deleted_and_lifetime.py   # the router's guards
 packages/services/src/projectdavid_services/
-├── services/file_service.py             # _assert_owner, _live_file, get_file_as_signed_url
+├── services/file_service.py             # _owned_by, _live_file, upload_file, get_file_as_signed_url
+├── storage/                             # the backends (018)
 └── utilities/samba_client.py            # storage only: its signer was deleted (GAP-14), like Core's
-packages/services/tests/test_file_read_paths.py   # read paths, fixed messages, signer (new)
-packages/orm/src/projectdavid_orm/projectdavid_orm/models.py   # File, VectorStore, VectorStoreFile
+packages/services/tests/test_file_read_paths.py   # read paths, fixed messages, signer
+packages/orm/src/projectdavid_orm/projectdavid_orm/   # models.py, vector_inventory.py, ingestion_activity.py
 tests/invariants/test_knowledge.py       # the proofs
 tests/invariants/mutation/kill_list.yaml # M-KNW-01 to 15, M-PI08-01 to 03, M-PI10-01 to 11 (and
                                          # M-ARC03-03 to 07 for the file service's messages)
+tests/invariants/test_mysql_vector_*.py  # the inventory, raw uploads and storage billing on MySQL
+apps/core/docs/vector-storage-inventory.md   # their operator notes
 ```
 
 **Structure Decision**: the suite reads production code and never edits it; the context's tests

@@ -11,17 +11,17 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 5 | 0 | 0 | 5 |
+| aggregate | 22 | 0 | 0 | 22 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 7 | 0 | 0 | 7 |
+| **all** | 24 | 0 | 0 | 24 |
 
-15 test functions prove them, 0 open gaps touch them (3 closed) and 29 mutants are required to be killed.
+97 test functions prove them, 0 open gaps touch them (13 closed) and 99 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_knowledge.py
+python -m pytest test_knowledge.py test_mysql_knowledge.py test_mysql_vector_billing.py test_mysql_vector_cost.py test_mysql_vector_lifecycle.py test_mysql_vector_publication.py test_mysql_vector_reconciliation.py test_tooling.py
 python mutation/run_kill_list.py --context knowledge
 python -m pytest test_registry.py
 ```
@@ -35,40 +35,41 @@ The first command runs the modules that hold this context's proofs, the second a
 File metadata and content are readable only by the owner.
 
 - Code: `packages/services/src/projectdavid_services/services/file_service.py::_owned_by`
-- Tests: `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_knowledge.py::test_file_metadata_and_content_are_readable_only_by_the_owner`, `test_knowledge.py::test_internal_readers_enforce_live_ownership`
-- Mutants: M-KNW-01
+- Tests: `test_knowledge.py`: `test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_every_way_of_the_file_service_to_a_file_asks_for_its_owner`, `test_file_metadata_and_content_are_readable_only_by_the_owner`, `test_internal_readers_enforce_live_ownership`
+- Mutants: M-KNW-01, M-KNW-18 to M-KNW-20
 
 ### INV-KNW-02: aggregate File, enforced
 
 Only the owner soft-deletes a file; a soft-deleted file is unreadable on every path and gets no new download links.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/source_deletion.py::soft_delete_source`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::download_file`, `packages/services/src/projectdavid_services/services/file_service.py::_live_file`
-- Tests: `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_internal_readers_enforce_live_ownership`, `test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links`
+- Tests: `test_knowledge.py`: `test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_internal_readers_enforce_live_ownership`, `test_soft_deletion_is_owner_only_and_stops_new_download_links`
 - Closed gaps: GAP-06 (high)
 - Mutants: M-KNW-02, M-KNW-03, M-KNW-08 to M-KNW-15
 
 ### INV-KNW-03: aggregate VectorStore, enforced
 
-A vector store is usable only by its owner while it is active.
+A vector store is usable only by its owner while it is active: no route lets an administrator who is not its owner read, change, search or delete it or its content.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/association_reconciliation.py::lock_active_store`
-- Tests: `test_knowledge.py::test_a_vector_store_is_usable_only_by_its_owner_while_active`
-- Mutants: M-KNW-04
+- Tests: `test_knowledge.py`: `test_a_vector_store_is_usable_only_by_its_owner_while_active`, `test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store`; `test_mysql_vector_lifecycle.py`: `test_deleting_a_path_detaches_exactly_its_raw_points`; `test_mysql_vector_reconciliation.py`: `test_a_point_of_another_owner_stops_the_whole_page`
+- Closed gaps: GAP-185 (high)
+- Mutants: M-KNW-04, M-KNW-16, M-KNW-17
 
 ### INV-KNW-04: aggregate VectorStore, enforced
 
 Search sees only published generations of live, owned sources; a caller filter can only narrow that set.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/visibility.py::query_visible_store`
-- Tests: `test_knowledge.py::test_search_sees_only_published_generations_of_live_owned_sources`
-- Mutants: M-KNW-05, M-KNW-06
+- Tests: `test_knowledge.py`: `test_search_sees_only_published_generations_of_live_owned_sources`; `test_mysql_vector_publication.py`: `test_a_native_generation_is_published_and_detached_with_its_bytes`, `test_points_that_failed_uploads_left_take_no_place_from_published_ones`, `test_search_shows_published_and_legacy_points_and_no_orphan`, `test_the_platforms_own_payload_keys_are_refused_in_raw_metadata`
+- Mutants: M-KNW-05, M-KNW-06, M-KNW04-01
 
 ### INV-KNW-05: aggregate VectorStore, enforced
 
 Only live, owned, size-bounded sources enter a managed store, and admission is idempotent.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/lifecycle.py::_eligible`
-- Tests: `test_knowledge.py::test_only_live_owned_sources_enter_a_managed_store_and_admission_is_idempotent`
+- Tests: `test_knowledge.py`: `test_only_live_owned_sources_enter_a_managed_store_and_admission_is_idempotent`
 - Mutants: M-KNW-07
 
 ### PI-08: process across identity, knowledge, enforced
@@ -76,7 +77,7 @@ Only live, owned, size-bounded sources enter a managed store, and admission is i
 Ingestion claims are fenced by generation and lease, a generation is published only with a verified chunk count, and failures retry with bounded backoff, then fail with a fixed public message.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/lifecycle.py`
-- Tests: `test_knowledge.py::test_ingestion_claims_are_fenced_by_generation_and_lease`, `test_knowledge.py::test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message`
+- Tests: `test_knowledge.py`: `test_ingestion_claims_are_fenced_by_generation_and_lease`, `test_ingestion_retries_with_backoff_then_fails_with_a_fixed_message`
 - Mutants: M-PI08-01 to M-PI08-03
 
 ### PI-10: process across identity, knowledge, enforced
@@ -84,9 +85,156 @@ Ingestion claims are fenced by generation and lease, a generation is published o
 A download link is minted only by the owner of a live file, is signed with a configured secret in Core's format, cannot be altered, expires within a bounded lifetime, and every signer fails closed without its secret.
 
 - Code: `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::_verify_sig`, `packages/services/src/projectdavid_services/services/file_service.py::get_file_as_signed_url`
-- Tests: `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime`, `test_knowledge.py::test_a_signed_link_is_minted_only_by_the_owner_and_cannot_be_altered`, `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format`, `test_knowledge.py::test_signing_fails_closed_without_a_configured_secret`
+- Tests: `test_knowledge.py`: `test_a_signed_link_has_a_bounded_lifetime`, `test_a_signed_link_is_minted_only_by_the_owner_and_cannot_be_altered`, `test_every_link_signer_fails_closed_and_speaks_cores_format`, `test_signing_fails_closed_without_a_configured_secret`
 - Closed gaps: GAP-07 (medium), GAP-14 (medium)
 - Mutants: M-PI10-01 to M-PI10-11
+
+### INV-KNW-06: aggregate VectorStore, enforced
+
+Only work that could still write keeps an erasure waiting: a source read that fails or is refused keeps no activity record, and a record that its process can no longer acknowledge is removed only on proof that the process is gone (its database lock is free), never by its age.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/execution.py::execute_claim`, `apps/core/src/api/entities_api/services/ingestion/activity.py::recover_activities`, `apps/core/src/api/entities_api/services/ingestion/activity.py::ProcessLock`
+- Tests: `test_knowledge.py`: `test_a_process_that_does_not_hold_its_lock_records_no_work`, `test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting`, `test_a_write_that_may_still_land_keeps_its_record`, `test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone`; `test_mysql_knowledge.py`: `test_a_killed_workers_record_stays_until_its_process_is_gone`, `test_a_process_holds_its_lock_until_it_ends`
+- Closed gaps: GAP-180 (high)
+- Mutants: M-KNW06-01 to M-KNW06-06
+
+### INV-KNW-07: aggregate File, enforced
+
+A purge removes a file's rows only after every copy is confirmed absent where it was written: a copy is looked for under the settings of its own backend, and only a legacy samba row under the mounted share.
+
+- Code: `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py`, `apps/core/src/api/entities_api/daemons/purge_expired_files.py`
+- Tests: `test_knowledge.py`: `test_a_purge_removes_the_bytes_where_they_were_written`
+- Closed gaps: GAP-182 (high)
+- Mutants: M-KNW07-01, M-KNW07-02
+
+### INV-KNW-08: aggregate File, enforced
+
+A download runs nothing on the platform's origin: a signed link shows only PNG, JPEG, GIF, WebP, PDF and plain text in the browser and saves every other file, and what it shows other than a PDF has no right of the origin.
+
+- Code: `apps/core/src/api/entities_api/routers/files_router.py::download_file`
+- Tests: `test_knowledge.py`: `test_a_download_runs_nothing_on_the_platforms_origin`
+- Closed gaps: GAP-183 (medium)
+- Mutants: M-KNW08-01, M-KNW08-02
+
+### INV-KNW-09: aggregate File, enforced
+
+The signature of a download link is written to no log and no trace: the route that takes it gets no span, and no shipped proxy writes its requests to an access log.
+
+- Code: `apps/core/src/api/entities_api/observability/tracing.py::setup_tracing`, `packages/platform/projectdavid_platform/docker/nginx/nginx.conf`
+- Tests: `test_knowledge.py`: `test_a_download_link_reaches_no_trace`, `test_no_shipped_proxy_writes_a_download_link_to_its_access_log`
+- Closed gaps: GAP-184 (medium)
+- Mutants: M-KNW09-01, M-KNW09-02
+
+### INV-KNW-10: aggregate File, enforced
+
+A file's name is the client's text and reaches neither the file system nor a header as it is: the storage key is the file's id with a sanitised end of the name, a name longer than its column is refused with a 4xx before anything is written, and a download names the file in a header of ASCII with the real name encoded (RFC 5987).
+
+- Code: `packages/services/src/projectdavid_services/services/file_service.py::upload_file`, `apps/core/src/api/entities_api/routers/files_router.py::download_file`
+- Tests: `test_knowledge.py`: `test_any_name_is_stored_and_downloads_or_is_refused`
+- Closed gaps: GAP-189 (medium)
+- Mutants: M-KNW10-01, M-KNW10-02
+
+### INV-KNW-11: aggregate VectorStore, enforced
+
+One file_search searches at most FILE_SEARCH_MAX_STORES vector stores (10) and encodes its query once for each embedding model: a longer list is refused with a 422 where an Assistant or a Run is written, and where the tool runs before anything is searched or charged.
+
+- Code: `apps/core/src/api/entities_api/services/file_search_limits.py::refuse_too_many_stores`, `apps/core/src/api/entities_api/services/ingestion/text_search.py::query_text_store`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::handle_file_search`
+- Tests: `test_tooling.py`: `test_one_file_search_takes_a_bounded_number_of_stores`, `test_the_stores_of_one_search_cost_one_encoding`
+- Closed gaps: GAP-186 (medium)
+- Mutants: M-KNW11-01 to M-KNW11-03
+
+### INV-KNW-12: aggregate File, enforced
+
+One document does not stop ingestion for everyone: each is parsed in a process of its own that has a bounded time and memory, whose failure fails that file alone, and the worker takes the owners who have files due in turn.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/parse_process.py::parse_apart`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py::due_candidates`
+- Tests: `test_knowledge.py`: `test_a_parser_has_a_bounded_memory`, `test_a_parser_that_never_returns_fails_its_file_and_holds_no_other`, `test_ingestion_takes_owners_in_turn`
+- Closed gaps: GAP-186 (medium)
+- Mutants: M-KNW12-01 to M-KNW12-04
+
+### INV-KNW-13: aggregate File, enforced
+
+What one owner stores is bounded and a read does not take its size into memory: an upload beyond FILE_MAX_UPLOAD_BYTES is a 413 and one that would take its owner past the files or bytes allowed a 409, before anything is stored; an owner at VECTOR_STORE_MAX_PER_OWNER gets no further store and no collection; a download is read as it is sent, and a file above FILE_BASE64_MAX_BYTES is not sent as base64.
+
+- Code: `packages/services/src/projectdavid_services/services/file_service.py::upload_file`, `packages/services/src/projectdavid_services/services/file_service.py::get_file_with_metadata`, `apps/core/src/api/entities_api/routers/vectors_router.py::create_vector_store`, `apps/core/src/api/entities_api/routers/files_router.py::get_file_as_base64`
+- Tests: `test_knowledge.py`: `test_a_download_reads_the_object_as_it_sends_it`, `test_the_vector_runtime_is_made_once_and_the_store_cap_is_read_each_time`, `test_what_one_owner_stores_is_bounded`
+- Closed gaps: GAP-186 (medium)
+- Mutants: M-KNW13-01 to M-KNW13-05
+
+### INV-KNW-14: aggregate VectorStore, enforced
+
+What the platform publishes about a deletion is true: no route restores a soft-deleted vector store or file, both are destroyed after the grace period, and neither the published API description nor the purge programs say that a restore is possible.
+
+- Code: `apps/core/src/api/entities_api/routers/vectors_router.py::delete_vector_store`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_vector_stores.py`
+- Tests: `test_knowledge.py`: `test_no_published_text_promises_to_restore_a_deleted_store_or_file`
+- Mutants: M-KNW14-01
+
+### INV-KNW-15: aggregate VectorStore, enforced
+
+An id that a caller chooses is a name for their own request and never the platform's key: a new store's id and a raw file record's id are the server's, made of the owner or the store and that name, so no answer says that another tenant has used it; sending one's own again is answered 409.
+
+- Code: `apps/core/src/api/entities_api/routers/vectors_router.py::create_vector_store`, `apps/core/src/api/entities_api/routers/vectors_router.py::add_file`, `apps/core/src/api/entities_api/routers/vectors_router.py::upsert_vectors`
+- Tests: `test_knowledge.py`: `test_a_chosen_id_says_nothing_about_another_tenant`
+- Closed gaps: GAP-188 (low)
+- Mutants: M-KNW15-01, M-KNW15-02
+
+### INV-KNW-16: aggregate VectorStore, enforced
+
+An owner of metered vector storage whose renewal was refused is told that credit is missing (402), and no work is done for them that cannot be kept: no query is encoded and no file is parsed or embedded; a queued file stays queued and no attempt is counted.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_read`, `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_metered`, `apps/core/src/api/entities_api/services/ingestion/lifecycle.py::claim`, `apps/core/src/api/entities_api/services/ingestion/text_search.py::query_text_store`
+- Tests: `test_knowledge.py`: `test_a_refused_renewal_is_told_apart_from_a_cut_off`, `test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them`
+- Mutants: M-KNW16-01 to M-KNW16-04
+
+### INV-KNW-17: aggregate File, enforced
+
+Bytes that an upload left behind can be found and removed: the purge program counts the objects of uploads that stopped before their records were committed, and removes them a day or more later where the operator has said so. Nothing that the upload did not write, and no object that a record names, is touched.
+
+- Code: `apps/core/src/api/entities_api/services/orphaned_uploads.py::sweep_orphaned_uploads`, `packages/services/src/projectdavid_services/services/file_service.py::upload_file`, `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py::sweep_uploads`
+- Tests: `test_knowledge.py`: `test_bytes_that_an_upload_left_behind_are_removed_a_day_later`, `test_the_purge_program_removes_stopped_uploads_only_where_the_operator_says_so`
+- Mutants: M-KNW17-01 to M-KNW17-04
+
+### INV-KNW-18: aggregate File, enforced
+
+With local storage, the files that Core stores can be read by the ingestion worker of the shipped stack and by no other user: they are their writer's and its group's, and the worker, which does not run as root, is a member of that group.
+
+- Code: `packages/services/src/projectdavid_services/storage/local_backend.py::LocalStorageBackend`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`
+- Tests: `test_knowledge.py`: `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does`
+- Closed gaps: GAP-239 (high)
+- Mutants: M-KNW18-01 to M-KNW18-03
+
+### INV-KNW-19: aggregate VectorStore, enforced
+
+With the shadow inventory on, every publication, detach, suspension, resumption and expiry of vector content is recorded with its byte change as an append-only event, in the transaction that changes the state and at the time it takes effect. No downgrade discards the record, and only points that neither the record nor a live generation names are removed from the vector database.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/inventory.py::record`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::_record_raw`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::suspend_inventory`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::flush_due_expiries`, `apps/core/src/api/entities_api/services/ingestion/physical_reconciliation.py::reconcile_page`, `apps/core/migrations/versions/9c71e4b8d205_vector_inventory.py::downgrade`
+- Tests: `test_mysql_vector_lifecycle.py`: `test_a_deletion_that_is_not_committed_removes_nothing`, `test_a_deletion_whose_acknowledgement_is_lost_can_be_repeated`, `test_a_failed_legacy_cleanup_keeps_the_locator_and_not_the_metered_points`, `test_a_permanent_delete_detaches_every_raw_point_before_the_collection_goes`, `test_a_soft_deleted_store_is_paused_and_its_purge_detaches_it`, `test_an_expiry_takes_effect_at_its_deadline_and_before_what_follows`, `test_an_idle_expiry_is_recorded_before_the_bytes_are_removed`, `test_deleting_a_path_detaches_exactly_its_raw_points`, `test_each_pause_resumes_on_its_own_and_counts_once`, `test_evidence_that_arrives_late_is_refused_and_no_history_is_made_up`, `test_the_points_are_removed_only_after_the_deletion_is_committed`; `test_mysql_vector_publication.py`: `test_a_keyed_retry_never_restores_detached_points`, `test_a_native_generation_is_published_and_detached_with_its_bytes`, `test_a_publication_writes_the_point_its_event_and_its_file_record`, `test_a_raw_detach_is_recorded_once_or_not_at_all`, `test_a_replayed_sql_receipt_adds_no_event_and_another_is_refused`, `test_a_stored_vector_of_384_dimensions_is_counted_in_full`, `test_native_and_raw_bytes_share_one_ledger`, `test_no_downgrade_of_the_ledger_discards_what_it_holds`, `test_nothing_is_recorded_or_visible_before_the_commit`; `test_mysql_vector_reconciliation.py`: `test_a_point_of_another_owner_stops_the_whole_page`, `test_a_published_point_that_is_missing_stops_the_sweep`, `test_a_source_that_is_gone_is_never_turned_into_a_detach`, `test_an_expiry_that_is_due_comes_before_the_cut_off`, `test_an_inventory_row_that_the_ledger_names_and_sql_lacks_stops_the_sweep`, `test_the_quarantine_closes_the_inventory_before_anything_is_drained`, `test_the_report_of_rows_without_an_owner_changes_nothing`, `test_the_sweep_keeps_the_generation_that_is_published_or_being_built`, `test_the_sweep_removes_orphans_and_keeps_paused_and_legacy_points`
+- Mutants: M-KNW19-01 to M-KNW19-07
+
+### INV-KNW-20: aggregate VectorStore, enforced
+
+For an owner enrolled into storage billing, vector content is read or added only while metering is funded, growth is authorised by the billing service before it becomes visible, and an account erasure takes a billing cut-off at quarantine and deletes only after the storage account is terminated and the inventory is empty.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_read`, `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::require_metered`, `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py::authorize_event`, `apps/core/src/api/entities_api/services/ingestion/erasure_inventory.py::prepare_erasure_accounting`, `apps/core/src/api/entities_api/services/ingestion/erasure_inventory.py::assert_erasure_accounted`
+- Tests: `test_mysql_vector_billing.py`: `test_a_batch_is_bounded_and_funded_as_one`, `test_a_batch_that_fails_is_released_as_one`, `test_a_funded_batch_is_charged_once_however_often_it_is_sent`, `test_a_grant_whose_reply_is_lost_is_rejected_before_it_is_used`, `test_a_publication_and_its_expiry_are_both_delivered`, `test_an_erasure_waits_until_the_storage_account_is_closed`, `test_an_owner_with_stored_bytes_is_not_enrolled_as_new`, `test_bytes_that_no_row_classifies_block_the_enrollment`, `test_growth_is_funded_before_it_is_visible_and_the_hour_ends_it`, `test_without_credit_or_without_the_ledger_nothing_is_published`; `test_mysql_vector_reconciliation.py`: `test_an_erasure_from_before_the_ledger_gets_no_made_up_cut_off`, `test_an_expiry_that_is_due_comes_before_the_cut_off`, `test_an_inconsistent_history_blocks_the_erasure_and_keeps_its_cut_off`, `test_the_quarantine_closes_the_inventory_before_anything_is_drained`
+- Mutants: M-KNW20-01 to M-KNW20-06
+
+### INV-KNW-21: aggregate VectorStore, enforced
+
+A raw upload is published whole or not at all, and once for its Idempotency-Key: a write that the vector database did not confirm or the SQL database did not commit leaves nothing visible, a retried key gets the first answer back, and the same key with other content is refused (409).
+
+- Code: `apps/core/src/api/entities_api/routers/vectors_router.py::upsert_vectors`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::raw_request_identity`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::raw_receipt`
+- Tests: `test_mysql_vector_billing.py`: `test_a_funded_batch_is_charged_once_however_often_it_is_sent`; `test_mysql_vector_publication.py`: `test_a_batch_is_counted_once_by_its_key_and_again_without_one`, `test_a_file_the_store_has_is_refused_before_anything_is_written`, `test_a_key_belongs_to_its_store_and_to_its_collection`, `test_a_keyed_retry_never_restores_detached_points`, `test_a_keyed_retry_replays_the_file_and_another_request_is_refused`, `test_a_retry_after_a_lost_acknowledgement_counts_nothing_twice`, `test_a_write_that_the_vector_database_did_not_confirm_publishes_nothing`, `test_an_invalid_key_is_refused_before_anything_is_written`, `test_points_that_failed_uploads_left_take_no_place_from_published_ones`, `test_two_retries_that_meet_publish_once`
+- Mutants: M-KNW21-01 to M-KNW21-05
+
+### INV-KNW-22: aggregate VectorStore, enforced
+
+What one search and one raw upload read does not grow with what the store already holds: a search reads one row for each hit that it checks, and one for each processed file of the store (which FILE_MAX_COUNT_PER_OWNER bounds); an upload reads the ledger's last entries, not a sum of the stored rows.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/visibility.py::query_visible_store`, `apps/core/src/api/entities_api/services/ingestion/visibility.py::published_generations`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::flush_due_expiries`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::_store_tail`, `apps/core/src/api/entities_api/services/ingestion/inventory.py::_owner_tail`, `apps/core/migrations/versions/b3e7c1a9d204_index_files_by_owner_and_expiry.py::upgrade`
+- Tests: `test_mysql_vector_cost.py`: `test_an_upload_reads_the_end_of_the_ledger_while_its_statistics_are_stale`, `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store`
+- Closed gaps: GAP-187 (medium)
+- Mutants: M-KNW22-01 to M-KNW22-06
 
 ## Gaps
 
@@ -101,6 +249,16 @@ No open gap: the code upholds every invariant of this context.
 | GAP-06 | high | INV-KNW-02 | A soft-deleted file stays readable by id, as base64 and through earlier links | Closed 2026-12-12: every read path of the services file service (metadata, content as a stream, base64, content with metadata, a new signed link and the trusted attachment hydration) selects only live rows through one helper, and Core's signed download route filters deleted_at itself, so a soft-deleted file answers 404 everywhere, to the owner and to a stranger alike, including to a link minted before the deletion. Hard deletion still reaches a soft-deleted row, which is how its bytes are finally purged. | `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file` |
 | GAP-07 | medium | PI-10 | The caller chooses a signed link's lifetime without an upper bound | Closed 2026-12-12: both signers refuse an expires_in outside 1 to 86,400 seconds (one day) with 422. The gap report suggested 3,600; the bound is the constant MAX_SIGNED_URL_LIFETIME_SECONDS in Core's files router and in the services file service (the default stays 600 seconds in Core), so the maintainer can tighten it in two places. | `test_knowledge.py::test_a_signed_link_has_a_bounded_lifetime` |
 | GAP-14 | medium | PI-10 | The services package signs links with a fallback secret and a payload Core rejects | Closed 2026-12-12: FileService.get_file_as_signed_url reads SIGNED_URL_SECRET and DOWNLOAD_BASE_URL as Core does (500 when either is missing, no fallback key), signs Core's payload including the filename flag, and its links verify in Core and download through Core's route. The two SambaClient.get_file_as_signed_url methods could never run (a storage client has no database) and are deleted. Core and services still hold one copy of the signer each, because Core must not import a new symbol from a package that releases separately; the regression test keeps them in step. | `test_knowledge.py::test_every_link_signer_fails_closed_and_speaks_cores_format` |
+| GAP-180 | high | INV-KNW-06 | A failed source read or a dead process kept an account's erasure waiting for good | Closed 2026-12-26 (spec 008 T022 and T023): a source read keeps no record, each ingestion process holds a database lock of its own, and the document worker removes the records whose lock is free. Stop every old ingestion process before new ones start. | `test_knowledge.py::test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting`, `test_knowledge.py::test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone`, `test_mysql_knowledge.py::test_a_killed_workers_record_stays_until_its_process_is_gone` |
+| GAP-182 | high | INV-KNW-07 | The purge dropped a file's row and kept its bytes | Closed 2026-12-26 (spec 008 T026). Bytes that an earlier purge left are not found by this: they have no row. | `test_knowledge.py::test_a_purge_removes_the_bytes_where_they_were_written` |
+| GAP-185 | high | INV-KNW-03 | Administrators read and changed any owner's vector store | Closed 2026-12-26 (spec 008 T027). Creating a store for a user and listing a user's stores stay with the administrator (FR-015). A tool that used an administrator's key to change another account's store now gets 404 and needs that account's key. | `test_knowledge.py::test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store` |
+| GAP-183 | medium | INV-KNW-08 | A download link ran a tenant's or a model's file on the API's origin | Closed 2026-12-26 (spec 008 T028). Only PNG, JPEG, GIF, WebP, PDF and plain text are sent inline; every other file is an attachment; an inline answer other than a PDF carries Content-Security-Policy default-src 'none'; sandbox. A Markdown or code file now downloads instead of opening. | `test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin` |
+| GAP-184 | medium | INV-KNW-09 | Download links were written to traces and to the proxy's access log | Closed 2026-12-26 (spec 008 T029). The download route gets no span, the three shipped nginx.conf turn their access log off for it, and the route's print and error-level lines are gone. A runtime that already has its own nginx.conf keeps it: its operator adds the same lines. | `test_knowledge.py::test_a_download_link_reaches_no_trace`, `test_knowledge.py::test_no_shipped_proxy_writes_a_download_link_to_its_access_log` |
+| GAP-189 | medium | INV-KNW-10 | Some names could not be stored or sent and answered 500 | Closed 2026-12-27 (spec 008 T035). The key keeps only letters, digits, dot, underscore and hyphen of the end of the name, a name over 256 characters is a 400, and a download sends filename* beside a plain name where the two differ. | `test_knowledge.py::test_any_name_is_stored_and_downloads_or_is_refused` |
+| GAP-186 | medium | INV-KNW-11, INV-KNW-12, INV-KNW-13 | Nothing bounded what one owner stores, what one search costs or what one document holds | Closed 2026-12-27 (spec 008 T030, T031, T032). Limits with defaults refuse with a 4xx, downloads stream, a query is encoded once per model, each document is parsed in a child with a time and a memory limit, and owners take turns. | `test_knowledge.py::test_what_one_owner_stores_is_bounded`, `test_knowledge.py::test_a_download_reads_the_object_as_it_sends_it`, `test_tooling.py::test_one_file_search_takes_a_bounded_number_of_stores`, `test_tooling.py::test_the_stores_of_one_search_cost_one_encoding`, `test_knowledge.py::test_a_parser_that_never_returns_fails_its_file_and_holds_no_other`, `test_knowledge.py::test_a_parser_has_a_bounded_memory`, `test_knowledge.py::test_ingestion_takes_owners_in_turn` |
+| GAP-187 | medium | INV-KNW-22 | One search and one raw upload read everything a store already held | Closed 2026-12-27 (spec 008 T033). A search reads one row for each hit that it checks and asks again past hidden points, the total is the ledger's last entry, and an index on files by owner and expiry finds the expired ones. The reads of the ledger's end name their index, so that stale table statistics cannot turn them into a locking scan of every payer's entries. | `test_mysql_vector_cost.py::test_what_a_search_and_an_upload_read_does_not_grow_with_the_store`, `test_mysql_vector_cost.py::test_an_upload_reads_the_end_of_the_ledger_while_its_statistics_are_stale` |
+| GAP-188 | low | INV-KNW-15 | A chosen store or record id said whether another tenant had it | The id of a new store and of a raw file's record is made by the server of the owner, or the store, and the name that the caller sent, without a schema change; records made before keep their ids and are reached as before. | `test_knowledge.py::test_a_chosen_id_says_nothing_about_another_tenant` |
+| GAP-239 | high | INV-KNW-18 | Uploads on local storage could not be indexed | Closed 2026-12-27, found by a run of the whole stack. Stored files are 0640, the platform compose files give the ingestion worker the group, and the update guide says how to open the uploads that an earlier release stored. | `test_knowledge.py::test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
 
 ## Required mutants
 
@@ -128,6 +286,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW-11 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The base64 content of a soft-deleted file is served. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
 | M-KNW-12 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The content stream of a soft-deleted file is served. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
 | M-KNW-13 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | A soft-deleted file is still hydrated into messages by the trusted internal path. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
+| M-KNW-18 | INV-KNW-01 | `packages/services/src/projectdavid_services/services/file_service.py` | The service drops a file's record without asking whether its bytes are gone. | `test_every_way_of_the_file_service_to_a_file_asks_for_its_owner` |
+| M-KNW-19 | INV-KNW-01 | `packages/services/src/projectdavid_services/services/file_service.py` | A read of a file's bytes that asks for no owner comes back. | `test_every_way_of_the_file_service_to_a_file_asks_for_its_owner` |
+| M-KNW-20 | INV-KNW-01 | `packages/services/src/projectdavid_services/services/file_service.py` | The internal reader of a file's bytes serves another owner's file. | `test_internal_readers_enforce_live_ownership` |
 | M-KNW-14 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer mints a new link for a soft-deleted file. | `test_a_soft_deleted_file_is_unreadable_on_every_path` |
 | M-KNW-15 | INV-KNW-02 | `packages/services/src/projectdavid_services/services/file_service.py` | The services soft delete takes effect for a stranger, so another tenant's file can be hidden from its owner. | `test_a_foreign_file_answers_exactly_like_a_missing_one` |
 | M-PI10-05 | PI-10 | `apps/core/src/api/entities_api/routers/files_router.py` | Core mints a download link for any lifetime again. | `test_a_signed_link_has_a_bounded_lifetime` |
@@ -137,3 +298,70 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI10-09 | PI-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer signs with an empty key when no secret is configured. | `test_every_link_signer_fails_closed_and_speaks_cores_format` |
 | M-PI10-10 | PI-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer builds a link with no download origin. | `test_every_link_signer_fails_closed_and_speaks_cores_format` |
 | M-PI10-11 | PI-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The services signer leaves the filename flag out of the signed payload, so Core rejects its links. | `test_every_link_signer_fails_closed_and_speaks_cores_format` |
+| M-KNW06-01 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/execution.py` | A read that fails keeps a record that nothing removes, and the account cannot be erased. | `test_a_source_read_that_fails_or_is_refused_keeps_no_erasure_waiting` |
+| M-KNW06-02 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | Records of a process that still runs are removed, and erasure overtakes its writes. | `test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone` |
+| M-KNW06-03 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A process whose dropped lock was taken back loses its records. | `test_the_records_of_a_process_are_removed_only_on_proof_that_it_is_gone` |
+| M-KNW06-04 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/worker.py` | Work is recorded that another process would take for abandoned. | `test_a_process_that_does_not_hold_its_lock_records_no_work` |
+| M-KNW07-01 | INV-KNW-07 | `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py` | The purge looks for a local copy in the wrong place and deletes its row. | `test_a_purge_removes_the_bytes_where_they_were_written` |
+| M-KNW07-02 | INV-KNW-07 | `apps/core/src/api/entities_api/daemons/purge_expired_files.py` | The expiry purge looks for a local copy in the wrong place and deletes its row. | `test_a_purge_removes_the_bytes_where_they_were_written` |
+| M-KNW-16 | INV-KNW-03 | `apps/core/src/api/entities_api/routers/vectors_router.py` | An administrator reads and changes the content of another tenant's store. | `test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store` |
+| M-KNW-17 | INV-KNW-03 | `apps/core/src/api/entities_api/routers/vectors_router.py` | An administrator reads another tenant's store. | `test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store` |
+| M-KNW08-01 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | A file that runs is shown in the browser. | `test_a_download_runs_nothing_on_the_platforms_origin` |
+| M-KNW08-02 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | What is shown keeps the rights of the origin. | `test_a_download_runs_nothing_on_the_platforms_origin` |
+| M-KNW09-01 | INV-KNW-09 | `apps/core/src/api/entities_api/observability/tracing.py` | The download route is traced with its whole address. | `test_a_download_link_reaches_no_trace` |
+| M-KNW09-02 | INV-KNW-09 | `packages/platform/projectdavid_platform/docker/nginx/nginx.conf` | The proxy writes a download link to its access log. | `test_no_shipped_proxy_writes_a_download_link_to_its_access_log` |
+| M-KNW10-01 | INV-KNW-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The client's name goes into the storage key, so a long or unusual name fails in storage. | `test_any_name_is_stored_and_downloads_or_is_refused` |
+| M-KNW10-02 | INV-KNW-10 | `apps/core/src/api/entities_api/routers/files_router.py` | The real name goes into the header as it is, so another script answers 500 and a quote adds parameters. | `test_any_name_is_stored_and_downloads_or_is_refused` |
+| M-KNW11-01 | INV-KNW-11 | `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py` | A list written before the bound is searched whole. | `test_one_file_search_takes_a_bounded_number_of_stores` |
+| M-KNW11-02 | INV-KNW-11 | `apps/core/src/api/entities_api/services/ingestion/text_search.py` | Each store takes its own turn of the one encoder slot, which answers 503 to every other tenant meanwhile. | `test_the_stores_of_one_search_cost_one_encoding` |
+| M-KNW11-03 | INV-KNW-11 | `apps/core/src/api/entities_api/services/assistants_service.py` | An Assistant is created with any number of stores. | `test_one_file_search_takes_a_bounded_number_of_stores` |
+| M-KNW12-01 | INV-KNW-12 | `apps/core/src/api/entities_api/services/ingestion/execution.py` | The worker parses in its own process, where a document that never ends stops ingestion for every owner. | `test_a_parser_that_never_returns_fails_its_file_and_holds_no_other` |
+| M-KNW12-02 | INV-KNW-12 | `apps/core/src/api/entities_api/services/ingestion/parse_process.py` | The operator's time limit is not read, so a parser holds the worker far longer. | `test_a_parser_that_never_returns_fails_its_file_and_holds_no_other` |
+| M-KNW12-03 | INV-KNW-12 | `apps/core/src/api/entities_api/services/ingestion/parse_process.py` | A document takes all of the host's memory. | `test_a_parser_has_a_bounded_memory` |
+| M-KNW12-04 | INV-KNW-12 | `apps/core/src/api/entities_api/services/ingestion/lifecycle.py` | One owner's backlog is processed before anyone else's file. | `test_ingestion_takes_owners_in_turn` |
+| M-KNW13-01 | INV-KNW-13 | `packages/services/src/projectdavid_services/services/file_service.py` | An owner uploads any size and any amount. | `test_what_one_owner_stores_is_bounded` |
+| M-KNW13-02 | INV-KNW-13 | `apps/core/src/api/entities_api/routers/vectors_router.py` | An owner creates any number of collections. | `test_what_one_owner_stores_is_bounded` |
+| M-KNW13-03 | INV-KNW-13 | `apps/core/src/api/entities_api/routers/files_router.py` | One request holds a large file and its text in memory. | `test_what_one_owner_stores_is_bounded` |
+| M-KNW13-04 | INV-KNW-13 | `packages/services/src/projectdavid_services/services/file_service.py` | A download holds the whole object in memory. | `test_a_download_reads_the_object_as_it_sends_it` |
+| M-KNW14-01 | INV-KNW-14 | `apps/core/src/api/entities_api/routers/vectors_router.py` | A tenant is told that a deleted store can be restored; it is destroyed and nothing restores it. | `test_no_published_text_promises_to_restore_a_deleted_store_or_file` |
+| M-KNW15-01 | INV-KNW-15 | `apps/core/src/api/entities_api/routers/vectors_router.py` | A store's id is the one the client chose again, so a foreign one answers 409. | `test_a_chosen_id_says_nothing_about_another_tenant` |
+| M-KNW15-02 | INV-KNW-15 | `apps/core/src/api/entities_api/routers/vectors_router.py` | A raw record's key is the client's file id again, so a foreign one fails. | `test_a_chosen_id_says_nothing_about_another_tenant` |
+| M-KNW13-05 | INV-KNW-13 | `apps/core/src/api/entities_api/routers/vectors_router.py` | The cache moves from the vector database client to the store cap: a client for each call, and a setting read once. | `test_the_vector_runtime_is_made_once_and_the_store_cap_is_read_each_time` |
+| M-KNW16-01 | INV-KNW-16 | `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py` | An owner without credit is told that the funding service is unavailable. | `test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them` |
+| M-KNW16-02 | INV-KNW-16 | `apps/core/src/api/entities_api/services/ingestion/lifecycle.py` | A file is embedded for an owner who cannot pay, on every attempt, and then fails. | `test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them` |
+| M-KNW16-03 | INV-KNW-16 | `apps/core/src/api/entities_api/services/ingestion/text_search.py` | The query is encoded before anyone asks whether the search may run. | `test_an_owner_without_funds_is_told_so_and_nothing_is_encoded_for_them` |
+| M-KNW16-04 | INV-KNW-16 | `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py` | A refusal leaves no trace, so it reads like a cut-off that waits for its renewal. | `test_a_refused_renewal_is_told_apart_from_a_cut_off` |
+| M-KNW17-01 | INV-KNW-17 | `packages/services/src/projectdavid_services/services/file_service.py` | An upload's key does not say what wrote it or when, so bytes without a row stay for good. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
+| M-KNW17-02 | INV-KNW-17 | `apps/core/src/api/entities_api/services/orphaned_uploads.py` | The bytes of an upload that is still in flight are removed under it. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
+| M-KNW17-03 | INV-KNW-17 | `apps/core/src/api/entities_api/services/orphaned_uploads.py` | The bytes of a file that has its records are removed. | `test_bytes_that_an_upload_left_behind_are_removed_a_day_later` |
+| M-KNW17-04 | INV-KNW-17 | `apps/core/src/api/entities_api/daemons/purge_soft_deleted_files.py` | Objects without a record are removed unasked, also where another database still names them. | `test_the_purge_program_removes_stopped_uploads_only_where_the_operator_says_so` |
+| M-KNW18-01 | INV-KNW-18 | `packages/services/src/projectdavid_services/storage/local_backend.py` | A stored file is its writer's alone, so the indexing of every local upload fails. | `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
+| M-KNW18-02 | INV-KNW-18 | `packages/platform/projectdavid_platform/docker-compose.yml` | The worker is not a member of the API's group, so it cannot read the uploads. | `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
+| M-KNW18-03 | INV-KNW-18 | `packages/services/src/projectdavid_services/storage/local_backend.py` | Every user of the host reads every tenant's uploads. | `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
+| M-KNW06-05 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A held lock counts as free, so the records of a process that runs are removed. | `test_a_killed_workers_record_stays_until_its_process_is_gone` |
+| M-KNW06-06 | INV-KNW-06 | `apps/core/src/api/entities_api/services/ingestion/activity.py` | A lock that a lost connection dropped is not taken back while its process lives. | `test_a_process_holds_its_lock_until_it_ends` |
+| M-KNW19-01 | INV-KNW-19 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | A store that is soft-deleted keeps counting its paused bytes, so the record says they are stored and served. | `test_a_soft_deleted_store_is_paused_and_its_purge_detaches_it` |
+| M-KNW19-02 | INV-KNW-19 | `apps/core/src/api/entities_api/services/ingestion/store_deletion.py` | A soft delete writes no event, and the bytes stay on the record as if they were served. | `test_a_soft_deleted_store_is_paused_and_its_purge_detaches_it` |
+| M-KNW19-03 | INV-KNW-19 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | An expiry is recorded when somebody looks, not at its deadline, so its bytes count for longer. | `test_an_expiry_takes_effect_at_its_deadline_and_before_what_follows` |
+| M-KNW19-04 | INV-KNW-19 | `apps/core/src/api/entities_api/services/ingestion/physical_reconciliation.py` | The sweep takes a point that the record still names, such as a paused one, for an orphan and removes it. | `test_the_sweep_removes_orphans_and_keeps_paused_and_legacy_points` |
+| M-KNW19-05 | INV-KNW-19 | `apps/core/migrations/versions/9c71e4b8d205_vector_inventory.py` | A downgrade drops the ledger with its rows. | `test_no_downgrade_of_the_ledger_discards_what_it_holds` |
+| M-KNW19-06 | INV-KNW-19 | `apps/core/src/api/entities_api/routers/vectors_router.py` | A file's removal leaves its points on the record, which then names bytes that are gone. | `test_deleting_a_path_detaches_exactly_its_raw_points` |
+| M-KNW20-01 | INV-KNW-20 | `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py` | An enrolled owner keeps reading after the funded hour has ended. | `test_growth_is_funded_before_it_is_visible_and_the_hour_ends_it` |
+| M-KNW20-02 | INV-KNW-20 | `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py` | Growth is published without asking the billing service. | `test_without_credit_or_without_the_ledger_nothing_is_published` |
+| M-KNW20-03 | INV-KNW-20 | `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py` | With the inventory off, an enrolled owner writes bytes that nothing meters. | `test_without_credit_or_without_the_ledger_nothing_is_published` |
+| M-KNW20-04 | INV-KNW-20 | `apps/core/src/api/entities_api/services/ingestion/erasure_inventory.py` | An account is deleted while the billing service still holds its storage account open. | `test_an_erasure_waits_until_the_storage_account_is_closed` |
+| M-KNW20-05 | INV-KNW-20 | `apps/core/src/api/entities_api/services/ingestion/storage_entitlement.py` | An owner who already stores bytes is enrolled as new, and what they store is never billed. | `test_an_owner_with_stored_bytes_is_not_enrolled_as_new` |
+| M-KNW20-06 | INV-KNW-20 | `apps/core/src/api/entities_api/services/account_erasure.py` | An erasure takes no cut-off, so what was stored is billed until some later time or never closed. | `test_the_quarantine_closes_the_inventory_before_anything_is_drained` |
+| M-KNW21-01 | INV-KNW-21 | `apps/core/src/api/entities_api/routers/vectors_router.py` | Another upload under a used key is answered as the first one, and its content is dropped unsaid. | `test_a_keyed_retry_replays_the_file_and_another_request_is_refused` |
+| M-KNW21-02 | INV-KNW-21 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | A retried upload is published again and counted twice. | `test_a_retry_after_a_lost_acknowledgement_counts_nothing_twice` |
+| M-KNW21-03 | INV-KNW-21 | `apps/core/src/api/entities_api/services/vector_runtime/vector_store_manager.py` | A write that was only acknowledged is committed to the record, although its points may never exist. | `test_a_write_that_the_vector_database_did_not_confirm_publishes_nothing` |
+| M-KNW21-04 | INV-KNW-21 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | A retry after the store's collection was replaced is answered as done, although nothing is in the new one. | `test_a_key_belongs_to_its_store_and_to_its_collection` |
+| M-KNW22-01 | INV-KNW-22 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | A search reads every raw point's row to learn that the store has one. | `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store` |
+| M-KNW22-02 | INV-KNW-22 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | A search reads and locks the record of every raw upload, none of which can be published. | `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store` |
+| M-KNW22-03 | INV-KNW-22 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | Every recorded point reads the store's whole ledger for its total. | `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store` |
+| M-KNW22-04 | INV-KNW-22 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | Every recorded point reads every file of the owner to find the expired ones. | `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store` |
+| M-KNW22-05 | INV-KNW-22 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | While the statistics are stale an upload scans, and locks, the whole ledger for a store's total. | `test_an_upload_reads_the_end_of_the_ledger_while_its_statistics_are_stale` |
+| M-KNW22-06 | INV-KNW-22 | `apps/core/src/api/entities_api/services/ingestion/inventory.py` | While the statistics are stale an upload scans, and locks, the whole ledger for a payer's last entry. | `test_an_upload_reads_the_end_of_the_ledger_while_its_statistics_are_stale` |
+| M-KNW21-05 | INV-KNW-21 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | Points that a failed upload left behind take the places of published ones, and a search finds nothing. | `test_points_that_failed_uploads_left_take_no_place_from_published_ones` |
+| M-KNW04-01 | INV-KNW-04 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | A search shows points that no committed upload recorded. | `test_search_shows_published_and_legacy_points_and_no_orphan` |
+| M-KNW19-07 | INV-KNW-19 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | A search shows raw points that are suspended. | `test_each_pause_resumes_on_its_own_and_counts_once` |

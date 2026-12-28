@@ -8,7 +8,9 @@
 
 **Input**: The Inference accounting and credentials bounded context of the platform baseline
 ([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
-`dev` (commit 25af2f7). Do not modify the existing code.
+`dev` (commit 25af2f7). Do not modify the existing code. Extended on 2026-12-26 from `dev` at
+`e0e16e4`: User Story 7, FR-022 to FR-035, the edge cases, entities and criteria marked so, and two
+contracts.
 
 This context owns the usage attempt ledger (one row per inference attempt, with its lineage,
 transport status, authority and token counts), the tenants' provider keys and the encrypted
@@ -30,12 +32,21 @@ managed models' hosts: why they matter, which models have one and what a request
 served from it are in [contracts/prompt-caching.md](contracts/prompt-caching.md), and INV-INF-18 keeps
 the owners apart who share such a cache and counts what it served and stored. Since 2026-12-26 a
 managed call is held to buy nothing that its hold does not cover (INV-INF-26). Its rules
-are the invariants `INV-INF-01` to `INV-INF-18` and `INV-INF-26` and the process invariants `PI-03`, `PI-04` and `PI-09` in
-[contracts/invariants.md](contracts/invariants.md), proved by tests in
+are the invariants `INV-INF-01` to `INV-INF-29` and the process invariants `PI-03`,
+`PI-04` and `PI-09` in [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py`,
 `tests/invariants/test_openai_compat.py`, `tests/invariants/test_managed_bridge_policy.py`,
-`tests/invariants/test_prompt_cache.py` and `tests/invariants/test_managed_hold.py`. The code keeps
-every rule today.
+`tests/invariants/test_prompt_cache.py`, `tests/invariants/test_provider_clients.py` and
+`tests/invariants/test_managed_hold.py`.
+
+The code was read again on 2026-12-26 (`dev` at `e0e16e4`), with what has been added since the baseline:
+the managed model families and their public names, images, reasoning effort, the owner's own provider
+keys, output budgets, the billing bridge and its local provisioning (FR-022 to FR-035,
+[contracts/managed-billing.md](contracts/managed-billing.md) and
+[contracts/models-keys-and-usage.md](contracts/models-keys-and-usage.md)). That reading found the code
+short of the rules at some edges, INV-INF-11 and INV-INF-16 among them; each shortfall is a task of
+[tasks.md](tasks.md), Phase 4, and is registered in the catalogue
+when it is closed (GAP-170, GAP-171, GAP-173 and GAP-174 so far).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -170,8 +181,8 @@ bearer and not refused_key and not read_only and not fine_tuned"`.
    on record and the billing service was asked to settle; **When** the owner has no credit,
    **Then** 402 and the provider is never called; **When** the provider confirms the request invalid
    (a value it refuses, or an input longer than the model's window, answered
-   `context_length_exceeded`), turns it away, finds no connection or fails with a server error before
-   a reply, **Then** the hold is released; **When** the final usage is missing or the provider fails
+   `context_length_exceeded`), turns it away, refuses to serve it (401, 403, 404, 413), finds no
+   connection or fails with a server error before a reply, **Then** the hold is released; **When** the final usage is missing or the provider fails
    in any other way, **Then** nothing is sent as done and the hold stays for reconciliation; **When**
    the billing service does not acknowledge the settlement of a whole reply, **Then** the reply is
    sent all the same and its hold stays for the billing service to settle from the attempt's record;
@@ -270,6 +281,41 @@ mark_stands or served_and_stored or every_managed_model"`.
    usage reports cached input all the same, **Then** the call is not settled as done and its hold stays
    for reconciliation, so the change is noticed at the first call (INV-INF-18).
 
+### User Story 7 - An owner chooses a model, a key and a budget, and sees what it cost (Priority: P2)
+
+Reverse engineered from `dev` at `e0e16e4`. An owner runs a managed model by its public name, or a
+provider's model with a key that they registered (or, for Together AI and DeepSeek, a key in the
+request), may choose a reasoning effort where the model takes one, may show images to a vision model,
+and reads what their calls used.
+
+**Why this priority**: the model, the key, the effort and the budget decide what a call costs and whose
+account pays it; the owner can only check that against what the platform recorded.
+
+**Independent Test**: `cd apps/core && python -m pytest tests/unit/test_managed_model_whitelabel.py
+tests/unit/test_hyperbolic_byok_resolution.py tests/unit/test_reasoning_effort_orchestration.py
+tests/unit/test_wallet_output_budgets.py tests/unit/test_usage_router.py
+tests/unit/test_managed_billing_transport.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a public managed model, **When** an owner names it `projectdavid/<name>` or by its
+   `bedrock/` name, **Then** the same model runs and user-facing reads show the public name (FR-022).
+2. **Given** a managed model, **When** a stateless completion or a request with a provider credential
+   names it, or a switch of the managed path is off, **Then** the request is refused and nothing is
+   spent (FR-023).
+3. **Given** another owner's, a revoked or another provider's key id, **When** a call names it, **Then**
+   it is answered 404 `Provider key unavailable`, and the platform's own credentials are never used for
+   a provider's model (FR-024).
+4. **Given** a model that takes a reasoning effort, **When** the request, the Run or the Assistant name
+   one, **Then** the first of these, else `low`, is sent; **Given** a model that takes none, **Then**
+   an effort that is asked for is refused (FR-025).
+5. **Given** a call that names no maximum (on the Run path, an Assistant on Auto), **Then** admission
+   is asked for the model's completion cap; **Given** an owner without the credit for it, **Then** the
+   provider is never asked and the Run fails with `insufficient_credit` (FR-026, FR-027).
+6. **Given** recorded attempts, **When** the owner reads their usage, **Then** they see their own
+   attempts only, unknown counts as unknown, and another owner's attempt id answers like a missing one
+   (FR-029).
+
 ### Edge Cases
 
 - Exact replays of an attempt reservation return the original row; any difference conflicts.
@@ -290,6 +336,12 @@ mark_stands or served_and_stored or every_managed_model"`.
   reconciliation, as for any call the process dies in. A process that is killed instead leaves
   the attempt `streaming`, and an erasure of the account waits until an operator has closed it
   with proof (PI-18, PI-04).
+- The provider refuses the operator's own credential (HTTP 401 or 403), for example once a Bedrock key
+  has expired: every managed call is refused and releases its hold (INV-INF-09).
+- A caller sends a different `api_key` with every request: Core keeps a bounded number of clients and
+  closes those that it drops (INV-INF-19).
+- A request to a Kimi model that holds no image but more than 4,000,000 bytes of messages and tools is
+  refused: the bound of the vision models applies to all that they are sent (FR-031).
 
 ## Requirements *(mandatory)*
 
@@ -335,8 +387,9 @@ mark_stands or served_and_stored or every_managed_model"`.
   final usage is on record and the billing service was asked to settle; a reply whose settlement it
   does not acknowledge MUST be sent all the same, and its hold kept for the billing service to
   settle from that record. A request that the provider confirms invalid (a value it refuses, or an
-  input longer than the model's window), one that it turned away (HTTP 429), one that found no
-  connection and one that it failed with a server error before a reply began MUST release their hold
+  input longer than the model's window), one that it turned away (HTTP 429), one that it refused to
+  serve (401, 403, 404, 413), one that found no connection and one that it failed with a server error
+  before a reply began MUST release their hold
   at once (the operator bears such a call if the provider charges for it nevertheless), and any
   other failure MUST keep it for reconciliation; a reply that was cut off or withheld in part MUST be handed
   over as far as it came, with its finish reason, wherever it ended, and written whatever text it
@@ -398,6 +451,119 @@ mark_stands or served_and_stored or every_managed_model"`.
   be recorded, settled and shown to the callers of the compatible routes as such; a report of either for
   a model of which the catalogue does not say so, and of written tokens for a model that has no price for
   them, MUST NOT be settled. Contract: contracts/prompt-caching.md. Invariant: INV-INF-18.
+
+FR-022 to FR-035 were reverse engineered from `dev` at `e0e16e4` (2026-12-26). Since 2026-12-27 the
+catalogue holds their rules (tasks T034), all but FR-035, which is not met; where a requirement says
+that it is not met, the task it names closes the difference.
+
+- **FR-022** (names of the managed models): The managed models are those of Core's registry
+  (`clients/bedrock_models.py`, [data-model.md](data-model.md)). Each has an internal route
+  `bedrock/<upstream>`, and each public one also a public id `projectdavid/<name>`. A caller MAY name
+  a public model either way; Core MUST store and bill the internal name, MUST show the public id and the
+  provider `projectdavid` on the owner's reads of Runs, Assistants, usage and replies, MUST NOT show
+  the upstream name of a managed attempt, and MUST take either name as a usage filter. Proof:
+  `apps/core/tests/unit/test_managed_model_whitelabel.py`. Invariant: INV-INF-25.
+- **FR-023** (the managed path): A managed model MUST be served only while `BEDROCK_ENABLED`,
+  `MANAGED_BILLING_TRANSPORT_ENABLED` and `MANAGED_BILLING_ROUTING_ENABLED` are `true` and the Bedrock
+  endpoint, the operator's key file and the billing bridge are configured, and only through the managed
+  transport with a durable accounting record. Otherwise the Run route answers a fixed 503 and the
+  compatible routes list and serve no managed model. A provider key or an `api_key` for a managed model
+  MUST be refused (422), a stateless completion MUST NOT serve one, and Core MUST NOT obtain a
+  credential of the provider by itself. Proofs: `apps/core/tests/unit/test_managed_model_routing.py`,
+  `test_bedrock_runtime_config.py`; INV-INF-08, INV-INF-09, INV-INF-27.
+- **FR-024** (the owner's own keys): On the Run route and in the stateless mode Hyperbolic needs a
+  registered `provider_key_id`; Together AI and DeepSeek take a `provider_key_id` or, for older
+  callers, an `api_key` in the request, never both; any other provider takes no `provider_key_id` (422)
+  and is given the request's `api_key`. A key id that is not the caller's active key of that provider
+  MUST be answered with one 404 (`Provider key unavailable`), missing key configuration with 503. A
+  provider's model MUST never be called with a credential of the operator, and the platform bills none
+  of these calls. Calls to Hyperbolic and Together AI are recorded as usage attempts only while
+  `INFERENCE_USAGE_PERSISTENCE=1` (otherwise one log line), calls to DeepSeek not at all, and the
+  stateless mode does not serve DeepSeek. Proofs: `apps/core/tests/unit/test_hyperbolic_byok_resolution.py`,
+  `test_provider_key_routing_contract.py`; PI-09, INV-INF-21.
+- **FR-025** (reasoning effort): Of the managed models only Kimi K3.1 and K3 take a caller's effort,
+  one of `none`, `low`, `medium`, `high`, `xhigh` and `max`, by default `low`. On the Run route the
+  first of the request's, the Run's and the Assistant's effort MUST be sent (the Run's no longer once
+  the Run has handed over to another Assistant), an effort asked for a model that takes none MUST be
+  refused (422; creating or updating a Run or an Assistant refuses it too), and an Assistant's stored
+  effort that the Run's model cannot take MUST be left out of the Run. Core's workers send Ergo and
+  GPT-OSS `medium` and the Qwen models nothing. A compatible route MUST send a model only an effort that
+  it takes (`low`, `medium` or `high` for Ergo and GPT-OSS, the six for Kimi), MUST refuse any other
+  before anything is spent (Anthropic's dialect instead names and drops an effort for a model that takes
+  none, INV-INF-16), and the model list MUST name the efforts. Proofs:
+  `apps/core/tests/unit/test_bedrock_reasoning_effort.py`, `test_reasoning_effort_orchestration.py`,
+  `test_reasoning_effort_services.py`; `tests/invariants/test_openai_compat.py` for the compatible
+  routes (GAP-171 closed 2026-12-26). Invariants: INV-INF-11, INV-INF-22. Kimi is sent the
+  caller's `xhigh` and `max` in Anthropic's dialect too since 2026-12-27 (GAP-176).
+- **FR-026** (output budgets): A managed call that names no maximum MUST ask admission for the model's
+  completion cap (Ergo 131,072, Kimi 262,144, GPT-OSS 16,000, Qwen3 Coder Next 16,384, Qwen3 Next
+  8,192, Qwen3 VL 2,048), on the Run path (since 2026-12-26) as on the compatible routes: the billing
+  service holds for the longest reply that the call may get. On the Run path the maximum is the
+  Assistant's, bounded by the Run's `max_completion_tokens`: it names none when both are unset, and an
+  Assistant created without the field is on Auto (`max_tokens: null`). A maximum above the cap MUST be
+  refused before the attempt is claimed. Proofs:
+  `apps/core/tests/unit/test_wallet_output_budgets.py`; INV-INF-12, INV-INF-17, INV-INF-23.
+- **FR-027** (credit and error codes): When the billing service refuses a call for lack of credit, the
+  provider MUST NOT be asked: a compatible route answers 402 (`insufficient_quota`, Anthropic's
+  `billing_error`), and a Run's stream carries fixed words with `code: insufficient_credit`, which the
+  Run records as its error. Where a failed model call of a Run has a cause of a closed list
+  (`insufficient_credit`, `output_limit_exceeded`, `context_window_exceeded`, `provider_config_error`),
+  its error event MUST carry that code, never the text of the exception. A reply that is not streamed
+  MUST say what the stream would have said. Proofs: `apps/core/tests/unit/test_wallet_output_budgets.py`,
+  `test_managed_billing_transport.py`; INV-INF-23. The last sentence is met since
+  2026-12-26 (GAP-164): a buffered reply of a failed Run carries the words and the code, with 402 for a
+  lack of credit.
+- **FR-028** (the billing bridge): Core MUST hold, settle and release a managed call's credit only
+  through the operator's billing service, as [contracts/managed-billing.md](contracts/managed-billing.md)
+  states: one admission before the provider is asked, then at most one settlement or release, no retry
+  after an unclear answer, no redirect and no proxy, the secret read from its file and never logged.
+  Core holds no price. Proofs: `apps/core/tests/unit/test_managed_billing_transport.py`; INV-INF-09,
+  INV-INF-28.
+- **FR-029** (reading usage): `GET /v1/usage`, `GET /v1/usage/attempts`,
+  `GET /v1/usage/attempts/{id}` and a Run's `usage` MUST show the caller's own attempts only (a foreign
+  id is answered like a missing one), MUST keep unknown counts null, MUST count an attempt with
+  conflicting response ids as unavailable, and MUST page at most 100 attempts and group at most 1,000
+  keys. Every count that an attempt carries MUST be in the summaries too, and a deployment that records
+  managed calls MUST let their owners read them: the reads answer where `INFERENCE_USAGE_PERSISTENCE=1`
+  or the managed transport is on. Contract:
+  [contracts/models-keys-and-usage.md](contracts/models-keys-and-usage.md). Proofs:
+  `apps/core/tests/unit/test_usage_router.py`, `test_tenant_usage_queries.py`,
+  `test_run_usage_summary.py`; INV-INF-03, INV-INF-20, and for the written cache tokens of the
+  summaries INV-INF-18 (since 2026-12-27; a client sees them once Core runs a `projectdavid-common`
+  release that names the field).
+- **FR-030** (provider key API): An owner MUST be able to register (`POST /v1/provider-keys`: 201, or
+  200 for a secret already registered), list, read, rename and revoke (204; 409 when the credential
+  cannot be revoked) their provider keys. A foreign id is answered 404, the secret (at most 16,384
+  bytes) is never returned, and without the encryption and fingerprint keys registration answers 503.
+  Proofs: `apps/core/tests/unit/test_provider_keys_router.py`; INV-INF-04 to INV-INF-07.
+- **FR-031** (images): A managed vision model (Kimi K3.1, Kimi K3, Qwen3 VL 235B) MUST be sent images
+  only as PNG or JPEG data URIs in user messages: at most 4, each at most 5 MiB, 10 MiB in all, 16
+  million pixels, 8,192 pixels a side and one frame; Core MUST NOT fetch an image from a URL. It is sent
+  at most 4,000,000 bytes of messages and tools, each image counting as 16,384, text-only requests
+  included, whole or not at all. On the Run path an image is read from the thread owner's own files,
+  and a missing, foreign or invalid one fails the Run. Checking images MUST NOT hold up other requests
+  (checked off the event loop since 2026-12-27, GAP-179). Proofs: `apps/core/tests/unit/test_managed_vision_candidate.py`,
+  `test_managed_vision_hardening.py`, `test_managed_vision_storage.py`; INV-INF-12, INV-INF-24.
+- **FR-032** (local billing bridge): `pdavid provision-billing` MAY set up the billing bridge of a local
+  deployment: independent 256-bit secrets in files that only their owner can read, never rotated or
+  replaced by a later run; the shipped policy (FR-020), or the one that is already there; and a Compose
+  overlay that mounts the secrets read-only into the API (the storage secret into the ingestion worker
+  too) and turns the billing transports on, over plain HTTP on the private Compose network, which is for
+  local development only. It MUST NOT turn managed routing on. Proof:
+  `packages/platform/tests/test_billing_provisioning.py`. Invariant: INV-INF-29.
+- **FR-033** (bounded clients): Core MUST keep a bounded number of provider clients whatever keys
+  callers send, MUST take an `api_key` of at most 16,384 bytes, and MUST NOT go on holding the key of a
+  revoked provider key or an erased account in a client. Met since 2026-12-26 (GAP-170): a client is
+  dropped after five minutes without use, so no revoked or erased key is held for longer. Invariant:
+  INV-INF-19.
+- **FR-034** (no secret in a reply): No reply MUST repeat a provider secret that its request carried,
+  also not one that refuses the request as invalid (constitution V, INV-INF-07). Met since 2026-12-26
+  (GAP-174): every 422 of Core names the place and the reason and holds none of the request's values.
+- **FR-035** (the cache serves a Run): What Core asks of a host's prompt cache MUST let a call of a Run
+  be served from what the call before it sent, its history included (principle X, INV-RUN-08,
+  [contracts/prompt-caching.md](contracts/prompt-caching.md)). A Run's request to a Kimi model asks for
+  the explicit mode with one cache point after the instructions, and AWS says of open-weight models that
+  in that mode only what stands up to a cache point is stored. Not met as far as that holds (T040).
 - **FR-036** (nothing is bought that is not held for; asked by the maintainer on 2026-12-26): The
   billing service holds an owner's credit before a managed call is sent, so what is held MUST cover
   what is sent. The input that Core states with the admission MUST be no smaller than the request can
@@ -416,6 +582,10 @@ mark_stands or served_and_stored or every_managed_model"`.
 - **ProviderKey** (aggregate root): owner, provider, name, keyed fingerprint, credential,
   revocation time.
 - **Credential** (aggregate root): owner, kind, encryption version, encrypted payload.
+- **Managed model** (value object in code, from `dev` at `e0e16e4`): internal and public name, family,
+  completion cap, context window, region, images, efforts, prompt reuse, required usage counts.
+- **Admission receipt** (value object, held by the call): attempt id, model, price version, reserved
+  amount.
 
 Full model: [data-model.md](data-model.md).
 
@@ -423,30 +593,33 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 22 invariants of this context (19 aggregate, 3 process) are proved by at least
-  one test (102 test functions: 9 in `test_inference_accounting.py`, 6 in `test_credentials.py`, 61
-  in `test_openai_compat.py`, 3 in `test_coding_condensation.py`, 4 in `test_coding_model_calls.py`, 3 in
-  `test_managed_bridge_policy.py`, 4 in `test_mysql_meetings.py`, 7 in `test_prompt_cache.py` and
-  5 in `test_managed_hold.py`); checked by `test_registry.py`.
-- **SC-002**: All 212 required accounting mutants are killed (M-INF-01 to M-INF-13, M-PI03-01,
-  M-PI03-02, M-PI04-01, M-PI09-01, M-INF02-01 to M-INF02-04, all of M-INF08 to M-INF13, M-INF14-01
-  to M-INF14-16, M-INF15-01 to M-INF15-22, M-INF16-01 to M-INF16-39, M-INF17-01 to M-INF17-06,
-  M-INF18-01 to M-INF18-20 and M-INF26-01 to M-INF26-11);
-  checked by `python mutation/run_kill_list.py --context accounting`, and with `--mysql` for M-INF-13
-  and M-INF02-04.
+- **SC-001**: All 32 invariants of this context (29 aggregate, 3 process) are proved by at least one test
+  (130 test functions, some of them on a MySQL server); checked by `test_registry.py`.
+- **SC-002**: All 245 required accounting mutants are killed; checked by
+  `python mutation/run_kill_list.py --context accounting`, and with `--mysql`
+  for M-INF-13 and M-INF02-04.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
   catalogued with a test. GAP-52 (2026-12-19, the route), GAP-54 (2026-12-19, an Agent Mode
   Run's calls refused by the usage ledger), GAP-70 (2026-12-21, a body with an unexpected JSON
   value), this context's part of GAP-78 (2026-12-22, a revocation that met a call), GAP-88 and GAP-90
   (2026-12-23, a prompt cache that did not tell owners apart, and written tokens that no caller saw),
   and GAP-109, GAP-112 and GAP-114 to GAP-116 (the same day, what the calls to a model and the compatible
-  routes promise and did not hold at their edges) were found and closed the same day.
+  routes promise and did not hold at their edges) were found and closed the same day. The reading of
+  2026-12-26 found further shortfalls, which tasks.md, Phase 4, records and proposes as GAP-170 to
+  GAP-179; they enter this count when they are catalogued. GAP-170, GAP-171,
+  GAP-173 and GAP-174 were catalogued and closed the same day.
+- **SC-004**: Every requirement added on 2026-12-26 (FR-022 to FR-035) is met and proved by a test;
+  those about tenant isolation, money and secrets are catalogued invariants with a required mutant
+  (tasks.md, Phase 4).
 
 ## Assumptions
 
 - The code on `dev` at 25af2f7 is the behaviour specified. The baseline did not edit it
   (AGENTS.md forbade edits under `apps/` until the cutover); since Core releases from this
-  monorepo, changes land here (the legacy `projectdavid-core` repository is archived).
+  monorepo, changes land here (the legacy `projectdavid-core` repository is archived). What FR-022 to
+  FR-035 and the passages marked "from `dev` at `e0e16e4`" say was read from that commit.
+- The billing service that the bridge speaks to is the operator's and outside this repository; this
+  spec states only what Core sends it and what Core takes from it.
 - Inference providers are infrastructure; the suite never calls one, and keys are generated at
   test time, never committed. What a host's prompt cache does is taken from its documentation and, for
   Ergo 1.0, from 38 calls that were made for it and from five real coding Runs (016 research O43 and O44);

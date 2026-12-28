@@ -33,6 +33,7 @@ import uuid
 from typing import Mapping, Optional
 
 from fastapi import WebSocket, WebSocketDisconnect
+from sandbox.services import harvest
 from sandbox.services.account_drain import activity
 from sandbox.services.core_artifacts import create_workspace, upload_artifact
 from sandbox.services.isolation import (
@@ -49,7 +50,7 @@ from sandbox.services.isolation import (
 )
 from sandbox.services.isolation import status as isolation_status
 from sandbox.services.isolation import terminate_process
-from sandbox.services.room_manager import RoomManager
+from sandbox.services.room_manager import SEND_SECONDS, RoomManager
 
 logger = logging.getLogger("shell_session")
 
@@ -153,6 +154,8 @@ class PersistentShellSession:
         self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
 
         self._idle_timer: Optional[asyncio.TimerHandle] = None
+        #: Ends a command that runs longer than the wall-time limit.
+        self._command_timer: Optional[asyncio.TimerHandle] = None
         self._reader: Optional[asyncio.Task] = None
         self._watchdog: Optional[ResourceWatchdog] = None
         self._cleaned = False
@@ -167,23 +170,30 @@ class PersistentShellSession:
             return UNAVAILABLE
         return None
 
-    async def _tell(self, words: str) -> None:
-        """End the client's current command with ``words``, so it never waits forever.
+    def _spawn(self, coroutine) -> asyncio.Task:
+        """A background task of this session, counted as its owner's work."""
+        return activity.create_task(coroutine, owner_id=self.owner_id)
 
-        The two messages are queued behind any output that is still on its way to the room,
-        so the client reads that output first.
-        """
-        sent = [
-            activity.create_task(self.room_manager.broadcast(self.room, message))
-            for message in (
-                {"type": "shell_error", "thread_id": self.room, "content": words},
-                {"type": "command_complete", "thread_id": self.room},
-            )
-        ]
-        await asyncio.gather(*sent, return_exceptions=True)
+    async def _send(self, message: dict) -> None:
+        """One message to the room. The output is read only as fast as the room takes it, and
+        a shell whose own client stopped reading ends."""
+        await self.room_manager.broadcast(self.room, message)
+        if self.alive and not self.room_manager.holds(self.room, self.websocket):
+            self.alive = False
+            if self.process is not None and self.process.returncode is None:
+                terminate_process(self.process)
+
+    async def _tell(self, words: str, *, complete: bool = True) -> None:
+        """Tell the client ``words`` and, with ``complete``, end its current command, so it
+        never waits forever."""
+        await self._send(
+            {"type": "shell_error", "thread_id": self.room, "content": words}
+        )
+        if complete:
+            await self._send({"type": "command_complete", "thread_id": self.room})
 
     async def start(self) -> None:
-        await self.room_manager.connect(self.room, self.websocket)
+        await self.room_manager.connect(self.room, self.websocket, self.owner_id)
         await self.room_manager.register_session(self.room, self)
 
         try:
@@ -212,6 +222,7 @@ class PersistentShellSession:
                 )
             )
             self.process = self.launched.process
+            activity.register_process(self.owner_id, self.process)
             logger.info(
                 "Shell started for room %s in the %s runtime.",
                 self.room,
@@ -272,15 +283,7 @@ class PersistentShellSession:
                 )
 
                 # Broadcast command_complete so the SDK knows the harvest is done.
-                activity.create_task(
-                    self.room_manager.broadcast(
-                        self.room,
-                        {
-                            "type": "command_complete",
-                            "thread_id": self.room,
-                        },
-                    )
-                )
+                await self._send({"type": "command_complete", "thread_id": self.room})
 
             elif action == "disconnect":
                 break
@@ -295,8 +298,10 @@ class PersistentShellSession:
     async def _read_output(self) -> None:
         """Read the shell's output until it ends, then end a command that was running.
 
-        Once a limit has stopped the shell, the rest of what is in the pipe is read and dropped,
-        so the pipe reaches its end and nothing of the shell is left open.
+        The output is limited from each command on, whether the command still runs or not:
+        what a background process prints afterwards counts too. Once a limit has stopped the
+        shell, the rest of what is in the pipe is read and dropped, so the pipe reaches its end
+        and nothing of the shell is left open.
         """
         stdout = self.process.stdout
         try:
@@ -306,29 +311,29 @@ class PersistentShellSession:
                     break
                 if self.violation is not None:
                     continue
-                self._command_bytes += len(data)
                 cap = self.runtime.limits.output_bytes
-                if (
-                    self._current_sentinel is not None
-                    and cap is not None
-                    and self._command_bytes > cap
-                ):
+                over = cap is not None and self._command_bytes + len(data) > cap
+                if over:
+                    data = data[: cap - self._command_bytes]
+                self._command_bytes += len(data)
+                await self._on_output(self._decoder.decode(data))
+                if over:
                     self._stop(LimitExceeded("output_bytes", cap))
-                    continue
-                self._on_output(self._decoder.decode(data))
         except (OSError, ValueError):
             pass
         finally:
             self.alive = False
-            if self._current_sentinel is not None:
-                self._current_sentinel = None
-                self._read_buffer = ""
-                if self.violation is not None:
-                    words = limit_words(self.violation.limit, self.violation.value)
-                else:
-                    words = ENDED
+            self._stop_command_timer()
+            pending = self._current_sentinel is not None
+            self._current_sentinel = None
+            self._read_buffer = ""
+            if self.violation is not None:
+                words = limit_words(self.violation.limit, self.violation.value)
+            else:
+                words = ENDED
+            if pending or self.violation is not None:
                 try:
-                    await self._tell(words)
+                    await self._tell(words, complete=pending)
                 except Exception:
                     pass
 
@@ -340,7 +345,20 @@ class PersistentShellSession:
         if self.process is not None and self.process.returncode is None:
             terminate_process(self.process)
 
-    def _on_output(self, chunk: str) -> None:
+    def _start_command_timer(self) -> None:
+        self._stop_command_timer()
+        wall = self.runtime.limits.wall_seconds
+        if wall is not None:
+            self._command_timer = asyncio.get_running_loop().call_later(
+                wall, self._stop, LimitExceeded("wall_seconds", wall)
+            )
+
+    def _stop_command_timer(self) -> None:
+        if self._command_timer is not None:
+            self._command_timer.cancel()
+            self._command_timer = None
+
+    async def _on_output(self, chunk: str) -> None:
         """Forward output to the room and end the command when its sentinel arrives."""
         if self._skip_newline and chunk:
             self._skip_newline = False
@@ -362,6 +380,7 @@ class PersistentShellSession:
                 self._skip_newline = True
             self._read_buffer = before + after
             self._current_sentinel = None
+            self._stop_command_timer()
 
         # Hold back enough chars that a split sentinel can be detected on the next read.
         if sentinel and not completion_detected:
@@ -374,28 +393,13 @@ class PersistentShellSession:
             to_send, self._read_buffer = self._read_buffer, ""
 
         if to_send:
-            activity.create_task(
-                self.room_manager.broadcast(
-                    self.room,
-                    {
-                        "type": "shell_output",
-                        "thread_id": self.room,
-                        "content": to_send,
-                    },
-                )
+            await self._send(
+                {"type": "shell_output", "thread_id": self.room, "content": to_send}
             )
 
         if completion_detected:
             logger.info("Command completion detected in room %s", self.room)
-            activity.create_task(
-                self.room_manager.broadcast(
-                    self.room,
-                    {
-                        "type": "command_complete",
-                        "thread_id": self.room,
-                    },
-                )
-            )
+            await self._send({"type": "command_complete", "thread_id": self.room})
 
     # ── Command dispatch ───────────────────────────────────────────────────────
 
@@ -409,20 +413,17 @@ class PersistentShellSession:
             return
 
         sentinel = f"###CMD_DONE_{uuid.uuid4().hex}###"
-        self._current_sentinel = sentinel
-        self._command_bytes = 0
 
         # Visual echo: show the clean command in the terminal
-        activity.create_task(
-            self.room_manager.broadcast(
-                self.room,
-                {
-                    "type": "shell_output",
-                    "thread_id": self.room,
-                    "content": f"{cmd}\r\n",
-                },
-            )
+        await self._send(
+            {"type": "shell_output", "thread_id": self.room, "content": f"{cmd}\r\n"}
         )
+        if not (self.process is not None and self.alive):
+            await self._tell(ENDED)
+            return
+        self._current_sentinel = sentinel
+        self._command_bytes = 0
+        self._start_command_timer()
 
         try:
             self.process.stdin.write(command_line(cmd, sentinel).encode("utf-8"))
@@ -432,6 +433,7 @@ class PersistentShellSession:
             self.alive = False
             if self._current_sentinel is not None:
                 self._current_sentinel = None
+                self._stop_command_timer()
                 await self._tell(ENDED)
 
     # ── File harvest ───────────────────────────────────────────────────────────
@@ -461,44 +463,22 @@ class PersistentShellSession:
             normal operation; False only for debugging.
         """
         # Only harvest files from this execution; never the historical shared directory.
-        directories_to_check = [self.session_dir]
+        noise = self.runtime.workspace_noise if self.runtime is not None else ()
+        found, left = harvest.outputs(self.session_dir, noise=noise)
 
         candidates: list[tuple[str, str]] = []
-        seen_paths = set()
-        noise = self.runtime.workspace_noise if self.runtime is not None else ()
-
-        for target_dir in directories_to_check:
-            if not os.path.isdir(target_dir):
+        for fname, fpath in found:
+            try:
+                size = os.path.getsize(fpath)
+            except OSError:
+                left.append((fname, harvest.NOT_A_FILE))
                 continue
-
-            for fname in os.listdir(target_dir):
-                fpath = os.path.join(target_dir, fname)
-
-                # Prevent double-processing just in case paths overlap
-                abs_path = os.path.abspath(fpath)
-                if abs_path in seen_paths:
-                    continue
-                seen_paths.add(abs_path)
-
-                if fname in noise:
-                    continue
-                if os.path.islink(fpath) or not os.path.isfile(fpath):
-                    continue
-
-                size_mb = os.path.getsize(fpath) / (1024 * 1024)
-                if size_mb > MAX_HARVEST_FILE_SIZE_MB:
-                    logger.warning(
-                        "Skipping %s (%.1f MB exceeds %d MB limit)",
-                        fname,
-                        size_mb,
-                        MAX_HARVEST_FILE_SIZE_MB,
-                    )
-                    continue
+            if size > MAX_HARVEST_FILE_SIZE_MB * 1024 * 1024:
+                left.append((fname, harvest.TOO_LARGE.format(MAX_HARVEST_FILE_SIZE_MB)))
+            elif len(candidates) >= harvest.MAX_FILES:
+                left.append((fname, harvest.TOO_MANY.format(harvest.MAX_FILES)))
+            else:
                 candidates.append((fname, fpath))
-
-        if not candidates:
-            logger.info("Harvest [%s] room=%s: no files found.", context, self.room)
-            return
 
         logger.info(
             "Harvest [%s] room=%s: uploading %d file(s).",
@@ -506,20 +486,22 @@ class PersistentShellSession:
             self.room,
             len(candidates),
         )
+        slots = asyncio.Semaphore(harvest.UPLOADS_AT_ONCE)
 
         async def _upload_one(fname: str, fpath: str) -> Optional[dict]:
-            try:
-                result = await upload_artifact(self.owner_id, fname, fpath)
-                return {
-                    "filename": fname,
-                    "id": result["id"],
-                    "url": result["url"],
-                    "mime_type": mimetypes.guess_type(fname)[0]
-                    or "application/octet-stream",
-                }
-            except Exception:
-                logger.warning("Sandbox artifact upload failed: %s", fname)
-                return None
+            async with slots:
+                try:
+                    result = await upload_artifact(self.owner_id, fname, fpath)
+                    return {
+                        "filename": fname,
+                        "id": result["id"],
+                        "url": result["url"],
+                        "mime_type": mimetypes.guess_type(fname)[0]
+                        or "application/octet-stream",
+                    }
+                except Exception:
+                    logger.warning("Sandbox artifact upload failed: %s", fname)
+                    return None
 
         results = await asyncio.gather(
             *[_upload_one(fn, fp) for fn, fp in candidates],
@@ -529,6 +511,7 @@ class PersistentShellSession:
         uploaded_paths: list[str] = []
         for (fname, fpath), res in zip(candidates, results):
             if not isinstance(res, dict) or not res:
+                left.append((fname, harvest.FAILED))
                 continue
 
             uploaded_paths.append(fpath)
@@ -536,8 +519,7 @@ class PersistentShellSession:
             # Broadcast a download-link event.
             # Shape mirrors code_interpreter_file so the frontend renderer
             # handles it without new code on that side.
-            await self.room_manager.broadcast(
-                self.room,
+            await self._send(
                 {
                     "type": "computer_file",
                     "context": context,
@@ -546,7 +528,17 @@ class PersistentShellSession:
                     "file_id": res["id"],
                     "url": res["url"],
                     "mime_type": res["mime_type"],
-                },
+                }
+            )
+
+        # Nothing disappears with the workspace without a word.
+        if left:
+            await self._send(
+                {
+                    "type": "shell_output",
+                    "thread_id": self.room,
+                    "content": harvest.not_returned(left) + "\r\n",
+                }
             )
 
         logger.info(
@@ -579,26 +571,20 @@ class PersistentShellSession:
             self.room,
             IDLE_TIMEOUT_SECONDS,
         )
-        activity.create_task(self._idle_cleanup())
+        self._spawn(self._idle_cleanup())
 
     async def _idle_cleanup(self) -> None:
-        """Harvest first, then tear down — called only from the idle timeout path."""
-        await self._harvest_and_upload_files(context="idle_timeout", wipe_after=True)
-        await self.cleanup(skip_harvest=True)  # harvest already done above
+        """Tear down, with the harvest labelled for the idle timeout. The shell is stopped
+        before its files are read, so nothing writes while they are."""
+        await self.cleanup(context="idle_timeout")
 
     # ── Cleanup ────────────────────────────────────────────────────────────────
 
-    async def cleanup(self, skip_harvest: bool = False) -> None:
+    async def cleanup(self, context: str = "session_end") -> None:
         """
         Kills the shell with everything it started, cleans up the runtime's own state,
-        removes the session directory and disconnects the WebSocket. Runs once.
-
-        Parameters
-        ──────────
-        skip_harvest
-            Pass True when called from _idle_cleanup to avoid a double-upload.
-            All other callers leave this False so a final harvest runs
-            automatically on explicit disconnect.
+        harvests the session's files (labelled ``context``), removes the session directory
+        and disconnects the WebSocket. Runs once.
         """
         if self._cleaned:
             return  # already cleaned up
@@ -609,6 +595,7 @@ class PersistentShellSession:
         if self._idle_timer:
             self._idle_timer.cancel()
             self._idle_timer = None
+        self._stop_command_timer()
 
         # Stop the shell before its files are harvested, so nothing writes while they are.
         process, self.process = self.process, None
@@ -641,15 +628,11 @@ class PersistentShellSession:
             except Exception:
                 logger.warning("Sandbox runtime cleanup failed for room %s.", self.room)
 
-        # Final harvest on explicit disconnect.
-        # _idle_cleanup passes skip_harvest=True so this is never a double-upload.
-        if not skip_harvest:
-            try:
-                await self._harvest_and_upload_files(
-                    context="session_end", wipe_after=True
-                )
-            except Exception:
-                logger.warning("Final harvest failed for room %s.", self.room)
+        # The shell is gone: nothing writes while its files are read.
+        try:
+            await self._harvest_and_upload_files(context=context, wipe_after=True)
+        except Exception:
+            logger.warning("Final harvest failed for room %s.", self.room)
 
         # Remove the session directory entirely, whatever the commands left in it.
         if not remove_tree(self.session_dir):
@@ -658,7 +641,7 @@ class PersistentShellSession:
         try:
             await self.room_manager.unregister_session(self.room, self)
             await self.room_manager.disconnect(self.room, self.websocket)
-            await self.websocket.close()
+            await asyncio.wait_for(self.websocket.close(), SEND_SECONDS)
         except Exception:
             pass
 

@@ -17,16 +17,27 @@ import httpx
 import pytest
 from anyio import to_thread
 from fastapi import HTTPException
-from projectdavid_orm import ApiKey, User
+from projectdavid_common import ValidationInterface
+from projectdavid_orm import ApiKey, Assistant, Message, Scratchpad, Thread, User
 from redis import Redis
 from sqlalchemy import event, select
 from sqlalchemy.exc import IntegrityError
 from src.api.entities_api.dependencies import get_api_key
+from src.api.entities_api.services.admin_provisioning_service import (
+    AdminProvisioningService,
+)
 from src.api.entities_api.services.api_key_service import ApiKeyService
+from src.api.entities_api.services.assistants_service import AssistantService
 from src.api.entities_api.services.erasure_state import (
     require_mutable_user,
     subject_hash,
 )
+from src.api.entities_api.services.message_service import MessageService
+from src.api.entities_api.services.scratchpad_resource_service import (
+    ScratchpadResourceService,
+)
+from src.api.entities_api.services.scratchpad_service import ScratchpadService
+from src.api.entities_api.services.threads_service import ThreadService
 
 from invariant_support import answer, http_status, principal
 
@@ -465,13 +476,22 @@ def test_the_inference_route_tells_nobody_whether_a_run_that_is_not_theirs_exist
     assert answer(ask, run.id, owner_key, asked=asked)[0] == 422
 
 
-# Path parameters that name a resource the walk below cannot create without the services the suite
-# replaces. Each one is proved where its own aggregate is.
-UNWALKED_PARAMETERS = {
-    "attempt_id": "an inference attempt (503 while accounting is off): INV-INF-02, INV-INF-03",
-    "server_id": "an MCP registration: INV-TOL-03",
-    "provider_key_id": "a provider key, which needs the credential keys: INV-INF-05",
-    "host": "a network credential, found by its owner and host (no identifier to guess): INV-COD-29",
+# Routes whose path names a resource the walk below cannot create without the services the suite
+# replaces. Each route is listed by name, with the proof that covers it, so a new route that takes
+# the same kind of parameter is not excused by an old one.
+_MCP = "an MCP registration: INV-TOL-03"
+_PROVIDER_KEY = "a provider key, which needs the credential keys: INV-INF-05"
+UNWALKED_ROUTES = {
+    "/v1/usage/attempts/{attempt_id}": (
+        "an inference attempt (503 while accounting is off): INV-INF-02, INV-INF-03"
+    ),
+    "/v1/mcp/servers/{server_id}": _MCP,
+    "/v1/mcp/servers/{server_id}/credential": _MCP,
+    "/v1/mcp/servers/{server_id}/tools": _MCP,
+    "/v1/provider-keys/{provider_key_id}": _PROVIDER_KEY,
+    "/v1/coding/network-credentials/{host}": (
+        "a network credential, found by its owner and host (no identifier to guess): INV-COD-29"
+    ),
 }
 
 # Routes whose body or query the walk cannot invent from the published schema.
@@ -548,6 +568,11 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
     from fastapi.testclient import TestClient
     from projectdavid_orm import Message, VectorStore
     from projectdavid_orm.enums import StatusEnum
+    from sqlalchemy import MetaData
+    from src.api.entities_api.services.tool_invocation_service import (
+        ToolInvocationService,
+        tool_invocation_attempts_table,
+    )
 
     app = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
     monkeypatch.setattr(
@@ -582,6 +607,19 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
     db.add_all([store, message])
     db.commit()
     key_prefix = ApiKeyService(db).create_key(owner.id)[1].prefix
+    attempt_id = secrets.token_hex(16)
+    tool_invocation_attempts_table(MetaData()).create(db.get_bind())
+    ToolInvocationService.create_pending(
+        db,
+        attempt_id=attempt_id,
+        owner_user_id=owner.id,
+        tool_name="file_search",
+        run_id=run.id,
+        thread_id=thread.id,
+        assistant_id=assistant.id,
+        action_id=make.action(run).id,
+    )
+    db.commit()
     foreign = {
         "thread_id": thread.id,
         "assistant_id": assistant.id,
@@ -594,11 +632,13 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
         "user_id": owner.id,
         "target_user_id": owner.id,
         "key_prefix": key_prefix,
+        "attempt_id": attempt_id,
     }
     missing = {
         name: "ea_nokey0" if name == "key_prefix" else f"{value.split('_')[0]}_missing0"
         for name, value in foreign.items()
     }
+    missing["attempt_id"] = "0" * 32  # well formed, so that only the lookup could tell
 
     caller = principal(stranger.id)
     caller.prefix = "ea_stran"  # what the admin routes write to their log
@@ -629,7 +669,7 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
         names = re.findall(r"{([^}:]+)", path)
         if not names:
             continue
-        if any(name in UNWALKED_PARAMETERS for name in names):
+        if path in UNWALKED_ROUTES:
             unwalked.add(path)
             continue
         assert set(names) <= set(foreign), f"{path}: the walk cannot fill {names}"
@@ -652,8 +692,9 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
     undecided = {key: pair[0] for key, pair in walked.items() if not decided(pair[0])}
     assert undecided == {}
     assert len(walked) >= 60, len(walked)
-    for name in UNWALKED_PARAMETERS:
-        assert any(f"{{{name}}}" in path for path in unwalked), name
+    assert unwalked == set(UNWALKED_ROUTES), sorted(set(UNWALKED_ROUTES) - unwalked)
+    # the ledger of platform tool calls is an administrator's: nothing is looked up for others
+    assert walked["GET", "/v1/tool-invocations/{attempt_id}"][0][0] == 403
 
 
 @pytest.mark.invariant("PI-02")
@@ -993,3 +1034,205 @@ def test_no_coroutine_of_core_computes_the_hash_of_a_key(code_root):
         "training/dependencies.py::get_current_user_id",
         "entities_api/routers/api_key_router.py::create_api_key",
     } <= set(reached)
+
+
+# --- INV-IAM-15: no external account yields an administrator's credential ----------------------
+
+
+@pytest.mark.invariant("INV-IAM-15")
+@pytest.mark.parametrize("found_by", ["email", "reference"])
+def test_provisioning_never_gives_the_credential_of_an_administrator(db, make, found_by):
+    """GAP-158: provisioning an external account with an administrator's email address returned a
+    full administrator key and renamed the account."""
+    admin = make.user(is_admin=True, email="root@example.invalid")
+    admin.full_name = "Root"
+    if found_by == "reference":
+        admin.oauth_provider = AdminProvisioningService.PROVIDER
+        admin.provider_user_id = "usr_root"
+    db.commit()
+    admin_id = admin.id
+    email = "root" if found_by == "email" else "else"
+    reference = "usr_root" if found_by == "reference" else "usr_new"
+
+    status = http_status(
+        AdminProvisioningService(db).ensure_user_api_key,
+        email=f"{email}@example.invalid",
+        full_name="Someone Else",
+        external_reference=reference,
+        key_name="portal",
+    )
+
+    assert status == 409
+    db.expire_all()
+    kept = db.get(User, admin_id)
+    assert (kept.full_name, kept.email) == ("Root", "root@example.invalid")
+    assert db.scalars(select(ApiKey).where(ApiKey.user_id == admin_id)).all() == []
+
+
+# --- INV-IAM-04: every write that a request makes takes the fence ------------------------------
+
+
+def _held(db):
+    """Every row that the writes below could make, change or remove."""
+    db.expire_all()
+    tables = [
+        Assistant.__table__,
+        Assistant.users.property.secondary,
+        Thread.__table__,
+        Thread.participants.property.secondary,
+        Message.__table__,
+        Scratchpad.__table__,
+    ]
+    return [sorted(map(repr, db.execute(select(table)).all())) for table in tables]
+
+
+@pytest.mark.invariant("INV-IAM-04")
+def test_no_write_of_an_account_under_erasure_is_admitted(db, make, session_factory):
+    """GAP-157: the writes of assistants, threads, messages and scratchpads took no fence, so
+    one that was still on its way when the quarantine committed changed the account."""
+    validator = ValidationInterface()
+    owner, friend = make.user(), make.user()
+    thread, other = make.thread(owner), make.thread(owner)
+    assistant = make.assistant(owner, shared_with=[friend])
+    pads = ScratchpadResourceService(session_factory=session_factory)
+    pad = pads.create_scratchpad(
+        validator.ScratchpadCreate(thread_id=thread.id), user_id=owner.id
+    )
+    threads, assistants, messages = ThreadService(), AssistantService(), MessageService()
+    body = validator.MessageCreate(
+        thread_id=thread.id, assistant_id=assistant.id, role="user", content="more"
+    )
+    message = messages.create_message(body, user_id=owner.id)
+    make.receipt(owner, "pending")
+    me, friend_id, mine, spare = owner.id, friend.id, thread.id, other.id
+    its = assistant.id
+    before = _held(db)
+
+    writes = {
+        "assistant create": lambda: assistants.create_assistant(
+            validator.AssistantCreate(name="n", model="m"), me
+        ),
+        "assistant update": lambda: assistants.update_assistant(
+            its, validator.AssistantUpdate(name="n"), me
+        ),
+        "assistant delete": lambda: assistants.delete_assistant(its, me),
+        "share": lambda: assistants.associate_assistant_with_user(
+            friend_id, its, actor_user_id=me
+        ),
+        "unshare": lambda: assistants.disassociate_assistant_from_user(
+            friend_id, its, actor_user_id=me
+        ),
+        "thread create": lambda: threads.create_thread(validator.ThreadCreate(), me),
+        "thread update": lambda: threads.update_thread(
+            mine, validator.ThreadUpdate(meta_data={"a": 1}), me
+        ),
+        "thread metadata": lambda: threads.update_thread_metadata(mine, {"a": 1}, me),
+        "thread delete": lambda: threads.delete_thread(mine, me),
+        "message": lambda: messages.create_message(body, user_id=me),
+        "tool output": lambda: messages.submit_tool_output(body, user_id=me),
+        "reply": lambda: messages.save_assistant_message_chunk(
+            mine, "r", "assistant", its, me, is_last_chunk=True, user_id=me
+        ),
+        "message delete": lambda: messages.delete_message(message.id, me),
+        "scratchpad create": lambda: pads.create_scratchpad(
+            validator.ScratchpadCreate(thread_id=spare), user_id=me
+        ),
+        "scratchpad ensure": lambda: pads.ensure_scratchpad_for_thread(
+            spare, user_id=me
+        ),
+        "scratchpad update": lambda: pads.update_scratchpad(
+            pad.id, validator.ScratchpadUpdate(meta_data={"a": 1}), user_id=me
+        ),
+        "scratchpad delete": lambda: pads.delete_record(pad.id, user_id=me),
+    }
+    for name, write in writes.items():
+        assert http_status(write) == 409, name
+    assert _held(db) == before
+
+
+@pytest.mark.invariant("INV-IAM-04")
+def test_an_account_under_erasure_is_not_named_by_another_accounts_write(db, make):
+    validator = ValidationInterface()
+    owner, leaving, stranger = make.user(), make.user(), make.user()
+    thread, assistant = make.thread(owner), make.assistant(owner)
+    make.receipt(leaving, "pending")
+    me, them, mine, its = owner.id, leaving.id, thread.id, assistant.id
+    before = _held(db)
+
+    writes = {
+        "thread create": lambda: ThreadService().create_thread(
+            validator.ThreadCreate(participant_ids=[them]), me
+        ),
+        "thread update": lambda: ThreadService().update_thread(
+            mine, validator.ThreadUpdate(participant_ids=[them]), me
+        ),
+        "share": lambda: AssistantService().associate_assistant_with_user(
+            them, its, actor_user_id=me
+        ),
+        "assistant update": lambda: AssistantService().update_assistant(
+            its, validator.AssistantUpdate(users=[them]), me
+        ),
+    }
+    for name, write in writes.items():
+        assert http_status(write) == 409, name
+    assert _held(db) == before
+    # a stranger is told what a missing assistant is told, not that the user is leaving
+    assert (
+        http_status(
+            AssistantService().associate_assistant_with_user,
+            them,
+            its,
+            actor_user_id=stranger.id,
+        )
+        == 404
+    )
+
+
+class _NoteCache:
+    """Redis as the scratchpad's data plane uses it; ``during`` runs inside a write."""
+
+    def __init__(self, during):
+        self.kept, self.during = [], during
+
+    async def set_content(self, *, owner_id, scratchpad_id, content):
+        self.kept.append(content)
+        self.during()
+        return {"content": content, "updated_at": 1.0}
+
+    async def append_entry(self, *, owner_id, scratchpad_id, content):
+        self.kept.append(content)
+        self.during()
+        return {"content": content, "created_at": 1.0}
+
+    async def clear_content(self, *, owner_id, scratchpad_id):
+        self.kept.clear()
+
+    clear_entries = clear_content
+
+
+@pytest.mark.invariant("INV-IAM-04")
+@pytest.mark.parametrize("when", ["before", "during"])
+@pytest.mark.parametrize("write", ["set_content", "append_entry"])
+def test_nothing_stays_that_is_written_to_a_scratchpad_of_an_account_under_erasure(
+    db, make, session_factory, when, write
+):
+    validator = ValidationInterface()
+    owner = make.user()
+    thread = make.thread(owner)
+    pads = ScratchpadResourceService(session_factory=session_factory)
+    pad = pads.create_scratchpad(
+        validator.ScratchpadCreate(thread_id=thread.id), user_id=owner.id
+    )
+
+    def quarantine():
+        make.receipt(owner, "pending")
+
+    cache = _NoteCache(during=quarantine if when == "during" else lambda: None)
+    if when == "before":
+        quarantine()
+    service = ScratchpadService(cache=cache, resource_service=pads)
+
+    note = getattr(service, write)(pad.id, "words", user_id=owner.id)
+
+    assert http_status(asyncio.run, note) == 409
+    assert cache.kept == []

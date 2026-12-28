@@ -8,9 +8,10 @@ its Actions ([005](../005-run-execution/data-model.md)), the thread's messages
 ([003](../003-conversation/data-model.md)) and the execution ledger's epochs, actors and events
 ([006](../006-execution-ledger/data-model.md)). The one new thing in a table is a vocabulary: fourteen
 event types, nine reason codes and two allow-listed detail keys (`turn`, `turn_budget`) in the
-ledger (the coding agent of [016](../016-coding-agent/data-model.md) adds its own events and four more
-reason codes for a Run, `context_exhausted`, `reply_cut_off`, `reply_broken`, `reply_withheld`,
-`model_away`, `billing_away`, `unverified` and `looping`).
+ledger (the coding agent of [016](../016-coding-agent/data-model.md) adds its own events and nine
+more reason codes for a Run: `context_exhausted`, `reply_cut_off`, `reply_broken`, `reply_withheld`,
+`model_away`, `billing_away`, `looping`, and `unverified` and `check_unavailable`, which only Runs
+of earlier releases carry).
 
 ## Where the harness sits
 
@@ -71,7 +72,7 @@ attempt in the database, so any Core process that reads the epoch reaches the sa
 | Part | Meaning | Rule |
 |---|---|---|
 | generation | the epoch number of the attempt, counted from 1 | the fencing token: every write of the engine to the Run, to an Action or to the thread's messages (a tool's answer, the model's reply) carries the epoch id of its attempt (INV-HRN-08) |
-| heartbeat | `run_execution_epochs.last_seen_at`, renewed while the engine works | every 15 s (`AGENT_HARNESS_HEARTBEAT_SECONDS`, at least 1 s); renewing an epoch that has ended returns false and stops the worker |
+| heartbeat | `run_execution_epochs.last_seen_at`, renewed while the engine works | every 15 s (`AGENT_HARNESS_HEARTBEAT_SECONDS`, at least 1 s); renewing an epoch that has ended returns false and stops the worker; a release or a close stops it and first waits for a renewal that is under way, and a cancelled close leaves that renewal running (`session.close`, c8effec) |
 | stall window | how long without a renewal makes a worker presumed lost | 120 s (`AGENT_HARNESS_STALL_SECONDS`), never less than three heartbeats so that one late renewal is not a lost worker |
 | state | derived: `none`, `held`, `released`, `stalled`, `ended` | from the newest session event and the age of the heartbeat (table below); nothing stores it |
 | fence | the check under the attempt's row lock | a write whose attempt is not the newest is refused with `HarnessFenced`; the refused engine stops without writing to the Run, its Actions or the thread (INV-HRN-08). A new Action in a Run that ended while the write waited is refused with `HarnessEnded`, and the engine stops as it does for a cancelled Run (PI-22) |
@@ -93,7 +94,10 @@ Action took the attempt first, and came to the Run's row only with their event, 
 locks it (GAP-73, GAP-74).
 
 The recovery program (`daemons/agent_run_recovery.py`) is the only process that ends a Run for a
-worker that no longer exists. It is a dry run by default; `--apply` closes the Runs whose
+worker that no longer exists. The API's container runs it under supervisord every
+`AGENT_RUN_RECOVERY_INTERVAL_SECONDS` (300; 0 makes no pass). Each pass lists at most `--limit`
+(500) stalled Runs, the longest silent first; an attempt that was handed back to a client is left
+out before the limit is counted. It is a dry run by default; `--apply` closes the Runs whose
 attempt is `stalled`, rereads the lease under the Run's lock first, never touches one that is
 `held`, `released` or younger than `--older-than-seconds` (default 3600, never below the stall
 window), and ends the Run as `failed` with the reason code `worker_lost` through
@@ -143,7 +147,10 @@ since 2026-12-23, `reply_cut_off` and `reply_broken` (a coding Run whose second 
 use reached its limit of output tokens, or did not arrive whole), `reply_withheld`, `model_away` and `billing_away`
 (one whose provider held the reply back, whose model's service gave none, or whose call the platform's billing
 service did not admit or settle), `unverified` (one whose work the project's own tests do not bear out) and, since
-2026-12-25, `looping` (one that kept repeating calls without new results).
+2026-12-25, `looping` (one that kept repeating calls without new results). Since 2026-12-26
+(constitution 8.0.0: the platform runs no test before a Run ends) no Run is failed with `unverified`
+any more, and `check_unavailable`, its companion for tests that could not be run, is in the same
+state; `recorder.failure_code` still reads both from the stored error of an earlier Run.
 `run_failed` is the code for a failure that none of the others names; the Run's `last_error` is
 always one of the fixed texts of `utilities/safe_errors.py`. The coding agent's events (its calls,
 its sessions, its pushes and its context's condensation) are events of the attempt too, with
@@ -182,7 +189,7 @@ false, "status"}` and nothing else (INV-HRN-10).
 | A worker was lost and the recovery program closed the Run (INV-HRN-05) | `The agent run stopped making progress and was closed. Start a new run in the thread to continue.` |
 | A second call finds the lease held (INV-HRN-08) | the stream's error frame `This run is already being executed by another worker. Try again in a moment.` |
 | An engine finds that a newer attempt owns the Run (INV-HRN-08) | the stream's error frame `This run is now executed by another worker, so this stream was closed.` |
-| A takeover closes an Action whose tool may or may not have run (INV-HRN-09) | the tool message `Error: this tool call was interrupted before its result was recorded, so its outcome is unknown. It may or may not have taken effect. Check the current state before you repeat it.` |
+| A takeover answers a call whose tool may or may not have run, and closes its Action (INV-HRN-09) | the tool message `Error: this tool call was interrupted before its result was recorded, so its outcome is unknown. It may or may not have taken effect. Check the current state before you repeat it.` |
 
 The text of an error, a provider's reply and a tool's output never reach the client, the Run, the
 Action's `result` or the ledger from the harness (INV-ARC-03 scans every handler that reaches

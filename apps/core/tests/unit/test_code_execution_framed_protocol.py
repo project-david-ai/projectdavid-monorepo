@@ -88,7 +88,7 @@ def test_sandbox_stdout_encoding(monkeypatch, framed):
     socket = SimpleNamespace(send_json=AsyncMock(), send_text=AsyncMock())
     proc = SimpleNamespace(
         stdout=SimpleNamespace(
-            readline=AsyncMock(side_effect=[FAKE_MANIFEST.encode(), b""])
+            read=AsyncMock(side_effect=[FAKE_MANIFEST.encode(), b""])
         ),
         wait=AsyncMock(return_value=0),
     )

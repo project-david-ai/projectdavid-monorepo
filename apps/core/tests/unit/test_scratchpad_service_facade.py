@@ -11,6 +11,9 @@ validator = ValidationInterface()
 
 
 class FakeResourceService:
+    def assert_mutable(self, user_id: str) -> None:
+        pass
+
     def __init__(self) -> None:
         now = datetime.now(timezone.utc)
 

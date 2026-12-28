@@ -26,8 +26,10 @@ the coding agent through the SDK, which gains workspace methods and typed events
 frames of a Run's stream (phase 2a); a self-hosted deployment runs the same agent, and its route may
 also serve the open models that the deployment runs itself (phase 1); a reference CLI is a later
 phase, and editors come after it through an Agent Client Protocol mode of the same CLI
-([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md)). This change is
-the design only; the facts, decisions and maintainer items are in [research.md](research.md).
+([contracts/clients-and-self-hosting.md](contracts/clients-and-self-hosting.md)). The design was
+written on 2026-12-17; what of it is built is in spec.md's Status, and this plan also records what
+changed since (the summary of the pull requests and the project structure below as of `dev` at
+`e0e16e4`). The facts, decisions and maintainer items are in [research.md](research.md).
 
 ## Technical Context
 
@@ -99,12 +101,15 @@ network and no git (T081); no fallback to a weaker runtime; nothing replayed aft
 lost worker; ordinary chat and every existing
 route unchanged
 
-**Scale/Scope**: 2 route groups (3 paths), 2 coding tools, 4 workspace routes, 7 SDK workspace
-methods, 4 stream frame types, 1 new container (the egress proxy), 3 aggregates, 26 proposed rules
-(18 `coding`, 6 `accounting`, 1 `identity`, 1 `training`) plus 1 process invariant, 2 proposed
-gaps, 1 proposed amendment in two steps; phase 2c adds 1 container (the git proxy), 4 link routes,
-2 tables, 6 rules (`coding`) and a third step of the amendment; a reference CLI and its ACP mode
-later
+**Scale/Scope** (as designed on 2026-12-17): 2 route groups (3 paths), 2 coding tools, 4 workspace
+routes, 7 SDK workspace methods, 4 stream frame types, 1 new container (the egress proxy), 3
+aggregates, 26 proposed rules (18 `coding`, 6 `accounting`, 1 `identity`, 1 `training`) plus 1
+process invariant, 2 proposed gaps, 1 proposed amendment in two steps; phase 2c adds 1 container
+(the git proxy), 4 link routes, 2 tables, 6 rules (`coding`) and a third step of the amendment; a
+reference CLI and its ACP mode later. As built: the route has three dialects, the coding tool also
+asks explorers, keeps a task list, reads the repository's skills and asks outside its session, the
+context `coding` catalogues `INV-COD-01` to `INV-COD-55`, and the pull requests below say what
+each step added
 
 ## Constitution Check
 
@@ -274,14 +279,16 @@ reading was made, never what was read or found (IV, V, INV-COD-10). It decides n
 only the project's tests do, and a Run that cannot be read is checked as before (X). No status, event, table or
 route is added (VII); the two settings, `CODING_REVIEW` and `CODING_CONDENSE_WINDOW`, have defaults. INV-COD-55
 is catalogued with its tests and required mutants, and INV-COD-12, INV-COD-13 and INV-COD-41 are restated
-(VIII).*
+(VIII). (Since T233 the platform runs no test before a Run ends, and since T236 the reading is off unless the
+operator switches it on: the entries of 2026-12-26 below.)*
 
 *Re-checked on 2026-12-25 for a check that informs and decides nothing (tasks T228 to T232) against v8.0.0, which
 the same pull request carries: principle X no longer holds a coding Run to its tests. The platform still runs them,
 only those near the change, before a Run may end, and says below the reply what they showed (X); a test that passed
 before and fails now sends the model back once. Nothing is added to what a Run may do (XI), and nothing new is
 recorded or shown (IV, V, VII): the line below the reply, the frame's `checked` and the check's records keep their
-form. INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 are restated with their tests and required mutants (VIII).*
+form. INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 are restated with their tests and required mutants (VIII).
+(Replaced by T233: the platform runs no test, and the line below the reply and the frame's `checked` are gone.)*
 
 *Re-checked on 2026-12-26 for a platform that runs no test before a coding Run ends (tasks T233 to T235) against
 v8.0.0, amended before its release in the same pull request: principle X no longer says that the platform runs the
@@ -481,6 +488,7 @@ green, never merged by its author.
 | Later | `feat(core)`, `feat(sdk)`, `feat(platform)`: what a client needs before a workbench (built on 2026-12-21, in the same pull request; tasks T084 to T088) | the SDK's frame ids (`with_ids`); `GET /v1/coding/capabilities` and `client.coding_capabilities`; an erasure's quarantine cancelling the account's coding Runs; `CODING_SESSIONS_TOTAL` (8) and `CODING_WORKSPACES_PER_OWNER` (10) with 429 on every workspace route; the guard that the policy shipped to the billing service says Core's caps | INV-COD-32, INV-COD-33, INV-COD-34 (coding) and INV-INF-17 (accounting); no amendment | the pull request itself (a client that builds a workbench needs them) |
 | Later | `feat(core)`: proven work, reads that run together (built on 2026-12-23, in the pull request of the platform's own time and prompt caching; tasks T118 to T122) | the platform's run of the project's tests before a coding Run may end, held against the state that the thread began with, with the owner's `test_command`, the reasons that a reply may give and the end as not verified; Node.js and pytest in the `standard` environment; how to work and the word after many steps without a change; neighbouring reads of one reply at the same time, with one admission; two settings with defaults, no table and no status | INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-44, INV-COD-38 restated, GAP-97 and GAP-98 closed; principle X gains a requirement (v6.3.0) | phase 2a, T112, T117 |
 | Later | `feat(core)`: what a Run asks outside its session (built on 2026-12-23; tasks T141 to T146) | the platform's web tools and the tools of an MCP server, where the owner switched them on for a coding Assistant: shown, asked about and recorded like the Run's commands; what comes back marked as others' words; a page opened only at an address that the model did not make up; the SDK's events, the command line client and the editor mode; no word of a search and no address of a page in the log of any Run, and of an MCP server its origin; sessions with MCP servers that end with their Run; no switch, setting, table or status | INV-COD-49, INV-COD-50 and INV-COD-51, INV-TOL-06 and INV-TOL-07 of 009, INV-COD-10 and INV-COD-27 restated, GAP-118 to GAP-120 closed | phase 2a, T045 |
+| Later | `feat(core)`, `feat(sdk)`: the repository's skills, a task list and a stop for a task that goes in circles (built on 2026-12-25; tasks T214 to T221) | the skills under `.claude/skills` and `.agents/skills`, read in the guest and offered through `invoke_skill`; Core's own task list, `task_tracker`, shown to the client; a turn that only repeats earlier ones is told so and then ends the Run (`looping`); a coding Run's 500 steps | INV-COD-52, INV-COD-53 and INV-COD-54 | T118 to T120, T128 |
 | Later | `feat(core)`: a coding Run over long work (built on 2026-12-25; tasks T222 to T227) | the change read once by a call of the Run's model that saw only the task and the change, with the new files that look like leftovers, before the tests of the check; a working size that the context is condensed to; a summary that keeps each requirement and the failing tests, with the edited files behind it; pytest's progress padding left out of command output; two habits in the instructions; two settings with defaults | INV-COD-55, INV-COD-12, INV-COD-13 and INV-COD-41 restated; principle X gains a requirement (v7.1.0) | phase 3, T118 to T120 |
 | Later | `feat(core)`: the check of a coding Run's work informs (built on 2026-12-25; tasks T228 to T232) | only the tests near the change, told below the reply; one return for a test that fails now; no check before a reply says that the Run is done, and no Run fails for one | INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 restated; principle X is weakened (v8.0.0) | T118 to T120, T222 |
 | Later | `feat(core)`: the platform runs no test before a coding Run ends (built on 2026-12-26; tasks T233 to T235) | the look at what was changed, which runs nothing of the project; the one reading of the change; the line that names files a download leaves out; the model told to run the tests near its change itself and to say what it ran | INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and INV-COD-55 restated; GAP-97 accepted as open; principle X is weakened (v8.0.0) | T228 to T232 |
@@ -499,21 +507,28 @@ specs/016-coding-agent/
 ├── quickstart.md                  # how each phase will be used and checked
 ├── contracts/
 │   ├── chat-completions.md        # phase 1: the route
-│   ├── coding-tools.md            # phase 2: the declaration and the two tools
+│   ├── responses-api.md           # T048: the route in OpenAI's Responses API
+│   ├── anthropic-messages.md      # T076: the route in Anthropic's Messages API
+│   ├── coding-tools.md            # phase 2: the declaration and the tools
 │   ├── workspace-session.md       # phase 2: workspaces, sessions, admission, limits
+│   ├── work-check.md              # the end of a coding Run: the look at what changed and the reading
 │   ├── egress-and-abuse.md        # phase 2b: network levels, the egress proxy, bounds, threats and controls
+│   ├── network-credentials.md     # T047: the owner's secrets that the egress proxy adds
 │   ├── git-push.md                # phase 2c: the link, the workspace's repository, the git proxy, the branch, the token, threats
 │   ├── capabilities.md            # T085: what a deployment offers a caller of the coding agent
 │   ├── clients-and-self-hosting.md # SDK methods, coding stream events, self-hosted deployments, the CLI
 │   ├── context-condensation.md    # phase 3: masking, summaries, fallback
 │   ├── evaluation-protocol.md     # phase 4: the comparison
-│   └── proposed-invariants.md     # the proposed rules and gap; replaced by the generated invariants.md when catalogued
+│   ├── proposed-invariants.md     # the proposed rules and gap; replaced by the generated invariants.md when catalogued
+│   ├── invariants.md              # generated: the catalogued rules of the context `coding`
+│   ├── mutation-kill-list.md      # generated: the required mutants
+│   └── mutation-kill-list-check.md # the mutants of the check of a Run's work
 ├── checklists/
 │   └── requirements.md            # spec quality checklist
-└── tasks.md                       # phase 0 (this design, done) and phases 1 to 4
+└── tasks.md                       # phase 0 (the design), the built phases and the convergence of 2026-12-26
 ```
 
-### Source Code (repository root; phases 1 to 3 as built, the rest proposed)
+### Source Code (repository root; as built, from `dev` at `e0e16e4`)
 
 ```text
 apps/core/src/api/entities_api/
@@ -529,10 +544,11 @@ apps/core/src/api/entities_api/
 ├── services/inference_resolver.py           # phase 1: the owner check on fine-tuned models (PG-02, INV-TRN-03)
 ├── services/coding_tool.py                  # 2a: the declaration, the two definitions, the instruction block, the token of a call, the completion cap
 ├── orchestration/mixins/coding_mixin.py     # 2a: routes coding calls to the session, cut-off rule, completion budget, the coding frames of the stream
-├── orchestration/mixins/coding_check_mixin.py # T119: the end of a coding Run: the question what there is to check, the run of the tests as a call of the platform, back to work or the end
-├── orchestration/mixins/coding_review_mixin.py # T222: the change read once before the tests: the call, what it finds as a call of the platform's, back to work
-├── services/coding_check.py                 # T119: what the sandbox's facts mean: the verdict, the two reasons, the words for the model and for the owner, the tries
-├── services/coding_review.py                # T222: whether a change is read, what the reading is sent, what of its reply is taken, the switch
+├── orchestration/mixins/coding_check_mixin.py # T119, T233: the end of a coding Run: the look at what changed, which runs nothing, the reading, the line below the reply; the stop of a Run that goes in circles
+├── orchestration/mixins/coding_review_mixin.py # T222: the change read once before the Run ends: the call, what it finds as a call of the platform's, back to work
+├── services/coding_check.py                 # T119, T233: what Core reads of a Run's Actions for its end, and the line that names files a download leaves out
+├── services/coding_review.py                # T222, T236: whether a change is read, what the reading is sent, what of its reply is taken, the switch (off by default)
+├── services/coding_progress.py              # T219, T220: the turns that bring nothing new, what the model is told of them and the end as `looping`
 ├── services/coding_together.py              # T122: the proof that a call only reads, the groups, the answers in their order
 ├── routers/workspaces_router.py             # 2a: PUT, GET, DELETE /v1/threads/{thread_id}/workspace, POST .../export
 ├── services/coding_workspaces.py            # 2a: Core's client of the sandbox's workspace routes, fixed texts
@@ -567,8 +583,8 @@ apps/core/src/api/sandbox/
 ├── services/coding/hosts                    # T151: gives `localhost` its address in a session
 ├── services/coding/settings.py              # 2a: the CODING_* settings and their bounded defaults
 ├── services/coding/helper.py                # 2a: runs in the guest: PTY shell, file editor; 2b: loopback relay, proxy and CA variables; T125: the files of long outputs; T126: the shells of commands in the background; T128: reads AGENTS.md or CLAUDE.md
-├── services/coding/check_guest.py           # T118: runs in the session: finds the project's test commands, runs the tests in views of their own, on the work and on the starting state
-├── services/coding/check.py                 # T118: the check's request and limits, and what of the guest's facts leaves the sandbox
+├── services/coding/check_guest.py           # T118, T233: runs in the session: what differs from the starting state and from what the Run found, and the diff; runs nothing of the project
+├── services/coding/check.py                 # T118, T233: the look's request and limits, and what of the guest's facts leaves the sandbox
 ├── services/coding/transfer_guest.py        # 2a: runs in a one-off sandbox: import of an archive, export of a diff or an archive
 ├── services/coding/installed.py             # 2a: the service that the app built at start-up
 └── routers/coding.py                        # 2a: POST /ws/coding/call and Core's internal workspace and close routes; T122: POST /ws/coding/calls
@@ -630,6 +646,11 @@ tests/invariants/test_coding_outside.py      # T141 to T145 (INV-COD-49 to INV-C
 tests/invariants/test_coding_condensation.py # phase 3 (INV-COD-12, INV-COD-13, PI-19 with GAP-53, INV-INF-02 with GAP-54)
 tests/invariants/test_coding_context_room.py # T154, T155 (INV-COD-12 and INV-COD-13 where room is scarce)
 tests/invariants/test_coding_long_runs.py    # T222 to T227 (INV-COD-55; INV-COD-12, INV-COD-13, INV-COD-38 and INV-COD-41 where restated)
+tests/invariants/test_coding_capabilities.py # T085, T086 (INV-COD-32, INV-COD-34); INV-COD-33 is in test_coding_agent.py
+tests/invariants/test_coding_cli.py          # the command line's own settings (INV-SDK-01)
+tests/invariants/test_coding_model_calls.py  # INV-COD-35 to INV-COD-38
+tests/invariants/test_coding_reply_ends.py   # INV-COD-39 and the ends of a reply on every worker
+tests/invariants/test_coding_progress.py     # T219, T220 (INV-COD-54)
 tests/invariants/test_coding_egress.py       # phase 2b
 tests/invariants/test_coding_credentials.py  # T047 (INV-COD-29, INV-COD-30 and the restated rules)
 tests/invariants/test_coding_egress_cache.py # T083 (INV-COD-31 and the restated rules)
