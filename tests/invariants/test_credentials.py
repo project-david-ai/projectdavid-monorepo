@@ -398,3 +398,191 @@ def test_a_provider_worker_calls_with_the_key_of_the_request_or_not_at_all(
         with pytest.raises(Exception):
             worker._get_client_instance(object(), None)
             pytest.fail(worker.__name__)
+
+
+@pytest.mark.invariant("INV-INF-06")
+def test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation(
+    db, make, monkeypatch, caplog, capsys
+):
+    from projectdavid_orm import ProviderKey
+    from projectdavid_orm.projectdavid_orm.models import Credential
+
+    rot = importlib.import_module("src.api.entities_api.cli.rotate_credential_keys")
+    old_fernet = Fernet.generate_key().decode("ascii")
+    new_fernet = Fernet.generate_key().decode("ascii")
+    old_hmac = secrets.token_hex(32)
+    new_hmac = secrets.token_hex(32)
+
+    owner, other = make.user(), make.user()
+    provider_secret = _secret()
+    other_secret = _secret()
+    revoked_secret = _secret()
+    mcp_secret = "mcp-synthetic-bearer-token-9999"
+
+    monkeypatch.setenv("PROJECT_DAVID_CREDENTIAL_KEY", old_fernet)
+    monkeypatch.delenv("PROJECT_DAVID_CREDENTIAL_KEYS_PREVIOUS", raising=False)
+    monkeypatch.setenv("PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY", old_hmac)
+    monkeypatch.delenv("PROJECT_DAVID_PROVIDER_KEY_HMAC_KEYS_PREVIOUS", raising=False)
+
+    old_cred_svc = CredentialService()
+    old_pkey_svc = ProviderKeyService()
+    owner_key, created = old_pkey_svc.register(
+        _create(provider="openai", api_key=provider_secret), user_id=owner.id
+    )
+    assert created is True
+    other_key, _ = old_pkey_svc.register(
+        _create(provider="openai", api_key=other_secret), user_id=other.id
+    )
+    revoked_key, _ = old_pkey_svc.register(
+        _create(provider="openai", api_key=revoked_secret), user_id=owner.id
+    )
+    old_pkey_svc.revoke(provider_key_id=revoked_key.id, user_id=owner.id)
+    mcp_ref = old_cred_svc.create(
+        user_id=owner.id, kind="mcp_bearer", payload={"token": mcp_secret}
+    )
+
+    db.expire_all()
+    owner_pk = db.get(ProviderKey, owner_key.id)
+    owner_cred_id = owner_pk.credential_id
+    owner_cred_before = db.get(Credential, owner_cred_id).encrypted_payload
+    owner_fp_before = owner_pk.fingerprint
+    revoked_cred_id = db.get(ProviderKey, revoked_key.id).credential_id
+    assert db.get(Credential, revoked_cred_id).encrypted_payload == "revoked"
+
+    # Enter dual-key rotation window.
+    monkeypatch.setenv("PROJECT_DAVID_CREDENTIAL_KEY", new_fernet)
+    monkeypatch.setenv("PROJECT_DAVID_CREDENTIAL_KEYS_PREVIOUS", old_fernet)
+    monkeypatch.setenv("PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY", new_hmac)
+    monkeypatch.setenv("PROJECT_DAVID_PROVIDER_KEY_HMAC_KEYS_PREVIOUS", old_hmac)
+
+    # Active reads and duplicate detection work seamlessly before migration.
+    assert (
+        ProviderKeyService().resolve_for_inference(
+            provider_key_id=owner_key.id, user_id=owner.id, provider="openai"
+        )
+        == provider_secret
+    )
+    dup, created_dup = ProviderKeyService().register(
+        _create(provider="openai", api_key=provider_secret), user_id=owner.id
+    )
+    assert created_dup is False and dup.id == owner_key.id
+    # Cross-owner registration of identical plaintext still gets its own row.
+    other_same, created_other_same = ProviderKeyService().register(
+        _create(provider="openai", api_key=provider_secret), user_id=other.id
+    )
+    assert created_other_same is True and other_same.id != owner_key.id
+
+    # Dry-run reports pending work and writes nothing.
+    dry = rot.rotate_keys(mode="dry-run")
+    assert dry.ok is True
+    assert dry.credentials_needing_rotation == 3  # owner, other, mcp (other_same is already active)
+    assert dry.credentials_already_active == 1
+    assert dry.credentials_rotated == 0
+    assert dry.fingerprints_needing_rotation == 2  # owner, other (other_same is already active)
+    assert dry.fingerprints_already_active == 1
+    db.expire_all()
+    assert db.get(Credential, owner_cred_id).encrypted_payload == owner_cred_before
+    assert db.get(ProviderKey, owner_key.id).fingerprint == owner_fp_before
+
+    # Verify-only fails before apply.
+    pre_verify = rot.rotate_keys(mode="verify")
+    assert pre_verify.ok is False
+
+    # Apply rotation.
+    caplog.clear()
+    with caplog.at_level("INFO"):
+        assert rot.main(["--apply"]) == 0
+    out = capsys.readouterr()
+    combined = out.out + out.err + caplog.text
+    for sensitive in (
+        old_fernet,
+        new_fernet,
+        old_hmac,
+        new_hmac,
+        provider_secret,
+        other_secret,
+        mcp_secret,
+        owner_cred_before,
+        owner_fp_before,
+    ):
+        assert sensitive not in combined
+
+    # Idempotent second apply.
+    again = rot.rotate_keys(mode="apply")
+    assert again.ok is True
+    assert again.credentials_rotated == 0
+    assert again.fingerprints_rotated == 0
+    assert again.credentials_already_active == 4
+    assert again.fingerprints_already_active == 3
+
+    # Exit dual-key mode: active keys alone decrypt and match every active row.
+    monkeypatch.delenv("PROJECT_DAVID_CREDENTIAL_KEYS_PREVIOUS", raising=False)
+    monkeypatch.delenv("PROJECT_DAVID_PROVIDER_KEY_HMAC_KEYS_PREVIOUS", raising=False)
+    assert rot.main(["--verify-only"]) == 0
+    assert (
+        ProviderKeyService().resolve_for_inference(
+            provider_key_id=owner_key.id, user_id=owner.id, provider="openai"
+        )
+        == provider_secret
+    )
+    assert (
+        CredentialService().resolve(
+            credential_id=mcp_ref.id, user_id=owner.id, expected_kind="mcp_bearer"
+        )
+        == {"token": mcp_secret}
+    )
+    db.expire_all()
+    revoked_row = db.get(ProviderKey, revoked_key.id)
+    assert revoked_row.revoked_at is not None and revoked_row.fingerprint is None
+    assert db.get(Credential, revoked_cred_id).encrypted_payload == "revoked"
+    # Ownership preserved.
+    assert db.get(ProviderKey, owner_key.id).owner_id == owner.id
+    assert db.get(Credential, owner_cred_id).owner_id == owner.id
+    # Old ciphertext can still be decrypted during rollback by setting PREVIOUS=new_fernet.
+    rotated_ct = db.get(Credential, owner_cred_id).encrypted_payload
+    assert rotated_ct != owner_cred_before
+    rollback_svc = CredentialService(
+        key_provider=lambda: old_fernet,
+        previous_keys_provider=lambda: new_fernet,
+    )
+    assert rollback_svc.decrypt_payload(rotated_ct) == {"api_key": provider_secret}
+
+
+@pytest.mark.invariant("INV-INF-04")
+def test_rotation_refuses_hmac_collision_without_corrupting_rows(
+    db, make, monkeypatch, caplog
+):
+    from projectdavid_orm import ProviderKey
+
+    rot = importlib.import_module("src.api.entities_api.cli.rotate_credential_keys")
+    fernet_key = Fernet.generate_key().decode("ascii")
+    old_hmac = secrets.token_hex(32)
+    new_hmac = secrets.token_hex(32)
+    owner = make.user()
+    secret = _secret()
+
+    monkeypatch.setenv("PROJECT_DAVID_CREDENTIAL_KEY", fernet_key)
+    monkeypatch.delenv("PROJECT_DAVID_CREDENTIAL_KEYS_PREVIOUS", raising=False)
+    monkeypatch.setenv("PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY", old_hmac)
+    monkeypatch.delenv("PROJECT_DAVID_PROVIDER_KEY_HMAC_KEYS_PREVIOUS", raising=False)
+    first, _ = ProviderKeyService().register(
+        _create(provider="openai", api_key=secret), user_id=owner.id
+    )
+
+    # Simulate a duplicate row created under the new HMAC key without previous check.
+    monkeypatch.setenv("PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY", new_hmac)
+    second, created = ProviderKeyService().register(
+        _create(provider="openai", api_key=secret), user_id=owner.id
+    )
+    assert created is True and second.id != first.id
+
+    with caplog.at_level("ERROR"):
+        report = rot.rotate_keys(mode="apply")
+    assert report.ok is False
+    assert report.fingerprints_collisions == [first.id]
+    assert secret not in caplog.text
+    assert old_hmac not in caplog.text
+    assert new_hmac not in caplog.text
+    db.expire_all()
+    assert db.get(ProviderKey, first.id).revoked_at is None
+    assert db.get(ProviderKey, second.id).revoked_at is None

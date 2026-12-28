@@ -38,6 +38,7 @@ class ProviderKeyService:
 
     CREDENTIAL_KIND = "inference_provider"
     FINGERPRINT_ENV = "PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY"
+    PREVIOUS_FINGERPRINT_ENV = "PROJECT_DAVID_PROVIDER_KEY_HMAC_KEYS_PREVIOUS"
 
     def __init__(
         self,
@@ -45,6 +46,7 @@ class ProviderKeyService:
         session_factory: Callable[[], Any] = SessionLocal,
         credential_service: CredentialService | None = None,
         fingerprint_key_provider: Callable[[], str | None] | None = None,
+        previous_fingerprint_keys_provider: Callable[[], str | None] | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._credential_service = credential_service or CredentialService(
@@ -53,15 +55,13 @@ class ProviderKeyService:
         self._fingerprint_key_provider = fingerprint_key_provider or (
             lambda: os.getenv(self.FINGERPRINT_ENV)
         )
+        self._previous_fingerprint_keys_provider = (
+            previous_fingerprint_keys_provider
+            or (lambda: os.getenv(self.PREVIOUS_FINGERPRINT_ENV))
+        )
 
-    def _fingerprint_secret(self) -> bytes:
-        configured = self._fingerprint_key_provider()
-
-        if not configured:
-            raise ProviderKeyConfigurationError(
-                "Provider key fingerprinting is not configured"
-            )
-
+    @staticmethod
+    def _parse_fingerprint_secret(configured: str) -> bytes:
         try:
             secret = bytes.fromhex(configured.strip())
         except ValueError as exc:
@@ -76,13 +76,36 @@ class ProviderKeyService:
 
         return secret
 
+    def _fingerprint_secret(self) -> bytes:
+        configured = self._fingerprint_key_provider()
+
+        if not configured:
+            raise ProviderKeyConfigurationError(
+                "Provider key fingerprinting is not configured"
+            )
+
+        return self._parse_fingerprint_secret(configured)
+
+    def _previous_fingerprint_secrets(self) -> tuple[bytes, ...]:
+        raw_previous = self._previous_fingerprint_keys_provider()
+        if raw_previous is None or not raw_previous.strip():
+            return ()
+        secrets_list: list[bytes] = []
+        for entry in raw_previous.split(","):
+            candidate = entry.strip()
+            if not candidate:
+                continue
+            secrets_list.append(self._parse_fingerprint_secret(candidate))
+        return tuple(secrets_list)
+
     @staticmethod
     def _encode_component(value: bytes) -> bytes:
         """Length-prefix components to avoid ambiguous concatenations."""
         return len(value).to_bytes(4, "big") + value
 
-    def _fingerprint(
+    def _fingerprint_with_secret(
         self,
+        secret: bytes,
         *,
         user_id: str,
         provider: str,
@@ -94,10 +117,42 @@ class ProviderKeyService:
             payload += self._encode_component(value.encode("utf-8"))
 
         return hmac.new(
-            self._fingerprint_secret(),
+            secret,
             payload,
             hashlib.sha256,
         ).hexdigest()
+
+    def _fingerprint(
+        self,
+        *,
+        user_id: str,
+        provider: str,
+        api_key: str,
+    ) -> str:
+        return self._fingerprint_with_secret(
+            self._fingerprint_secret(),
+            user_id=user_id,
+            provider=provider,
+            api_key=api_key,
+        )
+
+    def _candidate_fingerprints(
+        self,
+        *,
+        user_id: str,
+        provider: str,
+        api_key: str,
+    ) -> tuple[str, ...]:
+        """Return active fingerprint followed by any unique previous-key fingerprints."""
+        active = self._fingerprint(user_id=user_id, provider=provider, api_key=api_key)
+        candidates = [active]
+        for secret in self._previous_fingerprint_secrets():
+            fp = self._fingerprint_with_secret(
+                secret, user_id=user_id, provider=provider, api_key=api_key
+            )
+            if fp not in candidates:
+                candidates.append(fp)
+        return tuple(candidates)
 
     @staticmethod
     def _read(row: ProviderKey) -> validator.ProviderKeyRead:
@@ -143,11 +198,12 @@ class ProviderKeyService:
         provider = registration.provider
         api_key = registration.api_key.get_secret_value()
 
-        fingerprint = self._fingerprint(
+        candidates = self._candidate_fingerprints(
             user_id=user_id,
             provider=provider,
             api_key=api_key,
         )
+        fingerprint = candidates[0]
 
         with self._session_factory() as db:
             existing = (
@@ -155,7 +211,7 @@ class ProviderKeyService:
                 .filter(
                     ProviderKey.owner_id == user_id,
                     ProviderKey.provider == provider,
-                    ProviderKey.fingerprint == fingerprint,
+                    ProviderKey.fingerprint.in_(candidates),
                     ProviderKey.revoked_at.is_(None),
                 )
                 .first()
@@ -197,7 +253,7 @@ class ProviderKeyService:
                     .filter(
                         ProviderKey.owner_id == user_id,
                         ProviderKey.provider == provider,
-                        ProviderKey.fingerprint == fingerprint,
+                        ProviderKey.fingerprint.in_(candidates),
                         ProviderKey.revoked_at.is_(None),
                     )
                     .first()
