@@ -374,6 +374,21 @@ async def _run_preparation(
             logging_utility.error("Background prep: dataset %s not found.", dataset_id)
             return
 
+        if not bg_dataset.user_id or bg_dataset.file_id != file_id:
+            raise SafeError("Dataset source file is unavailable.")
+
+        file_record = (
+            db_bg.query(FileModel)
+            .filter(
+                FileModel.id == file_id,
+                FileModel.user_id == bg_dataset.user_id,
+                FileModel.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if not file_record:
+            raise SafeError("Dataset source file is unavailable.")
+
         storage_record = (
             db_bg.query(FileStorage).filter(FileStorage.file_id == file_id).first()
         )

@@ -224,8 +224,10 @@ def test_a_soft_deleted_file_is_unreadable_on_every_path(db, make, files, signin
             leaks.append(f"a new link from the services signer ({role})")
         if _mint(db, asker, stored.id)[0] != 404:
             leaks.append(f"a new link from Core's signing route ({role})")
-    if files.get_file_as_base64_internal(stored.id) is not None:
-        leaks.append("attachment hydration (trusted internal path)")
+    if files.get_file_as_base64_internal(stored.id, user_id=owner.id) is not None:
+        leaks.append("attachment hydration (internal path, owner)")
+    if files.get_file_as_base64_internal(stored.id, user_id=stranger.id) is not None:
+        leaks.append("attachment hydration (internal path, stranger)")
     if _download(db, **_params(minted["signed_url"]))[0] != 404:
         leaks.append("signed download minted before the deletion")
     assert not leaks, f"soft-deleted file still served by: {', '.join(leaks)}"
@@ -656,3 +658,93 @@ def test_a_storage_failure_reaches_the_client_as_a_fixed_message(db, make, monke
             if failure.value.status_code != 500 or detail != f"Failed to {verb} file.":
                 leaks.append(f"{path}: {detail}")
     assert not leaks, "HTTP 500 carries internal text: " + "; ".join(leaks)
+
+
+@pytest.mark.invariant("INV-KNW-01", "INV-KNW-02")
+def test_internal_readers_enforce_live_ownership(db, make, files, monkeypatch, tmp_path):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from projectdavid_common.schemas.enums import StatusEnum
+    from sqlalchemy.orm import sessionmaker
+    from src.api.entities_api.services import coding_workspaces
+    from src.api.training.db import database
+    from src.api.training.models.models import Dataset
+    from src.api.training.services import dataset_service
+
+    owner, stranger = make.user(), make.user()
+    live = _stored_file(db, make, owner)
+    deleted = _stored_file(db, make, owner)
+    soft_delete_source(db, owner.id, deleted.id)
+    db.commit()
+
+    # FileService.get_file_as_base64_internal enforces required owner and live row.
+    assert files.get_file_as_base64_internal(live.id, user_id=owner.id) is not None
+    assert files.get_file_as_base64_internal(live.id, user_id=stranger.id) is None
+    assert files.get_file_as_base64_internal(live.id, user_id="") is None
+    assert files.get_file_as_base64_internal(live.id, user_id="   ") is None
+    assert files.get_file_as_base64_internal(deleted.id, user_id=owner.id) is None
+    assert files.get_file_as_base64_internal("file_missing", user_id=owner.id) is None
+
+    # coding_workspaces.fetch_archive independently enforces ownership before storage.
+    backend_factory = Mock(side_effect=AssertionError("storage must not be opened"))
+    monkeypatch.setattr(
+        "projectdavid_services.storage.get_storage_backend", backend_factory
+    )
+    for target_id, asker in (
+        (live.id, stranger.id),
+        (live.id, ""),
+        (live.id, "   "),
+        (deleted.id, owner.id),
+        ("file_missing", owner.id),
+    ):
+        with pytest.raises(coding_workspaces.WorkspaceFailure) as exc:
+            coding_workspaces.fetch_archive(
+                db, target_id, tmp_path / "out.zip", limit=100, owner_id=asker
+            )
+        assert (exc.value.status_code, exc.value.text) == (404, "File not found")
+    backend_factory.assert_not_called()
+
+    # dataset_service._run_preparation rejects foreign, deleted, and mismatched files.
+    bound = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
+    monkeypatch.setattr(database, "SessionLocal", bound)
+    monkeypatch.setattr(
+        dataset_service,
+        "_get_samba_client",
+        lambda: SimpleNamespace(
+            download_file_to_bytes=Mock(
+                side_effect=AssertionError("storage must not be opened")
+            )
+        ),
+    )
+    foreign = _stored_file(db, make, stranger)
+    for idx, (ds_file_id, req_file_id) in enumerate(
+        (
+            (foreign.id, foreign.id),
+            (deleted.id, deleted.id),
+            (live.id, foreign.id),
+        ),
+        start=1,
+    ):
+        ds_id = f"ds_own_{idx}"
+        make._add(
+            Dataset(
+                id=ds_id,
+                user_id=owner.id,
+                file_id=ds_file_id,
+                name="t",
+                format="chatml",
+                status=StatusEnum.processing,
+                created_at=1,
+                updated_at=1,
+                config={},
+            )
+        )
+        asyncio.run(dataset_service._run_preparation(ds_id, req_file_id, "chatml"))
+        db.expire_all()
+        stored = db.get(Dataset, ds_id)
+        assert stored.status == StatusEnum.failed
+        assert (
+            stored.config["preparation_error"] == "Dataset source file is unavailable."
+        )

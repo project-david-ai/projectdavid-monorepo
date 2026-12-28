@@ -481,20 +481,20 @@ class FileService:
                 status_code=500, detail="Failed to retrieve file."
             ) from e
 
-    def get_file_as_base64_internal(self, file_id: str) -> Optional[str]:
+    def get_file_as_base64_internal(
+        self, file_id: str, *, user_id: str
+    ) -> Optional[str]:
         """
-        Trusted internal retrieval — NO ownership check.
-        Called by NativeExecutionService on behalf of the orchestrator,
-        where the caller has already been authenticated upstream.
-        Returns None instead of raising so callers can silently skip
-        missing, soft-deleted or expired attachments.
+        Owner-scoped internal retrieval.
+        Requires the originating tenant's ``user_id``; returns None instead of
+        raising when the owner is missing, does not match, or the file is missing,
+        soft-deleted or unreadable.
         """
+        if not isinstance(user_id, str) or not user_id.strip():
+            return None
         try:
-            file_record = self._live_file(file_id)
+            file_record = self._owned_by(self._live_file(file_id), user_id)
             if not file_record:
-                logging_utility.warning(
-                    "get_file_as_base64_internal: file_id=%s not found.", file_id
-                )
                 return None
 
             file_storage = (
@@ -503,10 +503,6 @@ class FileService:
                 .first()
             )
             if not file_storage:
-                logging_utility.warning(
-                    "get_file_as_base64_internal: no storage record for file_id=%s.",
-                    file_id,
-                )
                 return None
 
             backend = self._backend_for(getattr(file_storage, "storage_system", None))
@@ -519,9 +515,7 @@ class FileService:
 
         except Exception as e:
             logging_utility.warning(
-                "get_file_as_base64_internal: failed for file_id=%s — %s",
-                file_id,
-                str(e),
+                "get_file_as_base64_internal: failed (%s)", type(e).__name__
             )
             return None
 

@@ -15,7 +15,7 @@ Aggregates: File, VectorStore.
 | process | 2 | 0 | 0 | 2 |
 | **all** | 7 | 0 | 0 | 7 |
 
-14 test functions prove them, 0 open gaps touch them (3 closed) and 29 mutants are required to be killed.
+15 test functions prove them, 0 open gaps touch them (3 closed) and 29 mutants are required to be killed.
 
 ## Verify
 
@@ -35,7 +35,7 @@ The first command runs the modules that hold this context's proofs, the second a
 File metadata and content are readable only by the owner.
 
 - Code: `packages/services/src/projectdavid_services/services/file_service.py::_owned_by`
-- Tests: `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_knowledge.py::test_file_metadata_and_content_are_readable_only_by_the_owner`
+- Tests: `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_knowledge.py::test_file_metadata_and_content_are_readable_only_by_the_owner`, `test_knowledge.py::test_internal_readers_enforce_live_ownership`
 - Mutants: M-KNW-01
 
 ### INV-KNW-02: aggregate File, enforced
@@ -43,7 +43,7 @@ File metadata and content are readable only by the owner.
 Only the owner soft-deletes a file; a soft-deleted file is unreadable on every path and gets no new download links.
 
 - Code: `apps/core/src/api/entities_api/services/ingestion/source_deletion.py::soft_delete_source`, `apps/core/src/api/entities_api/routers/files_router.py::generate_signed_url`, `apps/core/src/api/entities_api/routers/files_router.py::download_file`, `packages/services/src/projectdavid_services/services/file_service.py::_live_file`
-- Tests: `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links`
+- Tests: `test_knowledge.py::test_a_foreign_file_answers_exactly_like_a_missing_one`, `test_knowledge.py::test_a_signed_download_never_opens_storage_for_a_soft_deleted_file`, `test_knowledge.py::test_a_soft_deleted_file_is_unreadable_on_every_path`, `test_knowledge.py::test_internal_readers_enforce_live_ownership`, `test_knowledge.py::test_soft_deletion_is_owner_only_and_stops_new_download_links`
 - Closed gaps: GAP-06 (high)
 - Mutants: M-KNW-02, M-KNW-03, M-KNW-08 to M-KNW-15
 

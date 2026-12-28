@@ -103,10 +103,14 @@ def test_a_soft_deleted_file_has_no_metadata_and_no_trusted_content(service):
     assert service.get_file_by_id("file_live", user_id="owner")["id"] == "file_live"
     assert service.get_file_by_id("file_gone", user_id="owner") is None
     assert service.get_file_by_id("file_gone", user_id="stranger") is None
-    assert service.get_file_as_base64_internal("file_live") == base64.b64encode(
-        CONTENT
-    ).decode("ascii")
-    assert service.get_file_as_base64_internal("file_gone") is None
+    assert service.get_file_as_base64_internal(
+        "file_live", user_id="owner"
+    ) == base64.b64encode(CONTENT).decode("ascii")
+    assert service.get_file_as_base64_internal("file_live", user_id="stranger") is None
+    assert service.get_file_as_base64_internal("file_live", user_id="") is None
+    assert service.get_file_as_base64_internal("file_live", user_id="   ") is None
+    assert service.get_file_as_base64_internal("file_gone", user_id="owner") is None
+    assert service.get_file_as_base64_internal("file_gone", user_id="stranger") is None
 
 
 def test_soft_deleting_stays_owner_only_and_happens_once(service):

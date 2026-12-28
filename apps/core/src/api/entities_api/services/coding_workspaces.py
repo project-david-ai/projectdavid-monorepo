@@ -165,16 +165,31 @@ def _chunks(source: BinaryIO) -> Iterator[bytes]:
         yield data
 
 
-def fetch_archive(db, file_id: str, destination: Path, *, limit: int) -> None:
+def fetch_archive(
+    db, file_id: str, destination: Path, *, limit: int, owner_id: str
+) -> None:
     """Write the stored bytes of the file ``file_id`` to ``destination``, a file on Core's own
     disk, from which an import streams them to the sandbox: Core never holds an archive in
-    memory (spec 016, E43, T056). They are read from the storage that the file's own record
-    names, whatever the deployment writes new files to (spec 018). The caller has checked that
-    the file is the owner's and live and its recorded size against ``limit``; bytes past
-    ``limit`` are refused all the same.
+    memory (spec 016, E43, T056). Independently verifies at the storage boundary that the file
+    exists, is live (not soft-deleted), and belongs to ``owner_id`` before opening storage.
+    Bytes past ``limit`` are refused all the same.
     """
-    from projectdavid_orm import FileStorage
+    from projectdavid_orm import File, FileStorage
     from projectdavid_services.storage import get_storage_backend
+
+    if not isinstance(owner_id, str) or not owner_id.strip():
+        raise WorkspaceFailure(404, "File not found")
+    file_record = (
+        db.query(File)
+        .filter(
+            File.id == file_id,
+            File.user_id == owner_id,
+            File.deleted_at.is_(None),
+        )
+        .first()
+    )
+    if file_record is None:
+        raise WorkspaceFailure(404, "File not found")
 
     storage = db.query(FileStorage).filter(FileStorage.file_id == file_id).first()
     if storage is None or not storage.storage_path:

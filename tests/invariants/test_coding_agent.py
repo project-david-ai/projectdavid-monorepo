@@ -4144,8 +4144,8 @@ def test_an_import_reads_only_a_file_of_the_threads_owner(db, make, monkeypatch)
     thread = make.thread(owner)
     reads, imported = [], []
 
-    def fetch(db_, file_id, destination, *, limit):
-        reads.append(file_id)
+    def fetch(db_, file_id, destination, *, limit, owner_id):
+        reads.append((file_id, owner_id))
         destination.write_bytes(b"archive")
 
     def import_archive(owner_id, thread_id, archive):
