@@ -30,6 +30,19 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.93.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.92.0...core-v1.93.0) (2026-12-28)
+
+
+### Features
+
+* rebuild the specs from dev and close the gaps they found ([b3d0faf](https://github.com/project-david-ai/projectdavid-monorepo/commit/b3d0fafc838f1f777952d3c8ae3a63ff1f22a677))
+
+
+### Bug Fixes
+
+* **core,services:** enforce tenant ownership across internal and background file readers ([0969b23](https://github.com/project-david-ai/projectdavid-monorepo/commit/0969b23da6bb2463a3f2f70a0f2145a20ba7fe03))
+* **core,services:** enforce tenant ownership across internal and background file readers ([ce62f95](https://github.com/project-david-ai/projectdavid-monorepo/commit/ce62f954f6fbe00c7ef2db6652e6614b62c31767))
+
 ## [1.92.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.91.0...core-v1.92.0) (2026-12-27)
 
 
