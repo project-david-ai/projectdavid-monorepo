@@ -14,7 +14,11 @@ from sqlalchemy.orm import sessionmaker
 
 from src.api.entities_api.models.models import ApiKey, Run, User
 from src.api.entities_api.orchestration.engine.orchestrator_core import OrchestratorCore
-from src.api.entities_api.services import account_erasure, runs_service
+from src.api.entities_api.services import (
+    account_erasure,
+    coding_revocations,
+    runs_service,
+)
 from src.api.entities_api.services.erasure_state import PENDING, erasures
 from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
@@ -37,6 +41,7 @@ def reactivation_db(monkeypatch):
         ):
             model.__table__.create(engine)
         erasures.create(engine)
+        coding_revocations.REVOCATIONS.create(engine)
         factory = sessionmaker(engine)
         monkeypatch.setattr(runs_service, "SessionLocal", factory)
         monkeypatch.setattr(account_erasure, "SessionLocal", factory)
