@@ -47,7 +47,7 @@ columns, the rule for what a kind of key may do and the rule for which Assistant
 all leaves of the code (`services/tool_authority.py`, `services/run_metadata_policy.py`,
 `services/api_key_policy.py`, `services/assistant_access.py`), read by the dispatcher, the Run and
 message services, the key dependency and the workers. Its rules are the invariants `INV-AUT-01` to
-`INV-AUT-22` in [contracts/invariants.md](contracts/invariants.md), proved by
+`INV-AUT-24` in [contracts/invariants.md](contracts/invariants.md), proved by
 `tests/invariants/test_execution_authority.py` and
 `tests/invariants/test_execution_authority_boundaries.py` and the route walk of
 `tests/invariants/test_iam.py` (offline, in every CI run). Where the code does not keep a rule the
@@ -519,6 +519,17 @@ webhook_fields or audit or removed_engineer"`.
   scratchpad, whatever its Assistant lists: the gate takes the name out of what the worker may call and
   the dispatcher answers in the fixed words of a refusal. Proved by Core's unit test
   `test_research_worker_dispatch.py::test_worker_cannot_overwrite_shared_scratchpad`.
+- **FR-027** (the web access switch, 2026-12-29): An Assistant whose web access is switched on MUST
+  be authorised for the web tools that the switch offers the model, so that they run when the model
+  calls them; a research supervisor, an engineer and a junior engineer are never offered them and
+  are not authorised by the switch (INV-AUT-23).
+- **FR-028** (arguments, 2026-12-29): A call's arguments MUST fit the parameters that its tool
+  declares (the platform's definition, or the Assistant's own function) before a platform handler
+  runs it or a client is asked to: an object, the required parameters given and not null unless the
+  declaration allows null, each value of a declared type. An ill-fitting call MUST be recorded as a
+  failed Action and answered to the model with the faults, never its values, and the Run goes on
+  (INV-AUT-24). The check is of the top level and of `type` only; it changes no value. The coding
+  tool checks its own calls.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -543,10 +554,10 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All twenty-two invariants of the context (`INV-AUT-01` to `INV-AUT-22`) are proved by
-  at least one test (51 test functions, most of them in `test_execution_authority.py` and
+- **SC-001**: All twenty-four invariants of the context (`INV-AUT-01` to `INV-AUT-24`) are proved by
+  at least one test (57 test functions, most of them in `test_execution_authority.py` and
   `test_execution_authority_boundaries.py`, none an expected failure); checked by `test_registry.py`.
-- **SC-002**: All 116 required mutants of the context are killed, as an unprivileged user as in CI;
+- **SC-002**: All 126 required mutants of the context are killed, as an unprivileged user as in CI;
   checked by `python mutation/run_kill_list.py --context authority`.
 - **SC-003**: GAP-31 (medium), GAP-32 (high), GAP-33 (critical), GAP-34 to GAP-36 (low), GAP-37
   (high), GAP-38 to GAP-43 (low) and GAP-44 (medium) are closed with regression tests and required

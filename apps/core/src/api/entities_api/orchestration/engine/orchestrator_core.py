@@ -51,7 +51,6 @@ from urllib.parse import urldefrag
 
 from anyio import CancelScope
 from projectdavid import StreamEvent
-from projectdavid_common import ToolValidator
 from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
@@ -93,6 +92,10 @@ from src.api.entities_api.orchestration.mixins.consumer_tool_handlers_mixin impo
 )
 from src.api.entities_api.orchestration.mixins.context_mixin import ContextMixin
 from src.api.entities_api.orchestration.mixins.json_utils_mixin import JsonUtilsMixin
+from src.api.entities_api.orchestration.mixins.memory_mixin import (
+    MemoryMixin,
+    memory_status,
+)
 from src.api.entities_api.orchestration.mixins.platform_tool_handlers_mixin import (
     PlatformToolHandlersMixin,
 )
@@ -225,6 +228,7 @@ class OrchestratorCore(
     CodingMixin,
     CodingCheckMixin,
     CondensationMixin,
+    MemoryMixin,
     ABC,
 ):
     def __init__(
@@ -978,6 +982,10 @@ class OrchestratorCore(
         # The coding tool's declaration from the Run's own snapshot (spec 016); set below,
         # once the harness has opened the Run's attempt.
         self._coding = None
+        # The notes of the Run's end user, where its Assistant has memory (spec 020).
+        self._memory = None
+        # The places of a batch whose arguments the dispatcher refused (INV-AUT-24).
+        self._refused_places = frozenset()
         # Condensation of a coding Run's context (spec 016 phase 3): the model and key that the
         # summary call uses, and what the previous call was sent.
         self._condensation_requested_model = model if isinstance(model, str) else None
@@ -993,8 +1001,6 @@ class OrchestratorCore(
         # follows (is this an Agent Mode Run?) is decided from that Assistant's settings.
         self.assistant_id = assistant_id
         await self._ensure_config_loaded()
-
-        tool_validator = ToolValidator()
 
         # Resume turn accounting from the durable Run.
         try:
@@ -1119,6 +1125,12 @@ class OrchestratorCore(
                 or self.assistant_config.get("is_engineer")
             ):
                 raise SafeError(RESEARCH_NOT_AVAILABLE)
+
+            # Memory across sessions (spec 020): read once per execution, so that every turn
+            # shows the model the same notes. A Run without memory says why.
+            self._memory = await self._load_memory(run_id)
+            if self._memory is not None and not self._memory.active:
+                yield memory_status(run_id, "off", reason=self._memory.off)
 
             while turn_count < max_turns or self._research_synthesis_retry_pending:
                 await self._native_exec.assert_execution_active(run_id)
@@ -1611,31 +1623,25 @@ class OrchestratorCore(
                     continue
 
                 # ------------------------------------------------------
-                # Validate tools and detect authorized SDK handoffs
+                # Detect authorized SDK handoffs
                 # ------------------------------------------------------
 
-                has_sdk_user_tool = False
+                # The places in the batch that are a client's to run, if its arguments
+                # are accepted (the dispatcher checks them, INV-AUT-24).
+                sdk_places = set()
 
                 authorized_consumer_tool_names = (
                     await self._resolve_authorized_consumer_tool_names(assistant_id)
                 )
 
-                for call in batch:
+                for place, call in enumerate(batch):
                     if "function" in call and isinstance(
                         call["function"],
                         dict,
                     ):
                         tool_name = call["function"].get("name")
-                        args = call["function"].get(
-                            "arguments",
-                            {},
-                        )
                     else:
                         tool_name = call.get("name")
-                        args = call.get(
-                            "arguments",
-                            {},
-                        )
 
                     mcp_executor = self._get_mcp_tool_executor(tool_name)
 
@@ -1645,15 +1651,7 @@ class OrchestratorCore(
                         mcp_executor=mcp_executor,
                         authorized_consumer_tool_names=(authorized_consumer_tool_names),
                     ):
-                        has_sdk_user_tool = True
-
-                    validation_event = tool_validator.validate_args(
-                        tool_name=tool_name,
-                        args=args,
-                    )
-
-                    if validation_event:
-                        yield validation_event
+                        sdk_places.add(place)
 
                 # ------------------------------------------------------
                 # Execute the tool batch
@@ -1684,7 +1682,9 @@ class OrchestratorCore(
                 # Decide whether to return control to the SDK
                 # ------------------------------------------------------
 
-                if has_sdk_user_tool:
+                # A call whose arguments were refused is already answered: there is
+                # nothing for the client to run.
+                if sdk_places - self._refused_places:
                     LOG.info(
                         "ORCHESTRATOR ▸ SDK tool detected. " "Handing control to SDK."
                     )

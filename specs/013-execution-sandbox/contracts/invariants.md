@@ -11,11 +11,11 @@ Aggregates: ExecutionSandbox, SandboxWorkspace, IsolationPolicy.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 18 | 0 | 0 | 18 |
+| aggregate | 19 | 0 | 0 | 19 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 19 | 0 | 0 | 19 |
+| **all** | 20 | 0 | 0 | 20 |
 
-112 test functions prove them, 0 open gaps touch them (20 closed) and 192 mutants are required to be killed.
+115 test functions prove them, 0 open gaps touch them (20 closed) and 198 mutants are required to be killed.
 
 ## Verify
 
@@ -189,6 +189,14 @@ A browser watches a computer shell through the API, since the sandbox publishes 
 - Tests: `test_sandbox.py`: `test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on`, `test_an_owner_relays_a_bounded_number_of_viewers`, `test_no_shipped_default_sends_a_browser_to_the_sandboxes_port`, `test_the_api_serves_the_viewers_way_to_a_shell`
 - Closed gaps: GAP-237 (low)
 - Mutants: M-SBX18-01 to M-SBX18-04
+
+### INV-SBX-19: aggregate ExecutionSandbox, enforced
+
+What the model reads of one execution of the Code Interpreter or of the computer shell is bounded, whatever the program wrote: 30,000 characters, the start and the end of a longer output with the middle left out and counted. The client's stream is not clipped.
+
+- Code: `apps/core/src/api/entities_api/services/tool_output.py::for_model`, `apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py::handle_code_interpreter_action`, `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::handle_shell_action`
+- Tests: `test_sandbox.py`: `test_a_short_output_reaches_the_model_as_it_is`, `test_the_model_reads_a_bounded_part_of_what_a_command_wrote`, `test_the_model_reads_a_bounded_part_of_what_a_program_wrote`
+- Mutants: M-SBX19-01 to M-SBX19-06
 
 ### PI-14: process across runs, sandbox, enforced
 
@@ -380,6 +388,12 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI14-11 | PI-14 | `apps/core/src/api/sandbox/services/isolation/base.py` | Only the first process is killed, so what it started keeps running. | `test_an_execution_the_client_walks_away_from_is_killed_with_everything_it_started`, `test_an_execution_that_is_cancelled_is_killed_with_everything_it_started` |
 | M-SBX09-32 | INV-SBX-09 | `packages/platform/projectdavid_platform/docker-compose.yml` | The sandbox container of the platform package keeps every capability of Docker's. | `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |
 | M-SBX09-33 | INV-SBX-09 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The generated sandbox container gets back the capability to mount and more. | `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured` |
+| M-SBX19-01 | INV-SBX-19 | `apps/core/src/api/entities_api/services/tool_output.py` | The model is given the whole output, whatever its size. | `test_the_model_reads_a_bounded_part_of_what_a_program_wrote`, `test_the_model_reads_a_bounded_part_of_what_a_command_wrote` |
+| M-SBX19-02 | INV-SBX-19 | `apps/core/src/api/entities_api/services/tool_output.py` | The end of the output, where the failure is, is cut off. | `test_the_model_reads_a_bounded_part_of_what_a_program_wrote`, `test_the_model_reads_a_bounded_part_of_what_a_command_wrote` |
+| M-SBX19-03 | INV-SBX-19 | `apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py` | A failed program's output reaches the model whole. | `test_the_model_reads_a_bounded_part_of_what_a_program_wrote` |
+| M-SBX19-04 | INV-SBX-19 | `apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py` | A program's output reaches the model whole. | `test_the_model_reads_a_bounded_part_of_what_a_program_wrote` |
+| M-SBX19-05 | INV-SBX-19 | `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py` | A failed command's output reaches the model whole. | `test_the_model_reads_a_bounded_part_of_what_a_command_wrote` |
+| M-SBX19-06 | INV-SBX-19 | `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py` | A command's output reaches the model whole. | `test_the_model_reads_a_bounded_part_of_what_a_command_wrote` |
 | M-SBX10-30 | INV-SBX-10 | `apps/core/docker/sandbox/Dockerfile` | The default image installs Firejail, which is setuid root, again. | `test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |
 | M-SBX10-31 | INV-SBX-10 | `apps/core/docker/sandbox/Dockerfile` | Every build of the image holds the setuid program that only a development runtime uses. | `test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |
 | M-SBX10-32 | INV-SBX-10 | `apps/core/docker/sandbox/Dockerfile` | A scanner that nothing runs is back in the image. | `test_the_sandbox_image_holds_no_program_with_more_rights_than_its_user` |

@@ -162,3 +162,7 @@ no invariant covered. They are built, the bounds of T052 as defaults an operator
 INV-SBX-12 to INV-SBX-16 and GAP-200 to GAP-206 are new (104 test functions, 184 cases; 179
 required mutants). T027 and T030 followed on 2026-12-27 (INV-SBX-17, INV-SBX-18; GAP-236,
 GAP-237; 112 test functions, 192 cases; 190 required mutants).
+
+## What the model reads of an execution (2026-12-29)
+
+- [X] T056 MEDIUM [US4] Bound what the model reads of one execution's output, per FR-022: a program or command could put megabytes into the context of every later call (INV-SBX-19; proved in `tests/invariants/test_sandbox.py`) [done 2026-12-29: `services/tool_output.py`, used by both execution tools]

@@ -11,10 +11,10 @@ Aggregates: ToolAuthority, RunBookkeeping, ExecutionBoundary.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 22 | 0 | 0 | 22 |
-| **all** | 22 | 0 | 0 | 22 |
+| aggregate | 24 | 0 | 0 | 24 |
+| **all** | 24 | 0 | 0 | 24 |
 
-51 test functions prove them, 0 open gaps touch them (15 closed) and 116 mutants are required to be killed.
+57 test functions prove them, 0 open gaps touch them (15 closed) and 126 mutants are required to be killed.
 
 ## Verify
 
@@ -219,6 +219,22 @@ A tool the platform no longer has is answered in fixed words. A call to the remo
 - Closed gaps: GAP-42 (low)
 - Mutants: M-AUT22-01 to M-AUT22-03
 
+### INV-AUT-23: aggregate ToolAuthority, enforced
+
+The web access switch of an Assistant authorises the web tools that it offers the model, except for the roles that are never offered them: a research supervisor, an engineer and a junior engineer.
+
+- Code: `apps/core/src/api/entities_api/services/tool_authority.py::switched_on_tool_names`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_resolve_allowed_platform_tool_names`
+- Tests: `test_execution_authority.py`: `test_the_web_switch_authorises_nothing_for_a_role_that_is_never_offered_the_web`, `test_the_web_switch_authorises_the_web_tools_it_offers`
+- Mutants: M-AUT23-01 to M-AUT23-04
+
+### INV-AUT-24: aggregate ToolAuthority, enforced
+
+A platform tool runs, and a function that the Assistant declares is handed to the client, only with arguments that fit the declared parameters: an object, every required parameter given and not null unless null is allowed, every value of a declared type (a client's strings take numbers and booleans, a platform's are exact). An ill-fitting call is recorded as a failed Action and answered with the faults, never the values; nothing runs, no client is asked and the Run goes on.
+
+- Code: `apps/core/src/api/entities_api/services/tool_arguments.py::argument_error`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_argument_problem`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_refuse_arguments`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
+- Tests: `test_execution_authority.py`: `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told`, `test_a_coding_runs_calls_outside_keep_the_coding_tools_own_checks`, `test_the_engine_hands_a_client_only_a_call_whose_arguments_fit`, `test_what_a_tool_can_take_goes_through`
+- Mutants: M-AUT24-01 to M-AUT24-06
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -365,5 +381,15 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AUT18-05 | INV-AUT-18 | `apps/core/src/api/entities_api/cli/docker_manager.py` | Core's setup tool stops generating SearxNG's key for a new deployment. | `test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file` |
 | M-AUT02-05 | INV-AUT-02 | `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py` | A conditional branch loses its condition, so every Assistant's function named explore starts explorer sub-runs under the caller's account. | `test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names`, `test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition` |
 | M-AUT02-06 | INV-AUT-02 | `apps/core/src/api/entities_api/services/tool_authority.py` | The registry's condition of invoke_skill is removed, so an Assistant's own function of that name runs the platform's handler. | `test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition` |
+| M-AUT23-01 | INV-AUT-23 | `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py` | The switch offers the web tools and the gate refuses them. | `test_the_web_switch_authorises_the_web_tools_it_offers` |
+| M-AUT23-02 | INV-AUT-23 | `apps/core/src/api/entities_api/services/tool_authority.py` | An Assistant that never switched the web on is authorised for it. | `test_the_web_switch_authorises_the_web_tools_it_offers` |
+| M-AUT23-03 | INV-AUT-23 | `apps/core/src/api/entities_api/services/tool_authority.py` | A research supervisor, which delegates the web, is authorised to read it. | `test_the_web_switch_authorises_nothing_for_a_role_that_is_never_offered_the_web` |
+| M-AUT23-04 | INV-AUT-23 | `apps/core/src/api/entities_api/services/tool_authority.py` | A junior engineer is authorised for the web. | `test_the_web_switch_authorises_nothing_for_a_role_that_is_never_offered_the_web` |
+| M-AUT24-01 | INV-AUT-24 | `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py` | The check's verdict is dropped: any arguments run. | `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told`, `test_the_engine_hands_a_client_only_a_call_whose_arguments_fit` |
+| M-AUT24-02 | INV-AUT-24 | `apps/core/src/api/entities_api/services/tool_arguments.py` | A required parameter given as null is taken. | `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told` |
+| M-AUT24-03 | INV-AUT-24 | `apps/core/src/api/entities_api/services/tool_arguments.py` | 1.5 is taken for an integer. | `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told` |
+| M-AUT24-04 | INV-AUT-24 | `apps/core/src/api/entities_api/services/tool_arguments.py` | A platform handler, which uses a string as one, is given a number. | `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told` |
+| M-AUT24-05 | INV-AUT-24 | `apps/core/src/api/entities_api/services/tool_arguments.py` | The refusal repeats what the model wrote. | `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told` |
+| M-AUT24-06 | INV-AUT-24 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A refused call still stops the Run to wait for the client. | `test_the_engine_hands_a_client_only_a_call_whose_arguments_fit` |
 | M-AUT09-05 | INV-AUT-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py` | The NVIDIA worker offers web tools to an Assistant that did not opt in. | `test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in[nvidia-False]` |
 | M-AUT09-06 | INV-AUT-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py` | The ServiceNow worker offers web tools to an Assistant that did not opt in. | `test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in[servicenow-False]` |

@@ -116,7 +116,7 @@ v1.5.0, which this work amends (see the Sync Impact Report in that file).*
 | VIII Invariants are executable | Passes | 22 of 22 invariants proved, 116 required mutants |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes, unchanged | the sandbox is as before; the computer-ticket signer refuses without its secret (INV-AUT-07) and the standalone token admits running code for its owner and nothing else (INV-AUT-12) |
 | X Agent execution is explicit, bounded and durable | Passes, unchanged | the harness consumes the decision and owns none of it (INV-AUT-10, INV-HRN-07); a client can no longer move the counter its turn budget is counted against (INV-AUT-14) |
-| XI Authority is decided by the platform, never by the model or by a field a client can write | Passes | INV-AUT-01 to INV-AUT-22; GAP-31 to GAP-44 closed; the kind of a key is the prefix that the server issued, not a field a client sets |
+| XI Authority is decided by the platform, never by the model or by a field a client can write | Passes | INV-AUT-01 to INV-AUT-24; GAP-31 to GAP-44 closed; the kind of a key is the prefix that the server issued, not a field a client sets |
 
 Principle XI is new with this work and says what none of I to X said: that the question "may this
 execution do that?" is answered by the platform from what the owner configured, in the same code in

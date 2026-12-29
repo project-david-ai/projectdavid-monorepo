@@ -16,6 +16,7 @@ from src.api.entities_api.routers.files_router import router as files_router
 from src.api.entities_api.routers.git_links_router import router as git_links_router
 from src.api.entities_api.routers.inference_router import router as inference_router
 from src.api.entities_api.routers.mcp_router import router as mcp_router
+from src.api.entities_api.routers.memories_router import router as memories_router
 from src.api.entities_api.routers.messages_router import router as messages_router
 from src.api.entities_api.routers.provider_keys_router import (
     router as provider_keys_router,
@@ -49,6 +50,7 @@ api_router.include_router(
 )
 api_router.include_router(coding_capabilities_router, tags=["Coding capabilities"])
 api_router.include_router(scratchpads_router, tags=["Scratchpads"])
+api_router.include_router(memories_router, tags=["Memory"])
 api_router.include_router(users_router, tags=["Users"])
 api_router.include_router(runs_router, tags=["Runs"])
 api_router.include_router(usage_router)

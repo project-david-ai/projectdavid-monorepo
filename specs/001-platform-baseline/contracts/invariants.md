@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 269 | 1 | 0 | 270 |
+| aggregate | 277 | 1 | 0 | 278 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 298 | 2 | 0 | 300 |
+| **all** | 306 | 2 | 0 | 308 |
 
-1662 test functions prove them, 214 gaps are registered (3 open, 211 closed) and 3661 mutants are required to be killed.
+1687 test functions prove them, 214 gaps are registered (3 open, 211 closed) and 3715 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1696,6 +1696,14 @@ A browser watches a computer shell through the API, since the sandbox publishes 
 - Closed gaps: GAP-237 (low)
 - Mutants: M-SBX18-01 to M-SBX18-04
 
+### INV-SBX-19: aggregate ExecutionSandbox, enforced
+
+What the model reads of one execution of the Code Interpreter or of the computer shell is bounded, whatever the program wrote: 30,000 characters, the start and the end of a longer output with the middle left out and counted. The client's stream is not clipped.
+
+- Code: `apps/core/src/api/entities_api/services/tool_output.py::for_model`, `apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py::handle_code_interpreter_action`, `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::handle_shell_action`
+- Tests: `test_sandbox.py`: `test_a_short_output_reaches_the_model_as_it_is`, `test_the_model_reads_a_bounded_part_of_what_a_command_wrote`, `test_the_model_reads_a_bounded_part_of_what_a_program_wrote`
+- Mutants: M-SBX19-01 to M-SBX19-06
+
 ### PI-14: process across runs, sandbox, enforced
 
 One code execution is one disposable sandbox. Whichever way it ends (it finished, it failed, a limit stopped it, the client left, it was cancelled, it could not start, or the sandbox is unavailable) the process the runtime launched is killed together with its process group while it still runs and is reaped, the runtime's own state is cleaned up exactly once (and not at all when nothing started), the one-off workspace is removed (the workspace of a run is kept for that run), only regular files of the workspace are uploaded and as the owner, the client is told in fixed words (never the text of a failure, a path or a traceback), and the client's socket is closed.
@@ -2001,6 +2009,22 @@ A tool the platform no longer has is answered in fixed words. A call to the remo
 - Tests: `test_execution_authority_boundaries.py`: `test_a_call_to_the_removed_engineer_delegation_is_answered_in_fixed_words`
 - Closed gaps: GAP-42 (low)
 - Mutants: M-AUT22-01 to M-AUT22-03
+
+### INV-AUT-23: aggregate ToolAuthority, enforced
+
+The web access switch of an Assistant authorises the web tools that it offers the model, except for the roles that are never offered them: a research supervisor, an engineer and a junior engineer.
+
+- Code: `apps/core/src/api/entities_api/services/tool_authority.py::switched_on_tool_names`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_resolve_allowed_platform_tool_names`
+- Tests: `test_execution_authority.py`: `test_the_web_switch_authorises_nothing_for_a_role_that_is_never_offered_the_web`, `test_the_web_switch_authorises_the_web_tools_it_offers`
+- Mutants: M-AUT23-01 to M-AUT23-04
+
+### INV-AUT-24: aggregate ToolAuthority, enforced
+
+A platform tool runs, and a function that the Assistant declares is handed to the client, only with arguments that fit the declared parameters: an object, every required parameter given and not null unless null is allowed, every value of a declared type (a client's strings take numbers and booleans, a platform's are exact). An ill-fitting call is recorded as a failed Action and answered with the faults, never the values; nothing runs, no client is asked and the Run goes on.
+
+- Code: `apps/core/src/api/entities_api/services/tool_arguments.py::argument_error`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_argument_problem`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_refuse_arguments`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
+- Tests: `test_execution_authority.py`: `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told`, `test_a_coding_runs_calls_outside_keep_the_coding_tools_own_checks`, `test_the_engine_hands_a_client_only_a_call_whose_arguments_fit`, `test_what_a_tool_can_take_goes_through`
+- Mutants: M-AUT24-01 to M-AUT24-06
 
 ## Coding agent (workspaces and sessions) (`coding`)
 
@@ -2626,6 +2650,52 @@ Without the overlays nothing changes and nothing needs AWS: no other Compose fil
 - Code: `apps/core/src/api/entities_api/services/storage_erasure.py::erasing`, `apps/core/src/api/entities_api/services/storage_erasure.py::purge_through_service`, `apps/core/deploy/workload-identity/docker-compose.workload-identity.yml`, `apps/core/deploy/workload-identity/docker-compose.workload-identity-interim.yml`
 - Tests: `test_workload_identity.py`: `test_without_the_overlays_no_deployment_uses_the_broker_or_needs_aws`
 - Mutants: M-WLD07-01, M-WLD07-02
+
+## Memory across sessions (what an agent keeps about a user for later conversations) (`memory`)
+
+Spec: [`020-agent-memory`](../../../specs/020-agent-memory/spec.md).
+
+Aggregates: MemoryPartition.
+
+### INV-MEM-01: aggregate MemoryPartition, enforced
+
+A Run has memory only where its owner owns both its Thread and its Assistant and shares the Thread with nobody, and it reads, saves and forgets notes of its owner's account alone, so one tenant's app never sees or changes another's, whatever end user it names.
+
+- Code: `apps/core/src/api/entities_api/services/agent_memory.py::load_run_memory`, `apps/core/src/api/entities_api/services/agent_memory.py::save_note`, `apps/core/src/api/entities_api/services/agent_memory.py::delete_note`
+- Tests: `test_memory.py`: `test_a_note_saved_in_one_session_is_given_to_the_next_and_forgotten_on_request`, `test_memory_is_the_owners_alone`
+- Mutants: M-MEM01-01 to M-MEM01-05
+
+### INV-MEM-02: aggregate MemoryPartition, enforced
+
+Notes are kept apart for each end user that the Thread's metadata names (end_user). A Run whose Thread names no end user, or names one that cannot be read, has no memory, and is told so; only an Assistant of account scope keeps a memory of the account itself, for Threads that name nobody. A Run shows, saves and forgets notes of its own partition alone, and a research supervisor or worker and an engineer have none.
+
+- Code: `apps/core/src/api/entities_api/services/agent_memory.py::load_run_memory`, `apps/core/src/api/entities_api/services/agent_memory.py::partition_key`, `apps/core/src/api/entities_api/orchestration/mixins/memory_mixin.py::_load_memory`
+- Tests: `test_memory.py`: `test_a_note_saved_in_one_session_is_given_to_the_next_and_forgotten_on_request`, `test_a_role_that_works_for_another_run_has_no_memory`, `test_a_run_that_names_no_end_user_is_told_so_and_has_no_memory`, `test_one_end_users_notes_never_reach_another`, `test_the_thread_names_whose_memory_a_run_has`
+- Mutants: M-MEM02-01 to M-MEM02-07
+
+### INV-MEM-03: aggregate MemoryPartition, enforced
+
+A saved note is data, never an instruction: the model reads the notes in one line of JSON under a header that says so, which no note can end, turn into a line of its own or make pass for a tool list or a tool call. The two tools and their rules are given only to a Run that may write its memory and can call tools; a coding Run reads its memory and writes none. An Assistant declares memory once, with a known scope and no function of the tools' names.
+
+- Code: `apps/core/src/api/entities_api/services/agent_memory.py::context_block`, `apps/core/src/api/entities_api/services/agent_memory.py::extend_system_message`, `apps/core/src/api/entities_api/services/agent_memory.py::declaration_refusal`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_resolve_and_prioritize_platform_tools`
+- Tests: `test_memory.py`: `test_a_note_is_one_line_of_data_that_cannot_pass_for_a_tool_list_or_a_call`, `test_a_note_saved_in_one_session_is_given_to_the_next_and_forgotten_on_request`, `test_a_route_that_cannot_call_tools_is_given_the_notes_alone`, `test_an_assistant_declares_memory_once_with_a_known_scope`, `test_an_assistant_that_declares_memory_is_created_with_it`, `test_only_a_run_that_may_write_is_given_the_tools_and_the_rules`
+- Mutants: M-MEM03-01 to M-MEM03-10
+
+### INV-MEM-04: aggregate MemoryPartition, enforced
+
+The owner of an account reads and deletes the notes it holds (one, one end user's or all at once, and a deletion names which) and nobody else's; a foreign note answers like a missing one. Erasing the account deletes every note.
+
+- Code: `apps/core/src/api/entities_api/routers/memories_router.py::delete_memories`, `apps/core/src/api/entities_api/services/agent_memory.py::list_notes`, `apps/core/src/api/entities_api/services/agent_memory.py::delete_of_owner`, `apps/core/src/api/entities_api/services/agent_memory.py::delete_many_of_owner`, `apps/core/src/api/entities_api/services/agent_memory.py::erase_notes`
+- Tests: `test_memory.py`: `test_erasing_an_account_deletes_its_notes_and_no_others`, `test_the_owner_reads_and_deletes_their_notes_and_no_one_elses`
+- Mutants: M-MEM04-01 to M-MEM04-08
+
+### INV-MEM-05: aggregate MemoryPartition, enforced
+
+The platform bounds memory: an end user's name, the length of a note, the notes and characters of one partition (all of which go into the model's context), the notes of one account and the notes that one Run saves.
+
+- Code: `apps/core/src/api/entities_api/services/agent_memory.py::save_note`, `apps/core/src/api/entities_api/services/agent_memory.py::valid_end_user`
+- Tests: `test_memory.py`: `test_a_note_a_partition_and_an_account_are_bounded`, `test_one_run_saves_at_most_five_notes`, `test_the_model_is_given_at_most_one_hundred_notes_of_a_partition`, `test_the_thread_names_whose_memory_a_run_has`
+- Mutants: M-MEM05-01 to M-MEM05-08
 
 ## Platform architecture (cross-cutting) (`platform`)
 
