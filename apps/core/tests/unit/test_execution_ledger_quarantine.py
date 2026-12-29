@@ -12,7 +12,7 @@ from sqlalchemy.engine import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from src.api.entities_api.models.models import Action, ApiKey, Run, User
-from src.api.entities_api.services import account_erasure
+from src.api.entities_api.services import account_erasure, coding_revocations
 from src.api.entities_api.services.erasure_state import (
     COMPLETE,
     PENDING,
@@ -52,6 +52,7 @@ def ledger_db(monkeypatch):
         ):
             model.__table__.create(engine)
         erasures.create(engine)
+        coding_revocations.REVOCATIONS.create(engine)
         factory = sessionmaker(engine)
         monkeypatch.setattr(account_erasure, "SessionLocal", factory)
         ledger = ExecutionLedgerService()

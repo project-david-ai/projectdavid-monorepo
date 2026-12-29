@@ -6,7 +6,7 @@ from sqlalchemy.engine import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from src.api.entities_api.models.models import ApiKey, User
-from src.api.entities_api.services import account_erasure
+from src.api.entities_api.services import account_erasure, coding_revocations
 from src.api.entities_api.services.admin_provisioning_service import (
     AdminProvisioningService,
 )
@@ -27,6 +27,7 @@ def quarantine_db(monkeypatch):
     User.__table__.create(engine)
     ApiKey.__table__.create(engine)
     erasures.create(engine)
+    coding_revocations.REVOCATIONS.create(engine)
 
     factory = sessionmaker(engine)
 

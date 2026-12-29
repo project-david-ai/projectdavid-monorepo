@@ -23,6 +23,7 @@ from src.api.entities_api.models.models import (
     User,
 )
 
+from . import coding_revocations
 from .coding_credentials import forget_owner_later
 from .coding_frames import owner_pattern as frames_pattern
 from .coding_git import close_owner_later, delete_owner_facts
@@ -134,7 +135,7 @@ def cancel_coding_runs(user_id: str) -> list[str]:
     return cancelled
 
 
-def begin_erasure(user_id: str) -> str:
+def begin_erasure(user_id: str, *, _notify_later: bool = True) -> str:
     """
     Durably quarantine an account and revoke every API credential.
 
@@ -187,13 +188,21 @@ def begin_erasure(user_id: str) -> str:
         # Logical vector erasure follows the quarantine boundary, not the
         # eventual remote cleanup or worker-drain acknowledgement.
         prepare_erasure_accounting(db, user_id, newly_quarantined=state is None)
+        # Durably record egress and Git revocation so restarts or proxy outages retry.
+        coding_revocations.enqueue_owner_if_absent(
+            db, kind=coding_revocations.KIND_EGRESS_OWNER, owner_id=user_id
+        )
+        coding_revocations.enqueue_owner_if_absent(
+            db, kind=coding_revocations.KIND_GIT_OWNER, owner_id=user_id
+        )
         db.commit()
 
     # The git sockets of the owner's coding sessions close now, which revokes their tokens
     # (spec 016 phase 2c), and the egress proxy drops the owner's network credentials from
     # the sessions that hold them (T047); nothing waits for either.
-    close_owner_later(user_id)
-    forget_owner_later(user_id)
+    if _notify_later:
+        close_owner_later(user_id)
+        forget_owner_later(user_id)
     # Their training jobs and the deployments of their fine-tuned models stop (INV-TRN-07).
     stop_training(user_id)
     # The owner's coding Runs stop now rather than when they would have ended (T086).
@@ -216,8 +225,13 @@ def erase_user(storage, user_id: str) -> None:
     """
     receipt_id = subject_hash(user_id)
 
-    if begin_erasure(user_id) == COMPLETE:
+    if begin_erasure(user_id, _notify_later=False) == COMPLETE:
         return
+
+    # Drain durable egress/git revocations once synchronously here instead of spawning
+    # duplicate background threads from begin_erasure(); erase_user still blocks below
+    # before deleting any physical or relational state if confirmation failed.
+    revocations_drained = coding_revocations.drain_owner(SessionLocal, user_id)
 
     # Registration precedes the fresh authentication receipt read.
     # Once quarantine commits, an already-admitted HTTP request is
@@ -402,6 +416,8 @@ def erase_user(storage, user_id: str) -> None:
         # Exceptions leave the pending receipt and relational data intact.
         _check_credential_boundary(db, tables, user_id)
         require_sandbox_drain(user_id)
+        if not revocations_drained:
+            _blocked()
         erase_training(db, user_id)
         storage._erase_physical_files(db, user_id)
         storage._erase_vector_store_collections(db, user_id)
