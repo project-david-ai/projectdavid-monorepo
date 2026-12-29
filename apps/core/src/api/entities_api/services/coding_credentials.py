@@ -25,7 +25,7 @@ from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.egress import credentials as wire_rules
 from src.api.entities_api.egress import policy as egress_policy
 from src.api.entities_api.outbound.hosts import exact_name
-from src.api.entities_api.services import coding_egress
+from src.api.entities_api.services import coding_egress, coding_revocations
 from src.api.entities_api.services.credential_service import (
     CredentialConfigurationError,
     CredentialResolutionError,
@@ -155,6 +155,7 @@ def put(
             .first()
         )
         created = row is None
+        revocation_id: Optional[str] = None
         if row is None:
             if stored_count(db, owner_id) >= config.credentials:
                 raise CredentialFailure(409, TEXT_LIMIT)
@@ -173,6 +174,12 @@ def put(
                 expected_kind=KIND,
                 payload=payload,
             )
+            revocation_id = coding_revocations.enqueue(
+                db,
+                kind=coding_revocations.KIND_EGRESS_CREDENTIAL,
+                owner_id=owner_id,
+                host=host,
+            )
         db.commit()
     except (CredentialConfigurationError, CredentialResolutionError):
         db.rollback()
@@ -183,7 +190,21 @@ def put(
     row = db.get(Credential, identifier)
     if not created:
         # The sessions that hold the old value drop it now.
-        coding_egress.forget(owner_id, host)
+        ok = coding_egress.forget(owner_id, host)
+        if revocation_id is not None:
+            if ok and (
+                not coding_egress.egress_enabled() or coding_egress.control_present()
+            ):
+                coding_revocations.mark_confirmed(SessionLocal, revocation_id)
+            else:
+                code = (
+                    "proxy_missing"
+                    if not coding_egress.control_present()
+                    else "proxy_unreachable"
+                )
+                coding_revocations.record_failure(
+                    SessionLocal, revocation_id, error_code=code
+                )
     return _view(row, payload), created
 
 
@@ -237,6 +258,7 @@ def delete(db: Any, owner_id: str, host: str) -> None:
     Allowed whatever the operator's setting says: a credential can always be taken back.
     """
     deleted = 0
+    revocation_id: Optional[str] = None
     if exact_name(host):
         deleted = (
             db.query(Credential)
@@ -247,10 +269,31 @@ def delete(db: Any, owner_id: str, host: str) -> None:
             )
             .delete(synchronize_session=False)
         )
+        if deleted:
+            revocation_id = coding_revocations.enqueue(
+                db,
+                kind=coding_revocations.KIND_EGRESS_CREDENTIAL,
+                owner_id=owner_id,
+                host=host,
+            )
         db.commit()
     if not deleted:
         raise CredentialFailure(404, TEXT_MISSING)
-    coding_egress.forget(owner_id, host)
+    ok = coding_egress.forget(owner_id, host)
+    if revocation_id is not None:
+        if ok and (
+            not coding_egress.egress_enabled() or coding_egress.control_present()
+        ):
+            coding_revocations.mark_confirmed(SessionLocal, revocation_id)
+        else:
+            code = (
+                "proxy_missing"
+                if not coding_egress.control_present()
+                else "proxy_unreachable"
+            )
+            coding_revocations.record_failure(
+                SessionLocal, revocation_id, error_code=code
+            )
 
 
 def present_hosts(db: Any, owner_id: Any, hosts: Iterable[str]) -> list[str]:
