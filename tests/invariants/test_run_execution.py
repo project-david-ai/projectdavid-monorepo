@@ -74,7 +74,7 @@ from src.api.entities_api.utilities.safe_errors import (
     InsufficientManagedCredit,
 )
 
-from invariant_support import answer
+from invariant_support import answer, gap
 from test_coding_condensation import (
     LOCAL,
     _bundle,
@@ -945,6 +945,26 @@ def test_a_run_records_what_its_models_are_asked_with(db, make):
     )
     assert (row.temperature, row.top_p, row.max_completion_tokens) == (0.2, 0.8, 64)
     assert read.max_completion_tokens == 64
+
+
+@pytest.mark.invariant("INV-RUN-14")
+@gap(
+    "GAP-243",
+    "a Run on a managed model records the Assistant's temperature and top_p, which no call to "
+    "that model carries",
+)
+def test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends(db, make):
+    """The managed routes take no sampling settings: a request that sets one is refused and the
+    calls send none, yet the Run records the Assistant's. Strict expected failure until a Run
+    records what its model is asked with."""
+    row, _ = _admit(
+        db,
+        make,
+        model="bedrock/qwen.qwen3-next-80b-a3b",
+        assistant_of={"temperature": 0.4, "top_p": 0.8},
+    )
+
+    assert (row.temperature, row.top_p) == (None, None)
 
 
 @pytest.mark.invariant("INV-RUN-14")

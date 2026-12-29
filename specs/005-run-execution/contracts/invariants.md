@@ -11,11 +11,11 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 21 | 0 | 0 | 21 |
+| aggregate | 20 | 1 | 0 | 21 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 25 | 1 | 0 | 26 |
+| **all** | 24 | 2 | 0 | 26 |
 
-121 test functions prove them, 1 open gap touches them (23 closed) and 274 mutants are required to be killed.
+122 test functions prove them, 2 open gaps touch them (23 closed) and 274 mutants are required to be killed.
 
 ## Verify
 
@@ -203,12 +203,13 @@ A research Run ends with a report that cites pages that its tree read, or fails 
 - Closed gaps: GAP-165 (medium), GAP-168 (medium)
 - Mutants: M-RUN15-01 to M-RUN15-08
 
-### INV-RUN-14: aggregate Run, enforced
+### INV-RUN-14: aggregate Run, partial
 
 A setting that a Run request sets is applied to the Run's model calls and tools or refused with 422, and the Run records what its models are asked with: temperature and top_p replace the Assistant's, max_completion_tokens caps the completion of each model call, also a research worker's, and file search searches the vector stores of the Run's tool_resources. A value that a released SDK sends by itself is read as not set, and the SDK of this repository sends none. The engine asks with the row's values, not with those that the read model puts where the row has none, and a Run that had not ended when the engine began to apply its row keeps to its Assistant's values.
 
 - Code: `apps/core/src/api/entities_api/services/run_settings.py::run_settings`, `apps/core/src/api/entities_api/services/runs_service.py::run_settings_of`, `apps/core/migrations/versions/00f5cdadec88_runs_in_flight_keep_their_assistants_settings.py::upgrade`, `apps/core/src/api/entities_api/services/run_settings.py::sampling`, `apps/core/src/api/entities_api/services/run_settings.py::run_vector_stores`, `apps/core/src/api/entities_api/services/runs_service.py::create_run`, `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_completion_budget`, `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::create_ephemeral_run`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::_resolve_vector_store_ids`, `apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_stream_vllm_raw`, `packages/sdk/src/projectdavid/clients/runs.py::create_run`
-- Tests: `test_run_execution.py`: `test_a_run_records_what_its_models_are_asked_with`, `test_a_run_setting_that_core_cannot_apply_is_refused`, `test_a_run_under_way_at_the_upgrade_keeps_to_its_assistants_values`, `test_a_run_without_sampling_values_sends_none_of_the_read_models_fill_ins`, `test_a_runs_cap_bounds_its_research_workers_too`, `test_a_runs_file_search_searches_the_stores_that_it_records`, `test_every_worker_asks_its_model_with_the_runs_settings`, `test_sampling_is_refused_on_a_model_that_takes_none`
+- Tests: `test_run_execution.py`: `test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends`, `test_a_run_records_what_its_models_are_asked_with`, `test_a_run_setting_that_core_cannot_apply_is_refused`, `test_a_run_under_way_at_the_upgrade_keeps_to_its_assistants_values`, `test_a_run_without_sampling_values_sends_none_of_the_read_models_fill_ins`, `test_a_runs_cap_bounds_its_research_workers_too`, `test_a_runs_file_search_searches_the_stores_that_it_records`, `test_every_worker_asks_its_model_with_the_runs_settings`, `test_sampling_is_refused_on_a_model_that_takes_none`
+- Gaps: GAP-243 (medium)
 - Closed gaps: GAP-163 (medium)
 - Mutants: M-RUN14-01 to M-RUN14-11
 
@@ -280,6 +281,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | Gap | Severity | Invariants | Title | Encoded by |
 |---|---|---|---|---|
 | GAP-53 | medium | PI-19 | An ordinary Run's context loses its task first and may cut a tool exchange | `test_coding_condensation.py::test_an_ordinary_runs_context_keeps_its_task_and_whole_exchanges` |
+| GAP-243 | medium | INV-RUN-14 | A Run on a managed model records sampling settings that it never sends | `test_run_execution.py::test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends` |
 
 ### Closed gaps
 

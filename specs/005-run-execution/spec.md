@@ -633,8 +633,9 @@ invariant of this context covers the story.
   `max_prompt_tokens` and another tool resource. A value that the released SDKs send by themselves
   (`temperature` 1.0, `top_p` 1.0, `tool_choice` `none`, `max_completion_tokens` 1000,
   `max_prompt_tokens` 500) is read as not set; `parallel_tool_calls` is what Core does, `true`, whatever
-  is sent. Invariant: INV-RUN-14 (met since 2026-12-27). The SDK of this repository no longer sends such
-  values.
+  is sent. Invariant: INV-RUN-14 (met since 2026-12-27 except on a managed model, whose Run still records
+  the Assistant's `temperature` and `top_p` though no call sends them: GAP-243, open). The SDK of
+  this repository no longer sends such values.
 - **FR-021** (a client's tool call, from dev at e0e16e4): For a call of a client's function that the
   Assistant declares, the engine MUST record one Action, send one `tool_call_manifest` frame, set the run
   to `action_required` and end the stream. A call of a function that is not declared is answered with an

@@ -100,8 +100,8 @@ work: INV-COD-55 new, INV-COD-12, INV-COD-13 and INV-COD-41 restated, amendment 
 decides nothing: INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 restated, amendment 8.0.0), 2026-12-26 (the
 platform runs no test before a coding Run ends: INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and
 INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended before its release) |
-**Constitution**: v8.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (298 invariants, 211 gaps: 3 open, 208 closed)
+**Constitution**: v8.1.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (300 invariants, 214 gaps: 4 open, 210 closed)
 
 ## Summary
 
@@ -157,11 +157,12 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
-- **113 medium** and **34 low**, all closed but three medium: GAP-223, on a versioned bucket a file
+- **115 medium** and **35 low**, all closed but four medium: GAP-223, on a versioned bucket a file
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
-  through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
-  completed on its model's word). The others were closed (GAP-126 on 2026-12-24, GAP-80 to GAP-94,
+  through a tool exchange), GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
+  completed on its model's word), and GAP-243, registered on 2026-12-29 (a Run on a managed model
+  records sampling settings that it never sends). The others were closed (GAP-126 on 2026-12-24, GAP-80 to GAP-94,
   GAP-98 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to GAP-123, GAP-125 and GAP-127 on
   2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and GAP-75 to GAP-79 on 2026-12-22, GAP-68 to
   GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47
@@ -4194,6 +4195,16 @@ command that fixes it (INV-DST-05).
 - **Guard**: M-TRN07-01 to M-TRN07-10.
 - **What it does not do**: copies made by earlier releases (the `datasets` directory of the
   Hugging Face cache, `/tmp/outputs` in the worker) are removed by the operator.
+
+## What an end-to-end run of local DEV showed (open, 2026-12-29)
+
+### GAP-243: a Run on a managed model records sampling settings that it never sends (medium, open)
+
+A managed model takes no `temperature` or `top_p`: a request that sets one is refused, the transport
+drops the temperature, and the managed workers send neither. The Assistant's stored values are still
+copied onto the Run, so the Run states values that no call carried, and an owner who tunes them sees
+no effect and no refusal (INV-RUN-14, FR-020 of spec 005). Open as task T084: record none on a
+managed model's Run and say so where the Assistant is configured, or send the values.
 
 ## Other observations (not invariant violations)
 
