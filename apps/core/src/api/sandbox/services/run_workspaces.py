@@ -13,11 +13,18 @@ from pathlib import Path
 from weakref import WeakValueDictionary
 
 from sandbox.services.account_drain import activity, namespace_idle
-from sandbox.services.isolation.workspace import remove_tree, sweep_stale_executions
+from sandbox.services.isolation.workspace import (
+    remove_tree,
+    sweep_execution_dirs,
+    sweep_stale_executions,
+)
 
 # The logical Run may resume after a terminal epoch. Retain for 24 hours
 # after the last execution; never collect while the sandbox is busy.
 RETENTION_SECONDS = 24 * 60 * 60
+# Maximum retention for abandoned interactive shell workspaces (2x the 300s idle timeout).
+# Residual directories left after abnormal termination or restart are swept only when idle.
+SHELL_RETENTION_SECONDS = 10 * 60
 SWEEP_SECONDS = 60
 _locks = WeakValueDictionary()
 
@@ -93,6 +100,29 @@ def sweep_beside_coding_sessions(base_dir, coding=None, *, now=None):
         sweep_idle_workspaces(base_dir, now=now, allowed_pids=beside),
         sweep_leftover_executions(base_dir, now=now, allowed_pids=beside),
     )
+
+
+def sweep_shell_workspaces(
+    base_dir,
+    coding=None,
+    *,
+    max_age_seconds=SHELL_RETENTION_SECONDS,
+    now=None,
+):
+    """Recover abandoned interactive shell directories under ``base_dir`` (``/app/sessions``).
+
+    Uses the same fail-closed guard as the execution sweeps: never deletes while any shell,
+    request socket, background task, or non-coding process is active. Returns
+    ``(removed, failed)`` counts without exposing paths or owner hashes.
+    """
+    allowed = frozenset(coding.session_pids()) if coding is not None else frozenset()
+    if (
+        activity.is_busy()
+        or not namespace_idle(allowed=allowed)
+        or not shutil.rmtree.avoids_symlink_attacks
+    ):
+        return (0, 0)
+    return sweep_execution_dirs(str(base_dir), max_age_seconds=max_age_seconds, now=now)
 
 
 def fingerprint(path):
