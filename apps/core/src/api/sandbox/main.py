@@ -5,8 +5,13 @@ from fastapi import FastAPI
 from sandbox.routers import coding as coding_routes
 from sandbox.routers.v1 import v1_router
 from sandbox.services.coding import installed as coding_installed
+from sandbox.services.coding.billing import SessionTime
 from sandbox.services.coding.service import CodingService
-from sandbox.services.core_artifacts import report_coding_event
+from sandbox.services.core_artifacts import (
+    hold_session_time,
+    report_coding_event,
+    report_session_time,
+)
 from sandbox.services.isolation import create_runtime, startup_check
 from sandbox.services.logging_service import LoggingUtility
 from sandbox.services.run_workspaces import SWEEP_SECONDS, sweep_beside_coding_sessions
@@ -57,7 +62,12 @@ def _coding_service(isolation):
             runtime = create_runtime()
         except Exception:
             runtime = None
-    return CodingService.from_env(os.environ, runtime, events=_record_coding_event)
+    return CodingService.from_env(
+        os.environ,
+        runtime,
+        events=_record_coding_event,
+        billing=SessionTime(hold_session_time, report_session_time),
+    )
 
 
 async def _coding_sweeper():

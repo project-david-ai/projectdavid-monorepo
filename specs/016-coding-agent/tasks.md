@@ -698,3 +698,30 @@ on their lines); none of them is obsolete.
 | T239 | missing | LOW | FR-055, Constitution X | the request path read from the route to the buffer |
 | T240 | partial | LOW | FR-037 | the three env examples searched |
 | T241 | partial | LOW | FR-013 | the PUT, the thread's deletion and the binding's key read; not probed |
+
+## Phase 39: billed sandbox time (2026-12-29)
+
+Where an operator bills the time of coding sessions, the time is held before a session starts and
+settled for what was used (user story 14, FR-115 to FR-118; contracts/sandbox-billing.md). The
+constitution gains requirements in principles IV and IX (8.2.0).
+
+- [X] T242 [US14] The record of a billed session: `services/sandbox_billing_service.py` (table
+  metadata and the one-outcome rules) and the migration `f7b2c4d9e1a3` after `e5b9d3a7c1f2`; the
+  BilledSession aggregate (INV-COD-57).
+- [X] T243 [US14] The bridge to the billing service: `clients/sandbox_billing_bridge.py`, HTTPS with a
+  secret of its own, only the agreed answers, no retry of its own (FR-118, INV-COD-56).
+- [X] T244 [US14] Core's routes and admission: `routers/sandbox_billing_router.py` (open, close, the
+  record for an administrator), `services/sandbox_billing_lifecycle.py`, and no coding call for a
+  sandbox service that holds no session time while billing is on (FR-115, INV-COD-56, INV-COD-57).
+- [X] T245 [US14] The sandbox service: `services/coding/billing.py`, the hold before anything is
+  launched, the session's limit at the held time, the report when it ends and the list (FR-115,
+  FR-116, INV-COD-56, INV-COD-57).
+- [X] T246 [US14] The reconciliation `daemons/reconcile_sandbox_billing.py` and its supervisor program:
+  close on proof, never by age, and ask again for unconfirmed settlements (FR-117, INV-COD-58).
+- [X] T247 [US14] Operators: the settings in the three env examples and `pdavid provision-billing
+  --sandbox-time` for local development, with a placeholder rate that is not a price (FR-118).
+- [X] T248 [US14] The invariants, `tests/invariants/test_sandbox_billing.py` and the required mutants of
+  INV-COD-56 to INV-COD-58.
+- [X] T249 [US14] Amend the constitution to 8.2.0 (principles IV and IX).
+- [ ] T250 [US14] Run a local stack with billing on against a billing service in test mode: a session held,
+  charged once for its time, and none started without credit (SC-034).

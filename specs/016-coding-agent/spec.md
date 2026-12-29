@@ -22,7 +22,8 @@ the operator's private origins and 6.0.0 for the owner's network credentials), a
 a coding Run ends (up to 8.0.0). The maintainer's decisions M1 to M24 are in
 [research.md](research.md), section 7: all are decided (most on 2026-12-21, M23 and M24 on
 2026-12-23), but the model data of M8 is still to come in part. Phase 3 leaves ordinary Runs on the
-legacy truncation, as FR-030 asks (M11), and GitLab and Bitbucket are not served (M20).
+legacy truncation, as FR-030 asks (M11), and GitLab and Bitbucket are not served (M20). Billed sandbox time (user story 14, FR-115 to FR-118) was added on
+2026-12-29, at the maintainer's request.
 
 **Input**: The request to turn a coding-agent design, agreed in discussion, into a Spec Kit design.
 The design builds a coding agent on Core's own agent loop, harness ([014](../014-agent-harness/spec.md))
@@ -688,6 +689,39 @@ server.
 
 ---
 
+### User Story 14 - A platform that bills sandbox time holds it before a session starts and charges no more than it used (Priority: P2, tasks T242 to T250)
+
+An operator who pays for the machine that sessions run on charges users for the time of those sessions.
+Before a session starts, Core holds its time with the operator's billing service; a user whose credit does
+not cover it gets no session and is told why. When the session ends, whatever ends it, the billing service is
+told how long it ran and charges that, never more than what was held. Where billing is off, nothing changes.
+
+**Why this priority**: the sandbox is the platform's own cost. It runs on the operator's machine whether the
+model is one that the platform buys or one that the user brings their own key for, and nothing charged for it.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_sandbox_billing.py`: Core's routes,
+record and reconciliation over the suite's database with a double for the billing service, and the sandbox
+service's sessions with a double for Core.
+
+**Acceptance Scenarios**:
+
+1. **Given** sandbox billing on and a user with credit, **When** a coding Run's first call asks for a session,
+   **Then** Core records the session and holds its time before anything is launched, and the session runs no
+   longer than the time that the hold covers (INV-COD-56, INV-COD-57).
+2. **Given** a user whose credit does not cover the hold, or a billing service that cannot be reached,
+   **When** a session would start, **Then** nothing is launched, the model is told in fixed words, and nothing
+   stays held (INV-COD-56, INV-COD-58).
+3. **Given** a billed session, **When** it ends (the Run ends or is cancelled, it is idle or past its limits,
+   its account is erased, the service stops), **Then** its time is reported once and the billing service
+   settles it for at most what was held; a session that did not come up is released (INV-COD-57).
+4. **Given** a report that was lost, or a sandbox service that restarted, **When** the reconciliation runs,
+   **Then** the session is closed with the time that the service says or last said, never because of its
+   age, and a settlement that the billing service did not confirm is asked again (INV-COD-58).
+5. **Given** billing off, **When** sessions start and end, **Then** Core records nothing and asks the billing
+   service nothing.
+
+---
+
 ### Edge Cases
 
 - A client disconnects in the middle of a streamed completion: the call is not cut short. It runs
@@ -937,6 +971,10 @@ server.
 - A repository with submodules or Git LFS files (phase 2c): the git proxy serves the bound
   repository only, so a submodule elsewhere is fetched through the egress proxy when network is on
   and the submodule is public, and LFS objects are not fetched; their pointer files stay.
+- A sandbox service from before sandbox billing, on a platform where billing is on: Core admits no coding call
+  from it, because it would run sessions that nothing holds or bills (FR-115).
+- A billing service that holds less time than the sandbox's lifetime: the session closes at the end of the
+  hold, and the next call opens a new session with a new hold (FR-115, FR-116).
 
 ## Requirements *(mandatory)*
 
@@ -1673,6 +1711,27 @@ Reasoning effort (reverse engineered from `dev` at `e0e16e4`; built by commit 42
   For a model that lists none, the Run route refuses a request that names a value (422) and does not apply the
   Run's or the Assistant's. No invariant.
 
+- **FR-115** (sandbox time, admission; tasks T242 to T245): Where `SANDBOX_BILLING_TRANSPORT_ENABLED` is
+  `true`, the sandbox service MUST hold a session's time through Core before it launches anything for it, and
+  MUST NOT start the session without the hold. Core MUST record the session before it asks the billing service,
+  refuse an attempt that is not the Run's current one or whose owner is being erased, hold at most 24 hours
+  (one hour for an explorer), and admit no coding call from a sandbox service that does not say that it holds
+  session time. Contract: contracts/sandbox-billing.md. Invariant INV-COD-56.
+- **FR-116** (sandbox time, outcome; tasks T242, T245): A billed session MUST have one recorded outcome, and
+  the first report stands: billable for its time, which is at most the time held and at most the time since Core
+  recorded it, or not billable where it never started. The service MUST close it when the time held ends.
+  Invariant INV-COD-57.
+- **FR-117** (sandbox time, what was left open; task T246): Core MUST finish from its record what a failed
+  request or a dead process left open. It closes a pending session only where the sandbox service, asked
+  after the records are read, lists it as ended or does not know it (then with the time last seen), never
+  because of its age and never while the service cannot be asked, and it asks again, less often each time,
+  for a settlement or release that the billing service has not confirmed. Invariant INV-COD-58.
+- **FR-118** (sandbox time, the billing service; tasks T243, T247): Core MUST reach the billing service only over
+  HTTPS (plain HTTP only with `SANDBOX_BILLING_ALLOW_DEV_HTTP=true`), with a secret of its own of 64 hex
+  characters that no other bridge secret repeats, take only the agreed answers, and give the record of a session
+  to an administrator's key only. Core states no price and holds no balance: the price and the wallet are the
+  billing service's. Invariants INV-COD-56, INV-COD-57.
+
 ### Key Entities *(include if feature involves data)*
 
 - **CodingWorkspace** (aggregate): the files of one thread's coding work: the tree that sessions
@@ -1694,6 +1753,9 @@ Reasoning effort (reverse engineered from `dev` at `e0e16e4`; built by commit 42
   platform's credentials table of kind `network`.
 - **ContextCondensation** (aggregate): one recorded change to what a coding Run's model calls see:
   a mask boundary, or a summary that replaces the middle of the history.
+- **BilledSession** (aggregate, T242): the record of one coding session whose time the platform bills: its
+  owner, Run and attempt, the time held, the time seen and billed, its one outcome and whether the billing
+  service confirmed it.
 - Value objects: **PermissionMode** (`plan`, `build` and, since T045, `approve`),
   **ToolCallOutcome**, **EnvironmentImage** (an operator's allow-listed guest toolset),
   **EgressPolicy** (a session's network level, host list and bounds), **GitPolicy** and
@@ -1719,7 +1781,8 @@ Reasoning effort (reverse engineered from `dev` at `e0e16e4`; built by commit 42
   inference usage attempt, the file of the Files service, and the deployment's own models of the
   `training` context (base models, fine-tuned models and their deployments).
 
-Phases 1 to 2b add no table and no column: the workspace and the session are files and sandbox
+Sandbox billing adds one table, the record of billed sessions, because the billing service reads it as its
+evidence (FR-116). Phases 1 to 2b add no table and no column: the workspace and the session are files and sandbox
 state, their lease is the attempt, and their record is ledger events. The network credentials of
 T047 add none either: they are rows of the platform's credentials table, and the cache of T083 is
 memory alone. Phase 2c adds two tables, an
@@ -1927,6 +1990,9 @@ the sandbox service nor a client can change (research D52). Full model:
   `high` for a reasoning model that lists none, or the registry default when the request names none; every other value
   is refused naming the parameter, with no usage attempt and no billing call (GAP-171 closed 2026-12-26 for
   reasoning models that list none).
+- **SC-034** (FR-115 to FR-117): In a local stack with sandbox billing on, a coding Run's session is held before
+  it starts and settled once for its time after it ends, a Run whose user has no credit starts no session, and
+  no charge is larger than its hold.
 
 ## Assumptions
 

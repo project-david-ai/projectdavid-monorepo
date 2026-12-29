@@ -92,6 +92,14 @@ the original paths, access and credentials for reads. Keep S3 credentials outsid
 Compose and use the existing production role. Production uses its own release
 procedure and must validate its deployed Compose files separately.
 
+### Sandbox time billing in development
+
+Add `--sandbox-time` to `pdavid provision-billing` to bill the time of coding
+sessions against the Portal wallet. It creates what is missing of
+`credentials/sandbox-bridge-secret` and `credentials/sandbox-bridge-policy.json`
+(a placeholder rate, not a price) and keeps existing ones. Sandbox time is not
+billed without it.
+
 ### File search billing in development
 
 Use the existing `pdavid provision-billing` command with `--platform-tools` and

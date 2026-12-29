@@ -26,6 +26,9 @@ from src.api.entities_api.routers.runs_router import router as runs_router
 from src.api.entities_api.routers.sandbox_auth_router import (
     router as sandbox_auth_router,
 )
+from src.api.entities_api.routers.sandbox_billing_router import (
+    router as sandbox_billing_router,
+)
 from src.api.entities_api.routers.scratchpads_router import router as scratchpads_router
 from src.api.entities_api.routers.threads_router import router as threads_router
 from src.api.entities_api.routers.tool_invocations_router import (
@@ -55,6 +58,7 @@ api_router.include_router(users_router, tags=["Users"])
 api_router.include_router(runs_router, tags=["Runs"])
 api_router.include_router(usage_router)
 api_router.include_router(tool_invocations_router)
+api_router.include_router(sandbox_billing_router)
 api_router.include_router(assistants_router, tags=["Assistants"])
 api_router.include_router(messages_router, tags=["Messages"])
 api_router.include_router(mcp_router)

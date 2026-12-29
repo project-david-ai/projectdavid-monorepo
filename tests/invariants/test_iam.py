@@ -570,6 +570,10 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
     from projectdavid_orm.enums import StatusEnum
     from sqlalchemy import MetaData
     from src.api.entities_api.services import agent_memory
+    from src.api.entities_api.services.sandbox_billing_service import (
+        SandboxBillingService,
+        sandbox_billing_sessions_table,
+    )
     from src.api.entities_api.services.tool_invocation_service import (
         ToolInvocationService,
         tool_invocation_attempts_table,
@@ -621,6 +625,17 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
         action_id=make.action(run).id,
     )
     db.commit()
+    session_id = secrets.token_hex(16)
+    sandbox_billing_sessions_table(MetaData()).create(db.get_bind())
+    SandboxBillingService.create_pending(
+        db,
+        session_id=session_id,
+        owner_user_id=owner.id,
+        run_id=run.id,
+        attempt_id="attempt_walk",
+        max_seconds=60,
+    )
+    db.commit()
     memory_id = f"mem_{secrets.token_hex(6)}"
     db.execute(
         agent_memory.memories.insert().values(
@@ -646,12 +661,14 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
         "target_user_id": owner.id,
         "key_prefix": key_prefix,
         "attempt_id": attempt_id,
+        "session_id": session_id,
     }
     missing = {
         name: "ea_nokey0" if name == "key_prefix" else f"{value.split('_')[0]}_missing0"
         for name, value in foreign.items()
     }
     missing["attempt_id"] = "0" * 32  # well formed, so that only the lookup could tell
+    missing["session_id"] = "0" * 32
 
     caller = principal(stranger.id)
     caller.prefix = "ea_stran"  # what the admin routes write to their log
@@ -708,6 +725,8 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
     assert unwalked == set(UNWALKED_ROUTES), sorted(set(UNWALKED_ROUTES) - unwalked)
     # the ledger of platform tool calls is an administrator's: nothing is looked up for others
     assert walked["GET", "/v1/tool-invocations/{attempt_id}"][0][0] == 403
+    # and so is the record of billed sandbox time
+    assert walked["GET", "/v1/sandbox-billing/{session_id}"][0][0] == 403
 
 
 @pytest.mark.invariant("PI-02")

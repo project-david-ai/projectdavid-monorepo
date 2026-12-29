@@ -5,23 +5,23 @@
 
 The non-negotiable rules of the `coding` bounded context: its slice of the domain invariant catalogue, ratified by the [constitution](../../../.specify/memory/constitution.md). The whole catalogue, with every context and the cross-cutting rules, is [001-platform-baseline/contracts/invariants.md](../../../specs/001-platform-baseline/contracts/invariants.md).
 
-Aggregates: CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLink, NetworkCredential.
+Aggregates: CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLink, NetworkCredential, BilledSession.
 
 ## Summary
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 55 | 0 | 0 | 55 |
+| aggregate | 58 | 0 | 0 | 58 |
 | process | 3 | 0 | 0 | 3 |
-| **all** | 58 | 0 | 0 | 58 |
+| **all** | 61 | 0 | 0 | 61 |
 
-736 test functions prove them, 1 open gap touches them (52 closed) and 1954 mutants are required to be killed.
+766 test functions prove them, 1 open gap touches them (52 closed) and 1978 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_agent.py test_coding_capabilities.py test_coding_check.py test_coding_condensation.py test_coding_context_room.py test_coding_credentials.py test_coding_egress.py test_coding_egress_cache.py test_coding_git.py test_coding_guide.py test_coding_long_runs.py test_coding_model_calls.py test_coding_outside.py test_coding_progress.py test_coding_reply_ends.py test_coding_revocations.py test_coding_skills.py test_coding_tasks.py test_coding_terminal.py test_coding_together.py test_run_record_locks.py
+python -m pytest test_coding_agent.py test_coding_capabilities.py test_coding_check.py test_coding_condensation.py test_coding_context_room.py test_coding_credentials.py test_coding_egress.py test_coding_egress_cache.py test_coding_git.py test_coding_guide.py test_coding_long_runs.py test_coding_model_calls.py test_coding_outside.py test_coding_progress.py test_coding_reply_ends.py test_coding_revocations.py test_coding_skills.py test_coding_tasks.py test_coding_terminal.py test_coding_together.py test_run_record_locks.py test_sandbox_billing.py
 python mutation/run_kill_list.py --context coding
 python -m pytest test_registry.py
 ```
@@ -527,6 +527,30 @@ A coding Run that goes in circles is stopped, and no Run is stopped for how long
 - Tests: `test_coding_progress.py`: `test_a_change_of_a_file_begins_anew_once_and_not_when_it_is_made_again`, `test_a_change_of_the_task_list_counts_neither_way`, `test_a_result_that_the_model_cannot_read_any_more_may_be_asked_for_again`, `test_a_run_that_moves_on_is_never_stopped`, `test_a_run_that_only_repeats_itself_is_told_and_then_stopped`, `test_a_turn_is_something_new_only_for_a_call_or_a_result_not_seen_before`, `test_a_wait_that_only_prints_again_what_was_printed_is_a_wait`, `test_any_other_difference_in_a_result_is_something_new`, `test_calls_that_a_model_wrote_as_text_count_alike`, `test_explorers_given_the_same_task_again_are_nothing_new`, `test_how_long_and_when_are_nothing_new`, `test_only_a_call_that_sends_nothing_to_a_running_command_is_a_wait`, `test_the_model_is_told_after_so_many_turns_and_again`, `test_the_owners_words_begin_the_count_again`, `test_the_platforms_own_check_and_an_earlier_runs_calls_are_not_counted`, `test_the_sandboxes_own_answers_to_a_wait_are_read_as_waiting`, `test_the_sdks_reader_tells_why_a_run_was_stopped`, `test_the_words_beside_a_call_its_timeout_and_a_pause_make_it_no_other_call`, `test_waiting_is_counted_apart_and_stops_far_later`, `test_what_the_repository_tells_agents_between_two_answers_hides_neither`
 - Mutants: M-COD54-01 to M-COD54-15, M-COD54-17 to M-COD54-26
 
+### INV-COD-56: aggregate BilledSession, enforced
+
+Where sandbox time is billed, no coding session starts before its time is held: the sandbox service asks Core before it launches anything, and a refusal for want of credit or any failure to hold starts nothing. Core records the session before it asks the billing service over its own bridge (HTTPS, a secret that no other bridge repeats, only the agreed answers), takes the owner from the Run, refuses an attempt that is not the Run's current one or whose owner is being erased, holds at most a day (an hour for an explorer), and admits no coding call from a sandbox service that holds no session time.
+
+- Code: `apps/core/src/api/sandbox/services/coding/billing.py::SessionTime`, `apps/core/src/api/sandbox/services/coding/service.py::CodingService`, `apps/core/src/api/entities_api/routers/sandbox_billing_router.py::open_billed_session`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::admit_sandbox_session`, `apps/core/src/api/entities_api/services/sandbox_billing_lifecycle.py::admit_session`, `apps/core/src/api/entities_api/clients/sandbox_billing_bridge.py::SandboxBillingBridge`
+- Tests: `test_sandbox_billing.py`: `test_a_billed_session_starts_only_once_its_time_is_held`, `test_a_hold_covers_at_most_a_day_and_an_explorer_at_most_an_hour`, `test_an_account_without_credit_gets_no_session_and_nothing_stays_open`, `test_an_attempt_that_may_not_work_gets_no_hold`, `test_an_unknown_answer_of_the_billing_service_starts_nothing_and_is_released_later`, `test_core_records_and_holds_a_session_before_it_says_that_it_may_start`, `test_the_bridge_has_its_own_secret_and_speaks_https`, `test_the_bridge_takes_only_the_agreed_answers`, `test_the_sandbox_reads_cores_answers`, `test_the_settings_of_the_sandbox_bridge_are_in_every_example_file`, `test_where_sandbox_time_is_not_billed_nothing_is_kept`, `test_with_billing_on_a_sandbox_that_holds_no_time_gets_no_coding_call`, `test_without_a_hold_nothing_is_launched`, `test_without_billing_core_says_so_and_records_nothing`
+- Mutants: M-COD56-01 to M-COD56-09
+
+### INV-COD-57: aggregate BilledSession, enforced
+
+A billed session has one recorded outcome, and the first report of its end stands: billable for its time, which is at most the time that was held and at most the time since Core recorded it, or not billable where it never started or was never priced. The sandbox service closes it no later than the time held. Only an administrator's key reads the record that the billing service charges from.
+
+- Code: `apps/core/src/api/entities_api/services/sandbox_billing_service.py::SandboxBillingService`, `apps/core/src/api/entities_api/routers/sandbox_billing_router.py::get_sandbox_billing_session`, `apps/core/src/api/sandbox/services/coding/service.py::CodingService`
+- Tests: `test_sandbox_billing.py`: `test_a_billed_session_closes_when_the_time_that_is_held_runs_out`, `test_a_billed_session_starts_only_once_its_time_is_held`, `test_a_session_has_one_outcome_and_the_first_one_stands`, `test_a_session_is_never_billed_for_more_than_its_hold_or_the_time_that_passed`, `test_a_session_that_does_not_come_up_is_reported_as_never_started`, `test_a_session_that_is_closed_while_it_opens_is_still_reported`, `test_a_session_that_was_never_priced_is_not_billed`, `test_an_account_without_credit_gets_no_session_and_nothing_stays_open`, `test_the_record_is_read_by_an_administrator_alone`
+- Mutants: M-COD57-01 to M-COD57-08
+
+### INV-COD-58: aggregate BilledSession, enforced
+
+What is left open of a billed session is finished from its record: Core closes a pending one only when the sandbox service, asked after the records are read, lists it as ended or does not know it (then with the time last seen), never because of its age and never while the service cannot be asked; a report that Core did not take is listed and sent again; and a settlement or release that the billing service has not confirmed is asked again, less often each time.
+
+- Code: `apps/core/src/api/entities_api/daemons/reconcile_sandbox_billing.py`, `apps/core/src/api/sandbox/services/coding/billing.py::SessionTime`, `apps/core/src/api/sandbox/routers/coding.py::billed_sessions`
+- Tests: `test_sandbox_billing.py`: `test_a_listed_record_is_what_the_daemon_reads`, `test_a_report_that_core_did_not_take_is_listed_and_sent_again`, `test_a_report_that_stays_refused_is_given_up_after_a_day`, `test_an_answer_of_the_sandbox_that_is_not_the_agreed_one_closes_nothing`, `test_an_unconfirmed_settlement_is_asked_again_less_often`, `test_an_unknown_answer_of_the_billing_service_starts_nothing_and_is_released_later`, `test_core_reads_the_list_with_the_sandbox_key`, `test_the_list_needs_the_key_of_core`, `test_the_reconciliation_closes_only_what_the_sandbox_no_longer_runs`, `test_the_sandbox_is_asked_after_the_rows_were_read`
+- Mutants: M-COD58-01 to M-COD58-07
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -603,4 +627,4 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 
 ## Required mutants
 
-The 1954 of this context have lists of their own: [mutation-kill-list.md](mutation-kill-list.md) and, for INV-COD-41 and INV-COD-42, [mutation-kill-list-check.md](mutation-kill-list-check.md).
+The 1978 of this context have lists of their own: [mutation-kill-list.md](mutation-kill-list.md) and, for INV-COD-41 and INV-COD-42, [mutation-kill-list-check.md](mutation-kill-list-check.md).

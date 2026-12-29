@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 import httpx
+from sandbox.services.coding.billing import BillingUnavailable, NoCredit
 from sandbox.services.coding.egress import SOCKET_NAME as EGRESS_SOCKET
 from sandbox.services.coding.git import admission_git
 
@@ -229,7 +230,8 @@ async def admit_coding_call(token: str, *, calls: int = 1) -> dict | CodingRefus
     async with _connection() as client:
         response = await client.post(
             "/v1/internal/sandbox/admission",
-            json={"token": token, "mode": "coding"},
+            # This service holds a billed session's time before it starts it (spec 016).
+            json={"token": token, "mode": "coding", "holds_session_time": True},
         )
     if response.status_code == 409:
         try:
@@ -337,3 +339,51 @@ async def report_coding_event(
             },
         )
         response.raise_for_status()
+
+
+async def hold_session_time(
+    session_id: str, run_id: str, attempt_id: str, lifetime_seconds: int
+) -> int | None:
+    """Core's hold of a new session's time, before the session starts (spec 016): the seconds
+    that it covers, or None where the platform bills no session time."""
+    async with _connection() as client:
+        response = await client.post(
+            "/v1/internal/sandbox/coding-billing/open",
+            json={
+                "session_id": session_id,
+                "run_id": run_id,
+                "attempt_id": attempt_id,
+                "max_seconds": lifetime_seconds,
+            },
+            timeout=httpx.Timeout(45, connect=5),
+        )
+    if response.status_code == 404:  # an older Core, which bills nothing
+        return None
+    if response.status_code == 402:
+        raise NoCredit
+    if response.status_code != 200:
+        raise BillingUnavailable
+    answer = response.json()
+    if answer.get("billed") is False:
+        return None
+    seconds = answer.get("max_seconds")
+    if (
+        answer.get("billed") is not True
+        or not isinstance(seconds, int)
+        or isinstance(seconds, bool)
+        or seconds < 1
+    ):
+        raise BillingUnavailable
+    return seconds
+
+
+async def report_session_time(session_id: str, elapsed_ms: int, opened: bool) -> bool:
+    """How long a billed session ran, or that it never started; whether Core recorded it."""
+    async with _connection() as client:
+        response = await client.post(
+            "/v1/internal/sandbox/coding-billing/close",
+            json={"session_id": session_id, "elapsed_ms": elapsed_ms, "opened": opened},
+            timeout=httpx.Timeout(15, connect=5),
+        )
+    # 404: Core has no such session, so it holds nothing for it.
+    return response.status_code in (200, 404)

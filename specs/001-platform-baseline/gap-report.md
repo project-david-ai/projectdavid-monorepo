@@ -99,9 +99,10 @@ and GAP-142 registered and closed with INV-COD-42 and INV-COD-41 restated, no am
 work: INV-COD-55 new, INV-COD-12, INV-COD-13 and INV-COD-41 restated, amendment 7.1.0; a check that informs and
 decides nothing: INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 restated, amendment 8.0.0), 2026-12-26 (the
 platform runs no test before a coding Run ends: INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and
-INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended before its release) |
-**Constitution**: v8.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (300 invariants, 214 gaps: 3 open, 211 closed)
+INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended before its release), 2026-12-29 (billed
+sandbox time: INV-COD-56, INV-COD-57 and INV-COD-58 new, amendment 8.2.0) |
+**Constitution**: v8.2.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (303 invariants, 214 gaps: 3 open, 211 closed)
 
 ## Summary
 

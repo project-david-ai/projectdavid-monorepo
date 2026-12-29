@@ -3140,6 +3140,14 @@ def provision_billing(
         "--platform-tools",
         help="Also bill file search: create, or keep, its bridge secret and dev policy.",
     ),
+    sandbox_time: bool = typer.Option(
+        False,
+        "--sandbox-time",
+        help=(
+            "Also bill the time of coding sessions: create, or keep, its bridge secret and "
+            "dev policy."
+        ),
+    ),
     bedrock_key_file: Optional[Path] = typer.Option(
         None,
         "--bedrock-key-file",
@@ -3161,6 +3169,7 @@ def provision_billing(
             portal_dir=portal_dir,
             core_network=core_network,
             platform_tools=platform_tools,
+            sandbox_time=sandbox_time,
             bedrock_key_file=bedrock_key_file,
         )
     except BillingProvisioningError as exc:

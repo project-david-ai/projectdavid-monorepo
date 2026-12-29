@@ -9,6 +9,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from src.api.entities_api.clients.sandbox_billing_bridge import (
+    is_sandbox_billing_enabled,
+)
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.dependencies import (
@@ -84,6 +87,8 @@ class SandboxAdmissionRequest(BaseModel):
     mode: Literal["execute", "computer", "coding"]
     room: str | None = None
     role: Literal["viewer", "executor"] = "executor"
+    #: The sandbox service holds a billed session's time before it starts it (spec 016).
+    holds_session_time: bool = False
 
 
 def _deny_sandbox():
@@ -181,6 +186,14 @@ def admit_sandbox_session(
     claims = _decode_admission_claims(request)
     if request.mode == "coding":
         if request.room is not None or request.role != "executor":
+            _deny_sandbox()
+        if is_sandbox_billing_enabled() and not request.holds_session_time:
+            # A sandbox service from before sandbox billing would run sessions that nothing
+            # holds or bills, so it gets no coding call while billing is on.
+            logging_utility.error(
+                "Coding call refused: sandbox billing is on and the sandbox service does "
+                "not hold session time. Upgrade the sandbox image."
+            )
             _deny_sandbox()
         return _admit_coding_call(claims)
     owner = _resolve_sandbox_owner(db, request, claims=claims)
