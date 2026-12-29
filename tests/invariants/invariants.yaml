@@ -5599,8 +5599,8 @@ invariants:
       A billed session has one recorded outcome, and the first report of its end stands: billable for
       its time, which is at most the time that was held and at most the time since Core recorded it,
       or not billable where it never started or was never priced. The sandbox service closes it no
-      later than the time held. Only an administrator's key reads the record that the billing service
-      charges from.
+      later than the time held and reports its time also when closing it fails. Only an
+      administrator's key reads the record that the billing service charges from.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/sandbox_billing_service.py::SandboxBillingService
@@ -5615,7 +5615,9 @@ invariants:
       when the sandbox service, asked after the records are read, lists it as ended or does not know
       it (then with the time last seen), never because of its age and never while the service cannot be
       asked; a report that Core did not take is listed and sent again; and a settlement or release that
-      the billing service has not confirmed is asked again, less often each time.
+      the billing service has not confirmed is asked again, less often each time. The one exception is
+      an operator's command, which closes a pending session only once its held time has passed, only
+      with the operator's word that its sandbox stopped, and bills the time last seen.
     status: enforced
     code:
       - apps/core/src/api/entities_api/daemons/reconcile_sandbox_billing.py

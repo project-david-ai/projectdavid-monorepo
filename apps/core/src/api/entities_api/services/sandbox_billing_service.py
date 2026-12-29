@@ -293,6 +293,12 @@ class SandboxBillingService:
         return [dict(row._mapping) for row in rows]
 
     @staticmethod
+    def row_for_operator(db: Session, session_id: str) -> Optional[dict[str, Any]]:
+        """The whole row, Core's bookkeeping included, locked until the transaction ends."""
+        _require_session_id(session_id)
+        return _row(db, session_id, lock=True)
+
+    @staticmethod
     def get_by_session_id(db: Session, session_id: str) -> Optional[dict[str, Any]]:
         _require_session_id(session_id)
         record = _row(db, session_id)

@@ -725,3 +725,10 @@ constitution gains requirements in principles IV and IX (8.2.0).
 - [X] T249 [US14] Amend the constitution to 8.2.0 (principles IV and IX).
 - [ ] T250 [US14] Run a local stack with billing on against a billing service in test mode: a session held,
   charged once for its time, and none started without credit (SC-034).
+
+## Phase 40: Convergence (independent check of sandbox billing, 2026-12-29)
+
+- [X] T251 [US14] An operator's command `--close SESSION_ID [--confirmed-stopped]` of
+  `daemons/reconcile_sandbox_billing.py` for the session that no pass can close, only after its held
+  time (FR-117, INV-COD-58).
+- [X] T252 [US14] A session whose teardown fails still reports its time (FR-116, INV-COD-57).

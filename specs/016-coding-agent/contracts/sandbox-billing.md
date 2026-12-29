@@ -39,7 +39,8 @@ Core takes the owner from the Run, bounds `max_seconds` at 86,400 (3,600 for an 
 the session and only then asks the billing service. A `404` can only be an older Core without the
 route, which bills nothing.
 
-**When it ends** (`POST .../coding-billing/close`), once, whatever ends it: `session_id`,
+**When it ends** (`POST .../coding-billing/close`), once, whatever ends it, also where closing the
+session fails: `session_id`,
 `elapsed_ms` since the session started and `opened`, false where it never came up. Core keeps the
 first report. A report that Core did not take stays in the service's list and is sent again with
 each sweep, for a day.
@@ -84,3 +85,10 @@ then the sandbox service's list:
 No session is ever closed because of its age. Then the pass asks again for every settlement or
 release that the billing service has not confirmed: after a minute, then twice as long each time,
 up to every six hours.
+
+**By hand.** Where the sandbox service cannot be asked any more, a session stays pending and its
+hold stays held. An operator who knows that its sandbox stopped closes it in Core's container:
+`python -m src.api.entities_api.daemons.reconcile_sandbox_billing --close SESSION_ID` shows it and
+writes nothing; `--confirmed-stopped` records the outcome. It refuses a session that is not pending
+or whose held time has not passed. The time billed is the time last seen (none seen: not billed),
+and the next pass asks the billing service to settle or release it.

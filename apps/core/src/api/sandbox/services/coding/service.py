@@ -639,6 +639,18 @@ class CodingService:
         if session.closed_reason is not None:
             return
         session.closed_reason = reason
+        try:
+            await self._tear_down(session, reason)
+        finally:
+            # Also when the teardown fails: Core would otherwise keep the record of its time
+            # open, and the time held for it, for good.
+            await self._report_time(session)
+
+    async def _report_time(self, session: CodingSession) -> None:
+        if session.billed is not None and self.billing is not None:
+            await self.billing.end(session.billed)
+
+    async def _tear_down(self, session: CodingSession, reason: str) -> None:
         session.measure_cpu()
         await session.kill()
         # The session's network ends with it: its socket, its tunnels and their counts.
@@ -666,8 +678,6 @@ class CodingService:
             if session.git_socket is not None:
                 details["git_socket"] = session.git_socket
         await self._emit("coding_session_closed", session, details)
-        if session.billed is not None and self.billing is not None:
-            await self.billing.end(session.billed)
 
     async def close_run(
         self, run_id: str, reason: str, *, attempt_id: str | None = None

@@ -9,6 +9,10 @@ answer yes.
 
 One pass by default; ``--serve`` repeats it. Settlements need the billing bridge
 (``SANDBOX_BILLING_*``); without it a pass still records what ended.
+
+``--close SESSION_ID`` is for the session that no pass can close, because the sandbox service
+cannot be asked any more. An operator who knows that its sandbox stopped adds
+``--confirmed-stopped``; without that nothing is written.
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import sys
 import time
 from typing import Callable, Optional
 
@@ -136,6 +141,32 @@ def close_ended_sessions(
     return closed
 
 
+class CloseRefused(RuntimeError):
+    """A session that an operator may not close by hand; the message says why."""
+
+
+def close_by_hand(sessions, session_id: str, *, confirmed_stopped: bool) -> dict:
+    """Record the outcome of a pending session on an operator's word; returns its row.
+
+    Only once the time held for it has passed: nothing runs longer than that. It is billed for
+    the time last seen, so a session never seen running is not billed. Without
+    ``confirmed_stopped`` the row is only read.
+    """
+    with sessions() as db, db.begin():
+        row = SandboxBillingService.row_for_operator(db, session_id)
+        if row is None:
+            raise CloseRefused("Core records no such session")
+        if row["terminal_status"] != "pending":
+            raise CloseRefused(f"it is closed already, as {row['terminal_status']}")
+        if time.time_ns() // 1_000 < row["started_at_us"] + row["max_seconds"] * 10**6:
+            raise CloseRefused("the time held for it has not passed")
+        if confirmed_stopped:
+            row = SandboxBillingService.finalize(
+                db, session_id=session_id, elapsed_ms=None, opened=True
+            )
+    return row
+
+
 def _due(row: dict, now_us: int) -> bool:
     asked = row["asked_at_us"]
     if asked is None:
@@ -188,8 +219,29 @@ def main() -> None:
     from src.api.entities_api.db.database import SessionLocal
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--serve", action="store_true")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--serve", action="store_true")
+    action.add_argument("--close", metavar="SESSION_ID")
+    parser.add_argument("--confirmed-stopped", action="store_true")
     args = parser.parse_args()
+    if args.confirmed_stopped and not args.close:
+        parser.error("--confirmed-stopped goes with --close")
+    if args.close:
+        try:
+            row = close_by_hand(
+                SessionLocal, args.close, confirmed_stopped=args.confirmed_stopped
+            )
+        except (CloseRefused, ValueError) as exc:
+            print(f"not closed: {exc}", file=sys.stderr)
+            parser.exit(1)
+        if args.confirmed_stopped:
+            print(f"closed: {row['billing_outcome']} billed_ms={row['billed_ms'] or 0}")
+        else:
+            print(
+                f"pending: seen_ms={row['seen_ms']} max_seconds={row['max_seconds']}; "
+                "nothing written, add --confirmed-stopped once its sandbox is known to be stopped"
+            )
+        return
     if args.serve:
         serve(SessionLocal)
         return

@@ -138,7 +138,7 @@ mutants:
     file: apps/core/src/api/sandbox/services/coding/service.py
     edits:
       - find: "        if session.billed is not None and self.billing is not None:\n            await self.billing.end(session.billed)\n"
-        replace: ""
+        replace: "        pass\n"
     tests: [test_sandbox_billing.py::test_a_billed_session_starts_only_once_its_time_is_held]
     rationale: A closed session is never reported, so its hold stays until the sweep finds it gone.
 
@@ -223,3 +223,57 @@ mutants:
         replace: "    coding = service()\n    if coding is None or coding.billing is None:\n"
     tests: [test_sandbox_billing.py::test_the_list_needs_the_key_of_core]
     rationale: Anyone who reaches the sandbox service reads which sessions are billed.
+  - id: M-COD57-09
+    invariant: INV-COD-57
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        try:\n            await self._tear_down(session, reason)\n        finally:\n"
+        replace: "        await self._tear_down(session, reason)\n        if True:\n"
+    tests:
+      - test_sandbox_billing.py::test_a_session_whose_teardown_fails_is_still_reported
+    rationale: "A session whose teardown fails is never reported, so its record stays open for good."
+  - id: M-COD58-08
+    invariant: INV-COD-58
+    file: apps/core/src/api/entities_api/daemons/reconcile_sandbox_billing.py
+    edits:
+      - find: "        if time.time_ns() // 1_000 < row[\"started_at_us\"] + row[\"max_seconds\"] * 10**6:\n            raise CloseRefused(\"the time held for it has not passed\")\n"
+        replace: ""
+    tests:
+      - test_sandbox_billing.py::test_an_operator_closes_a_session_only_after_its_held_time_and_on_their_word
+    rationale: "A session that may still run is closed by hand."
+  - id: M-COD58-09
+    invariant: INV-COD-58
+    file: apps/core/src/api/entities_api/daemons/reconcile_sandbox_billing.py
+    edits:
+      - find: "        if confirmed_stopped:\n            row = SandboxBillingService.finalize(\n"
+        replace: "        if True:\n            row = SandboxBillingService.finalize(\n"
+    tests:
+      - test_sandbox_billing.py::test_the_operators_command_writes_nothing_without_the_confirmation
+    rationale: "Looking at a session closes it."
+  - id: M-COD58-10
+    invariant: INV-COD-58
+    file: apps/core/src/api/entities_api/daemons/reconcile_sandbox_billing.py
+    edits:
+      - find: "                SessionLocal, args.close, confirmed_stopped=args.confirmed_stopped\n"
+        replace: "                SessionLocal, args.close, confirmed_stopped=True\n"
+    tests:
+      - test_sandbox_billing.py::test_the_operators_command_writes_nothing_without_the_confirmation
+    rationale: "The command writes without the operator's confirmation."
+  - id: M-COD58-11
+    invariant: INV-COD-58
+    file: apps/core/src/api/entities_api/daemons/reconcile_sandbox_billing.py
+    edits:
+      - find: "        if row[\"terminal_status\"] != \"pending\":\n            raise CloseRefused(f\"it is closed already, as {row['terminal_status']}\")\n"
+        replace: ""
+    tests:
+      - test_sandbox_billing.py::test_an_operator_closes_a_session_only_after_its_held_time_and_on_their_word
+    rationale: "A closed session is reported as closed by hand."
+  - id: M-COD58-12
+    invariant: INV-COD-58
+    file: apps/core/src/api/entities_api/daemons/reconcile_sandbox_billing.py
+    edits:
+      - find: "                db, session_id=session_id, elapsed_ms=None, opened=True\n"
+        replace: "                db, session_id=session_id, elapsed_ms=row[\"max_seconds\"] * 1000, opened=True\n"
+    tests:
+      - test_sandbox_billing.py::test_an_operator_closes_a_session_only_after_its_held_time_and_on_their_word
+    rationale: "A session closed by hand is billed for all its held time, seen running or not."

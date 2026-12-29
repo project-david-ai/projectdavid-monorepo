@@ -1719,13 +1719,15 @@ Reasoning effort (reverse engineered from `dev` at `e0e16e4`; built by commit 42
   session time. Contract: contracts/sandbox-billing.md. Invariant INV-COD-56.
 - **FR-116** (sandbox time, outcome; tasks T242, T245): A billed session MUST have one recorded outcome, and
   the first report stands: billable for its time, which is at most the time held and at most the time since Core
-  recorded it, or not billable where it never started. The service MUST close it when the time held ends.
-  Invariant INV-COD-57.
+  recorded it, or not billable where it never started. The service MUST close it when the time held ends, and
+  report its time also when closing it fails. Invariant INV-COD-57.
 - **FR-117** (sandbox time, what was left open; task T246): Core MUST finish from its record what a failed
   request or a dead process left open. It closes a pending session only where the sandbox service, asked
   after the records are read, lists it as ended or does not know it (then with the time last seen), never
   because of its age and never while the service cannot be asked, and it asks again, less often each time,
-  for a settlement or release that the billing service has not confirmed. Invariant INV-COD-58.
+  for a settlement or release that the billing service has not confirmed. Where the service cannot be asked
+  any more, an operator MAY close by hand a pending session whose held time has passed, once they know its
+  sandbox stopped; it is billed for the time last seen. Invariant INV-COD-58.
 - **FR-118** (sandbox time, the billing service; tasks T243, T247): Core MUST reach the billing service only over
   HTTPS (plain HTTP only with `SANDBOX_BILLING_ALLOW_DEV_HTTP=true`), with a secret of its own of 64 hex
   characters that no other bridge secret repeats, take only the agreed answers, and give the record of a session

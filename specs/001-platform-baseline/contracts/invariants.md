@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 313 | 2 | 0 | 315 |
 
-1726 test functions prove them, 215 gaps are registered (3 open, 212 closed) and 3760 mutants are required to be killed.
+1729 test functions prove them, 215 gaps are registered (3 open, 212 closed) and 3766 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -2572,19 +2572,19 @@ Where sandbox time is billed, no coding session starts before its time is held: 
 
 ### INV-COD-57: aggregate BilledSession, enforced
 
-A billed session has one recorded outcome, and the first report of its end stands: billable for its time, which is at most the time that was held and at most the time since Core recorded it, or not billable where it never started or was never priced. The sandbox service closes it no later than the time held. Only an administrator's key reads the record that the billing service charges from.
+A billed session has one recorded outcome, and the first report of its end stands: billable for its time, which is at most the time that was held and at most the time since Core recorded it, or not billable where it never started or was never priced. The sandbox service closes it no later than the time held and reports its time also when closing it fails. Only an administrator's key reads the record that the billing service charges from.
 
 - Code: `apps/core/src/api/entities_api/services/sandbox_billing_service.py::SandboxBillingService`, `apps/core/src/api/entities_api/routers/sandbox_billing_router.py::get_sandbox_billing_session`, `apps/core/src/api/sandbox/services/coding/service.py::CodingService`
-- Tests: `test_sandbox_billing.py`: `test_a_billed_session_closes_when_the_time_that_is_held_runs_out`, `test_a_billed_session_starts_only_once_its_time_is_held`, `test_a_session_has_one_outcome_and_the_first_one_stands`, `test_a_session_is_never_billed_for_more_than_its_hold_or_the_time_that_passed`, `test_a_session_that_does_not_come_up_is_reported_as_never_started`, `test_a_session_that_is_closed_while_it_opens_is_still_reported`, `test_a_session_that_was_never_priced_is_not_billed`, `test_an_account_without_credit_gets_no_session_and_nothing_stays_open`, `test_the_record_is_read_by_an_administrator_alone`
-- Mutants: M-COD57-01 to M-COD57-08
+- Tests: `test_sandbox_billing.py`: `test_a_billed_session_closes_when_the_time_that_is_held_runs_out`, `test_a_billed_session_starts_only_once_its_time_is_held`, `test_a_session_has_one_outcome_and_the_first_one_stands`, `test_a_session_is_never_billed_for_more_than_its_hold_or_the_time_that_passed`, `test_a_session_that_does_not_come_up_is_reported_as_never_started`, `test_a_session_that_is_closed_while_it_opens_is_still_reported`, `test_a_session_that_was_never_priced_is_not_billed`, `test_a_session_whose_teardown_fails_is_still_reported`, `test_an_account_without_credit_gets_no_session_and_nothing_stays_open`, `test_the_record_is_read_by_an_administrator_alone`
+- Mutants: M-COD57-01 to M-COD57-09
 
 ### INV-COD-58: aggregate BilledSession, enforced
 
-What is left open of a billed session is finished from its record: Core closes a pending one only when the sandbox service, asked after the records are read, lists it as ended or does not know it (then with the time last seen), never because of its age and never while the service cannot be asked; a report that Core did not take is listed and sent again; and a settlement or release that the billing service has not confirmed is asked again, less often each time.
+What is left open of a billed session is finished from its record: Core closes a pending one only when the sandbox service, asked after the records are read, lists it as ended or does not know it (then with the time last seen), never because of its age and never while the service cannot be asked; a report that Core did not take is listed and sent again; and a settlement or release that the billing service has not confirmed is asked again, less often each time. The one exception is an operator's command, which closes a pending session only once its held time has passed, only with the operator's word that its sandbox stopped, and bills the time last seen.
 
 - Code: `apps/core/src/api/entities_api/daemons/reconcile_sandbox_billing.py`, `apps/core/src/api/sandbox/services/coding/billing.py::SessionTime`, `apps/core/src/api/sandbox/routers/coding.py::billed_sessions`
-- Tests: `test_sandbox_billing.py`: `test_a_listed_record_is_what_the_daemon_reads`, `test_a_report_that_core_did_not_take_is_listed_and_sent_again`, `test_a_report_that_stays_refused_is_given_up_after_a_day`, `test_an_answer_of_the_sandbox_that_is_not_the_agreed_one_closes_nothing`, `test_an_unconfirmed_settlement_is_asked_again_less_often`, `test_an_unknown_answer_of_the_billing_service_starts_nothing_and_is_released_later`, `test_core_reads_the_list_with_the_sandbox_key`, `test_the_list_needs_the_key_of_core`, `test_the_reconciliation_closes_only_what_the_sandbox_no_longer_runs`, `test_the_sandbox_is_asked_after_the_rows_were_read`
-- Mutants: M-COD58-01 to M-COD58-07
+- Tests: `test_sandbox_billing.py`: `test_a_listed_record_is_what_the_daemon_reads`, `test_a_report_that_core_did_not_take_is_listed_and_sent_again`, `test_a_report_that_stays_refused_is_given_up_after_a_day`, `test_an_answer_of_the_sandbox_that_is_not_the_agreed_one_closes_nothing`, `test_an_operator_closes_a_session_only_after_its_held_time_and_on_their_word`, `test_an_unconfirmed_settlement_is_asked_again_less_often`, `test_an_unknown_answer_of_the_billing_service_starts_nothing_and_is_released_later`, `test_core_reads_the_list_with_the_sandbox_key`, `test_the_list_needs_the_key_of_core`, `test_the_operators_command_writes_nothing_without_the_confirmation`, `test_the_reconciliation_closes_only_what_the_sandbox_no_longer_runs`, `test_the_sandbox_is_asked_after_the_rows_were_read`
+- Mutants: M-COD58-01 to M-COD58-12
 
 ## Outbound gateway (the agent egress plane, and where the browser and SearxNG sit) (`gateway`)
 

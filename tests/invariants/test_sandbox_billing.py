@@ -13,6 +13,7 @@ import importlib
 import json
 import re
 import secrets
+import sys
 import time
 
 import httpx
@@ -533,6 +534,89 @@ def test_an_unconfirmed_settlement_is_asked_again_less_often(
     assert billing.asked() == ["admit", "settle", "settle"]
 
 
+def _age(session_factory, session_id, seconds):
+    with session_factory() as writer, writer.begin():
+        writer.execute(
+            SANDBOX_BILLING_SESSIONS.update()
+            .where(SANDBOX_BILLING_SESSIONS.c.session_id == session_id)
+            .values(
+                started_at_us=SANDBOX_BILLING_SESSIONS.c.started_at_us
+                - seconds * 10**6
+            )
+        )
+
+
+@pytest.mark.invariant("INV-COD-58")
+def test_an_operator_closes_a_session_only_after_its_held_time_and_on_their_word(
+    db, make, billing, session_factory
+):
+    from src.api.entities_api.daemons.reconcile_sandbox_billing import (
+        CloseRefused,
+        close_by_hand,
+        confirm_outcomes,
+    )
+
+    bundle = agent._admission_bundle(db, make)
+    billing.granted = 600
+    seen = _pending(session_factory, billing, db, make, bundle)
+    never_seen = _pending(session_factory, billing, db, make, bundle)
+    with session_factory() as writer, writer.begin():
+        SandboxBillingService.mark_seen(writer, session_id=seen, elapsed_ms=40_000)
+
+    for age in (0, 590):  # the hold's ten minutes have not passed
+        _age(session_factory, seen, age)
+        with pytest.raises(CloseRefused, match="has not passed"):
+            close_by_hand(session_factory, seen, confirmed_stopped=True)
+    _age(session_factory, seen, 20)
+
+    row = close_by_hand(session_factory, seen, confirmed_stopped=False)
+    assert (row["terminal_status"], row["seen_ms"]) == ("pending", 40_000)
+    assert {r["terminal_status"] for r in _rows(session_factory)} == {"pending"}
+
+    row = close_by_hand(session_factory, seen, confirmed_stopped=True)
+    assert (row["billing_outcome"], row["billed_ms"]) == ("billable", 40_000)
+    _age(session_factory, never_seen, 610)
+    row = close_by_hand(session_factory, never_seen, confirmed_stopped=True)
+    assert row["billing_outcome"] == "non_billable_failure"
+    asyncio.run(confirm_outcomes(session_factory, billing))
+    assert sorted(billing.asked()[2:]) == ["reject", "settle"]
+
+    with pytest.raises(CloseRefused, match="closed already"):
+        close_by_hand(session_factory, seen, confirmed_stopped=True)
+    with pytest.raises(CloseRefused, match="no such session"):
+        close_by_hand(session_factory, "f" * 32, confirmed_stopped=True)
+
+
+@pytest.mark.invariant("INV-COD-58")
+def test_the_operators_command_writes_nothing_without_the_confirmation(
+    db, make, billing, session_factory, monkeypatch, capsys
+):
+    from src.api.entities_api.daemons import reconcile_sandbox_billing as daemon
+
+    bundle = agent._admission_bundle(db, make)
+    session_id = _pending(session_factory, billing, db, make, bundle)
+    _age(session_factory, session_id, 14_401)
+
+    def run(*arguments):
+        monkeypatch.setattr(sys, "argv", ["reconcile_sandbox_billing", *arguments])
+        daemon.main()
+        return capsys.readouterr().out
+
+    out = run("--close", session_id)
+    assert out.startswith("pending:") and "--confirmed-stopped" in out
+    assert _rows(session_factory)[0]["terminal_status"] == "pending"
+    assert run("--close", session_id, "--confirmed-stopped").startswith("closed:")
+    assert _rows(session_factory)[0]["terminal_status"] == "failed"
+    for arguments, code in (
+        (("--close", session_id), 1),  # it is closed already
+        (("--close", "not-a-session"), 1),
+        (("--confirmed-stopped",), 2),
+    ):
+        with pytest.raises(SystemExit) as refused:
+            run(*arguments)
+        assert refused.value.code == code
+
+
 @pytest.mark.invariant("INV-COD-58")
 @pytest.mark.parametrize(
     "reply",
@@ -904,6 +988,25 @@ def test_a_session_that_is_closed_while_it_opens_is_still_reported(sandbox):
 
     service.events = close_at_once
     _view(service, sandbox, agent._admission())
+
+    ((_, elapsed, opened),) = core.reports
+    assert opened and elapsed >= 0
+    assert service.billing.listing() == []
+
+
+@pytest.mark.invariant("INV-COD-57")
+def test_a_session_whose_teardown_fails_is_still_reported(sandbox, monkeypatch):
+    service, core = sandbox()
+    admission = agent._admission()
+    _view(service, sandbox, admission)
+    session = service.sessions[admission.key]
+
+    async def broken(egress_id):
+        raise OSError("the egress proxy is gone")
+
+    monkeypatch.setattr(service, "_close_network", broken)
+    with pytest.raises(OSError):
+        sandbox.run(service.close(session, "run_ended"))
 
     ((_, elapsed, opened),) = core.reports
     assert opened and elapsed >= 0
