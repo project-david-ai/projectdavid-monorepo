@@ -30,6 +30,19 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.95.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.94.0...core-v1.95.0) (2026-12-29)
+
+
+### Features
+
+* **core:** persist and reconcile coding credential and git revocations ([9e8b23e](https://github.com/project-david-ai/projectdavid-monorepo/commit/9e8b23e9c4dd732cd7ca4ec1793126f0789359da))
+* **core:** persist and reconcile coding credential and git revocations ([ec96a86](https://github.com/project-david-ai/projectdavid-monorepo/commit/ec96a86d78aa3cf81a2a7c4fc579eca2c3f481cc))
+
+
+### Bug Fixes
+
+* **core:** resolve coding revocation invariant and MySQL failures ([14d4cce](https://github.com/project-david-ai/projectdavid-monorepo/commit/14d4cce1af730b72855dc7200c10c3cd0e7c23f5))
+
 ## [1.94.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.93.1...core-v1.94.0) (2026-12-28)
 
 
