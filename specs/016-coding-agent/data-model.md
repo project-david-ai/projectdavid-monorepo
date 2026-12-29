@@ -149,6 +149,27 @@ what it forwards, the session's branch, the token, bounds and record); since T04
 approve mode each call but a view waits for its owner's yes); since T081, INV-COD-28 (an explorer
 reads its Run's workspace in a read-only session of its own, with no network and no git).
 
+### BilledSession (T242)
+
+The record of one coding session whose time the platform bills: one row of `sandbox_billing_sessions`,
+written before the billing service is asked to hold the session's time and read by that service as its
+evidence.
+
+| Field | Meaning |
+|---|---|
+| `session_id` | 32 hex characters that the sandbox service makes; the hold, the reports and the record name the session by it |
+| `owner_user_id`, `run_id`, `attempt_id` | whose session, taken from the Run by Core, never from the report |
+| `max_seconds` | the time that the hold covers: at most the sandbox's lifetime, 24 hours, or one hour for an explorer |
+| `price_version` | the billing service's tariff at the hold; absent until it answered |
+| `seen_ms`, `billed_ms` | the time last seen while it ran, and the time billed at its end |
+| `terminal_status`, `billing_outcome` | `pending` and `pending`; then `completed` and `billable`, or `failed` and `non_billable_failure` |
+| `started_at_us`, `finished_at_us` | when Core recorded it and when its outcome was |
+| `confirmed_at_us`, `asked_at_us`, `confirm_asks` | the billing service's yes to settle or release it, and the asking (Core's bookkeeping, no part of the record that is read) |
+
+Lifecycle: `pending` → `completed` (billed for its time) or `failed` (not billed), once. The billed time is
+at most `max_seconds`, and at most the time since `started_at_us` (INV-COD-57). A row is never deleted: it is
+the evidence of a charge and stays after its owner's account is erased.
+
 ### GitAccountLink (phase 2c)
 
 An owner's link to one account on the git host, proved by the host's own sign-in. The git host is
@@ -479,6 +500,8 @@ path, a name or a body. In phase 2c `coding_session_opened` also holds `git` and
 | `CODING_SESSIONS_PER_OWNER` | 2 | workspace-session |
 | `CODING_SESSIONS_TOTAL`, `CODING_WORKSPACES_PER_OWNER` | 8 sessions in all (explorers' and the ones being opened included), 10 workspaces for an owner | workspace-session (T087) |
 | `CODING_SESSION_CPUS`, `CODING_SESSION_CPU_SECONDS` | 2, 7,200 | workspace-session |
+| `SANDBOX_BILLING_TRANSPORT_ENABLED` (T243) | off; only `true` bills session time; read by the API | sandbox-billing |
+| `SANDBOX_BILLING_BRIDGE_URL`, `SANDBOX_BILLING_BRIDGE_SECRET_FILE`, `SANDBOX_BILLING_ALLOW_DEV_HTTP` (T243) | none, none, `false` (an HTTPS origin and a file of 64 hex characters of its own; read by the API) | sandbox-billing |
 | `CODING_CALLS_TOGETHER` (T122) | 4 (how many calls of one reply that only read run at the same time, 1 to 8, where 1 runs each alone; read by the API) | coding-tools |
 | `CODING_EGRESS_ENABLED`, `CODING_EGRESS_OWNERS`, `CODING_EGRESS_DENIED_OWNERS` | `false`, nobody, nobody | egress-and-abuse |
 | `CODING_EGRESS_DEFAULT_HOSTS`, `CODING_EGRESS_DENIED_HOSTS`, `CODING_EGRESS_MAX_OWNER_HOSTS` | registries and git hosts, none, 20 | egress-and-abuse |
@@ -529,6 +552,14 @@ release with the tables (1.26.0 since 2026-12-22, T073):
 No column holds a token or a secret. A read of either answers another owner like a missing row
 (principle I).
 
+## Table of sandbox time billing (T242)
+
+`sandbox_billing_sessions` (migration `f7b2c4d9e1a3`, table metadata in
+`services/sandbox_billing_service.py`, as `tool_invocation_attempts` is defined) holds one row for each
+billed session: key `session_id`, with indexes for the pending rows, the unconfirmed outcomes and an
+owner's sessions. Check constraints keep the amounts non-negative and the outcome consistent with the
+billed time. The downgrade refuses to drop rows, which are evidence of charges.
+
 ## Process invariants
 
 - **PI-16** (spans `coding`, `harness`, `sandbox`): a coding command runs only while its Run's
@@ -551,6 +582,7 @@ No column holds a token or a secret. A read of either answers another owner like
 
 | Context | Relationship |
 |---|---|
+| the operator's billing service | where sandbox billing is on (T242): Core holds each session's time before it starts and asks for its settlement or release after, and the service reads Core's record of the session as its evidence; Core states no price and holds no balance |
 | identity (002) | the key check (and, on the route, the bearer); the erasure fence at every admission; in phase 2c erasure deletes the owner's git link and revokes their sessions' tokens; since T079 it removes the owner's waiting steering messages, and since T080 the buffers of the owner's coding Runs that keep running, whose tasks hold the owner as active until they end; since T047 its quarantine tells the egress proxy to forget the owner's network credentials and its later step deletes them with the owner's other credentials; since T083 the same forget drops the owner's kept downloads |
 | conversation (003) | a workspace belongs to a thread; a summary is a message of it; the metadata key `condensation` is reserved for the engine; a workspace's repository binding is deleted with its thread (phase 2c); the owner's messages that a coding Run took in are `user` messages of its thread with the Run's id (T079) |
 | agent (004) | the Assistant declares `coding` with its mode (`plan`, `build` or, since T045, `approve`) and must be in Agent Mode; since T047 it may name the hosts whose requests carry the owner's credential (`credentials`) |

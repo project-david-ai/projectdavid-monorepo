@@ -458,6 +458,15 @@ their caller has gone included, and that only proof closes such work in its plac
 phase that adds work which can outlive its request (a coding session, a call of the proxy) makes
 erasure wait for it the same way, or closes it with the attempt that admitted it.
 
+Since version 8.2.0 (2026-12-29) principle IV counts a coding session whose time the operator bills
+as work that holds money, and principle IX makes the time that the hold covers one of the session's
+limits. Sandbox time billing (tasks T242 to T250) keeps both: the hold is taken before anything is
+launched, the billing service charges only on Core's record, and what is left open is closed from
+that record on proof. Decisions: Core states no price and holds no balance (the billing service does
+both); the time of a session is metered, not its processor time, because the sandbox is reserved for
+the session while it lives; only coding sessions are metered, not the one-off executions of imports,
+clones and exports, the code interpreter or the computer shell.
+
 ## Phases and pull requests
 
 Each phase is one pull request into `dev` (phase 2 is three: 2a, 2b and 2c), with every check
@@ -493,6 +502,7 @@ green, never merged by its author.
 | Later | `feat(core)`: the check of a coding Run's work informs (built on 2026-12-25; tasks T228 to T232) | only the tests near the change, told below the reply; one return for a test that fails now; no check before a reply says that the Run is done, and no Run fails for one | INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 restated; principle X is weakened (v8.0.0) | T118 to T120, T222 |
 | Later | `feat(core)`: the platform runs no test before a coding Run ends (built on 2026-12-26; tasks T233 to T235) | the look at what was changed, which runs nothing of the project; the one reading of the change; the line that names files a download leaves out; the model told to run the tests near its change itself and to say what it ran | INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and INV-COD-55 restated; GAP-97 accepted as open; principle X is weakened (v8.0.0) | T228 to T232 |
 | Later | `feat(core)`: a coding Run's change is read only where the operator switches that on (built on 2026-12-26; task T236) | `CODING_REVIEW` off by default; without it no reading, and no leftover file named to the model | INV-COD-55 restated; no constitution change | T233 to T235 |
+| Later | `feat(core)`, `feat(platform)`: billed sandbox time (built on 2026-12-29; tasks T242 to T250) | a switch, off by default, that holds each coding session's time with the operator's billing service before it starts, closes the session when the held time ends and settles it for what it used: a record of each billed session, the bridge to the billing service, the routes the sandbox service asks, the list it answers, the reconciliation that finishes what was left open, the refusal of a sandbox image from before, and `provision-billing --sandbox-time` for local development | INV-COD-56, INV-COD-57 and INV-COD-58; principles IV and IX gain requirements (v8.2.0) | T017 to T029 |
 
 ## Project Structure
 
@@ -512,6 +522,7 @@ specs/016-coding-agent/
 │   ├── coding-tools.md            # phase 2: the declaration and the tools
 │   ├── workspace-session.md       # phase 2: workspaces, sessions, admission, limits
 │   ├── work-check.md              # the end of a coding Run: the look at what changed and the reading
+│   ├── sandbox-billing.md         # T242: billed sandbox time: the hold, the reports, the billing service
 │   ├── egress-and-abuse.md        # phase 2b: network levels, the egress proxy, bounds, threats and controls
 │   ├── network-credentials.md     # T047: the owner's secrets that the egress proxy adds
 │   ├── git-push.md                # phase 2c: the link, the workspace's repository, the git proxy, the branch, the token, threats

@@ -166,6 +166,9 @@ def engine(tmp_path):
     )
 
     coding_credential_revocations_table(sa.MetaData()).create(eng, checkfirst=True)
+    from src.api.entities_api.services.agent_memory import user_memories_table
+
+    user_memories_table(sa.MetaData()).create(eng, checkfirst=True)
     from src.api.entities_api.db import database as core_database
 
     previous = core_database.SessionLocal.kw.get("bind")

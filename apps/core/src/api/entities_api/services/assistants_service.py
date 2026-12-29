@@ -23,7 +23,7 @@ from src.api.entities_api.clients.bedrock_models import (
 )
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import Assistant, User
-from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services import agent_memory, coding_tool
 from src.api.entities_api.services.erasure_state import (
     fence_write,
     refuse_erasing,
@@ -764,6 +764,10 @@ class AssistantService:
                 owner_id=user_id,
                 deep_research=db_asst.deep_research,
             )
+            if refusal is not None:
+                raise HTTPException(status_code=422, detail=refusal)
+            # So do the memory tool's (spec 020), for the tools as they will be.
+            refusal = agent_memory.declaration_refusal(db_asst.tool_configs)
             if refusal is not None:
                 raise HTTPException(status_code=422, detail=refusal)
 

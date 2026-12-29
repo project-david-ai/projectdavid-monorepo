@@ -236,6 +236,44 @@ def test_platform_tools_share_only_the_bridge_secret_with_core(tmp_path):
     assert not secret.exists()
 
 
+def test_sandbox_time_shares_only_the_bridge_secret_with_core(tmp_path):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    portal = _make_portal_tree(tmp_path / "portal")
+    with pytest.raises(bp.BillingProvisioningError, match="Compose file"):
+        bp.provision_local_billing(
+            runtime_dir=runtime, portal_dir=portal, sandbox_time=True
+        )
+    (portal / "apps/frontend/docker-compose.sandbox-billing.dev.yml").touch()
+    options = dict(runtime_dir=runtime, portal_dir=portal)
+    result = bp.provision_local_billing(**options, sandbox_time=True)
+    creds = runtime / "credentials"
+    secret = (creds / bp.SANDBOX_SECRET_FILENAME).read_text().strip()
+    policy = creds / bp.SANDBOX_POLICY_FILENAME
+    assert json.loads(policy.read_text()) == bp.PLACEHOLDER_SANDBOX_POLICY
+    overlay = result.core_overlay_path.read_text()
+    assert secret not in overlay and policy.name not in overlay
+    services = yaml.safe_load(overlay)["services"]
+    assert bp.SANDBOX_ENABLED in services["api"]["environment"]
+    assert bp.SANDBOX_ENABLED not in services["ingestion-worker"]["environment"]
+    assert services["api"]["volumes"][-1]["read_only"]
+    env = dotenv_values(result.portal_env_path)
+    assert Path(env["SANDBOX_BRIDGE_POLICY_PATH"]) == policy
+    assert Path(env["SANDBOX_BRIDGE_SECRET_PATH"]) == creds / bp.SANDBOX_SECRET_FILENAME
+    bp.validate_existing_billing_secrets(runtime)
+    # a later run without the option keeps what was chosen, and the same secret
+    policy.write_text('{"rate_nanos_per_hour": 7}')
+    bp.provision_local_billing(**options)
+    assert result.core_overlay_path.read_text() == overlay
+    assert (creds / bp.SANDBOX_SECRET_FILENAME).read_text().strip() == secret
+    assert policy.read_text() == '{"rate_nanos_per_hour": 7}'
+    (creds / bp.SANDBOX_SECRET_FILENAME).write_text(
+        (creds / bp.MANAGED_SECRET_FILENAME).read_text()
+    )
+    with pytest.raises(bp.BillingProvisioningError, match="distinct"):
+        bp.validate_existing_billing_secrets(runtime)
+
+
 def test_no_redirect_or_rotation(tmp_path):
     runtime = tmp_path / "runtime"
     runtime.mkdir()

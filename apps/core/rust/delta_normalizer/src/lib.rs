@@ -189,14 +189,11 @@ fn handle_content(ctx: &mut Ctx) -> bool {
 }
 
 fn handle_content_dispatch(ctx: &mut Ctx) -> bool {
-    // Naked JSON: only when no text has been emitted yet.
+    // A brace that opens the reply: what it opens is read by the Python caller, which holds it
+    // until it knows whether it is a call or the reply itself. The buffer is left as it is.
     if !ctx.het && ctx.buf.starts_with('{') {
-        ctx.buf = ctx.buf[1..].to_string();
         ctx.state = ST_NAKED_JSON;
-        ctx.json_depth = 1;
-        ctx.xtb = String::new();
-        ctx.push("call_arguments", "{".to_string());
-        return true;
+        return false;
     }
 
     // Try each tag in the ordered table.
@@ -345,37 +342,6 @@ fn handle_xml_tool(ctx: &mut Ctx) -> bool {
             true
         }
     }
-}
-
-fn handle_naked_json(ctx: &mut Ctx) -> bool {
-    if ctx.buf.is_empty() {
-        return false;
-    }
-
-    let mut byte_offset = 0usize;
-    let mut complete = false;
-
-    for ch in ctx.buf.chars() {
-        if ch == '{' {
-            ctx.json_depth += 1;
-        } else if ch == '}' {
-            ctx.json_depth -= 1;
-        }
-        byte_offset += ch.len_utf8();
-        if ctx.json_depth == 0 {
-            complete = true;
-            break;
-        }
-    }
-
-    let chunk = ctx.buf[..byte_offset].to_string();
-    ctx.buf = ctx.buf[byte_offset..].to_string();
-    ctx.push("call_arguments", chunk);
-
-    if complete {
-        ctx.state = ST_CONTENT;
-    }
-    true
 }
 
 fn handle_kimi_router(ctx: &mut Ctx) -> bool {
@@ -549,7 +515,7 @@ fn process(ctx: &mut Ctx) {
             ST_THINK | ST_PLAN | ST_DECISION => handle_think_plan_decision(ctx),
             ST_FC | ST_TOOL_CALL_XML | ST_TOOL_CODE_XML => handle_xml_tool(ctx),
             ST_MD_JSON_BLOCK => handle_md_json_block(ctx),
-            ST_NAKED_JSON => handle_naked_json(ctx),
+            ST_NAKED_JSON => false, // the caller reads the block
             ST_KIMI_ROUTER => handle_kimi_router(ctx),
             ST_KIMI_ARGS => handle_kimi_args(ctx),
             ST_UNICODE_TOOL_ROUTER => handle_unicode_router(ctx),

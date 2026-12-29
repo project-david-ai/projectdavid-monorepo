@@ -52,6 +52,7 @@ def test_worker_budget_reaches_durable_orchestrator(current_turn):
     worker = SimpleNamespace(
         _native_exec=native,
         _ensure_config_loaded=AsyncMock(),
+        _load_memory=AsyncMock(return_value=None),
         get_function_call_state=lambda: [{"name": "read_scratchpad", "arguments": {}}],
         set_function_call_state=MagicMock(),
         set_tool_response_state=MagicMock(),

@@ -1,10 +1,11 @@
 # entities_api/platform_tools/handlers/computer/shell_command_interface.py
 import os
-from typing import AsyncGenerator, List, Optional
+from typing import AsyncGenerator, List, Optional, Union
 
 from dotenv import load_dotenv
 
 from src.api.entities_api.platform_tools.handlers.computer.shell_command_client import (
+    SandboxFile,
     run_commands,
     run_commands_sync,
 )
@@ -34,7 +35,7 @@ class ShellCommandInterface:
         token: str,
         thread_id: Optional[str] = None,
         elevated: bool = False,
-    ) -> AsyncGenerator[str, None]:
+    ) -> AsyncGenerator[Union[str, SandboxFile], None]:
         """
         Native Async Generator.
         Calls the underlying WebSocket client and yields chunks as they arrive.
@@ -69,7 +70,7 @@ async def run_shell_commands_async(
     thread_id: Optional[str] = None,
     elevated: bool = False,
     endpoint: Optional[str] = None,
-) -> AsyncGenerator[str, None]:
+) -> AsyncGenerator[Union[str, SandboxFile], None]:
     service = ShellCommandInterface(endpoint=endpoint, thread_id=thread_id)
     async for chunk in service.run_commands_async_stream(
         commands, token=token, thread_id=thread_id, elevated=elevated

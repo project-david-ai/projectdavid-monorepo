@@ -64,7 +64,7 @@ contexts:
     spec: specs/011-distribution-licensing
   sdk:
     name: Client SDK (published language consumer)
-    aggregates: [RunMonitor, CommandLineClient, PublishedPackage]
+    aggregates: [RunMonitor, CommandLineClient, PublishedPackage, EventStream]
     spec: specs/012-client-sdk
   sandbox:
     name: Execution sandbox (Code Interpreter and computer shell isolation)
@@ -80,7 +80,7 @@ contexts:
     spec: specs/015-execution-authority
   coding:
     name: Coding agent (workspaces and sessions)
-    aggregates: [CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLink, NetworkCredential]
+    aggregates: [CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLink, NetworkCredential, BilledSession]
     spec: specs/016-coding-agent
   gateway:
     name: Outbound gateway (the agent egress plane, and where the browser and SearxNG sit)
@@ -90,6 +90,10 @@ contexts:
     name: Workload identity (which process may act as whom in the cloud)
     aggregates: [WorkloadIdentity, MetadataGuard, StorageErasure, DeploymentCheck]
     spec: specs/019-workload-identity
+  memory:
+    name: Memory across sessions (what an agent keeps about a user for later conversations)
+    aggregates: [MemoryPartition]
+    spec: specs/020-agent-memory
   platform:
     name: Platform architecture (cross-cutting)
     aggregates: []
@@ -397,9 +401,10 @@ invariants:
     rule: >-
       A user lists only the threads they own or participate in: the authenticated key decides
       whose threads are listed, and any other user id answers like a user that does not exist.
+      Which of those threads a list holds is INV-CNV-14's.
     status: enforced
     code:
-      - apps/core/src/api/entities_api/services/threads_service.py::_threads_for_user
+      - apps/core/src/api/entities_api/services/threads_service.py::_listed
       - apps/core/src/api/entities_api/routers/threads_router.py::_own_user_id
       - apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads
       - apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records
@@ -518,6 +523,21 @@ invariants:
     code:
       - apps/core/src/api/entities_api/services/message_service.py::MessageService
       - apps/core/src/api/entities_api/routers/messages_router.py::save_assistant_message
+  - id: INV-CNV-14
+    kind: aggregate
+    context: conversation
+    aggregate: Thread
+    rule: >-
+      A user's thread list holds the threads the user owns. An owner names a thread's
+      participants without asking them, so naming a user puts nothing in that user's list: a
+      list holds the threads a user takes part in only for a caller that asks for them
+      (include_shared), and a page starts behind a thread of the list that is paged.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/threads_service.py::_listed
+      - apps/core/src/api/entities_api/services/threads_service.py::_page
+      - apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads
+      - apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records
   # ------------------------------------------------------------------ agent
   - id: INV-AGT-01
     kind: aggregate
@@ -1076,6 +1096,20 @@ invariants:
     code:
       - apps/core/src/api/entities_api/routers/inference_router.py::_the_run_was_cancelled
       - apps/core/src/api/entities_api/clients/inference_accounting_context.py::close_stream
+  - id: INV-RUN-22
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A reply that opens with a brace reaches its reader and its thread as the model wrote it,
+      JSON or prose, after reasoning as well. It is taken for a tool call only where it reads as
+      one that is written bare: an object with a name and arguments, or a block with both keys that
+      cannot be read. A long reply without arguments is handed on before it is whole.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::DeltaNormalizer
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::_OpeningBlock
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::_reads_as_call
   - id: INV-LED-01
     kind: aggregate
     context: ledger
@@ -2574,6 +2608,19 @@ invariants:
       - tools/ci/floors.py::check
       - packages/sdk/pyproject.toml
       - .github/workflows/ci.yml
+  - id: INV-SDK-03
+    kind: aggregate
+    context: sdk
+    aggregate: EventStream
+    rule: >-
+      What a model writes is not a platform event. The SDK makes a status, a file or a tool call
+      only of a frame that is one itself, which is how Core sends each of its own. The words of a
+      reply stay words, whatever shape they take: a content frame becomes a content event that
+      holds them exactly, so reply text announces no file and asks no application to run a tool.
+    status: enforced
+    code:
+      - packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py::SynchronousInferenceStream
+      - apps/core/src/api/entities_api/routers/inference_router.py::_frame_chunk
   # ------------------------------------------------------------------ sandbox
   - id: INV-SBX-01
     kind: aggregate
@@ -2942,6 +2989,19 @@ invariants:
       - apps/core/src/api/entities_api/routers/computer_viewer_router.py::watch_computer
       - apps/core/src/api/entities_api/routers/computer_viewer_router.py::viewers_per_owner
       - apps/core/src/api/entities_api/app.py::create_app
+  - id: INV-SBX-19
+    kind: aggregate
+    context: sandbox
+    aggregate: ExecutionSandbox
+    rule: >-
+      What the model reads of one execution of the Code Interpreter or of the computer shell is
+      bounded, whatever the program wrote: 30,000 characters, the start and the end of a longer
+      output with the middle left out and counted. The client's stream is not clipped.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/tool_output.py::for_model
+      - apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py::handle_code_interpreter_action
+      - apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::handle_shell_action
   - id: PI-14
     kind: process
     context: sandbox
@@ -3391,17 +3451,29 @@ invariants:
     context: authority
     aggregate: ExecutionBoundary
     rule: >-
-      The standalone sandbox token names its owner and may only execute. The route that hands it
-      out takes nothing from the caller but the authenticated key, so the token carries the
-      owner, its issue and expiry times (sixty seconds apart) and its type, and no scope, room,
-      Run or Assistant that could widen it; the admission check takes the owner from the signed
-      subject alone and admits the token for running code only, not for a computer session, a
-      room or a viewer's role. A token signed with another secret admits nobody, and a read-only
-      key cannot ask for one.
+      No client is handed a token that runs code. Core signs such tokens for its own Runs and
+      the coding tool alone, and a token that names a user and no Run is admitted for nothing.
+      The admission check verifies the signature, a Run's token runs a program as the Run's
+      owner and takes no room and no viewer's role for it, and the one sandbox token that a
+      client is given watches a computer session.
     status: enforced
     code:
-      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::authorize_sandbox_execution
       - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_resolve_sandbox_owner
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::get_sandbox_connection_ticket
+  - id: INV-AUT-25
+    kind: aggregate
+    context: authority
+    aggregate: ExecutionBoundary
+    rule: >-
+      What a command prints carries no authority. A computer shell's files are announced by
+      frames of the sandbox's own and by nothing that the terminal's text says, each with the
+      link that was made for the file's owner, and Core makes no link for them with its
+      administrator's credentials.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::SandboxFile
+      - apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::ShellClient
+      - apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::ShellExecutionMixin
   - id: INV-AUT-13
     kind: aggregate
     context: authority
@@ -3555,6 +3627,36 @@ invariants:
     code:
       - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::DelegationMixin
       - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::ENGINEER_DELEGATION_UNAVAILABLE
+  - id: INV-AUT-23
+    kind: aggregate
+    context: authority
+    aggregate: ToolAuthority
+    rule: >-
+      The web access switch of an Assistant authorises the web tools that it offers the model,
+      except for the roles that are never offered them: a research supervisor, an engineer and a
+      junior engineer.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/tool_authority.py::switched_on_tool_names
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_resolve_allowed_platform_tool_names
+  - id: INV-AUT-24
+    kind: aggregate
+    context: authority
+    aggregate: ToolAuthority
+    rule: >-
+      A platform tool runs, and a function that the Assistant declares is handed to the client,
+      only with arguments that fit the declared parameters: an object, every required parameter
+      given and not null unless null is allowed, every value of a declared type (a client's
+      strings take numbers and booleans, a platform's are exact). An ill-fitting call is recorded
+      as a failed Action and answered with the faults, never the values; nothing runs, no client
+      is asked and the Run goes on.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/tool_arguments.py::argument_error
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_argument_problem
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_refuse_arguments
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+
   # ------------------------------------------------------------------ coding agent
   - id: INV-COD-01
     kind: aggregate
@@ -5469,6 +5571,58 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mixins/coding_check_mixin.py::_stop_looping
       - apps/core/src/api/entities_api/harness/recorder.py::failure_code
   # ------------------------------------------------------------------ outbound gateway
+  - id: INV-COD-56
+    kind: aggregate
+    context: coding
+    aggregate: BilledSession
+    rule: >-
+      Where sandbox time is billed, no coding session starts before its time is held: the sandbox
+      service asks Core before it launches anything, and a refusal for want of credit or any failure
+      to hold starts nothing. Core records the session before it asks the billing service over its
+      own bridge (HTTPS, a secret that no other bridge repeats, only the agreed answers), takes the
+      owner from the Run, refuses an attempt that is not the Run's current one or whose owner is being
+      erased, holds at most a day (an hour for an explorer), and admits no coding call from a sandbox
+      service that holds no session time.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/coding/billing.py::SessionTime
+      - apps/core/src/api/sandbox/services/coding/service.py::CodingService
+      - apps/core/src/api/entities_api/routers/sandbox_billing_router.py::open_billed_session
+      - apps/core/src/api/entities_api/routers/sandbox_auth_router.py::admit_sandbox_session
+      - apps/core/src/api/entities_api/services/sandbox_billing_lifecycle.py::admit_session
+      - apps/core/src/api/entities_api/clients/sandbox_billing_bridge.py::SandboxBillingBridge
+  - id: INV-COD-57
+    kind: aggregate
+    context: coding
+    aggregate: BilledSession
+    rule: >-
+      A billed session has one recorded outcome, and the first report of its end stands: billable for
+      its time, which is at most the time that was held and at most the time since Core recorded it,
+      or not billable where it never started or was never priced. The sandbox service closes it no
+      later than the time held and reports its time also when closing it fails. Only an
+      administrator's key reads the record that the billing service charges from.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/sandbox_billing_service.py::SandboxBillingService
+      - apps/core/src/api/entities_api/routers/sandbox_billing_router.py::get_sandbox_billing_session
+      - apps/core/src/api/sandbox/services/coding/service.py::CodingService
+  - id: INV-COD-58
+    kind: aggregate
+    context: coding
+    aggregate: BilledSession
+    rule: >-
+      What is left open of a billed session is finished from its record: Core closes a pending one only
+      when the sandbox service, asked after the records are read, lists it as ended or does not know
+      it (then with the time last seen), never because of its age and never while the service cannot be
+      asked; a report that Core did not take is listed and sent again; and a settlement or release that
+      the billing service has not confirmed is asked again, less often each time. The one exception is
+      an operator's command, which closes a pending session only once its held time has passed, only
+      with the operator's word that its sandbox stopped, and bills the time last seen.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/daemons/reconcile_sandbox_billing.py
+      - apps/core/src/api/sandbox/services/coding/billing.py::SessionTime
+      - apps/core/src/api/sandbox/routers/coding.py::billed_sessions
   - id: INV-GWY-01
     kind: aggregate
     context: gateway
@@ -5763,6 +5917,80 @@ invariants:
       - apps/core/src/api/entities_api/services/storage_erasure.py::purge_through_service
       - apps/core/deploy/workload-identity/docker-compose.workload-identity.yml
       - apps/core/deploy/workload-identity/docker-compose.workload-identity-interim.yml
+  # ------------------------------------------------------------------ memory
+  - id: INV-MEM-01
+    kind: aggregate
+    context: memory
+    aggregate: MemoryPartition
+    rule: >-
+      A Run has memory only where its owner owns both its Thread and its Assistant and shares the
+      Thread with nobody, and it reads, saves and forgets notes of its owner's account alone, so
+      one tenant's app never sees or changes another's, whatever end user it names.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/agent_memory.py::load_run_memory
+      - apps/core/src/api/entities_api/services/agent_memory.py::save_note
+      - apps/core/src/api/entities_api/services/agent_memory.py::delete_note
+  - id: INV-MEM-02
+    kind: aggregate
+    context: memory
+    aggregate: MemoryPartition
+    rule: >-
+      Notes are kept apart for each end user that the Thread's metadata names (end_user). A Run
+      whose Thread names no end user, or names one that cannot be read, has no memory, and is told
+      so; only an Assistant of account scope keeps a memory of the account itself, for Threads that
+      name nobody. A Run shows, saves and forgets notes of its own partition alone, and a research
+      supervisor or worker and an engineer have none.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/agent_memory.py::load_run_memory
+      - apps/core/src/api/entities_api/services/agent_memory.py::partition_key
+      - apps/core/src/api/entities_api/orchestration/mixins/memory_mixin.py::_load_memory
+  - id: INV-MEM-03
+    kind: aggregate
+    context: memory
+    aggregate: MemoryPartition
+    rule: >-
+      A saved note is data, never an instruction: the model reads the notes in one line of JSON
+      under a header that says so, which no note can end, turn into a line of its own or make pass
+      for a tool list or a tool call. The two tools and their rules are given only to a Run that
+      may write its memory and can call tools; a coding Run reads its memory and writes none. An
+      Assistant declares memory once, with a known scope and no function of the tools' names.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/agent_memory.py::context_block
+      - apps/core/src/api/entities_api/services/agent_memory.py::extend_system_message
+      - apps/core/src/api/entities_api/services/agent_memory.py::declaration_refusal
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_resolve_and_prioritize_platform_tools
+  - id: INV-MEM-04
+    kind: aggregate
+    context: memory
+    aggregate: MemoryPartition
+    rule: >-
+      The owner of an account reads and deletes the notes it holds (one, one end user's or all at
+      once, and a deletion names which) and nobody else's; a foreign note answers like a missing
+      one. Erasing the account deletes every note.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/memories_router.py::delete_memories
+      - apps/core/src/api/entities_api/services/agent_memory.py::list_notes
+      - apps/core/src/api/entities_api/services/agent_memory.py::delete_of_owner
+      - apps/core/src/api/entities_api/services/agent_memory.py::delete_many_of_owner
+      - apps/core/src/api/entities_api/services/agent_memory.py::erase_notes
+  - id: INV-MEM-05
+    kind: aggregate
+    context: memory
+    aggregate: MemoryPartition
+    rule: >-
+      The platform bounds memory: an end user's name, the length of a note, the notes and
+      characters of one partition (all of which go into the model's context), the notes of one
+      account and the notes that one Run saves.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/agent_memory.py::save_note
+      - apps/core/src/api/entities_api/services/agent_memory.py::valid_end_user
+
   # ------------------------------------------------------------------ architecture
   - id: INV-ARC-01
     kind: architecture

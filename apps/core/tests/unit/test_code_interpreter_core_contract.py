@@ -71,9 +71,9 @@ def test_run_admission_preserves_action_provenance():
             algorithm="HS256",
         )
         direct_request = auth.SandboxAdmissionRequest(token=direct, mode="execute")
-        assert auth.admit_sandbox_session(direct_request, db, admin) == {
-            "owner_id": "owner_a"
-        }
+        with pytest.raises(HTTPException) as refused:
+            auth.admit_sandbox_session(direct_request, db, admin)
+        assert refused.value.status_code == 403
         # A failed provenance check must not mint an owner-only capability.
         validate.side_effect = HTTPException(status_code=403)
         with pytest.raises(HTTPException) as exc:

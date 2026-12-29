@@ -149,6 +149,7 @@ OUTBOUND_CLIENTS = {
     "orchestration/mixins/web_search_mixin.py": "stack",
     "platform_tools/handlers/web/web_search_handler.py": "stack",
     "services/sandbox_drain.py": "stack",
+    "daemons/reconcile_sandbox_billing.py": "stack",  # the sandbox's list of billed sessions
     "services/coding_tool.py": "stack",
     "services/coding_workspaces.py": "stack",
     "services/ingestion/query_client.py": "stack",
@@ -160,6 +161,7 @@ OUTBOUND_CLIENTS = {
     "routers/computer_viewer_router.py": "stack",  # sandbox, the shell's viewer relay
     "clients/managed_billing_bridge.py": "operator",
     "clients/platform_tool_billing_bridge.py": "operator",
+    "clients/sandbox_billing_bridge.py": "operator",
     "clients/ollama_client.py": "operator",
     "clients/unified_async_client.py": "operator",
     "clients/vllm_raw_stream.py": "operator",

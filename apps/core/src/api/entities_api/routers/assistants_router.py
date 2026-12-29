@@ -12,7 +12,7 @@ from src.api.entities_api.dependencies import (
     get_protected_service_key,
 )
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
-from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services import agent_memory, coding_tool
 from src.api.entities_api.services.assistants_service import (
     AssistantService,
     SummaryFilters,
@@ -44,6 +44,10 @@ def create_assistant(
         owner_id=auth_key.user_id,
         deep_research=assistant.deep_research,
     )
+    if refusal is not None:
+        raise HTTPException(status_code=422, detail=refusal)
+    # Memory is declared once, with a known scope (spec 020).
+    refusal = agent_memory.declaration_refusal(assistant.tools)
     if refusal is not None:
         raise HTTPException(status_code=422, detail=refusal)
     service = AssistantService()

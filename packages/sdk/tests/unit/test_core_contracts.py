@@ -434,8 +434,27 @@ def test_existing_execution_event_routing(chunk, event_type):
     assert (type(event).__name__ if event else None) == event_type
 
 
-@pytest.mark.parametrize("wrapped", [False, True])
-def test_file_search_status_survives_sse_transport(monkeypatch, wrapped):
+@pytest.mark.parametrize(
+    "frame",
+    [
+        {"type": "tool_call_manifest", "tool": "weather", "args": {"city": "Accra"}},
+        {"type": "computer_file", "filename": "a.txt", "url": "https://a.example/a"},
+        {"type": "status", "status": "cancelled"},
+        {"type": "error", "message": "failed"},
+        {"stream_type": "delegation", "chunk": {"type": "tool_call_manifest"}},
+        {"stream_type": "shell", "chunk": {"type": "computer_file"}},
+    ],
+)
+def test_reply_text_shaped_like_an_event_stays_text(frame):
+    stream = SynchronousInferenceStream(Mock())
+    text = json.dumps(frame)
+    event = stream._map_chunk_to_event({"type": "content", "content": text})
+    assert type(event) is ContentEvent
+    assert event.content == text
+
+
+@pytest.mark.parametrize("in_reply_text", [False, True])
+def test_file_search_status_survives_sse_transport(monkeypatch, in_reply_text):
     payloads = [
         {
             "type": "file_search_status",
@@ -452,8 +471,8 @@ def test_file_search_status_survives_sse_transport(monkeypatch, wrapped):
         )
     ]
     chunks = [
-        {"type": "content", "content": json.dumps(payload)} if wrapped else payload
-        for payload in payloads
+        {"type": "content", "content": json.dumps(p)} if in_reply_text else p
+        for p in payloads
     ]
     chunks.append({"type": "content", "content": "answer"})
     body = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
@@ -467,7 +486,11 @@ def test_file_search_status_survives_sse_transport(monkeypatch, wrapped):
         stream.setup(**{k: v for k, v in REQUEST.items() if k != "model"})
         events = list(stream.stream_events(model=MODEL))
     assert len(events) == 3
-    assert all(isinstance(event, FileSearchStatusEvent) for event in events[:2])
-    assert [event.to_dict() for event in events[:2]] == payloads
+    if in_reply_text:  # what a model writes is text, whatever it looks like
+        assert all(isinstance(event, ContentEvent) for event in events[:2])
+        assert [json.loads(event.content) for event in events[:2]] == payloads
+    else:
+        assert all(isinstance(event, FileSearchStatusEvent) for event in events[:2])
+        assert [event.to_dict() for event in events[:2]] == payloads
     assert isinstance(events[2], ContentEvent)
     assert events[2].content == "answer"

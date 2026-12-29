@@ -72,11 +72,11 @@ def test_run_identity_resolves_to_actual_owner(admission):
     h.receipt.assert_called_once_with(h.fresh, "user_owner")
 
 
-def test_direct_user_ticket_checks_quarantine(admission):
+def test_run_ticket_checks_quarantine(admission):
     h = admission
     h.receipt.return_value = "pending"
     with pytest.raises(HTTPException) as exc:
-        admit(h, ticket(sub="user_owner", type="sandbox_access"), mode="execute")
+        admit(h, ticket(sub="run_run_1", scopes=["execution"]), mode="execute")
     assert exc.value.status_code == 403
     h.tracked.assert_called_once_with("user_owner")
 
@@ -113,8 +113,9 @@ def test_denied_admission(admission, case):
     elif case == "bad_signature":
         token = jwt.encode(
             {
-                "sub": "user_owner",
-                "type": "sandbox_access",
+                "sub": "run_run_1",
+                "scopes": ["execution", "shell"],
+                "room": "thread_1",
                 "iat": int(time.time()),
                 "exp": int(time.time()) + 60,
             },
@@ -281,11 +282,14 @@ def test_sandbox_admission_never_falls_back_when_core_denies(
         asyncio.run(sandbox_client.admit_session("signed-ticket", mode="execute"))
 
 
-def test_direct_execution_remains_owner_only(admission):
-    result = admit(
-        admission, ticket(sub="user_owner", type="sandbox_access"), mode="execute"
-    )
-    assert result == {"owner_id": "user_owner"}
+def test_a_standalone_token_that_names_only_a_user_admits_nothing(admission):
+    """Code runs under a Run: Core signs no token of this kind and admits none."""
+    with pytest.raises(HTTPException) as exc:
+        admit(
+            admission, ticket(sub="user_owner", type="sandbox_access"), mode="execute"
+        )
+    assert exc.value.status_code == 403
+    admission.tracked.assert_not_called()
 
 
 def test_run_workspaces_persist_and_are_isolated(sandbox_client, tmp_path):

@@ -90,7 +90,7 @@ made tasks of [tasks.md](tasks.md), Phase 3, and are built since.*
 | V Secrets never leave, errors say nothing | Passes | INV-SBX-01 (allowlist), PI-14 (fixed words), INV-SBX-09 (the generated configuration selects an isolating runtime; GAP-21 closed), INV-SBX-10 (the computer shell gets the allowlist too) and INV-SBX-11 (the container holds only what the sandbox reads) enforced |
 | VI Outbound access policy-gated | Not applicable here | the sandbox has no network (principle IX); the outbound policy governs the platform's own fetches |
 | VII One published language | Passes | the WebSocket frames are unchanged |
-| VIII Invariants are executable | Passes | 19 of 19 invariants proved, 190 required mutants (the 179 of 2026-12-26 killed that day, the 11 of INV-SBX-17 and INV-SBX-18 on 2026-12-27). A release build's arguments are read from the workflows (FR-014, T054) |
+| VIII Invariants are executable | Passes | 20 of 20 invariants proved, 198 required mutants (the 179 of 2026-12-26 killed that day, the 11 of INV-SBX-17 and INV-SBX-18 on 2026-12-27, the 6 of INV-SBX-19 on 2026-12-29). A release build's arguments are read from the workflows (FR-014, T054) |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to 11, 14 and 15 and PI-14 hold as catalogued and the registered gaps are closed (a shell's limits, a client that does not read, uploads: T046, T047, T051). Hardening still open: the two `unconfined` profiles (T024) |
 
 Version 1.6.0 adds two rules to IX: the computer shell's commands run in the same sandbox, with no

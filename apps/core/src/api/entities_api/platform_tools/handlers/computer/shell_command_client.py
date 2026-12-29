@@ -6,10 +6,10 @@ WebSocket client that drives the sandbox shell from the orchestration layer.
 
 Changes in this version
 ────────────────────────
-* computer_file events are no longer silently dropped.  They are serialised
-  back to JSON and yielded as typed chunks so shell_execution_mixin.py can
-  detect them, resolve signed URLs, and surface download links — exactly
-  mirroring how code_interpreter_mixin.py handles code_interpreter_file events.
+* computer_file events are no longer silently dropped.  They are yielded as
+  SandboxFile items so shell_execution_mixin.py can surface download links.
+  The terminal's text is yielded as str: the two are told apart by type, never
+  by what the text says.
 
 * harvest_files action support: send_harvest() sends the explicit harvest
   trigger to the sandbox and drains until the companion command_complete (the
@@ -23,7 +23,7 @@ import asyncio
 import json
 import logging
 import os
-from typing import AsyncGenerator, List
+from typing import AsyncGenerator, List, Union
 
 import websockets
 from dotenv import load_dotenv
@@ -34,6 +34,15 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("ShellClient")
 
 SHELL_SERVER_URL = os.getenv("SHELL_SERVER_URL", "ws://localhost:8000/ws/computer")
+
+
+class SandboxFile(dict):
+    """A file that the sandbox announced, in a frame of its own.
+
+    The terminal's text is ``str``, and a command chooses every character of it, the sandbox's
+    echo of the command included. So a file is told from text by its type and by nothing that
+    the text says.
+    """
 
 
 class ShellClient:
@@ -75,16 +84,16 @@ class ShellClient:
 
     # ── Drain helpers ─────────────────────────────────────────────────────────
 
-    async def _drain_until_complete(self) -> AsyncGenerator[str, None]:
+    async def _drain_until_complete(
+        self,
+    ) -> AsyncGenerator[Union[str, SandboxFile], None]:
         """
         Yield chunks until a command_complete message is received.
 
         Three chunk types are forwarded to the caller:
 
-        1. shell_output / shell_error  — raw text, yielded as-is.
-        2. computer_file               — yielded as a JSON string with a
-                                         "type": "computer_file" discriminator
-                                         so the mixin can detect and process it.
+        1. shell_output / shell_error  — raw text, yielded as str.
+        2. computer_file               — yielded as a SandboxFile, never as text.
         3. command_complete            — signals end of this command; return.
 
         Everything else (pong, unknown) is silently consumed here.
@@ -101,13 +110,8 @@ class ShellClient:
                     yield content
 
             elif msg_type == "computer_file":
-                # Pass through as a typed JSON string.
-                # The plain AsyncGenerator[str, None] interface is preserved —
-                # the mixin detects these by attempting json.loads and checking
-                # for the "computer_file" type key, exactly as code_interpreter
-                # mixin does for "code_interpreter_file".
                 logger.info("computer_file received")
-                yield json.dumps({"type": "computer_file", **data})
+                yield SandboxFile(data)
 
             elif msg_type == "command_complete":
                 logger.info("command_complete received")
@@ -121,7 +125,9 @@ class ShellClient:
 
     # ── Command streaming ─────────────────────────────────────────────────────
 
-    async def _stream(self, commands: List[str]) -> AsyncGenerator[str, None]:
+    async def _stream(
+        self, commands: List[str]
+    ) -> AsyncGenerator[Union[str, SandboxFile], None]:
         """
         Executes commands sequentially, yielding output chunks as they arrive.
 
@@ -159,7 +165,7 @@ class ShellClient:
 
     # ── Harvest trigger ───────────────────────────────────────────────────────
 
-    async def harvest_files(self) -> AsyncGenerator[str, None]:
+    async def harvest_files(self) -> AsyncGenerator[Union[str, SandboxFile], None]:
         """
         Sends {"action": "harvest_files"} to the sandbox and drains the
         resulting computer_file events until command_complete.
@@ -180,15 +186,18 @@ class ShellClient:
 
     # ── Public API ────────────────────────────────────────────────────────────
 
-    def stream(self, commands: List[str]) -> AsyncGenerator[str, None]:
+    def stream(
+        self, commands: List[str]
+    ) -> AsyncGenerator[Union[str, SandboxFile], None]:
         """Primary public interface — returns an async generator of output chunks."""
         return self._stream(commands)
 
     async def execute(self, commands: List[str]) -> str:
-        """Convenience wrapper — collects all output into a single string."""
+        """Convenience wrapper — collects the terminal's text into a single string."""
         buf = ""
         async for chunk in self._stream(commands):
-            buf += chunk
+            if isinstance(chunk, str):
+                buf += chunk
         return buf
 
 
@@ -200,15 +209,15 @@ async def run_commands(
     room: str,
     token: str,
     elevated: bool = False,
-) -> AsyncGenerator[str, None]:
+) -> AsyncGenerator[Union[str, SandboxFile], None]:
     """
     Async generator: open a client, stream all commands, trigger a final
     harvest, then close cleanly.
 
     The harvest step runs after all commands complete so any files written
     during the session are captured before the WebSocket closes.  Files are
-    yielded as computer_file JSON chunks alongside normal text output — the
-    mixin downstream distinguishes them by type.
+    yielded as SandboxFile items alongside the text — the mixin downstream
+    distinguishes them by type.
     """
     async with ShellClient(SHELL_SERVER_URL, room, token, elevated) as client:
         # Execute all commands, forwarding output + any mid-session file events
@@ -227,12 +236,13 @@ def run_commands_sync(
     token: str,
     elevated: bool = False,
 ) -> str:
-    """Blocking wrapper for sync call-sites."""
+    """Blocking wrapper for sync call-sites: the terminal's text."""
 
     async def _collect() -> str:
         buf = ""
         async for chunk in run_commands(commands, room, token, elevated):
-            buf += chunk
+            if isinstance(chunk, str):
+                buf += chunk
         return buf
 
     return asyncio.run(_collect())
