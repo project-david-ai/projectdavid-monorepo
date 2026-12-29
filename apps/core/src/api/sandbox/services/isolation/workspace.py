@@ -141,20 +141,22 @@ def tree_usage(path: str, *, limit_bytes: int | None = None) -> int:
     return total
 
 
-def sweep_stale_executions(
+def sweep_execution_dirs(
     base_dir: str, *, max_age_seconds: float = 600.0, now: float | None = None
-) -> int:
-    """Remove ``execution-*`` workspaces that a finished request left behind.
+) -> tuple[int, int]:
+    """Remove ``execution-*`` workspaces older than ``max_age_seconds``.
 
-    The caller must only run this while the sandbox is idle.
+    Returns ``(removed, failed)`` without raising or logging paths, so callers
+    can emit sanitised counts. The caller must only run this while idle.
     """
     cutoff = (time.time() if now is None else now) - max_age_seconds
     removed = 0
+    failed = 0
     try:
         with os.scandir(base_dir) as listing:
             owners = list(listing)
     except OSError:
-        return 0
+        return 0, 0
     for owner in owners:
         if len(owner.name) != 64 or not owner.is_dir(follow_symlinks=False):
             continue
@@ -174,4 +176,16 @@ def sweep_stale_executions(
                 continue
             if remove_tree(entry.path):
                 removed += 1
-    return removed
+            else:
+                failed += 1
+    return removed, failed
+
+
+def sweep_stale_executions(
+    base_dir: str, *, max_age_seconds: float = 600.0, now: float | None = None
+) -> int:
+    """Remove ``execution-*`` workspaces that a finished request left behind.
+
+    The caller must only run this while the sandbox is idle.
+    """
+    return sweep_execution_dirs(base_dir, max_age_seconds=max_age_seconds, now=now)[0]
