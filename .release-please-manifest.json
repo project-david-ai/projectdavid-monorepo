@@ -2,7 +2,7 @@
   "packages/orm": "1.29.0",
   "packages/common": "0.86.0",
   "packages/services": "1.6.0",
-  "packages/sdk": "1.132.0",
-  "packages/platform": "1.61.2",
-  "apps/core": "1.95.3"
+  "packages/sdk": "1.133.0",
+  "packages/platform": "1.62.0",
+  "apps/core": "1.96.0"
 }

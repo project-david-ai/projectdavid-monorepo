@@ -30,6 +30,23 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.96.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.95.3...core-v1.96.0) (2026-12-29)
+
+
+### Features
+
+* memory across sessions, billed sandbox time, tool and isolation fixes ([06d33a6](https://github.com/project-david-ai/projectdavid-monorepo/commit/06d33a6ddb51d032a2dd56ee5e333f169261cd95))
+
+
+### Bug Fixes
+
+* **core:** drop duplicate shell file yield and rename LOG in research turn test ([d334207](https://github.com/project-david-ai/projectdavid-monorepo/commit/d334207251c7d9cb404ad5f3ba7903ea34a8f603))
+* **core:** keep every GPT-OSS reasoning envelope out of the reply ([c7f82f9](https://github.com/project-david-ai/projectdavid-monorepo/commit/c7f82f924d1b176302a969cc5f1b1f83bd17ec8f))
+* **core:** keep GPT-OSS reasoning out of replies, update two libraries, prune old release images ([4e00112](https://github.com/project-david-ai/projectdavid-monorepo/commit/4e0011256df3a71512b70f6b7836f94172d680e9))
+* **core:** remove a temporary metadata chain whose jump matches something ([569afed](https://github.com/project-david-ai/projectdavid-monorepo/commit/569afed718591b293586ce6857738219df941e68))
+* **core:** remove a temporary metadata chain whose jump matches something ([c17e847](https://github.com/project-david-ai/projectdavid-monorepo/commit/c17e847c287a91b72e2df733bd41e020c7f70716))
+* **core:** update python-multipart and urllib3 in the API image ([a4411cc](https://github.com/project-david-ai/projectdavid-monorepo/commit/a4411cc734636712d7c9ce8ede8ef0b66e66d22e))
+
 ## [1.95.3](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.95.2...core-v1.95.3) (2026-12-29)
 
 
