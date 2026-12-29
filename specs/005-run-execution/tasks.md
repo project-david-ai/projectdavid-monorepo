@@ -443,3 +443,17 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
 
 **Checkpoint (2026-12-26)**: nothing of this phase is built. The catalogue has 17 invariants, 77 test
 functions and 210 required mutants for this context, and one open gap (GAP-53).
+
+## A managed Run's sampling values (2026-12-29)
+
+- [X] T084 MEDIUM [US1] GAP-243: a Run on a managed model records the Assistant's `temperature` and
+  `top_p`, which no call to that model sends (`services/run_settings.py`), and an owner who tunes them
+  sees no effect and no refusal. Done when: the Run records what its models are asked with on a managed
+  model too (FR-020), either none or the values sent. Verified: found by an end-to-end run of local DEV.
+  [done 2026-12-29: the maintainer chose to send the values. A managed model says in the registry
+  whether it takes them (`clients/bedrock_models.py::sampling`: GPT-OSS and Qwen; not Kimi or Ergo),
+  the workers give the transport what the Run records (`services/run_settings.py::managed_sampling`),
+  and the read model writes 1, the model's own default, where a Run records none; INV-RUN-14,
+  `test_run_execution.py`, `test_inference_accounting.py`, `test_managed_hold.py`, M-RUN14-12 to
+  M-RUN14-21. No live provider call was made: that the models take the values rests on Amazon
+  Bedrock's documentation.]

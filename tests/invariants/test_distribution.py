@@ -420,3 +420,33 @@ def test_configure_leaves_env_for_its_owner(tmp_path, common_umask, monkeypatch)
     start_orchestration.configure(set_var=["HF_TOKEN=hf_y"], interactive=False)
 
     assert _mode(env) == 0o600 and dotenv_values(env)["HF_TOKEN"] == "hf_y"
+
+
+# --- INV-DST-05: a runtime on Linux can store files ---------------------------------------------
+
+
+@pytest.mark.invariant("INV-DST-05")
+@pytest.mark.skipif(not hasattr(os, "chown"), reason="POSIX ownership")
+def test_the_share_that_samba_writes_is_handed_to_its_user_or_named(tmp_path, monkeypatch, caplog):
+    share = tmp_path / "shared_data"
+    share.mkdir(mode=0o755)
+    owner = share.stat()
+    handed = []
+    monkeypatch.setattr(start_orchestration._platform, "system", lambda: "Linux")
+    monkeypatch.setattr(os, "chown", lambda *args: handed.append(args))
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    monkeypatch.setenv("SAMBA_USERID", str(owner.st_uid + 1))
+    monkeypatch.setenv("SAMBA_GROUPID", str(owner.st_gid + 1))
+    instance = Orchestrator.__new__(Orchestrator)
+    instance.log = logging.getLogger(__name__)
+
+    # empty and ours to give: the Samba user gets it
+    instance._hand_share_to_samba(share)
+    assert handed == [(share, owner.st_uid + 1, owner.st_gid + 1)]
+    assert "uploads will fail" not in caplog.text
+
+    # holding files, it is left as it is, and the command that fixes it is named
+    (share / "upload").write_text("x")
+    instance._hand_share_to_samba(share)
+    assert len(handed) == 1
+    assert f"sudo chown -R {owner.st_uid + 1}:{owner.st_gid + 1}" in caplog.text

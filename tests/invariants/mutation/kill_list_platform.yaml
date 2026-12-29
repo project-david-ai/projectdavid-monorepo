@@ -418,3 +418,12 @@ mutants:
         replace: "\"sqlalchemy==2.0.40\""
     tests: [test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs]
     rationale: "The inference worker reads the API's database with a release the API does not use."
+
+  - id: M-DST05-01
+    invariant: INV-DST-05
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "                os.chown(share, uid, gid)\n                return\n"
+        replace: "                return\n"
+    tests: ["test_distribution.py::test_the_share_that_samba_writes_is_handed_to_its_user_or_named"]
+    rationale: A root run leaves the file share where Samba cannot write it.

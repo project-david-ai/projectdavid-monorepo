@@ -5638,3 +5638,70 @@ gaps:
       Closed 2026-12-27, found by a run of the whole stack; dev at 751d308 behaves the same.
     regression_tests:
       - test_run_execution.py::test_the_provider_stream_that_a_cancel_cuts_is_closed_once
+
+  - id: GAP-241
+    severity: medium
+    status: closed
+    title: The local billing setup left Core unable to reach the billing service
+    invariants: [INV-INF-30]
+    observed:
+      - packages/platform/projectdavid_platform/billing_provisioning.py::_build_core_billing_overlay
+    impact: >-
+      Core calls the billing service over HTTPS only, but `provision-billing` pointed it at
+      https://platform.local without the authority that certifies that name, so on a new local
+      install every managed model call, stored file and billed tool was refused as unavailable. It
+      also kept the example's admin key path, which names no file.
+    remediation: Give Core the authority that certifies the address the overlay names.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-28: the overlay mounts the folder that the Portal writes its local authority
+      into and sets INTERNAL_TLS_CA_FILE in the API and the ingestion worker, mounts a provider
+      key that the operator names, creates the platform tool bridge's files and replaces an admin
+      key path that names no file. Checked end to end on a new install with a stand-in for Bedrock.
+    regression_tests:
+      - test_managed_bridge_policy.py::test_provisioning_gives_core_the_authority_of_the_billing_address
+
+  - id: GAP-242
+    severity: low
+    status: closed
+    title: A runtime brought up as root on Linux refused every file upload
+    invariants: [INV-DST-05]
+    observed:
+      - packages/platform/projectdavid_platform/start_orchestration.py::_configure_shared_path
+    impact: >-
+      `pdavid --mode up` made the file share's folder as the running user, and Samba writes it as
+      SAMBA_USERID (1000). Run as root, or as another user id, the dev stack failed every upload
+      with an unexplained error.
+    remediation: Hand the folder to Samba's user, or say how.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-28, found by an end-to-end run: a folder that is still empty is handed over
+      when the CLI runs as root; otherwise the CLI names it with the command that fixes it.
+    regression_tests:
+      - test_distribution.py::test_the_share_that_samba_writes_is_handed_to_its_user_or_named
+
+  - id: GAP-243
+    severity: medium
+    status: closed
+    title: A Run on a managed model records sampling settings that it never sends
+    invariants: [INV-RUN-14]
+    observed:
+      - apps/core/src/api/entities_api/services/run_settings.py::run_settings
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion
+    impact: >-
+      A managed model takes no sampling settings: the transport drops the temperature and the
+      managed workers send neither temperature nor top_p. A request that sets one is refused, but
+      the Assistant's stored values are copied onto the Run, so the Run states values that no
+      call carried, and an owner who tunes them sees no effect and no refusal. Found by an
+      end-to-end run of local DEV on 2026-12-29.
+    remediation: >-
+      Record none on a managed model's Run and say where an Assistant is configured that the
+      model takes none, or send the values and stop refusing them.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-29: the values are sent to the managed models that take them (GPT-OSS and Qwen,
+      from 0 to 1) and stay refused on the ones that set their own (Kimi and Ergo), whose Runs
+      record none.
+    regression_tests:
+      - test_run_execution.py::test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends
+      - test_inference_accounting.py::test_a_managed_call_carries_the_runs_sampling_where_its_model_takes_it

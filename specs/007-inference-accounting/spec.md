@@ -548,9 +548,12 @@ that it is not met, the task it names closes the difference.
   deployment: independent 256-bit secrets in files that only their owner can read, never rotated or
   replaced by a later run; the shipped policy (FR-020), or the one that is already there; and a Compose
   overlay that mounts the secrets read-only into the API (the storage secret into the ingestion worker
-  too) and turns the billing transports on, over plain HTTP on the private Compose network, which is for
-  local development only. It MUST NOT turn managed routing on. Proof:
-  `packages/platform/tests/test_billing_provisioning.py`. Invariant: INV-INF-29.
+  too) and turns the billing transports on, over HTTPS to the billing service's local address. The
+  overlay MUST give Core the certificate authority of that address (`INTERNAL_TLS_CA_FILE`, from the
+  folder into which the service's local setup writes it). It MAY mount a provider key that the operator
+  names, read-only into the API alone, and with `--platform-tools` MAY create the tool bridge's secret
+  and a placeholder policy, never replacing them. It MUST NOT turn managed routing on. Proof:
+  `packages/platform/tests/test_billing_provisioning.py`. Invariants: INV-INF-29, INV-INF-30.
 - **FR-033** (bounded clients): Core MUST keep a bounded number of provider clients whatever keys
   callers send, MUST take an `api_key` of at most 16,384 bytes, and MUST NOT go on holding the key of a
   revoked provider key or an erased account in a client. Met since 2026-12-26 (GAP-170): a client is

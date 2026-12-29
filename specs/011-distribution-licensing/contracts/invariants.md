@@ -11,10 +11,10 @@ Aggregates: License, Runtime.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 4 | 0 | 0 | 4 |
-| **all** | 4 | 0 | 0 | 4 |
+| aggregate | 5 | 0 | 0 | 5 |
+| **all** | 5 | 0 | 0 | 5 |
 
-14 test functions prove them, 0 open gaps touch them (3 closed) and 20 mutants are required to be killed.
+15 test functions prove them, 0 open gaps touch them (4 closed) and 21 mutants are required to be killed.
 
 ## Verify
 
@@ -64,6 +64,15 @@ Every address in a runtime that the platform package generates or upgrades parse
 - Closed gaps: GAP-216 (high)
 - Mutants: M-DST04-01 to M-DST04-03
 
+### INV-DST-05: aggregate Runtime, enforced
+
+A runtime that the platform package brings up on Linux can store files: the share that Samba writes as its own user is handed to that user while it is empty when the CLI runs as root, and one that the user cannot write is otherwise named with the command that fixes it.
+
+- Code: `packages/platform/projectdavid_platform/start_orchestration.py::_hand_share_to_samba`
+- Tests: `test_distribution.py`: `test_the_share_that_samba_writes_is_handed_to_its_user_or_named`
+- Closed gaps: GAP-242 (low)
+- Mutants: M-DST05-01
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -77,6 +86,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-08 | medium | INV-DST-02 | The license trust anchor and the grace period can be replaced locally | Closed 2026-12-12: the trust anchor is the constant in license_validator.py and nothing at run time replaces it (the environment variable is no longer read), so a key rotation ships as a release. The grace marker is read by one helper and gives no grace when it cannot be read, holds a time without a time zone, or is dated more than a day ahead of the clock (the tolerance, GRACE_CLOCK_SKEW, covers a clock set to the wrong time zone and corrected later; inside it the age is never negative). The result is then missing, not a crash. The same change refuses a signed license whose expiry has no time zone (side finding, 011 T007). Not closed, and not closable offline, is the third route the remediation text hints at: deleting the marker starts the period again, because nothing outside the machine remembers it ("tie the grace period to signed state" would need the license issuer to take part). | `test_distribution.py::test_runtime_configuration_cannot_replace_the_license_trust_anchor`, `test_distribution.py::test_a_grace_marker_dated_in_the_future_is_no_grace`, `test_distribution.py::test_a_clock_corrected_by_hours_does_not_end_the_grace_period`, `test_distribution.py::test_a_grace_marker_in_the_past_counts_the_period_from_its_date`, `test_distribution.py::test_a_grace_marker_that_cannot_be_read_is_no_grace`, `test_distribution.py::test_a_grace_marker_that_is_not_a_file_is_no_grace` |
 | GAP-216 | high | INV-DST-04 | A new installation was given an address of its API that no client could parse | Closed 2026-12-26 (spec 011 T016): the default and the compose files name http://api:9000, and pdavid replaces the spaced value in a .env it generated. It reaches a deployment with the next release of the platform package. | `test_distribution.py::test_every_address_in_a_generated_runtime_works`, `test_distribution.py::test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote` |
 | GAP-217 | medium | INV-DST-03 | The generated .env was readable by other users and its secrets were printed | Closed 2026-12-26 (spec 011 T017): pdavid writes .env with mode 0600, makes a generated one that others could read so at the next start or configure, names an operator's own, and its summary says only whether a value is set. It reaches a deployment with the next release of the platform package. | `test_distribution.py::test_the_first_run_writes_env_for_its_owner_and_prints_no_secret`, `test_distribution.py::test_an_env_that_an_earlier_release_wrote_is_made_its_owners`, `test_distribution.py::test_configure_leaves_env_for_its_owner` |
+| GAP-242 | low | INV-DST-05 | A runtime brought up as root on Linux refused every file upload | Closed 2026-12-28, found by an end-to-end run: a folder that is still empty is handed over when the CLI runs as root; otherwise the CLI names it with the command that fixes it. | `test_distribution.py::test_the_share_that_samba_writes_is_handed_to_its_user_or_named` |
 
 ## Required mutants
 
@@ -104,3 +114,4 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-DST03-02 | INV-DST-03 | `packages/platform/projectdavid_platform/start_orchestration.py` | An installation that an earlier release made stays readable by others. | `test_an_env_that_an_earlier_release_wrote_is_made_its_owners` |
 | M-DST03-03 | INV-DST-03 | `packages/platform/projectdavid_platform/start_orchestration.py` | The first run prints the database password and the API keys into the terminal and the logs. | `test_the_first_run_writes_env_for_its_owner_and_prints_no_secret` |
 | M-DST03-04 | INV-DST-03 | `packages/platform/projectdavid_platform/start_orchestration.py` | Configuring a runtime leaves its secrets readable by others. | `test_configure_leaves_env_for_its_owner` |
+| M-DST05-01 | INV-DST-05 | `packages/platform/projectdavid_platform/start_orchestration.py` | A root run leaves the file share where Samba cannot write it. | `test_the_share_that_samba_writes_is_handed_to_its_user_or_named` |

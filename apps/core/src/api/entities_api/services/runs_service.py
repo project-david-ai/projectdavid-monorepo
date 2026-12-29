@@ -158,8 +158,10 @@ class RunService:
             # Legacy Run.usage is not authoritative. Only authenticated
             # detailed retrieval attaches an aggregate from the attempt ledger.
             usage=None,
-            temperature=r.temperature if r.temperature is not None else 0.7,
-            top_p=r.top_p if r.top_p is not None else 0.9,
+            # A Run that records none leaves its model its own default, which the SDKs
+            # write as 1.
+            temperature=r.temperature if r.temperature is not None else 1.0,
+            top_p=r.top_p if r.top_p is not None else 1.0,
             tool_resources=self._ensure_dict(r.tool_resources),
         )
 

@@ -879,6 +879,30 @@ def test_a_run_sends_the_other_managed_models_no_effort_of_a_callers(
     assert seen.calls[0].get("reasoning_effort") == sent
 
 
+@pytest.mark.invariant("INV-RUN-14")
+@pytest.mark.parametrize(
+    "model,sent",
+    [(QWEN, (0.3, 0.5)), (GPT_OSS, (0.3, 0.5)), (KIMI, (None, None)), (ERGO, (None, None))],
+)
+def test_a_managed_call_carries_the_runs_sampling_where_its_model_takes_it(
+    db, make, monkeypatch, tmp_path, model, sent
+):
+    """The managed transport dropped every temperature and refused top_p, so neither an
+    Assistant's nor a Run's reached a managed model."""
+    made = replies.condensing._bundle
+
+    def bundle(*args, **kwargs):
+        own = made(*args, **kwargs)
+        own.run.temperature, own.run.top_p = 0.3, 0.5
+        return own
+
+    monkeypatch.setattr(replies.condensing, "_bundle", bundle)
+
+    seen = _managed_run(db, make, monkeypatch, tmp_path, model=model)
+
+    assert (seen.calls[0].get("temperature"), seen.calls[0].get("top_p")) == sent
+
+
 @pytest.mark.invariant("INV-INF-22")
 def test_an_effort_that_a_runs_model_does_not_take_is_refused_before_anything(
     db, make, monkeypatch, tmp_path

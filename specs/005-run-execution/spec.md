@@ -83,6 +83,9 @@ does_not_block or resume or admission or server_assigned or effective_model"`.
 8. (from dev at e0e16e4) **Given** an explicit reasoning effort that the run's model does not
    support, **When** the run is requested, **Then** admission answers 422; **Given** an Assistant's
    default that it does not support, **Then** the run records none (FR-020).
+9. (2026-12-29) **Given** an Assistant with a `temperature` of 0.4, **When** its run is on a managed
+   model that takes it, **Then** the run records 0.4 and its model calls carry it; **When** the model
+   sets its own, **Then** the run records none and no call carries one (FR-020).
 
 ---
 
@@ -625,16 +628,20 @@ invariant of this context covers the story.
   call is the request's, else the run's, else the Assistant's, else the model's default
   ([004](../004-agent-configuration/spec.md), story 4). Every other setting of a run request MUST be
   applied to the run's model calls and tools, or refused with 422, and the run MUST record what its models
-  are asked with: `temperature` (0 to 2) and `top_p` (0 to 1) replace the Assistant's for the run (refused
-  on a managed model, which takes none); `max_completion_tokens` caps the completion of each model call of
+  are asked with: `temperature` (0 to 2) and `top_p` (0 to 1) replace the Assistant's for the run. On a
+  managed model (since 2026-12-29) GPT-OSS and the Qwen models take both, from 0 to 1, the range that
+  Amazon Bedrock documents, and a request above it is refused; Kimi and Ergo set their own, so a request
+  that names either is refused. An Assistant's untouched 1 leaves a managed model its own default, its
+  value above the model's range is held to it, and the run records what the calls send, none where they
+  send none; `max_completion_tokens` caps the completion of each model call of
   the run and of its research workers; `tool_resources.file_search` names the vector stores that file
   search searches, `{}` none; `tool_choice` `auto`, `response_format` `text` or `auto` and
   `truncation_strategy` `auto` keep what Core does, and another value is refused, as is
   `max_prompt_tokens` and another tool resource. A value that the released SDKs send by themselves
   (`temperature` 1.0, `top_p` 1.0, `tool_choice` `none`, `max_completion_tokens` 1000,
   `max_prompt_tokens` 500) is read as not set; `parallel_tool_calls` is what Core does, `true`, whatever
-  is sent. Invariant: INV-RUN-14 (met since 2026-12-27). The SDK of this repository no longer sends such
-  values.
+  is sent. Invariant: INV-RUN-14 (met since 2026-12-27; on a managed model since 2026-12-29, GAP-243
+  closed). The SDK of this repository no longer sends such values.
 - **FR-021** (a client's tool call, from dev at e0e16e4): For a call of a client's function that the
   Assistant declares, the engine MUST record one Action, send one `tool_call_manifest` frame, set the run
   to `action_required` and end the stream. A call of a function that is not declared is answered with an

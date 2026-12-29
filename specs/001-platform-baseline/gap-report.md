@@ -100,14 +100,14 @@ work: INV-COD-55 new, INV-COD-12, INV-COD-13 and INV-COD-41 restated, amendment 
 decides nothing: INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 restated, amendment 8.0.0), 2026-12-26 (the
 platform runs no test before a coding Run ends: INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and
 INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended before its release) |
-**Constitution**: v8.0.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (298 invariants, 211 gaps: 3 open, 208 closed)
+**Constitution**: v8.1.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (300 invariants, 214 gaps: 3 open, 211 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 3649 required mutants is killed by the suite. The
+enforced in code, and each of its 3661 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -157,11 +157,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
-- **113 medium** and **34 low**, all closed but three medium: GAP-223, on a versioned bucket a file
+- **115 medium** and **35 low**, all closed but three medium: GAP-223, on a versioned bucket a file
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
-  completed on its model's word). The others were closed (GAP-126 on 2026-12-24, GAP-80 to GAP-94,
+  completed on its model's word). The others were closed (GAP-243 on 2026-12-29, GAP-126 on 2026-12-24, GAP-80 to GAP-94,
   GAP-98 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to GAP-123, GAP-125 and GAP-127 on
   2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and GAP-75 to GAP-79 on 2026-12-22, GAP-68 to
   GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47
@@ -4092,6 +4092,25 @@ of the turn closes it too. A generator that is being closed cannot be closed aga
 Core logged an unretrieved error for each such cancel, and when the collection came first the scope
 counted its own cleanup as failed. A tracked stream is now closed by one of the two at a time.
 
+## What a new local install with billing showed (closed on 2026-12-28)
+
+A new install was brought up with billing switched on and run end to end with the billing service,
+with a stand-in for the model provider.
+
+### GAP-241: the local billing setup left Core unable to reach the billing service (medium, closed)
+
+Core calls the billing service over HTTPS only, but `provision-billing` pointed it at
+`https://platform.local` without the certificate authority of that name, so every managed model call,
+stored file and billed tool was refused as unavailable. It also kept the example's admin key path,
+which names no file. The overlay now gives Core the authority (`INTERNAL_TLS_CA_FILE`), mounts a
+provider key that the operator names and creates the tool bridge's files (INV-INF-30).
+
+### GAP-242: a runtime brought up as root on Linux refused every file upload (low, closed)
+
+The CLI made the file share as the running user, while Samba writes it as `SAMBA_USERID`. An empty
+share is now handed to that user when the CLI runs as root, and an unwritable one is named with the
+command that fixes it (INV-DST-05).
+
 ## Training application gaps (closed on 2026-12-26)
 
 ### GAP-210: a dataset could name another tenant's file (critical, closed)
@@ -4175,6 +4194,27 @@ counted its own cleanup as failed. A tracked stream is now closed by one of the 
 - **Guard**: M-TRN07-01 to M-TRN07-10.
 - **What it does not do**: copies made by earlier releases (the `datasets` directory of the
   Hugging Face cache, `/tmp/outputs` in the worker) are removed by the operator.
+
+## What an end-to-end run of local DEV showed (closed on 2026-12-29)
+
+### GAP-243: a Run on a managed model records sampling settings that it never sends (medium, closed)
+
+The managed transport dropped every `temperature` and refused `top_p`, and the managed workers sent
+neither, yet the Run of a managed model recorded the Assistant's two values, and a request that set one
+was refused: an owner who tuned them saw no effect and no refusal (INV-RUN-14, FR-020 of spec 005).
+
+- **Fix**: the values are sent to the managed models that take them. GPT-OSS and the Qwen models take
+  both, from 0 to 1, the range that Amazon Bedrock documents (`clients/bedrock_models.py::sampling`);
+  Kimi fixes its own and Ergo is reported to accept its defaults only, so a request that names either
+  is still refused and their Runs record none. An Assistant's untouched 1 leaves a managed model its
+  own default. The read model writes 1 where a Run records none.
+- **Proof**: `test_run_execution.py::test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends`
+  and `::test_a_managed_model_that_takes_sampling_records_the_runs`,
+  `test_inference_accounting.py::test_a_managed_call_carries_the_runs_sampling_where_its_model_takes_it`,
+  `test_managed_hold.py::test_the_managed_transport_sends_only_sampling_that_its_model_takes`.
+- **Guard**: M-RUN14-12 to M-RUN14-21.
+- **What it does not do**: no live provider call was made, so that GPT-OSS and Qwen take the values
+  rests on Amazon Bedrock's documentation. The compatible routes of spec 016 still send none (D7).
 
 ## Other observations (not invariant violations)
 

@@ -11,11 +11,11 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 29 | 0 | 0 | 29 |
+| aggregate | 30 | 0 | 0 | 30 |
 | process | 3 | 0 | 0 | 3 |
-| **all** | 32 | 0 | 0 | 32 |
+| **all** | 33 | 0 | 0 | 33 |
 
-132 test functions prove them, 0 open gaps touch them (20 closed) and 245 mutants are required to be killed.
+133 test functions prove them, 0 open gaps touch them (21 closed) and 246 mutants are required to be killed.
 
 ## Verify
 
@@ -298,6 +298,15 @@ The local billing bridge that `pdavid provision-billing` sets up keeps two indep
 - Tests: `test_managed_bridge_policy.py`: `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on`
 - Mutants: M-INF29-01, M-INF29-02
 
+### INV-INF-30: aggregate Credential, enforced
+
+Where the local billing setup points Core at the billing service's HTTPS address, it gives Core the certificate authority that certifies it, and a provider key that the operator names is mounted read-only into the API alone and kept on a later run.
+
+- Code: `packages/platform/projectdavid_platform/billing_provisioning.py::provision_local_billing`, `packages/platform/projectdavid_platform/billing_provisioning.py::_build_core_billing_overlay`
+- Tests: `test_managed_bridge_policy.py`: `test_provisioning_gives_core_the_authority_of_the_billing_address`
+- Closed gaps: GAP-241 (medium)
+- Mutants: M-INF30-01
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -339,6 +348,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-176 | low | INV-INF-16 | Kimi was sent high where a caller of Anthropic's dialect asked for xhigh or max | Closed 2026-12-27 (spec 007 T035): the dialect keeps the level that was asked for, and the model's check steps it down to high only where the model does not list it. | `test_openai_compat.py::test_a_model_that_takes_the_highest_efforts_is_sent_them` |
 | GAP-178 | low | INV-INF-20 | Owners could not read the usage that they were charged for | Closed 2026-12-27 (spec 007 T037): the usage routes and a Run's usage answer where INFERENCE_USAGE_PERSISTENCE=1 or the managed transport is on. | `test_inference_accounting.py::test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch` |
 | GAP-179 | low | INV-INF-24 | A vision request's images were decoded on the event loop | Closed 2026-12-27 (spec 007 T038): the managed transport checks a vision request's images in a worker thread before it claims the attempt. | `test_inference_accounting.py::test_a_runs_images_are_checked_off_the_event_loop_before_the_claim` |
+| GAP-241 | medium | INV-INF-30 | The local billing setup left Core unable to reach the billing service | Closed 2026-12-28: the overlay mounts the folder that the Portal writes its local authority into and sets INTERNAL_TLS_CA_FILE in the API and the ingestion worker, mounts a provider key that the operator names, creates the platform tool bridge's files and replaces an admin key path that names no file. Checked end to end on a new install with a stand-in for Bedrock. | `test_managed_bridge_policy.py::test_provisioning_gives_core_the_authority_of_the_billing_address` |
 
 ## Required mutants
 
@@ -544,6 +554,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-INF28-02 | INV-INF-28 | `apps/core/src/api/entities_api/clients/managed_billing_bridge.py` | The bridge's secret is printed with the object. | `test_the_billing_service_is_asked_once_with_the_secret_and_no_proxy_or_redirect` |
 | M-INF29-01 | INV-INF-29 | `packages/platform/projectdavid_platform/billing_provisioning.py` | A later run replaces the bridge's secrets. | `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on` |
 | M-INF29-02 | INV-INF-29 | `packages/platform/projectdavid_platform/billing_provisioning.py` | Local provisioning turns managed routing on. | `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on` |
+| M-INF30-01 | INV-INF-30 | `packages/platform/projectdavid_platform/billing_provisioning.py` | Core is pointed at the billing service without the authority of its address. | `test_provisioning_gives_core_the_authority_of_the_billing_address` |
 | M-INF16-70 | INV-INF-16 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | Kimi is sent high where its caller asked for xhigh or max. | `test_a_model_that_takes_the_highest_efforts_is_sent_them` |
 | M-INF24-70 | INV-INF-24 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Large images are decoded on the event loop and hold up every other request. | `test_a_runs_images_are_checked_off_the_event_loop_before_the_claim` |
 | M-INF20-70 | INV-INF-20 | `apps/core/src/api/entities_api/clients/inference_accounting_context.py` | An owner is charged for calls that the usage routes then refuse to show. | `test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch` |

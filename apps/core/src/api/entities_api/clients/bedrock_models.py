@@ -12,6 +12,10 @@ MAX_STOP_SEQUENCES = 4
 # Platform default for models with configurable reasoning_effort.
 # Deliberately independent of upstream provider defaults (e.g. Bedrock's "max").
 DEFAULT_REASONING_EFFORT = "low"
+# The sampling a call to a model that takes it may carry, and the range that Amazon Bedrock
+# documents for the two.
+SAMPLING_SETTINGS = ("temperature", "top_p")
+SAMPLING_RANGE = (0.0, 1.0)
 
 
 @dataclass(frozen=True)
@@ -50,6 +54,10 @@ class BedrockModel:
     # Verified support for explicit Bedrock Chat Completions prompt caching
     # (`prompt_cache_options` and text-block `prompt_cache_breakpoint`).
     prompt_caching: bool = False
+    # Whether a Run's `temperature` and `top_p` reach the model. Amazon Bedrock documents both
+    # for GPT-OSS and takes them as common inference parameters, as for Qwen. Kimi and Ergo set
+    # their own: Kimi's provider fixes both, and Ergo is reported to accept its defaults only.
+    sampling: bool = False
 
 
 _TOTALS = ("input_tokens", "output_tokens", "total_tokens")
@@ -89,6 +97,7 @@ MODELS = MappingProxyType(
             context_window=128_000,
             prompt_reuse=True,
             public_id="projectdavid/gpt-oss-120b",
+            sampling=True,
         ),
         "openai.gpt-oss-20b-1:0": BedrockModel(
             "gpt_oss",
@@ -99,6 +108,7 @@ MODELS = MappingProxyType(
             context_window=128_000,
             prompt_reuse=True,
             public_id="projectdavid/gpt-oss-20b",
+            sampling=True,
         ),
         "global.moonshotai.kimi-k3.1": BedrockModel(
             "kimi",
@@ -149,6 +159,7 @@ MODELS = MappingProxyType(
             context_window=256_000,
             stop=True,
             public_id="projectdavid/qwen3-next-80b-a3b",
+            sampling=True,
         ),
         # London standard inference; commissioned managed model.
         "qwen.qwen3-coder-next": BedrockModel(
@@ -160,6 +171,7 @@ MODELS = MappingProxyType(
             context_window=262_144,
             stop=True,
             public_id="projectdavid/qwen3-coder-next",
+            sampling=True,
         ),
         # Verified native SSE, multimodal context, storage and wallet settlement.
         "qwen.qwen3-vl-235b-a22b": BedrockModel(
@@ -172,6 +184,7 @@ MODELS = MappingProxyType(
             vision=True,
             context_window=256_000,
             public_id="projectdavid/qwen3-vl-235b-a22b",
+            sampling=True,
         ),
     }
 )
@@ -270,6 +283,17 @@ def valid_stop(value) -> bool:
         isinstance(value, list)
         and 1 <= len(value) <= MAX_STOP_SEQUENCES
         and all(isinstance(sequence, str) and sequence for sequence in value)
+    )
+
+
+def valid_sampling(value) -> bool:
+    """A mapping of sampling settings to numbers in SAMPLING_RANGE."""
+    low, high = SAMPLING_RANGE
+    return isinstance(value, dict) and all(
+        name in SAMPLING_SETTINGS
+        and type(number) in (int, float)
+        and low <= number <= high
+        for name, number in value.items()
     )
 
 
