@@ -4,6 +4,7 @@ keeps them in `self._services`.
 """
 
 import inspect
+import logging
 import os
 from functools import lru_cache
 
@@ -22,11 +23,10 @@ from src.api.entities_api.cache.assistant_cache import AssistantCache
 from src.api.entities_api.platform_tools.handlers.code_interpreter.code_execution_client import (
     StreamOutput,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.utilities.conversation_truncator import ConversationTruncator
 
 load_dotenv()
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class MissingParameterError(ValueError):
@@ -83,9 +83,9 @@ class ServiceRegistryMixin:
                     else service_cls(*self._resolve_init_parameters(service_cls))
                 )
                 self._services[service_cls] = obj
-                LOG.debug("Instantiated %s", service_cls.__name__)
+                logger.debug("Instantiated %s", service_cls.__name__)
             except Exception as exc:
-                LOG.error(
+                logger.error(
                     "Init failed for %s: %s", service_cls.__name__, exc, exc_info=True
                 )
                 raise

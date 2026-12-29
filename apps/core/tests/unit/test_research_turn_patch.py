@@ -52,8 +52,8 @@ SOURCE_FILES = {
     "context_mixin.py": ROOT / "mixins" / "context_mixin.py",
     "orchestrator_core.py": ROOT / "engine" / "orchestrator_core.py",
 }
-LOG = logging.getLogger("research-turn-test")
-LOG.disabled = True
+logger = logging.getLogger("research-turn-test")
+logger.disabled = True
 
 
 class StatusEnum(Enum):
@@ -218,6 +218,9 @@ class FakeWorker(Core, Context):
 
     async def _end_mcp_run_sessions(self, run_id):
         """These Runs open no session with an MCP server."""
+
+    async def _load_memory(self, run_id):
+        """These Runs' Assistants keep no memory."""
 
     def __init__(
         self,

@@ -1,13 +1,14 @@
+import logging
+
 # src/api/training/db/database.py
 import os
 import time
 from pathlib import Path
 
-from projectdavid_common import UtilsInterface
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
-logging_utility = UtilsInterface.LoggingUtility()
+logger = logging.getLogger(__name__)
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 
@@ -46,19 +47,17 @@ def get_db():
 
 def _wait_for_engine(engine_to_check, db_name: str, retries: int = 30, delay: int = 3):
     host_hint = str(engine_to_check.url).split("@")[-1]
-    logging_utility.info(
+    logger.info(
         "Training service — waiting for database '%s'... [%s]", db_name, host_hint
     )
     for i in range(retries):
         try:
             with engine_to_check.connect() as conn:
                 conn.execute(text("SELECT 1"))
-            logging_utility.info(
-                "Training service — database '%s' is connected.", db_name
-            )
+            logger.info("Training service — database '%s' is connected.", db_name)
             return
         except Exception as e:
-            logging_utility.warning(
+            logger.warning(
                 "Attempt %d/%d: DB '%s' not ready. Error: %s",
                 i + 1,
                 retries,
@@ -68,7 +67,7 @@ def _wait_for_engine(engine_to_check, db_name: str, retries: int = 30, delay: in
             if i < retries - 1:
                 time.sleep(delay)
             else:
-                logging_utility.error(
+                logger.error(
                     "Could not connect to '%s' after %d attempts.", db_name, retries
                 )
                 raise

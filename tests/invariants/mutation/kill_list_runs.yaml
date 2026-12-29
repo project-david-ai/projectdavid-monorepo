@@ -956,3 +956,94 @@ mutants:
         replace: ""
     tests: ["test_inference_accounting.py::test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch"]
     rationale: An owner is charged for calls that the usage routes then refuse to show.
+
+  # ------------------------------------------------- INV-RUN-22: a brace that opens a reply
+  - id: M-RUN22-01
+    invariant: INV-RUN-22
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "if not has_emitted_text and buffer.startswith("
+        replace: "if False and buffer.startswith("
+    tests: ["test_run_completion.py::test_a_call_written_bare_is_handed_to_the_tool[deepseek]"]
+    rationale: A call written bare is streamed to the client as words and never carried out.
+
+  - id: M-RUN22-02
+    invariant: INV-RUN-22
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "kind = \"call_arguments\" if _reads_as_call(block) else \"content\""
+        replace: "kind = \"call_arguments\""
+    tests: ["test_run_completion.py::test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run[default-an object]"]
+    rationale: Every whole object is taken for a call again, and a reply in JSON is lost.
+
+  - id: M-RUN22-03
+    invariant: INV-RUN-22
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "kind = \"call_arguments\" if _reads_as_call(block) else \"content\""
+        replace: "kind = \"content\""
+    tests: ["test_run_completion.py::test_a_call_written_bare_is_handed_to_the_tool[qwen]"]
+    rationale: No bare object is a call, so a model that calls that way gets nothing done.
+
+  - id: M-RUN22-04
+    invariant: INV-RUN-22
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            and isinstance(value.get(\"arguments\"), (dict, str))\n"
+        replace: "            and True\n"
+    tests: ["test_run_completion.py::test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run[gpt_oss-a name without arguments]"]
+    rationale: Data with a name is taken for a call.
+
+  - id: M-RUN22-05
+    invariant: INV-RUN-22
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "    return bool(_NAME_KEY.search(repaired) and _ARGUMENTS_KEY.search(repaired))\n"
+        replace: "    return False\n"
+    tests: ["test_run_completion.py::test_a_call_that_was_meant_does_not_pass_for_the_reply[a line break in a string]"]
+    rationale: A broken call passes for the reply and its Run is completed on it.
+
+  - id: M-RUN22-06
+    invariant: INV-RUN-22
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                self._quote = char\n                self._began = True\n"
+        replace: "                self._began = True\n"
+    tests: ["test_run_completion.py::test_a_call_written_bare_is_handed_to_the_tool[hermes]"]
+    rationale: A brace inside a string ends the block, and the call is cut in two.
+
+  - id: M-RUN22-07
+    invariant: INV-RUN-22
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        if not self._settled and self._size > _HELD_AT_MOST:\n"
+        replace: "        if False:\n"
+    tests: ["test_run_completion.py::test_a_long_answer_in_json_reaches_its_reader_before_it_is_whole"]
+    rationale: A long reply in JSON reaches nobody until it is whole.
+
+  - id: M-RUN22-08
+    invariant: INV-RUN-22
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            if not _ARGUMENTS_KEY.search(head):\n"
+        replace: "            if True:\n"
+    tests: ["test_run_completion.py::test_a_call_that_was_meant_does_not_pass_for_the_reply[long]"]
+    rationale: A long call passes for the reply.
+
+  - id: M-RUN22-09
+    invariant: INV-RUN-22
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        if opening:\n            for ev in opening.end():\n"
+        replace: "        if False:\n            for ev in opening.end():\n"
+    tests: ["test_run_completion.py::test_a_call_that_was_meant_does_not_pass_for_the_reply[never closed]"]
+    rationale: What a reply ends in is dropped with the stream.
+
+  - id: M-RUN22-10
+    invariant: INV-RUN-22
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                return self._pass(), text[index:], True\n"
+        replace: "                return [], text[index:], True\n"
+    tests: ["test_run_completion.py::test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run[llama-prose]"]
+    rationale: The brace that opens prose is dropped from the reply.

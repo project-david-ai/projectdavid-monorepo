@@ -1,3 +1,4 @@
+import logging
 import os
 import socket
 import time
@@ -8,7 +9,6 @@ from fastapi import HTTPException
 from projectdavid_common.schemas.deployment_schemas import DeploymentUpdateRequest
 from projectdavid_common.schemas.enums import StatusEnum
 from projectdavid_common.utilities.identifier_service import IdentifierService
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from sqlalchemy.orm import Session
 
 from src.api.training.models.models import FineTunedModel, InferenceDeployment
@@ -16,7 +16,7 @@ from src.api.training.services.activation import blocking_deployments
 from src.api.training.services.job_state import take_down_model
 from src.api.training.services.registry_service import RegistryService
 
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 RAY_DASHBOARD_URL = "http://inference_worker:8265"
 RAY_SERVE_URL = "http://inference_worker:8000"
@@ -40,7 +40,7 @@ class DeploymentService:
             resp.raise_for_status()
             data = resp.json()
         except Exception as exc:
-            logging_utility.warning("Ray dashboard unreachable: %s", exc)
+            logger.warning("Ray dashboard unreachable: %s", exc)
             return []
 
         nodes = data.get("data", {}).get("result", {}).get("result", [])
@@ -62,7 +62,7 @@ class DeploymentService:
                 "DEFAULT_NODE_ID",
                 f"node_{socket.gethostname()}",
             )
-            logging_utility.warning(
+            logger.warning(
                 "No Ray nodes visible — using default: %s",
                 default_node,
             )
@@ -91,7 +91,7 @@ class DeploymentService:
             "DEFAULT_NODE_ID",
             f"node_{socket.gethostname()}",
         )
-        logging_utility.warning(
+        logger.warning(
             "No qualifying node found — using default: %s",
             default_node,
         )
@@ -123,7 +123,7 @@ class DeploymentService:
             # unavailable, fail open and let the inference reconciler make the
             # authoritative decision using ray.available_resources().
             if not isinstance(resources_available, dict):
-                logging_utility.warning(
+                logger.warning(
                     "Ray dashboard did not expose available resources for node %s; "
                     "skipping advisory GPU capacity check",
                     node_id,
@@ -282,7 +282,7 @@ class DeploymentService:
             response.raise_for_status()
             payload = response.json()
         except Exception as exc:
-            logging_utility.warning(
+            logger.warning(
                 "Inference runtime capabilities unavailable: %s",
                 exc,
             )
@@ -292,7 +292,7 @@ class DeploymentService:
             ) from exc
 
         if not isinstance(payload, dict):
-            logging_utility.error(
+            logger.error(
                 "Inference runtime capability endpoint returned "
                 "a non-object payload."
             )
@@ -449,7 +449,7 @@ class DeploymentService:
         self.db.add(deployment)
         self.db.commit()
 
-        logging_utility.info(
+        logger.info(
             "DeploymentService: base model activation scheduled — "
             "base_model_id=%s deployment_id=%s node=%s gpu_mem_util=%s "
             "max_model_len=%s quantization=%s limit_mm=%s mm_kwargs=%s",
@@ -536,7 +536,7 @@ class DeploymentService:
         self.db.add(deployment)
         self.db.commit()
 
-        logging_utility.info(
+        logger.info(
             "DeploymentService: fine-tuned model activation scheduled — "
             "model_id=%s base_model_id=%s deployment_id=%s node=%s",
             model.id,
@@ -587,7 +587,7 @@ class DeploymentService:
         dep.last_seen = int(time.time())
         self.db.commit()
 
-        logging_utility.info(
+        logger.info(
             "DeploymentService: deployment %s updated — fields=%s",
             deployment_id,
             list(data.keys()),

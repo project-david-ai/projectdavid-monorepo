@@ -93,3 +93,10 @@ Found against `dev` at e0e16e4 by the reverse engineering of that day. The gap a
 are proposals that are not registered yet.
 
 - [X] T024 HIGH [US1] The package asks for `projectdavid_common>=0.84.1` and imports `ReasoningEffort`, which 0.85.0 added, so an installation that keeps an older common (an upgrade of the SDK alone) satisfies pip and fails at `import projectdavid` (`packages/sdk/pyproject.toml:27`, `requirements.txt:16`; `packages/sdk/src/projectdavid/clients/runs.py:11`, `assistants_client.py:143`). Done when: the floor names 0.85.0 and a check of CI installs each package with its declared floors of the shared packages and imports it (FR-003, proposed INV-SDK-02, proposed GAP-218). Verified: probe (with common 0.84.1 on the path, the import raises `AttributeError`). [done 2026-12-26: INV-SDK-02 and GAP-218; the floor names 0.85.0, services names common 0.85.0 and orm 1.27.0, the `floors` job of CI installs each library at its floors; the check also found modules of orm and services that could never be imported, now removed; `tests/invariants/test_package_floors.py`, M-SDK02-01 to -04]
+
+## Phase 11: Reply text is text (2026-12-29)
+
+- [X] T025 HIGH [US3] The typed events take a reply's words as words: `_map_chunk_to_event` no longer decodes the
+  text of a content frame, which no published Core needs (every one sends its own frames as themselves); INV-SDK-03,
+  FR-004, `tests/invariants/test_sdk.py`, M-SDK03-01 to -03; three tests of the package that expected a status
+  decoded from reply text now expect the text [done 2026-12-29]

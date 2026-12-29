@@ -158,3 +158,7 @@ accounting mutants killed; no gap open.
 ## Local billing setup (2026-12-28)
 
 - [X] T042 MEDIUM [US4] GAP-241: the local billing setup gives Core the certificate authority of the billing service's address, mounts a provider key that the operator names and creates the tool bridge's files (FR-032, INV-INF-30). Done when: a new local install bills a managed model call, a stored file and a file search. Verified: by an end-to-end run on a new install, with a stand-in for Bedrock.
+
+## GPT-OSS reasoning envelopes (2026-12-29)
+
+- [X] T043 HIGH [US4] GAP-245: a GPT-OSS reply showed the model's reasoning as its own text: Bedrock may wrap each piece of the reasoning in an envelope of its own, one after another, and `ReasoningPrefix` read only the first. It reads every envelope that stands before the answer; a tag quoted in the answer stays as written. Restate INV-INF-09, prove it in `tests/invariants/test_openai_compat.py` and `test_coding_reply_ends.py` (1 new test function each, both of which fail on the code before the change) and in Core's `tests/unit/test_bedrock_gpt_oss_stream.py`, and require M-INF09-61 and M-INF09-62 [done 2026-12-29: `clients/bedrock_gpt_oss_stream.py`]

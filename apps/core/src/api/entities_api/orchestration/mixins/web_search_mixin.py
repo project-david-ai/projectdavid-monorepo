@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import re
 from collections import defaultdict
@@ -11,7 +12,6 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from projectdavid_common import ToolValidator
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.utilities.content_free_log import content_free
@@ -21,7 +21,7 @@ from src.api.entities_api.utilities.safe_errors import (
     public_text,
 )
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 # Hard cap on scroll_web_page calls per URL per research session.
 # After this many scrolls on a single URL, the tool returns a blocking
@@ -189,7 +189,7 @@ class SearxNGClient:
         if engines:
             params["engines"] = ",".join(engines)
 
-        LOG.info(
+        logger.info(
             "🔎 SearxNG query of %d characters | engines=%s",
             len(query),
             engines or "default",
@@ -202,11 +202,11 @@ class SearxNGClient:
                 resp.raise_for_status()
                 data = resp.json()
         except httpx.HTTPStatusError as exc:
-            LOG.error("SearxNG HTTP error: %s", exc.response.status_code)
+            logger.error("SearxNG HTTP error: %s", exc.response.status_code)
             raise SafeError(f"SearxNG returned {exc.response.status_code}") from exc
         except httpx.RequestError as exc:
             # The address of the search service and the transport's own text stay in the log.
-            LOG.error("SearxNG connection error at %s: %s", self.base_url, exc)
+            logger.error("SearxNG connection error at %s: %s", self.base_url, exc)
             raise SafeError("Could not reach the search service") from exc
 
         raw = data.get("results", [])
@@ -215,7 +215,7 @@ class SearxNGClient:
             key=lambda r: r.score,
             reverse=True,
         )
-        LOG.info("✅ SearxNG returned %d results", len(results))
+        logger.info("✅ SearxNG returned %d results", len(results))
         return results[:count]
 
     async def search_media(
@@ -446,7 +446,9 @@ class WebSearchMixin:
         if query and session["query_tier"] is None:
             session["query_tier"] = self._classify_query_tier(query)
             session["initial_query"] = query
-            LOG.info("[%s] Query classified as Tier %s", run_id, session["query_tier"])
+            logger.info(
+                "[%s] Query classified as Tier %s", run_id, session["query_tier"]
+            )
 
         return session
 
@@ -652,7 +654,7 @@ class WebSearchMixin:
         """
         keeper = keeper or self._native_exec
 
-        LOG.critical(
+        logger.critical(
             "🔧 [TOOL EXECUTION] tool=%s | assistant_id=%s | run_id=%s",
             tool_name,
             assistant_id,
@@ -715,7 +717,7 @@ class WebSearchMixin:
                 validation_error = str(exc)
 
         if validation_error:
-            LOG.warning(f"{tool_name} ▸ Validation Failed: {validation_error}")
+            logger.warning(f"{tool_name} ▸ Validation Failed: {validation_error}")
             yield emit("Validation failed.", status="error")
 
             error_feedback = self._format_web_tool_error(
@@ -737,7 +739,7 @@ class WebSearchMixin:
                     decision=decision,
                 )
             except Exception as exc:
-                LOG.error(f"Failed to submit validation error: {exc}")
+                logger.error(f"Failed to submit validation error: {exc}")
 
             return
 
@@ -754,7 +756,7 @@ class WebSearchMixin:
                 decision=decision,
             )
         except Exception as exc:
-            LOG.error(f"{tool_name} ▸ Action creation failed: {exc}")
+            logger.error(f"{tool_name} ▸ Action creation failed: {exc}")
             yield emit("Internal system error.", status="error")
             return
 
@@ -789,7 +791,7 @@ class WebSearchMixin:
                     if target_url not in session["urls_visited"]:
                         session["urls_visited"].add(target_url)
                         session["sources_read"] += 1
-                        LOG.info(
+                        logger.info(
                             f"[{run_id}] Progress: {session['sources_read']} sources read "
                             f"(Tier {session.get('query_tier', 'N/A')} query)"
                         )
@@ -808,7 +810,7 @@ class WebSearchMixin:
                     run_id, target_url, page_num, research_guidance=research_scroll_gate
                 )
                 if scroll_block_msg:
-                    LOG.warning(
+                    logger.warning(
                         "[%s] scroll_web_page INTERCEPTED page=%s: scroll guard triggered.",
                         run_id,
                         page_num,
@@ -834,7 +836,7 @@ class WebSearchMixin:
                 session = self._get_or_create_session(run_id)
                 attempted_scroll = session["url_scroll_counts"][target_url] + 1
 
-                LOG.info(
+                logger.info(
                     "[%s] scroll_web_page page=%s (attempt %s/%s)",
                     run_id,
                     page_num,
@@ -863,7 +865,7 @@ class WebSearchMixin:
                     session["url_scroll_counts"][target_url] = attempted_scroll
                     scroll_count = session["url_scroll_counts"][target_url]
 
-                    LOG.info(
+                    logger.info(
                         "[%s] scroll_web_page page=%s accepted (scroll %s/%s)",
                         run_id,
                         page_num,
@@ -1079,7 +1081,7 @@ class WebSearchMixin:
                     content=final_content,
                 )
 
-            LOG.info(
+            logger.info(
                 "[%s] %s completed in %.2fs",
                 run_id,
                 tool_name,
@@ -1089,12 +1091,12 @@ class WebSearchMixin:
         except Exception as exc:
             # --- [7] HARD FAILURE ---
             if keeper is self._native_exec:
-                LOG.error(
+                logger.error(
                     "[%s] %s HARD FAILURE: %s", run_id, tool_name, exc, exc_info=True
                 )
             else:
                 # The log holds nothing of a coding Run's calls (spec 016, INV-COD-10).
-                LOG.error(
+                logger.error(
                     "[%s] %s HARD FAILURE: %s", run_id, tool_name, type(exc).__name__
                 )
             yield emit(

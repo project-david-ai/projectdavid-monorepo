@@ -18,14 +18,13 @@ transition.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, Optional
 
 from fastapi import HTTPException
 from projectdavid_common.validation import StatusEnum
 
-from src.api.entities_api.services.logging_service import LoggingUtility
-
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 INTERNAL_ERROR = "Internal server error"
 
@@ -134,7 +133,7 @@ def internal_error(
 
     Call it inside the ``except`` block that caught the exception and ``raise`` the result.
     """
-    logging_utility.error("%s failed: %s", operation, exc, exc_info=exc)
+    logger.error("%s failed: %s", operation, exc, exc_info=exc)
     return HTTPException(status_code=status_code, detail=detail)
 
 
@@ -252,13 +251,13 @@ async def fail_run(
     try:
         await native_exec.update_run_fields(run_id, **fields)
     except Exception as write_exc:
-        logging_utility.warning(
+        logger.warning(
             "Failed to write the error of run %s (non-fatal): %s", run_id, write_exc
         )
 
     try:
         await native_exec.update_run_status(run_id, StatusEnum.failed.value)
     except Exception as status_exc:
-        logging_utility.warning(
+        logger.warning(
             "Failed to move run %s to failed (non-fatal): %s", run_id, status_exc
         )

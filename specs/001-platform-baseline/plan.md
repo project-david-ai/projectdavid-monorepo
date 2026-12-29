@@ -345,7 +345,7 @@ T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v8.0.0.*
+v8.2.0.*
 
 The table speaks of registered gaps. The convergence of 2026-12-26 found defects that are not
 registered yet, against principles I, II, III, V and XI among others: in this spec T205 to T207
@@ -744,7 +744,10 @@ Serve), `training-api` and `training-worker`. It publishes port 80 (`nginx`), 33
 `_invariants.yml`); `release.yml` versions and publishes each package and image from `main`, behind
 the repository's switches; `promote.yml` opens the promotion from `dev` to `main`; `deploy-core.yml`
 hands a release's API, router, sandbox and ingestion-worker images, pinned by digest, to a
-production host (`tools/deploy/core-production.py`). Training and local inference are not part of
+production host (`tools/deploy/core-production.py`), which refuses a release that the disk has no
+room for and, once a release has passed its checks, removes the images of earlier releases from
+those four repositories (kept: what runs, what ran before it for a rollback, and whatever a
+container holds; never a volume, never by force). Training and local inference are not part of
 that deployment.
 
 ## Complexity Tracking

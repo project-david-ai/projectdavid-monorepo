@@ -31,12 +31,12 @@ Supported model families (CHAT_TEMPLATE_REGISTRY):
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
 from dotenv import load_dotenv
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
 from src.api.entities_api.clients.call_faults import http_fault, server_words
 from src.api.entities_api.clients.renderers.deepseek import _render_deepseek
@@ -50,7 +50,7 @@ from src.api.entities_api.clients.renderers.qwen import _render_qwen
 from src.api.entities_api.clients.renderers.tool_history import text_protocol_history
 
 load_dotenv()
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 # Marker that identifies a Sovereign Forge / Ray Serve deployment URL.
 # When present in resolved_base, POST directly to the URL — no path appended.
@@ -117,7 +117,7 @@ def render_prompt(
         if substr in model_id:
             return renderer(messages, tools)
 
-    LOG.warning(
+    logger.warning(
         "VLLMRawStream: no chat template for model '%s', falling back to Qwen.",
         model_id,
     )
@@ -169,7 +169,7 @@ def _normalise_for_chat(messages: List[Dict]) -> List[Dict]:
                 converted_blocks.append(block)
 
             else:
-                LOG.warning(
+                logger.warning(
                     "_normalise_for_chat: unknown block type '%s', skipping.", btype
                 )
 
@@ -303,7 +303,7 @@ class VLLMRawStream:
                 "stream": True,
                 "stream_options": {"include_usage": False},
             }
-            LOG.info(
+            logger.info(
                 "VLLMRawStream ▸ Sovereign Forge MULTIMODAL POST %s | model=%s | max_tokens=%d",
                 base_url,
                 model,
@@ -322,7 +322,7 @@ class VLLMRawStream:
                 "stream": True,
                 "stream_options": {"include_usage": False},
             }
-            LOG.info(
+            logger.info(
                 "VLLMRawStream ▸ Sovereign Forge POST %s | model=%s | max_tokens=%d",
                 base_url,
                 model,
@@ -354,7 +354,7 @@ class VLLMRawStream:
             )
 
         prompt = render_prompt(model_id=model, messages=messages, tools=tools)
-        LOG.debug("VLLMRawStream ▸ completions prompt (%d chars)", len(prompt))
+        logger.debug("VLLMRawStream ▸ completions prompt (%d chars)", len(prompt))
 
         payload: Dict[str, Any] = {
             "model": model,
@@ -372,7 +372,7 @@ class VLLMRawStream:
             if stop:
                 payload["stop"] = stop
 
-        LOG.info(
+        logger.info(
             "VLLMRawStream ▸ POST %s | model=%s | max_tokens=%d",
             endpoint,
             model,
@@ -415,7 +415,7 @@ class VLLMRawStream:
             "stream_options": {"include_usage": False},
         }
 
-        LOG.info(
+        logger.info(
             "VLLMRawStream ▸ MULTIMODAL POST %s | model=%s | messages=%d | max_tokens=%d",
             endpoint,
             model,
@@ -497,7 +497,7 @@ class VLLMRawStream:
 
                     if response.status_code != 200:
                         body = await response.aread()
-                        LOG.error(
+                        logger.error(
                             "VLLMRawStream ▸ HTTP %d: %s",
                             response.status_code,
                             server_words(body.decode(errors="replace")),
@@ -524,5 +524,5 @@ class VLLMRawStream:
                             yield parsed
 
         except httpx.HTTPError as exc:
-            LOG.error("VLLMRawStream ▸ %s: %s", type(exc).__name__, exc)
+            logger.error("VLLMRawStream ▸ %s: %s", type(exc).__name__, exc)
             raise

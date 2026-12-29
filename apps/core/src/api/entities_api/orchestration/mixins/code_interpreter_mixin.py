@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -11,11 +12,11 @@ import jwt
 from projectdavid_common import ToolValidator
 from projectdavid_common.validation import StatusEnum
 
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
+from src.api.entities_api.services.tool_output import for_model
 from src.api.entities_api.utilities.safe_errors import public_text
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class CodeInterpreterMixin:
@@ -39,7 +40,7 @@ class CodeInterpreterMixin:
     ) -> str:
         secret = os.getenv("SANDBOX_AUTH_SECRET")
         if not secret:
-            LOG.error(
+            logger.error(
                 "CRITICAL: SANDBOX_AUTH_SECRET is missing in environment variables."
             )
             raise ValueError("Server configuration error: Sandbox secret missing.")
@@ -106,7 +107,7 @@ class CodeInterpreterMixin:
         validation_error = validator.validate_args("code_interpreter", arguments_dict)
 
         if validation_error:
-            LOG.warning(f"CodeInterpreter ▸ Validation Failed: {validation_error}")
+            logger.warning(f"CodeInterpreter ▸ Validation Failed: {validation_error}")
 
             # Surface as a recoverable status message — not a raw error chunk
             yield self._code_status(
@@ -137,7 +138,9 @@ class CodeInterpreterMixin:
                 decision=decision,
             )
         except Exception as e:
-            LOG.error("CodeInterpreter ▸ Action creation failed: %s", e, exc_info=True)
+            logger.error(
+                "CodeInterpreter ▸ Action creation failed: %s", e, exc_info=True
+            )
             yield self._code_status(
                 public_text(e, "Failed to register action."), "error", run_id
             )
@@ -235,7 +238,7 @@ class CodeInterpreterMixin:
                             if is_error_line:
                                 execution_had_error = True
                                 # Log internally; do NOT forward raw error to consumer
-                                LOG.warning(
+                                logger.warning(
                                     "CodeInterpreter ▸ Sandbox stderr of %d characters",
                                     len(clean_content),
                                 )
@@ -255,14 +258,14 @@ class CodeInterpreterMixin:
                         if content == "complete":
                             saw_completion = True
                             raw_files = payload.get("uploaded_files")
-                            LOG.info(
+                            logger.info(
                                 "CodeInterpreter: sandbox completion returned %s artifacts",
                                 len(raw_files) if isinstance(raw_files, list) else 0,
                             )
                             if isinstance(raw_files, list) and len(raw_files) > 0:
                                 uploaded_files.extend(raw_files)
                             else:
-                                LOG.warning(
+                                logger.warning(
                                     "[FILE_DEBUG] No files found in sandbox completion payload."
                                 )
 
@@ -278,7 +281,7 @@ class CodeInterpreterMixin:
                         execution_had_error = True
                         # What follows the colon, or stands on a later line, can quote the code.
                         kind = str(content).partition(":")[0].partition("\n")[0]
-                        LOG.error(
+                        logger.error(
                             "CodeInterpreter ▸ Sandbox error chunk: %s", kind[:80]
                         )
                         hot_code_buffer.append(f"[Code Exec Error] {content}")
@@ -293,7 +296,7 @@ class CodeInterpreterMixin:
             # The deployed client raises on socket close after a terminal error
             # frame; retain that explicit error instead of relabeling it.
             stream_interrupted = not saw_sandbox_error
-            LOG.error("CodeInterpreter stream failed: %s", type(stream_err).__name__)
+            logger.error("CodeInterpreter stream failed: %s", type(stream_err).__name__)
             if stream_interrupted:
                 hot_code_buffer.append("[Code Exec Error] Sandbox stream interrupted.")
             yield self._code_status(
@@ -332,7 +335,7 @@ class CodeInterpreterMixin:
                 )
             except Exception as exc:
                 execution_had_error = True
-                LOG.error("Artifact delivery rejected: %s", type(exc).__name__)
+                logger.error("Artifact delivery rejected: %s", type(exc).__name__)
                 hot_code_buffer.append(
                     "[Code Exec Error] Generated artifact registration could not be verified."
                 )
@@ -356,13 +359,13 @@ class CodeInterpreterMixin:
                 )
             else:
                 llm_content = self._format_level2_code_error(
-                    raw_output or "Unknown execution failure."
+                    for_model(raw_output or "Unknown execution failure.")
                 )
             user_content = raw_output or "❌ Code execution failed."
         else:
             user_content = raw_output or "[Code executed successfully.]"
             # A program that is one expression prints nothing: the model is told how to see it.
-            llm_content = raw_output or (
+            llm_content = for_model(raw_output) or (
                 "[Code executed successfully. It printed nothing: use print() to see a value.]"
             )
 
@@ -405,7 +408,7 @@ class CodeInterpreterMixin:
                 await self._native_exec.update_action_status(action.id, status_val)
 
         except Exception as e:
-            LOG.error("CodeInterpreter ▸ Submission failure: %s", e, exc_info=True)
+            logger.error("CodeInterpreter ▸ Submission failure: %s", e, exc_info=True)
             yield self._code_status(
                 public_text(e, "Tool output submission failed."), "error", run_id
             )

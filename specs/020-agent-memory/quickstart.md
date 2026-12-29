@@ -1,0 +1,23 @@
+# Quickstart: Memory across sessions
+
+```python
+from projectdavid import Entity, MemoryStatusEvent
+
+client = Entity(api_key="...", base_url="...")
+
+agent = client.assistants.create_assistant(
+    name="helper",
+    model="...",
+    instructions="Help the user.",
+    tools=[{"type": "memory"}],          # {"type": "memory", "scope": "account"} for your own agent
+)
+
+# One Thread for each conversation, naming the user of your app that it serves.
+thread = client.threads.create_thread(end_user="customer-42")
+
+# ...create a message and a Run as usual; the stream yields MemoryStatusEvent("saved", ...).
+
+page = client.memories.list_memories(end_user="customer-42")
+client.memories.delete_memory(page.data[0].id)
+client.memories.delete_memories(end_user="customer-42")   # or delete_all=True
+```

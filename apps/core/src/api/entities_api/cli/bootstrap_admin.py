@@ -8,12 +8,11 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
-import sys
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
 
 import typer
 from dotenv import load_dotenv
@@ -42,7 +41,6 @@ else:
 try:
     from entities_api.models.models import ApiKey, User
     from projectdavid_common import UtilsInterface
-    from projectdavid_common.utilities.logging_service import LoggingUtility
 except ImportError as exc:
     typer.echo(
         f"[error] Could not import project modules: {exc}\n"
@@ -77,7 +75,7 @@ class BootstrapAdminResult:
 # ---------------------------------------------------------------------------
 # Utilities
 # ---------------------------------------------------------------------------
-log = LoggingUtility()
+logger = logging.getLogger(__name__)
 identifier_service = UtilsInterface.IdentifierService()
 
 app = typer.Typer(
@@ -98,7 +96,7 @@ def _build_engine(db_url: str):
         engine = create_engine(db_url, echo=False, pool_pre_ping=True)
         with engine.connect():
             pass
-        log.info(f"Connected to database: {engine.url.database}")
+        logger.info(f"Connected to database: {engine.url.database}")
         return engine
     except sqlalchemy_exc.OperationalError as exc:
         typer.echo(
@@ -125,12 +123,12 @@ def _fix_db_url_for_local_dev(url: str) -> str:
         # Check for the standard Docker-compose service name 'db'
         if "@db:3306" in url:
             new_url = url.replace("@db:3306", "@localhost:3307")
-            log.info(f"Local host detected: Mapping 'db:3306' -> 'localhost:3307'")
+            logger.info("Local host detected: Mapping 'db:3306' -> 'localhost:3307'")
             return new_url
         elif "@db/" in url:
             # Handle cases where port is omitted
             new_url = url.replace("@db/", "@localhost:3307/")
-            log.info(f"Local host detected: Mapping 'db' -> 'localhost:3307'")
+            logger.info("Local host detected: Mapping 'db' -> 'localhost:3307'")
             return new_url
 
     return url
@@ -157,9 +155,9 @@ def _ensure_admin_user(db: Session, email: str, name: str) -> tuple[User, bool]:
 
     if user:
         created = False
-        log.info(f"Existing user found: {email} (id={user.id})")
+        logger.info(f"Existing user found: {email} (id={user.id})")
         if not user.is_admin:
-            log.warning(f"User {email} exists but is not admin — elevating.")
+            logger.warning(f"User {email} exists but is not admin — elevating.")
             user.is_admin = True
             user.updated_at = _now()
     else:
@@ -175,7 +173,7 @@ def _ensure_admin_user(db: Session, email: str, name: str) -> tuple[User, bool]:
             updated_at=_now(),
         )
         db.add(user)
-        log.info(f"New admin user queued for creation: {email} (id={user.id})")
+        logger.info(f"New admin user queued for creation: {email} (id={user.id})")
 
     return user, created
 
@@ -189,7 +187,7 @@ def _ensure_api_key(db: Session, user: User, key_name: str) -> tuple[str | None,
     """
     existing = db.query(ApiKey).filter(ApiKey.user_id == user.id).first()
     if existing:
-        log.info(
+        logger.info(
             f"API key already exists for user {user.id} (prefix={existing.prefix})"
         )
         return None, existing.prefix
@@ -205,7 +203,7 @@ def _ensure_api_key(db: Session, user: User, key_name: str) -> tuple[str | None,
         created_at=_now(),
     )
     db.add(record)
-    log.info(f"New API key queued for creation (prefix={prefix})")
+    logger.info(f"New API key queued for creation (prefix={prefix})")
     return plain_key, prefix
 
 
@@ -268,7 +266,7 @@ def bootstrap_admin_record(
             plain_key, prefix = _ensure_api_key(db, user, key_name)
             db.commit()
             db.refresh(user)
-            log.info("Bootstrap transaction committed successfully.")
+            logger.info("Bootstrap transaction committed successfully.")
 
             return BootstrapAdminResult(
                 status="ok",
@@ -333,7 +331,7 @@ def bootstrap_admin(
     except SystemExit:
         raise
     except Exception as exc:
-        log.error(
+        logger.error(
             f"Bootstrap failed, transaction rolled back: {exc}",
             exc_info=True,
         )

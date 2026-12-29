@@ -1,11 +1,11 @@
 import json
+import logging
 import time
 from copy import deepcopy
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 from projectdavid_common import UtilsInterface, ValidationInterface
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from sqlalchemy import and_, exists, or_
 from sqlalchemy.orm import Session
 
@@ -18,7 +18,7 @@ from src.api.entities_api.utilities.cache_utils import (
     get_sync_scratchpad_cache,
 )
 
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 validator = ValidationInterface()
 
 #: The most threads one page of a listing holds, and what a listing without ``limit`` answers.
@@ -139,7 +139,7 @@ class ThreadService:
         thread_id: str,
         user_id: str,  # ← NEW: ownership required to delete
     ) -> validator.ThreadDeleted:
-        logging_utility.info("Deleting thread and clearing history: %s", thread_id)
+        logger.info("Deleting thread and clearing history: %s", thread_id)
         with SessionLocal() as db:
             try:
                 fence_write(db, user_id)
@@ -172,11 +172,9 @@ class ThreadService:
                 try:
                     msg_cache = get_sync_message_cache()
                     msg_cache.delete_history_sync(thread_id)
-                    logging_utility.info(
-                        f"Invalidated message cache for thread: {thread_id}"
-                    )
+                    logger.info(f"Invalidated message cache for thread: {thread_id}")
                 except Exception as e:
-                    logging_utility.error(f"Failed to invalidate message cache: {e}")
+                    logger.error(f"Failed to invalidate message cache: {e}")
 
                 # The working memory goes with the thread (spec 003 FR-016).
                 try:
@@ -184,7 +182,7 @@ class ThreadService:
                         thread_id, scratchpads
                     )
                 except Exception as e:
-                    logging_utility.error(
+                    logger.error(
                         "Failed to remove the scratchpad keys of thread %s: %s",
                         thread_id,
                         type(e).__name__,
@@ -196,7 +194,7 @@ class ThreadService:
                 raise
             except Exception as e:
                 db.rollback()
-                logging_utility.error("Error deleting thread: %s", str(e))
+                logger.error("Error deleting thread: %s", str(e))
                 raise HTTPException(status_code=500, detail="Delete failed")
 
     def list_threads_by_user(
@@ -205,10 +203,12 @@ class ThreadService:
         *,
         limit: int = THREAD_PAGE_MAX,
         after: Optional[str] = None,
+        include_shared: bool = False,
     ) -> List[str]:
         with SessionLocal() as db:
-            threads = self._threads_for_user(db, user_id, limit=limit, after=after)
-            return [thread.id for thread in threads]
+            listed = self._listed(db.query(Thread), user_id, include_shared)
+            threads = self._page(db, listed, user_id, limit, after, include_shared)
+            return [thread.id for thread in threads.all()]
 
     def list_thread_records_by_user(
         self,
@@ -216,6 +216,7 @@ class ThreadService:
         *,
         limit: int = THREAD_PAGE_MAX,
         after: Optional[str] = None,
+        include_shared: bool = False,
     ) -> List[validator.ThreadRead]:
         """Return thread records with durable conversation materialization state."""
         with SessionLocal() as db:
@@ -225,15 +226,12 @@ class ThreadService:
                 .where(Message.role == "user")
             )
 
-            listed = (
-                db.query(
-                    Thread,
-                    materialized_exists.label("materialized"),
-                )
-                .join(Thread.participants)
-                .filter(User.id == user_id)
+            listed = self._listed(
+                db.query(Thread, materialized_exists.label("materialized")),
+                user_id,
+                include_shared,
             )
-            rows = self._page(db, listed, user_id, limit, after).all()
+            rows = self._page(db, listed, user_id, limit, after, include_shared).all()
 
             return [
                 self._create_thread_read(
@@ -278,7 +276,7 @@ class ThreadService:
         with SessionLocal() as db:
             update_data = thread_update.dict(exclude_unset=True)
             # The names of what changes, never the values: metadata is the tenant's own text.
-            logging_utility.info(
+            logger.info(
                 "Updating thread %s, fields: %s", thread_id, sorted(update_data)
             )
             named = list(update_data.get("participant_ids") or [])
@@ -313,7 +311,7 @@ class ThreadService:
             # later is not written to the row (the owner is never reassigned by an update).
             db.commit()
             db.refresh(db_thread)
-            logging_utility.info(f"Successfully updated thread with id: {thread_id}")
+            logger.info(f"Successfully updated thread with id: {thread_id}")
             return self._create_thread_read_detailed(db_thread, user_id)
 
     # ──────────────────────────────────────────────────────────
@@ -343,24 +341,35 @@ class ThreadService:
         return list(held.values())
 
     @staticmethod
-    def _threads_for_user(
-        db: Session, user_id: str, *, limit: int, after: Optional[str]
-    ) -> List[Thread]:
-        """Canonical participant-filtered query shared by both list APIs."""
-        listed = db.query(Thread).join(Thread.participants).filter(User.id == user_id)
-        return ThreadService._page(db, listed, user_id, limit, after).all()
+    def _listed(query: Any, user_id: str, include_shared: bool) -> Any:
+        """``query`` narrowed to the threads of ``user_id``'s list.
+
+        A thread's owner names its participants and needs nobody's consent to do it, so a
+        user's list holds the threads the user owns: another account can put nothing in it.
+        ``include_shared`` adds the threads that the user takes part in, for a caller that
+        asks to see what others share with it.
+        """
+        if include_shared:
+            return query.join(Thread.participants).filter(User.id == user_id)
+        return query.filter(Thread.owner_id == user_id)
 
     @staticmethod
     def _page(
-        db: Session, listed: Any, user_id: str, limit: int, after: Optional[str]
+        db: Session,
+        listed: Any,
+        user_id: str,
+        limit: int,
+        after: Optional[str],
+        include_shared: bool,
     ) -> Any:
         """One page of a listing of ``user_id``'s threads: the newest first, ``limit`` at most,
-        from behind the thread ``after``, which must be one of the user's own list."""
+        from behind the thread ``after``, which must be one of the same list."""
         if after is not None:
             cursor = (
-                db.query(Thread.created_at)
-                .join(Thread.participants)
-                .filter(User.id == user_id, Thread.id == after)
+                ThreadService._listed(
+                    db.query(Thread.created_at), user_id, include_shared
+                )
+                .filter(Thread.id == after)
                 .first()
             )
             if cursor is None:

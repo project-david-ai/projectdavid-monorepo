@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 from typing import Any, AsyncGenerator, Dict, Mapping, Optional
 
 import httpx
@@ -39,11 +40,10 @@ from src.api.entities_api.services import (
     coding_tool,
 )
 from src.api.entities_api.services.coding_condensation import turn_note
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.safe_errors import TASK_LOOPING, fail_run
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 #: The sandbox's name for the look at the change. No model is offered it.
 SANDBOX_TOOL = "check"
@@ -115,7 +115,7 @@ class CodingCheckMixin(CodingReviewMixin):
         try:
             await self.finalize_conversation(line, thread_id, self.assistant_id, run_id)
         except Exception as exc:  # the Run ends all the same
-            LOG.warning(
+            logger.warning(
                 "CODING ▸ Could not keep why the Run stopped: %s", type(exc).__name__
             )
         yield json.dumps(
@@ -153,7 +153,7 @@ class CodingCheckMixin(CodingReviewMixin):
                     if message.get("type") == "result":
                         result = message
             except (httpx.HTTPError, ValueError, RuntimeError) as exc:
-                LOG.warning(
+                logger.warning(
                     "CODING ▸ what run %s changed is not known: %s",
                     run_id,
                     type(exc).__name__,

@@ -903,12 +903,8 @@ def test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote(
         config = dataclasses.replace(code_client.ExecutionClientConfig(), endpoint=address)
         monkeypatch.setattr(code_client, "ExecutionClientConfig", lambda: config)
 
-        def no_address(**_kwargs):
-            raise OSError(f"{NAMED} is not there")
-
         class Handler(code.CodeInterpreterMixin, shell.ShellExecutionMixin):
             _native_exec, submit_tool_output = run, run.submit_tool_output
-            project_david_client = SimpleNamespace(files=SimpleNamespace(get_signed_url=no_address))
 
         handler, given = Handler(), {"commands": [f"echo {TOLD}"]}
         handle = handler.handle_shell_action
@@ -932,7 +928,7 @@ def test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote(
         assert canary not in logged, canary
     said = ["Execution Error: Syntax Error during validation", f"Sandbox stderr of {len(WROTE)} characters"]
     if tool == "computer":
-        said = ["Connecting to room 'thread_a'", "Sending command 1/1", "URL for file_a: OSError"]
+        said = ["Connecting to room 'thread_a'", "Sending command 1/1", "harvest queue: 1 file(s)"]
     said += {
         ("computer", "cut off"): ["output for command 1/1: ConnectionClosedError"],
         ("code_interpreter", "cut off"): ["StreamOutput Bridge Error: CodeExecutionClientError"],

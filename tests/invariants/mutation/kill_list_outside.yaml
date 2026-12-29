@@ -546,8 +546,8 @@ mutants:
     invariant: INV-COD-10
     file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
     edits:
-      - find: "            if keeper is self._native_exec:\n                LOG.error("
-        replace: "            if True:\n                LOG.error("
+      - find: "            if keeper is self._native_exec:\n                logger.error("
+        replace: "            if True:\n                logger.error("
     tests: [test_coding_outside.py::test_a_call_outside_that_fails_is_marked_and_its_failure_is_not_in_the_log]
     rationale: "The log holds the text of a web tool's failure, with the address in it."
 
@@ -556,7 +556,7 @@ mutants:
     file: apps/core/src/api/entities_api/services/native_execution_service.py
     edits:
       - find: "            metadata[\"coding_outside\"] = coding_outside\n"
-        replace: "            metadata[\"coding_outside\"] = coding_outside\n            LOG.info(\"outside: %s\", content)\n"
+        replace: "            metadata[\"coding_outside\"] = coding_outside\n            logger.info(\"outside: %s\", content)\n"
     tests: [test_coding_outside.py::test_every_call_outside_is_shown_and_recorded_like_the_runs_commands]
     rationale: "The log holds what a page or a server answered."
 
@@ -746,8 +746,8 @@ mutants:
     invariant: INV-TOL-06
     file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
     edits:
-      - find: "            LOG.error(\"SearxNG HTTP error: %s\", exc.response.status_code)\n"
-        replace: "            LOG.error(\"SearxNG HTTP error: %s\", exc)\n"
+      - find: "            logger.error(\"SearxNG HTTP error: %s\", exc.response.status_code)\n"
+        replace: "            logger.error(\"SearxNG HTTP error: %s\", exc)\n"
     tests: [test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened]
     rationale: "A search that fails stands in the log with its words."
 
@@ -755,8 +755,8 @@ mutants:
     invariant: INV-TOL-06
     file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
     edits:
-      - find: "            LOG.info(\"[%s] Query classified as Tier %s\", run_id, session[\"query_tier\"])\n"
-        replace: "            LOG.info(\"[%s] Query classified as Tier %s: %s\", run_id, session[\"query_tier\"], query)\n"
+      - find: "            logger.info(\n                \"[%s] Query classified as Tier %s\", run_id, session[\"query_tier\"]\n            )\n"
+        replace: "            logger.info(\"[%s] Query classified as Tier %s: %s\", run_id, session[\"query_tier\"], query)\n"
     tests: [test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened]
     rationale: "The line on how much a search needs repeats it."
 
@@ -773,8 +773,8 @@ mutants:
     invariant: INV-TOL-06
     file: apps/core/src/api/entities_api/services/native_execution_service.py
     edits:
-      - find: "        LOG.info(\"NativeExec ▸ read_url (force_refresh=%s)\", force_refresh)\n"
-        replace: "        LOG.info(\"NativeExec ▸ read_url: %s (force_refresh=%s)\", url, force_refresh)\n"
+      - find: "        logger.info(\"NativeExec ▸ read_url (force_refresh=%s)\", force_refresh)\n"
+        replace: "        logger.info(\"NativeExec ▸ read_url: %s (force_refresh=%s)\", url, force_refresh)\n"
     tests: [test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened]
     rationale: "The log says which page a Run opens."
 
@@ -782,8 +782,8 @@ mutants:
     invariant: INV-TOL-06
     file: apps/core/src/api/entities_api/services/native_execution_service.py
     edits:
-      - find: "        LOG.info(\"NativeExec ▸ search_url\")\n"
-        replace: "        LOG.info(\"NativeExec ▸ search_url: %s\", query)\n"
+      - find: "        logger.info(\"NativeExec ▸ search_url\")\n"
+        replace: "        logger.info(\"NativeExec ▸ search_url: %s\", query)\n"
     tests: [test_coding_outside.py::test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened]
     rationale: "The log says what a Run looks for on a page."
 
@@ -960,7 +960,7 @@ mutants:
     invariant: INV-TOL-07
     file: apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py
     edits:
-      - find: "            LOG.warning(\n                \"MCP sessions of run %s are kept, its state could not be read: %s\",\n                run_id,\n                loggable(exc),\n            )\n            return\n"
+      - find: "            logger.warning(\n                \"MCP sessions of run %s are kept, its state could not be read: %s\",\n                run_id,\n                loggable(exc),\n            )\n            return\n"
         replace: "            raise\n"
     tests: [test_coding_outside.py::test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions]
     rationale: "A database that is away for a moment as a Run ends makes the end of the Run fail."

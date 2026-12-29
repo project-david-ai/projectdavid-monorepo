@@ -1,9 +1,10 @@
+import logging
+
 # src/api/entities_api/orchestration/engine/inference_provider_selector.py
 import threading
 from typing import Any, Type
 
 from projectdavid_common.constants.ai_model_map import MODEL_MAP, translate_model_id
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
 from src.api.entities_api.orchestration.engine.inference_arbiter import InferenceArbiter
 from src.api.entities_api.orchestration.handlers.bedrock_handler import BedrockHandler
@@ -27,7 +28,7 @@ from src.api.entities_api.services.unserved_models import unserved_reason
 # from src.api.entities_api.orchestration.workers.hyperbolic.new_handler import HyperbolicHandler
 
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 TOP_LEVEL_ROUTING_MAP: dict[str, Type[Any]] = {
     "hyperbolic/": HyperbolicHandler,
     "together-ai/": TogetherAIHandler,
@@ -64,19 +65,19 @@ class InferenceProviderSelector:
         with self._cache_lock:
             instance = self._general_handler_cache.get(class_name)
         if instance:
-            LOG.debug(f"Cache hit for general handler: {class_name}")
+            logger.debug(f"Cache hit for general handler: {class_name}")
             return instance
         with self._cache_lock:
             instance = self._general_handler_cache.get(class_name)
             if not instance:
-                LOG.debug(
+                logger.debug(
                     f"Cache miss for general handler: {class_name}. Creating instance."
                 )
                 try:
                     instance = handler_class(self.arbiter)
                     self._general_handler_cache[class_name] = instance
                 except Exception as e:
-                    LOG.error(
+                    logger.error(
                         f"Failed to instantiate general handler {class_name}: {e}",
                         exc_info=True,
                     )
@@ -102,12 +103,12 @@ class InferenceProviderSelector:
         for prefix in self._sorted_routing_keys:
             if model_id_lookup.startswith(prefix):
                 selected_general_class = TOP_LEVEL_ROUTING_MAP[prefix]
-                LOG.debug(
+                logger.debug(
                     f"Matched prefix '{prefix}' to general handler class {selected_general_class.__name__} for model '{model_id}'"
                 )
                 break
         if selected_general_class is None:
-            LOG.error(f"No routing match for model_id prefix: '{model_id}'")
+            logger.error(f"No routing match for model_id prefix: '{model_id}'")
             raise ValueError(
                 f"Invalid or unknown model identifier prefix: '{model_id}'"
             )
@@ -116,19 +117,19 @@ class InferenceProviderSelector:
                 selected_general_class
             )
         except ValueError as e:
-            LOG.error(f"Provider selection failed for model '{model_id}': {e}")
+            logger.error(f"Provider selection failed for model '{model_id}': {e}")
             raise ValueError(
                 f"Handler instantiation failed for model '{model_id}'"
             ) from e
         except Exception as e:
-            LOG.error(
+            logger.error(
                 f"Unexpected error getting handler instance for {selected_general_class.__name__}: {e}",
                 exc_info=True,
             )
             raise ValueError(
                 f"Failed to get handler instance for model '{model_id}'"
             ) from e
-        LOG.info(
+        logger.info(
             f"Handler selected: '{selected_general_class.__name__}' → Model: '{api_model_name}'"
         )
         return (provider_instance, api_model_name)

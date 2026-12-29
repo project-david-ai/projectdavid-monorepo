@@ -4193,3 +4193,104 @@ def test_no_shipped_default_sends_a_browser_to_the_sandboxes_port(code_root):
         code_root / "packages/platform/projectdavid_platform/docker/nginx/nginx.conf"
     )
     assert "location /ws/ {" in proxy.read_text(encoding="utf-8")
+
+
+# --- INV-SBX-19: what the model reads of an execution's output is bounded ----------------------
+
+_LONG = "FIRST " + "x" * 200_000 + " LAST"
+
+
+def _sandbox_handler(monkeypatch, module):
+    """A real handler with a stand-in for the Run's records; returns it and what the model got."""
+    answered = {}
+
+    async def done(*args, **kwargs):
+        if "content" in kwargs:
+            answered.update(kwargs)
+        return SimpleNamespace(id="action_1")
+
+    async def at_once(function, *args, **kwargs):
+        return function(*args, **kwargs)
+
+    mixin = (
+        module.CodeInterpreterMixin
+        if hasattr(module, "CodeInterpreterMixin")
+        else module.ShellExecutionMixin
+    )
+    service = mixin()
+    service._native_exec = SimpleNamespace(
+        create_action=done, submit_tool_output=done, update_action_status=done
+    )
+    service.submit_tool_output = done
+    monkeypatch.setenv("SANDBOX_AUTH_SECRET", "s" * 40)
+    if hasattr(module, "run_tracked_sync"):  # the shell's handler has no blocking call
+        monkeypatch.setattr(module, "run_tracked_sync", at_once)
+    return service, answered
+
+
+def _is_clipped(told: str) -> bool:
+    return len(told) < 33_000 and "FIRST" in told and "LAST" in told and "left out" in told
+
+
+@pytest.mark.invariant("INV-SBX-19")
+@pytest.mark.parametrize(
+    "frame", [{"type": "stdout"}, {"type": "error"}], ids=["ran", "failed"]
+)
+def test_the_model_reads_a_bounded_part_of_what_a_program_wrote(monkeypatch, frame):
+    from src.api.entities_api.orchestration.mixins import code_interpreter_mixin as code
+
+    service, answered = _sandbox_handler(monkeypatch, code)
+    frames = [{**frame, "content": _LONG}, {"type": "status", "content": "complete"}]
+    service.code_execution_client = SimpleNamespace(
+        stream_output=lambda code, token: map(json.dumps, frames)
+    )
+
+    async def go():
+        call = service.handle_code_interpreter_action(
+            "thread_1", "run_1", "asst_1", {"code": "print(1)"}, tool_call_id="call_1"
+        )
+        return [json.loads(item) async for item in call]
+
+    shown = asyncio.run(go())
+
+    assert _is_clipped(answered["content"])
+    # the client still receives all of it
+    assert any(
+        item.get("chunk", {}).get("type") == "content"
+        and _LONG in item["chunk"]["content"]
+        for item in shown
+    )
+
+
+@pytest.mark.invariant("INV-SBX-19")
+@pytest.mark.parametrize("word", ["done", "error: it broke"], ids=["ran", "failed"])
+def test_the_model_reads_a_bounded_part_of_what_a_command_wrote(monkeypatch, word):
+    from src.api.entities_api.orchestration.mixins import shell_execution_mixin as shell
+
+    service, answered = _sandbox_handler(monkeypatch, shell)
+    printed = f"{_LONG[:-5]} {word} LAST"
+
+    async def commands(*args, **kwargs):
+        yield printed
+
+    monkeypatch.setattr(shell, "run_shell_commands_async", commands)
+
+    async def go():
+        call = service.handle_shell_action(
+            "thread_1", "run_1", "asst_1", {"commands": ["ls"]}, tool_call_id="call_1"
+        )
+        return [json.loads(item) async for item in call]
+
+    shown = asyncio.run(go())
+
+    assert _is_clipped(answered["content"])
+    assert any(item.get("chunk", {}).get("content") == printed for item in shown)
+
+
+@pytest.mark.invariant("INV-SBX-19")
+def test_a_short_output_reaches_the_model_as_it_is():
+    from src.api.entities_api.services.tool_output import MODEL_OUTPUT_CHARS, for_model
+
+    text = "a" * MODEL_OUTPUT_CHARS
+    assert for_model(text) is text
+    assert len(for_model(text + "b")) < MODEL_OUTPUT_CHARS + 200

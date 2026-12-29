@@ -89,7 +89,7 @@ def _delegation_type():
         "json": json,
         "os": os,
         "SafeError": SafeError,
-        "LOG": logging.getLogger(__name__),
+        "logger": logging.getLogger(__name__),
         "Optional": Optional,
         "AsyncGenerator": AsyncGenerator,
         "StatusEnum": _StatusEnum,

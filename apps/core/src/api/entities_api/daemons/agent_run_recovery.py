@@ -23,6 +23,7 @@ here.
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import time
 from dataclasses import dataclass
@@ -43,14 +44,13 @@ from src.api.entities_api.harness import lease, recorder
 from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.harness.activation import run_is_agent_mode
 from src.api.entities_api.models.models import Run
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.runs_service import TERMINAL_RUN_STATUSES, RunService
 from src.api.entities_api.utilities.safe_errors import RUN_STALLED
 
 DEFAULT_OLDER_THAN_SECONDS = 3600
 DEFAULT_INTERVAL_SECONDS = 300
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 _sleep = time.sleep
 
 
@@ -182,7 +182,9 @@ def serve(args: argparse.Namespace) -> None:
             try:
                 run_pass(args, quiet=True)
             except Exception as exc:
-                LOG.warning("AGENT_RUN_RECOVERY_FAILED outcome=%s", type(exc).__name__)
+                logger.warning(
+                    "AGENT_RUN_RECOVERY_FAILED outcome=%s", type(exc).__name__
+                )
         _sleep(every or 3600)
 
 

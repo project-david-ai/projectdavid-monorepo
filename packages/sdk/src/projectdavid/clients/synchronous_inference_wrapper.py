@@ -1,7 +1,6 @@
 import asyncio
 import json
 import re
-from contextlib import suppress
 from typing import Any, Dict, Generator, List, Optional, Union, cast
 
 import nest_asyncio
@@ -27,6 +26,7 @@ from projectdavid.events import (
     EngineerStatusEvent,
     FileSearchStatusEvent,
     HotCodeEvent,
+    MemoryStatusEvent,
     PlanEvent,
     ReasoningEvent,
     ResearchStatusEvent,
@@ -487,18 +487,19 @@ class SynchronousInferenceStream:
         """
         Maps raw API chunks to typed Event instances.
 
+        What the model writes is text
+        ─────────────────────────────
+        Core sends every frame of its own (a status, a file, a tool call, a
+        ``stream_type`` envelope) as the chunk itself. A content chunk holds reply
+        text, and is never read as anything else, whatever that text looks like.
+
         Unwrap order
         ────────────
-        1. Unwrap mixin JSON encoded inside a content chunk (legacy path).
-           Shell mixin yields JSON strings; the inference transport wraps them
-           in {"type":"content","content":"<json>"}.  Step 1 unwraps them when
-           the embedded JSON contains "stream_type" or a recognised type key.
-
-        2. Unwrap stream_type envelopes.
-           Sets _from_shell_envelope=True when stream_type=="shell" so step 3
+        1. Unwrap stream_type envelopes.
+           Sets _from_shell_envelope=True when stream_type=="shell" so step 2
            can suppress PTY-text inner types that must NOT reach the SSE stream.
 
-        3. Dispatch on c_type → typed Event | None.
+        2. Dispatch on c_type → typed Event | None.
 
         Shell envelope suppression
         ──────────────────────────
@@ -507,7 +508,7 @@ class SynchronousInferenceStream:
         and its final aggregated summary as:
             {"stream_type": "shell", "chunk": {"type": "content", ...}}
 
-        After step 1+2 unwrap, these arrive with generic type names that
+        Once unwrapped, these arrive with generic type names that
         collide with top-level event types:
 
             shell_output  → ComputerExecutionOutputEvent → Flask "computer_output"
@@ -523,44 +524,11 @@ class SynchronousInferenceStream:
         """
 
         # Core emits selected media as a bare transport event only. Handle it
-        # before the legacy content/envelope unwrapping paths.
+        # before an envelope is unwrapped, so that none can carry it.
         if chunk.get("type") == "web_media":
             return self._map_web_media(chunk)
 
-        # ── 1. Unwrap mixin JSON embedded in a content chunk ──────────────────
-        if chunk.get("type") == "content" and isinstance(chunk.get("content"), str):
-            text = chunk["content"].strip()
-            if text.startswith("{") and text.endswith("}"):
-                with suppress(Exception):
-                    parsed = json.loads(text)
-                    if isinstance(parsed, dict):
-                        inner = parsed.get("chunk")
-                        if parsed.get("type") == "web_media" or (
-                            isinstance(inner, dict) and inner.get("type") == "web_media"
-                        ):
-                            return ContentEvent(
-                                run_id=str(self.run_id or ""),
-                                content=chunk["content"],
-                            )
-                        if (
-                            parsed.get("type")
-                            in {
-                                "web_status",
-                                "file_search_status",
-                                "research_status",
-                                "scratchpad_status",
-                                "code_status",
-                                "shell_status",
-                                "engineer_status",
-                                "tool_intercept",
-                                "status",
-                                "error",
-                            }
-                            or "stream_type" in parsed
-                        ):
-                            chunk = parsed
-
-        # ── 2. Unwrap stream_type envelopes ───────────────────────────────────
+        # ── 1. Unwrap stream_type envelopes ───────────────────────────────────
         _from_shell_envelope = False
 
         stream_type = chunk.get("type", chunk.get("stream_type"))
@@ -580,7 +548,7 @@ class SynchronousInferenceStream:
         c_type = chunk.get("type")
         run_id = chunk.get("run_id")
 
-        # ── 3. Type dispatch ──────────────────────────────────────────────────
+        # ── 2. Type dispatch ──────────────────────────────────────────────────
 
         if c_type == "tool_call_manifest":
             raw_args = chunk.get("args", {})
@@ -745,6 +713,15 @@ class SynchronousInferenceStream:
                 activity=str(chunk.get("activity") or chunk.get("message", "")),
                 state=str(chunk.get("state") or chunk.get("status", "in_progress")),
                 tool=str(chunk.get("tool") or ""),
+            )
+
+        elif c_type == "memory_status":
+            return MemoryStatusEvent(
+                run_id=str(self.run_id or ""),
+                state=str(chunk.get("state") or ""),
+                memory_id=chunk.get("memory_id"),
+                content=chunk.get("content"),
+                reason=chunk.get("reason"),
             )
 
         elif c_type == "tool_intercept":

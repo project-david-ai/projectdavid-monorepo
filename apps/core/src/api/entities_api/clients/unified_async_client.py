@@ -11,9 +11,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 import httpx
 from anyio import CancelScope
 from anyio.lowlevel import checkpoint
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
-# Use one import identity across the legacy and src.api package paths.
 from src.api.entities_api.clients.inference_accounting_context import (
     current_accounting_scope,
 )
@@ -55,7 +53,7 @@ CLIENT_SWEEP_SECONDS = 30
 _SWEEPER: Optional[tuple] = None  # the event loop and its timer for the next sweep
 _CLOSING: set = set()  # held so that a close that is under way is not collected
 _REJECTION_LOG = logging.getLogger("projectdavid.billing_reconciliation")
-_LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class ManagedRequestRejected(RuntimeError):
@@ -583,7 +581,7 @@ class AsyncUnifiedInferenceClient:
                             raise ProviderFault("Inference provider unavailable.")
                         raise RuntimeError("Inference provider unavailable.")
                     said = (await response.aread()).decode(errors="replace")
-                    _LOG.error(
+                    logger.error(
                         "The provider answered with HTTP %d: %s",
                         response.status_code,
                         server_words(said, self.api_key),

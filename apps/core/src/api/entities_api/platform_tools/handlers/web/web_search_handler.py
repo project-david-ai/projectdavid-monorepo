@@ -1,3 +1,4 @@
+import logging
 import re
 import time
 from urllib.parse import quote
@@ -5,9 +6,8 @@ from urllib.parse import quote
 import requests
 
 from src.api.entities_api.constants.platform import WEB_SEARCH_BASE_URL
-from src.api.entities_api.services.logging_service import LoggingUtility
 
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 def extract_skip_to_content_url(markdown):
@@ -44,24 +44,24 @@ class FirecrawlService:
         Submit a crawl request for a specific URL and return the job ID.
         Sends a POST request to the Firecrawl API.
         """
-        logging_utility.info(f"Submitting crawl request for URL: {url}")
+        logger.info(f"Submitting crawl request for URL: {url}")
         request_data = {"url": url}
-        logging_utility.debug(f"Request data: {request_data}")
+        logger.debug(f"Request data: {request_data}")
         response = requests.post(self.firecrawl_url, json=request_data, timeout=30)
 
         if response.status_code != 200:
             try:
                 error_detail = response.json()
-                logging_utility.error(
+                logger.error(
                     f"Failed to submit crawl request. Status code: {response.status_code}, Details: {error_detail}"
                 )
-            except Exception as e:
-                logging_utility.error(
+            except Exception:
+                logger.error(
                     f"Failed to submit crawl request. Status code: {response.status_code}, Response: {response.text}"
                 )
             return None
         job_id = response.json().get("id")
-        logging_utility.info(f"Crawl job submitted successfully. Job ID: {job_id}")
+        logger.info(f"Crawl job submitted successfully. Job ID: {job_id}")
         return job_id
 
     def get_results(self, job_id: str) -> dict:
@@ -71,12 +71,12 @@ class FirecrawlService:
         """
         job_url = f"{self.firecrawl_url}/{job_id}"
         try:
-            logging_utility.debug(f"Fetching results for job ID: {job_id}")
+            logger.debug(f"Fetching results for job ID: {job_id}")
             response = requests.get(job_url, timeout=10)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
-            logging_utility.error(f"Error checking job status: {e}")
+            logger.error(f"Error checking job status: {e}")
             return None
 
     def wait_for_completion(self, job_id: str) -> dict:
@@ -90,23 +90,21 @@ class FirecrawlService:
             results = self.get_results(job_id)
             if results:
                 if results.get("status") == "completed":
-                    logging_utility.info(f"Crawl job completed. Job ID: {job_id}")
+                    logger.info(f"Crawl job completed. Job ID: {job_id}")
                     return results
                 elif results.get("status") == "scraping":
-                    logging_utility.info(
+                    logger.info(
                         f"Job still in progress. Retrying in {self.retry_delay} seconds..."
                     )
                     time.sleep(self.retry_delay)
                     retries += 1
                 else:
-                    logging_utility.warning(
-                        f"Unexpected job status: {results.get('status')}"
-                    )
+                    logger.warning(f"Unexpected job status: {results.get('status')}")
                     break
             else:
-                logging_utility.error("Failed to retrieve job status.")
+                logger.error("Failed to retrieve job status.")
                 break
-        logging_utility.warning(
+        logger.warning(
             f"Max retries ({self.max_retries}) reached. Job may still be in progress."
         )
         return None
@@ -122,7 +120,7 @@ class FirecrawlService:
         Returns:
             list: A list of results in markdown format.
         """
-        logging_utility.info(
+        logger.info(
             "Starting search_orchestrator with query='%s' and max_pages=%d",
             query,
             max_pages,
@@ -140,15 +138,13 @@ class FirecrawlService:
                     url_to_crawl = (
                         f"{WEB_SEARCH_BASE_URL}?q={encoded_query}&first={i * 10 + 1}"
                     )
-                logging_utility.debug("Generated URL to crawl: %s", url_to_crawl)
+                logger.debug("Generated URL to crawl: %s", url_to_crawl)
                 job_id = self.crawl_url(url_to_crawl)
                 if job_id:
-                    logging_utility.info(
-                        "Job ID %s created, waiting for completion...", job_id
-                    )
+                    logger.info("Job ID %s created, waiting for completion...", job_id)
                     results = self.wait_for_completion(job_id)
                     if results:
-                        logging_utility.info(
+                        logger.info(
                             "Crawl results retrieved successfully for job ID %s.",
                             job_id,
                         )
@@ -156,34 +152,30 @@ class FirecrawlService:
                         if results_data:
                             results_markdown_dict = results_data[0]
                             results_data_list.append(results_markdown_dict)
-                            logging_utility.debug(
+                            logger.debug(
                                 "Added results data: %s", results_markdown_dict
                             )
                         else:
-                            logging_utility.warning(
+                            logger.warning(
                                 "No data found in results for job ID %s.", job_id
                             )
                     else:
-                        logging_utility.warning(
-                            "No results retrieved for job ID %s.", job_id
-                        )
+                        logger.warning("No results retrieved for job ID %s.", job_id)
                 else:
-                    logging_utility.error(
-                        "Failed to create job ID for URL: %s", url_to_crawl
-                    )
+                    logger.error("Failed to create job ID for URL: %s", url_to_crawl)
             except Exception as e:
-                logging_utility.exception(
+                logger.exception(
                     "An error occurred in search_orchestrator at iteration %d: %s",
                     i,
                     str(e),
                 )
         if results_data_list:
-            logging_utility.info(
+            logger.info(
                 "Search completed successfully, returning %d results.",
                 len(results_data_list),
             )
         else:
-            logging_utility.warning("Search completed but no results were found.")
+            logger.warning("Search completed but no results were found.")
         return results_data_list if results_data_list else None
 
 

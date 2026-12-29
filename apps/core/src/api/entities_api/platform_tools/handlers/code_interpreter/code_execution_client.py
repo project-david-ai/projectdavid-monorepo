@@ -1,17 +1,17 @@
 import asyncio
 import json
+import logging
 import os
 from dataclasses import dataclass
 from typing import Any, AsyncGenerator, Dict, Generator, Optional
 
 import websockets
 from dotenv import load_dotenv
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fixed
 from websockets.legacy.protocol import WebSocketCommonProtocol
 
 load_dotenv()
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 CODE_EXECUTION_SUBPROTOCOL = "projectdavid.code.v2"
 
 
@@ -67,7 +67,7 @@ class CodeExecutionClient:
             # If endpoint is "ws://host/execute", result is "ws://host/execute?token=ey..."
             auth_url = f"{self.config.endpoint}?token={self.token}"
 
-            logging_utility.info(
+            logger.info(
                 "Attempting to connect to WebSocket endpoint: %s", self.config.endpoint
             )
 
@@ -84,16 +84,16 @@ class CodeExecutionClient:
                 raise CodeExecutionClientError(
                     "Sandbox did not negotiate the framed execution protocol."
                 )
-            logging_utility.info("Successfully connected to WebSocket endpoint.")
+            logger.info("Successfully connected to WebSocket endpoint.")
         except asyncio.TimeoutError as e:
-            logging_utility.error("Connection to %s timed out", self.config.endpoint)
+            logger.error("Connection to %s timed out", self.config.endpoint)
             raise ExecutionTimeoutError(
                 f"Connection to {self.config.endpoint} timed out"
             ) from e
         except websockets.exceptions.InvalidStatusCode as e:
             # Handle 403/1008 errors specifically
             if e.status_code == 403 or e.status_code == 1008:
-                logging_utility.error("Authentication failed: %s", str(e))
+                logger.error("Authentication failed: %s", str(e))
                 raise ExecutionSecurityViolation(
                     "Sandbox rejected authentication token"
                 )
@@ -101,7 +101,7 @@ class CodeExecutionClient:
 
     async def close(self):
         if self._connection:
-            logging_utility.info("Closing WebSocket connection.")
+            logger.info("Closing WebSocket connection.")
             await self._connection.close()
             self._connection = None
 
@@ -137,7 +137,7 @@ class CodeExecutionClient:
                         raise CodeExecutionClientError("Invalid sandbox error frame")
                     # What follows the colon, or stands on a later line, can quote the code.
                     kind = error.partition(":")[0].partition("\n")[0]
-                    logging_utility.error("Execution Error: %s", kind[:80])
+                    logger.error("Execution Error: %s", kind[:80])
                     if "Security" in error:
                         raise ExecutionSecurityViolation(error)
                     yield json.dumps({"type": "error", "content": error})
@@ -169,7 +169,7 @@ class CodeExecutionClient:
                     raise CodeExecutionClientError("Unexpected sandbox frame")
 
         except websockets.exceptions.ConnectionClosed:
-            logging_utility.error("WebSocket connection closed unexpectedly.")
+            logger.error("WebSocket connection closed unexpectedly.")
             raise CodeExecutionClientError("Connection closed unexpectedly")
 
 
@@ -201,7 +201,7 @@ class StreamOutput:
                 except StopAsyncIteration:
                     break
         except Exception as e:
-            logging_utility.error("StreamOutput Bridge Error: %s", type(e).__name__)
+            logger.error("StreamOutput Bridge Error: %s", type(e).__name__)
             raise e
         finally:
             try:

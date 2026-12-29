@@ -49,6 +49,62 @@ def test_literal_tag_and_incomplete_reasoning():
             parser.finish(whole)
 
 
+def _read(pieces, finish="stop"):
+    parser = ReasoningPrefix()
+    thought = said = ""
+    for piece in pieces:
+        reasoning, content = parser.feed(piece)
+        thought, said = thought + reasoning, said + content
+    held, rest = parser.finish(finish)
+    return thought + held, said + rest
+
+
+#: Bedrock wraps each piece of the reasoning in an envelope of its own.
+MANY = (
+    "<reasoning>calc</reasoning><reasoning>ulate</reasoning>\n"
+    "<reasoning>d</reasoning>\n\nAnswer"
+)
+
+
+def test_envelopes_one_after_another_are_all_reasoning():
+    for i in range(len(MANY) + 1):
+        assert _read([MANY[:i], MANY[i:]]) == ("calculated", "\n\nAnswer"), i
+    assert _read(MANY) == ("calculated", "\n\nAnswer")  # one character at a time
+
+
+def test_an_envelope_quoted_in_the_answer_stays_as_written():
+    quoted = "<reasoning>x</reasoning>"
+    for pieces in (["<reasoning>a</reasoning>Use ", quoted], ["Use ", quoted]):
+        thought, said = _read(pieces)
+        assert said == f"Use {quoted}", pieces
+        assert thought == ("a" if pieces[0].startswith("<") else "")
+
+
+def test_what_may_begin_an_envelope_is_held_until_it_is_told_apart():
+    first = "<reasoning>a</reasoning>"
+    assert _read([first, "<", "html>"]) == ("a", "<html>")
+    # a reply that was cut off keeps what was held, as text before the answer and as
+    # reasoning inside of a later envelope
+    assert _read([first + "<reas"], "length") == ("a", "<reas")
+    assert _read([first + "<reasoning>b</reas"], "length") == ("ab</reas", "")
+    # and one that calls itself whole has closed every envelope that it opened
+    with pytest.raises(BrokenAnswer):
+        _read([first + "<reasoning>b"])
+
+
+def test_white_space_behind_an_envelope_does_not_break_a_stream():
+    async def source(pieces):
+        for piece in pieces:
+            yield {"choices": [{"delta": {"content": piece}}]}
+
+    async def collect(*pieces):
+        return [frame async for frame in normalize_reasoning(source(pieces))]
+
+    asyncio.run(collect("<reasoning>a</reasoning>", "\n"))
+    with pytest.raises(BrokenAnswer):
+        asyncio.run(collect("<reasoning>a</reasoning>", "<reas"))
+
+
 def test_native_call_and_terminal_marker_preserved():
     call = {"id": "call_a", "index": 0, "function": {"name": "test", "arguments": "{}"}}
     done = {"_projectdavid_sse_done": True, "malformed_frame": False}

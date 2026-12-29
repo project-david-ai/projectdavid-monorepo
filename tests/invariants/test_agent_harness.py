@@ -1275,6 +1275,7 @@ ALLOWED_IMPORTS = {
     # the standard library
     "__future__",
     "asyncio",
+    "logging",
     "dataclasses",
     "os",
     "re",
@@ -1288,7 +1289,6 @@ ALLOWED_IMPORTS = {
     "src.api.entities_api.models.models",
     # the ledger the harness writes to, and what every service uses to run a blocking call
     "src.api.entities_api.services.execution_ledger_service",
-    "src.api.entities_api.services.logging_service",
     "src.api.entities_api.services.request_activity",
     # fixed texts
     "src.api.entities_api.utilities",

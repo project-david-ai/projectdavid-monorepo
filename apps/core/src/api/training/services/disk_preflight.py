@@ -7,16 +7,14 @@ hits mid-run — SMB write errors, HuggingFace dataset cache explosions,
 adapter save failures. Cheaper to reject the job at create time with a
 clear error than to let the user wait 40 minutes for a storage failure.
 """
-
+import logging
 import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List
 
-from projectdavid_common import UtilsInterface
-
-logging_utility = UtilsInterface.LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -98,7 +96,7 @@ class DiskPreflight:
             free_bytes = shutil.disk_usage(path).free
             free_gb = free_bytes / (1024**3)
         except OSError as e:
-            logging_utility.warning("Disk preflight could not stat %s: %s", path, e)
+            logger.warning("Disk preflight could not stat %s: %s", path, e)
             return DiskCheckResult(
                 ok=False,
                 path=path,
@@ -140,14 +138,14 @@ class DiskPreflight:
     def _log(self, results: List[DiskCheckResult]) -> None:
         for r in results:
             if r.ok:
-                logging_utility.info(
+                logger.info(
                     "Disk preflight OK: %s has %.2f GB free (need %.2f GB)",
                     r.path,
                     r.free_gb,
                     r.required_gb,
                 )
             else:
-                logging_utility.warning(
+                logger.warning(
                     "Disk preflight FAIL: %s — %s",
                     r.path,
                     r.reason,

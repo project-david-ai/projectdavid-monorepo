@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 import sys
 import uuid
@@ -6,7 +7,6 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from projectdavid_common import UtilsInterface
 
 from src.api.training.db.database import SessionLocal, wait_for_db
 from src.api.training.routers import training_router
@@ -18,7 +18,11 @@ from src.api.training.services.lease_service import (
 from src.api.training.services.liveness import SWEEP_SECONDS, sweep
 from src.api.training.services.training_service import get_redis_client
 
-logging_utility = UtilsInterface.LoggingUtility()
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger(__name__)
 
 # Generated once per process — identity of THIS instance
 INSTANCE_ID = str(uuid.uuid4())
@@ -43,12 +47,12 @@ async def cluster_maintenance_loop(r):
     InferenceReconciler. ComputeNode / GPUAllocation tables are legacy and
     will be dropped in a future migration.
     """
-    logging_utility.info("🔄 Cluster maintenance loop started.")
+    logger.info("🔄 Cluster maintenance loop started.")
     while True:
         await asyncio.sleep(20)
 
         if not renew_api_lease(r, INSTANCE_ID):
-            logging_utility.critical(
+            logger.critical(
                 "🛑 API LEASE LOST. Shutting down to prevent metadata corruption."
             )
             os._exit(1)
@@ -66,7 +70,7 @@ async def sweeper_loop(r):
         try:
             await asyncio.to_thread(_sweep_once, r)
         except Exception as exc:
-            logging_utility.error("Training sweeper failed: %s", exc)
+            logger.error("Training sweeper failed: %s", exc)
         await asyncio.sleep(SWEEP_SECONDS)
 
 
@@ -82,13 +86,13 @@ async def lifespan(app: FastAPI):
 
     # Attempt to claim the singleton lease — blocks startup if another master exists
     if not acquire_api_lease(r, INSTANCE_ID):
-        logging_utility.error(
+        logger.error(
             "❌ STARTUP BLOCKED: Another Training API instance is already Master. "
             "Ensure no other instance is running before starting."
         )
         sys.exit(1)
 
-    logging_utility.info(f"👑 Instance [{INSTANCE_ID}] claimed Master lease.")
+    logger.info(f"👑 Instance [{INSTANCE_ID}] claimed Master lease.")
 
     # Note: training-api does NOT connect to Ray directly.
     # Resource availability is queried via the Ray dashboard HTTP API
@@ -106,7 +110,7 @@ async def lifespan(app: FastAPI):
     # Explicitly release the lease so a new instance can start immediately
     # without waiting for the 30s TTL to expire
     if release_api_lease(r, INSTANCE_ID):
-        logging_utility.info(
+        logger.info(
             f"🔓 Instance [{INSTANCE_ID}] released Master lease. Cluster is free."
         )
 
@@ -117,7 +121,7 @@ async def lifespan(app: FastAPI):
 
 
 def create_app(init_db: bool = True) -> FastAPI:
-    logging_utility.info("Creating Training API app")
+    logger.info("Creating Training API app")
 
     app = FastAPI(
         title="ProjectDavid — Training Service",

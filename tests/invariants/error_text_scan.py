@@ -56,6 +56,9 @@ PLANNED_FAILURES = {
     # The coding helper's refusals (sandbox/services/coding/helper.py): every raise passes one
     # of that module's fixed texts, whose placeholders take numbers only.
     "EditRefused",
+    # Memory's refusals (services/agent_memory.py): every raise passes one of that module's
+    # fixed texts, whose placeholders take numbers only.
+    "MemoryRefused",
 }
 LOG_METHODS = {
     "debug",

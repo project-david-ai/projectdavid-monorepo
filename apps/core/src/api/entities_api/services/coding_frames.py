@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import time
@@ -34,9 +35,8 @@ from fastapi import HTTPException
 from redis.exceptions import RedisError
 
 from src.api.entities_api.services import request_activity
-from src.api.entities_api.services.logging_service import LoggingUtility
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 #: The bytes of frames that one Run's buffer holds: the oldest frames go first.
 MAX_BYTES = 8 * 1024 * 1024
@@ -228,7 +228,7 @@ class KeptRun:
         try:
             await _write(pipe)
         except RedisError:
-            LOG.warning("CODING_FRAME_NOT_HELD run=%s frame=%s", self.run_id, number)
+            logger.warning("CODING_FRAME_NOT_HELD run=%s frame=%s", self.run_id, number)
             return
         for _ in range(gone):
             self._held.popleft()
@@ -243,7 +243,7 @@ class KeptRun:
             with CancelScope(shield=True):
                 await _write(pipe)
         except RedisError:
-            LOG.warning("CODING_FRAMES_END_NOT_HELD run=%s", self.run_id)
+            logger.warning("CODING_FRAMES_END_NOT_HELD run=%s", self.run_id)
 
     async def run(self) -> None:
         frames = self._frames
@@ -259,7 +259,7 @@ class KeptRun:
         except Exception as exc:
             if not self._released:
                 self._queue.put_nowait(exc)
-            LOG.warning(
+            logger.warning(
                 "CODING_RUN_KEPT_FAILED run=%s outcome=%s",
                 self.run_id,
                 type(exc).__name__,

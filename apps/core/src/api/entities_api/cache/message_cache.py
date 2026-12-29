@@ -1,10 +1,10 @@
 # src/api/entities_api/cache/message_cache.py
 import asyncio
 import json
+import logging
 import os
 from typing import Dict, List, Union
 
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from redis import Redis as SyncRedis
 
 from src.api.entities_api.services.request_activity import run_tracked_sync
@@ -17,7 +17,7 @@ except ImportError:
         pass
 
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 REDIS_HISTORY_TTL = int(os.getenv("REDIS_HISTORY_TTL_SECONDS", "3600"))
 
 #: The most messages that the cache keeps of a thread, and how many of the oldest go at once
@@ -130,12 +130,14 @@ class MessageCache:
         if raw_list:
             return [json.loads(m) for m in raw_list]
 
-        LOG.debug(f"[CACHE] Miss for thread {thread_id}. Performing async cold load.")
+        logger.debug(
+            f"[CACHE] Miss for thread {thread_id}. Performing async cold load."
+        )
 
         try:
             full_hist = await self._native_exec.get_raw_messages(thread_id)
         except Exception as e:
-            LOG.warning(
+            logger.warning(
                 "[CACHE] Async cold load failed for thread %s (%s). Returning empty history.",
                 thread_id,
                 e,
@@ -211,7 +213,7 @@ class MessageCache:
         if raw_list:
             return [json.loads(m) for m in raw_list]
 
-        LOG.debug(
+        logger.debug(
             f"[CACHE-SYNC] Miss for thread {thread_id}. Performing sync cold load."
         )
 
@@ -221,7 +223,7 @@ class MessageCache:
                 self.set_history_sync(thread_id, full_hist)
             return full_hist or []
         except Exception as e:
-            LOG.warning(
+            logger.warning(
                 "[CACHE-SYNC] Cold load failed for thread %s (%s). Returning empty history.",
                 thread_id,
                 e,

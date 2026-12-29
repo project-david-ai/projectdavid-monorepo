@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from projectdavid_common import ValidationInterface
 from projectdavid_common.schemas.api_key_schemas import (
@@ -5,7 +7,6 @@ from projectdavid_common.schemas.api_key_schemas import (
     ApiKeyCreateResponse,
     ApiKeyDetails,
 )
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -29,7 +30,7 @@ admin_router = APIRouter(
         401: {"description": "Authentication required / Invalid API Key"},
     },
 )
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 validation = ValidationInterface()
 
 
@@ -74,7 +75,7 @@ def admin_provision_user(
         external_reference=request_data.external_reference,
         key_name=request_data.key_name,
     )
-    logging_utility.info(
+    logger.info(
         "Admin %s ensured Project David access for user %s (prefix=%s, revoked=%d)",
         requesting_user.id,
         result.user.id,
@@ -113,21 +114,21 @@ def admin_create_api_key_for_user(
     - **Input**: Target user ID in path, optional key details in body.
     - **Output**: The generated plain API key and its details. **Store the key immediately.**
     """
-    logging_utility.info(
+    logger.info(
         f"Admin request received from user {auth_key.user_id} (Key Prefix: {auth_key.prefix}) to create key for user {target_user_id}."
     )
     requesting_user = (
         db.query(UserModel).filter(UserModel.id == auth_key.user_id).first()
     )
     if not requesting_user or not requesting_user.is_admin:
-        logging_utility.warning(
+        logger.warning(
             f"Authorization Failed: User {auth_key.user_id} attempted admin operation without admin rights."
         )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin privileges required for this operation.",
         )
-    logging_utility.info(
+    logger.info(
         f"Admin user {requesting_user.id} authorized. Proceeding to create key for user {target_user_id}."
     )
     service = ApiKeyService(db=db)
@@ -138,17 +139,17 @@ def admin_create_api_key_for_user(
             expires_in_days=request_data.expires_in_days,
         )
         key_details = ApiKeyDetails.model_validate(created_key_record)
-        logging_utility.info(
+        logger.info(
             f"API Key (Prefix: {key_details.prefix}) created successfully for user {target_user_id} by admin {requesting_user.id}."
         )
         return ApiKeyCreateResponse(plain_key=plain_key, details=key_details)
     except HTTPException as e:
-        logging_utility.error(
+        logger.error(
             f"HTTP error during admin key creation for user {target_user_id}: {e.detail} (Status: {e.status_code})"
         )
         raise e
     except Exception as e:
-        logging_utility.error(
+        logger.error(
             f"Unexpected error during admin key creation for user {target_user_id}: {str(e)}",
             exc_info=True,
         )

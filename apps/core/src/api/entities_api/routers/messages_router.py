@@ -1,10 +1,10 @@
 # src/api/entities_api/routers/messages.py
 import json
+import logging
 from typing import Annotated, Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from projectdavid_common import ValidationInterface
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from redis.asyncio import Redis
 
 from src.api.entities_api.cache.message_cache import HISTORY_LIMIT, HISTORY_STEP
@@ -19,7 +19,7 @@ from src.api.entities_api.services.request_activity import run_tracked_sync
 
 router = APIRouter()
 validator = ValidationInterface()
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 async def _push_to_redis(redis: Redis, message_obj):
@@ -36,9 +36,9 @@ async def _push_to_redis(redis: Redis, message_obj):
         payload = json.dumps(data)
         if await redis.rpushx(key, payload) > HISTORY_LIMIT:
             await redis.ltrim(key, HISTORY_STEP, -1)
-        logging_utility.debug(f"Async Pushed message {message_obj.id} to Redis '{key}'")
+        logger.debug(f"Async Pushed message {message_obj.id} to Redis '{key}'")
     except Exception as e:
-        logging_utility.error(
+        logger.error(
             f"Redis async push failed for {message_obj.id}: {e}", exc_info=True
         )
 
@@ -49,9 +49,7 @@ async def create_message(
     redis: Redis = Depends(get_redis),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
-        f"[{auth_key.user_id}] Creating message in thread {message.thread_id}"
-    )
+    logger.info(f"[{auth_key.user_id}] Creating message in thread {message.thread_id}")
     svc = MessageService()
     try:
         new_message = await run_tracked_sync(
@@ -60,13 +58,13 @@ async def create_message(
             user_id=auth_key.user_id,
             is_protected_key=bool(auth_key.is_protected),
         )
-        logging_utility.info(f"Created message ID {new_message.id}")
+        logger.info(f"Created message ID {new_message.id}")
         await _push_to_redis(redis, new_message)
         return new_message
     except HTTPException:
         raise
     except Exception as e:
-        logging_utility.error(f"Error creating message: {e}", exc_info=True)
+        logger.error(f"Error creating message: {e}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An unexpected error occurred.",
@@ -79,7 +77,7 @@ async def submit_tool_response(
     redis: Redis = Depends(get_redis),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         f"[{auth_key.user_id}] Submitting tool output for thread {message.thread_id}"
     )
     svc = MessageService()
@@ -90,13 +88,13 @@ async def submit_tool_response(
             user_id=auth_key.user_id,
             is_protected_key=bool(auth_key.is_protected),
         )
-        logging_utility.info(f"Created tool message ID {new_message.id}")
+        logger.info(f"Created tool message ID {new_message.id}")
         await _push_to_redis(redis, new_message)
         return new_message
     except HTTPException:
         raise
     except Exception as e:
-        logging_utility.error(f"Error submitting tool message: {e}", exc_info=True)
+        logger.error(f"Error submitting tool message: {e}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An unexpected error occurred.",
@@ -108,14 +106,14 @@ def get_message(
     message_id: str,
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(f"[{auth_key.user_id}] Retrieving message {message_id}")
+    logger.info(f"[{auth_key.user_id}] Retrieving message {message_id}")
     svc = MessageService()
     try:
         return svc.retrieve_message(message_id, user_id=auth_key.user_id)
     except HTTPException:
         raise
     except Exception as e:
-        logging_utility.error(f"Error retrieving message: {e}", exc_info=True)
+        logger.error(f"Error retrieving message: {e}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An unexpected error occurred.",
@@ -133,9 +131,7 @@ def list_messages(
     after: Optional[str] = None,
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
-        f"[{auth_key.user_id}] Listing messages for thread {thread_id}"
-    )
+    logger.info(f"[{auth_key.user_id}] Listing messages for thread {thread_id}")
     svc = MessageService()
     try:
         return svc.list_messages(
@@ -148,7 +144,7 @@ def list_messages(
     except HTTPException:
         raise
     except Exception as e:
-        logging_utility.error("Error listing messages: %s", e, exc_info=True)
+        logger.error("Error listing messages: %s", e, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An unexpected error occurred.",
@@ -163,7 +159,7 @@ def get_formatted_messages(
     limit: Annotated[int, Query(ge=1, le=FORMATTED_PAGE_MAX)] = FORMATTED_PAGE_MAX,
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         f"[{auth_key.user_id}] Retrieving formatted messages for thread {thread_id}"
     )
     svc = MessageService()
@@ -174,9 +170,7 @@ def get_formatted_messages(
     except HTTPException:
         raise
     except Exception as e:
-        logging_utility.error(
-            f"Error retrieving formatted messages: {e}", exc_info=True
-        )
+        logger.error(f"Error retrieving formatted messages: {e}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An unexpected error occurred.",
@@ -189,7 +183,7 @@ async def save_assistant_message(
     redis: Redis = Depends(get_redis),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         f"[{auth_key.user_id}] Saving assistant chunk for thread {message.thread_id}"
     )
     # HTTP callers must own the thread. Native execution calls the service
@@ -209,14 +203,14 @@ async def save_assistant_message(
             client=message,
         )
         if new_message:
-            logging_utility.info(f"Saved assistant message ID {new_message.id}")
+            logger.info(f"Saved assistant message ID {new_message.id}")
             await _push_to_redis(redis, new_message)
             return new_message
         return None
     except HTTPException:
         raise
     except Exception as e:
-        logging_utility.error(f"Error saving assistant message: {e}", exc_info=True)
+        logger.error(f"Error saving assistant message: {e}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An unexpected error occurred.",
@@ -231,14 +225,14 @@ def delete_message(
     message_id: str,
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(f"[{auth_key.user_id}] Deleting message {message_id}")
+    logger.info(f"[{auth_key.user_id}] Deleting message {message_id}")
     svc = MessageService()
     try:
         return svc.delete_message(message_id, user_id=auth_key.user_id)
     except HTTPException:
         raise
     except Exception as e:
-        logging_utility.error("Error deleting message: %s", e, exc_info=True)
+        logger.error("Error deleting message: %s", e, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An unexpected error occurred.",

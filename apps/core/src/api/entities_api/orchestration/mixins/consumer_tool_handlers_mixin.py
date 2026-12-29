@@ -22,7 +22,6 @@ from src.api.entities_api.orchestration.tool_abi import (
     ToolResultEnvelope,
 )
 from src.api.entities_api.services.agent_egress_client import agent_egress_run
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.mcp_registration_service import (
     McpRegistrationService,
 )
@@ -36,7 +35,6 @@ from src.api.entities_api.utilities.content_free_log import is_content_free, log
 from src.api.entities_api.utilities.safe_errors import TOOL_FAILED, public_text
 
 load_dotenv()
-LOG = LoggingUtility()
 logger = logging.getLogger(__name__)
 
 
@@ -125,14 +123,14 @@ class ConsumerToolHandlersMixin:
                     action_id, final_status.value
                 )
             else:
-                LOG.warning(
+                logger.warning(
                     "submit_tool_output ▸ action is None for tool_call_id=%s — "
                     "tool output saved but action status NOT updated.",
                     tool_call_id,
                 )
 
         except Exception as exc:
-            LOG.error("submit_tool_output failed: %s", exc, exc_info=True)
+            logger.error("submit_tool_output failed: %s", exc, exc_info=True)
             await self._submit_fallback_error(
                 thread_id,
                 assistant_id,
@@ -195,7 +193,7 @@ class ConsumerToolHandlersMixin:
                     action_id, StatusEnum.failed.value
                 )
             else:
-                LOG.warning(
+                logger.warning(
                     "_submit_fallback_error ▸ action is None for tool_call_id=%s — "
                     "fallback message saved but action status NOT updated.",
                     tool_call_id,
@@ -253,7 +251,7 @@ class ConsumerToolHandlersMixin:
         try:
             run = await self._native_exec.retrieve_run(run_id)
         except Exception as exc:  # noqa: BLE001
-            LOG.warning(
+            logger.warning(
                 "MCP sessions of run %s are kept, its state could not be read: %s",
                 run_id,
                 loggable(exc),
@@ -307,7 +305,7 @@ class ConsumerToolHandlersMixin:
         for executor in executors:
             self.bind_mcp_tool_executor(executor)
 
-        LOG.info(
+        logger.info(
             "MCP-RUNTIME hydration complete: assistant=%s bindings=%d",
             assistant_id,
             len(executors),
@@ -340,7 +338,7 @@ class ConsumerToolHandlersMixin:
             total: float | None,
             message: str | None,
         ) -> None:
-            LOG.debug(
+            logger.debug(
                 "MCP progress ▸ run=%s action=%s tool=%s progress=%s total=%s message=%s",
                 call.run_id,
                 action_id,
@@ -389,14 +387,14 @@ class ConsumerToolHandlersMixin:
                     try:
                         run = await self._native_exec.retrieve_run(call.run_id)
                     except Exception as exc:  # noqa: BLE001
-                        LOG.warning(
+                        logger.warning(
                             "MCP completion-state check failed for run %s: %s",
                             call.run_id,
                             exc,
                         )
                     else:
                         if getattr(run, "status", None) == StatusEnum.cancelled.value:
-                            LOG.info(
+                            logger.info(
                                 "Discarding completed MCP result because "
                                 "Project David run %s is already cancelled "
                                 "(action=%s, tool=%s)",
@@ -422,7 +420,7 @@ class ConsumerToolHandlersMixin:
                 try:
                     run = await self._native_exec.retrieve_run(call.run_id)
                 except Exception as exc:  # noqa: BLE001
-                    LOG.warning(
+                    logger.warning(
                         "MCP cancellation poll failed for run %s: %s",
                         call.run_id,
                         exc,
@@ -432,7 +430,7 @@ class ConsumerToolHandlersMixin:
                 if getattr(run, "status", None) != StatusEnum.cancelled.value:
                     continue
 
-                LOG.info(
+                logger.info(
                     "MCP execution cancelled by Project David run %s "
                     "(action=%s, tool=%s)",
                     call.run_id,
@@ -447,7 +445,7 @@ class ConsumerToolHandlersMixin:
                 except asyncio.CancelledError:
                     pass
                 except Exception as exc:  # noqa: BLE001
-                    LOG.debug(
+                    logger.debug(
                         "MCP cancellation cleanup raised for run %s: %s",
                         call.run_id,
                         loggable(exc),
@@ -474,7 +472,7 @@ class ConsumerToolHandlersMixin:
             except asyncio.CancelledError:
                 pass
             except Exception as exc:  # noqa: BLE001
-                LOG.debug(
+                logger.debug(
                     "MCP task cleanup raised during parent cancellation "
                     "for run %s: %s",
                     call.run_id,
@@ -505,7 +503,7 @@ class ConsumerToolHandlersMixin:
             cfg = await cache.retrieve(assistant_id)
 
         except Exception as exc:
-            LOG.warning(
+            logger.warning(
                 "CONSUMER-TOOLS ? Failed to load assistant %s "
                 "tool configuration for authority validation: %s. "
                 "Failing closed.",
@@ -585,7 +583,7 @@ class ConsumerToolHandlersMixin:
         )
 
         if call.name not in authorized_names:
-            LOG.warning(
+            logger.warning(
                 "CONSUMER-TOOLS ? Rejecting unauthorized consumer/MCP "
                 "tool call: %s (assistant=%s)",
                 call.name,
@@ -607,7 +605,7 @@ class ConsumerToolHandlersMixin:
                 )
 
             except Exception as exc:
-                LOG.error(
+                logger.error(
                     "CONSUMER-TOOLS ? Failed to persist unauthorized "
                     "tool rejection for %s: %s",
                     call.name,
@@ -739,7 +737,7 @@ class ConsumerToolHandlersMixin:
             thread_id, assistant_id, run_id
         )
 
-        LOG.info("TOOL-ROUTER Persisting assistant output for run %s", run_id)
+        logger.info("TOOL-ROUTER Persisting assistant output for run %s", run_id)
 
         select_media = bool(
             getattr(self, "_active_run_id", None) == run_id
@@ -846,7 +844,7 @@ class ConsumerToolHandlersMixin:
                 {"role": "assistant", "content": content},
             )
         except Exception as exc:
-            LOG.warning("Failed to append assistant message to cache: %s", exc)
+            logger.warning("Failed to append assistant message to cache: %s", exc)
 
         # Deliberately lifecycle-neutral.
         #

@@ -35,6 +35,12 @@ TEXT_WORKSPACES = (
     "This account has the most coding workspaces that this deployment allows."
 )
 TEXT_UNAVAILABLE = "The coding session is not available."
+#: A billed platform starts no session without a hold for its time (spec 016).
+TEXT_NO_CREDIT = (
+    "The sandbox cannot start: the account does not have enough credit for sandbox time. "
+    "Credit has to be added before the workspace can be used."
+)
+TEXT_BILLING_UNAVAILABLE = "The sandbox cannot start: billing for sandbox time is not available. Try again shortly."
 TEXT_ENDED = "The coding session ended."
 #: The answer to a command that was written for a session which is gone (INV-COD-27). Core gives the
 #: same text to the calls behind it in the same reply.
@@ -335,6 +341,8 @@ class CodingSession:
     refused_once: bool = False
     #: The state in which the Run found the workspace is recorded (INV-COD-42).
     noted: bool = False
+    #: The hold of the session's time, where the platform bills it (spec 016).
+    billed: Any = None
     #: Where the guest finds the state that the thread began with.
     start_path: str = ""
     cpu_seconds: float = 0.0

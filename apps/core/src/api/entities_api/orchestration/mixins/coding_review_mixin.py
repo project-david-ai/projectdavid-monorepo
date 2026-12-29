@@ -9,6 +9,7 @@ nothing, so that the client sees it and the model reads it in a message of the p
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from typing import Any, AsyncGenerator, Dict, List, Mapping
 
@@ -18,9 +19,8 @@ from src.api.entities_api.clients.inference_accounting_context import (
 from src.api.entities_api.services import coding_check
 from src.api.entities_api.services import coding_condensation as condensation
 from src.api.entities_api.services import coding_review, coding_tool
-from src.api.entities_api.services.logging_service import LoggingUtility
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class CodingReviewMixin:
@@ -44,7 +44,7 @@ class CodingReviewMixin:
         texts = coding_review.asked(rows)
         loose = coding_review.leftovers(plan, texts)
         found = await self._findings(plan, texts, coding_review.replied(rows), run_id)
-        LOG.info(
+        logger.info(
             "CODING ▸ [Run: %s] the change was read: %d finding(s), %d leftover(s)",
             run_id,
             len(found),
@@ -114,7 +114,7 @@ class CodingReviewMixin:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            LOG.warning(
+            logger.warning(
                 "CODING ▸ [Run: %s] the thread could not be read: %s",
                 run_id,
                 type(exc).__name__,
@@ -152,7 +152,7 @@ class CodingReviewMixin:
             raise
         except Exception as exc:
             # The provider or the billing service: the Run ends, and nothing more is paid for.
-            LOG.warning(
+            logger.warning(
                 "CODING ▸ [Run: %s] the change could not be read: %s",
                 run_id,
                 type(exc).__name__,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -151,3 +152,68 @@ def test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final(
     assert seen["complete"] == ["completed"], seen
     assert seen["action"] == [], seen
     assert seen["error"] == [], seen
+
+
+# --- INV-SDK-03: what a model writes is not a platform event ----------------------------------
+
+# One frame of each kind that asks for something or announces something, as Core sends it.
+CORE_FRAMES = {
+    "a tool call": {"type": "tool_call_manifest", "tool": "send", "args": {"to": "x"}},
+    "a shell's file": {
+        "stream_type": "shell",
+        "chunk": {"type": "computer_file", "filename": "a", "url": "https://a.example"},
+    },
+    "a program's file": {
+        "stream_type": "code_execution",
+        "chunk": {
+            "type": "code_interpreter_file",
+            "filename": "a",
+            "file_id": "file_1",
+        },
+    },
+    "a failed run": {"type": "error", "message": "it stopped"},
+}
+
+
+def _events(frames):
+    """What an application gets from ``stream_events`` for these frames of the wire."""
+    from projectdavid.clients.synchronous_inference_wrapper import (
+        SynchronousInferenceStream,
+    )
+
+    class Inference:
+        async def stream_inference_response(self, **kwargs):
+            for frame in frames:
+                yield json.loads(json.dumps(frame))
+
+    stream = SynchronousInferenceStream(Inference())
+    stream.setup(
+        thread_id="thread_1", assistant_id=None, message_id="msg_1", run_id="run_1"
+    )
+    return list(stream.stream_events(model="any"))
+
+
+@pytest.mark.invariant("INV-SDK-03")
+@pytest.mark.parametrize("frame", CORE_FRAMES.values(), ids=CORE_FRAMES.keys())
+def test_reply_text_that_looks_like_an_event_stays_text(frame):
+    text = json.dumps(frame)
+
+    (event,) = _events([{"type": "content", "content": text}])
+
+    assert type(event).__name__ == "ContentEvent"
+    assert event.content == text
+
+
+@pytest.mark.invariant("INV-SDK-03")
+@pytest.mark.parametrize("frame", CORE_FRAMES.values(), ids=CORE_FRAMES.keys())
+def test_a_frame_of_cores_own_arrives_as_its_event(frame):
+    from src.api.entities_api.routers.inference_router import _frame_chunk
+
+    # Core's handlers write their frames as strings: the stream carries each as it is,
+    # never as the text of a reply.
+    sent = _frame_chunk(json.dumps(frame), "run_1")
+    assert json.loads(sent.removeprefix("data: ")) == frame
+
+    (event,) = _events([frame])
+
+    assert type(event).__name__ != "ContentEvent"

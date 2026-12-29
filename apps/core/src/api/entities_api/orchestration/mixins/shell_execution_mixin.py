@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import mimetypes
 import os
 import time
@@ -10,14 +11,16 @@ import jwt
 from projectdavid_common.utilities.tool_validator import ToolValidator
 from projectdavid_common.validation import StatusEnum
 
+from src.api.entities_api.platform_tools.handlers.computer.shell_command_client import (
+    SandboxFile,
+)
 from src.api.entities_api.platform_tools.handlers.computer.shell_command_interface import (
     run_shell_commands_async,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
-from src.api.entities_api.services.request_activity import run_tracked_sync
+from src.api.entities_api.services.tool_output import for_model
 from src.api.entities_api.utilities.safe_errors import public_text
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class ShellExecutionMixin:
@@ -58,7 +61,7 @@ class ShellExecutionMixin:
     def _generate_shell_auth_token(self, subject_id: str, room_id: str) -> str:
         secret = os.getenv("SANDBOX_AUTH_SECRET")
         if not secret:
-            LOG.error("CRITICAL: SANDBOX_AUTH_SECRET is missing.")
+            logger.error("CRITICAL: SANDBOX_AUTH_SECRET is missing.")
             raise ValueError("Server configuration error: Sandbox secret missing.")
 
         payload = {
@@ -116,7 +119,7 @@ class ShellExecutionMixin:
         """
 
         tool_name = "computer"
-        LOG.info("ShellExecutionMixin: started for run_id=%s", run_id)
+        logger.info("ShellExecutionMixin: started for run_id=%s", run_id)
 
         yield self._shell_status("Preparing shell executor...", "in_progress", run_id)
 
@@ -127,7 +130,7 @@ class ShellExecutionMixin:
         validation_error = validator.validate_args(tool_name, arguments_dict)
 
         if validation_error:
-            LOG.warning("ShellExecution ▸ Validation Failed: %s", validation_error)
+            logger.warning("ShellExecution ▸ Validation Failed: %s", validation_error)
             yield self._shell_status(
                 f"Validation failed: {validation_error}", "error", run_id
             )
@@ -166,7 +169,9 @@ class ShellExecutionMixin:
                 decision=decision,
             )
         except Exception as e:
-            LOG.error("ShellExecution ▸ Action creation failed: %s", e, exc_info=True)
+            logger.error(
+                "ShellExecution ▸ Action creation failed: %s", e, exc_info=True
+            )
             yield self._shell_status(
                 public_text(e, "Failed to register action."), "error", run_id
             )
@@ -200,15 +205,12 @@ class ShellExecutionMixin:
             async for chunk in run_shell_commands_async(
                 commands, thread_id=thread_id, token=auth_token
             ):
-                # ── computer_file chunks ──────────────────────────────────────
-                if chunk.startswith('{"type": "computer_file"'):
-                    try:
-                        file_meta = json.loads(chunk)
-                        if file_meta.get("type") == "computer_file":
-                            harvested_files.append(file_meta)
-                            continue
-                    except json.JSONDecodeError:
-                        pass
+                # ── Files the sandbox announced ───────────────────────────────
+                # Only a frame of the sandbox's own names a file. The text is a
+                # command's to choose, so whatever it says, it stays text.
+                if isinstance(chunk, SandboxFile):
+                    harvested_files.append(chunk)
+                    continue
 
                 # ── Plain PTY text ────────────────────────────────────────────
                 # Accumulated for LLM tool output (submit_tool_output below).
@@ -245,7 +247,7 @@ class ShellExecutionMixin:
 
         except Exception as e:
             execution_had_error = True
-            LOG.error("ShellExecution ▸ Exception during execution: %s", e)
+            logger.error("ShellExecution ▸ Exception during execution: %s", e)
             yield self._shell_status(
                 "Shell execution interrupted — attempting recovery...",
                 "error",
@@ -254,7 +256,9 @@ class ShellExecutionMixin:
 
         # ── Process harvested files ───────────────────────────────────────────
 
-        LOG.info("[FILE_DEBUG] Shell harvest queue: %d file(s)", len(harvested_files))
+        logger.info(
+            "[FILE_DEBUG] Shell harvest queue: %d file(s)", len(harvested_files)
+        )
 
         for file_meta in harvested_files:
             file_id = file_meta.get("file_id")
@@ -269,49 +273,23 @@ class ShellExecutionMixin:
                 or "application/octet-stream"
             )
 
-            try:
-                file_url = file_meta.get("url")
-                try:
-                    if not file_url:
-                        file_url = await run_tracked_sync(
-                            self.project_david_client.files.get_signed_url,
-                            file_id=file_id,
-                            use_real_filename=True,
-                        )
-                except Exception as url_err:
-                    LOG.warning(
-                        "[FILE_DEBUG] Could not refresh signed URL for %s: %s — "
-                        "using sandbox URL as fallback.",
-                        file_id,
-                        type(url_err).__name__,
-                    )
-
-                yield json.dumps(
-                    {
-                        "stream_type": "shell",
-                        "run_id": run_id,
-                        "chunk": {
-                            "type": "computer_file",
-                            "filename": filename,
-                            "file_id": file_id,
-                            "url": file_url,
-                            "mime_type": mime_type,
-                            "base64": None,
-                        },
-                    }
-                )
-
-            except Exception as e:
-                LOG.error(
-                    "[FILE_DEBUG] Error generating URL for %s: %s",
-                    file_id,
-                    type(e).__name__,
-                )
-                yield self._shell_status(
-                    f"Could not generate download URL for {filename}",
-                    "error",
-                    run_id,
-                )
+            # The link is the one the sandbox got from Core for the file's owner. Core signs
+            # none here: its own client holds the administrator's key, which could read any
+            # account's file.
+            yield json.dumps(
+                {
+                    "stream_type": "shell",
+                    "run_id": run_id,
+                    "chunk": {
+                        "type": "computer_file",
+                        "filename": filename,
+                        "file_id": file_id,
+                        "url": file_meta.get("url"),
+                        "mime_type": mime_type,
+                        "base64": None,
+                    },
+                }
+            )
 
         # ── Finalise ──────────────────────────────────────────────────────────
 
@@ -319,10 +297,12 @@ class ShellExecutionMixin:
 
         if execution_had_error:
             llm_content = self._format_level2_shell_error(
-                raw_output or "Unknown shell failure."
+                for_model(raw_output or "Unknown shell failure.")
             )
         else:
-            llm_content = raw_output or "[Shell commands executed successfully.]"
+            llm_content = (
+                for_model(raw_output) or "[Shell commands executed successfully.]"
+            )
 
         # NOTE: No final "content" SSE chunk is emitted here.
         # Previous versions yielded {"stream_type":"shell","chunk":{"type":"content",...}}
@@ -353,7 +333,7 @@ class ShellExecutionMixin:
                 is_error=execution_had_error,
             )
         except Exception as e:
-            LOG.error(
+            logger.error(
                 "ShellExecution ▸ Tool output submission failed: %s", e, exc_info=True
             )
             yield self._shell_status(
@@ -373,4 +353,4 @@ class ShellExecutionMixin:
                 ),
             )
         except Exception as e:
-            LOG.error("ShellExecution ▸ Action status update failed: %s", e)
+            logger.error("ShellExecution ▸ Action status update failed: %s", e)

@@ -37,6 +37,7 @@ from projectdavid_common.validation import StatusEnum
 from projectdavid_orm import Message, Run
 from sqlalchemy import select
 
+from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
 from src.api.entities_api.orchestration.instructions.assembler import (
     assemble_instructions,
 )
@@ -50,6 +51,7 @@ from src.api.entities_api.orchestration.mixins.context_mixin import ContextMixin
 from src.api.entities_api.services.native_execution_service import (
     NativeExecutionService,
 )
+from src.api.entities_api.services.openai_compat_service import local_reply
 from src.api.entities_api.utilities.safe_errors import EMPTY_REPLY
 
 chats = importlib.import_module("test_prompt_cache")
@@ -663,3 +665,121 @@ def test_every_instruction_with_a_tag_of_the_text_protocol_is_known_as_one():
         known = key in TEXT_PROTOCOL_INSTRUCTIONS
         assert told(reads, [key]) == alone
         assert told(takes, [key]) == ("" if known else alone)
+
+
+# --- a reply that opens with a brace (INV-RUN-22) ----------------------------------------------
+
+#: Replies that open with a brace and are no calls: JSON that was asked for, and prose.
+OPENS_WITH_A_BRACE = {
+    "an object": '{"city": "Paris", "population": 2102650}',
+    "a name without arguments": '{"name": "Alice", "age": 30}',
+    "an object and words": '{"ok": true}\n\nThat is the object you asked for.',
+    "prose": "{name}, your report is ready.",
+}
+BARE_CALL = '{"name": "perform_web_search", "arguments": {"query": "a } b"}}'
+
+
+def _pieces(text, size=5):
+    return [_says(text[i : i + size]) for i in range(0, len(text), size)]
+
+
+def _words(frames, kind="content"):
+    return "".join(f["content"] for f in frames if f["type"] == kind)
+
+
+def _normalized(chunks):
+    """The normaliser's events of a stream, each with how much of the stream had come by then."""
+    came = [0]
+
+    async def raw():
+        for chunk in chunks:
+            came[0] += 1
+            yield chunk
+
+    async def go():
+        return [
+            (came[0], event)
+            async for event in DeltaNormalizer.async_iter_deltas(raw(), "run")
+        ]
+
+    return asyncio.run(go())
+
+
+@pytest.mark.invariant("INV-RUN-22")
+@pytest.mark.parametrize("reply", sorted(OPENS_WITH_A_BRACE))
+@pytest.mark.parametrize("name", WORKERS)
+def test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run(
+    name, reply
+):
+    text = OPENS_WITH_A_BRACE[reply]
+    worker = _worker(name, [_reasoning(), *_pieces(text), _stops()])
+
+    frames = _one_turn(worker)
+
+    wrapper = "<think></think>" if name in KEEPS_THE_REASONING_WRAPPER else ""
+    assert worker.saved == [wrapper + text]
+    assert _words(frames) == text
+    assert worker._native_exec.statuses == [StatusEnum.completed.value]
+    assert getattr(worker, "_empty_turn", False) is False
+
+
+@pytest.mark.invariant("INV-RUN-22")
+@pytest.mark.parametrize("name", WORKERS)
+def test_a_call_written_bare_is_handed_to_the_tool(name):
+    worker = _worker(name, [_reasoning(), *_pieces(BARE_CALL), _stops()])
+
+    frames = _one_turn(worker)
+
+    assert [call["name"] for call in worker.get_function_call_state()] == [
+        "perform_web_search"
+    ]
+    assert not _words(frames)
+    assert worker._native_exec.statuses == [StatusEnum.pending_action.value]
+
+
+@pytest.mark.invariant("INV-RUN-22")
+@pytest.mark.parametrize(
+    "call",
+    [
+        '{"name": "terminal", "arguments": {"command": "a\nb"}}',
+        '{"name": "terminal", "arguments": {"command": "ls"',
+        '{"arguments": {"text": "' + "x" * 6000 + '"}, "name": "write_file"}',
+    ],
+    ids=["a line break in a string", "never closed", "long"],
+)
+def test_a_call_that_was_meant_does_not_pass_for_the_reply(call):
+    events = [event for _, event in _normalized([*_pieces(call, 50), _stops()])]
+
+    assert _words(events, "call_arguments") == call
+    assert not _words(events)
+
+
+@pytest.mark.invariant("INV-RUN-22")
+def test_a_long_answer_in_json_reaches_its_reader_before_it_is_whole():
+    text = json.dumps({"rows": [f"row {number}" for number in range(1000)]})
+    pieces = _pieces(text, 50)
+
+    read = _normalized([*pieces, _stops()])
+
+    assert _words([event for _, event in read]) == text
+    first = next(came for came, event in read if event["type"] == "content")
+    assert first < len(pieces) / 2
+
+
+@pytest.mark.invariant("INV-RUN-22")
+@pytest.mark.parametrize("reply", sorted(OPENS_WITH_A_BRACE))
+def test_the_local_models_route_hands_a_brace_back_as_the_reply(reply):
+    text = OPENS_WITH_A_BRACE[reply]
+
+    async def raw():
+        for chunk in [*_pieces(text), _stops()]:
+            yield chunk
+
+    async def go():
+        return [event async for event in local_reply(raw(), "request")]
+
+    events = asyncio.run(go())
+
+    assert "".join(said for kind, said in events if kind == "content") == text
+    assert [kind for kind, _ in events if kind != "content"] == ["finish", "done"]
+    assert ("finish", "stop") in events

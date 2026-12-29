@@ -1,15 +1,16 @@
+import logging
 from datetime import datetime, timedelta
 from typing import List, Optional, Tuple
 
 from fastapi import HTTPException, status
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.models.models import ApiKey, User
 from src.api.entities_api.services.erasure_state import lock_user, require_mutable_user
 
-logging_utility = UtilsInterface.LoggingUtility()
+logger = logging.getLogger(__name__)
 validator = ValidationInterface()
 
 #: The longest lifetime a key may be given. The schema of the shared package bounds it too; Core
@@ -44,7 +45,7 @@ class ApiKeyService:
                 return (plain_key, prefix)
 
             attempts += 1
-            logging_utility.warning(
+            logger.warning(
                 f"API key prefix collision detected for {prefix}. Retrying..."
             )
 
@@ -101,7 +102,7 @@ class ApiKeyService:
             self.db.commit()
             self.db.refresh(db_api_key)
 
-            logging_utility.info(
+            logger.info(
                 f"API Key created successfully (Prefix: {db_api_key.prefix}) "
                 f"for User ID: {user_id}"
             )
@@ -114,7 +115,7 @@ class ApiKeyService:
 
         except Exception as e:
             self.db.rollback()
-            logging_utility.error(
+            logger.error(
                 "An error occurred while creating an API key.",
                 exc_info=False,
             )
@@ -197,7 +198,7 @@ class ApiKeyService:
 
         except Exception as exc:
             self.db.rollback()
-            logging_utility.error("Failed to protect service credential.")
+            logger.error("Failed to protect service credential.")
 
             raise HTTPException(
                 status_code=500,
@@ -234,14 +235,14 @@ class ApiKeyService:
         )
 
         if not api_key or api_key.is_protected:
-            logging_utility.warning(
+            logger.warning(
                 f"Attempted to revoke unavailable key prefix "
                 f"{key_prefix} for user {user_id}"
             )
             return False
 
         if not api_key.is_active:
-            logging_utility.info(
+            logger.info(
                 f"API Key with prefix {key_prefix} for user "
                 f"{user_id} is already inactive."
             )
@@ -251,7 +252,7 @@ class ApiKeyService:
             api_key.is_active = False
             self.db.commit()
 
-            logging_utility.info(
+            logger.info(
                 f"API Key with prefix {key_prefix} for user "
                 f"{user_id} revoked successfully."
             )
@@ -259,7 +260,7 @@ class ApiKeyService:
 
         except Exception as e:
             self.db.rollback()
-            logging_utility.error(
+            logger.error(
                 f"Error revoking API key {key_prefix} " f"for user {user_id}: {e}",
                 exc_info=True,
             )

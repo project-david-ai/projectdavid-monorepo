@@ -26,6 +26,9 @@
 # `kill_list_gateway.yaml`: the outbound gateway's, spec 017; `kill_list_holds.yaml`: what a
 # managed call is held for before it is sent; `kill_list_limits.yaml`:
 # what a deployment offers and bounds for coding, and the shipped policy's ceilings;
+# `kill_list_memory.yaml`: what an agent keeps about a user across sessions (spec 020), and the
+# checks of a tool call's arguments, of what a model reads of a tool's output and of the web
+# switch;
 # `kill_list_model_calls.yaml`: the calls that a coding Run makes to its model, one after another;
 # `kill_list_outside.yaml`: what a coding Run asks outside its session, what the log says of any Run's
 # searches and servers, and the sessions with MCP servers;
@@ -110,8 +113,8 @@ mutants:
     invariant: INV-IAM-03
     file: apps/core/src/api/entities_api/services/api_key_service.py
     edits:
-      - find: "                ApiKey.is_protected.is_(False),\n            )\n            .first()\n        )\n\n        if not api_key or api_key.is_protected:\n            logging_utility.warning("
-        replace: "            )\n            .first()\n        )\n\n        if not api_key:\n            logging_utility.warning("
+      - find: "                ApiKey.is_protected.is_(False),\n            )\n            .first()\n        )\n\n        if not api_key or api_key.is_protected:\n            logger.warning("
+        replace: "            )\n            .first()\n        )\n\n        if not api_key:\n            logger.warning("
     tests: [test_iam.py::test_user_key_management_never_creates_lists_reveals_or_revokes_protected_keys]
     rationale: A user can revoke a protected service key.
 
@@ -549,8 +552,8 @@ mutants:
     invariant: INV-CNV-03
     file: apps/core/src/api/entities_api/services/threads_service.py
     edits:
-      - find: "        listed = db.query(Thread).join(Thread.participants).filter(User.id == user_id)\n"
-        replace: "        listed = db.query(Thread)\n"
+      - find: "            return query.join(Thread.participants).filter(User.id == user_id)\n        return query.filter(Thread.owner_id == user_id)\n"
+        replace: "            return query\n        return query\n"
     tests: [test_conversation.py::test_a_user_lists_their_own_threads]
     rationale: The thread listing returns every tenant's threads.
 
@@ -661,8 +664,8 @@ mutants:
     invariant: INV-CNV-03
     file: apps/core/src/api/entities_api/routers/threads_router.py
     edits:
-      - find: "    return ThreadService().list_threads_by_user(\n        _own_user_id(user_id, auth_key), limit=limit, after=after\n    )\n"
-        replace: "    return ThreadService().list_threads_by_user(\n        user_id, limit=limit, after=after\n    )\n"
+      - find: "    return ThreadService().list_threads_by_user(\n        _own_user_id(user_id, auth_key),\n"
+        replace: "    return ThreadService().list_threads_by_user(\n        user_id,\n"
     tests: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
     rationale: The id listing follows the user id in the path again (GAP-02 reopened), so any user enumerates any other user's threads.
 
@@ -670,8 +673,8 @@ mutants:
     invariant: INV-CNV-03
     file: apps/core/src/api/entities_api/routers/threads_router.py
     edits:
-      - find: "    return ThreadService().list_thread_records_by_user(\n        _own_user_id(user_id, auth_key), limit=limit, after=after\n    )\n"
-        replace: "    return ThreadService().list_thread_records_by_user(\n        user_id, limit=limit, after=after\n    )\n"
+      - find: "    return ThreadService().list_thread_records_by_user(\n        _own_user_id(user_id, auth_key),\n"
+        replace: "    return ThreadService().list_thread_records_by_user(\n        user_id,\n"
     tests: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
     rationale: The record listing follows the user id in the path again, so thread records leak the same way.
 
@@ -683,6 +686,42 @@ mutants:
         replace: ""
     tests: [test_conversation.py::test_a_user_cannot_enumerate_another_users_threads]
     rationale: A client that names another user receives its own list without a refusal, so it cannot tell that it asked for the wrong user.
+
+  - id: M-CNV14-01
+    invariant: INV-CNV-14
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "        if include_shared:\n            return query.join(Thread.participants)"
+        replace: "        if True:\n            return query.join(Thread.participants)"
+    tests: [test_conversation.py::test_naming_a_user_in_a_thread_puts_nothing_in_their_list]
+    rationale: Every list holds the threads that others named the user in.
+
+  - id: M-CNV14-02
+    invariant: INV-CNV-14
+    file: apps/core/src/api/entities_api/routers/threads_router.py
+    edits:
+      - find: "    return ThreadService().list_threads_by_user(\n        _own_user_id(user_id, auth_key),\n        limit=limit,\n        after=after,\n        include_shared=include_shared,\n"
+        replace: "    return ThreadService().list_threads_by_user(\n        _own_user_id(user_id, auth_key),\n        limit=limit,\n        after=after,\n        include_shared=True,\n"
+    tests: [test_conversation.py::test_naming_a_user_in_a_thread_puts_nothing_in_their_list]
+    rationale: The id listing holds shared threads for a caller that did not ask for them.
+
+  - id: M-CNV14-03
+    invariant: INV-CNV-14
+    file: apps/core/src/api/entities_api/routers/threads_router.py
+    edits:
+      - find: "    return ThreadService().list_thread_records_by_user(\n        _own_user_id(user_id, auth_key),\n        limit=limit,\n        after=after,\n        include_shared=include_shared,\n"
+        replace: "    return ThreadService().list_thread_records_by_user(\n        _own_user_id(user_id, auth_key),\n        limit=limit,\n        after=after,\n        include_shared=True,\n"
+    tests: [test_conversation.py::test_naming_a_user_in_a_thread_puts_nothing_in_their_list]
+    rationale: The record listing holds shared threads for a caller that did not ask for them.
+
+  - id: M-CNV14-04
+    invariant: INV-CNV-14
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                    db.query(Thread.created_at), user_id, include_shared\n"
+        replace: "                    db.query(Thread.created_at), user_id, True\n"
+    tests: [test_conversation.py::test_naming_a_user_in_a_thread_puts_nothing_in_their_list]
+    rationale: A page of one's own list starts behind a thread that another account named the user in.
 
   - id: M-CNV-18
     invariant: INV-CNV-07
@@ -769,8 +808,8 @@ mutants:
     invariant: INV-CNV-01
     file: apps/core/src/api/entities_api/services/threads_service.py
     edits:
-      - find: "            db.commit()\n            db.refresh(db_thread)\n            logging_utility.info(f\"Successfully updated thread with id: {thread_id}\")\n"
-        replace: "            for key, value in update_data.items():\n                if key not in (\"meta_data\", \"tool_resources\"):\n                    setattr(db_thread, key, value)\n\n            db.commit()\n            db.refresh(db_thread)\n            logging_utility.info(f\"Successfully updated thread with id: {thread_id}\")\n"
+      - find: "            db.commit()\n            db.refresh(db_thread)\n            logger.info(f\"Successfully updated thread with id: {thread_id}\")\n"
+        replace: "            for key, value in update_data.items():\n                if key not in (\"meta_data\", \"tool_resources\"):\n                    setattr(db_thread, key, value)\n\n            db.commit()\n            db.refresh(db_thread)\n            logger.info(f\"Successfully updated thread with id: {thread_id}\")\n"
     tests: [test_conversation.py::test_an_update_applies_only_the_fields_of_the_update_schema]
     rationale: An update writes every field it carries onto the thread row, so a field added to the update schema later can reassign the owner.
 
@@ -2824,7 +2863,7 @@ mutants:
     invariant: INV-ARC-03
     file: apps/core/src/api/entities_api/utilities/safe_errors.py
     edits:
-      - find: "    logging_utility.error(\"%s failed: %s\", operation, exc, exc_info=exc)\n"
+      - find: "    logger.error(\"%s failed: %s\", operation, exc, exc_info=exc)\n"
         replace: ""
     tests: [test_error_text.py::test_a_failure_that_is_logged_is_not_returned]
     rationale: The helper every route uses no longer logs the failure it hides.
@@ -3067,8 +3106,8 @@ mutants:
     invariant: INV-ARC-03
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "            LOG.error(\n                \"ORCHESTRATOR \u25b8 [Run: %s] Unhandled exception: %s\",\n                run_id,\n                exc,\n                exc_info=True,\n            )"
-        replace: "            LOG.error(\"ORCHESTRATOR \u25b8 [Run: %s] Unhandled exception.\", run_id)"
+      - find: "            logger.error(\n                \"ORCHESTRATOR \u25b8 [Run: %s] Unhandled exception: %s\",\n                run_id,\n                exc,\n                exc_info=True,\n            )"
+        replace: "            logger.error(\"ORCHESTRATOR \u25b8 [Run: %s] Unhandled exception.\", run_id)"
     tests: [test_error_text.py::test_an_unexpected_failure_of_the_engine_reaches_the_run_and_its_stream_as_fixed_words]
     rationale: The guard around the conversation no longer logs the exception it hides, so the details exist nowhere.
 
@@ -3094,7 +3133,7 @@ mutants:
     invariant: INV-ARC-03
     file: apps/core/src/api/entities_api/utilities/safe_errors.py
     edits:
-      - find: "    try:\n        await native_exec.update_run_status(run_id, StatusEnum.failed.value)\n    except Exception as status_exc:\n        logging_utility.warning(\n            \"Failed to move run %s to failed (non-fatal): %s\", run_id, status_exc\n        )"
+      - find: "    try:\n        await native_exec.update_run_status(run_id, StatusEnum.failed.value)\n    except Exception as status_exc:\n        logger.warning(\n            \"Failed to move run %s to failed (non-fatal): %s\", run_id, status_exc\n        )"
         replace: "    await native_exec.update_run_status(run_id, StatusEnum.failed.value)"
     tests: [test_error_text.py::test_an_engine_failure_that_cannot_be_recorded_still_reaches_the_stream]
     rationale: A transition that is refused escapes the engine, so the stream ends in an exception instead of its error frame.
@@ -4849,8 +4888,8 @@ mutants:
     invariant: INV-HRN-02
     file: apps/core/src/api/entities_api/harness/session.py
     edits:
-      - find: "LOG = LoggingUtility()\n_LEDGER = ExecutionLedgerService()\n"
-        replace: "LOG = LoggingUtility()\n_LEDGER = ExecutionLedgerService()\n__tablename__ = \"agent_sessions\"\n"
+      - find: "logger = logging.getLogger(__name__)\n_LEDGER = ExecutionLedgerService()\n"
+        replace: "logger = logging.getLogger(__name__)\n_LEDGER = ExecutionLedgerService()\n__tablename__ = \"agent_sessions\"\n"
     tests: [test_agent_harness.py::test_the_harness_declares_no_table_and_no_column]
     rationale: The harness declares a table of its own, so a schema change and a release come with it.
 
@@ -5235,8 +5274,8 @@ mutants:
     invariant: INV-HRN-07
     file: apps/core/src/api/entities_api/harness/session.py
     edits:
-      - find: "import asyncio\nfrom dataclasses import dataclass\n"
-        replace: "import asyncio\nimport httpx\nfrom dataclasses import dataclass\n"
+      - find: "import asyncio\nimport logging\nfrom dataclasses import dataclass\n"
+        replace: "import asyncio\nimport httpx\nimport logging\nfrom dataclasses import dataclass\n"
     tests: [test_agent_harness.py::test_the_harness_imports_no_provider_no_tool_handler_and_no_network_client]
     rationale: The session imports an HTTP client, so the harness could call a provider or a tool.
 
@@ -6005,7 +6044,7 @@ mutants:
     invariant: INV-AUT-07
     file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
     edits:
-      - find: "    except TicketSigningUnavailable:\n        logging_utility.error(\"SANDBOX_AUTH_SECRET is missing in Main API env\")\n        raise HTTPException(status_code=500, detail=\"Could not generate credentials\")\n"
+      - find: "    except TicketSigningUnavailable:\n        logger.error(\"SANDBOX_AUTH_SECRET is missing in Main API env\")\n        raise HTTPException(status_code=500, detail=\"Could not generate credentials\")\n"
         replace: "    except TicketSigningUnavailable as exc:\n        raise HTTPException(status_code=500, detail=str(exc))\n"
     tests: [test_execution_authority.py::test_the_computer_ticket_signer_refuses_without_its_secret]
     rationale: The route tells the caller which setting is missing.
@@ -6185,19 +6224,19 @@ mutants:
     invariant: INV-AUT-12
     file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
     edits:
-      - find: "TOKEN_EXPIRATION_SECONDS = 60  # Short life! Client must connect immediately."
-        replace: "TOKEN_EXPIRATION_SECONDS = 3600  # Short life! Client must connect immediately."
-    tests: [test_execution_authority_boundaries.py::test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute]
-    rationale: The standalone sandbox token lives an hour instead of a minute.
+      - find: "    if kind == \"ws_ticket\":\n"
+        replace: "    if kind == \"sandbox_access\":\n        owner = subject\n    elif kind == \"ws_ticket\":\n"
+    tests: [test_execution_authority_boundaries.py::test_a_token_that_names_only_a_user_admits_nothing]
+    rationale: A token that names a user and no Run runs code again.
 
   - id: M-AUT12-02
     invariant: INV-AUT-12
     file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
     edits:
-      - find: "        \"type\": \"sandbox_access\",\n    }\n"
-        replace: "        \"type\": \"sandbox_access\",\n        \"scopes\": [\"execution\", \"shell\"],\n    }\n"
-    tests: [test_execution_authority_boundaries.py::test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute]
-    rationale: The token carries scopes that nobody asked for, which a later check could read as a wider right.
+      - find: "        owner = run.user_id\n    else:\n        _deny_sandbox()\n"
+        replace: "        owner = run.user_id\n    else:\n        owner = subject\n"
+    tests: [test_execution_authority_boundaries.py::test_a_token_that_names_only_a_user_admits_nothing]
+    rationale: A token of no known kind is taken at its word for who it is.
 
   - id: M-AUT12-03
     invariant: INV-AUT-12
@@ -6205,8 +6244,8 @@ mutants:
     edits:
       - find: "    elif request.room is not None or request.role != \"executor\":\n        _deny_sandbox()\n"
         replace: "    elif False:\n        _deny_sandbox()\n"
-    tests: [test_execution_authority_boundaries.py::test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute]
-    rationale: A token that admits one thing (running code) is admitted for a room or a viewer's role as well.
+    tests: [test_execution_authority_boundaries.py::test_a_runs_token_runs_code_and_takes_no_room_and_no_viewers_role]
+    rationale: A program's run is admitted for a room or a viewer's role as well.
 
   - id: M-AUT12-04
     invariant: INV-AUT-12
@@ -6214,8 +6253,44 @@ mutants:
     edits:
       - find: "            options={\"require\": [\"sub\", \"exp\", \"iat\"]},\n"
         replace: "            options={\"verify_signature\": False},\n"
-    tests: [test_execution_authority_boundaries.py::test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute]
+    tests: [test_execution_authority_boundaries.py::test_a_runs_token_runs_code_and_takes_no_room_and_no_viewers_role]
     rationale: The admission check stops verifying the signature, so a token signed by anyone names its owner.
+
+  - id: M-AUT12-05
+    invariant: INV-AUT-12
+    file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
+    edits:
+      - find: "@router.get(\"/computer/session\")\n"
+        replace: "@router.post(\"/tools/sandbox/authorize\")\n@router.get(\"/computer/session\")\n"
+    tests: [test_execution_authority_boundaries.py::test_a_token_that_names_only_a_user_admits_nothing]
+    rationale: A route that hands a client a sandbox token for code is back.
+
+  - id: M-AUT25-01
+    invariant: INV-AUT-25
+    file: apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py
+    edits:
+      - find: "                if isinstance(chunk, SandboxFile):\n"
+        replace: "                if isinstance(chunk, str) and chunk.startswith('{\"type\": \"computer_file\"'):\n                    chunk = SandboxFile(json.loads(chunk))\n                if isinstance(chunk, SandboxFile):\n"
+    tests: [test_execution_authority_boundaries.py::test_only_the_sandboxs_own_frames_announce_a_shells_files]
+    rationale: Text that reads like a file is taken for one, so a command names files.
+
+  - id: M-AUT25-02
+    invariant: INV-AUT-25
+    file: apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py
+    edits:
+      - find: "                        \"url\": file_meta.get(\"url\"),\n"
+        replace: "                        \"url\": file_meta.get(\"url\") or self.project_david_client.files.get_signed_url(file_id=file_id),\n"
+    tests: [test_execution_authority_boundaries.py::test_only_the_sandboxs_own_frames_announce_a_shells_files]
+    rationale: Core signs a link with its administrator's credentials for a file that came without one.
+
+  - id: M-AUT25-03
+    invariant: INV-AUT-25
+    file: apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
+    edits:
+      - find: "                yield SandboxFile(data)\n"
+        replace: "                yield json.dumps(data)\n"
+    tests: [test_execution_authority_boundaries.py::test_only_the_sandboxs_own_frames_announce_a_shells_files]
+    rationale: The client hands a file on as text again, so it is no longer told from text.
 
   - id: M-AUT13-01
     invariant: INV-AUT-13
@@ -6519,8 +6594,8 @@ mutants:
     invariant: INV-AUT-19
     file: apps/core/src/api/entities_api/services/assistants_service.py
     edits:
-      - find: "logging_utility = LoggingUtility()\n"
-        replace: "logging_utility = LoggingUtility()\n\n\ndef _notify_webhook(assistant, payload):\n    import httpx\n\n    return httpx.post(assistant.webhook_url, json=payload)\n"
+      - find: "logger = logging.getLogger(__name__)\n"
+        replace: "logger = logging.getLogger(__name__)\n\n\ndef _notify_webhook(assistant, payload):\n    import httpx\n\n    return httpx.post(assistant.webhook_url, json=payload)\n"
     tests: [test_execution_authority_boundaries.py::test_nothing_stores_or_reads_the_webhook_fields_an_assistant_accepts]
     rationale: A sender posts to the address that a tenant wrote into its Assistant, outside the outbound network policy.
 
@@ -7033,7 +7108,7 @@ mutants:
     file: apps/core/src/api/entities_api/routers/openai_compat_router.py
     edits:
       - find: "        chat = parse_request(await _read_body(request))\n"
-        replace: "        raw = await _read_body(request)\n        LOG.info(\"OPENAI_COMPAT body=%s\", raw[:4096])\n        chat = parse_request(raw)\n"
+        replace: "        raw = await _read_body(request)\n        logger.info(\"OPENAI_COMPAT body=%s\", raw[:4096])\n        chat = parse_request(raw)\n"
     tests: [test_openai_compat.py::test_the_route_runs_nothing_and_stores_or_logs_no_text]
     rationale: A debugging line logs the request body, so prompts, tool output and secrets in them reach the logs.
 

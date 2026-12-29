@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from contextlib import aclosing
 from typing import Any, AsyncGenerator, Callable, Dict, Optional
 from uuid import uuid4
@@ -24,7 +25,6 @@ from src.api.entities_api.services.ingestion.text_search import (
     TextSearch,
     query_text_store,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.services.run_settings import run_vector_stores
 from src.api.entities_api.services.tool_invocation_lifecycle import PlatformToolAttempt
@@ -39,7 +39,7 @@ from src.api.entities_api.utilities.safe_errors import (
     public_text,
 )
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class FileSearchMixin:
@@ -80,7 +80,7 @@ class FileSearchMixin:
             )
             return [vid for vid in ids if vid]
         except Exception as exc:
-            LOG.error(
+            logger.error(
                 "FileSearch ▸ Failed to resolve tool_resources for assistant %s: %s",
                 assistant_id,
                 exc,
@@ -118,7 +118,7 @@ class FileSearchMixin:
         validation_error = validator.validate_args("file_search", arguments_dict)
 
         if validation_error:
-            LOG.warning(f"FileSearch ▸ Validation Failed: {validation_error}")
+            logger.warning(f"FileSearch ▸ Validation Failed: {validation_error}")
             error_msg = f"{validation_error}\nPlease provide a valid 'query_text' string for the search."
 
             await self._native_exec.submit_failed_tool_execution(
@@ -154,7 +154,7 @@ class FileSearchMixin:
         vector_store_ids = await self._resolve_vector_store_ids(assistant_id)
 
         if not vector_store_ids:
-            LOG.error(
+            logger.error(
                 "FileSearch ▸ No vector_store_ids found in tool_resources for assistant %s.",
                 assistant_id,
             )
@@ -195,7 +195,7 @@ class FileSearchMixin:
                 decision=decision,
             )
         except Exception as e:
-            LOG.error(f"FileSearch ▸ Action creation failed for run {run_id}: {e}")
+            logger.error(f"FileSearch ▸ Action creation failed for run {run_id}: {e}")
             return
 
         unique_store_ids = list(dict.fromkeys(vector_store_ids))
@@ -242,7 +242,7 @@ class FileSearchMixin:
                     yield emit("Insufficient credit for file search.", status="error")
                     return
                 except Exception as exc:
-                    LOG.error(
+                    logger.error(
                         "[%s] file_search billing admission failed attempt=%s exc=%s",
                         run_id,
                         attempt_id,
@@ -291,7 +291,7 @@ class FileSearchMixin:
                 try:
                     await attempt.close("cancelled", "cancelled")
                 except Exception:
-                    LOG.exception(
+                    logger.exception(
                         "[%s] file_search failed to release cancelled attempt=%s",
                         run_id,
                         attempt.attempt_id,
@@ -307,7 +307,7 @@ class FileSearchMixin:
         try:
             await attempt.close("failed", "non_billable_failure")
         except Exception:
-            LOG.exception(
+            logger.exception(
                 "[%s] file_search failed to record a refused attempt=%s",
                 run_id,
                 attempt_id,
@@ -333,7 +333,7 @@ class FileSearchMixin:
         try:
             # 2. Search stores through the bounded native query service
             yield emit("Searching files...")
-            LOG.info(
+            logger.info(
                 "FileSearch ▸ Searching %d vector store(s) natively for run %s: %s",
                 len(unique_store_ids),
                 run_id,
@@ -400,7 +400,9 @@ class FileSearchMixin:
 
             for vid, results, exc in outcomes:
                 if exc is not None:
-                    LOG.error("FileSearch ▸ Store %s raised an exception: %s", vid, exc)
+                    logger.error(
+                        "FileSearch ▸ Store %s raised an exception: %s", vid, exc
+                    )
                     # What a store raised is for the log: the model and the caller read
                     # only words written for them (INV-ARC-03).
                     store_errors.append(
@@ -422,7 +424,7 @@ class FileSearchMixin:
                     "No relevant document snippets found across all attached vector stores.",
                     query_text,
                 )
-                LOG.warning(
+                logger.warning(
                     "FileSearch ▸ No results... Triggering self-correction turn."
                 )
 
@@ -432,11 +434,13 @@ class FileSearchMixin:
                     f"All vector store searches failed:\n{chr(10).join(store_errors)}",
                     query_text,
                 )
-                LOG.error("FileSearch ▸ All %d store(s) failed.", len(unique_store_ids))
+                logger.error(
+                    "FileSearch ▸ All %d store(s) failed.", len(unique_store_ids)
+                )
 
             else:
                 if store_errors:
-                    LOG.warning(
+                    logger.warning(
                         "FileSearch ▸ Partial failure. Errors: %s", store_errors
                     )
                 aggregated.sort(key=lambda x: x.get("score", 0), reverse=True)
@@ -478,7 +482,7 @@ class FileSearchMixin:
             )
             await self._native_exec.update_action_status(action.id, status_val)
 
-            LOG.info(
+            logger.info(
                 "[%s] file_search completed in %.2fs (action=%s, stores=%d, results=%d)",
                 run_id,
                 asyncio.get_event_loop().time() - ts_start,
@@ -497,7 +501,7 @@ class FileSearchMixin:
                 yield emit("File search complete.", status="success")
 
         except Exception as exc:
-            LOG.error(
+            logger.error(
                 "[%s] file_search HARD FAILURE action=%s exc=%s",
                 run_id,
                 action.id,
@@ -508,7 +512,7 @@ class FileSearchMixin:
                 try:
                     await attempt.close("failed", "non_billable_failure")
                 except Exception:
-                    LOG.exception(
+                    logger.exception(
                         "[%s] file_search failed to release failed attempt=%s",
                         run_id,
                         attempt.attempt_id,
@@ -530,7 +534,7 @@ class FileSearchMixin:
                     is_error=True,
                 )
             except Exception as inner:
-                LOG.exception(
+                logger.exception(
                     "[%s] Critical failure during error surfacing: %s", run_id, inner
                 )
             yield emit("File search failed.", status="error")

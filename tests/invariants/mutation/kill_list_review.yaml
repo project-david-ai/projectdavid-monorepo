@@ -473,8 +473,8 @@ mutants:
     invariant: PI-20
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "                LOG.warning(\"CODING ▸ [Run: %s] steering not put back\", run_id)\n            raise\n"
-        replace: "                LOG.warning(\"CODING ▸ [Run: %s] steering not put back\", run_id)\n            return None\n"
+      - find: "                logger.warning(\"CODING ▸ [Run: %s] steering not put back\", run_id)\n            raise\n"
+        replace: "                logger.warning(\"CODING ▸ [Run: %s] steering not put back\", run_id)\n            return None\n"
     tests: [test_coding_agent.py::test_a_take_in_that_fails_for_any_reason_leaves_the_messages_for_the_next_boundary, test_coding_agent.py::test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_current_one]
     rationale: A write that fails is hidden after the messages are put back, so the engine goes on with a turn that took nothing in.
 
@@ -482,8 +482,8 @@ mutants:
     invariant: PI-20
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
-      - find: "                await run_tracked_sync(coding_steering.requeue, owner, run_id, messages)\n            except RedisError:\n                LOG.warning(\"CODING ▸ [Run: %s] steering not put back\", run_id)\n            raise\n"
-        replace: "                pass\n            except RedisError:\n                LOG.warning(\"CODING ▸ [Run: %s] steering not put back\", run_id)\n            raise\n"
+      - find: "                await run_tracked_sync(coding_steering.requeue, owner, run_id, messages)\n            except RedisError:\n                logger.warning(\"CODING ▸ [Run: %s] steering not put back\", run_id)\n            raise\n"
+        replace: "                pass\n            except RedisError:\n                logger.warning(\"CODING ▸ [Run: %s] steering not put back\", run_id)\n            raise\n"
     tests: [test_coding_agent.py::test_a_take_in_that_fails_for_any_reason_leaves_the_messages_for_the_next_boundary, test_coding_agent.py::test_a_superseded_attempt_takes_no_message_in_and_leaves_them_for_the_current_one]
     rationale: The messages that a failed write took from the queue are not put back, so the owner's words are lost.
 
@@ -905,8 +905,8 @@ mutants:
     invariant: PI-21
     file: apps/core/src/api/entities_api/services/coding_frames.py
     edits:
-      - find: "            LOG.warning(\"CODING_FRAME_NOT_HELD run=%s frame=%s\", self.run_id, number)\n            return\n"
-        replace: "            LOG.warning(\"CODING_FRAME_NOT_HELD run=%s frame=%s\", self.run_id, number)\n"
+      - find: "            logger.warning(\"CODING_FRAME_NOT_HELD run=%s frame=%s\", self.run_id, number)\n            return\n"
+        replace: "            logger.warning(\"CODING_FRAME_NOT_HELD run=%s frame=%s\", self.run_id, number)\n"
     tests: [test_coding_agent.py::test_a_frame_looks_only_at_the_frames_that_it_pushes_out_of_the_buffer]
     rationale: A frame whose write was lost counts in the buffer, so the next one pushes out frames that still fitted.
 

@@ -5705,3 +5705,60 @@ gaps:
     regression_tests:
       - test_run_execution.py::test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends
       - test_inference_accounting.py::test_a_managed_call_carries_the_runs_sampling_where_its_model_takes_it
+  - id: GAP-244
+    severity: medium
+    status: closed
+    title: A reply that was a JSON object was taken for a tool call and lost, and its Run failed
+    invariants: [INV-RUN-22]
+    observed:
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::DeltaNormalizer
+    impact: >-
+      A reply that began with a brace before any other words was handed on as the arguments of a
+      call, on every model whose calls are read from the text of its reply (all but the managed
+      Bedrock models and Ergo), with reasoning before it or without. The parser found no call in
+      it, so nothing reached the client or the thread: the turn counted as empty, the Run asked
+      once more and failed as one whose model had said nothing. A reply in prose that began with a
+      brace lost the part in braces and was saved without it. On the OpenAI-compatible route of a
+      local model such a request failed, or an object with a name came back as a tool call. Found
+      while checking another fix in local DEV on 2026-12-29.
+    remediation: >-
+      Hold the block that opens a reply until it shows what it is, take it for a call only by the
+      call parser's rule and hand it on as the reply otherwise.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-29: both normalisers stop before a brace that opens a reply, and one reader
+      holds the block until its closing brace. An object with a name and arguments stays a call,
+      as does a block with both keys that cannot be read; anything else is the reply. The block
+      goes on before it is whole where the matter is settled: at once where no string begins
+      behind its brace, and after 2,000 characters where it has no `arguments` (the reply) or
+      began as a call does (the call, piece by piece as before).
+    regression_tests:
+      - test_run_completion.py::test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run
+      - test_run_completion.py::test_a_call_written_bare_is_handed_to_the_tool
+      - test_run_completion.py::test_a_call_that_was_meant_does_not_pass_for_the_reply
+      - test_run_completion.py::test_a_long_answer_in_json_reaches_its_reader_before_it_is_whole
+      - test_run_completion.py::test_the_local_models_route_hands_a_brace_back_as_the_reply
+  - id: GAP-245
+    severity: high
+    status: closed
+    title: A GPT-OSS reply showed the model's reasoning as its own text
+    invariants: [INV-INF-09]
+    observed:
+      - apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py::ReasoningPrefix
+    impact: >-
+      GPT-OSS on Bedrock writes its reasoning into its text, and may wrap each piece of it in an
+      envelope of its own, one after another. Core read the first envelope alone and took
+      everything behind it for the answer, so the reasoning reached the reader as part of the
+      reply, was saved into the thread with it and was sent to the model again on later turns.
+      Seen in a real model's replies.
+    remediation: >-
+      Read every envelope that stands before the answer, and only those: a tag quoted in the
+      answer stays as it is written.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-29: after an envelope closes, the reader looks for another one before it
+      takes anything for the answer. White space between two envelopes is dropped, and a stream
+      that ends on a half-written envelope is still a broken one.
+    regression_tests:
+      - test_openai_compat.py::test_reasoning_that_came_in_many_envelopes_is_no_part_of_the_reply
+      - test_coding_reply_ends.py::test_reasoning_in_many_envelopes_is_not_the_reply_of_a_run

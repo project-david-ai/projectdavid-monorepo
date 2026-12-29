@@ -1,3 +1,5 @@
+import logging
+
 # src/api/entities_api/routers/tools_router.py
 from typing import List, Optional
 
@@ -16,14 +18,13 @@ from src.api.entities_api.dependencies import (
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import User as UserModel
 from src.api.entities_api.orchestration.mixins.web_search_mixin import SearxNGClient
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.scratchpad_service import ScratchpadService
 from src.api.entities_api.services.web_reader import UniversalWebReader
 from src.api.entities_api.utilities.safe_errors import internal_error
 
 # --- Router Setup ---
 router = APIRouter()
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 # --- Request Models ---
@@ -73,7 +74,7 @@ def verify_admin_privileges(db: Session, auth_key: ApiKeyModel) -> UserModel:
     Returns the admin UserModel on success.
     """
     if not _is_admin(auth_key.user_id, db):
-        logging_utility.warning(
+        logger.warning(
             f"Unauthorized web access attempt by user ID: {auth_key.user_id}"
         )
         raise HTTPException(
@@ -101,9 +102,7 @@ async def read_url(
     **Security:** Admin Only.
     """
     admin_user = verify_admin_privileges(db, auth_key)
-    logging_utility.info(
-        f"Admin '{admin_user.email}' requesting to read URL: {payload.url}"
-    )
+    logger.info(f"Admin '{admin_user.email}' requesting to read URL: {payload.url}")
     try:
         result = await reader.read(payload.url, force_refresh=payload.force_refresh)
         return {"content": result}
@@ -125,7 +124,7 @@ async def scroll_url(
     **Security:** Admin Only.
     """
     admin_user = verify_admin_privileges(db, auth_key)
-    logging_utility.info(
+    logger.info(
         f"Admin '{admin_user.email}' requesting scroll on URL: {payload.url} (Page {payload.page})"
     )
     try:
@@ -169,7 +168,7 @@ async def serp_search(
     **Security:** Admin Only.
     """
     admin_user = verify_admin_privileges(db, auth_key)
-    logging_utility.info(
+    logger.info(
         f"Admin '{admin_user.email}' SERP search: '{payload.query}' "
         f"engines={payload.engines or 'default'} count={payload.count}"
     )

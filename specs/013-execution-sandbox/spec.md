@@ -35,7 +35,7 @@ contexts applies to what it does; only the sandbox stands between it and another
 context specifies that sandbox: the sandbox service under `apps/core/src/api/sandbox/`, the
 isolation runtime seam in `apps/core/src/api/sandbox/services/isolation/`, the computer shell that
 the same service starts, and the container that the compose files start the service in. Its rules
-are the invariants `INV-SBX-01` to `INV-SBX-18` and the process invariant `PI-14` in
+are the invariants `INV-SBX-01` to `INV-SBX-19` and the process invariant `PI-14` in
 [contracts/invariants.md](contracts/invariants.md), proved by `tests/invariants/test_sandbox.py`
 (offline, in every CI run), by the probes against the real runtimes in
 `apps/core/tests/sandbox_isolation` and by the container boundary check on a real Docker engine
@@ -431,6 +431,10 @@ named ([tasks.md](tasks.md), Phase 3).
 - **FR-021** (watching a shell): A browser MUST be able to watch a computer shell through the API,
   with a viewer's ticket for that room, without reaching the sandbox and without sending it
   anything; one owner holds a bounded number of viewers. Invariant: INV-SBX-18 (GAP-237 closed).
+- **FR-022** (what the model reads, 2026-12-29): The model MUST read a bounded part of one
+  execution's output, however much the program or command wrote: 30,000 characters, the start and
+  the end of a longer output with the middle left out and counted, so that one call cannot fill the
+  context window, and the bill for it. The client's stream is not clipped. Invariant: INV-SBX-19.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -447,10 +451,10 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All nineteen invariants of the context (`INV-SBX-01` to `INV-SBX-18`, `PI-14`) are
-  proved by at least one test (112 test functions, 192 cases: 109 functions in `test_sandbox.py` and 3
+- **SC-001**: All twenty invariants of the context (`INV-SBX-01` to `INV-SBX-19`, `PI-14`) are
+  proved by at least one test (115 test functions, 197 cases: 112 functions in `test_sandbox.py` and 3
   in `test_coding_agent.py`; none an expected failure); checked by `test_registry.py`.
-- **SC-002**: All 190 required sandbox mutants are killed, as an unprivileged user as in CI; checked
+- **SC-002**: All 198 required sandbox mutants are killed, as an unprivileged user as in CI; checked
   by `python mutation/run_kill_list.py --context sandbox` (CI runs the kill list nightly).
 - **SC-003**: GAP-20 (medium), GAP-21 (critical), GAP-22 (high), GAP-23 (high), GAP-24 (medium),
   GAP-25 (medium), GAP-48 (critical), GAP-49 (high), GAP-101 (high), GAP-131 (high), GAP-236 (medium), GAP-237 (low) and GAP-200 to
@@ -504,9 +508,6 @@ Full model: [data-model.md](data-model.md).
   execution of this context is repeated (INV-HRN-09).
 - The signer of the computer ticket refuses to sign when its secret is not configured; it no
   longer falls back to a default that the source published ([015](../015-execution-authority/spec.md),
-  INV-AUT-07, GAP-35). The sandbox's isolation and Core's admission are unchanged. The sandbox
-  token route (`POST /v1/tools/sandbox/authorize`), which nothing in this repository calls, is kept
-  and bounded: the token carries the owner, its issue and expiry (sixty seconds apart) and its
-  type, admission admits it for running code for its owner and nothing else, and a read-only key
-  cannot ask for one (INV-AUT-12). Whether it should be removed or bound to an Assistant's
-  declaration is the maintainer's decision (015 research, M2).
+  INV-AUT-07, GAP-35). The sandbox's isolation was unchanged. The standalone sandbox token route
+  (`POST /v1/tools/sandbox/authorize`) was removed on 2026-12-29 (015, T051): code runs under a
+  Run, and admission takes no token that names a user and no Run (INV-AUT-12).

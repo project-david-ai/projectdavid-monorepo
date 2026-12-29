@@ -9,7 +9,8 @@ the execution ledger stay: the ledger keeps each actor's Assistant as a snapshot
 
 from __future__ import annotations
 
-from projectdavid_common.utilities.logging_service import LoggingUtility
+import logging
+
 from projectdavid_orm.projectdavid_orm.execution_ledger import (
     EvidenceRetentionHold,
     ExecutionActor,
@@ -25,7 +26,7 @@ from src.api.entities_api.services.execution_lifecycle_reconciler import (
 from src.api.entities_api.services.run_claim import ENDED_STATUSES
 from src.api.entities_api.services.threads_service import ThreadService
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 WORKER_ROLE = "research_worker"
 # The actors whose Assistants research makes for one Run and then removes.
@@ -99,7 +100,9 @@ def _assistant_owner(db, assistant_id: str, before: int, dry_run: bool):
     for actor, _, _ in rows:
         finding = reconciler.reconcile_terminal(actor.id, dry_run=dry_run)
         if finding.kind not in closed:
-            LOG.warning("Research actor %s needs a look: %s", actor.id, finding.reason)
+            logger.warning(
+                "Research actor %s needs a look: %s", actor.id, finding.reason
+            )
             return None
     return assistant.owner_id
 
@@ -116,7 +119,7 @@ def _sweep(ids, owner_of, delete, dry_run: bool) -> int:
                 delete(found, owner)
             removed += 1
         except Exception as exc:  # one of them never stops the others
-            LOG.warning("Research leftover %s is kept: %s", found, exc)
+            logger.warning("Research leftover %s is kept: %s", found, exc)
     return removed
 
 

@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -706,6 +707,92 @@ def test_the_guard_is_in_place_before_docker_starts_and_is_put_back(deploy):
     assert not re.search(r"systemctl (restart|stop) projectdavid-metadata-guard", installer)
     broker = lines("projectdavid-workload-broker.service")
     assert "Before=docker.service" in broker and "Type=notify" in broker
+
+
+# A stand-in for iptables and ip6tables: a file of chains and their rules. It does what the script
+# asks as they do: -D by number or by the whole rule, -X only of an empty chain nothing jumps into.
+FAKE_IPTABLES = """import json, os, sys
+
+table = os.path.join(os.environ["TABLES"], os.path.basename(sys.argv[0]))
+with open(table) as file:
+    chains = json.load(file)
+action, chain, *words = [word for word in sys.argv[1:] if word != "-n"]
+rule, rules = " ".join(words), chains.get(chain)
+if rules is None:
+    sys.exit(1)
+if action == "-S":
+    print(f"-N {chain}", *[f"-A {chain} {line}" for line in rules], sep="\\n")
+elif action == "-C":
+    sys.exit(0 if rule in rules else 1)
+elif action == "-D" and rule.isdigit() and 0 < int(rule) <= len(rules):
+    del rules[int(rule) - 1]
+elif action == "-D" and rule in rules:
+    rules.remove(rule)
+elif action == "-F":
+    rules.clear()
+elif action == "-X":
+    jumps = [["-j", chain], ["-g", chain]]
+    if rules or any(line.split()[-2:] in jumps for other in chains.values() for line in other):
+        sys.exit(4)
+    del chains[chain]
+elif action != "-L":
+    sys.exit(1)
+with open(table, "w") as file:
+    json.dump(chains, file)
+"""
+
+
+@pytest.mark.invariant("INV-WLD-03")
+def test_a_temporary_block_is_removed_whole_and_only_while_the_guard_passes(deploy, tmp_path):
+    check = "/usr/bin/python3 -I /usr/local/lib/projectdavid/workload_preflight.py --guard-only"
+    script = (deploy.directory / "retire-temporary-rules.sh").read_text("utf-8")
+    assert script.count(check) == 1, "the guard is checked before anything is removed"
+    (tmp_path / "retire.sh").write_text(script.replace(check, "guard-check"), "utf-8")
+    stand_ins = tmp_path / "bin"
+    stand_ins.mkdir()
+    for name, body in {
+        "iptables": f"#!{sys.executable}\n{FAKE_IPTABLES}",
+        "ip6tables": f"#!{sys.executable}\n{FAKE_IPTABLES}",
+        "guard-check": '#!/bin/sh\nexit "$GUARD"\n',
+        "systemctl": "#!/bin/sh\nexit 0\n",
+        "id": "#!/bin/sh\necho 0\n",
+    }.items():
+        (stand_ins / name).write_text(body, "utf-8")
+        (stand_ins / name).chmod(0o755)
+    before = {
+        "iptables": {
+            "DOCKER-USER": [
+                "-i docker0 -j ACCEPT",
+                "-d 169.254.169.254/32 -j TEMPORARY",
+                '-d 169.254.170.2/32 -m comment --comment "a second" -j TEMPORARY',
+                "-j RETURN",
+            ],
+            "TEMPORARY": ["-j REJECT"],
+        },
+        "ip6tables": {"DOCKER-USER": ["-j TEMPORARY"], "TEMPORARY": ["-j REJECT"]},
+    }
+
+    def retire(guard: int):
+        for tool, chains in before.items():
+            (tmp_path / tool).write_text(json.dumps(chains), "utf-8")
+        path = f"{stand_ins}{os.pathsep}{os.environ['PATH']}"
+        done = subprocess.run(
+            ["bash", str(tmp_path / "retire.sh"), "TEMPORARY"],
+            env={**os.environ, "PATH": path, "TABLES": str(tmp_path), "GUARD": str(guard)},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return done, {tool: json.loads((tmp_path / tool).read_text("utf-8")) for tool in before}
+
+    done, after = retire(guard=1)
+    assert done.returncode != 0 and after == before, done.stderr
+    done, after = retire(guard=0)
+    assert done.returncode == 0, done.stderr
+    assert after == {
+        "iptables": {"DOCKER-USER": ["-i docker0 -j ACCEPT", "-j RETURN"]},
+        "ip6tables": {"DOCKER-USER": []},
+    }
 
 
 # ------------------------------------------------ INV-WLD-04: who removes versions, and of what

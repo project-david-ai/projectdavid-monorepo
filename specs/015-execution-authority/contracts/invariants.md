@@ -11,10 +11,10 @@ Aggregates: ToolAuthority, RunBookkeeping, ExecutionBoundary.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 22 | 0 | 0 | 22 |
-| **all** | 22 | 0 | 0 | 22 |
+| aggregate | 25 | 0 | 0 | 25 |
+| **all** | 25 | 0 | 0 | 25 |
 
-51 test functions prove them, 0 open gaps touch them (15 closed) and 116 mutants are required to be killed.
+58 test functions prove them, 0 open gaps touch them (15 closed) and 130 mutants are required to be killed.
 
 ## Verify
 
@@ -126,11 +126,19 @@ What a key may do is part of the key. A read-only key is made on request by the 
 
 ### INV-AUT-12: aggregate ExecutionBoundary, enforced
 
-The standalone sandbox token names its owner and may only execute. The route that hands it out takes nothing from the caller but the authenticated key, so the token carries the owner, its issue and expiry times (sixty seconds apart) and its type, and no scope, room, Run or Assistant that could widen it; the admission check takes the owner from the signed subject alone and admits the token for running code only, not for a computer session, a room or a viewer's role. A token signed with another secret admits nobody, and a read-only key cannot ask for one.
+No client is handed a token that runs code. Core signs such tokens for its own Runs and the coding tool alone, and a token that names a user and no Run is admitted for nothing. The admission check verifies the signature, a Run's token runs a program as the Run's owner and takes no room and no viewer's role for it, and the one sandbox token that a client is given watches a computer session.
 
-- Code: `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::authorize_sandbox_execution`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_resolve_sandbox_owner`
-- Tests: `test_execution_authority_boundaries.py`: `test_a_read_only_key_cannot_ask_for_a_sandbox_token`, `test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute`
-- Mutants: M-AUT12-01 to M-AUT12-04
+- Code: `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_resolve_sandbox_owner`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::get_sandbox_connection_ticket`
+- Tests: `test_execution_authority_boundaries.py`: `test_a_runs_token_runs_code_and_takes_no_room_and_no_viewers_role`, `test_a_token_that_names_only_a_user_admits_nothing`
+- Mutants: M-AUT12-01 to M-AUT12-05
+
+### INV-AUT-25: aggregate ExecutionBoundary, enforced
+
+What a command prints carries no authority. A computer shell's files are announced by frames of the sandbox's own and by nothing that the terminal's text says, each with the link that was made for the file's owner, and Core makes no link for them with its administrator's credentials.
+
+- Code: `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::SandboxFile`, `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::ShellClient`, `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::ShellExecutionMixin`
+- Tests: `test_execution_authority_boundaries.py`: `test_only_the_sandboxs_own_frames_announce_a_shells_files`
+- Mutants: M-AUT25-01 to M-AUT25-03
 
 ### INV-AUT-13: aggregate ToolAuthority, enforced
 
@@ -219,6 +227,22 @@ A tool the platform no longer has is answered in fixed words. A call to the remo
 - Closed gaps: GAP-42 (low)
 - Mutants: M-AUT22-01 to M-AUT22-03
 
+### INV-AUT-23: aggregate ToolAuthority, enforced
+
+The web access switch of an Assistant authorises the web tools that it offers the model, except for the roles that are never offered them: a research supervisor, an engineer and a junior engineer.
+
+- Code: `apps/core/src/api/entities_api/services/tool_authority.py::switched_on_tool_names`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_resolve_allowed_platform_tool_names`
+- Tests: `test_execution_authority.py`: `test_the_web_switch_authorises_nothing_for_a_role_that_is_never_offered_the_web`, `test_the_web_switch_authorises_the_web_tools_it_offers`
+- Mutants: M-AUT23-01 to M-AUT23-04
+
+### INV-AUT-24: aggregate ToolAuthority, enforced
+
+A platform tool runs, and a function that the Assistant declares is handed to the client, only with arguments that fit the declared parameters: an object, every required parameter given and not null unless null is allowed, every value of a declared type (a client's strings take numbers and booleans, a platform's are exact). An ill-fitting call is recorded as a failed Action and answered with the faults, never the values; nothing runs, no client is asked and the Run goes on.
+
+- Code: `apps/core/src/api/entities_api/services/tool_arguments.py::argument_error`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_argument_problem`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_refuse_arguments`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
+- Tests: `test_execution_authority.py`: `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told`, `test_a_coding_runs_calls_outside_keep_the_coding_tools_own_checks`, `test_the_engine_hands_a_client_only_a_call_whose_arguments_fit`, `test_what_a_tool_can_take_goes_through`
+- Mutants: M-AUT24-01 to M-AUT24-06
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -301,10 +325,14 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AUT11-08 | INV-AUT-11 | `apps/core/src/api/entities_api/routers/api_key_router.py` | The route accepts the read-only option and makes an ordinary key. | `test_a_read_only_key_is_made_on_request_and_may_read_but_not_change` |
 | M-AUT11-09 | INV-AUT-11 | `apps/core/src/api/entities_api/routers/inference_router.py` | The stateless completion handler tells the key check that its request is a read, so a read-only key can run a model. | `test_a_handler_that_authenticates_for_itself_refuses_a_read_only_key` |
 | M-AUT11-10 | INV-AUT-11 | `apps/core/src/api/entities_api/routers/inference_router.py` | The stateful completion handler tells the key check that its request is a read, so a read-only key can run a Run's model. | `test_a_handler_that_authenticates_for_itself_refuses_a_read_only_key` |
-| M-AUT12-01 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | The standalone sandbox token lives an hour instead of a minute. | `test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute` |
-| M-AUT12-02 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | The token carries scopes that nobody asked for, which a later check could read as a wider right. | `test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute` |
-| M-AUT12-03 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | A token that admits one thing (running code) is admitted for a room or a viewer's role as well. | `test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute` |
-| M-AUT12-04 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | The admission check stops verifying the signature, so a token signed by anyone names its owner. | `test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute` |
+| M-AUT12-01 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | A token that names a user and no Run runs code again. | `test_a_token_that_names_only_a_user_admits_nothing` |
+| M-AUT12-02 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | A token of no known kind is taken at its word for who it is. | `test_a_token_that_names_only_a_user_admits_nothing` |
+| M-AUT12-03 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | A program's run is admitted for a room or a viewer's role as well. | `test_a_runs_token_runs_code_and_takes_no_room_and_no_viewers_role` |
+| M-AUT12-04 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | The admission check stops verifying the signature, so a token signed by anyone names its owner. | `test_a_runs_token_runs_code_and_takes_no_room_and_no_viewers_role` |
+| M-AUT12-05 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | A route that hands a client a sandbox token for code is back. | `test_a_token_that_names_only_a_user_admits_nothing` |
+| M-AUT25-01 | INV-AUT-25 | `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py` | Text that reads like a file is taken for one, so a command names files. | `test_only_the_sandboxs_own_frames_announce_a_shells_files` |
+| M-AUT25-02 | INV-AUT-25 | `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py` | Core signs a link with its administrator's credentials for a file that came without one. | `test_only_the_sandboxs_own_frames_announce_a_shells_files` |
+| M-AUT25-03 | INV-AUT-25 | `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py` | The client hands a file on as text again, so it is no longer told from text. | `test_only_the_sandboxs_own_frames_announce_a_shells_files` |
 | M-AUT13-01 | INV-AUT-13 | `apps/core/src/api/entities_api/services/tool_authority.py` | A reserved name is no longer refused, so a tenant's function takes the name of an orchestration tool. | `test_a_tenant_cannot_name_its_own_function_like_an_orchestration_tool` |
 | M-AUT13-02 | INV-AUT-13 | `apps/core/src/api/entities_api/routers/assistants_router.py` | Creating an Assistant stops checking the names of its functions. | `test_a_tenant_cannot_name_its_own_function_like_an_orchestration_tool` |
 | M-AUT13-03 | INV-AUT-13 | `apps/core/src/api/entities_api/routers/assistants_router.py` | Changing an Assistant stops checking the names of its functions, so a name that was refused at creation is added by an update. | `test_a_tenant_cannot_name_its_own_function_like_an_orchestration_tool` |
@@ -365,5 +393,15 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AUT18-05 | INV-AUT-18 | `apps/core/src/api/entities_api/cli/docker_manager.py` | Core's setup tool stops generating SearxNG's key for a new deployment. | `test_searxngs_secret_key_comes_from_the_deployments_settings_never_a_shipped_file` |
 | M-AUT02-05 | INV-AUT-02 | `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py` | A conditional branch loses its condition, so every Assistant's function named explore starts explorer sub-runs under the caller's account. | `test_the_dispatcher_the_gate_and_the_tool_lists_agree_on_one_set_of_names`, `test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition` |
 | M-AUT02-06 | INV-AUT-02 | `apps/core/src/api/entities_api/services/tool_authority.py` | The registry's condition of invoke_skill is removed, so an Assistant's own function of that name runs the platform's handler. | `test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition` |
+| M-AUT23-01 | INV-AUT-23 | `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py` | The switch offers the web tools and the gate refuses them. | `test_the_web_switch_authorises_the_web_tools_it_offers` |
+| M-AUT23-02 | INV-AUT-23 | `apps/core/src/api/entities_api/services/tool_authority.py` | An Assistant that never switched the web on is authorised for it. | `test_the_web_switch_authorises_the_web_tools_it_offers` |
+| M-AUT23-03 | INV-AUT-23 | `apps/core/src/api/entities_api/services/tool_authority.py` | A research supervisor, which delegates the web, is authorised to read it. | `test_the_web_switch_authorises_nothing_for_a_role_that_is_never_offered_the_web` |
+| M-AUT23-04 | INV-AUT-23 | `apps/core/src/api/entities_api/services/tool_authority.py` | A junior engineer is authorised for the web. | `test_the_web_switch_authorises_nothing_for_a_role_that_is_never_offered_the_web` |
+| M-AUT24-01 | INV-AUT-24 | `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py` | The check's verdict is dropped: any arguments run. | `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told`, `test_the_engine_hands_a_client_only_a_call_whose_arguments_fit` |
+| M-AUT24-02 | INV-AUT-24 | `apps/core/src/api/entities_api/services/tool_arguments.py` | A required parameter given as null is taken. | `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told` |
+| M-AUT24-03 | INV-AUT-24 | `apps/core/src/api/entities_api/services/tool_arguments.py` | 1.5 is taken for an integer. | `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told` |
+| M-AUT24-04 | INV-AUT-24 | `apps/core/src/api/entities_api/services/tool_arguments.py` | A platform handler, which uses a string as one, is given a number. | `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told` |
+| M-AUT24-05 | INV-AUT-24 | `apps/core/src/api/entities_api/services/tool_arguments.py` | The refusal repeats what the model wrote. | `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told` |
+| M-AUT24-06 | INV-AUT-24 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A refused call still stops the Run to wait for the client. | `test_the_engine_hands_a_client_only_a_call_whose_arguments_fit` |
 | M-AUT09-05 | INV-AUT-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py` | The NVIDIA worker offers web tools to an Assistant that did not opt in. | `test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in[nvidia-False]` |
 | M-AUT09-06 | INV-AUT-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py` | The ServiceNow worker offers web tools to an Assistant that did not opt in. | `test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in[servicenow-False]` |

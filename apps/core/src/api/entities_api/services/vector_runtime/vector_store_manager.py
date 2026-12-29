@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 from typing import Any, Dict, List, Optional, Union
 
 from dotenv import load_dotenv
-from projectdavid_common import UtilsInterface
 from qdrant_client import QdrantClient
 from qdrant_client.http import models as qdrant  # unified import
 from qdrant_client.models import Filter
@@ -26,7 +26,7 @@ from .base_vector_store import (
 )
 
 load_dotenv()
-log = UtilsInterface.LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class VectorStoreManager(BaseVectorStore):
@@ -86,13 +86,13 @@ class VectorStoreManager(BaseVectorStore):
                 vectors_config=config,
             )
 
-            log.info("Created Qdrant collection %s", store_name)
+            logger.info("Created Qdrant collection %s", store_name)
             return {"collection_name": store_name, "status": "created"}
 
         except (StoreExistsError, ValueError):
             raise
         except Exception as e:
-            log.error("Create store failed: %s", e)
+            logger.error("Create store failed: %s", e)
             raise VectorStoreError(f"Qdrant collection creation failed: {e}") from e
 
     def delete_store(self, store_name: str) -> dict:
@@ -104,7 +104,7 @@ class VectorStoreManager(BaseVectorStore):
                 raise VectorStoreError("Collection deletion was not confirmed")
             return {"name": store_name, "status": "deleted"}
         except Exception as e:
-            log.error("Delete failed: %s", e)
+            logger.error("Delete failed: %s", e)
             raise VectorStoreError(f"Store deletion failed: {e}") from e
 
     def get_store_info(self, store_name: str) -> dict:
@@ -124,7 +124,7 @@ class VectorStoreManager(BaseVectorStore):
                 ),
             }
         except Exception as e:
-            log.error("Store info failed: %s", e)
+            logger.error("Store info failed: %s", e)
             raise VectorStoreError(f"Info retrieval failed: {e}") from e
 
     def add_to_store(
@@ -207,7 +207,7 @@ class VectorStoreManager(BaseVectorStore):
                 "point_ids": [p.id for p in points],
             }
         except Exception as exc:  # noqa: BLE001
-            log.error("Add-to-store failed: %s", exc, exc_info=True)
+            logger.error("Add-to-store failed: %s", exc, exc_info=True)
             raise VectorStoreError(f"Insertion failed: {exc}") from exc
 
     # ------------------------------------------------------------------ #
@@ -264,7 +264,7 @@ class VectorStoreManager(BaseVectorStore):
                     **kwargs,
                 )
         except Exception as exc:
-            log.error("Query failed: %s", exc)
+            logger.error("Query failed: %s", exc)
             raise VectorStoreError(f"Query failed: {exc}") from exc
 
         return [
@@ -334,7 +334,7 @@ class VectorStoreManager(BaseVectorStore):
                 "status": "success",
             }
         except Exception as e:
-            log.error("File deletion failed: %s", e)
+            logger.error("File deletion failed: %s", e)
             raise VectorStoreError(f"File deletion failed: {e}") from e
 
     # ------------------------------------------------------------------ #
@@ -363,7 +363,7 @@ class VectorStoreManager(BaseVectorStore):
                 )
             return sorted(seen)
         except Exception as e:
-            log.error("List store files failed: %s", e)
+            logger.error("List store files failed: %s", e)
             raise VectorStoreError(f"List files failed: {e}") from e
 
     def get_point_by_id(self, store_name: str, point_id: str) -> Dict[str, Any]:
@@ -379,7 +379,7 @@ class VectorStoreManager(BaseVectorStore):
                 "vector": pt.vector,
             }
         except Exception as e:
-            log.error("Get point failed: %s", e)
+            logger.error("Get point failed: %s", e)
             raise VectorStoreError(f"Fetch failed: {e}") from e
 
     def health_check(self) -> bool:

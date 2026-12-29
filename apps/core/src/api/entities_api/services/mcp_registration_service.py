@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager
 from copy import deepcopy
@@ -44,7 +45,6 @@ from src.api.entities_api.services.credential_service import (
     CredentialResolutionError,
     CredentialService,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.mcp_tool_config import (
     function_tool_name,
     remove_function_tools,
@@ -53,7 +53,7 @@ from src.api.entities_api.services.mcp_tool_config import (
 from src.api.entities_api.utilities.cache_utils import get_sync_invalidator
 
 validator = ValidationInterface()
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 _MAX_DISCOVERY_PAGES = 100
 
@@ -383,7 +383,7 @@ class McpRegistrationService:
             cache = self._cache_invalidator_factory()
             cache.invalidate_sync(assistant_id)
         except Exception as exc:  # noqa: BLE001
-            logging_utility.error(
+            logger.error(
                 "Failed to invalidate assistant cache after MCP update: %s",
                 exc,
             )

@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 269 | 1 | 0 | 270 |
+| aggregate | 284 | 1 | 0 | 285 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 298 | 2 | 0 | 300 |
+| **all** | 313 | 2 | 0 | 315 |
 
-1662 test functions prove them, 214 gaps are registered (3 open, 211 closed) and 3661 mutants are required to be killed.
+1732 test functions prove them, 216 gaps are registered (3 open, 213 closed) and 3770 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -217,9 +217,9 @@ Only the owner and the participants of a thread can read it; anyone else gets th
 
 ### INV-CNV-03: aggregate Thread, enforced
 
-A user lists only the threads they own or participate in: the authenticated key decides whose threads are listed, and any other user id answers like a user that does not exist.
+A user lists only the threads they own or participate in: the authenticated key decides whose threads are listed, and any other user id answers like a user that does not exist. Which of those threads a list holds is INV-CNV-14's.
 
-- Code: `apps/core/src/api/entities_api/services/threads_service.py::_threads_for_user`, `apps/core/src/api/entities_api/routers/threads_router.py::_own_user_id`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records`
+- Code: `apps/core/src/api/entities_api/services/threads_service.py::_listed`, `apps/core/src/api/entities_api/routers/threads_router.py::_own_user_id`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records`
 - Tests: `test_conversation.py`: `test_a_user_cannot_enumerate_another_users_threads`, `test_a_user_lists_their_own_threads`
 - Closed gaps: GAP-02 (high)
 - Mutants: M-CNV-03, M-CNV-15 to M-CNV-17
@@ -307,6 +307,14 @@ A route that writes a message or a tool output stores every field it accepts, or
 - Tests: `test_conversation.py`: `test_a_list_of_parts_is_refused_and_not_a_failed_write`, `test_the_assistant_message_route_stores_every_field_it_accepts`
 - Closed gaps: GAP-156 (medium)
 - Mutants: M-CNV13-01 to M-CNV13-03
+
+### INV-CNV-14: aggregate Thread, enforced
+
+A user's thread list holds the threads the user owns. An owner names a thread's participants without asking them, so naming a user puts nothing in that user's list: a list holds the threads a user takes part in only for a caller that asks for them (include_shared), and a page starts behind a thread of the list that is paged.
+
+- Code: `apps/core/src/api/entities_api/services/threads_service.py::_listed`, `apps/core/src/api/entities_api/services/threads_service.py::_page`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records`
+- Tests: `test_conversation.py`: `test_naming_a_user_in_a_thread_puts_nothing_in_their_list`
+- Mutants: M-CNV14-01 to M-CNV14-04
 
 ## Agent configuration (`agent`)
 
@@ -604,6 +612,15 @@ A reply that a cancel of its Run cuts still ends well-formed: a streamed one wit
 - Closed gaps: GAP-238 (medium), GAP-240 (low)
 - Mutants: M-RUN-47 to M-RUN-51
 
+### INV-RUN-22: aggregate Run, enforced
+
+A reply that opens with a brace reaches its reader and its thread as the model wrote it, JSON or prose, after reasoning as well. It is taken for a tool call only where it reads as one that is written bare: an object with a name and arguments, or a block with both keys that cannot be read. A long reply without arguments is handed on before it is whole.
+
+- Code: `apps/core/src/api/entities_api/clients/delta_normalizer.py::DeltaNormalizer`, `apps/core/src/api/entities_api/clients/delta_normalizer.py::_OpeningBlock`, `apps/core/src/api/entities_api/clients/delta_normalizer.py::_reads_as_call`
+- Tests: `test_run_completion.py`: `test_a_call_that_was_meant_does_not_pass_for_the_reply`, `test_a_call_written_bare_is_handed_to_the_tool`, `test_a_long_answer_in_json_reaches_its_reader_before_it_is_whole`, `test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run`, `test_the_local_models_route_hands_a_brace_back_as_the_reply`
+- Closed gaps: GAP-244 (medium)
+- Mutants: M-RUN22-01 to M-RUN22-10
+
 ## Execution ledger (`ledger`)
 
 Spec: [`006-execution-ledger`](../../../specs/006-execution-ledger/spec.md).
@@ -775,12 +792,12 @@ With its default source the OpenAI-compatible route serves only the managed mode
 
 ### INV-INF-09: aggregate InferenceUsageAttempt, enforced
 
-Each completion of a managed model through the route is exactly one accounted attempt of the key's owner through the managed transport: nothing is dispatched without the billing service's admission, and the non-streamed body or the stream's `[DONE]` is sent only after the provider's final usage is on record and the billing service was asked to settle, never when the usage is missing. A reply whose settlement the billing service does not acknowledge goes out all the same, and its hold stays for that service to settle from the attempt's record. A request that the provider confirms invalid (a value it refuses, or an input longer than the model's context window), one that it turned away for its load or a quota (HTTP 429), one that it refused to serve (HTTP 401, 403, 404 or 413: a key or a right that it does not take, a model or an address that it does not know, a body too large for it), one that found no connection to be sent on and one that it failed with a server error before a reply began were not served and release their hold at once, on a Run's call as on the route's (the operator bears a call of the last kind if the provider charges for it nevertheless); every other failure keeps it for reconciliation. A reply that its budget cut off, or of which the provider withheld the rest, is handed over as far as it came with its finish reason, also when it ended inside of the reasoning that a model writes into its text, and a reply is written whatever text it holds: what UTF-8 cannot carry goes out escaped. A caller who leaves never cuts the call short: it runs to its end like any other (INV-INF-14) and keeps the owner's in-flight slot until then.
+Each completion of a managed model through the route is exactly one accounted attempt of the key's owner through the managed transport: nothing is dispatched without the billing service's admission, and the non-streamed body or the stream's `[DONE]` is sent only after the provider's final usage is on record and the billing service was asked to settle, never when the usage is missing. A reply whose settlement the billing service does not acknowledge goes out all the same, and its hold stays for that service to settle from the attempt's record. A request that the provider confirms invalid (a value it refuses, or an input longer than the model's context window), one that it turned away for its load or a quota (HTTP 429), one that it refused to serve (HTTP 401, 403, 404 or 413: a key or a right that it does not take, a model or an address that it does not know, a body too large for it), one that found no connection to be sent on and one that it failed with a server error before a reply began were not served and release their hold at once, on a Run's call as on the route's (the operator bears a call of the last kind if the provider charges for it nevertheless); every other failure keeps it for reconciliation. A reply that its budget cut off, or of which the provider withheld the rest, is handed over as far as it came with its finish reason, also when it ended inside of the reasoning that a model writes into its text, and a reply is written whatever text it holds: what UTF-8 cannot carry goes out escaped. Reasoning that a model writes into the head of its text, in one envelope or in many, goes out as reasoning and never as the reply's text, on the route and in a Run. A caller who leaves never cuts the call short: it runs to its end like any other (INV-INF-14) and keeps the owner's in-flight slot until then.
 
 - Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::managed_events`, `apps/core/src/api/entities_api/services/openai_compat_service.py::CompletionProducer`, `apps/core/src/api/entities_api/routers/openai_compat_router.py::chat_completions`, `apps/core/src/api/entities_api/routers/openai_compat_router.py::JSONReply`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_confirmed_rejection`, `apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py::ReasoningPrefix`
-- Tests: `test_coding_model_calls.py`: `test_a_reply_that_is_not_settled_is_used_and_not_bought_again`, `test_a_run_holds_no_credit_for_the_tries_that_were_not_served`; `test_openai_compat.py`: `test_a_call_that_was_not_served_gives_its_hold_back_at_once`, `test_a_caller_who_leaves_a_message_never_cuts_the_managed_call_short`, `test_a_caller_who_leaves_a_response_never_cuts_the_managed_call_short`, `test_a_caller_who_leaves_a_whole_reply_never_cuts_a_managed_call_short`, `test_a_caller_who_leaves_never_cuts_a_managed_call_short`, `test_a_completion_is_one_accounted_attempt_and_its_body_follows_settlement`, `test_a_failed_or_unfinished_reply_is_held_and_never_done`, `test_a_message_cut_off_or_left_unfinished_never_ends_as_finished`, `test_a_message_is_one_accounted_attempt_whose_end_follows_settlement`, `test_a_messages_request_is_checked_and_refused_like_a_completion`, `test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over`, `test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds`, `test_a_reply_whose_settlement_fails_goes_out_and_stays_held`, `test_a_request_the_provider_refuses_releases_its_hold`, `test_a_response_cut_off_or_left_unfinished_is_never_completed`, `test_a_response_is_one_accounted_attempt_whose_end_follows_settlement`, `test_a_responses_request_is_checked_and_refused_like_a_completion`, `test_a_stream_ends_with_usage_and_done_only_after_settlement`, `test_an_input_longer_than_the_window_is_named_and_releases_its_hold`, `test_insufficient_credit_is_402_and_the_provider_is_never_called`, `test_no_end_goes_out_before_the_billing_service_was_asked_to_settle`
-- Closed gaps: GAP-109 (medium), GAP-112 (medium), GAP-114 (medium), GAP-133 (medium), GAP-134 (medium), GAP-173 (medium)
-- Mutants: M-INF09-01 to M-INF09-27, M-INF09-60
+- Tests: `test_coding_model_calls.py`: `test_a_reply_that_is_not_settled_is_used_and_not_bought_again`, `test_a_run_holds_no_credit_for_the_tries_that_were_not_served`; `test_coding_reply_ends.py`: `test_reasoning_in_many_envelopes_is_not_the_reply_of_a_run`; `test_openai_compat.py`: `test_a_call_that_was_not_served_gives_its_hold_back_at_once`, `test_a_caller_who_leaves_a_message_never_cuts_the_managed_call_short`, `test_a_caller_who_leaves_a_response_never_cuts_the_managed_call_short`, `test_a_caller_who_leaves_a_whole_reply_never_cuts_a_managed_call_short`, `test_a_caller_who_leaves_never_cuts_a_managed_call_short`, `test_a_completion_is_one_accounted_attempt_and_its_body_follows_settlement`, `test_a_failed_or_unfinished_reply_is_held_and_never_done`, `test_a_message_cut_off_or_left_unfinished_never_ends_as_finished`, `test_a_message_is_one_accounted_attempt_whose_end_follows_settlement`, `test_a_messages_request_is_checked_and_refused_like_a_completion`, `test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over`, `test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds`, `test_a_reply_whose_settlement_fails_goes_out_and_stays_held`, `test_a_request_the_provider_refuses_releases_its_hold`, `test_a_response_cut_off_or_left_unfinished_is_never_completed`, `test_a_response_is_one_accounted_attempt_whose_end_follows_settlement`, `test_a_responses_request_is_checked_and_refused_like_a_completion`, `test_a_stream_ends_with_usage_and_done_only_after_settlement`, `test_an_input_longer_than_the_window_is_named_and_releases_its_hold`, `test_insufficient_credit_is_402_and_the_provider_is_never_called`, `test_no_end_goes_out_before_the_billing_service_was_asked_to_settle`, `test_reasoning_that_came_in_many_envelopes_is_no_part_of_the_reply`
+- Closed gaps: GAP-109 (medium), GAP-112 (medium), GAP-114 (medium), GAP-133 (medium), GAP-134 (medium), GAP-173 (medium), GAP-245 (high)
+- Mutants: M-INF09-01 to M-INF09-27, M-INF09-60 to M-INF09-62
 
 ### INV-INF-10: aggregate InferenceUsageAttempt, enforced
 
@@ -1501,7 +1518,7 @@ A runtime that the platform package brings up on Linux can store files: the shar
 
 Spec: [`012-client-sdk`](../../../specs/012-client-sdk/spec.md).
 
-Aggregates: RunMonitor, CommandLineClient, PublishedPackage.
+Aggregates: RunMonitor, CommandLineClient, PublishedPackage, EventStream.
 
 ### PI-11: process across runs, sdk, enforced
 
@@ -1529,6 +1546,14 @@ A library of this repository, the SDK first, names for each shared package that 
 - Tests: `test_package_floors.py`: `test_a_name_that_the_floor_lacks_fails_the_import_of_the_whole_library`, `test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it`, `test_every_shared_package_that_a_library_needs_has_a_floor`, `test_the_floor_that_is_installed_is_the_highest_that_the_closure_declares`, `test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports`
 - Closed gaps: GAP-218 (high)
 - Mutants: M-SDK02-01 to M-SDK02-04
+
+### INV-SDK-03: aggregate EventStream, enforced
+
+What a model writes is not a platform event. The SDK makes a status, a file or a tool call only of a frame that is one itself, which is how Core sends each of its own. The words of a reply stay words, whatever shape they take: a content frame becomes a content event that holds them exactly, so reply text announces no file and asks no application to run a tool.
+
+- Code: `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py::SynchronousInferenceStream`, `apps/core/src/api/entities_api/routers/inference_router.py::_frame_chunk`
+- Tests: `test_sdk.py`: `test_a_frame_of_cores_own_arrives_as_its_event`, `test_reply_text_that_looks_like_an_event_stays_text`
+- Mutants: M-SDK03-01 to M-SDK03-03
 
 ## Execution sandbox (Code Interpreter and computer shell isolation) (`sandbox`)
 
@@ -1695,6 +1720,14 @@ A browser watches a computer shell through the API, since the sandbox publishes 
 - Tests: `test_sandbox.py`: `test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on`, `test_an_owner_relays_a_bounded_number_of_viewers`, `test_no_shipped_default_sends_a_browser_to_the_sandboxes_port`, `test_the_api_serves_the_viewers_way_to_a_shell`
 - Closed gaps: GAP-237 (low)
 - Mutants: M-SBX18-01 to M-SBX18-04
+
+### INV-SBX-19: aggregate ExecutionSandbox, enforced
+
+What the model reads of one execution of the Code Interpreter or of the computer shell is bounded, whatever the program wrote: 30,000 characters, the start and the end of a longer output with the middle left out and counted. The client's stream is not clipped.
+
+- Code: `apps/core/src/api/entities_api/services/tool_output.py::for_model`, `apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py::handle_code_interpreter_action`, `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::handle_shell_action`
+- Tests: `test_sandbox.py`: `test_a_short_output_reaches_the_model_as_it_is`, `test_the_model_reads_a_bounded_part_of_what_a_command_wrote`, `test_the_model_reads_a_bounded_part_of_what_a_program_wrote`
+- Mutants: M-SBX19-01 to M-SBX19-06
 
 ### PI-14: process across runs, sandbox, enforced
 
@@ -1909,11 +1942,19 @@ What a key may do is part of the key. A read-only key is made on request by the 
 
 ### INV-AUT-12: aggregate ExecutionBoundary, enforced
 
-The standalone sandbox token names its owner and may only execute. The route that hands it out takes nothing from the caller but the authenticated key, so the token carries the owner, its issue and expiry times (sixty seconds apart) and its type, and no scope, room, Run or Assistant that could widen it; the admission check takes the owner from the signed subject alone and admits the token for running code only, not for a computer session, a room or a viewer's role. A token signed with another secret admits nobody, and a read-only key cannot ask for one.
+No client is handed a token that runs code. Core signs such tokens for its own Runs and the coding tool alone, and a token that names a user and no Run is admitted for nothing. The admission check verifies the signature, a Run's token runs a program as the Run's owner and takes no room and no viewer's role for it, and the one sandbox token that a client is given watches a computer session.
 
-- Code: `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::authorize_sandbox_execution`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_resolve_sandbox_owner`
-- Tests: `test_execution_authority_boundaries.py`: `test_a_read_only_key_cannot_ask_for_a_sandbox_token`, `test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute`
-- Mutants: M-AUT12-01 to M-AUT12-04
+- Code: `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_resolve_sandbox_owner`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::get_sandbox_connection_ticket`
+- Tests: `test_execution_authority_boundaries.py`: `test_a_runs_token_runs_code_and_takes_no_room_and_no_viewers_role`, `test_a_token_that_names_only_a_user_admits_nothing`
+- Mutants: M-AUT12-01 to M-AUT12-05
+
+### INV-AUT-25: aggregate ExecutionBoundary, enforced
+
+What a command prints carries no authority. A computer shell's files are announced by frames of the sandbox's own and by nothing that the terminal's text says, each with the link that was made for the file's owner, and Core makes no link for them with its administrator's credentials.
+
+- Code: `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::SandboxFile`, `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::ShellClient`, `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::ShellExecutionMixin`
+- Tests: `test_execution_authority_boundaries.py`: `test_only_the_sandboxs_own_frames_announce_a_shells_files`
+- Mutants: M-AUT25-01 to M-AUT25-03
 
 ### INV-AUT-13: aggregate ToolAuthority, enforced
 
@@ -2002,11 +2043,27 @@ A tool the platform no longer has is answered in fixed words. A call to the remo
 - Closed gaps: GAP-42 (low)
 - Mutants: M-AUT22-01 to M-AUT22-03
 
+### INV-AUT-23: aggregate ToolAuthority, enforced
+
+The web access switch of an Assistant authorises the web tools that it offers the model, except for the roles that are never offered them: a research supervisor, an engineer and a junior engineer.
+
+- Code: `apps/core/src/api/entities_api/services/tool_authority.py::switched_on_tool_names`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_resolve_allowed_platform_tool_names`
+- Tests: `test_execution_authority.py`: `test_the_web_switch_authorises_nothing_for_a_role_that_is_never_offered_the_web`, `test_the_web_switch_authorises_the_web_tools_it_offers`
+- Mutants: M-AUT23-01 to M-AUT23-04
+
+### INV-AUT-24: aggregate ToolAuthority, enforced
+
+A platform tool runs, and a function that the Assistant declares is handed to the client, only with arguments that fit the declared parameters: an object, every required parameter given and not null unless null is allowed, every value of a declared type (a client's strings take numbers and booleans, a platform's are exact). An ill-fitting call is recorded as a failed Action and answered with the faults, never the values; nothing runs, no client is asked and the Run goes on.
+
+- Code: `apps/core/src/api/entities_api/services/tool_arguments.py::argument_error`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_argument_problem`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_refuse_arguments`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
+- Tests: `test_execution_authority.py`: `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told`, `test_a_coding_runs_calls_outside_keep_the_coding_tools_own_checks`, `test_the_engine_hands_a_client_only_a_call_whose_arguments_fit`, `test_what_a_tool_can_take_goes_through`
+- Mutants: M-AUT24-01 to M-AUT24-06
+
 ## Coding agent (workspaces and sessions) (`coding`)
 
 Spec: [`016-coding-agent`](../../../specs/016-coding-agent/spec.md).
 
-Aggregates: CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLink, NetworkCredential.
+Aggregates: CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLink, NetworkCredential, BilledSession.
 
 ### INV-COD-01: aggregate WorkspaceSession, enforced
 
@@ -2505,6 +2562,30 @@ A coding Run that goes in circles is stopped, and no Run is stopped for how long
 - Tests: `test_coding_progress.py`: `test_a_change_of_a_file_begins_anew_once_and_not_when_it_is_made_again`, `test_a_change_of_the_task_list_counts_neither_way`, `test_a_result_that_the_model_cannot_read_any_more_may_be_asked_for_again`, `test_a_run_that_moves_on_is_never_stopped`, `test_a_run_that_only_repeats_itself_is_told_and_then_stopped`, `test_a_turn_is_something_new_only_for_a_call_or_a_result_not_seen_before`, `test_a_wait_that_only_prints_again_what_was_printed_is_a_wait`, `test_any_other_difference_in_a_result_is_something_new`, `test_calls_that_a_model_wrote_as_text_count_alike`, `test_explorers_given_the_same_task_again_are_nothing_new`, `test_how_long_and_when_are_nothing_new`, `test_only_a_call_that_sends_nothing_to_a_running_command_is_a_wait`, `test_the_model_is_told_after_so_many_turns_and_again`, `test_the_owners_words_begin_the_count_again`, `test_the_platforms_own_check_and_an_earlier_runs_calls_are_not_counted`, `test_the_sandboxes_own_answers_to_a_wait_are_read_as_waiting`, `test_the_sdks_reader_tells_why_a_run_was_stopped`, `test_the_words_beside_a_call_its_timeout_and_a_pause_make_it_no_other_call`, `test_waiting_is_counted_apart_and_stops_far_later`, `test_what_the_repository_tells_agents_between_two_answers_hides_neither`
 - Mutants: M-COD54-01 to M-COD54-15, M-COD54-17 to M-COD54-26
 
+### INV-COD-56: aggregate BilledSession, enforced
+
+Where sandbox time is billed, no coding session starts before its time is held: the sandbox service asks Core before it launches anything, and a refusal for want of credit or any failure to hold starts nothing. Core records the session before it asks the billing service over its own bridge (HTTPS, a secret that no other bridge repeats, only the agreed answers), takes the owner from the Run, refuses an attempt that is not the Run's current one or whose owner is being erased, holds at most a day (an hour for an explorer), and admits no coding call from a sandbox service that holds no session time.
+
+- Code: `apps/core/src/api/sandbox/services/coding/billing.py::SessionTime`, `apps/core/src/api/sandbox/services/coding/service.py::CodingService`, `apps/core/src/api/entities_api/routers/sandbox_billing_router.py::open_billed_session`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::admit_sandbox_session`, `apps/core/src/api/entities_api/services/sandbox_billing_lifecycle.py::admit_session`, `apps/core/src/api/entities_api/clients/sandbox_billing_bridge.py::SandboxBillingBridge`
+- Tests: `test_sandbox_billing.py`: `test_a_billed_session_starts_only_once_its_time_is_held`, `test_a_hold_covers_at_most_a_day_and_an_explorer_at_most_an_hour`, `test_an_account_without_credit_gets_no_session_and_nothing_stays_open`, `test_an_attempt_that_may_not_work_gets_no_hold`, `test_an_unknown_answer_of_the_billing_service_starts_nothing_and_is_released_later`, `test_core_records_and_holds_a_session_before_it_says_that_it_may_start`, `test_the_bridge_has_its_own_secret_and_speaks_https`, `test_the_bridge_takes_only_the_agreed_answers`, `test_the_sandbox_reads_cores_answers`, `test_the_settings_of_the_sandbox_bridge_are_in_every_example_file`, `test_where_sandbox_time_is_not_billed_nothing_is_kept`, `test_with_billing_on_a_sandbox_that_holds_no_time_gets_no_coding_call`, `test_without_a_hold_nothing_is_launched`, `test_without_billing_core_says_so_and_records_nothing`
+- Mutants: M-COD56-01 to M-COD56-09
+
+### INV-COD-57: aggregate BilledSession, enforced
+
+A billed session has one recorded outcome, and the first report of its end stands: billable for its time, which is at most the time that was held and at most the time since Core recorded it, or not billable where it never started or was never priced. The sandbox service closes it no later than the time held and reports its time also when closing it fails. Only an administrator's key reads the record that the billing service charges from.
+
+- Code: `apps/core/src/api/entities_api/services/sandbox_billing_service.py::SandboxBillingService`, `apps/core/src/api/entities_api/routers/sandbox_billing_router.py::get_sandbox_billing_session`, `apps/core/src/api/sandbox/services/coding/service.py::CodingService`
+- Tests: `test_sandbox_billing.py`: `test_a_billed_session_closes_when_the_time_that_is_held_runs_out`, `test_a_billed_session_starts_only_once_its_time_is_held`, `test_a_session_has_one_outcome_and_the_first_one_stands`, `test_a_session_is_never_billed_for_more_than_its_hold_or_the_time_that_passed`, `test_a_session_that_does_not_come_up_is_reported_as_never_started`, `test_a_session_that_is_closed_while_it_opens_is_still_reported`, `test_a_session_that_was_never_priced_is_not_billed`, `test_a_session_whose_teardown_fails_is_still_reported`, `test_an_account_without_credit_gets_no_session_and_nothing_stays_open`, `test_the_record_is_read_by_an_administrator_alone`
+- Mutants: M-COD57-01 to M-COD57-09
+
+### INV-COD-58: aggregate BilledSession, enforced
+
+What is left open of a billed session is finished from its record: Core closes a pending one only when the sandbox service, asked after the records are read, lists it as ended or does not know it (then with the time last seen), never because of its age and never while the service cannot be asked; a report that Core did not take is listed and sent again; and a settlement or release that the billing service has not confirmed is asked again, less often each time. The one exception is an operator's command, which closes a pending session only once its held time has passed, only with the operator's word that its sandbox stopped, and bills the time last seen.
+
+- Code: `apps/core/src/api/entities_api/daemons/reconcile_sandbox_billing.py`, `apps/core/src/api/sandbox/services/coding/billing.py::SessionTime`, `apps/core/src/api/sandbox/routers/coding.py::billed_sessions`
+- Tests: `test_sandbox_billing.py`: `test_a_listed_record_is_what_the_daemon_reads`, `test_a_report_that_core_did_not_take_is_listed_and_sent_again`, `test_a_report_that_stays_refused_is_given_up_after_a_day`, `test_an_answer_of_the_sandbox_that_is_not_the_agreed_one_closes_nothing`, `test_an_operator_closes_a_session_only_after_its_held_time_and_on_their_word`, `test_an_unconfirmed_settlement_is_asked_again_less_often`, `test_an_unknown_answer_of_the_billing_service_starts_nothing_and_is_released_later`, `test_core_reads_the_list_with_the_sandbox_key`, `test_the_list_needs_the_key_of_core`, `test_the_operators_command_writes_nothing_without_the_confirmation`, `test_the_reconciliation_closes_only_what_the_sandbox_no_longer_runs`, `test_the_sandbox_is_asked_after_the_rows_were_read`
+- Mutants: M-COD58-01 to M-COD58-12
+
 ## Outbound gateway (the agent egress plane, and where the browser and SearxNG sit) (`gateway`)
 
 Spec: [`017-outbound-gateway`](../../../specs/017-outbound-gateway/spec.md).
@@ -2589,11 +2670,11 @@ Each identity may do its own work and nothing else: the API reads, writes and de
 
 ### INV-WLD-03: aggregate MetadataGuard, enforced
 
-No container reaches a metadata service: before Docker starts, and for as long as it runs, the host drops every forwarded packet to the metadata addresses of IPv4 and IPv6, ahead of anything Docker installs; the interim mode lets through only the IPv4 address and only from its one bridge. A stopped or restarted guard cannot take the rules away (the unit refuses both, and a change is a reload), and a timer puts them back when something else does. The host's own processes reach the metadata service as before.
+No container reaches a metadata service: before Docker starts, and for as long as it runs, the host drops every forwarded packet to the metadata addresses of IPv4 and IPv6, ahead of anything Docker installs; the interim mode lets through only the IPv4 address and only from its one bridge. A stopped or restarted guard cannot take the rules away (the unit refuses both, and a change is a reload), and a timer puts them back when something else does. The host's own processes reach the metadata service as before. A temporary block that stood before these rules is removed only while they pass their check, and whole: every jump from DOCKER-USER into its chain, whatever it matches, then the chain.
 
-- Code: `apps/core/deploy/workload-identity/metadata-guard.nft`, `apps/core/deploy/workload-identity/metadata-guard-interim.nft`, `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard.service`, `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard-verify.service`, `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard-verify.timer`, `apps/core/deploy/workload-identity/install.sh`, `apps/core/deploy/workload-identity/workload_preflight.py::guard_problem`
-- Tests: `test_workload_identity.py`: `test_a_guard_that_lets_something_through_or_runs_late_is_refused`, `test_the_guard_drops_every_forwarded_packet_to_a_metadata_service`, `test_the_guard_is_in_place_before_docker_starts_and_is_put_back`
-- Mutants: M-WLD03-01 to M-WLD03-06
+- Code: `apps/core/deploy/workload-identity/metadata-guard.nft`, `apps/core/deploy/workload-identity/metadata-guard-interim.nft`, `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard.service`, `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard-verify.service`, `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard-verify.timer`, `apps/core/deploy/workload-identity/install.sh`, `apps/core/deploy/workload-identity/retire-temporary-rules.sh`, `apps/core/deploy/workload-identity/workload_preflight.py::guard_problem`
+- Tests: `test_workload_identity.py`: `test_a_guard_that_lets_something_through_or_runs_late_is_refused`, `test_a_temporary_block_is_removed_whole_and_only_while_the_guard_passes`, `test_the_guard_drops_every_forwarded_packet_to_a_metadata_service`, `test_the_guard_is_in_place_before_docker_starts_and_is_put_back`
+- Mutants: M-WLD03-01 to M-WLD03-08
 
 ### INV-WLD-04: aggregate StorageErasure, enforced
 
@@ -2626,6 +2707,52 @@ Without the overlays nothing changes and nothing needs AWS: no other Compose fil
 - Code: `apps/core/src/api/entities_api/services/storage_erasure.py::erasing`, `apps/core/src/api/entities_api/services/storage_erasure.py::purge_through_service`, `apps/core/deploy/workload-identity/docker-compose.workload-identity.yml`, `apps/core/deploy/workload-identity/docker-compose.workload-identity-interim.yml`
 - Tests: `test_workload_identity.py`: `test_without_the_overlays_no_deployment_uses_the_broker_or_needs_aws`
 - Mutants: M-WLD07-01, M-WLD07-02
+
+## Memory across sessions (what an agent keeps about a user for later conversations) (`memory`)
+
+Spec: [`020-agent-memory`](../../../specs/020-agent-memory/spec.md).
+
+Aggregates: MemoryPartition.
+
+### INV-MEM-01: aggregate MemoryPartition, enforced
+
+A Run has memory only where its owner owns both its Thread and its Assistant and shares the Thread with nobody, and it reads, saves and forgets notes of its owner's account alone, so one tenant's app never sees or changes another's, whatever end user it names.
+
+- Code: `apps/core/src/api/entities_api/services/agent_memory.py::load_run_memory`, `apps/core/src/api/entities_api/services/agent_memory.py::save_note`, `apps/core/src/api/entities_api/services/agent_memory.py::delete_note`
+- Tests: `test_memory.py`: `test_a_note_saved_in_one_session_is_given_to_the_next_and_forgotten_on_request`, `test_memory_is_the_owners_alone`
+- Mutants: M-MEM01-01 to M-MEM01-05
+
+### INV-MEM-02: aggregate MemoryPartition, enforced
+
+Notes are kept apart for each end user that the Thread's metadata names (end_user). A Run whose Thread names no end user, or names one that cannot be read, has no memory, and is told so; only an Assistant of account scope keeps a memory of the account itself, for Threads that name nobody. A Run shows, saves and forgets notes of its own partition alone, and a research supervisor or worker and an engineer have none.
+
+- Code: `apps/core/src/api/entities_api/services/agent_memory.py::load_run_memory`, `apps/core/src/api/entities_api/services/agent_memory.py::partition_key`, `apps/core/src/api/entities_api/orchestration/mixins/memory_mixin.py::_load_memory`
+- Tests: `test_memory.py`: `test_a_note_saved_in_one_session_is_given_to_the_next_and_forgotten_on_request`, `test_a_role_that_works_for_another_run_has_no_memory`, `test_a_run_that_names_no_end_user_is_told_so_and_has_no_memory`, `test_one_end_users_notes_never_reach_another`, `test_the_thread_names_whose_memory_a_run_has`
+- Mutants: M-MEM02-01 to M-MEM02-07
+
+### INV-MEM-03: aggregate MemoryPartition, enforced
+
+A saved note is data, never an instruction: the model reads the notes in one line of JSON under a header that says so, which no note can end, turn into a line of its own or make pass for a tool list or a tool call. The two tools and their rules are given only to a Run that may write its memory and can call tools; a coding Run reads its memory and writes none. An Assistant declares memory once, with a known scope and no function of the tools' names.
+
+- Code: `apps/core/src/api/entities_api/services/agent_memory.py::context_block`, `apps/core/src/api/entities_api/services/agent_memory.py::extend_system_message`, `apps/core/src/api/entities_api/services/agent_memory.py::declaration_refusal`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_resolve_and_prioritize_platform_tools`
+- Tests: `test_memory.py`: `test_a_note_is_one_line_of_data_that_cannot_pass_for_a_tool_list_or_a_call`, `test_a_note_saved_in_one_session_is_given_to_the_next_and_forgotten_on_request`, `test_a_route_that_cannot_call_tools_is_given_the_notes_alone`, `test_an_assistant_declares_memory_once_with_a_known_scope`, `test_an_assistant_that_declares_memory_is_created_with_it`, `test_only_a_run_that_may_write_is_given_the_tools_and_the_rules`
+- Mutants: M-MEM03-01 to M-MEM03-10
+
+### INV-MEM-04: aggregate MemoryPartition, enforced
+
+The owner of an account reads and deletes the notes it holds (one, one end user's or all at once, and a deletion names which) and nobody else's; a foreign note answers like a missing one. Erasing the account deletes every note.
+
+- Code: `apps/core/src/api/entities_api/routers/memories_router.py::delete_memories`, `apps/core/src/api/entities_api/services/agent_memory.py::list_notes`, `apps/core/src/api/entities_api/services/agent_memory.py::delete_of_owner`, `apps/core/src/api/entities_api/services/agent_memory.py::delete_many_of_owner`, `apps/core/src/api/entities_api/services/agent_memory.py::erase_notes`
+- Tests: `test_memory.py`: `test_erasing_an_account_deletes_its_notes_and_no_others`, `test_the_owner_reads_and_deletes_their_notes_and_no_one_elses`
+- Mutants: M-MEM04-01 to M-MEM04-08
+
+### INV-MEM-05: aggregate MemoryPartition, enforced
+
+The platform bounds memory: an end user's name, the length of a note, the notes and characters of one partition (all of which go into the model's context), the notes of one account and the notes that one Run saves.
+
+- Code: `apps/core/src/api/entities_api/services/agent_memory.py::save_note`, `apps/core/src/api/entities_api/services/agent_memory.py::valid_end_user`
+- Tests: `test_memory.py`: `test_a_note_a_partition_and_an_account_are_bounded`, `test_one_run_saves_at_most_five_notes`, `test_the_model_is_given_at_most_one_hundred_notes_of_a_partition`, `test_the_thread_names_whose_memory_a_run_has`
+- Mutants: M-MEM05-01 to M-MEM05-08
 
 ## Platform architecture (cross-cutting) (`platform`)
 
@@ -2710,4 +2837,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
-The 211 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 213 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

@@ -157,7 +157,8 @@ def test_a_kept_thread_holds_nothing_that_only_the_erased_account_wrote(
     assert db.get(Message, theirs_id).content == "their question from before"
     # nothing of the owner's is told to the participant, or would be sent to a model
     read = ThreadService().get_thread(thread_id, user_id=other_id)
-    listed = ThreadService().list_thread_records_by_user(other_id)
+    listed = ThreadService().list_thread_records_by_user(other_id, include_shared=True)
+    assert [t.id for t in listed] == [thread_id]
     model = MessageService().get_raw_messages_internal(thread_id)
     for told in (read.model_dump(), [t.model_dump() for t in listed], model):
         assert SECRET not in json.dumps(told, default=str)

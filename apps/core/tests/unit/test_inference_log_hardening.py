@@ -49,7 +49,7 @@ def _log_calls(path):
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and isinstance(node.func.value, ast.Name)
-        and node.func.value.id == "LOG"
+        and node.func.value.id in {"logger", "LOG"}
     ]
 
 
