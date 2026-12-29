@@ -36,7 +36,7 @@ from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_ma
     get_delegated_model,
 )
 from src.api.entities_api.services.coding_condensation import turn_note
-from src.api.entities_api.services.run_settings import sampling
+from src.api.entities_api.services.run_settings import managed_sampling, sampling
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
@@ -447,6 +447,8 @@ class GptOssBaseWorker(
 
             if self.MANAGED_BEDROCK:
                 request_options = self._managed_request_options(model, _max_tokens)
+                if sampled := managed_sampling(self, model):
+                    request_options["sampling"] = sampled
             else:
                 request_options = {
                     **stop_kwargs,

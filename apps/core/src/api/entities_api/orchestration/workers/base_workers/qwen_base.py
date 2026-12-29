@@ -36,7 +36,7 @@ from src.api.entities_api.orchestration.engine.orchestrator_core import Orchestr
 # --- MIXINS ---
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
 from src.api.entities_api.services.coding_condensation import turn_note
-from src.api.entities_api.services.run_settings import sampling
+from src.api.entities_api.services.run_settings import managed_sampling, sampling
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
@@ -527,6 +527,8 @@ class QwenBaseWorker(
                     if effective_reasoning_effort is not None
                     else self._managed_request_options(model, _max_tokens)
                 )
+                if sampled := managed_sampling(self, model):
+                    request_options["sampling"] = sampled
                 ctx = self._apply_managed_prompt_cache(ctx, request_options, run=run)
             else:
                 request_options = {

@@ -154,3 +154,7 @@ T040's measurement needs a live Kimi and can run at any time.
 
 **Checkpoint (2026-12-26, held before bought)**: 22 invariants proved by 102 test functions and 212 of 212
 accounting mutants killed; no gap open.
+
+## Local billing setup (2026-12-28)
+
+- [X] T042 MEDIUM [US4] GAP-241: the local billing setup gives Core the certificate authority of the billing service's address, mounts a provider key that the operator names and creates the tool bridge's files (FR-032, INV-INF-30). Done when: a new local install bills a managed model call, a stored file and a file search. Verified: by an end-to-end run on a new install, with a stand-in for Bedrock.

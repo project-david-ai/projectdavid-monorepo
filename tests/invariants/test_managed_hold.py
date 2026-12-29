@@ -333,3 +333,27 @@ def test_nothing_is_sent_that_the_hold_does_not_price(managed, option):
         _call(managed, model, _user("hello"), **option)
 
     assert managed.admitted == [] and managed.sent == []
+
+
+
+@pytest.mark.invariant("INV-RUN-14")
+def test_the_managed_transport_sends_only_sampling_that_its_model_takes(managed):
+    qwen = "qwen.qwen3-next-80b-a3b"
+    refused = [
+        ("global.moonshotai.kimi-k3.1", {"temperature": 0.2}),
+        ("global.amazon.ergo-1.0", {"top_p": 0.5}),
+        (qwen, {"temperature": 1.5}),
+        (qwen, {"seed": 1}),
+    ]
+    for model, sampling in refused:
+        with pytest.raises(RuntimeError):
+            _call(managed, model, _user("hello"), sampling=sampling)
+    assert managed.sent == [] and managed.admitted == []
+
+    # a caller's ``temperature`` still reaches no managed model; a Run's sampling does
+    _call(managed, qwen, _user("hello"), temperature=0.9)
+    _call(managed, qwen, _user("hello"), sampling={"temperature": 0.2, "top_p": 0.5})
+
+    assert "temperature" not in managed.sent[0]
+    assert (managed.sent[1]["temperature"], managed.sent[1]["top_p"]) == (0.2, 0.5)
+    assert "sampling" not in managed.sent[1]

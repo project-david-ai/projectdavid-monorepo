@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 267 | 1 | 0 | 268 |
+| aggregate | 269 | 1 | 0 | 270 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 296 | 2 | 0 | 298 |
+| **all** | 298 | 2 | 0 | 300 |
 
-1656 test functions prove them, 211 gaps are registered (3 open, 208 closed) and 3649 mutants are required to be killed.
+1662 test functions prove them, 214 gaps are registered (3 open, 211 closed) and 3661 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -555,12 +555,12 @@ A research Run ends with a report that cites pages that its tree read, or fails 
 
 ### INV-RUN-14: aggregate Run, enforced
 
-A setting that a Run request sets is applied to the Run's model calls and tools or refused with 422, and the Run records what its models are asked with: temperature and top_p replace the Assistant's, max_completion_tokens caps the completion of each model call, also a research worker's, and file search searches the vector stores of the Run's tool_resources. A value that a released SDK sends by itself is read as not set, and the SDK of this repository sends none. The engine asks with the row's values, not with those that the read model puts where the row has none, and a Run that had not ended when the engine began to apply its row keeps to its Assistant's values.
+A setting that a Run request sets is applied to the Run's model calls and tools or refused with 422, and the Run records what its models are asked with: temperature and top_p replace the Assistant's, on a managed model only where it takes them and within its range, an Assistant's untouched 1 leaving it its own default; max_completion_tokens caps the completion of each model call, also a research worker's, and file search searches the vector stores of the Run's tool_resources. A value that a released SDK sends by itself is read as not set, and the SDK of this repository sends none. The engine asks with the row's values, not with those that the read model puts where the row has none, and a Run that had not ended when the engine began to apply its row keeps to its Assistant's values.
 
-- Code: `apps/core/src/api/entities_api/services/run_settings.py::run_settings`, `apps/core/src/api/entities_api/services/runs_service.py::run_settings_of`, `apps/core/migrations/versions/00f5cdadec88_runs_in_flight_keep_their_assistants_settings.py::upgrade`, `apps/core/src/api/entities_api/services/run_settings.py::sampling`, `apps/core/src/api/entities_api/services/run_settings.py::run_vector_stores`, `apps/core/src/api/entities_api/services/runs_service.py::create_run`, `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_completion_budget`, `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::create_ephemeral_run`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::_resolve_vector_store_ids`, `apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_stream_vllm_raw`, `packages/sdk/src/projectdavid/clients/runs.py::create_run`
-- Tests: `test_run_execution.py`: `test_a_run_records_what_its_models_are_asked_with`, `test_a_run_setting_that_core_cannot_apply_is_refused`, `test_a_run_under_way_at_the_upgrade_keeps_to_its_assistants_values`, `test_a_run_without_sampling_values_sends_none_of_the_read_models_fill_ins`, `test_a_runs_cap_bounds_its_research_workers_too`, `test_a_runs_file_search_searches_the_stores_that_it_records`, `test_every_worker_asks_its_model_with_the_runs_settings`, `test_sampling_is_refused_on_a_model_that_takes_none`
-- Closed gaps: GAP-163 (medium)
-- Mutants: M-RUN14-01 to M-RUN14-11
+- Code: `apps/core/src/api/entities_api/services/run_settings.py::run_settings`, `apps/core/src/api/entities_api/services/run_settings.py::managed_sampling`, `apps/core/src/api/entities_api/clients/bedrock_models.py::valid_sampling`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_stream_chat_completion`, `apps/core/src/api/entities_api/services/runs_service.py::run_settings_of`, `apps/core/migrations/versions/00f5cdadec88_runs_in_flight_keep_their_assistants_settings.py::upgrade`, `apps/core/src/api/entities_api/services/run_settings.py::sampling`, `apps/core/src/api/entities_api/services/run_settings.py::run_vector_stores`, `apps/core/src/api/entities_api/services/runs_service.py::create_run`, `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py::_completion_budget`, `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::create_ephemeral_run`, `apps/core/src/api/entities_api/orchestration/mixins/file_search_mixin.py::_resolve_vector_store_ids`, `apps/core/src/api/entities_api/clients/vllm_raw_stream.py::_stream_vllm_raw`, `packages/sdk/src/projectdavid/clients/runs.py::create_run`
+- Tests: `test_inference_accounting.py`: `test_a_managed_call_carries_the_runs_sampling_where_its_model_takes_it`; `test_managed_hold.py`: `test_the_managed_transport_sends_only_sampling_that_its_model_takes`; `test_run_execution.py`: `test_a_managed_model_that_takes_sampling_records_the_runs`, `test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends`, `test_a_run_records_what_its_models_are_asked_with`, `test_a_run_setting_that_core_cannot_apply_is_refused`, `test_a_run_under_way_at_the_upgrade_keeps_to_its_assistants_values`, `test_a_run_without_sampling_values_sends_none_of_the_read_models_fill_ins`, `test_a_runs_cap_bounds_its_research_workers_too`, `test_a_runs_file_search_searches_the_stores_that_it_records`, `test_every_worker_asks_its_model_with_the_runs_settings`, `test_sampling_is_refused_on_a_model_that_takes_none`
+- Closed gaps: GAP-163 (medium), GAP-243 (medium)
+- Mutants: M-RUN14-01 to M-RUN14-21
 
 ### INV-RUN-17: aggregate Run, enforced
 
@@ -973,6 +973,15 @@ The local billing bridge that `pdavid provision-billing` sets up keeps two indep
 - Code: `packages/platform/projectdavid_platform/billing_provisioning.py::provision_local_billing`, `packages/platform/projectdavid_platform/billing_provisioning.py::_ensure_bridge_secret`, `packages/platform/projectdavid_platform/billing_provisioning.py::_build_core_billing_overlay`
 - Tests: `test_managed_bridge_policy.py`: `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on`
 - Mutants: M-INF29-01, M-INF29-02
+
+### INV-INF-30: aggregate Credential, enforced
+
+Where the local billing setup points Core at the billing service's HTTPS address, it gives Core the certificate authority that certifies it, and a provider key that the operator names is mounted read-only into the API alone and kept on a later run.
+
+- Code: `packages/platform/projectdavid_platform/billing_provisioning.py::provision_local_billing`, `packages/platform/projectdavid_platform/billing_provisioning.py::_build_core_billing_overlay`
+- Tests: `test_managed_bridge_policy.py`: `test_provisioning_gives_core_the_authority_of_the_billing_address`
+- Closed gaps: GAP-241 (medium)
+- Mutants: M-INF30-01
 
 ## Knowledge (files, vector stores, ingestion) (`knowledge`)
 
@@ -1478,6 +1487,15 @@ Every address in a runtime that the platform package generates or upgrades parse
 - Tests: `test_distribution.py`: `test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote`, `test_every_address_in_a_generated_runtime_works`
 - Closed gaps: GAP-216 (high)
 - Mutants: M-DST04-01 to M-DST04-03
+
+### INV-DST-05: aggregate Runtime, enforced
+
+A runtime that the platform package brings up on Linux can store files: the share that Samba writes as its own user is handed to that user while it is empty when the CLI runs as root, and one that the user cannot write is otherwise named with the command that fixes it.
+
+- Code: `packages/platform/projectdavid_platform/start_orchestration.py::_hand_share_to_samba`
+- Tests: `test_distribution.py`: `test_the_share_that_samba_writes_is_handed_to_its_user_or_named`
+- Closed gaps: GAP-242 (low)
+- Mutants: M-DST05-01
 
 ## Client SDK (published language consumer) (`sdk`)
 
@@ -2692,4 +2710,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
-The 208 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 211 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

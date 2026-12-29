@@ -1758,6 +1758,41 @@ class Orchestrator:
             Path(shared_path).mkdir(parents=True, exist_ok=True)
         except OSError as e:
             self.log.error("Failed to create shared directory %s: %s", shared_path, e)
+            return
+        self._hand_share_to_samba(Path(shared_path))
+
+    def _hand_share_to_samba(self, share: Path) -> None:
+        """Samba writes the file share as SAMBA_USERID, so on Linux that user needs the folder.
+
+        A folder that is still empty is handed over when pdavid runs as root (a cloud sandbox).
+        Otherwise an unwritable folder is only named, with the command that fixes it.
+        """
+        if _platform.system() != "Linux":
+            return  # Docker Desktop shares files whatever their owner.
+        try:
+            uid = int(os.environ.get("SAMBA_USERID") or 1000)
+            gid = int(os.environ.get("SAMBA_GROUPID") or 1000)
+            info = share.stat()
+            if (
+                (info.st_uid == uid and info.st_mode & stat.S_IWUSR)
+                or (info.st_gid == gid and info.st_mode & stat.S_IWGRP)
+                or info.st_mode & stat.S_IWOTH
+            ):
+                return
+            if os.geteuid() == 0 and not any(share.iterdir()):
+                os.chown(share, uid, gid)
+                return
+        except (OSError, ValueError) as e:
+            self.log.warning("Could not check the file share %s: %s", share, e)
+            return
+        self.log.warning(
+            "File uploads will fail: Samba writes %s as user %s. Run: sudo chown -R %s:%s %s",
+            share,
+            uid,
+            uid,
+            gid,
+            share,
+        )
 
     def _configure_hf_cache_path(self):
         hf_path = os.environ.get("HF_CACHE_PATH", "").strip()
@@ -3103,7 +3138,12 @@ def provision_billing(
     platform_tools: bool = typer.Option(
         False,
         "--platform-tools",
-        help="Reuse the existing local file search bridge secret and policy.",
+        help="Also bill file search: create, or keep, its bridge secret and dev policy.",
+    ),
+    bedrock_key_file: Optional[Path] = typer.Option(
+        None,
+        "--bedrock-key-file",
+        help="Bedrock API key file to mount read-only into the Core API.",
     ),
     json_output: bool = typer.Option(
         False,
@@ -3121,6 +3161,7 @@ def provision_billing(
             portal_dir=portal_dir,
             core_network=core_network,
             platform_tools=platform_tools,
+            bedrock_key_file=bedrock_key_file,
         )
     except BillingProvisioningError as exc:
         if json_output:
@@ -3140,6 +3181,9 @@ def provision_billing(
         "portal_env": str(result.portal_env_path),
         "stripe_ready": result.stripe_ready,
         "stale_backend_env_keys": list(result.stale_backend_env_keys),
+        "portal_exports_ca": result.portal_exports_ca,
+        "admin_key_ready": result.admin_key_ready,
+        "bedrock_key_mounted": result.bedrock_key_file is not None,
     }
     if json_output:
         typer.echo(json.dumps(summary, separators=(",", ":")))
@@ -3159,6 +3203,22 @@ def provision_billing(
     )
     typer.echo(f"  Core overlay    : {result.core_overlay_path}")
     typer.echo(f"  Portal env      : {result.portal_env_path}")
+    if result.bedrock_key_file is not None:
+        typer.echo(f"  Bedrock key     : mounted from {result.bedrock_key_file}")
+    if not result.portal_exports_ca:
+        typer.echo(
+            "\n  [warning] This Portal checkout does not export its local certificate "
+            "authority, so Core cannot verify its connection to the Portal. Update the "
+            "Portal checkout.",
+            err=True,
+        )
+    if not result.admin_key_ready:
+        typer.echo(
+            "\n  [warning] The Portal's CORE_ADMIN_KEY_PATH names no file yet. Write the "
+            "admin key from the Core runtime directory with: pdavid bootstrap-admin "
+            "--credential-file credentials/admin-api-key",
+            err=True,
+        )
     if not result.stripe_ready:
         typer.echo(
             "\n  [warning] Stripe sandbox secret files are missing in "
@@ -3175,6 +3235,10 @@ def provision_billing(
         )
     typer.echo(
         "  Check Portal from apps/frontend with python deploy/dev_compose.py --check-only"
+    )
+    typer.echo(
+        "  Start it there with python deploy/dev_compose.py up -d --build, "
+        "after pdavid --mode up here"
     )
     typer.echo("  Review runtime differences before recreating any container.")
     typer.echo("=" * 60 + "\n")
