@@ -18,7 +18,6 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.dialects.mysql import BIGINT
 
-from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.services import coding_egress
 
 log = logging.getLogger(__name__)
@@ -45,6 +44,8 @@ FIRST_RETRY_SECONDS = 15
 LONGEST_RETRY_SECONDS = 15 * 60
 _SECOND_US = 1_000_000
 _METADATA = sa.MetaData()
+# Lazy so Alembic can inspect migration heads with no DATABASE_URL configured.
+SessionLocal: Callable[[], Any] | None = None
 
 
 def coding_credential_revocations_table(metadata: sa.MetaData) -> sa.Table:
@@ -287,13 +288,22 @@ def process_one(
     return False
 
 
+def _default_sessions() -> Callable[[], Any]:
+    if SessionLocal is not None:
+        return SessionLocal
+    from src.api.entities_api.db.database import SessionLocal as db_session_local
+
+    return db_session_local
+
+
 def process_due(
-    sessions: Callable[[], Any] = SessionLocal,
+    sessions: Callable[[], Any] | None = None,
     *,
     limit: int = 100,
     now_us: int | None = None,
 ) -> dict[str, int]:
     """Process due pending revocations and return sanitised counts."""
+    sessions = sessions or _default_sessions()
     stamp = _now_us(now_us)
     with sessions() as db:
         ids = [
@@ -319,7 +329,7 @@ def process_due(
 
 
 def drain_owner(
-    sessions: Callable[[], Any] = SessionLocal,
+    sessions: Callable[[], Any] | None = None,
     owner_id: str = "",
     *,
     now_us: int | None = None,
@@ -327,6 +337,7 @@ def drain_owner(
     """Attempt every pending revocation for ``owner_id``; True iff none remain pending."""
     if not owner_id:
         return True
+    sessions = sessions or _default_sessions()
     hashed = coding_egress.owner_hash(owner_id)
     with sessions() as db:
         ids = [

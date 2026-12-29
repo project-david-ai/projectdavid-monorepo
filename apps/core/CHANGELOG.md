@@ -30,6 +30,14 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.95.2](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.95.1...core-v1.95.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **core:** import SessionLocal lazily in coding_revocations ([b5211b6](https://github.com/project-david-ai/projectdavid-monorepo/commit/b5211b646012e0c8675ae4f62ee70dee4ed25110))
+* **core:** import SessionLocal lazily in coding_revocations so alembic heads works offline ([0e754ac](https://github.com/project-david-ai/projectdavid-monorepo/commit/0e754acd5694fa4d6bab29fc99d1c3bbf4af0106))
+
 ## [1.95.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.95.0...core-v1.95.1) (2026-12-29)
 
 
