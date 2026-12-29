@@ -4223,7 +4223,8 @@ def _sandbox_handler(monkeypatch, module):
     )
     service.submit_tool_output = done
     monkeypatch.setenv("SANDBOX_AUTH_SECRET", "s" * 40)
-    monkeypatch.setattr(module, "run_tracked_sync", at_once)
+    if hasattr(module, "run_tracked_sync"):  # the shell's handler has no blocking call
+        monkeypatch.setattr(module, "run_tracked_sync", at_once)
     return service, answered
 
 
