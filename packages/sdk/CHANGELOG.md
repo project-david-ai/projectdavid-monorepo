@@ -53,6 +53,20 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.133.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.132.0...sdk-v1.133.0) (2026-12-29)
+
+
+### Features
+
+* memory across sessions, billed sandbox time, tool and isolation fixes ([06d33a6](https://github.com/project-david-ai/projectdavid-monorepo/commit/06d33a6ddb51d032a2dd56ee5e333f169261cd95))
+* **sdk:** ask for shared threads with include_shared ([63b8484](https://github.com/project-david-ai/projectdavid-monorepo/commit/63b848404df80b7adf7aafa99d192236c2942bbf))
+* **sdk:** name a Thread's end user and manage an agent's saved notes ([4c0721b](https://github.com/project-david-ai/projectdavid-monorepo/commit/4c0721b5efe67ffea9798f294f220a5bc17c6f54))
+
+
+### Bug Fixes
+
+* **sdk:** take a reply's words as words, never as a platform event ([07a69d6](https://github.com/project-david-ai/projectdavid-monorepo/commit/07a69d66194dc0d5dcccb46c9275017a823ffac3))
+
 ## [1.132.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.131.0...sdk-v1.132.0) (2026-12-28)
 
 

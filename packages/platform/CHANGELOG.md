@@ -4,6 +4,18 @@
 
 * **platform:** pin Core images to :1.95 (Core 1.95.0)
 
+## [1.62.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.61.2...platform-v1.62.0) (2026-12-29)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.96 (Core 1.96.0)
+
+
+### Features
+
+* **coding:** bill sandbox session time when the platform turns it on ([75e2e81](https://github.com/project-david-ai/projectdavid-monorepo/commit/75e2e81cfe02fd57013adf24d97c0433ecf83bb9))
+* memory across sessions, billed sandbox time, tool and isolation fixes ([06d33a6](https://github.com/project-david-ai/projectdavid-monorepo/commit/06d33a6ddb51d032a2dd56ee5e333f169261cd95))
+
 ## [1.61.2](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.61.1...platform-v1.61.2) (2026-12-29)
 
 
