@@ -635,7 +635,7 @@ def close_owner_result(
     request = {"op": "close_owner", "owner": owner_hash_hex}
     refused = False
     for attempt in range(coding_egress.FORGET_TRIES):
-        answer = control.ask(request, timeout=coding_egress.FORGET_TRY_SECONDS)
+        answer = control.ask(request)
         if answer is not None:
             if answer.get("ok") is True:
                 revoke(app, _tokens(answer))

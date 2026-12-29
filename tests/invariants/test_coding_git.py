@@ -3021,6 +3021,8 @@ def test_links_and_bindings_answer_another_owner_like_missing_ones_and_go_with_t
     owner_id, other_id, third_id = owner.id, other.id, third.id
     _binding_row(db, owner_id, third_id)
     _link_row(db, other_id, login="hubot", account_id=7)
+    # No git proxy runs in this test, so turn the switch off before erasure drains.
+    git_env(CODING_GIT_ENABLED="false")
     assert erase(owner_id)[0] == 204
     db.expire_all()
     assert coding_git.link_of(db, owner_id, GITHUB) is None

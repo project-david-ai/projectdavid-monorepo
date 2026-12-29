@@ -1927,7 +1927,7 @@ mutants:
     invariant: INV-COD-23
     file: apps/core/src/api/entities_api/services/account_erasure.py
     edits:
-      - find: "    close_owner_later(user_id)\n"
+      - find: "        close_owner_later(user_id)\n"
         replace: ""
     tests: [test_coding_git.py::test_unlinking_relinking_erasure_the_attempts_end_and_the_switch_revoke_tokens]
     rationale: "An owner entering erasure keeps their git sockets and tokens."
@@ -5831,8 +5831,8 @@ mutants:
     invariant: INV-COD-29
     file: apps/core/src/api/entities_api/services/account_erasure.py
     edits:
-      - find: "    close_owner_later(user_id)\n    forget_owner_later(user_id)\n"
-        replace: "    close_owner_later(user_id)\n"
+      - find: "    revocations_drained = coding_revocations.drain_owner(SessionLocal, user_id)\n"
+        replace: "    revocations_drained = True\n"
     tests: [test_coding_credentials.py::test_an_erased_account_loses_its_rows_and_the_proxy_forgets_its_credentials]
     rationale: "An owner whose erasure begins keeps their credentials in the proxy's sessions until the sessions end."
 
