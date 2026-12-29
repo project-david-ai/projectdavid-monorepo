@@ -4,6 +4,13 @@
 
 * **platform:** pin Core images to :1.95 (Core 1.95.0)
 
+## [1.61.2](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.61.1...platform-v1.61.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **platform:** local billing and file uploads on a fresh install; steadier pack reader test ([0d0173a](https://github.com/project-david-ai/projectdavid-monorepo/commit/0d0173a3e0b1dddb35026dd3d0f344eb9578fc55))
+
 ## [1.58.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.58.0...platform-v1.58.1) (2026-12-27)
 
 ### Bug Fixes

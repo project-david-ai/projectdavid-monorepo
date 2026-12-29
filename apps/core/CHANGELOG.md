@@ -30,6 +30,14 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.95.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.95.0...core-v1.95.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **core:** send temperature and top_p to the managed models that take them ([a6cc798](https://github.com/project-david-ai/projectdavid-monorepo/commit/a6cc7983c4b3b26b02ef0b2c54c2cac67c5bb43d))
+* **platform:** local billing and file uploads on a fresh install; steadier pack reader test ([0d0173a](https://github.com/project-david-ai/projectdavid-monorepo/commit/0d0173a3e0b1dddb35026dd3d0f344eb9578fc55))
+
 ## [1.95.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.94.0...core-v1.95.0) (2026-12-29)
 
 
