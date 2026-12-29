@@ -3879,7 +3879,7 @@ the copy cannot be dropped the request answers 503 and deletes nothing (INV-CNV-
 
 A stranger's id as a participant returned that user's email address and full name. A thread read now carries the
 caller's own profile and the ids of the others (INV-IAM-14). Guard: M-IAM14-01. Whether a user must consent to being
-named at all is open for the owner.
+named at all is open for the owner; since 2026-12-29 naming one puts nothing in that user's thread list (INV-CNV-14).
 
 ### GAP-155: a thread's history was read and deleted by a scan of all messages (high, closed)
 
@@ -4349,7 +4349,8 @@ was refused: an owner who tuned them saw no effect and no refusal (INV-RUN-14, F
   existing behaviour, and accepted by the maintainer on 2026-12-17**: an API key could not be made to do less than
   its owner, so a read-only kind of key exists (M1, INV-AUT-11); `POST /v1/tools/sandbox/authorize`
   signs a 60-second execution token for any key holder without naming an Assistant or a Run, and
-  nothing in this repository calls it, so it is kept and bounded by proof (M2, INV-AUT-12); a
+  nothing in this repository calls it, so it is kept and bounded by proof (M2, INV-AUT-12; the
+  maintainer had the route removed on 2026-12-29, 015 T051); a
   sharee's Run uses the MCP tools that the owner attached, with the owner's credential, which the
   sharee never sees, so a share carries the use and never the credential (M3, INV-AUT-17). **Corrected
   on the maintainer's decision**: the root `AGENTS.md` forbade edits under `packages/` and `apps/`

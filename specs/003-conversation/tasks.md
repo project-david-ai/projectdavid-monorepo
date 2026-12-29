@@ -159,3 +159,7 @@ T026 and T025.
 
 **Checkpoint (2026-12-26)**: 13 catalogued invariants, all kept; GAP-151, GAP-153, GAP-155 and
 GAP-156 closed.
+
+## Phase 14: Whose list a thread stands in (2026-12-29)
+
+- [X] T041 MEDIUM [US1] FR-018, INV-CNV-14: a user's thread list holds the user's own threads, and those the user takes part in only for a caller that sends `include_shared=true`; the SDK's `list_threads` and `list_thread_records` take the same option [done 2026-12-29: `services/threads_service.py::_listed`; M-CNV14-01 to M-CNV14-04]

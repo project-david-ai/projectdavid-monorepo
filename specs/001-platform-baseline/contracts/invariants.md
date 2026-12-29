@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 277 | 1 | 0 | 278 |
+| aggregate | 279 | 1 | 0 | 280 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 306 | 2 | 0 | 308 |
+| **all** | 308 | 2 | 0 | 310 |
 
-1687 test functions prove them, 214 gaps are registered (3 open, 211 closed) and 3715 mutants are required to be killed.
+1689 test functions prove them, 214 gaps are registered (3 open, 211 closed) and 3723 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -217,9 +217,9 @@ Only the owner and the participants of a thread can read it; anyone else gets th
 
 ### INV-CNV-03: aggregate Thread, enforced
 
-A user lists only the threads they own or participate in: the authenticated key decides whose threads are listed, and any other user id answers like a user that does not exist.
+A user lists only the threads they own or participate in: the authenticated key decides whose threads are listed, and any other user id answers like a user that does not exist. Which of those threads a list holds is INV-CNV-14's.
 
-- Code: `apps/core/src/api/entities_api/services/threads_service.py::_threads_for_user`, `apps/core/src/api/entities_api/routers/threads_router.py::_own_user_id`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records`
+- Code: `apps/core/src/api/entities_api/services/threads_service.py::_listed`, `apps/core/src/api/entities_api/routers/threads_router.py::_own_user_id`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records`
 - Tests: `test_conversation.py`: `test_a_user_cannot_enumerate_another_users_threads`, `test_a_user_lists_their_own_threads`
 - Closed gaps: GAP-02 (high)
 - Mutants: M-CNV-03, M-CNV-15 to M-CNV-17
@@ -307,6 +307,14 @@ A route that writes a message or a tool output stores every field it accepts, or
 - Tests: `test_conversation.py`: `test_a_list_of_parts_is_refused_and_not_a_failed_write`, `test_the_assistant_message_route_stores_every_field_it_accepts`
 - Closed gaps: GAP-156 (medium)
 - Mutants: M-CNV13-01 to M-CNV13-03
+
+### INV-CNV-14: aggregate Thread, enforced
+
+A user's thread list holds the threads the user owns. An owner names a thread's participants without asking them, so naming a user puts nothing in that user's list: a list holds the threads a user takes part in only for a caller that asks for them (include_shared), and a page starts behind a thread of the list that is paged.
+
+- Code: `apps/core/src/api/entities_api/services/threads_service.py::_listed`, `apps/core/src/api/entities_api/services/threads_service.py::_page`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records`
+- Tests: `test_conversation.py`: `test_naming_a_user_in_a_thread_puts_nothing_in_their_list`
+- Mutants: M-CNV14-01 to M-CNV14-04
 
 ## Agent configuration (`agent`)
 
@@ -1917,11 +1925,19 @@ What a key may do is part of the key. A read-only key is made on request by the 
 
 ### INV-AUT-12: aggregate ExecutionBoundary, enforced
 
-The standalone sandbox token names its owner and may only execute. The route that hands it out takes nothing from the caller but the authenticated key, so the token carries the owner, its issue and expiry times (sixty seconds apart) and its type, and no scope, room, Run or Assistant that could widen it; the admission check takes the owner from the signed subject alone and admits the token for running code only, not for a computer session, a room or a viewer's role. A token signed with another secret admits nobody, and a read-only key cannot ask for one.
+No client is handed a token that runs code. Core signs such tokens for its own Runs and the coding tool alone, and a token that names a user and no Run is admitted for nothing. The admission check verifies the signature, a Run's token runs a program as the Run's owner and takes no room and no viewer's role for it, and the one sandbox token that a client is given watches a computer session.
 
-- Code: `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::authorize_sandbox_execution`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_resolve_sandbox_owner`
-- Tests: `test_execution_authority_boundaries.py`: `test_a_read_only_key_cannot_ask_for_a_sandbox_token`, `test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute`
-- Mutants: M-AUT12-01 to M-AUT12-04
+- Code: `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_resolve_sandbox_owner`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::get_sandbox_connection_ticket`
+- Tests: `test_execution_authority_boundaries.py`: `test_a_runs_token_runs_code_and_takes_no_room_and_no_viewers_role`, `test_a_token_that_names_only_a_user_admits_nothing`
+- Mutants: M-AUT12-01 to M-AUT12-05
+
+### INV-AUT-25: aggregate ExecutionBoundary, enforced
+
+What a command prints carries no authority. A computer shell's files are announced by frames of the sandbox's own and by nothing that the terminal's text says, each with the link that was made for the file's owner, and Core makes no link for them with its administrator's credentials.
+
+- Code: `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::SandboxFile`, `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::ShellClient`, `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::ShellExecutionMixin`
+- Tests: `test_execution_authority_boundaries.py`: `test_only_the_sandboxs_own_frames_announce_a_shells_files`
+- Mutants: M-AUT25-01 to M-AUT25-03
 
 ### INV-AUT-13: aggregate ToolAuthority, enforced
 

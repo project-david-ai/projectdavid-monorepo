@@ -17,7 +17,8 @@ alternative is named in research.md section 8. The maintainer decided M10, which
 accepted M1, M2 and M3 as built in the review of 2026-12-17. Rechecked on 2026-12-26 against `dev`
 at e0e16e4: the dispatcher routes three names that the registry and the proof of FR-002 do not
 know, on a condition of the Run (FR-025; [tasks.md](tasks.md), Phase 4). Closed the same day (T048,
-GAP-198).
+GAP-198). On 2026-12-29 the maintainer had the standalone sandbox token route (M2) removed, and a
+computer shell's file events are taken from the sandbox's frames alone (FR-029; T051, T052).
 
 **Input**: The feature request "Agent Execution Security & Authorisation" (a draft deliverable
 that is cross-cutting to the agent harness): establish and verify independent authorisation
@@ -47,7 +48,7 @@ columns, the rule for what a kind of key may do and the rule for which Assistant
 all leaves of the code (`services/tool_authority.py`, `services/run_metadata_policy.py`,
 `services/api_key_policy.py`, `services/assistant_access.py`), read by the dispatcher, the Run and
 message services, the key dependency and the workers. Its rules are the invariants `INV-AUT-01` to
-`INV-AUT-24` in [contracts/invariants.md](contracts/invariants.md), proved by
+`INV-AUT-25` in [contracts/invariants.md](contracts/invariants.md), proved by
 `tests/invariants/test_execution_authority.py` and
 `tests/invariants/test_execution_authority_boundaries.py` and the route walk of
 `tests/invariants/test_iam.py` (offline, in every CI run). Where the code does not keep a rule the
@@ -267,10 +268,9 @@ training_copy"`.
    erasure receipt, or a read-only key calls a method that changes anything, **Then** it answers as
    the main API does, from its own copy of the two rules that a proof compares with the main API's
    and that imports nothing from it and nothing from the ORM but the key model (INV-AUT-21).
-6. **Given** the route that hands out the standalone sandbox token, **When** an ordinary key asks,
-   **Then** the token carries the owner, its issue and expiry (sixty seconds apart) and its type,
-   and the admission check admits it for running code only, never for a computer session, a room or
-   a viewer's role; a read-only key cannot ask for one (INV-AUT-12).
+6. **Given** the routes of the API, **When** a key asks, **Then** none hands it a token that runs
+   code, and the admission check admits a token that names a user and no Run for nothing
+   (INV-AUT-12).
 
 ---
 
@@ -402,6 +402,8 @@ webhook_fields or audit or removed_engineer"`.
   the inference route test of INV-IAM-08 shows that it does so before it looks anything up. A
   handler that authenticates for itself gives the dependency no request, so a read-only key is
   refused there: add the request if a read-only key should pass (INV-AUT-11).
+- **A command that prints what reads like a file.** It is text like any other: only the sandbox's
+  own frames name a file (INV-AUT-25).
 - **Two list routes.** For a foreign id and a missing id they both answer an empty list; that is
   the same answer and is counted as decided.
 - **A read-only key that is asked to make a key, or to write anything.** It is a POST, so it is
@@ -459,10 +461,9 @@ webhook_fields or audit or removed_engineer"`.
   themselves, which have no method and so refuse it, and the training application); the kind MUST
   be read from the stored prefix and from nothing a caller sends. Invariants: INV-AUT-11 and
   INV-AUT-21 (GAP-44 closed).
-- **FR-013** (the sandbox token): The standalone sandbox token MUST carry only the owner, its issue
-  and expiry times (sixty seconds apart) and its type, and MUST admit only running code for its
-  owner; the route MUST take nothing from the caller but the authenticated key, and a read-only key
-  MUST NOT obtain one. Invariant: INV-AUT-12.
+- **FR-013** (sandbox tokens): No route MUST hand a client a token that runs code. The admission
+  check MUST verify the signature, MUST admit no token that names a user and no Run, and MUST admit
+  a Run's program without a room or a viewer's role. Invariant: INV-AUT-12.
 - **FR-014** (reserved names): Creating or changing an Assistant through the API MUST refuse (422,
   naming the name) a function that takes the name of a scratchpad or delegation tool, before
   anything is stored. Invariant: INV-AUT-13 (GAP-41 closed).
@@ -530,6 +531,9 @@ webhook_fields or audit or removed_engineer"`.
   failed Action and answered to the model with the faults, never its values, and the Run goes on
   (INV-AUT-24). The check is of the top level and of `type` only; it changes no value. The coding
   tool checks its own calls.
+- **FR-029** (a computer shell's files, 2026-12-29): A computer shell's files MUST be announced by
+  the sandbox's own frames and by nothing that the terminal's text says, each with the link made for
+  the file's owner; Core MUST NOT make one with its administrator's credentials (INV-AUT-25).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -546,7 +550,7 @@ webhook_fields or audit or removed_engineer"`.
   answers with, the secret that signs a ticket and the token it signs, the routes that authenticate
   and the kind of key that does, the Assistant that a message names, the web cache's tenant, the
   webhook fields that nothing reads, the credentials that no source file may carry and the leaf
-  modules that decide.
+  modules that decide, and what a command's output may announce (INV-AUT-25).
 
 Full model: [data-model.md](data-model.md).
 
@@ -554,10 +558,10 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All twenty-four invariants of the context (`INV-AUT-01` to `INV-AUT-24`) are proved by
-  at least one test (57 test functions, most of them in `test_execution_authority.py` and
+- **SC-001**: All twenty-five invariants of the context (`INV-AUT-01` to `INV-AUT-25`) are proved by
+  at least one test (58 test functions, most of them in `test_execution_authority.py` and
   `test_execution_authority_boundaries.py`, none an expected failure); checked by `test_registry.py`.
-- **SC-002**: All 126 required mutants of the context are killed, as an unprivileged user as in CI;
+- **SC-002**: All 130 required mutants of the context are killed, as an unprivileged user as in CI;
   checked by `python mutation/run_kill_list.py --context authority`.
 - **SC-003**: GAP-31 (medium), GAP-32 (high), GAP-33 (critical), GAP-34 to GAP-36 (low), GAP-37
   (high), GAP-38 to GAP-43 (low) and GAP-44 (medium) are closed with regression tests and required

@@ -129,3 +129,8 @@ section 8.
 
 - [X] T049 HIGH [US1] Hold every call's arguments against the parameters of its tool before anything runs or a client is asked, per FR-028: the engine's check had no rules loaded, so `{}` ran a tool (INV-AUT-24; proved in `tests/invariants/test_execution_authority.py`) [done 2026-12-29: `services/tool_arguments.py`; the unused `ToolValidator` call is removed]
 - [X] T050 MEDIUM [US1] Authorise the web tools that the web access switch offers, per FR-027: the switch added them to the model's prompt, and the gate refused the calls (INV-AUT-23) [done 2026-12-29]
+
+## What a sandbox admits and what a command announces (2026-12-29)
+
+- [X] T051 HIGH [US7] Remove the standalone sandbox token route (M2) and the admission of a token that names a user and no Run, per FR-013 as restated: nothing in the SDK or the platform called it [done 2026-12-29: INV-AUT-12 restated, M-AUT12-01 to M-AUT12-05]
+- [X] T052 HIGH [US1] Take a computer shell's file events from the sandbox's frames alone, per FR-029: the shell client yields a `SandboxFile`, and the engine signs no link [done 2026-12-29: INV-AUT-25, M-AUT25-01 to M-AUT25-03]

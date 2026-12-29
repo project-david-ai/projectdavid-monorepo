@@ -11,10 +11,10 @@ Aggregates: ToolAuthority, RunBookkeeping, ExecutionBoundary.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 24 | 0 | 0 | 24 |
-| **all** | 24 | 0 | 0 | 24 |
+| aggregate | 25 | 0 | 0 | 25 |
+| **all** | 25 | 0 | 0 | 25 |
 
-57 test functions prove them, 0 open gaps touch them (15 closed) and 126 mutants are required to be killed.
+58 test functions prove them, 0 open gaps touch them (15 closed) and 130 mutants are required to be killed.
 
 ## Verify
 
@@ -126,11 +126,19 @@ What a key may do is part of the key. A read-only key is made on request by the 
 
 ### INV-AUT-12: aggregate ExecutionBoundary, enforced
 
-The standalone sandbox token names its owner and may only execute. The route that hands it out takes nothing from the caller but the authenticated key, so the token carries the owner, its issue and expiry times (sixty seconds apart) and its type, and no scope, room, Run or Assistant that could widen it; the admission check takes the owner from the signed subject alone and admits the token for running code only, not for a computer session, a room or a viewer's role. A token signed with another secret admits nobody, and a read-only key cannot ask for one.
+No client is handed a token that runs code. Core signs such tokens for its own Runs and the coding tool alone, and a token that names a user and no Run is admitted for nothing. The admission check verifies the signature, a Run's token runs a program as the Run's owner and takes no room and no viewer's role for it, and the one sandbox token that a client is given watches a computer session.
 
-- Code: `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::authorize_sandbox_execution`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_resolve_sandbox_owner`
-- Tests: `test_execution_authority_boundaries.py`: `test_a_read_only_key_cannot_ask_for_a_sandbox_token`, `test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute`
-- Mutants: M-AUT12-01 to M-AUT12-04
+- Code: `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::_resolve_sandbox_owner`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::get_sandbox_connection_ticket`
+- Tests: `test_execution_authority_boundaries.py`: `test_a_runs_token_runs_code_and_takes_no_room_and_no_viewers_role`, `test_a_token_that_names_only_a_user_admits_nothing`
+- Mutants: M-AUT12-01 to M-AUT12-05
+
+### INV-AUT-25: aggregate ExecutionBoundary, enforced
+
+What a command prints carries no authority. A computer shell's files are announced by frames of the sandbox's own and by nothing that the terminal's text says, each with the link that was made for the file's owner, and Core makes no link for them with its administrator's credentials.
+
+- Code: `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::SandboxFile`, `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::ShellClient`, `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::ShellExecutionMixin`
+- Tests: `test_execution_authority_boundaries.py`: `test_only_the_sandboxs_own_frames_announce_a_shells_files`
+- Mutants: M-AUT25-01 to M-AUT25-03
 
 ### INV-AUT-13: aggregate ToolAuthority, enforced
 
@@ -317,10 +325,14 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AUT11-08 | INV-AUT-11 | `apps/core/src/api/entities_api/routers/api_key_router.py` | The route accepts the read-only option and makes an ordinary key. | `test_a_read_only_key_is_made_on_request_and_may_read_but_not_change` |
 | M-AUT11-09 | INV-AUT-11 | `apps/core/src/api/entities_api/routers/inference_router.py` | The stateless completion handler tells the key check that its request is a read, so a read-only key can run a model. | `test_a_handler_that_authenticates_for_itself_refuses_a_read_only_key` |
 | M-AUT11-10 | INV-AUT-11 | `apps/core/src/api/entities_api/routers/inference_router.py` | The stateful completion handler tells the key check that its request is a read, so a read-only key can run a Run's model. | `test_a_handler_that_authenticates_for_itself_refuses_a_read_only_key` |
-| M-AUT12-01 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | The standalone sandbox token lives an hour instead of a minute. | `test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute` |
-| M-AUT12-02 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | The token carries scopes that nobody asked for, which a later check could read as a wider right. | `test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute` |
-| M-AUT12-03 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | A token that admits one thing (running code) is admitted for a room or a viewer's role as well. | `test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute` |
-| M-AUT12-04 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | The admission check stops verifying the signature, so a token signed by anyone names its owner. | `test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute` |
+| M-AUT12-01 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | A token that names a user and no Run runs code again. | `test_a_token_that_names_only_a_user_admits_nothing` |
+| M-AUT12-02 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | A token of no known kind is taken at its word for who it is. | `test_a_token_that_names_only_a_user_admits_nothing` |
+| M-AUT12-03 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | A program's run is admitted for a room or a viewer's role as well. | `test_a_runs_token_runs_code_and_takes_no_room_and_no_viewers_role` |
+| M-AUT12-04 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | The admission check stops verifying the signature, so a token signed by anyone names its owner. | `test_a_runs_token_runs_code_and_takes_no_room_and_no_viewers_role` |
+| M-AUT12-05 | INV-AUT-12 | `apps/core/src/api/entities_api/routers/sandbox_auth_router.py` | A route that hands a client a sandbox token for code is back. | `test_a_token_that_names_only_a_user_admits_nothing` |
+| M-AUT25-01 | INV-AUT-25 | `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py` | Text that reads like a file is taken for one, so a command names files. | `test_only_the_sandboxs_own_frames_announce_a_shells_files` |
+| M-AUT25-02 | INV-AUT-25 | `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py` | Core signs a link with its administrator's credentials for a file that came without one. | `test_only_the_sandboxs_own_frames_announce_a_shells_files` |
+| M-AUT25-03 | INV-AUT-25 | `apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py` | The client hands a file on as text again, so it is no longer told from text. | `test_only_the_sandboxs_own_frames_announce_a_shells_files` |
 | M-AUT13-01 | INV-AUT-13 | `apps/core/src/api/entities_api/services/tool_authority.py` | A reserved name is no longer refused, so a tenant's function takes the name of an orchestration tool. | `test_a_tenant_cannot_name_its_own_function_like_an_orchestration_tool` |
 | M-AUT13-02 | INV-AUT-13 | `apps/core/src/api/entities_api/routers/assistants_router.py` | Creating an Assistant stops checking the names of its functions. | `test_a_tenant_cannot_name_its_own_function_like_an_orchestration_tool` |
 | M-AUT13-03 | INV-AUT-13 | `apps/core/src/api/entities_api/routers/assistants_router.py` | Changing an Assistant stops checking the names of its functions, so a name that was refused at creation is added by an update. | `test_a_tenant_cannot_name_its_own_function_like_an_orchestration_tool` |

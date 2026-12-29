@@ -149,10 +149,9 @@ and takes Core's answer. All tokens are signed with `SANDBOX_AUTH_SECRET` (HS256
 
 | Route | Caller | What it does |
 |---|---|---|
-| sandbox `WS /ws/execute` | the code interpreter tool; a holder of a standalone token | one frame `{"code": ...}`, one execution, its output and files, then closes |
+| sandbox `WS /ws/execute` | the code interpreter tool | one frame `{"code": ...}`, one execution, its output and files, then closes |
 | sandbox `WS /ws/computer?room=&role=&elevated=` | the computer tool (`executor`); a user interface (`viewer`) | the executor gets the room's one shell; a viewer receives the room's frames |
 | sandbox `POST /ws/internal/account-drain` | Core's account erasure, with the key that Core presents (`SANDBOX_SERVICE_KEY`, else the admin key) | checks with Core that the erasure is pending, refuses anything new for the account, closes its viewers, ends its coding sessions and removes its workspaces; 409 while an execution, shell, task or sandbox process of the account runs, or one whose owner is not known; another owner's work does not count (INV-SBX-12) |
-| Core `POST /v1/tools/sandbox/authorize` | an API key that may write | a standalone token of 60 s that runs code as its owner and does nothing else (INV-AUT-12) |
 | Core `GET /v1/computer/session?room_id=` | an API key | a viewer ticket of 30 s and `SHELL_SERVER_EXTERNAL_URL` (default `ws://localhost:9000/ws/computer`, the API); the room is checked at admission |
 | Core `WS /ws/computer?room=&token=` | a viewer's ticket of that room | relays what the sandbox sends about the room, as the viewer's role only, and nothing that the browser sends; `SHELL_VIEWERS_PER_OWNER` (8) at once for one owner, per API process (INV-SBX-18) |
 | Core `POST /v1/internal/sandbox/admission` | the sandbox, with its key or an admin key | the answer for one token: the owner, or 403 `Sandbox access denied.` (503 without the secret) |
@@ -160,8 +159,9 @@ and takes Core's answer. All tokens are signed with `SANDBOX_AUTH_SECRET` (HS256
 | Core `POST /v1/internal/sandbox/execution-artifacts` | the sandbox, with its key or an admin key, and the upload token | stores a file of one `code_interpreter` Action and records its provenance |
 | Core `POST /v1/internal/sandbox/caller` | a sandbox that holds an admin key only | whether a key that the sandbox was shown is one that Core presents to it |
 
-Core admits `execute` for a standalone token, or for a Run's token (subject `run_<Run id>`, scope
-`execution`, no `shell`, no room) while the Run is `in_progress` or `action_required`; a `computer`
+Core admits `execute` for a Run's token (subject `run_<Run id>`, scope `execution`, no `shell`, no
+room) while the Run is `in_progress` or `action_required`, and for no token that names a user and
+no Run (INV-AUT-12); a `computer`
 viewer for a ticket with `observation` for a room that is a thread the holder owns or takes part in;
 a `computer` executor for a Run's token with `shell` whose Run belongs to that thread. An account
 under erasure is admitted to nothing. When a Run's token names an Action, the answer carries an
