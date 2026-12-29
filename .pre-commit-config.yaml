@@ -9,6 +9,9 @@ repos:
       - id: check-yaml
       - id: check-added-large-files
         args: [--enforce-all]
+        # Generated from tests/invariants/invariants.yaml, which grows with every rule, and held
+        # to it by test_registry.py.
+        exclude: ^specs/001-platform-baseline/contracts/invariants\.md$
       - id: check-merge-conflict
         args: [--assume-in-merge]
       - id: detect-private-key
