@@ -1096,6 +1096,20 @@ invariants:
     code:
       - apps/core/src/api/entities_api/routers/inference_router.py::_the_run_was_cancelled
       - apps/core/src/api/entities_api/clients/inference_accounting_context.py::close_stream
+  - id: INV-RUN-22
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A reply that opens with a brace reaches its reader and its thread as the model wrote it,
+      JSON or prose, after reasoning as well. It is taken for a tool call only where it reads as
+      one that is written bare: an object with a name and arguments, or a block with both keys that
+      cannot be read. A long reply without arguments is handed on before it is whole.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::DeltaNormalizer
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::_OpeningBlock
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::_reads_as_call
   - id: INV-LED-01
     kind: aggregate
     context: ledger

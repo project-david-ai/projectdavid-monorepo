@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3726 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3736 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1558,6 +1558,16 @@ The list has 3726 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-INF16-70 | INV-INF-16 | `apps/core/src/api/entities_api/services/openai_compat_service.py` | Kimi is sent high where its caller asked for xhigh or max. | `test_a_model_that_takes_the_highest_efforts_is_sent_them` |
 | M-INF24-70 | INV-INF-24 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Large images are decoded on the event loop and hold up every other request. | `test_a_runs_images_are_checked_off_the_event_loop_before_the_claim` |
 | M-INF20-70 | INV-INF-20 | `apps/core/src/api/entities_api/clients/inference_accounting_context.py` | An owner is charged for calls that the usage routes then refuse to show. | `test_the_owner_of_a_billed_call_can_read_it_without_the_usage_switch` |
+| M-RUN22-01 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | A call written bare is streamed to the client as words and never carried out. | `test_a_call_written_bare_is_handed_to_the_tool[deepseek]` |
+| M-RUN22-02 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | Every whole object is taken for a call again, and a reply in JSON is lost. | `test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run[default-an object]` |
+| M-RUN22-03 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | No bare object is a call, so a model that calls that way gets nothing done. | `test_a_call_written_bare_is_handed_to_the_tool[qwen]` |
+| M-RUN22-04 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | Data with a name is taken for a call. | `test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run[gpt_oss-a name without arguments]` |
+| M-RUN22-05 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | A broken call passes for the reply and its Run is completed on it. | `test_a_call_that_was_meant_does_not_pass_for_the_reply[a line break in a string]` |
+| M-RUN22-06 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | A brace inside a string ends the block, and the call is cut in two. | `test_a_call_written_bare_is_handed_to_the_tool[hermes]` |
+| M-RUN22-07 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | A long reply in JSON reaches nobody until it is whole. | `test_a_long_answer_in_json_reaches_its_reader_before_it_is_whole` |
+| M-RUN22-08 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | A long call passes for the reply. | `test_a_call_that_was_meant_does_not_pass_for_the_reply[long]` |
+| M-RUN22-09 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | What a reply ends in is dropped with the stream. | `test_a_call_that_was_meant_does_not_pass_for_the_reply[never closed]` |
+| M-RUN22-10 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | The brace that opens prose is dropped from the reply. | `test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run[llama-prose]` |
 | M-SBX12-01 | INV-SBX-12 | `apps/core/src/api/sandbox/routers/v1.py` | Every account's erasure waits for any tenant's open viewer again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-02 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | Any open socket of any owner holds the drain again. | `test_an_accounts_drain_waits_for_that_accounts_work_only` |
 | M-SBX12-03 | INV-SBX-12 | `apps/core/src/api/sandbox/services/account_drain.py` | The drained account's own sandbox is removed from under it. | `test_work_that_was_admitted_before_the_drain_holds_it_until_it_ends` |

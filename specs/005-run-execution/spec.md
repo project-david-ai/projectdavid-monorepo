@@ -18,7 +18,7 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-21`, and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-22`, and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
@@ -371,6 +371,12 @@ as_text or text_protocol"`.
 6. **Given** a worker that offers its tools to the provider as data, **When** the provider sends a call as
    data, **Then** the call is carried out, and a call that the model wrote into its text is too where none
    came as data (INV-RUN-09; GAP-117 closed 2026-12-23).
+7. **Given** a worker that reads calls from its model's text, **When** the model's reply is a JSON object,
+   or prose that begins with a brace, with reasoning before it or without, **Then** the reply reaches the
+   client and the thread as written and the run is completed (INV-RUN-22; GAP-244 closed 2026-12-29).
+8. **Given** the same worker, **When** the reply is a call written bare, an object with a name and
+   arguments, **Then** it is carried out; one that cannot be read does not pass for the reply
+   (INV-RUN-22).
 
 ### User Story 10 - What is said in a run is not in the log (Priority: P2)
 
@@ -695,6 +701,10 @@ invariant of this context covers the story.
   process stops, stays cancelled. The provider's stream that the cancel cuts MUST be closed once,
   with no error left behind (INV-RUN-21; GAP-238 and GAP-240, found by a run of the whole stack on
   2026-12-27, dev at 751d308 broke the stream off and logged the error).
+- **FR-028** (a brace that opens a reply opens no call by itself): A reply that begins with a brace
+  MUST reach the client and the thread as written, unless it is a call written bare: an object with a
+  name and arguments, or a block with both keys that cannot be read. A long reply without arguments
+  MUST be handed on before it is whole (INV-RUN-22; GAP-244, found in local DEV on 2026-12-29).
 
 ### Key Entities *(include if feature involves data)*
 

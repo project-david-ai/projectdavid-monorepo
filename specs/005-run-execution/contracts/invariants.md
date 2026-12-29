@@ -11,11 +11,11 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 21 | 0 | 0 | 21 |
+| aggregate | 22 | 0 | 0 | 22 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 25 | 1 | 0 | 26 |
+| **all** | 26 | 1 | 0 | 27 |
 
-125 test functions prove them, 1 open gap touches them (24 closed) and 284 mutants are required to be killed.
+130 test functions prove them, 1 open gap touches them (25 closed) and 294 mutants are required to be killed.
 
 ## Verify
 
@@ -254,6 +254,15 @@ A reply that a cancel of its Run cuts still ends well-formed: a streamed one wit
 - Closed gaps: GAP-238 (medium), GAP-240 (low)
 - Mutants: M-RUN-47 to M-RUN-51
 
+### INV-RUN-22: aggregate Run, enforced
+
+A reply that opens with a brace reaches its reader and its thread as the model wrote it, JSON or prose, after reasoning as well. It is taken for a tool call only where it reads as one that is written bare: an object with a name and arguments, or a block with both keys that cannot be read. A long reply without arguments is handed on before it is whole.
+
+- Code: `apps/core/src/api/entities_api/clients/delta_normalizer.py::DeltaNormalizer`, `apps/core/src/api/entities_api/clients/delta_normalizer.py::_OpeningBlock`, `apps/core/src/api/entities_api/clients/delta_normalizer.py::_reads_as_call`
+- Tests: `test_run_completion.py`: `test_a_call_that_was_meant_does_not_pass_for_the_reply`, `test_a_call_written_bare_is_handed_to_the_tool`, `test_a_long_answer_in_json_reaches_its_reader_before_it_is_whole`, `test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run`, `test_the_local_models_route_hands_a_brace_back_as_the_reply`
+- Closed gaps: GAP-244 (medium)
+- Mutants: M-RUN22-01 to M-RUN22-10
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -309,6 +318,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-238 | medium | INV-RUN-21 | A cancelled Run's reply stream broke off instead of ending | Closed 2026-12-27, found by a run of the whole stack; dev at 751d308 behaves the same. A streamed reply ends with a cancelled status frame and [DONE], a buffered one with 409. | `test_run_execution.py::test_a_reply_that_a_cancel_cuts_still_ends_well_formed`, `test_run_execution.py::test_a_request_that_is_itself_cancelled_stays_cancelled` |
 | GAP-240 | low | INV-RUN-21 | A cancel left an unhandled error from the provider's stream | Closed 2026-12-27, found by a run of the whole stack; dev at 751d308 behaves the same. | `test_run_execution.py::test_the_provider_stream_that_a_cancel_cuts_is_closed_once` |
 | GAP-243 | medium | INV-RUN-14 | A Run on a managed model records sampling settings that it never sends | Closed 2026-12-29: the values are sent to the managed models that take them (GPT-OSS and Qwen, from 0 to 1) and stay refused on the ones that set their own (Kimi and Ergo), whose Runs record none. | `test_run_execution.py::test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends`, `test_inference_accounting.py::test_a_managed_call_carries_the_runs_sampling_where_its_model_takes_it` |
+| GAP-244 | medium | INV-RUN-22 | A reply that was a JSON object was taken for a tool call and lost, and its Run failed | Closed 2026-12-29: both normalisers stop before a brace that opens a reply, and one reader holds the block until its closing brace. An object with a name and arguments stays a call, as does a block with both keys that cannot be read; anything else is the reply. The block goes on before it is whole where the matter is settled: at once where no string begins behind its brace, and after 2,000 characters where it has no `arguments` (the reply) or began as a call does (the call, piece by piece as before). | `test_run_completion.py::test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run`, `test_run_completion.py::test_a_call_written_bare_is_handed_to_the_tool`, `test_run_completion.py::test_a_call_that_was_meant_does_not_pass_for_the_reply`, `test_run_completion.py::test_a_long_answer_in_json_reaches_its_reader_before_it_is_whole`, `test_run_completion.py::test_the_local_models_route_hands_a_brace_back_as_the_reply` |
 
 ## Required mutants
 
@@ -582,6 +592,16 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN19-06 | INV-RUN-19 | `apps/core/src/api/entities_api/services/research_cleanup.py` | A supervisor whose Run ended away from its engine is never retired, so it stays. | `test_the_temporary_assistants_and_worker_threads_of_ended_research_go` |
 | M-RUN10-70 | INV-RUN-10 | `apps/core/src/api/entities_api/clients/ollama_client.py` | The Ollama call waits for ever on a server that stopped answering. | `test_an_ollama_server_that_stops_answering_fails_the_call` |
 | M-RUN10-71 | INV-RUN-10 | `apps/core/src/api/entities_api/clients/ollama_client.py` | A silent server fails the Run as an internal error, with no reason. | `test_a_run_whose_ollama_server_goes_silent_fails_with_that_reason` |
+| M-RUN22-01 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | A call written bare is streamed to the client as words and never carried out. | `test_a_call_written_bare_is_handed_to_the_tool[deepseek]` |
+| M-RUN22-02 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | Every whole object is taken for a call again, and a reply in JSON is lost. | `test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run[default-an object]` |
+| M-RUN22-03 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | No bare object is a call, so a model that calls that way gets nothing done. | `test_a_call_written_bare_is_handed_to_the_tool[qwen]` |
+| M-RUN22-04 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | Data with a name is taken for a call. | `test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run[gpt_oss-a name without arguments]` |
+| M-RUN22-05 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | A broken call passes for the reply and its Run is completed on it. | `test_a_call_that_was_meant_does_not_pass_for_the_reply[a line break in a string]` |
+| M-RUN22-06 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | A brace inside a string ends the block, and the call is cut in two. | `test_a_call_written_bare_is_handed_to_the_tool[hermes]` |
+| M-RUN22-07 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | A long reply in JSON reaches nobody until it is whole. | `test_a_long_answer_in_json_reaches_its_reader_before_it_is_whole` |
+| M-RUN22-08 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | A long call passes for the reply. | `test_a_call_that_was_meant_does_not_pass_for_the_reply[long]` |
+| M-RUN22-09 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | What a reply ends in is dropped with the stream. | `test_a_call_that_was_meant_does_not_pass_for_the_reply[never closed]` |
+| M-RUN22-10 | INV-RUN-22 | `apps/core/src/api/entities_api/clients/delta_normalizer.py` | The brace that opens prose is dropped from the reply. | `test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run[llama-prose]` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

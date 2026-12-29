@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 280 | 1 | 0 | 281 |
+| aggregate | 281 | 1 | 0 | 282 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 309 | 2 | 0 | 311 |
+| **all** | 310 | 2 | 0 | 312 |
 
-1691 test functions prove them, 214 gaps are registered (3 open, 211 closed) and 3726 mutants are required to be killed.
+1696 test functions prove them, 215 gaps are registered (3 open, 212 closed) and 3736 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -611,6 +611,15 @@ A reply that a cancel of its Run cuts still ends well-formed: a streamed one wit
 - Tests: `test_run_execution.py`: `test_a_reply_that_a_cancel_cuts_still_ends_well_formed`, `test_a_request_that_is_itself_cancelled_stays_cancelled`, `test_the_provider_stream_that_a_cancel_cuts_is_closed_once`
 - Closed gaps: GAP-238 (medium), GAP-240 (low)
 - Mutants: M-RUN-47 to M-RUN-51
+
+### INV-RUN-22: aggregate Run, enforced
+
+A reply that opens with a brace reaches its reader and its thread as the model wrote it, JSON or prose, after reasoning as well. It is taken for a tool call only where it reads as one that is written bare: an object with a name and arguments, or a block with both keys that cannot be read. A long reply without arguments is handed on before it is whole.
+
+- Code: `apps/core/src/api/entities_api/clients/delta_normalizer.py::DeltaNormalizer`, `apps/core/src/api/entities_api/clients/delta_normalizer.py::_OpeningBlock`, `apps/core/src/api/entities_api/clients/delta_normalizer.py::_reads_as_call`
+- Tests: `test_run_completion.py`: `test_a_call_that_was_meant_does_not_pass_for_the_reply`, `test_a_call_written_bare_is_handed_to_the_tool`, `test_a_long_answer_in_json_reaches_its_reader_before_it_is_whole`, `test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run`, `test_the_local_models_route_hands_a_brace_back_as_the_reply`
+- Closed gaps: GAP-244 (medium)
+- Mutants: M-RUN22-01 to M-RUN22-10
 
 ## Execution ledger (`ledger`)
 
@@ -2804,4 +2813,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
-The 211 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 212 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
