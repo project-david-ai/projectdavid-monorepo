@@ -280,7 +280,7 @@ def validate_existing_billing_secrets(runtime_dir: Path) -> None:
         )
 
     written = overlay.read_text(encoding="utf-8")
-    others = (managed, vector)
+    others: tuple[str, ...] = (managed, vector)
     if TOOL_ENABLED in written:
         tool = _tool_secret(creds_dir)
         _distinct_tools(tool, managed, vector)
@@ -705,7 +705,7 @@ def provision_local_billing(
     if platform_tools:
         _ensure_tool_bridge(creds_dir, managed=managed_secret, vector=vector_secret)
     if sandbox_time:
-        others = (managed_secret, vector_secret)
+        others: tuple[str, ...] = (managed_secret, vector_secret)
         if platform_tools:
             others += (_tool_secret(creds_dir),)
         _ensure_sandbox_bridge(creds_dir, others=others)
