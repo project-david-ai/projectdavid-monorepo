@@ -79,7 +79,9 @@ field below is checked before the attempt is claimed, so a refused request spend
 `safety_identifier`, a message's `name` and the `reasoning_content` of an assistant's message, which the
 route itself puts there (section 5; named `messages.reasoning_content`, and shown to no model; tasks T138,
 GAP-115). The managed transport keeps each model's verified
-provider defaults (research E5), so these change nothing; the response names every one that was
+provider defaults (research E5), so these change nothing; a Run's own `temperature` and `top_p` do
+reach the managed models that take them ([005](../../005-run-execution/spec.md), FR-020), and these
+routes carry neither. The response names every one that was
 sent in the header `X-ProjectDavid-Ignored-Params`, so that nothing is dropped silently. Nothing is
 stored whatever `store` says. The prompt cache and safety hints replace `user` in OpenAI's API and
 are treated as `user` is; OpenHands sends its conversation id as `prompt_cache_key` with every

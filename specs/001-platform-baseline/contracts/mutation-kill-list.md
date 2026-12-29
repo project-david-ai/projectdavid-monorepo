@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3651 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3661 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1427,7 +1427,7 @@ The list has 3651 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-RUN14-01 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | The values that a released SDK sends by itself override the Assistant's, or are refused. | `test_a_run_records_what_its_models_are_asked_with` |
 | M-RUN14-02 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A Run records 0.7 and 0.9 whatever its Assistant says. | `test_a_run_records_what_its_models_are_asked_with` |
 | M-RUN14-03 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A setting that Core does not apply is accepted and has no effect. | `test_a_run_setting_that_core_cannot_apply_is_refused[tool_choice]` |
-| M-RUN14-04 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A managed model is asked with no sampling, so the setting has no effect. | `test_sampling_is_refused_on_a_model_that_takes_none` |
+| M-RUN14-04 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A managed model that sets its own sampling takes a Run's, which has no effect. | `test_sampling_is_refused_on_a_model_that_takes_none` |
 | M-RUN14-05 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | The workers ask with the Assistant's sampling, not the Run's. | `test_every_worker_asks_its_model_with_the_runs_settings[qwen]` |
 | M-RUN14-06 | INV-RUN-14 | `apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py` | A Run's cap on completions bounds no call. | `test_every_worker_asks_its_model_with_the_runs_settings[default]` |
 | M-RUN14-07 | INV-RUN-14 | `apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py` | A research worker's calls are not bounded by the cap of the Run it works for. | `test_a_runs_cap_bounds_its_research_workers_too` |
@@ -1435,6 +1435,16 @@ The list has 3651 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-RUN14-09 | INV-RUN-14 | `apps/core/src/api/entities_api/clients/vllm_raw_stream.py` | The vLLM path drops the Run's top_p. | `test_every_worker_asks_its_model_with_the_runs_settings[vllm]` |
 | M-RUN14-10 | INV-RUN-14 | `apps/core/src/api/entities_api/services/runs_service.py` | An Assistant that names no temperature is asked with the read model's. | `test_a_run_without_sampling_values_sends_none_of_the_read_models_fill_ins` |
 | M-RUN14-11 | INV-RUN-14 | `apps/core/migrations/versions/00f5cdadec88_runs_in_flight_keep_their_assistants_settings.py` | A Run under way at the upgrade is asked with the SDK's placeholders that its row holds. | `test_a_run_under_way_at_the_upgrade_keeps_to_its_assistants_values` |
+| M-RUN14-12 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A Run on a managed model records the Assistant's sampling, which no call sends. | `test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends` |
+| M-RUN14-13 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A managed model is sent an Assistant's untouched 1 in place of its own default. | `test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends` |
+| M-RUN14-14 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A managed model is given more than the range it takes, and the provider refuses the call. | `test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends` |
+| M-RUN14-15 | INV-RUN-14 | `apps/core/src/api/entities_api/services/run_settings.py` | A Run is admitted with a value that its managed model does not take. | `test_a_managed_model_that_takes_sampling_records_the_runs` |
+| M-RUN14-16 | INV-RUN-14 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py` | A Qwen call carries none of the sampling that its Run records. | `test_a_managed_call_carries_the_runs_sampling_where_its_model_takes_it` |
+| M-RUN14-17 | INV-RUN-14 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py` | A GPT-OSS call carries none of the sampling that its Run records. | `test_a_managed_call_carries_the_runs_sampling_where_its_model_takes_it` |
+| M-RUN14-18 | INV-RUN-14 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | The managed transport drops the sampling that the worker gave it. | `test_the_managed_transport_sends_only_sampling_that_its_model_takes` |
+| M-RUN14-19 | INV-RUN-14 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | The managed transport sends sampling to a model that sets its own. | `test_the_managed_transport_sends_only_sampling_that_its_model_takes` |
+| M-RUN14-20 | INV-RUN-14 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | The managed transport sends a value outside the range, or a field that is no sampling. | `test_the_managed_transport_sends_only_sampling_that_its_model_takes` |
+| M-RUN14-21 | INV-RUN-14 | `apps/core/src/api/entities_api/services/runs_service.py` | A Run that records no temperature reads as 0.7, which no call carried. | `test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends` |
 | M-INF20-01 | INV-INF-20 | `apps/core/src/api/entities_api/services/inference_usage_query_service.py` | Usage summaries and lists show every owner's attempts. | `test_usage_reads_show_the_callers_own_attempts_only` |
 | M-INF20-02 | INV-INF-20 | `apps/core/src/api/entities_api/services/inference_usage_query_service.py` | Any owner's attempt can be read by its id. | `test_usage_reads_show_the_callers_own_attempts_only` |
 | M-INF21-01 | INV-INF-21 | `apps/core/src/api/entities_api/routers/inference_router.py` | An operator's key stands in for a caller who names none. | `test_a_providers_model_is_called_only_with_a_key_of_the_callers_own` |

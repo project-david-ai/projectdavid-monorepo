@@ -337,8 +337,8 @@ mutants:
     invariant: INV-RUN-14
     file: apps/core/src/api/entities_api/services/run_settings.py
     edits:
-      - find: "            settings[name] = getattr(assistant, name, None)\n"
-        replace: "            settings[name] = None\n"
+      - find: "            value = getattr(assistant, name, None)\n"
+        replace: "            value = None\n"
     tests: [test_run_execution.py::test_a_run_records_what_its_models_are_asked_with]
     rationale: A Run records 0.7 and 0.9 whatever its Assistant says.
 
@@ -355,10 +355,10 @@ mutants:
     invariant: INV-RUN-14
     file: apps/core/src/api/entities_api/services/run_settings.py
     edits:
-      - find: "        if model.startswith(\"bedrock/\"):\n"
-        replace: "        if False:\n"
+      - find: "            if spec is None or not spec.sampling:\n                _refuse("
+        replace: "            if False:\n                _refuse("
     tests: [test_run_execution.py::test_sampling_is_refused_on_a_model_that_takes_none]
-    rationale: A managed model is asked with no sampling, so the setting has no effect.
+    rationale: A managed model that sets its own sampling takes a Run's, which has no effect.
 
   - id: M-RUN14-05
     invariant: INV-RUN-14
@@ -422,6 +422,96 @@ mutants:
         replace: "        \"WHERE status IN ('completed', 'failed', 'cancelled', 'expired')\"\n"
     tests: ["test_run_execution.py::test_a_run_under_way_at_the_upgrade_keeps_to_its_assistants_values"]
     rationale: A Run under way at the upgrade is asked with the SDK's placeholders that its row holds.
+
+  - id: M-RUN14-12
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "                value = None if untouched else _managed_value(spec, value)\n"
+        replace: "                pass\n"
+    tests: ["test_run_execution.py::test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends"]
+    rationale: "A Run on a managed model records the Assistant's sampling, which no call sends."
+
+  - id: M-RUN14-13
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "value = None if untouched else _managed_value(spec, value)"
+        replace: "value = _managed_value(spec, value)"
+    tests: ["test_run_execution.py::test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends"]
+    rationale: "A managed model is sent an Assistant's untouched 1 in place of its own default."
+
+  - id: M-RUN14-14
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "    return min(value, SAMPLING_RANGE[1])\n"
+        replace: "    return value\n"
+    tests: ["test_run_execution.py::test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends"]
+    rationale: "A managed model is given more than the range it takes, and the provider refuses the call."
+
+  - id: M-RUN14-15
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/run_settings.py
+    edits:
+      - find: "            low, high = SAMPLING_RANGE\n"
+        replace: ""
+    tests: ["test_run_execution.py::test_a_managed_model_that_takes_sampling_records_the_runs"]
+    rationale: "A Run is admitted with a value that its managed model does not take."
+
+  - id: M-RUN14-16
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
+    edits:
+      - find: "                if sampled := managed_sampling(self, model):\n                    request_options[\"sampling\"] = sampled\n"
+        replace: ""
+    tests: ["test_inference_accounting.py::test_a_managed_call_carries_the_runs_sampling_where_its_model_takes_it"]
+    rationale: "A Qwen call carries none of the sampling that its Run records."
+
+  - id: M-RUN14-17
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/gpt_oss_base.py
+    edits:
+      - find: "                if sampled := managed_sampling(self, model):\n                    request_options[\"sampling\"] = sampled\n"
+        replace: ""
+    tests: ["test_inference_accounting.py::test_a_managed_call_carries_the_runs_sampling_where_its_model_takes_it"]
+    rationale: "A GPT-OSS call carries none of the sampling that its Run records."
+
+  - id: M-RUN14-18
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "            payload.update(sampling)\n"
+        replace: ""
+    tests: ["test_managed_hold.py::test_the_managed_transport_sends_only_sampling_that_its_model_takes"]
+    rationale: "The managed transport drops the sampling that the worker gave it."
+
+  - id: M-RUN14-19
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "and not (spec.sampling and valid_sampling(kwargs[\"sampling\"]))"
+        replace: "and not valid_sampling(kwargs[\"sampling\"])"
+    tests: ["test_managed_hold.py::test_the_managed_transport_sends_only_sampling_that_its_model_takes"]
+    rationale: "The managed transport sends sampling to a model that sets its own."
+
+  - id: M-RUN14-20
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "and not (spec.sampling and valid_sampling(kwargs[\"sampling\"]))"
+        replace: "and not spec.sampling"
+    tests: ["test_managed_hold.py::test_the_managed_transport_sends_only_sampling_that_its_model_takes"]
+    rationale: "The managed transport sends a value outside the range, or a field that is no sampling."
+
+  - id: M-RUN14-21
+    invariant: INV-RUN-14
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            temperature=r.temperature if r.temperature is not None else 1.0,\n"
+        replace: "            temperature=r.temperature if r.temperature is not None else 0.7,\n"
+    tests: ["test_run_execution.py::test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends"]
+    rationale: "A Run that records no temperature reads as 0.7, which no call carried."
 
   # ---------------------------------------------------------- spec 007 FR-022 to FR-032
 

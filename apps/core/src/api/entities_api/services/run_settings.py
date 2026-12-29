@@ -13,6 +13,12 @@ from typing import Any, Optional
 
 from fastapi import HTTPException
 
+from src.api.entities_api.clients.bedrock_models import (
+    MODELS,
+    SAMPLING_RANGE,
+    SAMPLING_SETTINGS,
+    BedrockModel,
+)
 from src.api.entities_api.services.file_search_limits import refuse_too_many_stores
 
 #: What the released SDKs send by themselves (the request schema's own defaults are not these).
@@ -56,19 +62,48 @@ def sampling(worker: Any, name: str, default: Any = None) -> Any:
     return value if value is not None else worker.assistant_config.get(name, default)
 
 
+def managed_sampling(worker: Any, model: str) -> dict:
+    """The sampling that the worker's call to the managed model ``model`` carries: what the Run
+    recorded, where the model takes it."""
+    spec = MODELS.get(model)
+    recorded = getattr(worker, "_run_settings", None) or {}
+    values = {
+        name: _managed_value(spec, recorded.get(name)) for name in SAMPLING_SETTINGS
+    }
+    return {name: value for name, value in values.items() if value is not None}
+
+
+def _managed_value(spec: Optional[BedrockModel], value: Any) -> Any:
+    """``value`` as a managed model is given it: no more than the model takes, and nothing for a
+    model that sets its own."""
+    if spec is None or not spec.sampling or value is None:
+        return None
+    return min(value, SAMPLING_RANGE[1])
+
+
 def run_settings(run_data: Any, assistant: Any, *, model: str) -> dict:
     """The settings that the Run records, or ``HTTPException`` 422 for one Core cannot apply.
 
-    ``model`` is the Run's resolved model: the managed routes take no sampling settings.
+    ``model`` is the Run's resolved model. A managed one takes sampling only if its entry says so,
+    in the range that Bedrock documents; an Assistant's untouched value leaves it its own default,
+    and the Run records none.
     """
     settings: dict = {}
+    managed = model.startswith("bedrock/")
+    spec = MODELS.get(model.removeprefix("bedrock/")) if managed else None
     for name, (low, high) in _RANGES.items():
         value = asked(run_data, name)
         if value is None:
-            settings[name] = getattr(assistant, name, None)
+            value = getattr(assistant, name, None)
+            if managed:
+                untouched = value == SDK_PLACEHOLDERS[name]
+                value = None if untouched else _managed_value(spec, value)
+            settings[name] = value
             continue
-        if model.startswith("bedrock/"):
-            _refuse(TEXT_NOT_FOR_THIS_MODEL.format(name=name))
+        if managed:
+            if spec is None or not spec.sampling:
+                _refuse(TEXT_NOT_FOR_THIS_MODEL.format(name=name))
+            low, high = SAMPLING_RANGE
         if not low <= value <= high:
             _refuse(TEXT_OUT_OF_RANGE.format(name=name))
         settings[name] = value

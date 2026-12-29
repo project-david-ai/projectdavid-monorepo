@@ -906,12 +906,28 @@ def test_a_run_setting_that_core_cannot_apply_is_refused(db, make, asked):
     assert next(iter(asked)) in _refused(db, make, **asked)
 
 
+#: Managed models by whether a Run's sampling reaches them.
+SAMPLED = ("bedrock/qwen.qwen3-next-80b-a3b", "bedrock/openai.gpt-oss-120b-1:0")
+FIXED = ("bedrock/global.moonshotai.kimi-k3.1", "bedrock/global.amazon.ergo-1.0")
+
+
 @pytest.mark.invariant("INV-RUN-14")
 @pytest.mark.parametrize("name", ["temperature", "top_p"])
 def test_sampling_is_refused_on_a_model_that_takes_none(db, make, name):
-    model = "bedrock/qwen.qwen3-next-80b-a3b"
+    for model in FIXED:
+        assert name in _refused(db, make, model=model, **{name: 0.2})
 
-    assert name in _refused(db, make, model=model, **{name: 0.2})
+
+@pytest.mark.invariant("INV-RUN-14")
+@pytest.mark.parametrize("model", SAMPLED)
+def test_a_managed_model_that_takes_sampling_records_the_runs(db, make, model):
+    """A request that set either was refused: the managed routes sent none."""
+    row, read = _admit(db, make, model=model, temperature=0.2, top_p=0.5)
+
+    assert (row.temperature, row.top_p) == (0.2, 0.5)
+    assert (read.temperature, read.top_p) == (0.2, 0.5)
+    # Bedrock documents 0 to 1: more is refused here, not by the provider mid-Run
+    assert "temperature" in _refused(db, make, model=model, temperature=1.5)
 
 
 @pytest.mark.invariant("INV-RUN-14")
@@ -948,23 +964,25 @@ def test_a_run_records_what_its_models_are_asked_with(db, make):
 
 
 @pytest.mark.invariant("INV-RUN-14")
-@gap(
-    "GAP-243",
-    "a Run on a managed model records the Assistant's temperature and top_p, which no call to "
-    "that model carries",
-)
 def test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends(db, make):
-    """The managed routes take no sampling settings: a request that sets one is refused and the
-    calls send none, yet the Run records the Assistant's. Strict expected failure until a Run
-    records what its model is asked with."""
-    row, _ = _admit(
-        db,
-        make,
-        model="bedrock/qwen.qwen3-next-80b-a3b",
-        assistant_of={"temperature": 0.4, "top_p": 0.8},
-    )
+    """It recorded the Assistant's temperature and top_p, which no managed call carried. A model
+    that takes them is now sent what the Run records, and the Run of one that sets its own
+    records none (GAP-243)."""
+    own = {"temperature": 0.4, "top_p": 0.8}
+    for model in FIXED:
+        row, read = _admit(db, make, model=model, assistant_of=own)
+        assert (row.temperature, row.top_p) == (None, None)
+        assert (read.temperature, read.top_p) == (1.0, 1.0)
 
-    assert (row.temperature, row.top_p) == (None, None)
+    for model in SAMPLED:
+        row, _ = _admit(db, make, model=model, assistant_of=own)
+        assert (row.temperature, row.top_p) == (0.4, 0.8)
+        # the untouched 1 of an Assistant leaves the model its own default
+        row, _ = _admit(db, make, model=model)
+        assert (row.temperature, row.top_p) == (None, None)
+        # and no more than the model takes is recorded
+        row, _ = _admit(db, make, model=model, assistant_of={"temperature": 1.6})
+        assert row.temperature == 1.0
 
 
 @pytest.mark.invariant("INV-RUN-14")

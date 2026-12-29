@@ -27,6 +27,7 @@ from .bedrock_models import (
     MODELS,
     permits_qwen_vl_commissioning,
     valid_prompt_cache_options,
+    valid_sampling,
     valid_stop,
 )
 from .bedrock_runtime_config import BedrockRuntimeConfig, is_bedrock_runtime_url
@@ -429,9 +430,14 @@ class AsyncUnifiedInferenceClient:
                     "tool_choice",
                     "stream_options",
                     "stop",
+                    "sampling",
                     "prompt_cache_options",
                 }
                 or ("stop" in kwargs and not (spec.stop and valid_stop(kwargs["stop"])))
+                or (
+                    "sampling" in kwargs
+                    and not (spec.sampling and valid_sampling(kwargs["sampling"]))
+                )
                 or (
                     "prompt_cache_options" in kwargs
                     and not (
@@ -478,6 +484,7 @@ class AsyncUnifiedInferenceClient:
 
         url = f"{self.base_url}/chat/completions"
 
+        sampling = kwargs.pop("sampling", {})
         payload = {
             "messages": messages,
             "model": model,
@@ -487,8 +494,10 @@ class AsyncUnifiedInferenceClient:
         }
 
         if managed:
-            # Preserve the verified Bedrock default for both commissioned families.
+            # A managed model keeps its own default: a caller's ``temperature`` is not sent. What
+            # a Run records for a model that takes sampling travels as ``sampling``.
             payload.pop("temperature")
+            payload.update(sampling)
 
         if tools:
             payload["tools"] = tools

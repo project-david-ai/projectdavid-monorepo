@@ -5682,7 +5682,7 @@ gaps:
 
   - id: GAP-243
     severity: medium
-    status: open
+    status: closed
     title: A Run on a managed model records sampling settings that it never sends
     invariants: [INV-RUN-14]
     observed:
@@ -5697,5 +5697,11 @@ gaps:
     remediation: >-
       Record none on a managed model's Run and say where an Assistant is configured that the
       model takes none, or send the values and stop refusing them.
-    encoded_by:
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-29: the values are sent to the managed models that take them (GPT-OSS and Qwen,
+      from 0 to 1) and stay refused on the ones that set their own (Kimi and Ergo), whose Runs
+      record none.
+    regression_tests:
       - test_run_execution.py::test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends
+      - test_inference_accounting.py::test_a_managed_call_carries_the_runs_sampling_where_its_model_takes_it
