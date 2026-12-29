@@ -605,6 +605,15 @@ mutants:
     tests: ["test_managed_bridge_policy.py::test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on"]
     rationale: Local provisioning turns managed routing on.
 
+  - id: M-INF30-01
+    invariant: INV-INF-30
+    file: packages/platform/projectdavid_platform/billing_provisioning.py
+    edits:
+      - find: "                    \"VECTOR_STORAGE_BILLING_AUTOMATION=1\",\n                    ca_setting,\n"
+        replace: "                    \"VECTOR_STORAGE_BILLING_AUTOMATION=1\",\n"
+    tests: ["test_managed_bridge_policy.py::test_provisioning_gives_core_the_authority_of_the_billing_address"]
+    rationale: Core is pointed at the billing service without the authority of its address.
+
   # ---------------------------------------------------------- INV-RUN-17: typed failure codes
 
   - id: M-RUN17-01

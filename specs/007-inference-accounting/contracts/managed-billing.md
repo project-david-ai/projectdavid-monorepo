@@ -75,6 +75,11 @@ price for them. A release that the billing service does not acknowledge is logge
 `pdavid provision-billing` creates the secret files (one for this bridge, one for vector storage, never
 replaced), writes the shipped policy of the models' ceilings when there is none (INV-INF-17), points the
 billing service's local development settings at them without replacing a value that is there, and writes
-a Compose overlay that mounts the secrets read-only and turns the billing transports on over plain HTTP.
+a Compose overlay that mounts the secrets read-only and turns the billing transports on over HTTPS to
+the service's local address (`https://platform.local`). The service's local setup writes the authority
+that certifies that address into `credentials/portal-tls/`, which the overlay mounts and names in
+`INTERNAL_TLS_CA_FILE`. With `--bedrock-key-file` the overlay mounts that file read-only into the API
+as `BEDROCK_API_KEY_FILE`; with `--platform-tools` the command creates the tool bridge's secret and a
+placeholder policy where there is none.
 It does not set `MANAGED_BILLING_ROUTING_ENABLED`. `pdavid` does not bring a stack up on an overlay whose
 secrets are missing, malformed or the same.

@@ -1745,6 +1745,18 @@ invariants:
       - packages/platform/projectdavid_platform/billing_provisioning.py::provision_local_billing
       - packages/platform/projectdavid_platform/billing_provisioning.py::_ensure_bridge_secret
       - packages/platform/projectdavid_platform/billing_provisioning.py::_build_core_billing_overlay
+  - id: INV-INF-30
+    kind: aggregate
+    context: accounting
+    aggregate: Credential
+    rule: >-
+      Where the local billing setup points Core at the billing service's HTTPS address, it gives
+      Core the certificate authority that certifies it, and a provider key that the operator names
+      is mounted read-only into the API alone and kept on a later run.
+    status: enforced
+    code:
+      - packages/platform/projectdavid_platform/billing_provisioning.py::provision_local_billing
+      - packages/platform/projectdavid_platform/billing_provisioning.py::_build_core_billing_overlay
   # ------------------------------------------------------------------ knowledge
   - id: INV-KNW-01
     kind: aggregate
@@ -2507,6 +2519,17 @@ invariants:
     code:
       - packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator
       - packages/platform/projectdavid_platform/docker-compose.yml
+  - id: INV-DST-05
+    kind: aggregate
+    context: distribution
+    aggregate: Runtime
+    rule: >-
+      A runtime that the platform package brings up on Linux can store files: the share that Samba
+      writes as its own user is handed to that user while it is empty when the CLI runs as root,
+      and one that the user cannot write is otherwise named with the command that fixes it.
+    status: enforced
+    code:
+      - packages/platform/projectdavid_platform/start_orchestration.py::_hand_share_to_samba
   # ------------------------------------------------------------------ sdk
   - id: PI-11
     kind: process

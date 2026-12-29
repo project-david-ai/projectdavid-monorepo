@@ -39,13 +39,27 @@ POLICY_FILENAME = "managed-bridge-policy.json"
 
 TOOL_SECRET_FILENAME = "platform-tool-bridge-secret"  # nosec B105
 TOOL_POLICY_FILENAME = "platform-tool-bridge-policy.json"
+#: So that file search can be billed on a local install: one nanodollar a call. It is not a price,
+#: and an operator writes their own.
+PLACEHOLDER_TOOL_POLICY = {"policies": [{"tool_name": "file_search", "rate_nanos": 1}]}
 TOOL_MOUNT = "/run/secrets/platform_tool_bridge_secret"  # nosec B105
 TOOL_ENABLED = "PLATFORM_TOOL_BILLING_TRANSPORT_ENABLED=true"
 CORE_MANAGED_SECRET_MOUNT = "/run/secrets/managed_bridge_secret"  # nosec B105
 CORE_VECTOR_SECRET_MOUNT = "/run/secrets/vector_storage_secret"  # nosec B105
 PORTAL_BRIDGE_URL = "https://platform.local"
 INTERNAL_TLS_CA_ENV = "INTERNAL_TLS_CA_FILE"
-CORE_INTERNAL_CA_MOUNT = "/run/secrets/internal_tls_ca.pem"
+# The Portal signs its local address with a certificate authority of its own, made when it first
+# starts. The Portal writes that authority into this folder of the runtime's credentials and Core
+# reads it from there on each call, so either of the two can be started first.
+PORTAL_CA_DIRNAME = "portal-tls"
+PORTAL_CA_FILENAME = "root.crt"
+PORTAL_CA_EXPORT_ENV = "INTERNAL_TLS_CA_EXPORT_DIR"
+CORE_PORTAL_CA_MOUNT = "/run/portal-tls"
+
+ADMIN_KEY_FILENAME = "admin-api-key"
+ADMIN_KEY_ENV = "CORE_ADMIN_KEY_PATH"
+BEDROCK_KEY_ENV = "BEDROCK_API_KEY_FILE"
+BEDROCK_KEY_MOUNT = "/run/secrets/bedrock_api_key"
 
 _HEX_SECRET_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -76,6 +90,9 @@ class BillingProvisionResult:
     portal_env_path: Path
     stripe_ready: bool
     stale_backend_env_keys: tuple[str, ...]
+    portal_exports_ca: bool
+    admin_key_ready: bool
+    bedrock_key_file: Path | None
 
 
 def _validate_hex_secret(value: str, label: str) -> str:
@@ -156,6 +173,21 @@ def _ensure_bridge_secret(
 
     _atomic_write_text(path, generated + "\n")
     return SecretProvisionStatus(path=path, created=True), generated
+
+
+def _ensure_tool_bridge(directory: Path, *, managed: str, vector: str) -> None:
+    """Create what is missing of the tool bridge's files; an existing one is kept."""
+    secret_path = directory / TOOL_SECRET_FILENAME
+    if not secret_path.exists():
+        _atomic_write_text(secret_path, secrets.token_hex(32) + "\n")
+    policy_path = directory / TOOL_POLICY_FILENAME
+    if not policy_path.exists():
+        _atomic_write_text(
+            policy_path,
+            json.dumps(PLACEHOLDER_TOOL_POLICY, indent=2) + "\n",
+            mode=stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IROTH,
+        )
+    _distinct_tools(_tool_secret(directory), managed, vector)
 
 
 def _tool_secret(directory: Path) -> str:
@@ -270,11 +302,30 @@ def resolve_core_network_name(
     return f"{project_name}_my_custom_network"
 
 
+def _require_bedrock_key(path: Path) -> Path:
+    resolved = path.expanduser().resolve()
+    if not resolved.is_file() or resolved.stat().st_size == 0:
+        raise BillingProvisioningError(
+            f"Bedrock API key file is missing or empty: {resolved}. "
+            "Pass --bedrock-key-file with the file to mount."
+        )
+    return resolved
+
+
+def _provisioned_bedrock_key(overlay_text: str) -> Path | None:
+    """The Bedrock key that an earlier run mounted, so that a later run keeps it."""
+    model = yaml.safe_load(overlay_text) or {}
+    for volume in model.get("services", {}).get("api", {}).get("volumes", []):
+        if volume.get("target") == BEDROCK_KEY_MOUNT:
+            return Path(str(volume["source"]).replace("$$", "$"))
+    return None
+
+
 def _build_core_billing_overlay(
     *,
     platform_tools: bool = False,
     portal_bridge_url: str = PORTAL_BRIDGE_URL,
-    tls_ca_file: Path | None = None,
+    bedrock_key_file: Path | None = None,
 ) -> dict[str, Any]:
     managed_mount = {
         "type": "bind",
@@ -290,6 +341,15 @@ def _build_core_billing_overlay(
         "read_only": True,
         "bind": {"create_host_path": False},
     }
+    # The folder, not the file: the Portal may not have written its authority yet.
+    ca_mount = {
+        "type": "bind",
+        "source": f"./{CREDENTIALS_DIRNAME}/{PORTAL_CA_DIRNAME}",
+        "target": CORE_PORTAL_CA_MOUNT,
+        "read_only": True,
+        "bind": {"create_host_path": False},
+    }
+    ca_setting = f"{INTERNAL_TLS_CA_ENV}={CORE_PORTAL_CA_MOUNT}/{PORTAL_CA_FILENAME}"
     model: dict[str, Any] = {
         "services": {
             "api": {
@@ -302,8 +362,9 @@ def _build_core_billing_overlay(
                     f"VECTOR_STORAGE_BRIDGE_SECRET_FILE={CORE_VECTOR_SECRET_MOUNT}",
                     "VECTOR_INVENTORY_SHADOW=1",
                     "VECTOR_STORAGE_BILLING_AUTOMATION=1",
+                    ca_setting,
                 ],
-                "volumes": [managed_mount, vector_mount],
+                "volumes": [managed_mount, vector_mount, ca_mount],
             },
             "ingestion-worker": {
                 "environment": [
@@ -311,25 +372,24 @@ def _build_core_billing_overlay(
                     f"VECTOR_STORAGE_BRIDGE_URL={portal_bridge_url}",
                     f"VECTOR_STORAGE_BRIDGE_SECRET_FILE={CORE_VECTOR_SECRET_MOUNT}",
                     "VECTOR_INVENTORY_SHADOW=1",
+                    ca_setting,
                 ],
-                "volumes": [vector_mount],
+                "volumes": [vector_mount, ca_mount],
             },
         }
     }
 
-    if tls_ca_file is not None:
-        ca_mount = {
-            "type": "bind",
-            "source": tls_ca_file.resolve().as_posix(),
-            "target": CORE_INTERNAL_CA_MOUNT,
-            "read_only": True,
-            "bind": {"create_host_path": False},
-        }
-        for service_name in ("api", "ingestion-worker"):
-            model["services"][service_name]["environment"].append(
-                f"{INTERNAL_TLS_CA_ENV}={CORE_INTERNAL_CA_MOUNT}"
-            )
-            model["services"][service_name]["volumes"].append(ca_mount)
+    if bedrock_key_file is not None:
+        api = model["services"]["api"]
+        api["environment"].append(f"{BEDROCK_KEY_ENV}={BEDROCK_KEY_MOUNT}")
+        api["volumes"].append(
+            {
+                **managed_mount,
+                # Compose reads ``$`` as the start of a variable.
+                "source": bedrock_key_file.as_posix().replace("$", "$$"),
+                "target": BEDROCK_KEY_MOUNT,
+            }
+        )
 
     if platform_tools:
         api = model["services"]["api"]
@@ -351,7 +411,10 @@ def _build_core_billing_overlay(
 
 
 def _write_core_billing_overlay(
-    runtime_dir: Path, *, platform_tools: bool = False
+    runtime_dir: Path,
+    *,
+    platform_tools: bool = False,
+    bedrock_key_file: Path | None = None,
 ) -> Path:
     overlay_path = runtime_dir / BILLING_OVERLAY_FILENAME
     if overlay_path.exists():
@@ -361,7 +424,10 @@ def _write_core_billing_overlay(
                 f"Refusing to replace unmanaged billing overlay: {overlay_path}"
             )
     content = _BILLING_OVERLAY_HEADER + yaml.safe_dump(
-        _build_core_billing_overlay(platform_tools=platform_tools), sort_keys=False
+        _build_core_billing_overlay(
+            platform_tools=platform_tools, bedrock_key_file=bedrock_key_file
+        ),
+        sort_keys=False,
     )
     _atomic_write_text(
         overlay_path,
@@ -389,17 +455,34 @@ def _ensure_portal_frontend_env(
         else:
             env_path.write_text("", encoding="utf-8")
 
-    admin_key_candidate = runtime_dir / CREDENTIALS_DIRNAME / "admin-api-key"
     existing_env = dotenv_values(env_path)
-    if admin_key_candidate.is_file() and not existing_env.get("CORE_ADMIN_KEY_PATH"):
-        updates["CORE_ADMIN_KEY_PATH"] = admin_key_candidate.resolve().as_posix()
-
     for key, value in updates.items():
         if existing_env.get(key):
             continue
         set_key(str(env_path), key, value, quote_mode="never")
 
+    # The example file names an admin key in a folder that a new installation does not have, so
+    # a path that names no file is not an operator's choice: point it at this runtime's key.
+    if not _names_a_file(frontend_dir, existing_env.get(ADMIN_KEY_ENV)):
+        admin_key = runtime_dir / CREDENTIALS_DIRNAME / ADMIN_KEY_FILENAME
+        set_key(str(env_path), ADMIN_KEY_ENV, admin_key.as_posix(), quote_mode="never")
+
     return env_path
+
+
+def _names_a_file(base: Path, value: str | None) -> bool:
+    return bool(value) and (base / Path(value).expanduser()).is_file()
+
+
+def _portal_exports_ca(frontend_dir: Path) -> bool:
+    """Whether this Portal checkout writes its local certificate authority where it is told."""
+    return any(
+        path.is_file() and PORTAL_CA_EXPORT_ENV in path.read_text(encoding="utf-8")
+        for path in (
+            frontend_dir / "docker-compose.dev.yml",
+            frontend_dir / "docker-compose.billing.dev.yml",
+        )
+    )
 
 
 def _check_stripe_secrets(portal_dir: Path) -> bool:
@@ -430,6 +513,7 @@ def provision_local_billing(
     portal_dir: Path,
     core_network: str | None = None,
     platform_tools: bool = False,
+    bedrock_key_file: Path | None = None,
 ) -> BillingProvisionResult:
     """Idempotently provision local Core + Portal billing bridges."""
     resolved_runtime = runtime_dir.expanduser().resolve()
@@ -453,6 +537,9 @@ def provision_local_billing(
             )
         validate_existing_billing_secrets(resolved_runtime)
         platform_tools = platform_tools or TOOL_ENABLED in original
+        bedrock_key_file = bedrock_key_file or _provisioned_bedrock_key(original)
+    if bedrock_key_file is not None:
+        bedrock_key_file = _require_bedrock_key(bedrock_key_file)
 
     frontend = resolved_portal / "apps" / "frontend"
     current = dotenv_values(frontend / ".env") if (frontend / ".env").is_file() else {}
@@ -467,13 +554,11 @@ def provision_local_billing(
             "Portal uses platform tools. Review and supply --platform-tools."
         )
     tool_paths: dict[str, str] = {}
-    tool = None
     if platform_tools:
         if not (frontend / "docker-compose.platform-tools.dev.yml").is_file():
             raise BillingProvisioningError(
                 "Portal platform tool Compose file is missing."
             )
-        tool = _tool_secret(creds_dir)
         tool_paths = {
             "PLATFORM_TOOL_BRIDGE_SECRET_PATH": (
                 creds_dir / TOOL_SECRET_FILENAME
@@ -488,6 +573,7 @@ def provision_local_billing(
         "MANAGED_BRIDGE_SECRET_PATH": (creds_dir / MANAGED_SECRET_FILENAME).as_posix(),
         "VECTOR_STORAGE_SECRET_PATH": (creds_dir / VECTOR_SECRET_FILENAME).as_posix(),
         "MANAGED_BRIDGE_POLICY_PATH": (creds_dir / POLICY_FILENAME).as_posix(),
+        PORTAL_CA_EXPORT_ENV: (creds_dir / PORTAL_CA_DIRNAME).as_posix(),
         **tool_paths,
     }
     for key, value in expected.items():
@@ -506,6 +592,10 @@ def provision_local_billing(
             )
 
     creds_dir.mkdir(parents=True, exist_ok=True)
+    ca_dir = creds_dir / PORTAL_CA_DIRNAME
+    ca_dir.mkdir(exist_ok=True)
+    # It holds a public certificate, and the ingestion worker's user is not the folder's owner.
+    ca_dir.chmod(0o755)
 
     managed_status, managed_secret = _ensure_bridge_secret(
         creds_dir / MANAGED_SECRET_FILENAME,
@@ -517,8 +607,8 @@ def provision_local_billing(
         forbidden_secret=managed_secret,
     )
 
-    if tool is not None:
-        _distinct_tools(tool, managed_secret, vector_secret)
+    if platform_tools:
+        _ensure_tool_bridge(creds_dir, managed=managed_secret, vector=vector_secret)
     policy_path = creds_dir / POLICY_FILENAME
     if policy_path.exists():
         try:
@@ -541,7 +631,9 @@ def provision_local_billing(
         )
 
     core_overlay_path = _write_core_billing_overlay(
-        resolved_runtime, platform_tools=platform_tools
+        resolved_runtime,
+        platform_tools=platform_tools,
+        bedrock_key_file=bedrock_key_file,
     )
     portal_env_path = _ensure_portal_frontend_env(
         resolved_portal,
@@ -560,6 +652,11 @@ def provision_local_billing(
         portal_env_path=portal_env_path,
         stripe_ready=_check_stripe_secrets(resolved_portal),
         stale_backend_env_keys=_find_stale_backend_bridge_env(resolved_portal),
+        portal_exports_ca=_portal_exports_ca(frontend),
+        admin_key_ready=_names_a_file(
+            frontend, dotenv_values(portal_env_path).get(ADMIN_KEY_ENV)
+        ),
+        bedrock_key_file=bedrock_key_file,
     )
 
 

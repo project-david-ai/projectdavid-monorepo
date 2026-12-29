@@ -11,8 +11,15 @@ from typer.testing import CliRunner
 import projectdavid_platform.billing_provisioning as bp
 import projectdavid_platform.start_orchestration as orchestration
 
+#: The line that the Portal's .env.example ships: a folder a new installation does not have.
+EXAMPLE_ADMIN_KEY_LINE = (
+    "CORE_ADMIN_KEY_PATH=../reference-projectdavid-platform/credentials/admin-api-key\n"
+)
 
-def _make_portal_tree(root: Path, *, with_stripe: bool = True) -> Path:
+
+def _make_portal_tree(
+    root: Path, *, with_stripe: bool = True, exports_ca: bool = True
+) -> Path:
     frontend = root / "apps" / "frontend"
     backend_app = root / "apps" / "backend" / "app"
     backend_secrets = root / "apps" / "backend" / ".secrets"
@@ -22,8 +29,15 @@ def _make_portal_tree(root: Path, *, with_stripe: bool = True) -> Path:
 
     (frontend / "docker-compose.dev.yml").write_text("services: {}\n", encoding="utf-8")
     (frontend / ".env.example").write_text(
-        "BACKEND_PORT=8001\nGOOGLE_OIDC_CLIENT_ID=keep\n", encoding="utf-8"
+        "BACKEND_PORT=8001\nGOOGLE_OIDC_CLIENT_ID=keep\n" + EXAMPLE_ADMIN_KEY_LINE,
+        encoding="utf-8",
     )
+    if exports_ca:
+        (frontend / "docker-compose.billing.dev.yml").write_text(
+            "services:\n  tls-ca-bundle:\n    volumes:\n"
+            "      - ${INTERNAL_TLS_CA_EXPORT_DIR:-portal_ca_export}:/export\n",
+            encoding="utf-8",
+        )
     (backend_app / "billing_bridge.py").write_text("", encoding="utf-8")
     (backend_app / "billing_storage_bridge.py").write_text("", encoding="utf-8")
 
@@ -86,8 +100,8 @@ def test_provision_local_billing_is_idempotent_and_isolated(tmp_path):
     assert "VECTOR_STORAGE_BRIDGE_URL=https://platform.local" in worker_env
     assert "VECTOR_STORAGE_ALLOW_DEV_HTTP=1" not in worker_env
     assert "MANAGED_BILLING_TRANSPORT_ENABLED=true" not in worker_env
-    assert len(overlay["services"]["api"]["volumes"]) == 2
-    assert len(overlay["services"]["ingestion-worker"]["volumes"]) == 1
+    assert len(overlay["services"]["api"]["volumes"]) == 3
+    assert len(overlay["services"]["ingestion-worker"]["volumes"]) == 2
 
     portal_env = dotenv_values(first.portal_env_path)
     assert portal_env["CORE_NETWORK_NAME"] == "runtime-francis_my_custom_network"
@@ -96,7 +110,12 @@ def test_provision_local_billing_is_idempotent_and_isolated(tmp_path):
     assert portal_env["MANAGED_BRIDGE_POLICY_PATH"].endswith(
         "managed-bridge-policy.json"
     )
-    assert portal_env["CORE_ADMIN_KEY_PATH"].endswith("admin-api-key")
+    assert Path(portal_env["CORE_ADMIN_KEY_PATH"]) == (
+        runtime_a / "credentials" / "admin-api-key"
+    )
+    assert first.admin_key_ready is True
+    assert first.portal_exports_ca is True
+    assert first.bedrock_key_file is None
 
     policy = json.loads(first.policy_path.read_text(encoding="utf-8"))
     assert len(policy["policies"]) == 8
@@ -146,6 +165,8 @@ def test_provision_cli_and_compose_overlay_selection(tmp_path, monkeypatch):
     runtime = tmp_path / "my-core-runtime"
     runtime.mkdir()
     portal = _make_portal_tree(tmp_path / "any-portal-location", with_stripe=False)
+    bedrock_key = tmp_path / "bedrock-key"
+    bedrock_key.write_text("token", encoding="utf-8")
 
     runner = CliRunner()
     result = runner.invoke(
@@ -156,6 +177,8 @@ def test_provision_cli_and_compose_overlay_selection(tmp_path, monkeypatch):
             "provision-billing",
             "--portal-dir",
             str(portal),
+            "--bedrock-key-file",
+            str(bedrock_key),
             "--json",
         ],
     )
@@ -164,6 +187,10 @@ def test_provision_cli_and_compose_overlay_selection(tmp_path, monkeypatch):
     assert payload["status"] == "ok"
     assert payload["stripe_ready"] is False
     assert payload["core_network"] == "my-core-runtime_my_custom_network"
+    assert payload["portal_exports_ca"] is True
+    assert payload["admin_key_ready"] is False
+    assert payload["bedrock_key_mounted"] is True
+    assert "token" not in result.output
 
     monkeypatch.chdir(runtime)
     orch = orchestration.Orchestrator.__new__(orchestration.Orchestrator)
@@ -225,3 +252,141 @@ def test_no_redirect_or_rotation(tmp_path):
     with pytest.raises(bp.BillingProvisioningError, match="missing"):
         bp.provision_local_billing(runtime_dir=runtime, portal_dir=portal)
     assert not result.vector_secret.path.exists()
+
+
+def test_core_is_given_the_authority_that_the_portal_signs_with(tmp_path):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    portal = _make_portal_tree(tmp_path / "portal")
+
+    result = bp.provision_local_billing(runtime_dir=runtime, portal_dir=portal)
+
+    exported = runtime / "credentials" / bp.PORTAL_CA_DIRNAME
+    assert exported.is_dir()
+    assert exported.stat().st_mode & 0o777 == 0o755
+    portal_env = dotenv_values(result.portal_env_path)
+    assert Path(portal_env[bp.PORTAL_CA_EXPORT_ENV]) == exported
+    services = yaml.safe_load(result.core_overlay_path.read_text())["services"]
+    for name in ("api", "ingestion-worker"):
+        assert (
+            "INTERNAL_TLS_CA_FILE=/run/portal-tls/root.crt"
+            in services[name]["environment"]
+        )
+        mount = services[name]["volumes"][-1]
+        assert mount["source"] == "./credentials/portal-tls"
+        assert mount["target"] == "/run/portal-tls"
+        assert mount["read_only"] is True
+
+
+def test_a_portal_that_does_not_export_its_authority_is_reported(tmp_path):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    portal = _make_portal_tree(tmp_path / "portal", exports_ca=False)
+
+    result = bp.provision_local_billing(runtime_dir=runtime, portal_dir=portal)
+
+    assert result.portal_exports_ca is False
+
+
+def test_the_example_admin_key_path_is_replaced_and_a_real_one_is_kept(tmp_path):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    portal = _make_portal_tree(tmp_path / "portal")
+
+    first = bp.provision_local_billing(runtime_dir=runtime, portal_dir=portal)
+
+    wired = dotenv_values(first.portal_env_path)["CORE_ADMIN_KEY_PATH"]
+    assert Path(wired) == runtime / "credentials" / "admin-api-key"
+    assert first.admin_key_ready is False
+
+    own = tmp_path / "another-admin-key"
+    own.write_text("ad_mine", encoding="utf-8")
+    env = first.portal_env_path
+    env.write_text(
+        env.read_text(encoding="utf-8").replace(wired, own.as_posix()),
+        encoding="utf-8",
+    )
+    second = bp.provision_local_billing(runtime_dir=runtime, portal_dir=portal)
+
+    assert dotenv_values(env)["CORE_ADMIN_KEY_PATH"] == own.as_posix()
+    assert second.admin_key_ready is True
+
+
+def test_the_bedrock_key_is_mounted_into_the_api_only_and_kept(tmp_path):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    portal = _make_portal_tree(tmp_path / "portal")
+    key = tmp_path / "private $keys" / "bedrock"
+    key.parent.mkdir()
+    key.write_text("bedrock-bearer-token", encoding="utf-8")
+    options = dict(runtime_dir=runtime, portal_dir=portal)
+
+    result = bp.provision_local_billing(**options, bedrock_key_file=key)
+
+    overlay = result.core_overlay_path.read_text(encoding="utf-8")
+    assert "bedrock-bearer-token" not in overlay
+    services = yaml.safe_load(overlay)["services"]
+    api = services["api"]
+    assert "BEDROCK_API_KEY_FILE=/run/secrets/bedrock_api_key" in api["environment"]
+    mount = api["volumes"][-1]
+    assert mount["target"] == "/run/secrets/bedrock_api_key"
+    assert mount["read_only"] is True
+    assert mount["bind"] == {"create_host_path": False}
+    # Compose reads "$" as a variable, so the path is written with it doubled.
+    assert mount["source"] == key.resolve().as_posix().replace("$", "$$")
+    assert "BEDROCK" not in str(services["ingestion-worker"])
+
+    again = bp.provision_local_billing(**options)
+
+    assert again.bedrock_key_file == key.resolve()
+    assert again.core_overlay_path.read_text(encoding="utf-8") == overlay
+
+    key.unlink()
+    with pytest.raises(bp.BillingProvisioningError, match="missing or empty"):
+        bp.provision_local_billing(**options)
+
+
+@pytest.mark.parametrize("content", [None, ""])
+def test_an_unusable_bedrock_key_file_stops_before_anything_is_written(
+    tmp_path, content
+):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    portal = _make_portal_tree(tmp_path / "portal")
+    key = tmp_path / "bedrock"
+    if content is not None:
+        key.write_text(content, encoding="utf-8")
+
+    with pytest.raises(bp.BillingProvisioningError, match="missing or empty"):
+        bp.provision_local_billing(
+            runtime_dir=runtime, portal_dir=portal, bedrock_key_file=key
+        )
+
+    assert not (runtime / "credentials").exists()
+    assert not (runtime / bp.BILLING_OVERLAY_FILENAME).exists()
+
+
+def test_the_tool_bridge_files_are_created_once_and_kept(tmp_path):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    portal = _make_portal_tree(tmp_path / "portal")
+    (portal / "apps/frontend/docker-compose.platform-tools.dev.yml").touch()
+    options = dict(runtime_dir=runtime, portal_dir=portal, platform_tools=True)
+
+    first = bp.provision_local_billing(**options)
+
+    creds = runtime / "credentials"
+    secret = creds / bp.TOOL_SECRET_FILENAME
+    value = secret.read_text(encoding="utf-8").strip()
+    assert secret.stat().st_mode & 0o777 == 0o600
+    assert value not in (
+        first.managed_secret.path.read_text().strip(),
+        first.vector_secret.path.read_text().strip(),
+    )
+    policy = json.loads((creds / bp.TOOL_POLICY_FILENAME).read_text())
+    # a placeholder to bill with, not a price of the platform's
+    assert policy == {"policies": [{"tool_name": "file_search", "rate_nanos": 1}]}
+
+    bp.provision_local_billing(**options)
+
+    assert secret.read_text(encoding="utf-8").strip() == value

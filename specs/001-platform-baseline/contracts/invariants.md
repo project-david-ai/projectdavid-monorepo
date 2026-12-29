@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 267 | 1 | 0 | 268 |
+| aggregate | 269 | 1 | 0 | 270 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 296 | 2 | 0 | 298 |
+| **all** | 298 | 2 | 0 | 300 |
 
-1656 test functions prove them, 211 gaps are registered (3 open, 208 closed) and 3649 mutants are required to be killed.
+1658 test functions prove them, 213 gaps are registered (3 open, 210 closed) and 3651 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -974,6 +974,15 @@ The local billing bridge that `pdavid provision-billing` sets up keeps two indep
 - Tests: `test_managed_bridge_policy.py`: `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on`
 - Mutants: M-INF29-01, M-INF29-02
 
+### INV-INF-30: aggregate Credential, enforced
+
+Where the local billing setup points Core at the billing service's HTTPS address, it gives Core the certificate authority that certifies it, and a provider key that the operator names is mounted read-only into the API alone and kept on a later run.
+
+- Code: `packages/platform/projectdavid_platform/billing_provisioning.py::provision_local_billing`, `packages/platform/projectdavid_platform/billing_provisioning.py::_build_core_billing_overlay`
+- Tests: `test_managed_bridge_policy.py`: `test_provisioning_gives_core_the_authority_of_the_billing_address`
+- Closed gaps: GAP-241 (medium)
+- Mutants: M-INF30-01
+
 ## Knowledge (files, vector stores, ingestion) (`knowledge`)
 
 Spec: [`008-knowledge`](../../../specs/008-knowledge/spec.md).
@@ -1478,6 +1487,15 @@ Every address in a runtime that the platform package generates or upgrades parse
 - Tests: `test_distribution.py`: `test_an_upgrade_repairs_an_address_that_an_earlier_release_wrote`, `test_every_address_in_a_generated_runtime_works`
 - Closed gaps: GAP-216 (high)
 - Mutants: M-DST04-01 to M-DST04-03
+
+### INV-DST-05: aggregate Runtime, enforced
+
+A runtime that the platform package brings up on Linux can store files: the share that Samba writes as its own user is handed to that user while it is empty when the CLI runs as root, and one that the user cannot write is otherwise named with the command that fixes it.
+
+- Code: `packages/platform/projectdavid_platform/start_orchestration.py::_hand_share_to_samba`
+- Tests: `test_distribution.py`: `test_the_share_that_samba_writes_is_handed_to_its_user_or_named`
+- Closed gaps: GAP-242 (low)
+- Mutants: M-DST05-01
 
 ## Client SDK (published language consumer) (`sdk`)
 
@@ -2692,4 +2710,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
-The 208 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 210 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

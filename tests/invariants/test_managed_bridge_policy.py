@@ -16,9 +16,11 @@ from __future__ import annotations
 import json
 import re
 import stat
+from pathlib import Path
 
 import pytest
 import yaml
+from dotenv import dotenv_values
 from projectdavid_platform import billing_provisioning
 from src.api.entities_api.clients import bedrock_models
 from src.api.entities_api.services import coding_tool
@@ -118,3 +120,43 @@ def test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_
         assert all(volume["read_only"] for volume in service["volumes"])
         assert not any("ROUTING" in setting for setting in service["environment"])
         assert not any(value in str(service) for value in values)
+
+
+# --- INV-INF-30: Core can reach the billing service that the provisioning names it ---------------
+
+
+@pytest.mark.invariant("INV-INF-30")
+def test_provisioning_gives_core_the_authority_of_the_billing_address(tmp_path):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    portal = _portal(tmp_path / "portal")
+    key = tmp_path / "bedrock-key"
+    key.write_text("test-key\n")
+
+    result = billing_provisioning.provision_local_billing(
+        runtime_dir=runtime, portal_dir=portal, bedrock_key_file=key
+    )
+
+    services = yaml.safe_load(result.core_overlay_path.read_text())["services"]
+    frontend = dotenv_values(portal / "apps" / "frontend" / ".env")
+    written_to = Path(frontend["INTERNAL_TLS_CA_EXPORT_DIR"]).resolve()
+    for name, service in services.items():
+        env = dict(setting.split("=", 1) for setting in service["environment"])
+        urls = [value for setting, value in env.items() if setting.endswith("_BRIDGE_URL")]
+        assert urls and all(url.startswith("https://") for url in urls), name
+        mounts = {volume["target"]: volume for volume in service["volumes"]}
+        folder, certificate = env["INTERNAL_TLS_CA_FILE"].rsplit("/", 1)
+        # Core reads the file that the Portal writes: one folder on the host, mounted read-only
+        assert (runtime / mounts[folder]["source"]).resolve() == written_to, name
+        assert mounts[folder]["read_only"] and certificate == "root.crt", name
+
+    # the provider key reaches the API alone, read-only, and a later run keeps it
+    billing_provisioning.provision_local_billing(runtime_dir=runtime, portal_dir=portal)
+    services = yaml.safe_load(result.core_overlay_path.read_text())["services"]
+    holders = {
+        name: volume
+        for name, service in services.items()
+        for volume in service["volumes"]
+        if volume["source"] == key.as_posix()
+    }
+    assert list(holders) == ["api"] and holders["api"]["read_only"]
