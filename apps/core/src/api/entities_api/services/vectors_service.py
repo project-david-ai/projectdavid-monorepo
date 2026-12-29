@@ -5,11 +5,11 @@ fixed_vector_store_api.py
 This file includes the complete code for the vector store service, API endpoints,
 and validation models with the fixes applied to update the file count correctly.
 """
-
+import logging
 import time
 from typing import List, Optional
 
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
@@ -18,7 +18,7 @@ from src.api.entities_api.models.models import Assistant, VectorStore, VectorSto
 from src.api.entities_api.services.ingestion.native_api import StoreRead
 
 StatusEnum = ValidationInterface.StatusEnum
-logging_utility = UtilsInterface.LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class VectorStoreDBError(Exception):
@@ -93,7 +93,7 @@ class VectorStoreDBService:
                 raise VectorStoreDBError(f"DB error creating store: {e}") from e
         except Exception as e:
             self.db.rollback()
-            logging_utility.error(
+            logger.error(
                 f"Unexpected error creating vector store or validating result: {e}"
             )
             raise VectorStoreDBError(
@@ -210,7 +210,7 @@ class VectorStoreDBService:
                 f"Vector store '{vector_store_id}' not found or is deleted."
             )
         if meta_data is not None and (not isinstance(meta_data, dict)):
-            logging_utility.warning(
+            logger.warning(
                 f"Input meta_data for file '{file_id}' is not a dict (type: {type(meta_data)}). Using empty dict."
             )
             meta_data = {}
@@ -238,7 +238,7 @@ class VectorStoreDBService:
                 )
             except Exception as e:
                 validation_error = e
-                logging_utility.error(
+                logger.error(
                     f"Pydantic validation failed for VectorStoreFileRead on file ID {db_file_record.id}: {validation_error}"
                 )
                 raise validation_error
@@ -324,7 +324,7 @@ class VectorStoreDBService:
                     ValidationInterface.VectorStoreFileRead.model_validate(f)
                 )
             except Exception as e:
-                logging_utility.error(
+                logger.error(
                     f"Pydantic validation failed for file ID {f.id} during list: {e}"
                 )
                 continue

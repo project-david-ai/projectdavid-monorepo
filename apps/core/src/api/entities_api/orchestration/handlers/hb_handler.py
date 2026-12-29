@@ -1,8 +1,5 @@
-# src/api/entities_api/orchestration/handlers/hb_handler.py
-
+import logging
 from typing import Any, AsyncGenerator, Optional, Type
-
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
 from src.api.entities_api.orchestration.engine.inference_arbiter import InferenceArbiter
 from src.api.entities_api.orchestration.workers.hyperbolic.hb_deepseek import (
@@ -21,7 +18,10 @@ from src.api.entities_api.orchestration.workers.hyperbolic.hb_qwen import (
     HyperbolicQwenWorker,
 )
 
-LOG = LoggingUtility()
+# src/api/entities_api/orchestration/handlers/hb_handler.py
+
+
+logger = logging.getLogger(__name__)
 
 
 class HyperbolicHandler:
@@ -55,7 +55,7 @@ class HyperbolicHandler:
             key=len,
             reverse=True,
         )
-        LOG.info("HyperbolicHandler consolidated dispatcher initialized.")
+        logger.info("HyperbolicHandler consolidated dispatcher initialized.")
 
     def _get_specific_handler_instance(
         self,
@@ -87,10 +87,10 @@ class HyperbolicHandler:
                 break
 
         if specific_cls is None:
-            LOG.error(f"No handler found for Hyperbolic sub-model: '{sub_model_id}'")
+            logger.error(f"No handler found for Hyperbolic sub-model: '{sub_model_id}'")
             raise ValueError(f"Unsupported Hyperbolic model: {unified_model_id}")
 
-        LOG.debug(f"Routing '{sub_model_id}' to: {specific_cls.__name__}")
+        logger.debug(f"Routing '{sub_model_id}' to: {specific_cls.__name__}")
         return self.arbiter.get_provider_instance(specific_cls)
 
     async def process_conversation(

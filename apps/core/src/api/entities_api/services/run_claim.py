@@ -11,13 +11,13 @@ No client writes or reads it.
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 import uuid
 from typing import Any, Callable
 
 import anyio
 from fastapi import HTTPException
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.db.database import SessionLocal
@@ -27,7 +27,7 @@ from src.api.entities_api.models.models import Run
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.services.run_metadata_policy import EXECUTION_CLAIM_KEY
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 #: A Run with one of these statuses has ended: nothing executes it again.
 ENDED_STATUSES = frozenset({"completed", "failed", "cancelled", "expired"})
@@ -143,7 +143,9 @@ class RunClaim:
                 ):
                     return
             except Exception as exc:  # a failed renewal is tried again at the next beat
-                LOG.warning("Run claim renewal failed for run %s: %s", self.run_id, exc)
+                logger.warning(
+                    "Run claim renewal failed for run %s: %s", self.run_id, exc
+                )
 
     async def release(self) -> None:
         """Give the Run back; safe to call more than once, also while being cancelled."""
@@ -157,6 +159,6 @@ class RunClaim:
             try:
                 await run_tracked_sync(_write, self.run_id, self.holder, drop=True)
             except Exception as exc:
-                LOG.warning(
+                logger.warning(
                     "Run claim of run %s is left to expire: %s", self.run_id, exc
                 )

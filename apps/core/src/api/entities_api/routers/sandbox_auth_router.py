@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 import time
@@ -37,7 +38,6 @@ from src.api.entities_api.services.generated_artifact_registration import (
     mint_artifact_upload_token,
     validate_artifact_execution,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import track_authenticated_request
 from src.api.entities_api.services.sandbox_key import is_sent_to_the_sandbox
 from src.api.entities_api.utilities.mint_computer_ticket import (
@@ -46,7 +46,7 @@ from src.api.entities_api.utilities.mint_computer_ticket import (
 )
 
 router = APIRouter()
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 # Configuration
 SECRET_KEY = os.getenv("SANDBOX_AUTH_SECRET")
@@ -75,7 +75,7 @@ async def authorize_sandbox_execution(
     """
 
     if not SECRET_KEY:
-        logging_utility.error("SANDBOX_AUTH_SECRET is missing in Main API env")
+        logger.error("SANDBOX_AUTH_SECRET is missing in Main API env")
         raise HTTPException(status_code=500, detail="Server misconfiguration")
 
     # 1. Create the Payload
@@ -91,10 +91,10 @@ async def authorize_sandbox_execution(
     try:
         token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
     except Exception as e:
-        logging_utility.error(f"Failed to sign sandbox token: {str(e)}")
+        logger.error(f"Failed to sign sandbox token: {str(e)}")
         raise HTTPException(status_code=500, detail="Could not generate credentials")
 
-    logging_utility.info(f"Generated Sandbox Token for User ID: {auth_key.user_id}")
+    logger.info(f"Generated Sandbox Token for User ID: {auth_key.user_id}")
 
     return {
         "token": token,
@@ -111,9 +111,7 @@ def get_sandbox_connection_ticket(
     """
     Exchanges a valid API Key for a short-lived WebSocket Ticket (JWT).
     """
-    logging_utility.info(
-        f"SDK Client '{auth_key.user_id}' requesting WS ticket for {room_id}"
-    )
+    logger.info(f"SDK Client '{auth_key.user_id}' requesting WS ticket for {room_id}")
 
     # 1. (Optional) Validation: Can this API Key access this room?
     # if not access_control.can_access(auth_key.user_id, room_id):
@@ -124,7 +122,7 @@ def get_sandbox_connection_ticket(
     try:
         ticket = mint_computer_ticket(user_id=auth_key.user_id, room_id=room_id)
     except TicketSigningUnavailable:
-        logging_utility.error("SANDBOX_AUTH_SECRET is missing in Main API env")
+        logger.error("SANDBOX_AUTH_SECRET is missing in Main API env")
         raise HTTPException(status_code=500, detail="Could not generate credentials")
 
     return {"room_id": room_id, "token": ticket, "ws_url": SANDBOX_URL}

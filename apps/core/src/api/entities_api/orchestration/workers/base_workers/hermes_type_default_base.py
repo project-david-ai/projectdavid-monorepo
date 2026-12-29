@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import queue as _queue_mod
 import threading
@@ -13,7 +14,6 @@ from typing import Any, AsyncGenerator, Dict, Generator, List, Optional, Union
 
 from dotenv import load_dotenv
 from projectdavid import StreamEvent
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
@@ -37,7 +37,7 @@ from src.api.entities_api.services.run_settings import sampling
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class HermesDefaultBaseWorker(
@@ -132,12 +132,12 @@ class HermesDefaultBaseWorker(
         self.setup_services()
 
         if not hasattr(self, "get_function_call_state"):
-            LOG.error("CRITICAL: ToolRoutingMixin failed to load.")
+            logger.error("CRITICAL: ToolRoutingMixin failed to load.")
             self.get_function_call_state = lambda: None
             self.set_function_call_state = lambda x: None
             self.set_tool_response_state = lambda x: None
 
-        LOG.debug("%s ready (assistant=%s)", self.__class__.__name__, assistant_id)
+        logger.debug("%s ready (assistant=%s)", self.__class__.__name__, assistant_id)
 
     @abstractmethod
     def _get_client_instance(self, api_key: str):
@@ -244,7 +244,7 @@ class HermesDefaultBaseWorker(
                 web_access_setting = False
                 research_worker_setting = False
 
-            LOG.critical(
+            logger.critical(
                 "██████[ROLE CONFIG] "
                 "SeniorEngineer=%s | "
                 "DeepResearch=%s | "
@@ -277,7 +277,7 @@ class HermesDefaultBaseWorker(
                 if self._scratch_pad_thread is None and meta_scratchpad:
                     self._scratch_pad_thread = meta_scratchpad
 
-                LOG.info(
+                logger.info(
                     "STREAM ▸ Captured run_user_id=%s | batfish_owner=%s | scratch_pad_thread=%s",
                     self._run_user_id,
                     self._batfish_owner_user_id,
@@ -285,7 +285,7 @@ class HermesDefaultBaseWorker(
                 )
             except Exception as e:
                 self._run_user_id = None
-                LOG.warning(
+                logger.warning(
                     "STREAM ▸ Could not resolve run_user_id: %s", type(e).__name__
                 )
 
@@ -297,7 +297,7 @@ class HermesDefaultBaseWorker(
             )
 
             if self.assistant_id != _original_assistant_id:
-                LOG.info(
+                logger.info(
                     f"Identity swapped from {_original_assistant_id} to {self.assistant_id}. Reloading config."
                 )
                 await self._ensure_config_loaded()
@@ -308,7 +308,7 @@ class HermesDefaultBaseWorker(
             if not self._scratch_pad_thread:
                 self._scratch_pad_thread = thread_id
 
-            LOG.info(
+            logger.info(
                 "STREAM ▸ Scratchpad thread pinned to: %s", self._scratch_pad_thread
             )
 
@@ -350,14 +350,14 @@ class HermesDefaultBaseWorker(
             # Plain text contexts pass through this block untouched.
             # ------------------------------------------------------------------
             if is_multimodal(ctx):
-                LOG.info(
+                logger.info(
                     "HermesDefaultBaseWorker ▸ multimodal context detected — normalising to OpenAI "
                     "image_url format (max_images=%s).",
                     self.VISION_MAX_IMAGES,
                 )
                 ctx = normalise_for_chat(ctx, max_images=self.VISION_MAX_IMAGES)
 
-            LOG.info("Inference context: %d messages", len(ctx))
+            logger.info("Inference context: %d messages", len(ctx))
 
             # ------------------------------------------------------------------
             # 8. THE STREAM LOOP
@@ -366,7 +366,7 @@ class HermesDefaultBaseWorker(
             _temperature = sampling(self, "temperature", kwargs.get("temperature", 0.6))
             _top_p = sampling(self, "top_p")
 
-            LOG.info(
+            logger.info(
                 "INFERENCE PARAMS ▸ max_tokens=%s | temperature=%s | top_p=%s",
                 _max_tokens,
                 _temperature,
@@ -412,7 +412,7 @@ class HermesDefaultBaseWorker(
                 try:
                     self._decision_payload = json.loads(decision_buffer.strip())
                 except Exception:
-                    LOG.warning("Failed to parse decision buffer")
+                    logger.warning("Failed to parse decision buffer")
 
             yield json.dumps(
                 {"type": "status", "status": "processing", "run_id": run_id}
@@ -451,7 +451,7 @@ class HermesDefaultBaseWorker(
 
                 message_to_save = json.dumps(tool_calls_structure)
 
-                LOG.info(
+                logger.info(
                     f"\n🚀[L3 AGENT MANIFEST] Turn 1 Batch of {len(tool_calls_structure)}"
                 )
 
@@ -482,7 +482,7 @@ class HermesDefaultBaseWorker(
                 )
 
         except Exception as exc:
-            LOG.error("[%s] Stream exception: %s", run_id, type(exc).__name__)
+            logger.error("[%s] Stream exception: %s", run_id, type(exc).__name__)
             # OrchestratorCore owns run failure lifecycle.
             raise
 

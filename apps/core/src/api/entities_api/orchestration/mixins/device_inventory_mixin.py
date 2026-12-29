@@ -3,15 +3,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any, AsyncGenerator, Dict, Optional
 
 from projectdavid_common import ToolValidator
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.utilities.safe_errors import TOOL_FAILED, public_text
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 def _status(run_id: str, tool: str, message: str, status: str = "running") -> str:
@@ -97,7 +97,7 @@ class NetworkInventoryMixin:
         validation_error = validator.validate_args(tool_name, arguments_dict)
 
         if validation_error:
-            LOG.warning(f"{tool_name} ▸ Validation Failed: {validation_error}")
+            logger.warning(f"{tool_name} ▸ Validation Failed: {validation_error}")
             yield _status(
                 run_id,
                 tool_name,
@@ -195,7 +195,7 @@ class NetworkInventoryMixin:
                 is_error=is_error,
             )
 
-            LOG.info(
+            logger.info(
                 "[%s] %s completed in %.2fs",
                 run_id,
                 tool_name,
@@ -204,7 +204,9 @@ class NetworkInventoryMixin:
 
         except Exception as exc:
             # --- [7] HARD FAILURE ---
-            LOG.error("[%s] %s HARD FAILURE: %s", run_id, tool_name, exc, exc_info=True)
+            logger.error(
+                "[%s] %s HARD FAILURE: %s", run_id, tool_name, exc, exc_info=True
+            )
             yield _status(
                 run_id,
                 tool_name,

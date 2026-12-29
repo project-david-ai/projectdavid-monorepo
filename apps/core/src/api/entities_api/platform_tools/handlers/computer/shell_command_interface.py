@@ -1,3 +1,5 @@
+import logging
+
 # entities_api/platform_tools/handlers/computer/shell_command_interface.py
 import os
 from typing import AsyncGenerator, List, Optional
@@ -8,10 +10,9 @@ from src.api.entities_api.platform_tools.handlers.computer.shell_command_client 
     run_commands,
     run_commands_sync,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 
 load_dotenv()
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class ShellCommandInterface:
@@ -21,7 +22,7 @@ class ShellCommandInterface:
         thread_id: Optional[str] = None,
         idle_timeout: float = 2.0,
     ):
-        self.logging_utility = LoggingUtility()
+        self.logging_utility = logging.getLogger(__name__)
         self.endpoint = endpoint or os.getenv(
             "SHELL_SERVER_URL", "ws://localhost:8000/ws/computer"
         )

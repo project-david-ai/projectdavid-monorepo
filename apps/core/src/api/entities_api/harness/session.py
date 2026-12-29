@@ -24,6 +24,7 @@ the ledger instead of running it again.
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
 
@@ -42,12 +43,11 @@ from src.api.entities_api.services.execution_ledger_service import (
     ExecutionLedgerService,
     LedgerConflict,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.reply_calls import call_ids
 from src.api.entities_api.utilities.safe_errors import ACTION_OUTCOME_UNKNOWN
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 _LEDGER = ExecutionLedgerService()
 
 STARTED = "started"
@@ -280,7 +280,7 @@ class HarnessSession:
                     lambda db: lease.renew(db, self.epoch_id)
                 )
             except Exception as exc:  # a failed renewal is retried at the next beat
-                LOG.warning(
+                logger.warning(
                     "HARNESS ▸ lease renewal failed for run %s: %s", self.run_id, exc
                 )
                 continue

@@ -1,3 +1,4 @@
+import logging
 import os
 import socket
 import time
@@ -7,7 +8,6 @@ import httpx
 from fastapi import HTTPException
 from projectdavid_common.schemas.enums import StatusEnum
 from projectdavid_common.utilities.identifier_service import IdentifierService
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from sqlalchemy.orm import Session
 
 from src.api.training.models.models import (
@@ -19,7 +19,7 @@ from src.api.training.services.activation import blocking_deployments
 from src.api.training.services.job_state import take_down_model
 from src.api.training.services.registry_service import RegistryService
 
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -72,7 +72,7 @@ class ModelRegistryService:
             resp.raise_for_status()
             data = resp.json()
         except Exception as exc:
-            logging_utility.warning(
+            logger.warning(
                 "Ray dashboard unreachable — skipping node check, "
                 "proceeding with activation. Error: %s",
                 exc,
@@ -101,7 +101,7 @@ class ModelRegistryService:
             # Dashboard unreachable or no nodes visible — return a default
             # node ID and let InferenceReconciler handle scheduling.
             default_node = os.getenv("DEFAULT_NODE_ID", f"node_{socket.gethostname()}")
-            logging_utility.warning(
+            logger.warning(
                 "No Ray nodes visible — using default node ID: %s", default_node
             )
             return default_node
@@ -130,7 +130,7 @@ class ModelRegistryService:
 
         # Nodes found but none meet requirements — still fail open with default
         default_node = os.getenv("DEFAULT_NODE_ID", f"node_{socket.gethostname()}")
-        logging_utility.warning(
+        logger.warning(
             "No Ray node meets resource requirements — using default node ID: %s",
             default_node,
         )
@@ -170,7 +170,7 @@ class ModelRegistryService:
             # Newer Ray dashboard versions may omit resources_available.
             # Do not interpret missing availability data as zero capacity.
             if not isinstance(resources_available, dict):
-                logging_utility.warning(
+                logger.warning(
                     "Ray dashboard did not expose available resources for node %s; "
                     "skipping advisory GPU capacity check",
                     node_id,

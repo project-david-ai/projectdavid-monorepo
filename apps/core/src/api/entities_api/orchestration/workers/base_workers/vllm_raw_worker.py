@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import queue as _queue_mod
 import threading
@@ -23,7 +24,6 @@ from typing import Any, AsyncGenerator, Dict, Generator, List, Optional, Union
 
 from dotenv import load_dotenv
 from projectdavid import StreamEvent
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
@@ -40,7 +40,7 @@ from src.api.entities_api.services.inference_resolver import InferenceResolver
 from src.api.entities_api.services.run_settings import sampling
 
 load_dotenv()
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class VLLMDefaultBaseWorker(
@@ -118,12 +118,12 @@ class VLLMDefaultBaseWorker(
         self.setup_services()
 
         if not hasattr(self, "get_function_call_state"):
-            LOG.error("CRITICAL: ToolRoutingMixin failed to load.")
+            logger.error("CRITICAL: ToolRoutingMixin failed to load.")
             self.get_function_call_state = lambda: None
             self.set_function_call_state = lambda x: None
             self.set_tool_response_state = lambda x: None
 
-        LOG.debug("VLLMDefaultBaseWorker ready (assistant=%s)", assistant_id)
+        logger.debug("VLLMDefaultBaseWorker ready (assistant=%s)", assistant_id)
 
     @staticmethod
     def _compact_json_schema(value: Any) -> Any:
@@ -174,7 +174,7 @@ class VLLMDefaultBaseWorker(
         try:
             stripped_messages, native_tools = extractor(messages)
         except Exception as exc:
-            LOG.warning("LOCAL CONTEXT TOOLS ▸ extraction failed: %s", exc)
+            logger.warning("LOCAL CONTEXT TOOLS ▸ extraction failed: %s", exc)
             return messages
 
         if not native_tools:
@@ -205,7 +205,7 @@ class VLLMDefaultBaseWorker(
                 result[system_index].get("content", "").rstrip() + suffix
             )
 
-        LOG.info(
+        logger.info(
             "LOCAL CONTEXT TOOLS ▸ compacted %d tool schema(s) to %d chars",
             len(compact_tools),
             len(compact_json),
@@ -458,7 +458,7 @@ class VLLMDefaultBaseWorker(
                 f"after a {safety_tokens}-token safety reserve"
             )
 
-        LOG.info(
+        logger.info(
             "LOCAL CONTEXT BUDGET ? "
             "admitted=%d/%d "
             "estimated_input=%d "
@@ -541,7 +541,7 @@ class VLLMDefaultBaseWorker(
             except Exception as exc:
                 self._run_user_id = None
                 run_metadata = {"_q_local_model_capabilities": None}
-                LOG.warning("STREAM ▸ Could not resolve run_user_id: %s", exc)
+                logger.warning("STREAM ▸ Could not resolve run_user_id: %s", exc)
 
             # ── Stage 6: Dynamic Mesh Resolution ─────────────────────────
             from src.api.entities_api.orchestration.mixins.local_tool_capability import (
@@ -565,15 +565,15 @@ class VLLMDefaultBaseWorker(
                     mesh_route.get("max_model_len") if mesh_route else None
                 )
                 if mesh_resolved_url:
-                    LOG.info("🌐 Mesh Resolver: %s -> %s", model, mesh_resolved_url)
+                    logger.info("🌐 Mesh Resolver: %s -> %s", model, mesh_resolved_url)
                 if local_max_model_len:
-                    LOG.info(
+                    logger.info(
                         "LOCAL CONTEXT CAPACITY ▸ model=%s max_model_len=%d",
                         model,
                         local_max_model_len,
                     )
             except Exception as e:
-                LOG.error("❌ Mesh Resolution Error: %s", e)
+                logger.error("❌ Mesh Resolution Error: %s", e)
                 if InferenceResolver.requires_registered_route(model):
                     raise
             finally:
@@ -646,13 +646,13 @@ class VLLMDefaultBaseWorker(
                         completion_tokens=_max_tokens,
                     )
 
-                LOG.info(
+                logger.info(
                     "LOCAL CONTEXT BUDGET ? " "max_model_len=%d max_tokens=%d",
                     local_max_model_len,
                     _max_tokens,
                 )
 
-            LOG.info(
+            logger.info(
                 "INFERENCE PARAMS ▸ max_tokens=%s | temperature=%s | top_p=%s",
                 _max_tokens,
                 _temperature,
@@ -701,7 +701,7 @@ class VLLMDefaultBaseWorker(
                 try:
                     self._decision_payload = json.loads(decision_buffer.strip())
                 except Exception:
-                    LOG.warning("Failed to parse decision buffer")
+                    logger.warning("Failed to parse decision buffer")
 
             tool_calls_batch = self.parse_and_set_function_calls(
                 accumulated, assistant_reply
@@ -757,7 +757,7 @@ class VLLMDefaultBaseWorker(
                 )
 
         except Exception as exc:
-            LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
+            logger.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
             # OrchestratorCore owns run failure lifecycle.
             raise
 

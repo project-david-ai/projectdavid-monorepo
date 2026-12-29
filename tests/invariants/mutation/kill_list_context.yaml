@@ -487,8 +487,8 @@ mutants:
     invariant: INV-COD-36
     file: apps/core/src/api/entities_api/orchestration/mixins/condensation_mixin.py
     edits:
-      - find: "        self._condensation_failed = condensation.SUMMARY_TRIES\n        LOG"
-        replace: "        LOG"
+      - find: "        self._condensation_failed = condensation.SUMMARY_TRIES\n        logger"
+        replace: "        logger"
     tests: [test_coding_context_room.py::test_how_soon_a_summary_that_failed_is_asked_for_again]
     rationale: "A summary that was paid for and is of no use is paid for again at the next step."
 

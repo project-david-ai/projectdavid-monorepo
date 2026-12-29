@@ -1,3 +1,4 @@
+import logging
 import os
 from datetime import datetime
 from typing import List, Optional
@@ -23,13 +24,12 @@ from src.api.entities_api.services.erasure_state import (
     erasure_state,
     require_mutable_user,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.vector_runtime.vector_store_manager import (
     VectorStoreManager,
 )
 from src.api.entities_api.utilities.samba_client import SambaClient
 
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 # The User columns a profile update may write; any other field is refused, never skipped.
 PROFILE_FIELDS = frozenset(
@@ -170,7 +170,7 @@ class UserService:
             .delete(synchronize_session=False)
         )
         db.flush()
-        logging_utility.info(
+        logger.info(
             "Erased %d message(s) across %d thread(s) for user_id=%s",
             deleted,
             len(thread_id_list),
@@ -201,13 +201,13 @@ class UserService:
             other_users = [u for u in asst.users if u.id != user_id]
             if not other_users:
                 asst.deleted_at = now
-                logging_utility.info(
+                logger.info(
                     "Soft-deleted exclusively-owned assistant %s for user_id=%s",
                     asst.id,
                     user_id,
                 )
             else:
-                logging_utility.info(
+                logger.info(
                     "Skipped soft-delete of shared assistant %s (has %d other user(s))",
                     asst.id,
                     len(other_users),
@@ -236,9 +236,7 @@ class UserService:
         )
         db.add(log_entry)
         db.flush()
-        logging_utility.info(
-            "Audit log entry written for erasure of user_id=%s", user_id
-        )
+        logger.info("Audit log entry written for erasure of user_id=%s", user_id)
 
     # ─────────────────────────────────────────────────────────────────────────
     # Standard CRUD (unchanged)

@@ -1,13 +1,12 @@
+import logging
 import os
-
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
 from src.api.entities_api.clients.unified_async_client import get_cached_client
 from src.api.entities_api.orchestration.workers.base_workers.kimi_base import (
     KimiBaseWorker,
 )
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class TogetherKimiWorker(KimiBaseWorker):
@@ -22,7 +21,7 @@ class TogetherKimiWorker(KimiBaseWorker):
         ):
             raise ValueError("top_p must be a number within [0, 1]")
         if top_p < 0.95:
-            LOG.info(
+            logger.info(
                 "TOGETHER KIMI SAMPLING model=%s requested_top_p=%s effective_top_p=0.95",
                 model,
                 top_p,

@@ -1,15 +1,15 @@
-# src/api/entities_api/orchestration/workers/togeterai/together_handler.py
-
+import logging
 from typing import Any, AsyncGenerator, Optional, Type
-
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
 from src.api.entities_api.orchestration.engine.inference_arbiter import InferenceArbiter
 from src.api.entities_api.orchestration.workers.ollama.ollama_default import (
     OllamaDefaultWorker,
 )
 
-LOG = LoggingUtility()
+# src/api/entities_api/orchestration/workers/togeterai/together_handler.py
+
+
+logger = logging.getLogger(__name__)
 
 
 class OllamaHandler:
@@ -31,7 +31,7 @@ class OllamaHandler:
         self._sorted_sub_routes = sorted(
             self.SUBMODEL_CLASS_MAP.keys(), key=len, reverse=True
         )
-        LOG.info("OllamaHandler consolidated dispatcher initialized.")
+        logger.info("OllamaHandler consolidated dispatcher initialized.")
 
     def _get_specific_handler_instance(self, unified_model_id: str) -> Any:
         """
@@ -45,7 +45,7 @@ class OllamaHandler:
             sub_model_id = lower_id[len(prefix) :]
         else:
             sub_model_id = lower_id
-            LOG.warning(
+            logger.warning(
                 f"Model ID '{unified_model_id}' missing expected prefix '{prefix}'."
             )
 
@@ -65,10 +65,10 @@ class OllamaHandler:
                 break
 
         if specific_cls is None:
-            LOG.error(f"No handler found for Ollama sub-model: '{sub_model_id}'")
+            logger.error(f"No handler found for Ollama sub-model: '{sub_model_id}'")
             raise ValueError(f"Unsupported Ollama model: {unified_model_id}")
 
-        LOG.debug(f"Routing '{sub_model_id}' to: {specific_cls.__name__}")
+        logger.debug(f"Routing '{sub_model_id}' to: {specific_cls.__name__}")
         return self.arbiter.get_provider_instance(specific_cls)
 
     async def process_conversation(

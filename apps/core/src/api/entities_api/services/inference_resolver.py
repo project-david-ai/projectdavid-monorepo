@@ -1,11 +1,9 @@
-# src/api/entities_api/services/inference_resolver.py
-
+import logging
 import os
 import posixpath
 import re
 from typing import Optional
 
-from projectdavid_common import UtilsInterface
 from projectdavid_common.schemas.enums import StatusEnum
 from projectdavid_orm.projectdavid_orm.models import (
     BaseModel,
@@ -14,7 +12,10 @@ from projectdavid_orm.projectdavid_orm.models import (
 )
 from sqlalchemy.orm import Session
 
-logging_utility = UtilsInterface.LoggingUtility()
+# src/api/entities_api/services/inference_resolver.py
+
+
+logger = logging.getLogger(__name__)
 
 # Prefix written by InferenceReconciler when creating Ray Serve deployments.
 _SOVEREIGN_FORGE_DEP_PREFIX = "vllm_dep_"
@@ -226,9 +227,7 @@ class InferenceResolver:
             else target
         )
 
-        logging_utility.info(
-            "Resolver: looking up '%s' (normalised: '%s')", model_tag, target
-        )
+        logger.info("Resolver: looking up '%s' (normalised: '%s')", model_tag, target)
 
         deployment = (
             usable_by(
@@ -280,13 +279,13 @@ class InferenceResolver:
                 deployment = matches[0]
 
         if not deployment:
-            logging_utility.warning(
+            logger.warning(
                 "Resolver: no active deployment found for model '%s'", target
             )
             return None
 
         if not deployment.internal_hostname:
-            logging_utility.warning(
+            logger.warning(
                 "Resolver: deployment '%s' found for model '%s' but "
                 "internal_hostname not yet populated — reconciler pending.",
                 deployment.id,
@@ -298,7 +297,7 @@ class InferenceResolver:
 
         # Sovereign Forge / Ray Serve: internal_hostname is a complete URL.
         if hostname.startswith(("http://", "https://")):
-            logging_utility.info(
+            logger.info(
                 "Resolver: '%s' → %s (Ray Serve / Sovereign Forge, node=%s...)",
                 target,
                 hostname,
@@ -308,7 +307,7 @@ class InferenceResolver:
 
         # Legacy / DeploymentSupervisor: bare IP.
         legacy_url = f"http://{hostname}:8000"
-        logging_utility.info(
+        logger.info(
             "Resolver: '%s' → %s (legacy IP routing, node=%s...)",
             target,
             legacy_url,

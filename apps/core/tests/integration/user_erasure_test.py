@@ -1,4 +1,5 @@
 from __future__ import annotations
+import logging
 
 import os
 import tempfile
@@ -9,8 +10,6 @@ import httpx
 import pymysql
 from dotenv import find_dotenv, load_dotenv
 from projectdavid import Entity
-
-from src.api.entities_api.services.logging_service import LoggingUtility
 
 """
 user_erasure_test.py
@@ -57,7 +56,7 @@ ADMIN_API_KEY = os.getenv("ADMIN_API_KEY")
 SACRIFICIAL_API_KEY = os.getenv("SACRIFICIAL_API_KEY")
 SACRIFICIAL_USER_ID = os.getenv("SACRIFICIAL_USER_ID")
 
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 # ── Results store ─────────────────────────────────────────────────────────────
 
@@ -119,13 +118,13 @@ def _create_assistant(client: Entity) -> str:
         model="gpt-4",
         instructions="test",
     )
-    logging_utility.info("Created assistant id=%s", asst.id)
+    logger.info("Created assistant id=%s", asst.id)
     return asst.id
 
 
 def _create_thread(client: Entity) -> str:
     thread = client.threads.create_thread(participant_ids=[SACRIFICIAL_USER_ID])
-    logging_utility.info("Created thread id=%s", thread.id)
+    logger.info("Created thread id=%s", thread.id)
     return thread.id
 
 
@@ -136,7 +135,7 @@ def _create_message(client: Entity, thread_id: str, assistant_id: str) -> str:
         assistant_id=assistant_id,
         role="user",
     )
-    logging_utility.info("Created message id=%s", msg.id)
+    logger.info("Created message id=%s", msg.id)
     return msg.id
 
 
@@ -145,7 +144,7 @@ def _create_file(client: Entity, tmp_path: str) -> str:
         file_path=tmp_path,
         purpose="assistants",
     )
-    logging_utility.info("Created file id=%s", file_obj.id)
+    logger.info("Created file id=%s", file_obj.id)
     return file_obj.id
 
 
@@ -172,7 +171,7 @@ def run_sweep() -> dict:
         base_url=BASE_URL,
         api_key=SACRIFICIAL_API_KEY,
     )
-    logging_utility.info("Entity initialized for sacrificial user")
+    logger.info("Entity initialized for sacrificial user")
 
     # ── Temp file for upload ──────────────────────────────────────────────────
     tmp_file = tempfile.NamedTemporaryFile(
@@ -432,7 +431,7 @@ def run_sweep() -> dict:
 
     except Exception as exc:
         _record("Sweep aborted with exception", False, str(exc))
-        logging_utility.error("Erasure sweep exception: %s", exc, exc_info=True)
+        logger.error("Erasure sweep exception: %s", exc, exc_info=True)
 
     finally:
         # Clean up temp file

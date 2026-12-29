@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 from typing import Any, AsyncGenerator, Dict, List
 
 import httpx
 from httpx import TimeoutException
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
 from src.api.entities_api.clients.call_faults import (
     PassingFault,
@@ -17,7 +17,7 @@ from src.api.entities_api.clients.call_faults import (
 )
 from src.api.entities_api.utilities.safe_errors import SafeError
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").removesuffix(
     "/v1"
@@ -110,13 +110,13 @@ def _normalise_for_ollama(messages: List[Dict]) -> List[Dict]:
                     image_b64_list.append(b64)
 
             else:
-                LOG.warning(
+                logger.warning(
                     "_normalise_for_ollama: unknown block type '%s', skipping.", btype
                 )
 
         # Ollama only supports one image per message
         if len(image_b64_list) > 1:
-            LOG.warning(
+            logger.warning(
                 "_normalise_for_ollama: message has %d images but Ollama supports only 1 "
                 "per message. Sending first image only — remaining %d dropped.",
                 len(image_b64_list),
@@ -150,7 +150,7 @@ def _strip_data_uri(uri: str) -> str:
     if uri.startswith("data:"):
         if ";base64," in uri:
             return uri.split(";base64,", 1)[1]
-        LOG.warning(
+        logger.warning(
             "_strip_data_uri: unexpected data URI format, returning empty string."
         )
         return ""
@@ -240,7 +240,7 @@ async def stream_ollama_raw(
 
     # Normalise multimodal messages before dispatch
     if _is_multimodal(messages):
-        LOG.info(
+        logger.info(
             "stream_ollama_raw: multimodal messages detected — normalising for Ollama format."
         )
         messages = _normalise_for_ollama(messages)
@@ -268,7 +268,7 @@ async def stream_ollama_raw(
             async with client.stream("POST", url, json=payload) as response:
                 if response.status_code != 200:
                     body = await response.aread()
-                    LOG.error(
+                    logger.error(
                         "Ollama: HTTP %d: %s",
                         response.status_code,
                         server_words(body.decode(errors="replace")),
@@ -283,7 +283,7 @@ async def stream_ollama_raw(
                     try:
                         chunk = json.loads(raw_line)
                     except json.JSONDecodeError as exc:
-                        LOG.warning(
+                        logger.warning(
                             "Ollama: malformed JSON line of %d characters (%s)",
                             len(raw_line),
                             exc,

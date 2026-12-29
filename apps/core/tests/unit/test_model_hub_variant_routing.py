@@ -66,9 +66,7 @@ def load_resolver():
         if not isinstance(n, (ast.Import, ast.ImportFrom))
         and not (
             isinstance(n, ast.Assign)
-            and any(
-                isinstance(t, ast.Name) and t.id == "logging_utility" for t in n.targets
-            )
+            and any(isinstance(t, ast.Name) and t.id == "logger" for t in n.targets)
         )
     ]
     ns = dict(
@@ -81,7 +79,7 @@ def load_resolver():
         FineTunedModel=FineTunedModel,
         InferenceDeployment=InferenceDeployment,
         StatusEnum=SimpleNamespace(active="active"),
-        logging_utility=Mock(),
+        logger=Mock(),
     )
     exec(compile(tree, str(RESOLVER), "exec"), ns)
     return ns["InferenceResolver"]
@@ -281,7 +279,7 @@ class RoutingTests(unittest.TestCase):
                 "try:\n    raise ValueError('test')\nexcept Exception:\n    pass"
             )
             code.body[0].handlers = [handler]
-            ns = dict(model=model, InferenceResolver=self.resolver, LOG=Mock())
+            ns = dict(model=model, InferenceResolver=self.resolver, logger=Mock())
             if expected:
                 with self.assertRaisesRegex(ValueError, "test"):
                     exec(

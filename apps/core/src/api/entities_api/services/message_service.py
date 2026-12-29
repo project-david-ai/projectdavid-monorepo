@@ -1,5 +1,6 @@
 # src/api/entities_api/services/message_service.py
 import json
+import logging
 import time
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
@@ -15,7 +16,6 @@ from src.api.entities_api.harness.errors import HarnessFenced
 from src.api.entities_api.models.models import Action, Assistant, Message, Run, Thread
 from src.api.entities_api.services.assistant_access import assert_assistant_access
 from src.api.entities_api.services.erasure_state import fence_write
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.threads_service import ThreadService
 from src.api.entities_api.services.web_media_selection import (
     resolve_media_records,
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from src.api.entities_api.services.coding_condensation import Turn
 
 validator = ValidationInterface()
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 # How long the engine waits before it writes a reply again after a fault of the database that
 # passes (INV-CNV-11).
@@ -49,7 +49,7 @@ def _passes(exc: Exception) -> bool:
 class MessageService:
     def __init__(self):
         self.message_chunks: Dict[str | tuple[str, str], List[str]] = {}
-        logging_utility.info(f"Initialized MessageService. Source: {__file__}")
+        logger.info(f"Initialized MessageService. Source: {__file__}")
 
     # ──────────────────────────────────────────────────────────────────────────
     #  Internal helpers
@@ -269,9 +269,7 @@ class MessageService:
                 raise HTTPException(
                     status_code=422, detail="Image attachment unavailable or invalid."
                 )
-            logging_utility.warning(
-                "Image attachment unavailable or invalid; skipping."
-            )
+            logger.warning("Image attachment unavailable or invalid; skipping.")
 
         if not user_id:
             unavailable()
@@ -323,7 +321,7 @@ class MessageService:
             resolved += 1
 
         if resolved == 0:
-            logging_utility.warning(
+            logger.warning(
                 "_hydrate_attachments: no attachments available, returning plain text."
             )
             return text_content
@@ -450,7 +448,7 @@ class MessageService:
         message: validator.MessageCreate,
     ) -> validator.MessageRead:
         """FOR INTERNAL/TRUSTED CALLERS ONLY."""
-        logging_utility.info(
+        logger.info(
             f"[INTERNAL] Creating message for thread_id={message.thread_id}, role={message.role}."
         )
         with SessionLocal() as db:
@@ -483,7 +481,7 @@ class MessageService:
                 db.refresh(db_message)
             except Exception as e:
                 db.rollback()
-                logging_utility.error(f"[INTERNAL] Error saving message: {e}")
+                logger.error(f"[INTERNAL] Error saving message: {e}")
                 raise HTTPException(status_code=500, detail="Failed to create message")
 
             return validator.MessageRead.model_validate(
@@ -781,7 +779,7 @@ class MessageService:
         *,
         is_protected_key: bool = False,
     ) -> validator.MessageRead:
-        logging_utility.info(
+        logger.info(
             f"Creating message for thread_id={message.thread_id}, role={message.role}."
         )
         with SessionLocal() as db:
@@ -825,7 +823,7 @@ class MessageService:
                 db.refresh(db_message)
             except Exception as e:
                 db.rollback()
-                logging_utility.error(f"Error saving message: {e}")
+                logger.error(f"Error saving message: {e}")
                 raise HTTPException(status_code=500, detail="Failed to create message")
 
             return validator.MessageRead.model_validate(
@@ -997,7 +995,7 @@ class MessageService:
             except DBAPIError as exc:
                 if wait is None or not _passes(exc):
                     raise
-                logging_utility.warning("A reply could not be written; trying again")
+                logger.warning("A reply could not be written; trying again")
                 time.sleep(wait)
 
     def _write_reply(
@@ -1250,7 +1248,7 @@ class MessageService:
                     db_msg.thread_id
                 )
             except Exception:
-                logging_utility.warning(
+                logger.warning(
                     "The cached history of a thread could not be dropped; "
                     "nothing was deleted."
                 )

@@ -1,5 +1,6 @@
 # src/api/training/services/training_service.py
 import json
+import logging
 import os
 import time
 from pathlib import Path
@@ -7,7 +8,6 @@ from typing import List, Optional
 
 import redis
 from fastapi import HTTPException
-from projectdavid_common import UtilsInterface
 from projectdavid_common.schemas.enums import StatusEnum
 from projectdavid_common.schemas.training_schema import TrainingConfig
 from projectdavid_common.utilities.identifier_service import IdentifierService
@@ -25,7 +25,7 @@ from src.api.training.services.liveness import QUEUE_NAME, queue_message
 from src.api.training.services.safe_errors import JOB_FAILED
 from src.api.training.services.training_config_resolver import resolve_training_config
 
-logging_utility = UtilsInterface.LoggingUtility()
+logger = logging.getLogger(__name__)
 
 # ─── CANCELLATION SIGNALING ──────────────────────────────────────────────────
 # The worker polls this Redis key on every stdout read from the training
@@ -117,7 +117,7 @@ class TrainingService:
         #    which would fail silently after claiming the GPU and consuming queue time.
         #    Users must pre-cache models via the model registry before fine-tuning.
         if not _is_model_in_hf_cache(base_model):
-            logging_utility.warning(
+            logger.warning(
                 "Training job rejected — model '%s' not found in HF cache for user %s",
                 base_model,
                 user_id,
@@ -142,7 +142,7 @@ class TrainingService:
         if failed:
             # Which paths, how full they are and what to change are the operator's to read:
             # logged, never answered (INV-ARC-03).
-            logging_utility.warning(
+            logger.warning(
                 "Training job rejected on disk preflight for user %s: %s. Free space on "
                 "these paths, or adjust MIN_SAMBA_FREE_GB / MIN_SCRATCH_FREE_GB.",
                 user_id,
@@ -207,13 +207,13 @@ class TrainingService:
             self.db.add(job)
             self.db.commit()
             self.db.refresh(job)
-            logging_utility.info(
+            logger.info(
                 "Training job %s registered. Node binding deferred to activation.",
                 job_id,
             )
         except Exception as e:
             self.db.rollback()
-            logging_utility.error("DB commit failed for training job %s: %s", job_id, e)
+            logger.error("DB commit failed for training job %s: %s", job_id, e)
             raise HTTPException(
                 status_code=500, detail="Failed to save training job to database."
             )
@@ -339,7 +339,7 @@ class TrainingService:
             ):
                 # A worker claimed it meanwhile: cancel it as it is now.
                 return self.cancel_training_job(job_id, user_id)
-            logging_utility.info(
+            logger.info(
                 "Training job %s cancelled while queued (user %s)",
                 job_id,
                 user_id,
@@ -370,13 +370,13 @@ class TrainingService:
                     "1",
                     ex=CANCEL_KEY_TTL_SECONDS,
                 )
-                logging_utility.info(
+                logger.info(
                     "Training job %s marked for cancellation (user %s), Redis signal set",
                     job_id,
                     user_id,
                 )
             except Exception as e:
-                logging_utility.warning(
+                logger.warning(
                     "Could not set Redis cancel signal for %s (falling back to DB poll): %s",
                     job_id,
                     e,
@@ -415,7 +415,7 @@ class TrainingService:
             self.db.commit()
         except Exception as e:
             self.db.rollback()
-            logging_utility.error("DB commit failed cancelling job %s: %s", job_id, e)
+            logger.error("DB commit failed cancelling job %s: %s", job_id, e)
             raise HTTPException(
                 status_code=500, detail="Database error during cancellation."
             )
@@ -452,9 +452,9 @@ class TrainingService:
     def _enqueue(self, job: TrainingJob) -> None:
         try:
             self.r.lpush(QUEUE_NAME, queue_message(job))
-            logging_utility.info("Training job %s enqueued to Redis.", job.id)
+            logger.info("Training job %s enqueued to Redis.", job.id)
         except Exception as e:
-            logging_utility.error("Failed to enqueue job %s to Redis: %s", job.id, e)
+            logger.error("Failed to enqueue job %s to Redis: %s", job.id, e)
             job.config = {**(job.config or {}), "queue_error": JOB_FAILED}
             move(
                 self.db,

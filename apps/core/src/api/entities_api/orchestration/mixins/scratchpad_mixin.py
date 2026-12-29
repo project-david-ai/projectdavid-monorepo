@@ -1,15 +1,15 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, AsyncGenerator, Dict, Optional
 
 from projectdavid_common import ToolValidator
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.utilities.safe_errors import TOOL_FAILED, public_text
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 def _scratchpad_status(
@@ -82,7 +82,7 @@ class ScratchpadMixin:
         conversation_thread_id = thread_id
         scratchpad_thread_id = scratch_pad_thread or thread_id
 
-        LOG.info(f"SCRATCHPAD ▸ scratchpad thread id: {scratchpad_thread_id}")
+        logger.info(f"SCRATCHPAD ▸ scratchpad thread id: {scratchpad_thread_id}")
 
         # Injecting assistant_id into the human-readable logs
         # so you can easily track Worker vs Supervisor activity
@@ -190,7 +190,7 @@ class ScratchpadMixin:
             # orchestrator/worker instance.
             self._scratchpad_id = scratchpad_id
 
-            LOG.info(
+            logger.info(
                 "SCRATCHPAD ? resource id: %s",
                 scratchpad_id,
             )
@@ -283,7 +283,7 @@ class ScratchpadMixin:
             )
 
         except Exception as e:
-            LOG.error("[%s] %s failed: %s", run_id, tool_name, e, exc_info=True)
+            logger.error("[%s] %s failed: %s", run_id, tool_name, e, exc_info=True)
             yield _scratchpad_status(
                 run_id=run_id,
                 operation=operation_type,

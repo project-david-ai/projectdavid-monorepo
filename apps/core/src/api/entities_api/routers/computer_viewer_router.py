@@ -7,6 +7,7 @@ the viewer sends; the sandbox admits the ticket as it admits every other.
 """
 
 import asyncio
+import logging
 import os
 from collections import Counter
 from typing import Optional
@@ -15,10 +16,9 @@ from urllib.parse import urlencode
 import jwt
 import websockets
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect, status
-from projectdavid_common import UtilsInterface
 
 router = APIRouter()
-logging_utility = UtilsInterface.LoggingUtility()
+logger = logging.getLogger(__name__)
 
 #: How long one message to a viewer is waited for.
 SEND_SECONDS = 10
@@ -112,7 +112,7 @@ async def watch_computer(
     try:
         await _relay(websocket, room, token)
     except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException):
-        logging_utility.warning("A computer shell's viewer could not be relayed.")
+        logger.warning("A computer shell's viewer could not be relayed.")
     finally:
         _watching[owner] -= 1
         if _watching[owner] <= 0:

@@ -30,7 +30,7 @@ def test_no_value_of_an_update_reaches_the_log(sessions, monkeypatch):
     service = threads_service.ThreadService()
     thread = service.create_thread(validator.ThreadCreate(), user_id="user_1")
     log = MagicMock()
-    monkeypatch.setattr(threads_service, "logging_utility", log)
+    monkeypatch.setattr(threads_service, "logger", log)
     update = validator.ThreadUpdate(
         meta_data={"a key": "a private value"},
         tool_resources={"code": "another private value"},

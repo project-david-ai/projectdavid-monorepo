@@ -1,4 +1,5 @@
 import hmac
+import logging
 import os
 from datetime import datetime, timedelta
 from typing import Optional, Tuple
@@ -8,7 +9,6 @@ from anyio import CapacityLimiter, to_thread
 from anyio.lowlevel import RunVar
 from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader
-from projectdavid_common import UtilsInterface
 from redis.asyncio import Redis
 from sqlalchemy import or_, update
 from sqlalchemy.exc import SQLAlchemyError
@@ -34,7 +34,7 @@ from src.api.entities_api.services.sandbox_key import is_service_key
 from src.api.entities_api.services.scratchpad_service import ScratchpadService
 from src.api.entities_api.services.web_reader import UniversalWebReader
 
-logging_utility = UtilsInterface.LoggingUtility()
+logger = logging.getLogger(__name__)
 
 API_KEY_NAME = "X-API-Key"
 _api_key_scheme = APIKeyHeader(name=API_KEY_NAME, auto_error=False)
@@ -207,7 +207,7 @@ def _record_use(db: Session, key: ApiKey) -> None:
             )
             own.commit()
     except SQLAlchemyError as exc:
-        logging_utility.warning(
+        logger.warning(
             "The use of key %s was not recorded (%s).", key.prefix, type(exc).__name__
         )
         return

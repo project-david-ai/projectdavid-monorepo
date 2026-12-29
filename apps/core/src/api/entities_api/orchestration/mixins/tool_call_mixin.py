@@ -13,12 +13,11 @@ Function-Call Filter Mixin
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Optional
 
-from projectdavid_common.utilities.logging_service import LoggingUtility
-
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class FunctionCallFilterMixin:
@@ -33,7 +32,7 @@ class FunctionCallFilterMixin:
         lead4 = raw.lstrip()[:4].lower()
         self._fc_force_block = lead4.startswith("<fc")
         if self._fc_force_block:
-            LOG.debug(
+            logger.debug(
                 "PeekGate: leading <fc> detected — global function-call suppression ON"
             )
 
@@ -45,15 +44,15 @@ class FunctionCallFilterMixin:
         self._peek_for_fc(payload_str)
         if getattr(self, "_fc_force_block", False):
             if "<fc" in payload_str or '"function_call"' in payload_str:
-                LOG.debug("Suppressed payload (global block active).")
+                logger.debug("Suppressed payload (global block active).")
                 return None
         try:
             if json.loads(payload_str).get("type") == "function_call":
-                LOG.debug("Suppressed provider-labelled function_call chunk.")
+                logger.debug("Suppressed provider-labelled function_call chunk.")
                 return None
         except Exception:
             pass
         if self._FC_OPEN.search(payload_str) and self._FC_CLOSE.search(payload_str):
-            LOG.debug("Suppressed inline <fc> … </fc> payload.")
+            logger.debug("Suppressed inline <fc> … </fc> payload.")
             return None
         return payload_str

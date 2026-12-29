@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from abc import ABC, abstractmethod
 from typing import Any, AsyncGenerator, Dict, List, Optional, Union
 
 from dotenv import load_dotenv
 from projectdavid import StreamEvent
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
@@ -24,7 +24,7 @@ from src.api.entities_api.services.run_settings import sampling
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class NvidiaBaseWorker(
@@ -90,12 +90,12 @@ class NvidiaBaseWorker(
 
         # Ensure mixin stubs exist if failed to load (Standardized from GptOss)
         if not hasattr(self, "get_function_call_state"):
-            LOG.error("CRITICAL: ToolRoutingMixin failed to load.")
+            logger.error("CRITICAL: ToolRoutingMixin failed to load.")
             self.get_function_call_state = lambda: None
             self.set_function_call_state = lambda x: None
             self.set_tool_response_state = lambda x: None
 
-        LOG.debug("Hyperbolic-Ds1 provider ready (assistant=%s)", assistant_id)
+        logger.debug("Hyperbolic-Ds1 provider ready (assistant=%s)", assistant_id)
 
     @abstractmethod
     def _get_client_instance(self, api_key: str):
@@ -151,7 +151,7 @@ class NvidiaBaseWorker(
             decision_telemetry = self.assistant_config.get("decision_telemetry", True)
             web_access_setting = self.assistant_config.get("web_access", False)
 
-            LOG.debug(
+            logger.debug(
                 f"Test_cache -> Agent: {agent_mode_setting}, Telemetry: {decision_telemetry}"
             )
 
@@ -175,7 +175,7 @@ class NvidiaBaseWorker(
 
             client = self._get_client_instance(api_key=api_key)
 
-            LOG.info("Inference context: %d messages", len(ctx))
+            logger.info("Inference context: %d messages", len(ctx))
 
             # Assistant configuration is authoritative; omit unset optional
             # parameters so the provider can apply its own defaults.
@@ -183,7 +183,7 @@ class NvidiaBaseWorker(
             _temperature = sampling(self, "temperature", kwargs.get("temperature", 0.6))
             _top_p = sampling(self, "top_p")
 
-            LOG.info(
+            logger.info(
                 "INFERENCE PARAMS ▸ max_tokens=%s | temperature=%s | top_p=%s",
                 _max_tokens,
                 _temperature,
@@ -269,7 +269,7 @@ class NvidiaBaseWorker(
                 accumulated += "</plan>"
 
         except Exception as exc:
-            LOG.error("[%s] Stream exception: %s", run_id, type(exc).__name__)
+            logger.error("[%s] Stream exception: %s", run_id, type(exc).__name__)
             # OrchestratorCore owns run failure lifecycle.
             raise
         finally:
@@ -302,7 +302,9 @@ class NvidiaBaseWorker(
             final_status = StatusEnum.pending_action.value
 
             # [LOGGING]
-            LOG.info(f"🚀 [L3 NATIVE MODE] Turn 1 Batch size: {len(tool_calls_batch)}")
+            logger.info(
+                f"🚀 [L3 NATIVE MODE] Turn 1 Batch size: {len(tool_calls_batch)}"
+            )
 
         # Persistence: Save the raw <plan> and <fc> text exactly as Llama intended
         if message_to_save and turn.kept:

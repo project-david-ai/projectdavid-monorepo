@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import queue as _queue_mod
 import threading
@@ -13,7 +14,6 @@ from typing import Any, AsyncGenerator, Dict, Generator, Optional, Union
 
 from dotenv import load_dotenv
 from projectdavid import StreamEvent
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
@@ -40,7 +40,7 @@ from src.api.entities_api.services.run_settings import managed_sampling, samplin
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class QwenBaseWorker(
@@ -151,12 +151,12 @@ class QwenBaseWorker(
 
         # 5. Mixin Safety Stub
         if not hasattr(self, "get_function_call_state"):
-            LOG.error("CRITICAL: ToolRoutingMixin failed to load.")
+            logger.error("CRITICAL: ToolRoutingMixin failed to load.")
             self.get_function_call_state = lambda: None
             self.set_function_call_state = lambda x: None
             self.set_tool_response_state = lambda x: None
 
-        LOG.debug(f"{self.__class__.__name__} ready (assistant={assistant_id})")
+        logger.debug(f"{self.__class__.__name__} ready (assistant={assistant_id})")
 
     @abstractmethod
     def _get_client_instance(self, api_key: str):
@@ -333,7 +333,7 @@ class QwenBaseWorker(
                 web_access_setting = False
                 research_worker_setting = False
 
-            LOG.critical(
+            logger.critical(
                 "[ROLE CONFIG] "
                 "SeniorEngineer=%s | "
                 "DeepResearch=%s | "
@@ -371,7 +371,7 @@ class QwenBaseWorker(
                 if self._scratch_pad_thread is None and meta_scratchpad:
                     self._scratch_pad_thread = meta_scratchpad
 
-                LOG.info(
+                logger.info(
                     "STREAM  Captured run_user_id=%s | batfish_owner=%s | scratch_pad_thread=%s",
                     self._run_user_id,
                     self._batfish_owner_user_id,
@@ -381,7 +381,7 @@ class QwenBaseWorker(
                 self._run_user_id = None
                 if self.MANAGED_BEDROCK:
                     raise RuntimeError("Unable to resolve Run owner") from None
-                LOG.warning(
+                logger.warning(
                     "STREAM  Could not resolve run_user_id: %s", type(e).__name__
                 )
 
@@ -393,7 +393,7 @@ class QwenBaseWorker(
             )
 
             if self.assistant_id != _original_assistant_id:
-                LOG.info(
+                logger.info(
                     f"Identity swapped from {_original_assistant_id} to {self.assistant_id}. Reloading config."
                 )
                 await self._ensure_config_loaded()
@@ -404,7 +404,7 @@ class QwenBaseWorker(
             if not self._scratch_pad_thread:
                 self._scratch_pad_thread = thread_id
 
-            LOG.info(
+            logger.info(
                 "STREAM  Scratchpad thread pinned to: %s", self._scratch_pad_thread
             )
 
@@ -459,7 +459,7 @@ class QwenBaseWorker(
                     # The shared transport validates and normalizes the complete
                     # request after native tool extraction, before admission.
                 else:
-                    LOG.info(
+                    logger.info(
                         "QwenBaseWorker  multimodal context detected  normalising to OpenAI "
                         "image_url format (max_images=%s).",
                         self.VISION_MAX_IMAGES,
@@ -467,7 +467,7 @@ class QwenBaseWorker(
                     ctx = normalise_for_chat(ctx, max_images=self.VISION_MAX_IMAGES)
 
             if not self.MANAGED_BEDROCK:
-                LOG.info("Inference context: %d messages", len(ctx))
+                logger.info("Inference context: %d messages", len(ctx))
 
             # ------------------------------------------------------------------
             # 7b. NATIVE TOOL EXTRACTION
@@ -481,12 +481,12 @@ class QwenBaseWorker(
             if self.USE_NATIVE_TOOLS:
                 ctx, native_tools = self.prepare_native_tool_context(ctx)
                 if native_tools:
-                    LOG.info(
+                    logger.info(
                         "NATIVE TOOLS  Extracted %d tool(s) for native dispatch",
                         len(native_tools),
                     )
                 else:
-                    LOG.warning(
+                    logger.warning(
                         "NATIVE TOOLS  USE_NATIVE_TOOLS=True but no tools extracted "
                         "from system message  falling back to text-embedded definitions."
                     )
@@ -500,7 +500,7 @@ class QwenBaseWorker(
             if not self.MANAGED_BEDROCK:
                 _top_p = self._normalize_byok_top_p(model, _top_p)
 
-            LOG.info(
+            logger.info(
                 "INFERENCE PARAMS  max_tokens=%s | temperature=%s | top_p=%s",
                 _max_tokens,
                 _temperature,
@@ -577,7 +577,7 @@ class QwenBaseWorker(
                     decision_buffer,
                 )
                 if not self.MANAGED_BEDROCK:
-                    LOG.warning(
+                    logger.warning(
                         "POST_ACCUM skip=%s reply_len=%d",
                         should_skip,
                         len(assistant_reply),
@@ -601,9 +601,9 @@ class QwenBaseWorker(
                     self._decision_payload = json.loads(decision_buffer.strip())
                 except Exception:
                     if self.MANAGED_BEDROCK:
-                        LOG.warning("Failed to parse managed decision buffer")
+                        logger.warning("Failed to parse managed decision buffer")
                     else:
-                        LOG.warning("Failed to parse decision buffer")
+                        logger.warning("Failed to parse decision buffer")
 
             tool_calls_batch = []
 
@@ -696,9 +696,9 @@ class QwenBaseWorker(
 
         except Exception as exc:
             if self.MANAGED_BEDROCK:
-                LOG.error("Managed stream failed: %s", type(exc).__name__)
+                logger.error("Managed stream failed: %s", type(exc).__name__)
             else:
-                LOG.error("Stream failed: %s", type(exc).__name__)
+                logger.error("Stream failed: %s", type(exc).__name__)
             # OrchestratorCore owns run failure lifecycle.
             raise
 

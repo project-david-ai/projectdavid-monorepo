@@ -1,9 +1,8 @@
-# src/api/training/routers/datasets_router.py
-
+import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from projectdavid_common.schemas.enums import StatusEnum
 from sqlalchemy.orm import Session
 
@@ -12,7 +11,10 @@ from src.api.training.dependencies import get_current_user_id
 from src.api.training.services.dataset_service import DatasetService
 from src.api.training.services.limits import MAX_PAGE
 
-logging_utility = UtilsInterface.LoggingUtility()
+# src/api/training/routers/datasets_router.py
+
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -33,7 +35,7 @@ def create_dataset_endpoint(
     user_id: str = Depends(get_current_user_id),
     db: Session = Depends(get_db),
 ):
-    logging_utility.info(
+    logger.info(
         "POST /datasets — user=%s name=%s format=%s file_id=%s",
         user_id,
         payload.name,

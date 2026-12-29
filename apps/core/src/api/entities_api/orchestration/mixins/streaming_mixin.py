@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from contextlib import aclosing
 from threading import Event
@@ -23,7 +24,6 @@ from src.api.entities_api.constants.assistant import (
     CODE_INTERPRETER_MESSAGE,
     DEFAULT_REMINDER_MESSAGE,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import (
     create_tracked_task,
     run_tracked_sync,
@@ -32,7 +32,7 @@ from src.api.entities_api.services.request_activity import (
 from src.api.entities_api.utilities.deadlines import before_deadline
 from src.api.entities_api.utilities.safe_errors import SafeError
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class StreamingMixin:
@@ -95,12 +95,12 @@ class StreamingMixin:
                     run = asyncio.run(self._native_exec.retrieve_run(run_id))
 
                     if run.status == StatusEnum.cancelled.value:
-                        LOG.warning("Run %s was cancelled via API.", run_id)
+                        logger.warning("Run %s was cancelled via API.", run_id)
                         stop_event.set()
                         break
 
                     if run.status in terminal_statuses:
-                        LOG.debug(
+                        logger.debug(
                             "Run %s reached terminal status (%s). Stopping monitor.",
                             run_id,
                             run.status,
@@ -108,11 +108,11 @@ class StreamingMixin:
                         break
 
                 except Exception as e:
-                    LOG.warning("Cancellation monitor error for %s: %s", run_id, e)
+                    logger.warning("Cancellation monitor error for %s: %s", run_id, e)
 
                 stop_event.wait(timeout=interval)
 
-            LOG.debug("Cancellation monitor thread for %s has exited.", run_id)
+            logger.debug("Cancellation monitor thread for %s has exited.", run_id)
 
         start_tracked_thread(monitor)
         return stop_event
@@ -171,7 +171,7 @@ class StreamingMixin:
         """
         try:
             if not callable(getattr(redis, "xadd", None)):
-                LOG.debug("[Redis Shunt] async or stub Redis – skipping XADD")
+                logger.debug("[Redis Shunt] async or stub Redis – skipping XADD")
                 return
 
             # Ensure input is a dictionary
@@ -212,7 +212,7 @@ class StreamingMixin:
                 await run_tracked_sync(redis.set, ttl_flag, "1", ex=ttl_seconds)
 
         except Exception as exc:
-            LOG.warning(
+            logger.warning(
                 "[Redis Shunt] failed (%s): %s",
                 type(exc).__name__,
                 exc,

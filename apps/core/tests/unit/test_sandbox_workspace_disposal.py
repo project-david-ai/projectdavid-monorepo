@@ -449,12 +449,12 @@ def test_workspace_sweeper_recovers_sessions_on_startup_with_sanitised_logs(
     monkeypatch.setattr(workspaces, "namespace_idle", lambda **_: True)
     monkeypatch.setattr(workspaces.shutil.rmtree, "avoids_symlink_attacks", True)
     monkeypatch.setattr(
-        sandbox_main.logging_utility,
+        sandbox_main.logger,
         "info",
         lambda msg, *args: logged.append(("info", msg % args if args else msg)),
     )
     monkeypatch.setattr(
-        sandbox_main.logging_utility,
+        sandbox_main.logger,
         "warning",
         lambda msg, *args: logged.append(("warning", msg % args if args else msg)),
     )
@@ -492,7 +492,7 @@ def test_workspace_sweeper_logs_sanitised_warning_on_failure(tmp_path, monkeypat
         lambda *_a, **_k: (1, 2),
     )
     monkeypatch.setattr(
-        sandbox_main.logging_utility,
+        sandbox_main.logger,
         "warning",
         lambda msg, *args: logged.append(("warning", msg % args if args else msg)),
     )

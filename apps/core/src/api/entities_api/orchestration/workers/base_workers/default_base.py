@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import queue as _queue_mod
 import threading
@@ -12,7 +13,6 @@ from typing import Any, AsyncGenerator, Dict, Generator, List, Optional, Union
 
 from dotenv import load_dotenv
 from projectdavid import StreamEvent
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
@@ -44,7 +44,7 @@ from src.api.entities_api.services.run_settings import sampling
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class DefaultBaseWorker(
@@ -132,12 +132,12 @@ class DefaultBaseWorker(
         self.setup_services()
 
         if not hasattr(self, "get_function_call_state"):
-            LOG.error("CRITICAL: ToolRoutingMixin failed to load.")
+            logger.error("CRITICAL: ToolRoutingMixin failed to load.")
             self.get_function_call_state = lambda: None
             self.set_function_call_state = lambda x: None
             self.set_tool_response_state = lambda x: None
 
-        LOG.debug("%s ready (assistant=%s)", self.__class__.__name__, assistant_id)
+        logger.debug("%s ready (assistant=%s)", self.__class__.__name__, assistant_id)
 
     @abstractmethod
     def _get_client_instance(self, api_key: str):
@@ -256,7 +256,7 @@ class DefaultBaseWorker(
                 web_access_setting = False
                 research_worker_setting = False
 
-            LOG.critical(
+            logger.critical(
                 "██████[ROLE CONFIG] "
                 "SeniorEngineer=%s | "
                 "DeepResearch=%s | "
@@ -289,7 +289,7 @@ class DefaultBaseWorker(
                 if self._scratch_pad_thread is None and meta_scratchpad:
                     self._scratch_pad_thread = meta_scratchpad
 
-                LOG.info(
+                logger.info(
                     "STREAM ▸ Captured run_user_id=%s | batfish_owner=%s | scratch_pad_thread=%s",
                     self._run_user_id,
                     self._batfish_owner_user_id,
@@ -297,7 +297,7 @@ class DefaultBaseWorker(
                 )
             except Exception as e:
                 self._run_user_id = None
-                LOG.warning(
+                logger.warning(
                     "STREAM ▸ Could not resolve run_user_id: %s", type(e).__name__
                 )
 
@@ -309,7 +309,7 @@ class DefaultBaseWorker(
             )
 
             if self.assistant_id != _original_assistant_id:
-                LOG.info(
+                logger.info(
                     f"Identity swapped from {_original_assistant_id} to {self.assistant_id}. Reloading config."
                 )
                 await self._ensure_config_loaded()
@@ -320,7 +320,7 @@ class DefaultBaseWorker(
             if not self._scratch_pad_thread:
                 self._scratch_pad_thread = thread_id
 
-            LOG.info(
+            logger.info(
                 "STREAM ▸ Scratchpad thread pinned to: %s", self._scratch_pad_thread
             )
 
@@ -362,7 +362,7 @@ class DefaultBaseWorker(
             # Plain text contexts pass through this block untouched.
             # ------------------------------------------------------------------
             if is_multimodal(ctx):
-                LOG.info(
+                logger.info(
                     "DefaultBaseWorker ▸ multimodal context detected — normalising to OpenAI "
                     "image_url format (max_images=%s).",
                     self.VISION_MAX_IMAGES,
@@ -374,11 +374,11 @@ class DefaultBaseWorker(
                 if g97_native_tools is None:
                     raise RuntimeError("G97_NATIVE_TOOL_SCHEMAS_MISSING")
                 ctx = prepare_bonsai_native_history(ctx)
-                LOG.info(
+                logger.info(
                     "G97_NATIVE_BONSAI=ENABLED; TOOL_SCHEMAS=%d", len(g97_native_tools)
                 )
 
-            LOG.info("Inference context: %d messages", len(ctx))
+            logger.info("Inference context: %d messages", len(ctx))
 
             # ------------------------------------------------------------------
             # 8. THE STREAM LOOP
@@ -387,7 +387,7 @@ class DefaultBaseWorker(
             _temperature = sampling(self, "temperature", kwargs.get("temperature", 0.6))
             _top_p = sampling(self, "top_p")
 
-            LOG.info(
+            logger.info(
                 "INFERENCE PARAMS ▸ max_tokens=%s | temperature=%s | top_p=%s",
                 _max_tokens,
                 _temperature,
@@ -489,7 +489,7 @@ class DefaultBaseWorker(
                 if not g97_native_mode:
                     self._tool_queue = tool_calls_batch
                 final_status = StatusEnum.pending_action.value
-                LOG.info(
+                logger.info(
                     f"🚀[L3 NATIVE MODE] Turn 1 Batch size: {len(tool_calls_batch)}"
                 )
 
@@ -532,7 +532,7 @@ class DefaultBaseWorker(
                 )
 
         except Exception as exc:
-            LOG.error("[%s] Stream exception: %s", run_id, type(exc).__name__)
+            logger.error("[%s] Stream exception: %s", run_id, type(exc).__name__)
             # OrchestratorCore owns run failure lifecycle.
             raise
 

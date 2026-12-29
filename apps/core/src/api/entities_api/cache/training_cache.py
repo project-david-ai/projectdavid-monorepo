@@ -1,3 +1,14 @@
+import asyncio
+import json
+import logging
+import os
+import time
+from typing import Dict, List, Optional, Union
+
+from redis import Redis as SyncRedis
+
+from src.api.entities_api.services.request_activity import run_tracked_sync
+
 # src/api/entities_api/cache/training_cache.py
 #
 # Redis cache for the fine-tuning pipeline.
@@ -22,16 +33,6 @@
 #   Status cache entries expire after REDIS_TRAINING_STATUS_TTL seconds.
 #   If a status key is missing the caller falls back to the DB.
 
-import asyncio
-import json
-import os
-import time
-from typing import Dict, List, Optional, Union
-
-from projectdavid_common.utilities.logging_service import LoggingUtility
-from redis import Redis as SyncRedis
-
-from src.api.entities_api.services.request_activity import run_tracked_sync
 
 try:
     from redis.asyncio import Redis as AsyncRedis
@@ -41,7 +42,7 @@ except ImportError:
         pass
 
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 REDIS_TRAINING_STATUS_TTL = int(os.getenv("REDIS_TRAINING_STATUS_TTL_SECONDS", "86400"))
 TRAINING_QUEUE_KEY = "training:queue"
@@ -104,7 +105,7 @@ class TrainingCache:
         else:
             await run_tracked_sync(self.redis.lpush, TRAINING_QUEUE_KEY, data)
 
-        LOG.info("TrainingCache: enqueued job %s for user %s", job_id, user_id)
+        logger.info("TrainingCache: enqueued job %s for user %s", job_id, user_id)
 
     async def queue_depth(self) -> int:
         """Return the number of jobs currently waiting in the queue."""
@@ -146,7 +147,7 @@ class TrainingCache:
         try:
             return json.loads(raw)
         except json.JSONDecodeError as e:
-            LOG.error("TrainingCache: failed to decode job envelope: %s", e)
+            logger.error("TrainingCache: failed to decode job envelope: %s", e)
             return None
 
     # ------------------------------------------------------------------
@@ -200,7 +201,7 @@ class TrainingCache:
                 self.redis.set, key, data, ex=REDIS_TRAINING_STATUS_TTL
             )
 
-        LOG.info("TrainingCache: job %s → %s", job_id, status)
+        logger.info("TrainingCache: job %s → %s", job_id, status)
 
     def set_job_status_sync(
         self,

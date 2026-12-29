@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 import time
 from typing import Any, Dict, List, Optional
 from urllib.parse import urldefrag
@@ -29,7 +30,6 @@ from src.api.entities_api.services.erasure_state import require_mutable_user
 from src.api.entities_api.services.execution_ledger_service import (
     ExecutionLedgerService,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.message_service import MessageService
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.services.runs_service import RunService
@@ -37,7 +37,7 @@ from src.api.entities_api.services.scratchpad_service import ScratchpadService
 from src.api.entities_api.services.threads_service import ThreadService
 from src.api.entities_api.services.web_reader import UniversalWebReader
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 _RESULT_UNSET = object()
 _RESEARCH_SEARCH_LIMIT = 3
 
@@ -297,7 +297,7 @@ class NativeExecutionService:
                 is_shared = any(u.id == user_id for u in assistant.users)
 
                 if not is_owner and not is_shared:
-                    LOG.warning(
+                    logger.warning(
                         "[ACCESS GUARD] User %s attempted inference against assistant %s owned by %s",
                         user_id,
                         assistant_id,
@@ -431,7 +431,7 @@ class NativeExecutionService:
                 file_svc = FileService(db)
                 return file_svc.get_file_as_base64_internal(file_id, user_id=user_id)
         except Exception as e:
-            LOG.warning(
+            logger.warning(
                 "NativeExec ▸ get_file_as_base64_internal_sync failed (%s).",
                 type(e).__name__,
             )
@@ -1285,7 +1285,7 @@ class NativeExecutionService:
                 {"role": "tool", "content": content, "tool_call_id": tool_call_id},
             )
         except Exception as exc:
-            LOG.warning("Failed to append tool message to cache: %s", exc)
+            logger.warning("Failed to append tool message to cache: %s", exc)
 
         return result
 
@@ -1312,7 +1312,7 @@ class NativeExecutionService:
             action_id = action.id
             await self.update_action_status(action_id, StatusEnum.failed.value)
         except Exception as e:
-            LOG.error(
+            logger.error(
                 f"NativeExec ▸ Failed to create/update failure action for {tool_name}: {e}"
             )
 
@@ -1396,7 +1396,7 @@ class NativeExecutionService:
         self, url: str, force_refresh: bool = False, *, run_id: str
     ) -> str:
         # Which page a Run opens and what it looks for there is content: no line names it.
-        LOG.info("NativeExec ▸ read_url (force_refresh=%s)", force_refresh)
+        logger.info("NativeExec ▸ read_url (force_refresh=%s)", force_refresh)
         reader = await self._web_reader_for(run_id)
         # The read's connections are the Run's, for the agent egress plane (spec 017).
         with agent_egress_run(run_id):
@@ -1408,12 +1408,12 @@ class NativeExecutionService:
         return await reader.get_favicon(url)
 
     async def scroll_url(self, url: str, page: int, *, run_id: str) -> str:
-        LOG.info("NativeExec ▸ scroll_url page=%s", page)
+        logger.info("NativeExec ▸ scroll_url page=%s", page)
         reader = await self._web_reader_for(run_id)
         return await reader.scroll(url, page)
 
     async def search_url(self, url: str, query: str, *, run_id: str) -> str:
-        LOG.info("NativeExec ▸ search_url")
+        logger.info("NativeExec ▸ search_url")
         reader = await self._web_reader_for(run_id)
         return await reader.search(url, query)
 

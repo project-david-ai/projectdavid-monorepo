@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 from typing import Any, Dict, Union
 
@@ -19,9 +20,7 @@ except ImportError:
         pass
 
 
-from projectdavid_common.utilities.logging_service import LoggingUtility
-
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 REDIS_ASSISTANT_TTL = int(os.getenv("REDIS_ASSISTANT_TTL_SECONDS", "300"))
 

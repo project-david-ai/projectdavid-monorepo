@@ -11,12 +11,12 @@ from a repository may have a pull request opened from its branch, at its owner's
 
 from __future__ import annotations
 
+import logging
 import tempfile
 from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -31,7 +31,7 @@ from src.api.entities_api.services.coding_workspaces import WorkspaceFailure
 from src.api.entities_api.services.file_service import FileService
 
 router = APIRouter(prefix="/threads", tags=["Coding workspaces"])
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 TEXT_THREAD_MISSING = "Thread not found"
 TEXT_FILE_MISSING = "File not found"
@@ -119,9 +119,7 @@ def _outlived(db: Session, owner_id: str, thread_id: str) -> None:
     try:
         coding_workspaces.delete(owner_id, thread_id)
     except WorkspaceFailure:
-        logging_utility.warning(
-            "A deleted thread's workspace was left to its retention."
-        )
+        logger.warning("A deleted thread's workspace was left to its retention.")
     raise HTTPException(status_code=404, detail=TEXT_THREAD_MISSING)
 
 
@@ -186,7 +184,7 @@ def _from_repository(
         # The binding has no thread to belong to: it was deleted while the clone was made.
         _outlived(db, owner_id, thread_id)
         raise
-    logging_utility.info("Workspace of thread %s cloned from its repository", thread_id)
+    logger.info("Workspace of thread %s cloned from its repository", thread_id)
     return _answer(cloned, binding)
 
 
@@ -311,7 +309,7 @@ def export_workspace(
             file=upload,
             request=type("Req", (), {"purpose": "assistants", "user_id": owner_id}),
         )
-    logging_utility.info("Workspace export stored as file %s", created.id)
+    logger.info("Workspace export stored as file %s", created.id)
     return {"file_id": created.id}
 
 
@@ -346,7 +344,7 @@ def open_pull_request(
         raise _refused(failure) from None
     if not opened["created"]:
         response.status_code = status.HTTP_200_OK
-    logging_utility.info(
+    logger.info(
         "Pull request of thread %s %s",
         thread_id,
         "opened" if opened["created"] else "found open",

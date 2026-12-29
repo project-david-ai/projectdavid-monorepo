@@ -1,18 +1,17 @@
+import logging
 from functools import lru_cache
 from typing import Optional, TypeVar
 
 from dotenv import load_dotenv
 from projectdavid import Entity
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
-# Import your AsyncHyperbolicClient definition
 from src.api.entities_api.clients.unified_async_client import (
     AsyncUnifiedInferenceClient,
     get_cached_client,
 )
 
 load_dotenv()
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
@@ -34,7 +33,7 @@ class ClientFactoryMixin:
         try:
             return Entity(api_key=api_key, base_url=base_url)
         except Exception as exc:
-            LOG.error("Project-David client init failed: %s", exc, exc_info=True)
+            logger.error("Project-David client init failed: %s", exc, exc_info=True)
             raise
 
     def _create_project_david_client(
@@ -65,7 +64,7 @@ class ClientFactoryMixin:
         try:
             return AsyncUnifiedInferenceClient(api_key=api_key, base_url=base_url)
         except Exception as exc:
-            LOG.error("Hyperbolic client init failed: %s", exc, exc_info=True)
+            logger.error("Hyperbolic client init failed: %s", exc, exc_info=True)
             raise
 
     def _get_cached_unified_client(

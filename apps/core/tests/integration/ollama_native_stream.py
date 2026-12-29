@@ -21,6 +21,7 @@ Ollama chunk shape:
 """
 
 from __future__ import annotations
+import logging
 
 import asyncio
 import json
@@ -28,9 +29,8 @@ import os
 from typing import Any, AsyncGenerator, Dict, List
 
 import httpx
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 
@@ -85,7 +85,7 @@ async def stream_ollama_native(
                     err_msg = (
                         f"Ollama returned HTTP {response.status_code}: {body.decode()}"
                     )
-                    LOG.error(err_msg)
+                    logger.error(err_msg)
                     yield json.dumps(
                         {"type": "error", "content": err_msg, "run_id": run_id}
                     )
@@ -99,7 +99,7 @@ async def stream_ollama_native(
                     try:
                         chunk = json.loads(raw_line)
                     except json.JSONDecodeError as e:
-                        LOG.warning(
+                        logger.warning(
                             "Ollama: malformed JSON line skipped (%s): %r", e, raw_line
                         )
                         continue
@@ -110,7 +110,7 @@ async def stream_ollama_native(
                             "prompt_tokens": chunk.get("prompt_eval_count", 0),
                             "completion_tokens": chunk.get("eval_count", 0),
                         }
-                        LOG.info(
+                        logger.info(
                             "Ollama stream complete. model=%s usage=%s", model, usage
                         )
                         yield json.dumps(
@@ -151,11 +151,11 @@ async def stream_ollama_native(
 
     except httpx.ConnectError as e:
         msg = f"Cannot reach Ollama at {base_url} — is it running? ({e})"
-        LOG.error(msg)
+        logger.error(msg)
         yield json.dumps({"type": "error", "content": msg, "run_id": run_id})
 
     except Exception as exc:
-        LOG.error("Ollama native stream error: %s", exc, exc_info=True)
+        logger.error("Ollama native stream error: %s", exc, exc_info=True)
         yield json.dumps({"type": "error", "content": str(exc), "run_id": run_id})
 
 

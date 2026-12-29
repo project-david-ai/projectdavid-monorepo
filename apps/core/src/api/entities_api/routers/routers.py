@@ -1,13 +1,13 @@
+import logging
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.dependencies import get_db
 
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -47,7 +47,7 @@ def health_check(
     try:
         db.execute(text("SELECT 1"))
     except Exception as exc:
-        logging_utility.error(f"Health check failed: {exc}")
+        logger.error(f"Health check failed: {exc}")
 
         raise HTTPException(
             status_code=500,
@@ -55,7 +55,7 @@ def health_check(
         ) from exc
 
     if not check_storage:
-        logging_utility.info("Health check passed.")
+        logger.info("Health check passed.")
         return {
             "database": True,
             "status": "healthy",
@@ -64,14 +64,14 @@ def health_check(
     try:
         storage_ok, backend_name = _storage_health()
     except Exception as exc:
-        logging_utility.error("Storage health check failed: %s", type(exc).__name__)
+        logger.error("Storage health check failed: %s", type(exc).__name__)
         raise HTTPException(
             status_code=503,
             detail="Storage backend unavailable.",
         ) from exc
 
     if not storage_ok:
-        logging_utility.error(
+        logger.error(
             "Storage health check returned unhealthy for backend=%s", backend_name
         )
         raise HTTPException(
@@ -79,7 +79,7 @@ def health_check(
             detail="Storage backend unavailable.",
         )
 
-    logging_utility.info("Health check passed (storage backend=%s).", backend_name)
+    logger.info("Health check passed (storage backend=%s).", backend_name)
     return {
         "database": True,
         "storage": True,

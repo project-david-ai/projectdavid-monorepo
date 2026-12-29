@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import queue as _queue_mod
 import re
@@ -14,7 +15,6 @@ from typing import Any, AsyncGenerator, Dict, Generator, List, Optional, Union
 
 from dotenv import load_dotenv
 from projectdavid import StreamEvent
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
@@ -40,7 +40,7 @@ from src.api.entities_api.services.run_settings import managed_sampling, samplin
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class GptOssBaseWorker(
@@ -138,12 +138,12 @@ class GptOssBaseWorker(
         self.setup_services()
 
         if not hasattr(self, "get_function_call_state"):
-            LOG.error("CRITICAL: ToolRoutingMixin failed to load.")
+            logger.error("CRITICAL: ToolRoutingMixin failed to load.")
             self.get_function_call_state = lambda: None
             self.set_function_call_state = lambda x: None
             self.set_tool_response_state = lambda x: None
 
-        LOG.debug("%s ready (assistant=%s)", self.__class__.__name__, assistant_id)
+        logger.debug("%s ready (assistant=%s)", self.__class__.__name__, assistant_id)
 
     @abstractmethod
     def _get_client_instance(self, api_key: str):
@@ -267,7 +267,7 @@ class GptOssBaseWorker(
                 web_access_setting = False
                 research_worker_setting = False
 
-            LOG.critical(
+            logger.critical(
                 "██████[ROLE CONFIG] "
                 "SeniorEngineer=%s | "
                 "DeepResearch=%s | "
@@ -300,7 +300,7 @@ class GptOssBaseWorker(
                 if self._scratch_pad_thread is None and meta_scratchpad:
                     self._scratch_pad_thread = meta_scratchpad
 
-                LOG.info(
+                logger.info(
                     "STREAM ▸ Captured run_user_id=%s | batfish_owner=%s | scratch_pad_thread=%s",
                     self._run_user_id,
                     self._batfish_owner_user_id,
@@ -308,7 +308,7 @@ class GptOssBaseWorker(
                 )
             except Exception as e:
                 self._run_user_id = None
-                LOG.warning(
+                logger.warning(
                     "STREAM ▸ Could not resolve run_user_id: %s", type(e).__name__
                 )
 
@@ -320,7 +320,7 @@ class GptOssBaseWorker(
             )
 
             if self.assistant_id != _original_assistant_id:
-                LOG.info(
+                logger.info(
                     f"Identity swapped from {_original_assistant_id} to {self.assistant_id}. Reloading config."
                 )
                 await self._ensure_config_loaded()
@@ -331,7 +331,7 @@ class GptOssBaseWorker(
             if not self._scratch_pad_thread:
                 self._scratch_pad_thread = thread_id
 
-            LOG.info(
+            logger.info(
                 "STREAM ▸ Scratchpad thread pinned to: %s", self._scratch_pad_thread
             )
 
@@ -365,12 +365,14 @@ class GptOssBaseWorker(
             if self.USE_NATIVE_TOOLS:
                 cleaned_ctx, extracted_tools = self.prepare_native_tool_context(raw_ctx)
                 if extracted_tools:
-                    LOG.info(
+                    logger.info(
                         "NATIVE TOOLS  Extracted %d tool(s) for native dispatch",
                         len(extracted_tools),
                     )
                 else:
-                    LOG.warning("NATIVE TOOLS  No tools extracted from system message.")
+                    logger.warning(
+                        "NATIVE TOOLS  No tools extracted from system message."
+                    )
 
             # ------------------------------------------------------------------
             # 7. MULTIMODAL NORMALISATION
@@ -383,7 +385,7 @@ class GptOssBaseWorker(
             if is_multimodal(cleaned_ctx):
                 if self.MANAGED_BEDROCK:
                     raise ValueError("This managed model supports text input only")
-                LOG.info(
+                logger.info(
                     "GptOssBaseWorker ▸ multimodal context detected — normalising to OpenAI "
                     "image_url format (max_images=%s).",
                     self.VISION_MAX_IMAGES,
@@ -398,13 +400,13 @@ class GptOssBaseWorker(
             client = self._get_client_instance(api_key=api_key)
 
             if not self.MANAGED_BEDROCK:
-                LOG.info("Inference context: %d messages", len(cleaned_ctx))
+                logger.info("Inference context: %d messages", len(cleaned_ctx))
 
             _max_tokens = self._completion_budget(model)
             _temperature = sampling(self, "temperature", kwargs.get("temperature", 0.6))
             _top_p = sampling(self, "top_p")
 
-            LOG.info(
+            logger.info(
                 "INFERENCE PARAMS ▸ max_tokens=%s | temperature=%s | top_p=%s",
                 _max_tokens,
                 _temperature,
@@ -443,7 +445,7 @@ class GptOssBaseWorker(
             harmony_stop = bool(self.EXPLICIT_HARMONY_STOP and harmony_turn)
             stop_kwargs = {"stop": ["<|call|>", "<|return|>"]} if harmony_stop else {}
             if harmony_stop:
-                LOG.info("OSS_HARMONY_STOP_REQUEST run=%s model=%s", run_id, model)
+                logger.info("OSS_HARMONY_STOP_REQUEST run=%s model=%s", run_id, model)
 
             if self.MANAGED_BEDROCK:
                 request_options = self._managed_request_options(model, _max_tokens)
@@ -519,9 +521,11 @@ class GptOssBaseWorker(
             if decision_buffer:
                 try:
                     self._decision_payload = json.loads(decision_buffer.strip())
-                    LOG.info("Decision payload validated")
+                    logger.info("Decision payload validated")
                 except Exception as e:
-                    LOG.error("Failed to parse decision payload: %s", type(e).__name__)
+                    logger.error(
+                        "Failed to parse decision payload: %s", type(e).__name__
+                    )
 
             yield json.dumps(
                 {"type": "status", "status": "processing", "run_id": run_id}
@@ -599,7 +603,7 @@ class GptOssBaseWorker(
                                 except Exception:
                                     pass
                     except Exception as e:
-                        LOG.error(
+                        logger.error(
                             "Error during tool call sanitization: %s", type(e).__name__
                         )
 
@@ -624,7 +628,7 @@ class GptOssBaseWorker(
                     )
                     self.set_function_call_state(tool_calls_batch)
                     self.set_tool_response_state(bool(tool_calls_batch))
-                    LOG.info(
+                    logger.info(
                         "OSS_RESEARCH_PARSE run=%s wire=%d normalized=%d legacy=%d dispatched=%d",
                         run_id,
                         len(wire_calls),
@@ -676,7 +680,7 @@ class GptOssBaseWorker(
 
                 message_to_save = json.dumps(tool_calls_structure)
 
-                LOG.info(
+                logger.info(
                     f"\n🚀[L3 AGENT MANIFEST] Turn 1 Batch of {len(tool_calls_structure)}"
                 )
 
@@ -719,7 +723,7 @@ class GptOssBaseWorker(
                 )
 
         except Exception as exc:
-            LOG.error("Stream failed: %s", type(exc).__name__)
+            logger.error("Stream failed: %s", type(exc).__name__)
             # OrchestratorCore owns run failure lifecycle.
             raise
 

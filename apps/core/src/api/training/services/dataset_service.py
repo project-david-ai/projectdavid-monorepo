@@ -1,12 +1,12 @@
 # src/api/training/services/dataset_service.py
 import asyncio
 import json
+import logging
 import os
 import time
 from typing import List, Optional
 
 from fastapi import HTTPException
-from projectdavid_common import UtilsInterface
 from projectdavid_common.schemas.enums import StatusEnum
 from projectdavid_common.utilities.identifier_service import IdentifierService
 from projectdavid_orm.projectdavid_orm.models import File as FileModel
@@ -25,7 +25,7 @@ from src.api.training.services.safe_errors import (
     public_text,
 )
 
-logging_utility = UtilsInterface.LoggingUtility()
+logger = logging.getLogger(__name__)
 
 SUPPORTED_FORMATS = {"chatml", "alpaca", "sharegpt", "jsonl"}
 BLOCKING_JOB_STATUSES = (
@@ -201,7 +201,7 @@ class DatasetService:
             self.db.add(dataset)
             self.db.commit()
             self.db.refresh(dataset)
-            logging_utility.info(
+            logger.info(
                 "Dataset %s registered — file_id=%s user=%s",
                 dataset_id,
                 file_id,
@@ -321,9 +321,7 @@ class DatasetService:
         dataset.updated_at = now
         try:
             self.db.commit()
-            logging_utility.info(
-                "Dataset %s soft-deleted by user %s", dataset.id, user_id
-            )
+            logger.info("Dataset %s soft-deleted by user %s", dataset.id, user_id)
         except Exception as e:
             self.db.rollback()
             raise internal_error(
@@ -355,7 +353,7 @@ class DatasetService:
             # Hard-remove the Dataset row from the table — not a soft flip.
             self.db.delete(dataset)
             self.db.commit()
-            logging_utility.info(
+            logger.info(
                 "Dataset %s hard-deleted by user %s (file_id=%s, File marked for purge)",
                 dataset_id,
                 user_id,
@@ -453,7 +451,7 @@ async def _run_preparation(
     try:
         bg_dataset = db_bg.query(Dataset).filter(Dataset.id == dataset_id).first()
         if not bg_dataset:
-            logging_utility.error("Background prep: dataset %s not found.", dataset_id)
+            logger.error("Background prep: dataset %s not found.", dataset_id)
             return
         config = dict(bg_dataset.config or {})
 
@@ -474,7 +472,7 @@ async def _run_preparation(
             if refused:
                 raise SafeError(refused)
 
-            logging_utility.info(
+            logger.info(
                 "🚀 Internal Prep: Fetching %s from storage (%s)",
                 storage_record.storage_path,
                 storage_record.storage_system,
@@ -507,14 +505,14 @@ async def _run_preparation(
                     del file_bytes
             outcome = StatusEnum.active
             values = {"train_samples": train_samples, "eval_samples": eval_samples}
-            logging_utility.info(
+            logger.info(
                 "✅ Dataset %s prepared: %d train / %d eval samples",
                 dataset_id,
                 train_samples,
                 eval_samples,
             )
         except Exception as e:
-            logging_utility.error("❌ Dataset %s preparation failed: %s", dataset_id, e)
+            logger.error("❌ Dataset %s preparation failed: %s", dataset_id, e)
             db_bg.rollback()
             outcome = StatusEnum.failed
             values = {
@@ -532,9 +530,7 @@ async def _run_preparation(
         else:
             db_bg.rollback()
     except Exception as e:
-        logging_utility.error(
-            "Failed to commit preparation result for %s: %s", dataset_id, e
-        )
+        logger.error("Failed to commit preparation result for %s: %s", dataset_id, e)
         db_bg.rollback()
     finally:
         db_bg.close()

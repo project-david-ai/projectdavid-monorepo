@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import Any
 
@@ -13,9 +14,8 @@ from src.api.entities_api.platform_tools.tool_reigistry.research_worker import (
 from src.api.entities_api.platform_tools.tool_reigistry.senior_network_engineer import (
     SENIOR_ENGINEER_TOOLS,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class AssistantManager:

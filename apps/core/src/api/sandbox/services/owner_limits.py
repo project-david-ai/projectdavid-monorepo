@@ -10,13 +10,13 @@ the default applies.
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 from collections import Counter
 from contextlib import contextmanager
 from typing import Iterator
 
 from sandbox.services.isolation.workspace import tree_usage
-from sandbox.services.logging_service import LoggingUtility
 
 DEFAULT_EXECUTIONS_PER_OWNER = 8
 DEFAULT_SHELLS_PER_OWNER = 4
@@ -41,7 +41,7 @@ def _positive(name: str, raw: str | None, default: int) -> int:
     if not value:
         return default
     if not value.isdecimal() or int(value) <= 0:
-        LoggingUtility().warning(
+        logging.getLogger(__name__).warning(
             "%s must be a positive integer; the default applies.", name
         )
         return default

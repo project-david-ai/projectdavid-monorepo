@@ -28,11 +28,10 @@ Provider image limits (enforced via max_images parameter):
 
 from __future__ import annotations
 
+import logging
 from typing import Dict, List, Optional
 
-from projectdavid_common.utilities.logging_service import LoggingUtility
-
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 def is_multimodal(messages: List[Dict]) -> bool:
@@ -106,7 +105,7 @@ def normalise_for_chat(
             elif btype == "image":
                 # Internal hydrated format → OpenAI image_url format
                 if max_images is not None and images_included >= max_images:
-                    LOG.warning(
+                    logger.warning(
                         "normalise_for_chat: max_images=%d reached — dropping excess image "
                         "block. This provider only supports %d image(s) per request.",
                         max_images,
@@ -126,7 +125,7 @@ def normalise_for_chat(
             elif btype == "image_url":
                 # Already in OpenAI format — still respect max_images cap
                 if max_images is not None and images_included >= max_images:
-                    LOG.warning(
+                    logger.warning(
                         "normalise_for_chat: max_images=%d reached — dropping excess "
                         "image_url block.",
                         max_images,
@@ -137,14 +136,14 @@ def normalise_for_chat(
                 images_included += 1
 
             else:
-                LOG.warning(
+                logger.warning(
                     "normalise_for_chat: unknown block type '%s', skipping.", btype
                 )
 
         normalised.append({**m, "content": converted_blocks})
 
     if max_images is not None:
-        LOG.info(
+        logger.info(
             "normalise_for_chat: %d/%d image(s) included in normalised context.",
             images_included,
             max_images,

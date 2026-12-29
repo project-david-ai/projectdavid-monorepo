@@ -1,9 +1,9 @@
+import logging
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi import status as http_status
 from projectdavid_common import ValidationInterface
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
@@ -13,7 +13,7 @@ from src.api.entities_api.services import coding_approval
 from src.api.entities_api.services.actions_service import ActionService
 
 router = APIRouter()
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class CodingDecision(BaseModel):
@@ -46,23 +46,21 @@ def create_action(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
-        f"User '{auth_key.user_id}' - Received request to create a new action."
-    )
+    logger.info(f"User '{auth_key.user_id}' - Received request to create a new action.")
     action_service = ActionService()
     try:
         new_action = action_service.create_action(action, user_id=auth_key.user_id)
-        logging_utility.info(
+        logger.info(
             f"User '{auth_key.user_id}' - Action created successfully with ID: {new_action.id}"
         )
         return new_action
     except HTTPException as e:
-        logging_utility.error(
+        logger.error(
             f"User '{auth_key.user_id}' - HTTP error occurred while creating action: {str(e)}"
         )
         raise e
     except Exception as e:
-        logging_utility.error(
+        logger.error(
             f"User '{auth_key.user_id}' - An unexpected error occurred while creating action: {str(e)}"
         )
         raise HTTPException(
@@ -77,23 +75,23 @@ def get_action(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         f"User '{auth_key.user_id}' - Received request to get action with ID: {action_id}"
     )
     action_service = ActionService()
     try:
         action = action_service.get_action(action_id, user_id=auth_key.user_id)
-        logging_utility.info(
+        logger.info(
             f"User '{auth_key.user_id}' - Action retrieved successfully with ID: {action_id}"
         )
         return action
     except HTTPException as e:
-        logging_utility.error(
+        logger.error(
             f"User '{auth_key.user_id}' - HTTP error occurred while retrieving action {action_id}: {str(e)}"
         )
         raise e
     except Exception as e:
-        logging_utility.error(
+        logger.error(
             f"User '{auth_key.user_id}' - An unexpected error occurred while retrieving action {action_id}: {str(e)}"
         )
         raise HTTPException(
@@ -109,7 +107,7 @@ def update_action_status(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         f"User '{auth_key.user_id}' - Received request to update status of action ID: {action_id}"
     )
     action_service = ActionService()
@@ -117,17 +115,17 @@ def update_action_status(
         updated_action = action_service.update_action_status(
             action_id, action_update, user_id=auth_key.user_id
         )
-        logging_utility.info(
+        logger.info(
             f"User '{auth_key.user_id}' - Action status updated successfully for action ID: {action_id}"
         )
         return updated_action
     except HTTPException as e:
-        logging_utility.error(
+        logger.error(
             f"User '{auth_key.user_id}' - HTTP error occurred while updating action status {action_id}: {str(e)}"
         )
         raise e
     except Exception as e:
-        logging_utility.error(
+        logger.error(
             f"User '{auth_key.user_id}' - An unexpected error occurred while updating action status {action_id}: {str(e)}"
         )
         raise HTTPException(
@@ -145,7 +143,7 @@ def get_actions_by_status(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         f"User '{auth_key.user_id}' - Received request to get actions for run ID: {run_id} with status: {status}"
     )
     action_service = ActionService()
@@ -153,17 +151,17 @@ def get_actions_by_status(
         actions = action_service.get_actions_by_status(
             run_id, status, user_id=auth_key.user_id
         )
-        logging_utility.info(
+        logger.info(
             f"User '{auth_key.user_id}' - Actions retrieved successfully for run ID: {run_id} with status: {status}"
         )
         return actions
     except HTTPException as e:
-        logging_utility.error(
+        logger.error(
             f"User '{auth_key.user_id}' - HTTP error occurred while retrieving actions for run {run_id} with status {status}: {str(e)}"
         )
         raise e
     except Exception as e:
-        logging_utility.error(
+        logger.error(
             f"User '{auth_key.user_id}' - An unexpected error occurred while retrieving actions for run {run_id} with status {status}: {str(e)}"
         )
         raise HTTPException(
@@ -182,7 +180,7 @@ def get_pending_actions(
     Retrieve all pending actions with their function arguments, tool names,
     and run details. Filter by run_id.
     """
-    logging_utility.info(
+    logger.info(
         f"User '{auth_key.user_id}' - Received request to list pending actions for run_id: {run_id}"
     )
     action_service = ActionService()
@@ -190,17 +188,17 @@ def get_pending_actions(
         pending_actions = action_service.get_pending_actions(
             run_id, user_id=auth_key.user_id
         )
-        logging_utility.info(
+        logger.info(
             f"User '{auth_key.user_id}' - Successfully retrieved {len(pending_actions)} pending action(s) for run_id: {run_id}."
         )
         return pending_actions
     except HTTPException as e:
-        logging_utility.error(
+        logger.error(
             f"User '{auth_key.user_id}' - HTTP error occurred while listing pending actions: {str(e)}"
         )
         raise e
     except Exception as e:
-        logging_utility.error(
+        logger.error(
             f"User '{auth_key.user_id}' - An unexpected error occurred while listing pending actions: {str(e)}"
         )
         raise HTTPException(
@@ -215,23 +213,23 @@ def delete_action(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         f"User '{auth_key.user_id}' - Received request to delete action with ID: {action_id}"
     )
     action_service = ActionService()
     try:
         action_service.delete_action(action_id, user_id=auth_key.user_id)
-        logging_utility.info(
+        logger.info(
             f"User '{auth_key.user_id}' - Action deleted successfully with ID: {action_id}"
         )
         return
     except HTTPException as e:
-        logging_utility.error(
+        logger.error(
             f"User '{auth_key.user_id}' - HTTP error occurred while deleting action {action_id}: {str(e)}"
         )
         raise e
     except Exception as e:
-        logging_utility.error(
+        logger.error(
             f"User '{auth_key.user_id}' - An unexpected error occurred while deleting action {action_id}: {str(e)}"
         )
         raise HTTPException(

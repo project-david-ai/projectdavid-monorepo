@@ -1,10 +1,11 @@
+import logging
+import os
 import threading
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from projectdavid_common import UtilsInterface
 
 from src.api.entities_api.db.database import wait_for_databases
 from src.api.entities_api.observability.tracing import setup_tracing
@@ -24,7 +25,11 @@ from src.api.entities_api.services.credential_service import CredentialService
 from src.api.entities_api.services.openai_compat_service import compat_enabled
 from src.api.entities_api.services.request_activity import RequestActivityMiddleware
 
-logging_utility = UtilsInterface.LoggingUtility()
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger(__name__)
 
 wait_for_databases()
 
@@ -42,7 +47,7 @@ async def _invalid_request(
 
 
 def create_app(init_db: bool = True) -> FastAPI:
-    logging_utility.info("Creating FastAPI app")
+    logger.info("Creating FastAPI app")
 
     app = FastAPI(
         title="Project David API",
@@ -125,7 +130,7 @@ def create_app(init_db: bool = True) -> FastAPI:
 
     @app.get("/")
     def read_root():
-        logging_utility.info("Root endpoint accessed")
+        logger.info("Root endpoint accessed")
         return {"message": "Welcome to the API!"}
 
     return app

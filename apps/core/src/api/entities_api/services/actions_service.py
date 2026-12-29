@@ -1,10 +1,11 @@
+import logging
+
 # src/api/entities_api/services/actions_service.py
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 from projectdavid_common import UtilsInterface, ValidationInterface
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_orm.projectdavid_orm.models import AssistantMcpTool
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
@@ -21,7 +22,7 @@ from src.api.entities_api.utilities.conversion_utils import datetime_to_iso
 from src.api.entities_api.utilities.safe_errors import internal_error
 
 validator = ValidationInterface()
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 # A coding call's Action (spec 016) is the engine's to write, and its owner decides a call that
 # waits through its own route (approve mode, INV-COD-27): a client never answers one, never
@@ -64,7 +65,7 @@ def _is_engine_call(action: Action, run: Any) -> bool:
 
 class ActionService:
     def __init__(self):
-        logging_utility.info("ActionService initialized.")
+        logger.info("ActionService initialized.")
 
     @staticmethod
     def _assert_run_owner(db, run_id: str, user_id: str) -> None:
@@ -203,7 +204,7 @@ class ActionService:
         ended. An Action of an Agent Mode Run is recorded in the execution ledger by the same
         transaction.
         """
-        logging_utility.info(
+        logger.info(
             "Creating action for tool: %s, run_id: %s",
             action_data.tool_name,
             action_data.run_id,
@@ -257,9 +258,7 @@ class ActionService:
                 )
             except IntegrityError as e:
                 db.rollback()
-                logging_utility.error(
-                    "IntegrityError during action creation: %s", str(e)
-                )
+                logger.error("IntegrityError during action creation: %s", str(e))
                 raise HTTPException(status_code=400, detail="Invalid action data")
             except HarnessError:
                 db.rollback()

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import tempfile
 from typing import Any, AsyncIterator, Awaitable, Callable, Literal, TypeVar
 
@@ -34,9 +35,8 @@ from sandbox.services.core_artifacts import (
     admit_coding_call,
     from_the_api,
 )
-from sandbox.services.logging_service import LoggingUtility
 
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 coding_router = APIRouter()
 
 MAX_CALL_BODY = 4 * 1024 * 1024
@@ -111,7 +111,7 @@ async def _admitted(coding: CodingService, token: str, **calls: int) -> CallAdmi
     try:
         answer = await admit_coding_call(token, **calls)
     except Exception:
-        logging_utility.warning("Coding admission unavailable")
+        logger.warning("Coding admission unavailable")
         raise HTTPException(status_code=503, detail="Admission unavailable.") from None
     if isinstance(answer, CodingRefusal):
         # A refused admission executes nothing and ends the session of that attempt
@@ -175,7 +175,7 @@ async def coding_call(request: Request) -> StreamingResponse:
                 follows=call.follows,
             )
         except Exception:
-            logging_utility.error("Coding call failed")
+            logger.error("Coding call failed")
             result = _refusal(TEXT_UNAVAILABLE)
         await send(dict(result, type="result"))
 
@@ -210,7 +210,7 @@ async def coding_calls(request: Request) -> StreamingResponse:
                 on_result,
             )
         except Exception:
-            logging_utility.error("Coding calls failed")
+            logger.error("Coding calls failed")
         for call in sorted(waiting):
             await on_result(call, _refusal(TEXT_UNAVAILABLE))
 
