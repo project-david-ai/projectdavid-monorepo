@@ -48,6 +48,8 @@ class StreamEvent:
             "CodingStreamEvent": "coding_stream",
             "CodingExploreEvent": "coding_explore",
             "CodingTasksEvent": "coding_tasks",
+            # What a Run did with its memory across sessions (Core's spec 020).
+            "MemoryStatusEvent": "memory_status",
         }
         return mapping.get(self.__class__.__name__, "unknown")
 
@@ -642,3 +644,19 @@ class ToolCallRequestEvent(StreamEvent):
         if success:
             self.executed = True
         return success
+
+
+@dataclass
+class MemoryStatusEvent(StreamEvent):
+    """What a Run did with its agent's memory: ``saved`` or ``deleted`` a note (``memory_id``,
+    and for a save its ``content``), or ``off``: the Run has no memory, ``reason`` says why
+    (``no_end_user``, ``invalid_end_user``, ``shared`` or ``role``).
+    """
+
+    state: str = ""
+    memory_id: Optional[str] = None
+    content: Optional[str] = None
+    reason: Optional[str] = None
+
+    def __str__(self):
+        return self.content or self.reason or self.memory_id or self.state

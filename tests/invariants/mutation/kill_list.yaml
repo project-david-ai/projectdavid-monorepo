@@ -26,6 +26,9 @@
 # `kill_list_gateway.yaml`: the outbound gateway's, spec 017; `kill_list_holds.yaml`: what a
 # managed call is held for before it is sent; `kill_list_limits.yaml`:
 # what a deployment offers and bounds for coding, and the shipped policy's ceilings;
+# `kill_list_memory.yaml`: what an agent keeps about a user across sessions (spec 020), and the
+# checks of a tool call's arguments, of what a model reads of a tool's output and of the web
+# switch;
 # `kill_list_model_calls.yaml`: the calls that a coding Run makes to its model, one after another;
 # `kill_list_outside.yaml`: what a coding Run asks outside its session, what the log says of any Run's
 # searches and servers, and the sessions with MCP servers;

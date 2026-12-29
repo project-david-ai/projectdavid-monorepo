@@ -90,6 +90,10 @@ contexts:
     name: Workload identity (which process may act as whom in the cloud)
     aggregates: [WorkloadIdentity, MetadataGuard, StorageErasure, DeploymentCheck]
     spec: specs/019-workload-identity
+  memory:
+    name: Memory across sessions (what an agent keeps about a user for later conversations)
+    aggregates: [MemoryPartition]
+    spec: specs/020-agent-memory
   platform:
     name: Platform architecture (cross-cutting)
     aggregates: []
@@ -2958,6 +2962,19 @@ invariants:
       - apps/core/src/api/entities_api/routers/computer_viewer_router.py::watch_computer
       - apps/core/src/api/entities_api/routers/computer_viewer_router.py::viewers_per_owner
       - apps/core/src/api/entities_api/app.py::create_app
+  - id: INV-SBX-19
+    kind: aggregate
+    context: sandbox
+    aggregate: ExecutionSandbox
+    rule: >-
+      What the model reads of one execution of the Code Interpreter or of the computer shell is
+      bounded, whatever the program wrote: 30,000 characters, the start and the end of a longer
+      output with the middle left out and counted. The client's stream is not clipped.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/tool_output.py::for_model
+      - apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py::handle_code_interpreter_action
+      - apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::handle_shell_action
   - id: PI-14
     kind: process
     context: sandbox
@@ -3583,6 +3600,36 @@ invariants:
     code:
       - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::DelegationMixin
       - apps/core/src/api/entities_api/orchestration/mixins/delegation_mixin.py::ENGINEER_DELEGATION_UNAVAILABLE
+  - id: INV-AUT-23
+    kind: aggregate
+    context: authority
+    aggregate: ToolAuthority
+    rule: >-
+      The web access switch of an Assistant authorises the web tools that it offers the model,
+      except for the roles that are never offered them: a research supervisor, an engineer and a
+      junior engineer.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/tool_authority.py::switched_on_tool_names
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_resolve_allowed_platform_tool_names
+  - id: INV-AUT-24
+    kind: aggregate
+    context: authority
+    aggregate: ToolAuthority
+    rule: >-
+      A platform tool runs, and a function that the Assistant declares is handed to the client,
+      only with arguments that fit the declared parameters: an object, every required parameter
+      given and not null unless null is allowed, every value of a declared type (a client's
+      strings take numbers and booleans, a platform's are exact). An ill-fitting call is recorded
+      as a failed Action and answered with the faults, never the values; nothing runs, no client
+      is asked and the Run goes on.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/tool_arguments.py::argument_error
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_argument_problem
+      - apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_refuse_arguments
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
+
   # ------------------------------------------------------------------ coding agent
   - id: INV-COD-01
     kind: aggregate
@@ -5788,6 +5835,80 @@ invariants:
       - apps/core/src/api/entities_api/services/storage_erasure.py::purge_through_service
       - apps/core/deploy/workload-identity/docker-compose.workload-identity.yml
       - apps/core/deploy/workload-identity/docker-compose.workload-identity-interim.yml
+  # ------------------------------------------------------------------ memory
+  - id: INV-MEM-01
+    kind: aggregate
+    context: memory
+    aggregate: MemoryPartition
+    rule: >-
+      A Run has memory only where its owner owns both its Thread and its Assistant and shares the
+      Thread with nobody, and it reads, saves and forgets notes of its owner's account alone, so
+      one tenant's app never sees or changes another's, whatever end user it names.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/agent_memory.py::load_run_memory
+      - apps/core/src/api/entities_api/services/agent_memory.py::save_note
+      - apps/core/src/api/entities_api/services/agent_memory.py::delete_note
+  - id: INV-MEM-02
+    kind: aggregate
+    context: memory
+    aggregate: MemoryPartition
+    rule: >-
+      Notes are kept apart for each end user that the Thread's metadata names (end_user). A Run
+      whose Thread names no end user, or names one that cannot be read, has no memory, and is told
+      so; only an Assistant of account scope keeps a memory of the account itself, for Threads that
+      name nobody. A Run shows, saves and forgets notes of its own partition alone, and a research
+      supervisor or worker and an engineer have none.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/agent_memory.py::load_run_memory
+      - apps/core/src/api/entities_api/services/agent_memory.py::partition_key
+      - apps/core/src/api/entities_api/orchestration/mixins/memory_mixin.py::_load_memory
+  - id: INV-MEM-03
+    kind: aggregate
+    context: memory
+    aggregate: MemoryPartition
+    rule: >-
+      A saved note is data, never an instruction: the model reads the notes in one line of JSON
+      under a header that says so, which no note can end, turn into a line of its own or make pass
+      for a tool list or a tool call. The two tools and their rules are given only to a Run that
+      may write its memory and can call tools; a coding Run reads its memory and writes none. An
+      Assistant declares memory once, with a known scope and no function of the tools' names.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/agent_memory.py::context_block
+      - apps/core/src/api/entities_api/services/agent_memory.py::extend_system_message
+      - apps/core/src/api/entities_api/services/agent_memory.py::declaration_refusal
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
+      - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_resolve_and_prioritize_platform_tools
+  - id: INV-MEM-04
+    kind: aggregate
+    context: memory
+    aggregate: MemoryPartition
+    rule: >-
+      The owner of an account reads and deletes the notes it holds (one, one end user's or all at
+      once, and a deletion names which) and nobody else's; a foreign note answers like a missing
+      one. Erasing the account deletes every note.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/routers/memories_router.py::delete_memories
+      - apps/core/src/api/entities_api/services/agent_memory.py::list_notes
+      - apps/core/src/api/entities_api/services/agent_memory.py::delete_of_owner
+      - apps/core/src/api/entities_api/services/agent_memory.py::delete_many_of_owner
+      - apps/core/src/api/entities_api/services/agent_memory.py::erase_notes
+  - id: INV-MEM-05
+    kind: aggregate
+    context: memory
+    aggregate: MemoryPartition
+    rule: >-
+      The platform bounds memory: an end user's name, the length of a note, the notes and
+      characters of one partition (all of which go into the model's context), the notes of one
+      account and the notes that one Run saves.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/agent_memory.py::save_note
+      - apps/core/src/api/entities_api/services/agent_memory.py::valid_end_user
+
   # ------------------------------------------------------------------ architecture
   - id: INV-ARC-01
     kind: architecture

@@ -27,6 +27,7 @@ from projectdavid.events import (
     EngineerStatusEvent,
     FileSearchStatusEvent,
     HotCodeEvent,
+    MemoryStatusEvent,
     PlanEvent,
     ReasoningEvent,
     ResearchStatusEvent,
@@ -553,6 +554,7 @@ class SynchronousInferenceStream:
                                 "shell_status",
                                 "engineer_status",
                                 "tool_intercept",
+                                "memory_status",
                                 "status",
                                 "error",
                             }
@@ -745,6 +747,15 @@ class SynchronousInferenceStream:
                 activity=str(chunk.get("activity") or chunk.get("message", "")),
                 state=str(chunk.get("state") or chunk.get("status", "in_progress")),
                 tool=str(chunk.get("tool") or ""),
+            )
+
+        elif c_type == "memory_status":
+            return MemoryStatusEvent(
+                run_id=str(self.run_id or ""),
+                state=str(chunk.get("state") or ""),
+                memory_id=chunk.get("memory_id"),
+                content=chunk.get("content"),
+                reason=chunk.get("reason"),
             )
 
         elif c_type == "tool_intercept":

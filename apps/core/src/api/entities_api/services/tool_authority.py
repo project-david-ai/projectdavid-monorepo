@@ -91,6 +91,10 @@ CONDITIONAL_TOOL_NAMES: Mapping[
     "task_tracker": lambda coding, allowed: "task_tracker" in allowed,
     # the Run's own snapshot declares explorers (spec 016 T081)
     "explore": lambda coding, allowed: bool(coding) and coding.get("explore") is True,
+    # the Run's memory may be written, and the Assistant has no function of the name
+    # (spec 020, INV-MEM-01); the dispatcher reads that into what the Run may call
+    "save_memory": lambda coding, allowed: "save_memory" in allowed,
+    "delete_memory": lambda coding, allowed: "delete_memory" in allowed,
 }
 
 
@@ -117,6 +121,26 @@ def authorised_tool_names(tools: Any) -> frozenset[str]:
             if isinstance(name, str) and name in FUNCTION_DECLARABLE_TOOL_NAMES:
                 allowed.add(name)
     return frozenset(allowed)
+
+
+def switched_on_tool_names(config: Any) -> frozenset[str]:
+    """The routed names that a switch of the Assistant authorises, beside its ``tools`` array.
+
+    The web access switch offers the web tools to the model (the context builders add them), so it
+    authorises them too (INV-AUT-23), except for the roles that are never offered them: a research
+    supervisor, a senior engineer and a junior engineer. ``config`` is the Assistant's own
+    configuration, which only its owner writes.
+    """
+    if not isinstance(config, Mapping) or not config.get("web_access"):
+        return frozenset()
+    if config.get("deep_research") or config.get("is_engineer"):
+        return frozenset()
+    meta = config.get("meta_data")
+    meta = meta if isinstance(meta, Mapping) else {}
+    junior = meta.get("junior_engineer", meta.get("junior_engineer_calling", False))
+    if str(junior).lower() == "true":
+        return frozenset()
+    return PLATFORM_TYPE_TOOL_NAMES["web_search"]
 
 
 def reject_reserved_function_names(tools: Any) -> None:

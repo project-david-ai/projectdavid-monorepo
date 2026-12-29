@@ -17,6 +17,7 @@ from src.api.entities_api.platform_tools.handlers.computer.shell_command_interfa
     run_shell_commands_async,
 )
 from src.api.entities_api.services.logging_service import LoggingUtility
+from src.api.entities_api.services.tool_output import for_model
 from src.api.entities_api.utilities.safe_errors import public_text
 
 LOG = LoggingUtility()
@@ -292,10 +293,12 @@ class ShellExecutionMixin:
 
         if execution_had_error:
             llm_content = self._format_level2_shell_error(
-                raw_output or "Unknown shell failure."
+                for_model(raw_output or "Unknown shell failure.")
             )
         else:
-            llm_content = raw_output or "[Shell commands executed successfully.]"
+            llm_content = (
+                for_model(raw_output) or "[Shell commands executed successfully.]"
+            )
 
         # NOTE: No final "content" SSE chunk is emitted here.
         # Previous versions yielded {"stream_type":"shell","chunk":{"type":"content",...}}

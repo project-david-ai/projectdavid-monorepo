@@ -569,6 +569,7 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
     from projectdavid_orm import Message, VectorStore
     from projectdavid_orm.enums import StatusEnum
     from sqlalchemy import MetaData
+    from src.api.entities_api.services import agent_memory
     from src.api.entities_api.services.tool_invocation_service import (
         ToolInvocationService,
         tool_invocation_attempts_table,
@@ -620,7 +621,19 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
         action_id=make.action(run).id,
     )
     db.commit()
+    memory_id = f"mem_{secrets.token_hex(6)}"
+    db.execute(
+        agent_memory.memories.insert().values(
+            id=memory_id,
+            user_id=owner.id,
+            partition_key="account",
+            content="private",
+            created_at_us=1,
+        )
+    )
+    db.commit()
     foreign = {
+        "memory_id": memory_id,
         "thread_id": thread.id,
         "assistant_id": assistant.id,
         "run_id": run.id,

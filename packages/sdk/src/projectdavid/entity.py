@@ -16,6 +16,7 @@ from .clients.files_client import FileClient
 from .clients.git_client import GitClient
 from .clients.inference_client import InferenceClient
 from .clients.mcp_client import McpClient
+from .clients.memories_client import MemoriesClient
 from .clients.messages_client import MessagesClient
 from .clients.models_client import ModelsClient
 from .clients.network_credentials_client import NetworkCredentialsClient
@@ -82,6 +83,7 @@ class Entity:
         self._runs_client: Optional[RunsClient] = None
         self._usage_client: Optional[UsageClient] = None
         self._scratchpads_client: Optional[ScratchpadsClient] = None
+        self._memories_client: Optional[MemoriesClient] = None
         self._actions_client: Optional[ActionsClient] = None
         self._tools_client: Optional[ToolsClient] = None
         self._computer_client: Optional[ComputerClient] = None
@@ -204,6 +206,15 @@ class Entity:
                 base_url=self.base_url, api_key=self.api_key
             )
         return self._usage_client
+
+    @property
+    def memories(self) -> MemoriesClient:
+        """What agents have saved about the account's end users (memory across sessions)."""
+        if self._memories_client is None:
+            self._memories_client = MemoriesClient(
+                base_url=self.base_url, api_key=self.api_key
+            )
+        return self._memories_client
 
     @property
     def scratchpads(self) -> ScratchpadsClient:

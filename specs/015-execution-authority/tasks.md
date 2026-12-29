@@ -124,3 +124,8 @@ section 8.
 ## Phase 4: Convergence (2026-12-26)
 
 - [X] T048 MEDIUM [US1] Put the conditionally routed names under the registry and the proof, per FR-025 and INV-AUT-02 (partial): `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py` routes `invoke_skill` (:701), `task_tracker` (:714) and `explore` (:728) to platform handlers, and none is in `ROUTED_TOOL_NAMES` (`services/tool_authority.py`); `_dispatcher_names` of `tests/invariants/test_execution_authority.py:335-354` collects only comparisons with a string literal, so the set equality at :357-399 passes without them, and a handler added the same way without a gate would pass too (probe: the three comparisons are invisible to the extractor; the gates hold today). Done when: the decision lists each conditional name with its condition, the dispatcher reads it from there, the proof reads every branch whatever form its comparison takes and fails on a routed name that is in neither list, and a required mutant removes a condition. [done 2026-12-26: GAP-198]
+
+## What a model's call may do with its arguments (2026-12-29)
+
+- [X] T049 HIGH [US1] Hold every call's arguments against the parameters of its tool before anything runs or a client is asked, per FR-028: the engine's check had no rules loaded, so `{}` ran a tool (INV-AUT-24; proved in `tests/invariants/test_execution_authority.py`) [done 2026-12-29: `services/tool_arguments.py`; the unused `ToolValidator` call is removed]
+- [X] T050 MEDIUM [US1] Authorise the web tools that the web access switch offers, per FR-027: the switch added them to the model's prompt, and the gate refused the calls (INV-AUT-23) [done 2026-12-29]

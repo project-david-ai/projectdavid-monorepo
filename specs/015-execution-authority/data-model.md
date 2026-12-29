@@ -54,6 +54,8 @@ table: the declaration is the Assistant's `tools` array; the registry and the de
 | what a share carries | a user an Assistant is shared with | may use it; its MCP integrations run for them as the owner of the registration, with that registration's own credential; nothing the sharee can read returns a token, a header or a credential reference (INV-AUT-17) |
 | a removed tool | `delegate_engineer_task` | answered in fixed words that name only the tool; nothing is delegated, no Run is created, the Run goes on (INV-AUT-22) |
 | a research worker | a worker of a research tree | `update_scratchpad` is never authorised for it (FR-026) |
+| the web access switch | the Assistant's `web_access` | authorises the four web tools that it offers the model, for no research supervisor or engineer of either rank (FR-027, INV-AUT-23) |
+| arguments | the parameters of the platform's definition, or of the Assistant's function | a call runs, or is handed to a client, only if its arguments fit them; otherwise a failed Action and the faults, never the values, to the model (FR-028, INV-AUT-24) |
 
 The routed names and who authorises them:
 
