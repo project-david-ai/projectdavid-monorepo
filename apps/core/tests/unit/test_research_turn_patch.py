@@ -52,8 +52,8 @@ SOURCE_FILES = {
     "context_mixin.py": ROOT / "mixins" / "context_mixin.py",
     "orchestrator_core.py": ROOT / "engine" / "orchestrator_core.py",
 }
-LOG = logging.getLogger("research-turn-test")
-LOG.disabled = True
+logger = logging.getLogger("research-turn-test")
+logger.disabled = True
 
 
 class StatusEnum(Enum):

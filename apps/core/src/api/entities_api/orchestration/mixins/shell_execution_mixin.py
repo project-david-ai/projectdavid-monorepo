@@ -17,7 +17,6 @@ from src.api.entities_api.platform_tools.handlers.computer.shell_command_client 
 from src.api.entities_api.platform_tools.handlers.computer.shell_command_interface import (
     run_shell_commands_async,
 )
-from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.services.tool_output import for_model
 from src.api.entities_api.utilities.safe_errors import public_text
 
@@ -274,49 +273,6 @@ class ShellExecutionMixin:
                 or "application/octet-stream"
             )
 
-            try:
-                file_url = file_meta.get("url")
-                try:
-                    if not file_url:
-                        file_url = await run_tracked_sync(
-                            self.project_david_client.files.get_signed_url,
-                            file_id=file_id,
-                            use_real_filename=True,
-                        )
-                except Exception as url_err:
-                    logger.warning(
-                        "[FILE_DEBUG] Could not refresh signed URL for %s: %s — "
-                        "using sandbox URL as fallback.",
-                        file_id,
-                        type(url_err).__name__,
-                    )
-
-                yield json.dumps(
-                    {
-                        "stream_type": "shell",
-                        "run_id": run_id,
-                        "chunk": {
-                            "type": "computer_file",
-                            "filename": filename,
-                            "file_id": file_id,
-                            "url": file_url,
-                            "mime_type": mime_type,
-                            "base64": None,
-                        },
-                    }
-                )
-
-            except Exception as e:
-                logger.error(
-                    "[FILE_DEBUG] Error generating URL for %s: %s",
-                    file_id,
-                    type(e).__name__,
-                )
-                yield self._shell_status(
-                    f"Could not generate download URL for {filename}",
-                    "error",
-                    run_id,
-                )
             # The link is the one the sandbox got from Core for the file's owner. Core signs
             # none here: its own client holds the administrator's key, which could read any
             # account's file.
