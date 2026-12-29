@@ -636,7 +636,9 @@ class PersistentShellSession:
 
         # Remove the session directory entirely, whatever the commands left in it.
         if not remove_tree(self.session_dir):
-            logger.warning("Session directory removal incomplete: %s", self.session_dir)
+            logger.warning(
+                "Session directory removal incomplete; left for periodic sweep."
+            )
 
         try:
             await self.room_manager.unregister_session(self.room, self)

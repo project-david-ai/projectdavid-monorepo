@@ -319,3 +319,190 @@ def test_watchdog_calls_back_once_and_stops_cleanly(tmp_path):
 
     watch = asyncio.run(scenario())
     assert len(calls) == 1 and watch.violation is calls[0]
+
+
+# ─────────────────────── residual interactive shell sweep ───────────────────────
+
+
+def test_shell_workspace_retention_is_documented_and_double_idle_timeout():
+    from sandbox.services import shell_session
+
+    assert workspaces.SHELL_RETENTION_SECONDS == 600
+    assert workspaces.SHELL_RETENTION_SECONDS == 2 * shell_session.IDLE_TIMEOUT_SECONDS
+
+
+def test_shell_sweep_multi_customer_isolation_and_retained_files(tmp_path, monkeypatch):
+    sessions = tmp_path / "sessions"
+    runs = tmp_path / "account_executions"
+    tenant_a = owner_dir(sessions, "customer-a")
+    tenant_b = owner_dir(sessions, "customer-b")
+    run_a = owner_dir(runs, "customer-a") / ("run-" + "a" * 64)
+    stale_a = tenant_a / "execution-stale-a"
+    fresh_b = tenant_b / "execution-fresh-b"
+    kept_a = tenant_a / "retained-files"
+    target_b = tenant_b / "retained-secret.txt"
+    link_a = tenant_a / "execution-link-a"
+
+    for path in (stale_a, fresh_b, kept_a, run_a):
+        path.mkdir(parents=True)
+        (path / "note.txt").write_text("data")
+    target_b.write_text("keep-me")
+    link_a.symlink_to(target_b)
+
+    now = time.time()
+    old = now - workspaces.SHELL_RETENTION_SECONDS - 5
+    for path in (stale_a, kept_a, run_a):
+        os.utime(path, (old, old))
+    os.utime(fresh_b, (now - 30, now - 30))
+
+    monkeypatch.setattr(workspaces, "namespace_idle", lambda **_: True)
+    monkeypatch.setattr(workspaces.shutil.rmtree, "avoids_symlink_attacks", True)
+
+    assert workspaces.sweep_shell_workspaces(sessions, now=now) == (1, 0)
+    assert not stale_a.exists()
+    assert fresh_b.exists()
+    assert kept_a.exists()
+    assert run_a.exists()
+    assert target_b.exists() and target_b.read_text() == "keep-me"
+    assert link_a.is_symlink()
+
+
+def test_shell_sweep_protects_active_sessions_and_allows_coding_sessions(
+    tmp_path, monkeypatch
+):
+    sessions = tmp_path / "sessions"
+    stale = owner_dir(sessions, "customer-a") / "execution-abandoned"
+    stale.mkdir()
+    os.utime(stale, (1, 1))
+    seen_allowed = []
+
+    class FakeCoding:
+        def session_pids(self):
+            return [4242]
+
+    def fake_idle(*, allowed=frozenset()):
+        seen_allowed.append(allowed)
+        return 9999 not in allowed
+
+    monkeypatch.setattr(workspaces.shutil.rmtree, "avoids_symlink_attacks", True)
+    monkeypatch.setattr(workspaces, "namespace_idle", fake_idle)
+    monkeypatch.setattr(workspaces.activity, "sockets", 1)
+    assert workspaces.sweep_shell_workspaces(sessions, FakeCoding()) == (0, 0)
+    assert stale.exists()
+
+    monkeypatch.setattr(workspaces.activity, "sockets", 0)
+    monkeypatch.setattr(
+        workspaces, "namespace_idle", lambda allowed=frozenset(): 4242 in allowed
+    )
+    assert workspaces.sweep_shell_workspaces(sessions, None) == (0, 0)
+    assert stale.exists()
+    assert workspaces.sweep_shell_workspaces(sessions, FakeCoding()) == (1, 0)
+    assert not stale.exists()
+
+
+def test_shell_sweep_reports_failures_and_erasure_still_clears_sessions(
+    tmp_path, monkeypatch
+):
+    from sandbox.services.isolation import workspace as iso_workspace
+
+    sessions = tmp_path / "sessions"
+    stale_a = owner_dir(sessions, "customer-a") / "execution-stuck"
+    tenant_b = owner_dir(sessions, "customer-b")
+    active_b = tenant_b / "execution-active"
+    stale_a.mkdir()
+    active_b.mkdir()
+    os.utime(stale_a, (1, 1))
+
+    monkeypatch.setattr(workspaces, "namespace_idle", lambda **_: True)
+    monkeypatch.setattr(workspaces.shutil.rmtree, "avoids_symlink_attacks", True)
+    monkeypatch.setattr(iso_workspace, "remove_tree", lambda _path: False)
+
+    assert workspaces.sweep_shell_workspaces(sessions, now=time.time()) == (0, 1)
+    assert stale_a.exists()
+
+    monkeypatch.setattr(drain, "namespace_idle", lambda **_: True)
+    monkeypatch.setattr(drain.shutil.rmtree, "avoids_symlink_attacks", True)
+    drain.drain_account("customer-b", roots=(sessions,))
+    assert not tenant_b.exists()
+    assert stale_a.exists()
+
+
+def test_workspace_sweeper_recovers_sessions_on_startup_with_sanitised_logs(
+    tmp_path, monkeypatch
+):
+    from sandbox import main as sandbox_main
+
+    sessions = tmp_path / "sessions"
+    secret_owner = "tenant-secret-12345"
+    owner_hash = hashlib.sha256(secret_owner.encode()).hexdigest()
+    stale = owner_dir(sessions, secret_owner) / "execution-crash-artifact"
+    stale.mkdir()
+    os.utime(stale, (1, 1))
+
+    logged = []
+    monkeypatch.setattr(sandbox_main, "SESSIONS_BASE_DIR", str(sessions))
+    monkeypatch.setattr(
+        sandbox_main,
+        "sweep_beside_coding_sessions",
+        lambda *_a, **_k: (0, 0),
+    )
+    monkeypatch.setattr(workspaces, "namespace_idle", lambda **_: True)
+    monkeypatch.setattr(workspaces.shutil.rmtree, "avoids_symlink_attacks", True)
+    monkeypatch.setattr(
+        sandbox_main.logging_utility,
+        "info",
+        lambda msg, *args: logged.append(("info", msg % args if args else msg)),
+    )
+    monkeypatch.setattr(
+        sandbox_main.logging_utility,
+        "warning",
+        lambda msg, *args: logged.append(("warning", msg % args if args else msg)),
+    )
+
+    async def stop_sleep(_seconds):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(sandbox_main.asyncio, "sleep", stop_sleep)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(sandbox_main._workspace_sweeper())
+
+    assert not stale.exists()
+    assert logged == [("info", "Residual shell workspace sweep: removed=1 failed=0")]
+    rendered = " ".join(msg for _, msg in logged)
+    assert secret_owner not in rendered
+    assert owner_hash not in rendered
+    assert "execution-crash-artifact" not in rendered
+    assert str(tmp_path) not in rendered
+
+
+def test_workspace_sweeper_logs_sanitised_warning_on_failure(tmp_path, monkeypatch):
+    from sandbox import main as sandbox_main
+
+    logged = []
+    monkeypatch.setattr(sandbox_main, "SESSIONS_BASE_DIR", str(tmp_path / "sessions"))
+    monkeypatch.setattr(
+        sandbox_main,
+        "sweep_beside_coding_sessions",
+        lambda *_a, **_k: (0, 0),
+    )
+    monkeypatch.setattr(
+        sandbox_main,
+        "sweep_shell_workspaces",
+        lambda *_a, **_k: (1, 2),
+    )
+    monkeypatch.setattr(
+        sandbox_main.logging_utility,
+        "warning",
+        lambda msg, *args: logged.append(("warning", msg % args if args else msg)),
+    )
+
+    async def stop_sleep(_seconds):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(sandbox_main.asyncio, "sleep", stop_sleep)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(sandbox_main._workspace_sweeper())
+
+    assert logged == [("warning", "Residual shell workspace sweep: removed=1 failed=2")]

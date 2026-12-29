@@ -9,7 +9,12 @@ from sandbox.services.coding.service import CodingService
 from sandbox.services.core_artifacts import report_coding_event
 from sandbox.services.isolation import create_runtime, startup_check
 from sandbox.services.logging_service import LoggingUtility
-from sandbox.services.run_workspaces import SWEEP_SECONDS, sweep_beside_coding_sessions
+from sandbox.services.run_workspaces import (
+    SWEEP_SECONDS,
+    sweep_beside_coding_sessions,
+    sweep_shell_workspaces,
+)
+from sandbox.services.shell_session import SESSIONS_BASE_DIR
 
 logging_utility = LoggingUtility()
 
@@ -32,12 +37,29 @@ app = create_app()
 
 async def _workspace_sweeper():
     while True:
+        coding = coding_installed.service()
         try:
             base = os.path.join(os.getcwd(), "account_executions")
             # Live coding sessions mount only coding workspaces: the sweeps run beside them.
-            sweep_beside_coding_sessions(base, coding_installed.service())
+            sweep_beside_coding_sessions(base, coding)
         except OSError:
             logging_utility.warning("Run workspace sweep failed.")
+        try:
+            removed, failed = sweep_shell_workspaces(SESSIONS_BASE_DIR, coding)
+            if failed:
+                logging_utility.warning(
+                    "Residual shell workspace sweep: removed=%d failed=%d",
+                    removed,
+                    failed,
+                )
+            elif removed:
+                logging_utility.info(
+                    "Residual shell workspace sweep: removed=%d failed=%d",
+                    removed,
+                    failed,
+                )
+        except OSError:
+            logging_utility.warning("Residual shell workspace sweep failed.")
         await asyncio.sleep(SWEEP_SECONDS)
 
 
