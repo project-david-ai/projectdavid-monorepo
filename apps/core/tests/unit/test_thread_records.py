@@ -115,23 +115,32 @@ def test_thread_records_include_metadata_and_retain_query_order():
     assert all(type(record) is validator.ThreadRead for record in result)
 
 
-def test_both_list_methods_share_the_participant_filtered_query():
-    threads = [_thread("thread_authorized", created_at=1)]
-    db, context = _session_for_thread_records(
-        [
-            (threads[0], True),
-        ]
-    )
+@pytest.mark.parametrize("include_shared", [False, True])
+@pytest.mark.parametrize(
+    "method", ["list_threads_by_user", "list_thread_records_by_user"]
+)
+def test_both_list_methods_hold_the_users_own_threads_unless_shared_are_asked_for(
+    method, include_shared
+):
+    thread = _thread("thread_authorized", created_at=1)
+    rows = [thread] if method == "list_threads_by_user" else [(thread, True)]
+    db, context = _session_for_threads(rows)
 
     with patch(
         "src.api.entities_api.services.threads_service.SessionLocal",
         return_value=context,
     ):
-        records = ThreadService().list_thread_records_by_user("user_owner")
+        listed = getattr(ThreadService(), method)(
+            "user_owner", include_shared=include_shared
+        )
 
-    assert [record.id for record in records] == ["thread_authorized"]
-    db.query.return_value.join.assert_called_once()
-    db.query.return_value.filter.assert_called_once()
+    assert [getattr(item, "id", item) for item in listed] == ["thread_authorized"]
+    # participation is joined only for a caller that asks for what others share with it
+    assert db.query.return_value.join.call_count == int(include_shared)
+    (clause,) = db.query.return_value.filter.call_args.args
+    assert str(clause).startswith(
+        "users.id = " if include_shared else "threads.owner_id = "
+    )
 
 
 def test_thread_read_materialization_defaults_to_unknown_outside_record_list():

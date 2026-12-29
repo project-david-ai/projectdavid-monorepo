@@ -81,12 +81,17 @@ def list_user_threads(
     user_id: str,
     limit: PageLimit = THREAD_PAGE_MAX,
     after: Optional[str] = None,
+    include_shared: bool = False,
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
+    """The key's own threads. ``include_shared`` adds those that others share with it."""
     logging_utility.info(f"[{auth_key.user_id}] Listing threads for user {user_id}")
     return ThreadService().list_threads_by_user(
-        _own_user_id(user_id, auth_key), limit=limit, after=after
+        _own_user_id(user_id, auth_key),
+        limit=limit,
+        after=after,
+        include_shared=include_shared,
     )
 
 
@@ -98,14 +103,19 @@ def list_user_thread_records(
     user_id: str,
     limit: PageLimit = THREAD_PAGE_MAX,
     after: Optional[str] = None,
+    include_shared: bool = False,
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
+    """The key's own threads. ``include_shared`` adds those that others share with it."""
     logging_utility.info(
         f"[{auth_key.user_id}] Listing thread records for user {user_id}"
     )
     return ThreadService().list_thread_records_by_user(
-        _own_user_id(user_id, auth_key), limit=limit, after=after
+        _own_user_id(user_id, auth_key),
+        limit=limit,
+        after=after,
+        include_shared=include_shared,
     )
 
 

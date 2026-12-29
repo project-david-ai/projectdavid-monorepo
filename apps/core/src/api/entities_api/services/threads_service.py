@@ -205,10 +205,12 @@ class ThreadService:
         *,
         limit: int = THREAD_PAGE_MAX,
         after: Optional[str] = None,
+        include_shared: bool = False,
     ) -> List[str]:
         with SessionLocal() as db:
-            threads = self._threads_for_user(db, user_id, limit=limit, after=after)
-            return [thread.id for thread in threads]
+            listed = self._listed(db.query(Thread), user_id, include_shared)
+            threads = self._page(db, listed, user_id, limit, after, include_shared)
+            return [thread.id for thread in threads.all()]
 
     def list_thread_records_by_user(
         self,
@@ -216,6 +218,7 @@ class ThreadService:
         *,
         limit: int = THREAD_PAGE_MAX,
         after: Optional[str] = None,
+        include_shared: bool = False,
     ) -> List[validator.ThreadRead]:
         """Return thread records with durable conversation materialization state."""
         with SessionLocal() as db:
@@ -225,15 +228,12 @@ class ThreadService:
                 .where(Message.role == "user")
             )
 
-            listed = (
-                db.query(
-                    Thread,
-                    materialized_exists.label("materialized"),
-                )
-                .join(Thread.participants)
-                .filter(User.id == user_id)
+            listed = self._listed(
+                db.query(Thread, materialized_exists.label("materialized")),
+                user_id,
+                include_shared,
             )
-            rows = self._page(db, listed, user_id, limit, after).all()
+            rows = self._page(db, listed, user_id, limit, after, include_shared).all()
 
             return [
                 self._create_thread_read(
@@ -343,24 +343,35 @@ class ThreadService:
         return list(held.values())
 
     @staticmethod
-    def _threads_for_user(
-        db: Session, user_id: str, *, limit: int, after: Optional[str]
-    ) -> List[Thread]:
-        """Canonical participant-filtered query shared by both list APIs."""
-        listed = db.query(Thread).join(Thread.participants).filter(User.id == user_id)
-        return ThreadService._page(db, listed, user_id, limit, after).all()
+    def _listed(query: Any, user_id: str, include_shared: bool) -> Any:
+        """``query`` narrowed to the threads of ``user_id``'s list.
+
+        A thread's owner names its participants and needs nobody's consent to do it, so a
+        user's list holds the threads the user owns: another account can put nothing in it.
+        ``include_shared`` adds the threads that the user takes part in, for a caller that
+        asks to see what others share with it.
+        """
+        if include_shared:
+            return query.join(Thread.participants).filter(User.id == user_id)
+        return query.filter(Thread.owner_id == user_id)
 
     @staticmethod
     def _page(
-        db: Session, listed: Any, user_id: str, limit: int, after: Optional[str]
+        db: Session,
+        listed: Any,
+        user_id: str,
+        limit: int,
+        after: Optional[str],
+        include_shared: bool,
     ) -> Any:
         """One page of a listing of ``user_id``'s threads: the newest first, ``limit`` at most,
-        from behind the thread ``after``, which must be one of the user's own list."""
+        from behind the thread ``after``, which must be one of the same list."""
         if after is not None:
             cursor = (
-                db.query(Thread.created_at)
-                .join(Thread.participants)
-                .filter(User.id == user_id, Thread.id == after)
+                ThreadService._listed(
+                    db.query(Thread.created_at), user_id, include_shared
+                )
+                .filter(Thread.id == after)
                 .first()
             )
             if cursor is None:
