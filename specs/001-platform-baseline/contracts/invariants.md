@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 8 | 0 | 0 | 8 |
 | **all** | 298 | 2 | 0 | 300 |
 
-1662 test functions prove them, 214 gaps are registered (3 open, 211 closed) and 3661 mutants are required to be killed.
+1663 test functions prove them, 214 gaps are registered (3 open, 211 closed) and 3663 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -2589,11 +2589,11 @@ Each identity may do its own work and nothing else: the API reads, writes and de
 
 ### INV-WLD-03: aggregate MetadataGuard, enforced
 
-No container reaches a metadata service: before Docker starts, and for as long as it runs, the host drops every forwarded packet to the metadata addresses of IPv4 and IPv6, ahead of anything Docker installs; the interim mode lets through only the IPv4 address and only from its one bridge. A stopped or restarted guard cannot take the rules away (the unit refuses both, and a change is a reload), and a timer puts them back when something else does. The host's own processes reach the metadata service as before.
+No container reaches a metadata service: before Docker starts, and for as long as it runs, the host drops every forwarded packet to the metadata addresses of IPv4 and IPv6, ahead of anything Docker installs; the interim mode lets through only the IPv4 address and only from its one bridge. A stopped or restarted guard cannot take the rules away (the unit refuses both, and a change is a reload), and a timer puts them back when something else does. The host's own processes reach the metadata service as before. A temporary block that stood before these rules is removed only while they pass their check, and whole: every jump from DOCKER-USER into its chain, whatever it matches, then the chain.
 
-- Code: `apps/core/deploy/workload-identity/metadata-guard.nft`, `apps/core/deploy/workload-identity/metadata-guard-interim.nft`, `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard.service`, `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard-verify.service`, `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard-verify.timer`, `apps/core/deploy/workload-identity/install.sh`, `apps/core/deploy/workload-identity/workload_preflight.py::guard_problem`
-- Tests: `test_workload_identity.py`: `test_a_guard_that_lets_something_through_or_runs_late_is_refused`, `test_the_guard_drops_every_forwarded_packet_to_a_metadata_service`, `test_the_guard_is_in_place_before_docker_starts_and_is_put_back`
-- Mutants: M-WLD03-01 to M-WLD03-06
+- Code: `apps/core/deploy/workload-identity/metadata-guard.nft`, `apps/core/deploy/workload-identity/metadata-guard-interim.nft`, `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard.service`, `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard-verify.service`, `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard-verify.timer`, `apps/core/deploy/workload-identity/install.sh`, `apps/core/deploy/workload-identity/retire-temporary-rules.sh`, `apps/core/deploy/workload-identity/workload_preflight.py::guard_problem`
+- Tests: `test_workload_identity.py`: `test_a_guard_that_lets_something_through_or_runs_late_is_refused`, `test_a_temporary_block_is_removed_whole_and_only_while_the_guard_passes`, `test_the_guard_drops_every_forwarded_packet_to_a_metadata_service`, `test_the_guard_is_in_place_before_docker_starts_and_is_put_back`
+- Mutants: M-WLD03-01 to M-WLD03-08
 
 ### INV-WLD-04: aggregate StorageErasure, enforced
 

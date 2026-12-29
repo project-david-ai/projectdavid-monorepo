@@ -5679,7 +5679,9 @@ invariants:
       ahead of anything Docker installs; the interim mode lets through only the IPv4 address
       and only from its one bridge. A stopped or restarted guard cannot take the rules away
       (the unit refuses both, and a change is a reload), and a timer puts them back when
-      something else does. The host's own processes reach the metadata service as before.
+      something else does. The host's own processes reach the metadata service as before. A
+      temporary block that stood before these rules is removed only while they pass their check,
+      and whole: every jump from DOCKER-USER into its chain, whatever it matches, then the chain.
     status: enforced
     code:
       - apps/core/deploy/workload-identity/metadata-guard.nft
@@ -5688,6 +5690,7 @@ invariants:
       - apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard-verify.service
       - apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard-verify.timer
       - apps/core/deploy/workload-identity/install.sh
+      - apps/core/deploy/workload-identity/retire-temporary-rules.sh
       - apps/core/deploy/workload-identity/workload_preflight.py::guard_problem
   - id: INV-WLD-04
     kind: aggregate

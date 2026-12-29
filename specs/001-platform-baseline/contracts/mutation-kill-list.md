@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3661 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3663 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1701,6 +1701,8 @@ The list has 3661 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-WLD03-04 | INV-WLD-03 | `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard.service` | Stopping the guard takes the rules away, and restarting it restarts every container. | `test_the_guard_is_in_place_before_docker_starts_and_is_put_back` |
 | M-WLD03-05 | INV-WLD-03 | `apps/core/deploy/workload-identity/systemd/projectdavid-metadata-guard.service` | Docker starts, and containers run, when the rules could not be loaded. | `test_the_guard_is_in_place_before_docker_starts_and_is_put_back` |
 | M-WLD03-06 | INV-WLD-03 | `apps/core/deploy/workload-identity/install.sh` | Running the installer again restarts Docker and every container. | `test_the_guard_is_in_place_before_docker_starts_and_is_put_back` |
+| M-WLD03-07 | INV-WLD-03 | `apps/core/deploy/workload-identity/retire-temporary-rules.sh` | A jump that matches something stays, and the script stops with the chain emptied and hooked. | `test_a_temporary_block_is_removed_whole_and_only_while_the_guard_passes` |
+| M-WLD03-08 | INV-WLD-03 | `apps/core/deploy/workload-identity/retire-temporary-rules.sh` | The temporary block goes while the guard does not hold, and containers reach the metadata service. | `test_a_temporary_block_is_removed_whole_and_only_while_the_guard_passes` |
 | M-WLD04-01 | INV-WLD-04 | `apps/core/deploy/workload-identity/workload_broker.py` | A file that still reads loses every version. | `test_a_live_object_loses_nothing_and_a_partial_purge_leaves_the_key_deleted` |
 | M-WLD04-02 | INV-WLD-04 | `apps/core/deploy/workload-identity/workload_broker.py` | The marker goes first: a purge that then fails brings the deleted file back. | `test_every_version_of_a_deleted_key_is_removed_and_of_no_other_key` |
 | M-WLD04-03 | INV-WLD-04 | `apps/core/deploy/workload-identity/workload_broker.py` | The API's socket removes versions of any deleted key of the bucket. | `test_the_purge_socket_takes_only_the_apis_keys_in_the_deployments_bucket_and_prefix` |
