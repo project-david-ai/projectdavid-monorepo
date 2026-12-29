@@ -10,9 +10,9 @@ Central gate-keeper for inference requests.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Type, Union
 
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from redis import Redis as SyncRedis
 
 try:
@@ -22,7 +22,7 @@ except ModuleNotFoundError:
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
 
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class InferenceArbiter:
@@ -59,7 +59,7 @@ class InferenceArbiter:
         # No BASE_URL or ADMIN_API_KEY required.
         self._assistant_cache = AssistantCache(redis=self._redis)
 
-        logging_utility.info(
+        logger.info(
             "InferenceArbiter initialised (redis=%s async=%s)",
             type(self._redis).__name__,
             isinstance(redis, AsyncRedis) if AsyncRedis else False,
@@ -79,7 +79,7 @@ class InferenceArbiter:
         if not isinstance(provider_class, type):
             raise TypeError(f"Expected a class type, got {type(provider_class)}")
 
-        logging_utility.info(
+        logger.info(
             "Creating provider instance (PER RUN): %s",
             provider_class.__name__,
         )

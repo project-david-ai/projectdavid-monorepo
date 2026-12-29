@@ -1,16 +1,16 @@
 # src/api/entities_api/services/conversation_truncator.py
 from __future__ import annotations
 
+import logging
 import math
 import os
 from functools import lru_cache
 from typing import Any, List, Union
 
-from projectdavid_common import LoggingUtility
 from transformers import AutoTokenizer
 from transformers.utils import logging as hf_logging
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 hf_logging.set_verbosity_error()
 
 #: A cut that is made in steps leaves out this part of the budget at a time: a quarter.
@@ -109,7 +109,7 @@ class ConversationTruncator:
         try:
             return _load_tokenizer(model_name)
         except Exception as exc:
-            LOG.warning(
+            logger.warning(
                 "Tokenizer %s unavailable (%s) — falling back to %s",
                 model_name,
                 exc.__class__.__name__,
@@ -118,7 +118,7 @@ class ConversationTruncator:
         try:
             return _load_tokenizer(cls.FALLBACK_MODEL)
         except Exception as exc:
-            LOG.warning(
+            logger.warning(
                 "Fallback tokenizer %s also unavailable (%s) — using char-based estimate (len // 4)",
                 cls.FALLBACK_MODEL,
                 exc.__class__.__name__,

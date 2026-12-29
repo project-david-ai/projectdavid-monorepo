@@ -1,12 +1,12 @@
 # src/api/entities_api/services/runs_service.py
 import json
+import logging
 import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 from projectdavid_common import UtilsInterface, ValidationInterface
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 from sqlalchemy.orm import Session
 
@@ -66,7 +66,7 @@ TERMINAL_RUN_STATUSES = (
 
 class RunService:
     def __init__(self) -> None:
-        self.logger = LoggingUtility()
+        self.logger = logging.getLogger(__name__)
 
     # ──────────────────────────────────────────────────────────────────
     # Helpers

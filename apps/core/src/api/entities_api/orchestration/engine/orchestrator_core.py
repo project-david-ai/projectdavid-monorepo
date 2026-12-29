@@ -40,6 +40,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import re
 import time
 import uuid
@@ -51,7 +52,6 @@ from urllib.parse import urldefrag
 
 from anyio import CancelScope
 from projectdavid import StreamEvent
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
@@ -136,7 +136,7 @@ from src.api.entities_api.utilities.safe_errors import (
     terminal_error_code,
 )
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 # A reply that is of no use is paid for all the same, so a Run asks for only one more in a row and
 # then fails. For every Run that is a reply that says nothing and calls nothing (PI-13), and for a
@@ -318,7 +318,7 @@ class OrchestratorCore(
             self.assistant_config = (
                 await self.assistant_cache.retrieve(self.assistant_id) or {}
             )
-            LOG.debug(f"Loaded config for {self.assistant_id}")
+            logger.debug(f"Loaded config for {self.assistant_id}")
 
     # ------------------------------------------------------------------
     # Durable role-based supervisor identity
@@ -343,7 +343,7 @@ class OrchestratorCore(
         is_engineer_active = bool(getattr(self, "is_engineer", False))
 
         if self.is_deep_research and is_engineer_active:
-            LOG.error(
+            logger.error(
                 "CRITICAL: Assistant configured with BOTH Deep Research "
                 "and Engineer. Defaulting to Engineer."
             )
@@ -414,7 +414,7 @@ class OrchestratorCore(
                     "unavailable; explicit epoch recovery is required."
                 )
 
-            LOG.info(
+            logger.info(
                 "ORCHESTRATOR ▸ Reusing supervisor %s (epoch=%s)",
                 supervisor_id,
                 epoch["id"],
@@ -470,7 +470,7 @@ class OrchestratorCore(
                     recorded_id = refreshed["actor"].get("assistant_id_snapshot")
 
                 except Exception:
-                    LOG.warning(
+                    logger.warning(
                         "ORCHESTRATOR ▸ Unable to reconcile supervisor "
                         "activation for epoch %s; preserving Assistant "
                         "%s for operator recovery.",
@@ -480,7 +480,7 @@ class OrchestratorCore(
                     raise
 
                 if not recorded_id:
-                    LOG.error(
+                    logger.error(
                         "ORCHESTRATOR ▸ Supervisor activation unresolved "
                         "for epoch %s; Assistant %s requires "
                         "reconciliation.",
@@ -501,7 +501,7 @@ class OrchestratorCore(
                         permanent=True,
                     )
                 except Exception as cleanup_exc:
-                    LOG.warning(
+                    logger.warning(
                         "ORCHESTRATOR ▸ Losing supervisor cleanup " "failed: %s",
                         cleanup_exc,
                     )
@@ -519,7 +519,7 @@ class OrchestratorCore(
                 ):
                     raise RuntimeError("Winning supervisor Assistant is not available.")
 
-            LOG.info(
+            logger.info(
                 "ORCHESTRATOR ▸ Supervisor identity activated: %s "
                 "(epoch=%s, role=%s)",
                 recorded_id,
@@ -735,7 +735,7 @@ class OrchestratorCore(
             return False
 
         self._empty_turn = True
-        LOG.warning(
+        logger.warning(
             "EMPTY_TURN ▸ run=%s model=%s finish_reason=%r: the turn ended with "
             "no reply and no tool call",
             run_id,
@@ -835,7 +835,7 @@ class OrchestratorCore(
 
     async def _ensure_config_loaded(self):
         if not self.assistant_id:
-            LOG.warning("⚠️ Cannot load config: No assistant_id provided.")
+            logger.warning("⚠️ Cannot load config: No assistant_id provided.")
             return
 
         try:
@@ -847,14 +847,14 @@ class OrchestratorCore(
                 self.assistant_config = cached_data
                 config_loaded = True
 
-                LOG.info(
+                logger.info(
                     f"✅ Config Loaded for {self.assistant_id} | "
                     f"AgentMode: "
                     f"{self.assistant_config.get('agent_mode')}"
                 )
 
             else:
-                LOG.warning(
+                logger.warning(
                     f"⚠️ Cache Miss for {self.assistant_id} — " f"fetching from source"
                 )
 
@@ -871,18 +871,18 @@ class OrchestratorCore(
                         fresh_config,
                     )
 
-                    LOG.info(
+                    logger.info(
                         f"✅ Config rehydrated from DB " f"for {self.assistant_id}"
                     )
 
                 else:
-                    LOG.error(
+                    logger.error(
                         f"❌ FATAL: No config found anywhere "
                         f"for {self.assistant_id}"
                     )
 
         except Exception as e:
-            LOG.error(f"❌ Error loading assistant config: {e}")
+            logger.error(f"❌ Error loading assistant config: {e}")
 
         if config_loaded:
             self.refresh_mcp_runtime_bindings(self.assistant_id)
@@ -1023,7 +1023,7 @@ class OrchestratorCore(
             self._research_turn_state_loaded = True
 
         except Exception as lifecycle_exc:
-            LOG.warning(
+            logger.warning(
                 "ORCHESTRATOR ▸ Failed to hydrate persisted Run "
                 "lifecycle (non-fatal): %s",
                 lifecycle_exc,
@@ -1037,7 +1037,7 @@ class OrchestratorCore(
         try:
             self._run_settings = await self._native_exec.run_settings_of(run_id)
         except Exception as settings_exc:
-            LOG.warning(
+            logger.warning(
                 "ORCHESTRATOR ▸ Failed to read the Run's settings (non-fatal): %s",
                 settings_exc,
             )
@@ -1145,7 +1145,9 @@ class OrchestratorCore(
                 self._research_finalizing = False
                 self._research_output_role = None
 
-                LOG.info(f"ORCHESTRATOR ▸ Turn {turn_count} start " f"[Run: {run_id}]")
+                logger.info(
+                    f"ORCHESTRATOR ▸ Turn {turn_count} start " f"[Run: {run_id}]"
+                )
 
                 # ------------------------------------------------------
                 # Persist durable turn lifecycle
@@ -1177,7 +1179,7 @@ class OrchestratorCore(
                     self._research_turn_state_persisted = True
 
                 except Exception as lifecycle_exc:
-                    LOG.warning(
+                    logger.warning(
                         "ORCHESTRATOR ▸ Failed to write turn " "state (non-fatal): %s",
                         lifecycle_exc,
                     )
@@ -1270,7 +1272,7 @@ class OrchestratorCore(
 
                 except coding_progress.Looping as looping:
                     # The Run only repeats itself: no further call is sent (INV-COD-54).
-                    LOG.warning(
+                    logger.warning(
                         "CODING ▸ [Run: %s] Turn %s: stopped after %d turns with nothing new",
                         run_id,
                         turn_count,
@@ -1293,7 +1295,7 @@ class OrchestratorCore(
                         continue
                     raise SafeError("Research synthesis deadline exceeded")
                 except Exception as stream_exc:
-                    LOG.error(
+                    logger.error(
                         "ORCHESTRATOR ▸ [Run: %s] Turn %s stream failed: %s",
                         run_id,
                         turn_count,
@@ -1310,7 +1312,7 @@ class OrchestratorCore(
                             self._coding.setdefault("went_on", []).append(
                                 (turn_count, coding_tool.UNREAD_CALL)
                             )
-                        LOG.warning(
+                        logger.warning(
                             "ORCHESTRATOR ▸ [Run: %s] Turn %s: the model call failed (%s); "
                             "asking again in %d s (failed in a row: %d calls, %d replies)",
                             run_id,
@@ -1369,7 +1371,7 @@ class OrchestratorCore(
                     # A coding Run's reply of which nothing is kept and that does not end the Run:
                     # the model is asked again, a turn of the budget, and its context says why
                     # (INV-COD-39).
-                    LOG.warning(
+                    logger.warning(
                         "ORCHESTRATOR ▸ [Run: %s] Turn %s is not kept and does not end "
                         "the Run: %s",
                         run_id,
@@ -1392,7 +1394,7 @@ class OrchestratorCore(
                 if self._research_finalizing and batch:
                     # Legacy/text providers can still emit tool requests even
                     # without schemas. Never dispatch them during synthesis.
-                    LOG.warning(
+                    logger.warning(
                         "RESEARCH_BUDGET ▸ synthesis emitted %d tool request(s); rejecting",
                         len(batch),
                     )
@@ -1432,7 +1434,7 @@ class OrchestratorCore(
                         # not close the tool phase before any source is read.
                         if not final_text.strip() or not evidence.get("evidence"):
                             self._research_protocol_retries += 1
-                            LOG.warning(
+                            logger.warning(
                                 "RESEARCH_RECOVERY run=%s role=%s turn=%s evidence=%d retry=%d",
                                 run_id,
                                 self._research_output_role,
@@ -1449,7 +1451,7 @@ class OrchestratorCore(
                             self._research_force_synthesis = True
                         current_message_id = None
                         continue
-                    LOG.info(
+                    logger.info(
                         "RESEARCH_OUTPUT ▸ role=%s turn=%s synthesis=%s chars=%s",
                         self._research_output_role,
                         turn_count,
@@ -1519,7 +1521,7 @@ class OrchestratorCore(
                     # the same context. An empty turn again fails the Run, in
                     # words of our own.
                     if not self._ask_for_another_reply():
-                        LOG.warning(
+                        logger.warning(
                             "ORCHESTRATOR ▸ [Run: %s] Turn %s ended with no reply "
                             "and no tool call again; failing the Run",
                             run_id,
@@ -1529,7 +1531,7 @@ class OrchestratorCore(
                             raise OutputLimitExceeded(EMPTY_REPLY)
                         raise SafeError(EMPTY_REPLY)
 
-                    LOG.warning(
+                    logger.warning(
                         "ORCHESTRATOR ▸ [Run: %s] Turn %s ended with no reply "
                         "and no tool call; asking once more",
                         run_id,
@@ -1559,7 +1561,7 @@ class OrchestratorCore(
                     self._coding.pop("went_on", None)
 
                 if not batch:
-                    LOG.info(
+                    logger.info(
                         "ORCHESTRATOR ▸ Turn %s completed with text.",
                         turn_count,
                     )
@@ -1571,7 +1573,7 @@ class OrchestratorCore(
                         )
 
                     except Exception as lifecycle_exc:
-                        LOG.warning(
+                        logger.warning(
                             "ORCHESTRATOR ▸ Failed to mark Run "
                             "completed (non-fatal): %s",
                             lifecycle_exc,
@@ -1685,7 +1687,7 @@ class OrchestratorCore(
                 # A call whose arguments were refused is already answered: there is
                 # nothing for the client to run.
                 if sdk_places - self._refused_places:
-                    LOG.info(
+                    logger.info(
                         "ORCHESTRATOR ▸ SDK tool detected. " "Handing control to SDK."
                     )
 
@@ -1697,7 +1699,7 @@ class OrchestratorCore(
                         await harness.release(StatusEnum.pending_action.value)
                     return
 
-                LOG.info(
+                logger.info(
                     "ORCHESTRATOR ▸ Platform batch %s complete. "
                     "Looping internally...",
                     turn_count,
@@ -1731,7 +1733,7 @@ class OrchestratorCore(
             # ----------------------------------------------------------
 
             if turn_count >= max_turns and not clean_exit and not stream_failed:
-                LOG.error("ORCHESTRATOR ▸ Max turns reached.")
+                logger.error("ORCHESTRATOR ▸ Max turns reached.")
 
                 try:
                     details = (
@@ -1748,7 +1750,7 @@ class OrchestratorCore(
                     )
 
                 except Exception as lifecycle_exc:
-                    LOG.warning(
+                    logger.warning(
                         "ORCHESTRATOR ▸ Failed to write max-turns "
                         "state (non-fatal): %s",
                         lifecycle_exc,
@@ -1769,7 +1771,7 @@ class OrchestratorCore(
         except HarnessBusy:
             # A live worker executes this Run. Leave the Run exactly as it is: failing or
             # cancelling it here would stop the worker that owns it.
-            LOG.warning(
+            logger.warning(
                 "ORCHESTRATOR ▸ [Run: %s] already executed by a live worker", run_id
             )
             yield json.dumps(
@@ -1779,7 +1781,7 @@ class OrchestratorCore(
         except HarnessFenced:
             # A newer attempt took the Run over while this worker was presumed lost. The Run,
             # its Actions and the thread belong to that attempt: stop without writing to them.
-            LOG.warning(
+            logger.warning(
                 "ORCHESTRATOR ▸ [Run: %s] superseded by a newer attempt", run_id
             )
             yield json.dumps(
@@ -1795,13 +1797,13 @@ class OrchestratorCore(
                 try:
                     await self._native_exec.cancel_execution_tree(run_id)
                 except Exception:
-                    LOG.exception(
+                    logger.exception(
                         "ORCHESTRATOR ▸ Cancellation persistence failed: %s", run_id
                     )
             raise
 
         except Exception as exc:
-            LOG.error(
+            logger.error(
                 "ORCHESTRATOR ▸ [Run: %s] Unhandled exception: %s",
                 run_id,
                 exc,
@@ -1883,7 +1885,7 @@ class OrchestratorCore(
                             )
 
                         else:
-                            LOG.info(
+                            logger.info(
                                 "ORCHESTRATOR ▸ Supervisor retained at "
                                 "nonterminal Run status %s (epoch=%s)",
                                 run_status,
@@ -1891,7 +1893,7 @@ class OrchestratorCore(
                             )
 
                     except Exception as lifecycle_exc:
-                        LOG.warning(
+                        logger.warning(
                             "ORCHESTRATOR ▸ Supervisor finalization "
                             "deferred for recovery (Run=%s): %s",
                             run_id,
@@ -1911,7 +1913,7 @@ class OrchestratorCore(
                     try:
                         await harness.close()
                     except Exception as harness_exc:
-                        LOG.warning(
+                        logger.warning(
                             "ORCHESTRATOR ▸ Harness close failed (Run=%s): %s",
                             run_id,
                             harness_exc,
@@ -2008,7 +2010,7 @@ class OrchestratorCore(
         self._research_synthesis_retry_pending = True
         self._research_synthesis_retry_reason = instruction
         self._research_force_synthesis = True
-        LOG.warning(
+        logger.warning(
             "RESEARCH_SYNTHESIS_RETRY run=%s role=%s reason=%s",
             run_id,
             self._research_output_role,
@@ -2039,7 +2041,7 @@ class OrchestratorCore(
                 raise
             self._research_force_synthesis = True
 
-            LOG.info(
+            logger.info(
                 "RESEARCH_BUDGET ▸ tool deadline reached; forcing synthesis run=%s",
                 kwargs.get("run_id"),
             )

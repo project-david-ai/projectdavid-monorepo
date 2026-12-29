@@ -7,6 +7,7 @@ one outcome of each session. The billing service reads that record with the admi
 
 from __future__ import annotations
 
+import logging
 import re
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
@@ -31,7 +32,6 @@ from src.api.entities_api.models.models import Run
 from src.api.entities_api.models.models import User as UserModel
 from src.api.entities_api.services import coding_explore, coding_tool
 from src.api.entities_api.services.erasure_state import erasure_state
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.services.sandbox_billing_lifecycle import (
     admit_session,
@@ -44,7 +44,7 @@ from src.api.entities_api.services.sandbox_billing_service import (
 )
 
 router = APIRouter()
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 #: The most time that one hold covers. A sandbox's lifetime is its own setting; this bounds what
 #: a wrong one could hold.

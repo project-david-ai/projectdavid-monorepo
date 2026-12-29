@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 
 from fastapi import FastAPI
@@ -13,7 +14,6 @@ from sandbox.services.core_artifacts import (
     report_session_time,
 )
 from sandbox.services.isolation import create_runtime, startup_check
-from sandbox.services.logging_service import LoggingUtility
 from sandbox.services.run_workspaces import (
     SWEEP_SECONDS,
     sweep_beside_coding_sessions,
@@ -21,7 +21,11 @@ from sandbox.services.run_workspaces import (
 )
 from sandbox.services.shell_session import SESSIONS_BASE_DIR
 
-logging_utility = LoggingUtility()
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger(__name__)
 
 
 def create_app():
@@ -31,7 +35,7 @@ def create_app():
 
     @app.get("/")
     def read_root():
-        logging_utility.info("Root endpoint accessed")
+        logger.info("Root endpoint accessed")
         return {"message": "Welcome to the API!"}
 
     return app
@@ -48,23 +52,23 @@ async def _workspace_sweeper():
             # Live coding sessions mount only coding workspaces: the sweeps run beside them.
             sweep_beside_coding_sessions(base, coding)
         except OSError:
-            logging_utility.warning("Run workspace sweep failed.")
+            logger.warning("Run workspace sweep failed.")
         try:
             removed, failed = sweep_shell_workspaces(SESSIONS_BASE_DIR, coding)
             if failed:
-                logging_utility.warning(
+                logger.warning(
                     "Residual shell workspace sweep: removed=%d failed=%d",
                     removed,
                     failed,
                 )
             elif removed:
-                logging_utility.info(
+                logger.info(
                     "Residual shell workspace sweep: removed=%d failed=%d",
                     removed,
                     failed,
                 )
         except OSError:
-            logging_utility.warning("Residual shell workspace sweep failed.")
+            logger.warning("Residual shell workspace sweep failed.")
         await asyncio.sleep(SWEEP_SECONDS)
 
 
@@ -101,12 +105,12 @@ async def _coding_sweeper():
         try:
             await coding.sweep()
         except Exception:
-            logging_utility.warning("Coding session sweep failed.")
+            logger.warning("Coding session sweep failed.")
 
 
 @app.on_event("startup")
 async def startup_event():
-    logging_utility.info("Starting FastAPI App")
+    logger.info("Starting FastAPI App")
     loop = asyncio.get_running_loop()
     # Select and verify the isolation runtime once. A runtime that is
     # configured but cannot start code makes every execution fail closed.
@@ -115,14 +119,14 @@ async def startup_event():
     # otherwise every coding call is refused in fixed words and the rest carries on.
     coding = await loop.run_in_executor(None, _coding_service, app.state.isolation)
     coding_installed.state["service"] = coding
-    logging_utility.info("Coding sessions: %s", coding.status())
+    logger.info("Coding sessions: %s", coding.status())
     app.state.workspace_sweeper = asyncio.create_task(_workspace_sweeper())
     app.state.coding_sweeper = asyncio.create_task(_coding_sweeper())
 
 
 @app.on_event("shutdown")
 async def shutdown_event():
-    logging_utility.info("Shutting down FastAPI App")
+    logger.info("Shutting down FastAPI App")
     for name in ("workspace_sweeper", "coding_sweeper"):
         task = getattr(app.state, name, None)
         if task is not None:

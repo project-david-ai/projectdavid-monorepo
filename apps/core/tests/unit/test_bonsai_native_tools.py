@@ -117,7 +117,7 @@ def worker_factory(monkeypatch):
         "mixins/tool_routing_mixin.py",
         "ToolRoutingMixin",
         "normalize_structured_function_calls",
-        {"json": json, "uuid": uuid, "LOG": log},
+        {"json": json, "uuid": uuid, "logger": log},
     )
     stream = load_method(
         "workers/base_workers/default_base.py",
@@ -126,7 +126,7 @@ def worker_factory(monkeypatch):
         {
             **HISTORY,
             "os": os,
-            "LOG": log,
+            "logger": log,
             "UnreadCall": UnreadCall,
             "DeltaNormalizer": DeltaNormalizer,
             "StreamState": lambda: SimpleNamespace(
@@ -156,7 +156,7 @@ def worker_factory(monkeypatch):
         "engine/orchestrator_core.py",
         "OrchestratorCore",
         "_flag_empty_turn",
-        {"LOG": log},
+        {"logger": log},
     )
     judge_turn = load_method(
         "engine/orchestrator_core.py",

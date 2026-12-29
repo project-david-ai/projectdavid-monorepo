@@ -1,13 +1,13 @@
+import logging
 import re
 import time
 
 import requests
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
 from src.api.entities_api.constants.platform import WEB_SEARCH_BASE_URL
 from src.api.entities_api.utilities import count_tokens
 
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 def extract_skip_to_content_url(markdown):
@@ -38,14 +38,14 @@ class FirecrawlService:
         Submit a crawl request for a specific URL and return the job ID.
         Sends a POST request to the Firecrawl API.
         """
-        logging_utility.info(f"Submitting crawl request for URL: {url}")
+        logger.info(f"Submitting crawl request for URL: {url}")
         response = requests.post(self.firecrawl_url, json={"url": url}, timeout=30)
 
         if response.status_code == 200:
             job_id = response.json().get("id")
-            logging_utility.info(f"Crawl job submitted successfully. Job ID: {job_id}")
+            logger.info(f"Crawl job submitted successfully. Job ID: {job_id}")
             return job_id
-        logging_utility.error(
+        logger.error(
             f"Failed to submit crawl request. Status code: {response.status_code}"
         )
         return None
@@ -57,12 +57,12 @@ class FirecrawlService:
         """
         job_url = f"{self.firecrawl_url}/{job_id}"
         try:
-            logging_utility.debug(f"Fetching results for job ID: {job_id}")
+            logger.debug(f"Fetching results for job ID: {job_id}")
             response = requests.get(job_url, timeout=10)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
-            logging_utility.error(f"Error checking job status: {e}")
+            logger.error(f"Error checking job status: {e}")
             return None
 
     def wait_for_completion(self, job_id: str) -> dict:
@@ -76,23 +76,21 @@ class FirecrawlService:
             results = self.get_results(job_id)
             if results:
                 if results.get("status") == "completed":
-                    logging_utility.info(f"Crawl job completed. Job ID: {job_id}")
+                    logger.info(f"Crawl job completed. Job ID: {job_id}")
                     return results
                 elif results.get("status") == "scraping":
-                    logging_utility.info(
+                    logger.info(
                         f"Job still in progress. Retrying in {self.retry_delay} seconds..."
                     )
                     time.sleep(self.retry_delay)
                     retries += 1
                 else:
-                    logging_utility.warning(
-                        f"Unexpected job status: {results.get('status')}"
-                    )
+                    logger.warning(f"Unexpected job status: {results.get('status')}")
                     break
             else:
-                logging_utility.error("Failed to retrieve job status.")
+                logger.error("Failed to retrieve job status.")
                 break
-        logging_utility.warning(
+        logger.warning(
             f"Max retries ({self.max_retries}) reached. Job may still be in progress."
         )
         return None
@@ -104,7 +102,7 @@ class FirecrawlService:
             if job_id:
                 results = self.wait_for_completion(job_id)
                 if results:
-                    logging_utility.info("Crawl results retrieved successfully.")
+                    logger.info("Crawl results retrieved successfully.")
                     print(results)
                     results_data = results["data"]
                     print(results_data)

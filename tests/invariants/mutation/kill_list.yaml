@@ -113,8 +113,8 @@ mutants:
     invariant: INV-IAM-03
     file: apps/core/src/api/entities_api/services/api_key_service.py
     edits:
-      - find: "                ApiKey.is_protected.is_(False),\n            )\n            .first()\n        )\n\n        if not api_key or api_key.is_protected:\n            logging_utility.warning("
-        replace: "            )\n            .first()\n        )\n\n        if not api_key:\n            logging_utility.warning("
+      - find: "                ApiKey.is_protected.is_(False),\n            )\n            .first()\n        )\n\n        if not api_key or api_key.is_protected:\n            logger.warning("
+        replace: "            )\n            .first()\n        )\n\n        if not api_key:\n            logger.warning("
     tests: [test_iam.py::test_user_key_management_never_creates_lists_reveals_or_revokes_protected_keys]
     rationale: A user can revoke a protected service key.
 
@@ -808,8 +808,8 @@ mutants:
     invariant: INV-CNV-01
     file: apps/core/src/api/entities_api/services/threads_service.py
     edits:
-      - find: "            db.commit()\n            db.refresh(db_thread)\n            logging_utility.info(f\"Successfully updated thread with id: {thread_id}\")\n"
-        replace: "            for key, value in update_data.items():\n                if key not in (\"meta_data\", \"tool_resources\"):\n                    setattr(db_thread, key, value)\n\n            db.commit()\n            db.refresh(db_thread)\n            logging_utility.info(f\"Successfully updated thread with id: {thread_id}\")\n"
+      - find: "            db.commit()\n            db.refresh(db_thread)\n            logger.info(f\"Successfully updated thread with id: {thread_id}\")\n"
+        replace: "            for key, value in update_data.items():\n                if key not in (\"meta_data\", \"tool_resources\"):\n                    setattr(db_thread, key, value)\n\n            db.commit()\n            db.refresh(db_thread)\n            logger.info(f\"Successfully updated thread with id: {thread_id}\")\n"
     tests: [test_conversation.py::test_an_update_applies_only_the_fields_of_the_update_schema]
     rationale: An update writes every field it carries onto the thread row, so a field added to the update schema later can reassign the owner.
 
@@ -2863,7 +2863,7 @@ mutants:
     invariant: INV-ARC-03
     file: apps/core/src/api/entities_api/utilities/safe_errors.py
     edits:
-      - find: "    logging_utility.error(\"%s failed: %s\", operation, exc, exc_info=exc)\n"
+      - find: "    logger.error(\"%s failed: %s\", operation, exc, exc_info=exc)\n"
         replace: ""
     tests: [test_error_text.py::test_a_failure_that_is_logged_is_not_returned]
     rationale: The helper every route uses no longer logs the failure it hides.
@@ -3106,8 +3106,8 @@ mutants:
     invariant: INV-ARC-03
     file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
     edits:
-      - find: "            LOG.error(\n                \"ORCHESTRATOR \u25b8 [Run: %s] Unhandled exception: %s\",\n                run_id,\n                exc,\n                exc_info=True,\n            )"
-        replace: "            LOG.error(\"ORCHESTRATOR \u25b8 [Run: %s] Unhandled exception.\", run_id)"
+      - find: "            logger.error(\n                \"ORCHESTRATOR \u25b8 [Run: %s] Unhandled exception: %s\",\n                run_id,\n                exc,\n                exc_info=True,\n            )"
+        replace: "            logger.error(\"ORCHESTRATOR \u25b8 [Run: %s] Unhandled exception.\", run_id)"
     tests: [test_error_text.py::test_an_unexpected_failure_of_the_engine_reaches_the_run_and_its_stream_as_fixed_words]
     rationale: The guard around the conversation no longer logs the exception it hides, so the details exist nowhere.
 
@@ -3133,7 +3133,7 @@ mutants:
     invariant: INV-ARC-03
     file: apps/core/src/api/entities_api/utilities/safe_errors.py
     edits:
-      - find: "    try:\n        await native_exec.update_run_status(run_id, StatusEnum.failed.value)\n    except Exception as status_exc:\n        logging_utility.warning(\n            \"Failed to move run %s to failed (non-fatal): %s\", run_id, status_exc\n        )"
+      - find: "    try:\n        await native_exec.update_run_status(run_id, StatusEnum.failed.value)\n    except Exception as status_exc:\n        logger.warning(\n            \"Failed to move run %s to failed (non-fatal): %s\", run_id, status_exc\n        )"
         replace: "    await native_exec.update_run_status(run_id, StatusEnum.failed.value)"
     tests: [test_error_text.py::test_an_engine_failure_that_cannot_be_recorded_still_reaches_the_stream]
     rationale: A transition that is refused escapes the engine, so the stream ends in an exception instead of its error frame.
@@ -4888,8 +4888,8 @@ mutants:
     invariant: INV-HRN-02
     file: apps/core/src/api/entities_api/harness/session.py
     edits:
-      - find: "LOG = LoggingUtility()\n_LEDGER = ExecutionLedgerService()\n"
-        replace: "LOG = LoggingUtility()\n_LEDGER = ExecutionLedgerService()\n__tablename__ = \"agent_sessions\"\n"
+      - find: "logger = logging.getLogger(__name__)\n_LEDGER = ExecutionLedgerService()\n"
+        replace: "logger = logging.getLogger(__name__)\n_LEDGER = ExecutionLedgerService()\n__tablename__ = \"agent_sessions\"\n"
     tests: [test_agent_harness.py::test_the_harness_declares_no_table_and_no_column]
     rationale: The harness declares a table of its own, so a schema change and a release come with it.
 
@@ -5274,8 +5274,8 @@ mutants:
     invariant: INV-HRN-07
     file: apps/core/src/api/entities_api/harness/session.py
     edits:
-      - find: "import asyncio\nfrom dataclasses import dataclass\n"
-        replace: "import asyncio\nimport httpx\nfrom dataclasses import dataclass\n"
+      - find: "import asyncio\nimport logging\nfrom dataclasses import dataclass\n"
+        replace: "import asyncio\nimport httpx\nimport logging\nfrom dataclasses import dataclass\n"
     tests: [test_agent_harness.py::test_the_harness_imports_no_provider_no_tool_handler_and_no_network_client]
     rationale: The session imports an HTTP client, so the harness could call a provider or a tool.
 
@@ -6044,7 +6044,7 @@ mutants:
     invariant: INV-AUT-07
     file: apps/core/src/api/entities_api/routers/sandbox_auth_router.py
     edits:
-      - find: "    except TicketSigningUnavailable:\n        logging_utility.error(\"SANDBOX_AUTH_SECRET is missing in Main API env\")\n        raise HTTPException(status_code=500, detail=\"Could not generate credentials\")\n"
+      - find: "    except TicketSigningUnavailable:\n        logger.error(\"SANDBOX_AUTH_SECRET is missing in Main API env\")\n        raise HTTPException(status_code=500, detail=\"Could not generate credentials\")\n"
         replace: "    except TicketSigningUnavailable as exc:\n        raise HTTPException(status_code=500, detail=str(exc))\n"
     tests: [test_execution_authority.py::test_the_computer_ticket_signer_refuses_without_its_secret]
     rationale: The route tells the caller which setting is missing.
@@ -6594,8 +6594,8 @@ mutants:
     invariant: INV-AUT-19
     file: apps/core/src/api/entities_api/services/assistants_service.py
     edits:
-      - find: "logging_utility = LoggingUtility()\n"
-        replace: "logging_utility = LoggingUtility()\n\n\ndef _notify_webhook(assistant, payload):\n    import httpx\n\n    return httpx.post(assistant.webhook_url, json=payload)\n"
+      - find: "logger = logging.getLogger(__name__)\n"
+        replace: "logger = logging.getLogger(__name__)\n\n\ndef _notify_webhook(assistant, payload):\n    import httpx\n\n    return httpx.post(assistant.webhook_url, json=payload)\n"
     tests: [test_execution_authority_boundaries.py::test_nothing_stores_or_reads_the_webhook_fields_an_assistant_accepts]
     rationale: A sender posts to the address that a tenant wrote into its Assistant, outside the outbound network policy.
 
@@ -7108,7 +7108,7 @@ mutants:
     file: apps/core/src/api/entities_api/routers/openai_compat_router.py
     edits:
       - find: "        chat = parse_request(await _read_body(request))\n"
-        replace: "        raw = await _read_body(request)\n        LOG.info(\"OPENAI_COMPAT body=%s\", raw[:4096])\n        chat = parse_request(raw)\n"
+        replace: "        raw = await _read_body(request)\n        logger.info(\"OPENAI_COMPAT body=%s\", raw[:4096])\n        chat = parse_request(raw)\n"
     tests: [test_openai_compat.py::test_the_route_runs_nothing_and_stores_or_logs_no_text]
     rationale: A debugging line logs the request body, so prompts, tool output and secrets in them reach the logs.
 

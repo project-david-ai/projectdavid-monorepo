@@ -52,6 +52,7 @@ import asyncio
 import contextlib
 import functools
 import json
+import logging
 import os
 import time
 from typing import (
@@ -84,11 +85,10 @@ from src.api.entities_api.services import (
     coding_together,
     coding_tool,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.content_free_log import content_free
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 #: The facts of a call that its Action keeps (``result``) and the ledger records.
 _FACTS = (
@@ -210,7 +210,7 @@ class CodingMixin:
         ``text``, so the thread stays whole; nothing reaches the sandbox (INV-COD-11, INV-COD-38).
         The turn ends with its checkpoint like any other (INV-HRN-04).
         """
-        LOG.warning(
+        logger.warning(
             "CODING ▸ [Run: %s] Turn %s: its %d tool call(s) are not executed: %s",
             run_id,
             turn,
@@ -882,7 +882,7 @@ class CodingMixin:
                     break
         except (httpx.HTTPError, ValueError, RuntimeError) as exc:
             # Only the kind of failure is logged: never the call, its output or its path.
-            LOG.warning(
+            logger.warning(
                 "CODING ▸ call of run %s failed: %s", run_id, type(exc).__name__
             )
             result = None
@@ -1231,7 +1231,7 @@ class CodingMixin:
                 steps=self._coding["steps"],
             )
         except Exception as exc:
-            LOG.warning(
+            logger.warning(
                 "CODING ▸ [Run: %s] explorers not started: %s",
                 run_id,
                 type(exc).__name__,
@@ -1312,7 +1312,7 @@ class CodingMixin:
         try:
             await self._native_exec.assert_execution_active(run_id)
         except Exception as exc:
-            LOG.warning(
+            logger.warning(
                 "CODING ▸ [Run: %s] the Run's state could not be read: %s",
                 run_id,
                 type(exc).__name__,
@@ -1431,7 +1431,7 @@ class CodingMixin:
         try:
             messages = await run_tracked_sync(coding_steering.take, owner, run_id)
         except RedisError:
-            LOG.warning("CODING ▸ [Run: %s] steering queue unavailable", run_id)
+            logger.warning("CODING ▸ [Run: %s] steering queue unavailable", run_id)
             return None
         if not messages:
             return None
@@ -1452,7 +1452,7 @@ class CodingMixin:
             try:
                 await run_tracked_sync(coding_steering.requeue, owner, run_id, messages)
             except RedisError:
-                LOG.warning("CODING ▸ [Run: %s] steering not put back", run_id)
+                logger.warning("CODING ▸ [Run: %s] steering not put back", run_id)
             raise
         return self._coding_frame(
             "coding_steering",
@@ -1489,7 +1489,7 @@ class CodingMixin:
         try:
             await run_tracked_sync(coding_steering.discard_if_ended, owner, run_id)
         except Exception as exc:
-            LOG.warning(
+            logger.warning(
                 "CODING ▸ [Run: %s] steering not discarded: %s",
                 run_id,
                 type(exc).__name__,
@@ -1504,7 +1504,7 @@ class CodingMixin:
         try:
             return await asyncio.to_thread(coding_git.take_pushes, run_id, attempt_id)
         except Exception as exc:  # the record is best effort; the call's result stands
-            LOG.warning(
+            logger.warning(
                 "CODING ▸ pushes of run %s not read: %s", run_id, type(exc).__name__
             )
             return []

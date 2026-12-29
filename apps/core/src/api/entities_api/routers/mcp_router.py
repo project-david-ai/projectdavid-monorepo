@@ -1,7 +1,9 @@
 """Authenticated MCP registration management API."""
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from projectdavid_common.schemas.mcp_schemas import McpServerAuth
 from sqlalchemy.orm import Session
 
@@ -13,7 +15,7 @@ from src.api.entities_api.services.mcp_registration_service import (
 
 router = APIRouter(tags=["MCP"])
 validator = ValidationInterface()
-logging_utility = UtilsInterface.LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 @router.post(
@@ -25,7 +27,7 @@ def create_mcp_server(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(f"[{auth_key.user_id}] registering MCP server")
+    logger.info(f"[{auth_key.user_id}] registering MCP server")
 
     return McpRegistrationService().register_server(
         registration,
@@ -41,7 +43,7 @@ def list_mcp_servers(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(f"[{auth_key.user_id}] listing MCP servers")
+    logger.info(f"[{auth_key.user_id}] listing MCP servers")
 
     return McpRegistrationService().list_servers(
         user_id=auth_key.user_id,
@@ -57,7 +59,7 @@ def get_mcp_server(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(f"[{auth_key.user_id}] reading MCP server " f"{server_id}")
+    logger.info(f"[{auth_key.user_id}] reading MCP server " f"{server_id}")
 
     return McpRegistrationService().get_server(
         server_id=server_id,
@@ -75,7 +77,7 @@ def update_mcp_server(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(f"[{auth_key.user_id}] updating MCP server " f"{server_id}")
+    logger.info(f"[{auth_key.user_id}] updating MCP server " f"{server_id}")
 
     return McpRegistrationService().update_server(
         server_id=server_id,
@@ -150,7 +152,7 @@ def delete_mcp_server(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(f"[{auth_key.user_id}] deleting MCP server " f"{server_id}")
+    logger.info(f"[{auth_key.user_id}] deleting MCP server " f"{server_id}")
 
     McpRegistrationService().delete_server(
         server_id=server_id,
@@ -171,7 +173,7 @@ async def discover_mcp_server_tools(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(f"[{auth_key.user_id}] discovering MCP server " f"{server_id}")
+    logger.info(f"[{auth_key.user_id}] discovering MCP server " f"{server_id}")
 
     page = await McpRegistrationService().discover_tools(
         user_id=auth_key.user_id,
@@ -203,7 +205,7 @@ def list_assistant_mcp_tools(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         f"[{auth_key.user_id}] listing assistant MCP " f"tools for {assistant_id}"
     )
 
@@ -224,7 +226,7 @@ async def attach_assistant_mcp_tools(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         f"[{auth_key.user_id}] attaching assistant MCP " f"tools to {assistant_id}"
     )
 
@@ -247,7 +249,7 @@ def detach_assistant_mcp_tools(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         f"[{auth_key.user_id}] detaching assistant MCP " f"tools from {assistant_id}"
     )
 

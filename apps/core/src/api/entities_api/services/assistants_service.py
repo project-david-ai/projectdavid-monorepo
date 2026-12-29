@@ -1,9 +1,8 @@
-# src/api/entities_api/services/assistants_service.py
-
 import base64
 import binascii
 import hashlib
 import json
+import logging
 import re
 import time
 from typing import Any, List, Literal
@@ -30,13 +29,15 @@ from src.api.entities_api.services.erasure_state import (
     require_mutable_user,
 )
 from src.api.entities_api.services.file_search_limits import refuse_too_many_stores
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.mcp_tool_config import (
     merge_user_tools_preserving_managed,
 )
 from src.api.entities_api.utilities.cache_utils import get_sync_invalidator
 
-logging_utility = LoggingUtility()
+# src/api/entities_api/services/assistants_service.py
+
+
+logger = logging.getLogger(__name__)
 validator = ValidationInterface()
 
 Mode = Literal["standard", "autonomous"]
@@ -785,9 +786,9 @@ class AssistantService:
             try:
                 cache = get_sync_invalidator()
                 cache.invalidate_sync(assistant_id)
-                logging_utility.info(f"Invalidated cache for assistant {assistant_id}")
+                logger.info(f"Invalidated cache for assistant {assistant_id}")
             except Exception as e:
-                logging_utility.error(f"Failed to invalidate cache: {e}")
+                logger.error(f"Failed to invalidate cache: {e}")
 
             db.refresh(db_asst)
             return self.map_to_read_model(db_asst)
@@ -841,12 +842,10 @@ class AssistantService:
                 cache = get_sync_invalidator()
                 cache.invalidate_sync(assistant_id)
             except Exception as e:
-                logging_utility.error(f"Failed to invalidate cache during delete: {e}")
+                logger.error(f"Failed to invalidate cache during delete: {e}")
 
             if permanent:
-                logging_utility.warning(
-                    f"PERMANENTLY deleting assistant {assistant_id}"
-                )
+                logger.warning(f"PERMANENTLY deleting assistant {assistant_id}")
                 db_asst.users = []
                 db_asst.vector_stores = []
                 db.delete(db_asst)
@@ -855,7 +854,7 @@ class AssistantService:
                 if db_asst.deleted_at is not None:
                     raise HTTPException(404, "Assistant not found")
 
-                logging_utility.info(f"Soft deleting assistant {assistant_id}")
+                logger.info(f"Soft deleting assistant {assistant_id}")
                 db_asst.deleted_at = int(time.time())
                 db.commit()
 
@@ -901,9 +900,7 @@ class AssistantService:
                 refuse_erasing(db, [user_id])
                 user.assistants.append(db_asst)
                 db.commit()
-                logging_utility.info(
-                    f"Associated assistant {assistant_id} with user {user_id}"
-                )
+                logger.info(f"Associated assistant {assistant_id} with user {user_id}")
 
     def disassociate_assistant_from_user(
         self,
@@ -940,7 +937,7 @@ class AssistantService:
             if db_asst in user.assistants:
                 user.assistants.remove(db_asst)
                 db.commit()
-                logging_utility.info(
+                logger.info(
                     f"Disassociated assistant {assistant_id} from user {user_id}"
                 )
 

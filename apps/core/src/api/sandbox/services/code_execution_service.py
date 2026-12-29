@@ -1,6 +1,7 @@
 import ast
 import asyncio
 import codecs
+import logging
 import os
 import re
 import tempfile
@@ -28,7 +29,6 @@ from sandbox.services.isolation import (
 )
 from sandbox.services.isolation import status as isolation_status
 from sandbox.services.isolation import terminate_process
-from sandbox.services.logging_service import LoggingUtility
 from sandbox.services.run_workspaces import fingerprint, load_uploads, save_uploads
 
 load_dotenv()
@@ -83,7 +83,7 @@ class StreamingCodeExecutionHandler:
         artifact_upload_token: str | None = None,
         runtime: SandboxRuntime | None = None,
     ):
-        self.logging_utility = LoggingUtility()
+        self.logging_utility = logging.getLogger(__name__)
         self.active_processes = {}
 
         # ───────────────────────── DIRS ──────────────────────────

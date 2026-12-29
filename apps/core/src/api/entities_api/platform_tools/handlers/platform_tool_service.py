@@ -1,4 +1,5 @@
 import inspect
+import logging
 import threading
 from typing import Any, Dict, Generator, Union
 
@@ -11,10 +12,9 @@ from src.api.entities_api.platform_tools.handlers.computer.shell_command_interfa
 from src.api.entities_api.platform_tools.handlers.web.web_search_handler import (
     FirecrawlService,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.utilities.safe_errors import TOOL_FAILED
 
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class PlatformToolService:
@@ -53,7 +53,7 @@ class PlatformToolService:
             - A dict for static results.
         """
         if not isinstance(arguments, dict):
-            logging_utility.error("Invalid arguments type: %s", type(arguments))
+            logger.error("Invalid arguments type: %s", type(arguments))
             return {"error": "Arguments must be a dictionary"}
         cache_key = None
         if function_name != "code_interpreter":
@@ -63,7 +63,7 @@ class PlatformToolService:
                     if cache_key in self._call_cache:
                         return self._call_cache[cache_key]
             except TypeError as e:
-                logging_utility.warning("Cache bypassed: %s", str(e))
+                logger.warning("Cache bypassed: %s", str(e))
         if self.function_handlers[function_name] is None:
             if function_name == "code_interpreter__":
                 self.function_handlers[function_name] = (
@@ -90,7 +90,7 @@ class PlatformToolService:
                     self._call_cache[cache_key] = result
             return result
         except Exception as e:
-            logging_utility.error("Execution failed: %s", e, exc_info=True)
+            logger.error("Execution failed: %s", e, exc_info=True)
             return {"error": TOOL_FAILED}
 
     def __del__(self):

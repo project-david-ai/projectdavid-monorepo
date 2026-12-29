@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import threading
 from contextlib import aclosing, asynccontextmanager
@@ -11,7 +12,6 @@ import httpx
 from anyio import CancelScope
 from projectdavid import ContentEvent, ReasoningEvent
 from projectdavid.events import ScratchpadEvent, WebStatusEvent
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.clients.inference_accounting_context import (
@@ -23,7 +23,7 @@ from src.api.entities_api.services.native_execution_service import (
 from src.api.entities_api.utilities.assistant_manager import AssistantManager
 from src.api.entities_api.utilities.safe_errors import SafeError
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class DelegationAbort(SafeError):
@@ -258,7 +258,7 @@ class DelegationMixin:
                     publish(item)
             except Exception as exc:
                 if not stopped.is_set():
-                    LOG.error("[THREAD-ERR] %s", exc)
+                    logger.error("[THREAD-ERR] %s", exc)
                     publish(exc)
             finally:
                 # Close on the owning thread, never while next() is executing.
@@ -267,7 +267,7 @@ class DelegationMixin:
                     try:
                         close()
                     except Exception:
-                        LOG.exception("[DELEGATE] Worker iterator cleanup failed")
+                        logger.exception("[DELEGATE] Worker iterator cleanup failed")
                 publish(None)
 
         threading.Thread(target=producer, daemon=True).start()
@@ -293,7 +293,7 @@ class DelegationMixin:
         timeout: float = _WORKER_RUN_TIMEOUT,
         poll_interval: float = _WORKER_POLL_INTERVAL,
     ) -> str:
-        LOG.info(
+        logger.info(
             " [DELEGATE] Waiting for worker run %s to complete (timeout=%ss)...",
             run_id,
             timeout,
@@ -307,24 +307,24 @@ class DelegationMixin:
                     if hasattr(run.status, "value")
                     else str(run.status)
                 )
-                LOG.critical(
+                logger.critical(
                     " [DELEGATE_POLL] run_id=%s status=%s elapsed=%.1fs ",
                     run_id,
                     status_value,
                     elapsed,
                 )
                 if status_value in _TERMINAL_RUN_STATES:
-                    LOG.critical(
+                    logger.critical(
                         " [DELEGATE_POLL] run_id=%s reached terminal state=%s ",
                         run_id,
                         status_value,
                     )
                     return status_value
             except Exception as e:
-                LOG.warning("[DELEGATE_POLL] Error polling run %s: %s", run_id, e)
+                logger.warning("[DELEGATE_POLL] Error polling run %s: %s", run_id, e)
             await asyncio.sleep(poll_interval)
             elapsed += poll_interval
-        LOG.error("[DELEGATE_POLL] run_id=%s timed out after %ss.", run_id, timeout)
+        logger.error("[DELEGATE_POLL] run_id=%s timed out after %ss.", run_id, timeout)
         raise asyncio.TimeoutError(
             f"Worker run {run_id} did not complete within {timeout}s"
         )
@@ -335,21 +335,21 @@ class DelegationMixin:
     async def _ephemeral_clean_up(
         self, assistant_id: str, thread_id: Optional[str], delete_thread: bool = False
     ):
-        LOG.info(f"[CLEANUP] Assistant: {assistant_id} | Thread: {thread_id}")
+        logger.info(f"[CLEANUP] Assistant: {assistant_id} | Thread: {thread_id}")
 
         user_id = getattr(self, "_batfish_owner_user_id", None)
 
         if delete_thread and thread_id:
             try:
                 if not user_id:
-                    LOG.warning(
+                    logger.warning(
                         " [CLEANUP] Cannot delete thread %s  user_id not resolved.",
                         thread_id,
                     )
                 else:
                     await self._native_exec.delete_thread(thread_id, user_id=user_id)
             except Exception as e:
-                LOG.warning(f"[CLEANUP] Thread delete failed: {e}")
+                logger.warning(f"[CLEANUP] Thread delete failed: {e}")
 
         if user_id and assistant_id:
             try:
@@ -357,7 +357,7 @@ class DelegationMixin:
                     assistant_id=assistant_id, user_id=user_id, permanent=True
                 )
             except Exception as e:
-                LOG.warning(f" [CLEANUP] Assistant delete failed: {e}")
+                logger.warning(f" [CLEANUP] Assistant delete failed: {e}")
 
     @asynccontextmanager
     async def _capture_tool_outputs(self, capture_dict: Dict[str, str]):
@@ -489,7 +489,7 @@ class DelegationMixin:
 
                     return stripped
             except Exception as e:
-                LOG.exception(" [WORKER_FETCH] Error: %s", e)
+                logger.exception(" [WORKER_FETCH] Error: %s", e)
             if attempt < max_attempts:
                 await asyncio.sleep(retry_delay)
 
@@ -542,7 +542,7 @@ class DelegationMixin:
     ) -> AsyncGenerator[str, None]:
 
         self._scratch_pad_thread = thread_id
-        LOG.info(f"[DELEGATE] STARTING. Run: {run_id}")
+        logger.info(f"[DELEGATE] STARTING. Run: {run_id}")
 
         if isinstance(arguments_dict, str):
             try:
@@ -566,7 +566,7 @@ class DelegationMixin:
                 decision=decision,
             )
         except Exception as e:
-            LOG.error(f"[DELEGATE] Action creation failed: {e}")
+            logger.error(f"[DELEGATE] Action creation failed: {e}")
 
         ephemeral_worker = None
         ephemeral_thread = None
@@ -594,7 +594,7 @@ class DelegationMixin:
                 origin_user_id = run_obj.user_id
                 self._batfish_owner_user_id = origin_user_id
 
-            LOG.info(
+            logger.info(
                 "RESEARCH_DELEGATE  origin_user_id=%s | scratch_pad_thread=%s",
                 origin_user_id,
                 self._scratch_pad_thread,
@@ -659,7 +659,7 @@ class DelegationMixin:
             ephemeral_thread = await self.create_ephemeral_thread()
             self._research_worker_thread = ephemeral_thread
 
-            LOG.critical(
+            logger.critical(
                 " [WORKER_CREATED] id=%s name=%s deep_research=%s "
                 "web_access=%s meta_data=%s ",
                 ephemeral_worker.id,
@@ -727,7 +727,7 @@ class DelegationMixin:
                     **({"managed_model": inference_model} if managed_child else {}),
                 )
 
-            LOG.critical(
+            logger.critical(
                 " WORKER STREAM STARTING - worker=%s thread=%s run=%s model=%s",
                 ephemeral_worker.id,
                 ephemeral_thread.id,
@@ -750,7 +750,7 @@ class DelegationMixin:
                     raw_event_count += 1
                     event_type = type(event).__name__
 
-                    LOG.debug(
+                    logger.debug(
                         "[WORKER EVENT] event=%s type=%s",
                         raw_event_count,
                         event_type,
@@ -760,7 +760,7 @@ class DelegationMixin:
                     if isinstance(event, ScratchpadEvent):
                         # What a worker writes down, asks and hands back names the pages that
                         # it read: these lines hold numbers in its place (INV-TOL-06).
-                        LOG.critical(
+                        logger.critical(
                             " [WORKER SCRATCHPAD EVENT] Action: %s | State: %s | Entry: %d chars",
                             event.operation,
                             event.state,
@@ -856,14 +856,14 @@ class DelegationMixin:
                                 if last_err:
                                     worker_failure_reason = str(last_err)
 
-                                LOG.critical(
+                                logger.critical(
                                     "FATAL RUN ERROR: worker=%s reason=%s",
                                     ephemeral_worker.id,
                                     worker_failure_reason,
                                 )
 
                             except Exception as lifecycle_exc:
-                                LOG.critical(
+                                logger.critical(
                                     "Failed retrieving worker failure state: %s",
                                     lifecycle_exc,
                                 )
@@ -888,7 +888,7 @@ class DelegationMixin:
                             func = getattr(tc, "function", None)
                             if func:
                                 name = getattr(func, "name", "unknown")
-                                LOG.critical(
+                                logger.critical(
                                     "[WORKER EXECUTES TOOL] Worker %s called: %s",
                                     ephemeral_worker.id,
                                     name,
@@ -935,7 +935,7 @@ class DelegationMixin:
                             }
                         )
 
-            LOG.critical(
+            logger.critical(
                 " [STREAM_SUMMARY] worker=%s | total_raw_events=%d | "
                 "passed_guard1=%d | passed_guard2=%d | captured_content_length=%d ",
                 ephemeral_worker.id,
@@ -972,7 +972,7 @@ class DelegationMixin:
                     or "Delegated worker failed before completing the task."
                 )
 
-                LOG.error(
+                logger.error(
                     "[DELEGATE_FAILURE] worker=%s; discarding %d chars of partial stream content; reason=%s",
                     ephemeral_worker.id,
                     len(captured_stream_content),
@@ -985,7 +985,7 @@ class DelegationMixin:
                 )
 
             elif not final_content:
-                LOG.critical(
+                logger.critical(
                     "[DELEGATE_FALLBACK] Stream captured no text (raw_events=%d).",
                     raw_event_count,
                 )
@@ -998,12 +998,12 @@ class DelegationMixin:
                 )
 
             else:
-                LOG.critical(
+                logger.critical(
                     "[DELEGATE_SUCCESS] Captured %d chars directly from worker stream.",
                     len(final_content),
                 )
 
-            LOG.critical(
+            logger.critical(
                 "[WORKER FINAL RETURN PAYLOAD] Worker %s hands %d chars back to the Supervisor "
                 "via `delegate_research_task`.",
                 ephemeral_worker.id,
@@ -1029,7 +1029,7 @@ class DelegationMixin:
                     try:
                         await self._native_exec.cancel_execution_tree(ephemeral_run.id)
                     except Exception:
-                        LOG.exception(
+                        logger.exception(
                             "[DELEGATE] Child cancellation persistence failed"
                         )
                 # The research tool deadline stops a delegation and the supervisor goes on to
@@ -1045,12 +1045,16 @@ class DelegationMixin:
                             is_error=True,
                         )
                     except Exception:
-                        LOG.warning("[DELEGATE] The stopped delegation has no result")
+                        logger.warning(
+                            "[DELEGATE] The stopped delegation has no result"
+                        )
             raise
 
         except Exception as exc:
             execution_had_error = True
-            LOG.error("[DELEGATE] Research delegation failed: %s", exc, exc_info=True)
+            logger.error(
+                "[DELEGATE] Research delegation failed: %s", exc, exc_info=True
+            )
             safe_reason = (
                 exc.public_message
                 if isinstance(exc, DelegationAbort)
@@ -1072,7 +1076,7 @@ class DelegationMixin:
                             ephemeral_run.id, StatusEnum.failed.value
                         )
                 except Exception:
-                    LOG.error(
+                    logger.error(
                         "[DELEGATE] Failed marking child Run failed",
                         exc_info=True,
                     )
@@ -1088,7 +1092,7 @@ class DelegationMixin:
                         is_error=True,
                     )
                 except Exception:
-                    LOG.error(
+                    logger.error(
                         "[DELEGATE] Failed submitting error tool output",
                         exc_info=True,
                     )
@@ -1113,7 +1117,7 @@ class DelegationMixin:
                         )
                         safe_to_cleanup = True
                     else:
-                        LOG.warning(
+                        logger.warning(
                             "[DELEGATE] Preserving nonterminal worker %s "
                             "(run=%s state=%s)",
                             getattr(ephemeral_worker, "id", None),
@@ -1121,7 +1125,7 @@ class DelegationMixin:
                             child_status,
                         )
                 except Exception:
-                    LOG.error(
+                    logger.error(
                         "[DELEGATE] Failed verifying/retiring worker actor",
                         exc_info=True,
                     )
@@ -1137,7 +1141,7 @@ class DelegationMixin:
                         ),
                     )
                 except Exception:
-                    LOG.error(
+                    logger.error(
                         "[DELEGATE] Failed finalizing parent Action %s",
                         action.id,
                         exc_info=True,
@@ -1151,7 +1155,7 @@ class DelegationMixin:
                         self._delete_ephemeral_thread,
                     )
                 except Exception:
-                    LOG.error(
+                    logger.error(
                         "[DELEGATE] Worker cleanup failed",
                         exc_info=True,
                     )

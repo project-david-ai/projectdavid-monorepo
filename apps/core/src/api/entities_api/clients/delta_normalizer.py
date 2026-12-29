@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections import defaultdict
 from typing import Any, AsyncGenerator
 
 from dotenv import load_dotenv
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
 from src.api.entities_api.clients.call_faults import (
     AnswerFrames,
@@ -21,7 +21,7 @@ from src.api.entities_api.clients.call_faults import (
 )
 
 load_dotenv()
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 # ── Rust accelerator ──────────────────────────────────────────────────────────
 # delta_normalizer_rs replaces the legacy delta_normalizer_core C extension.
@@ -31,7 +31,7 @@ try:
     import delta_normalizer_rs as _RS
 
     _RS_AVAILABLE = True
-    LOG.info("DeltaNormalizer: Rust accelerator loaded (delta_normalizer_rs)")
+    logger.info("DeltaNormalizer: Rust accelerator loaded (delta_normalizer_rs)")
 
     _PY_STATE_TO_INT: dict[str, int] = {
         "content": _RS.ST_CONTENT,
@@ -56,7 +56,7 @@ try:
 
 except ImportError:
     _RS_AVAILABLE = False
-    LOG.warning(
+    logger.warning(
         "DeltaNormalizer: Rust accelerator not found — running pure Python. "
         "Build with:  cd rust/delta_normalizer && maturin develop --release"
     )
@@ -401,7 +401,7 @@ class DeltaNormalizer:
                         }
                     )
                 else:
-                    LOG.warning(
+                    logger.warning(
                         "Rust: failed to extract JSON from xml buffer of %d characters.",
                         len(ev["content"]),
                     )
@@ -652,7 +652,7 @@ class DeltaNormalizer:
                     if not isinstance(error, dict):
                         error = {"message": str(error)}
 
-                    LOG.error(
+                    logger.error(
                         "PROVIDER_ERROR run=%s code=%r type=%r message=%r",
                         run_id,
                         server_words(error.get("code")),
@@ -1095,7 +1095,7 @@ class DeltaNormalizer:
                                         "run_id": run_id,
                                     }
                                 else:
-                                    LOG.warning(
+                                    logger.warning(
                                         "Failed to extract JSON from xml buffer of %d characters.",
                                         len(xml_tool_buffer),
                                     )
@@ -1460,7 +1460,7 @@ class DeltaNormalizer:
             elif state in ("content", "md_json_block"):
                 yield {"type": "content", "content": buffer, "run_id": run_id}
 
-        LOG.info(
+        logger.info(
             "PROVIDER_FINISH ▸ reason=%r sse_done=%s effective=%r run=%s",
             last_finish_reason,
             sse_done,

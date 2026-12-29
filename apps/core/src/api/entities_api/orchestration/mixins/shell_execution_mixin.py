@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import mimetypes
 import os
 import time
@@ -16,11 +17,10 @@ from src.api.entities_api.platform_tools.handlers.computer.shell_command_client 
 from src.api.entities_api.platform_tools.handlers.computer.shell_command_interface import (
     run_shell_commands_async,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.tool_output import for_model
 from src.api.entities_api.utilities.safe_errors import public_text
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class ShellExecutionMixin:
@@ -61,7 +61,7 @@ class ShellExecutionMixin:
     def _generate_shell_auth_token(self, subject_id: str, room_id: str) -> str:
         secret = os.getenv("SANDBOX_AUTH_SECRET")
         if not secret:
-            LOG.error("CRITICAL: SANDBOX_AUTH_SECRET is missing.")
+            logger.error("CRITICAL: SANDBOX_AUTH_SECRET is missing.")
             raise ValueError("Server configuration error: Sandbox secret missing.")
 
         payload = {
@@ -119,7 +119,7 @@ class ShellExecutionMixin:
         """
 
         tool_name = "computer"
-        LOG.info("ShellExecutionMixin: started for run_id=%s", run_id)
+        logger.info("ShellExecutionMixin: started for run_id=%s", run_id)
 
         yield self._shell_status("Preparing shell executor...", "in_progress", run_id)
 
@@ -130,7 +130,7 @@ class ShellExecutionMixin:
         validation_error = validator.validate_args(tool_name, arguments_dict)
 
         if validation_error:
-            LOG.warning("ShellExecution ▸ Validation Failed: %s", validation_error)
+            logger.warning("ShellExecution ▸ Validation Failed: %s", validation_error)
             yield self._shell_status(
                 f"Validation failed: {validation_error}", "error", run_id
             )
@@ -169,7 +169,9 @@ class ShellExecutionMixin:
                 decision=decision,
             )
         except Exception as e:
-            LOG.error("ShellExecution ▸ Action creation failed: %s", e, exc_info=True)
+            logger.error(
+                "ShellExecution ▸ Action creation failed: %s", e, exc_info=True
+            )
             yield self._shell_status(
                 public_text(e, "Failed to register action."), "error", run_id
             )
@@ -245,7 +247,7 @@ class ShellExecutionMixin:
 
         except Exception as e:
             execution_had_error = True
-            LOG.error("ShellExecution ▸ Exception during execution: %s", e)
+            logger.error("ShellExecution ▸ Exception during execution: %s", e)
             yield self._shell_status(
                 "Shell execution interrupted — attempting recovery...",
                 "error",
@@ -254,7 +256,9 @@ class ShellExecutionMixin:
 
         # ── Process harvested files ───────────────────────────────────────────
 
-        LOG.info("[FILE_DEBUG] Shell harvest queue: %d file(s)", len(harvested_files))
+        logger.info(
+            "[FILE_DEBUG] Shell harvest queue: %d file(s)", len(harvested_files)
+        )
 
         for file_meta in harvested_files:
             file_id = file_meta.get("file_id")
@@ -329,7 +333,7 @@ class ShellExecutionMixin:
                 is_error=execution_had_error,
             )
         except Exception as e:
-            LOG.error(
+            logger.error(
                 "ShellExecution ▸ Tool output submission failed: %s", e, exc_info=True
             )
             yield self._shell_status(
@@ -349,4 +353,4 @@ class ShellExecutionMixin:
                 ),
             )
         except Exception as e:
-            LOG.error("ShellExecution ▸ Action status update failed: %s", e)
+            logger.error("ShellExecution ▸ Action status update failed: %s", e)

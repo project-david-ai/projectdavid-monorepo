@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 from typing import Literal
@@ -39,7 +40,6 @@ from src.api.entities_api.services.generated_artifact_registration import (
     mint_artifact_upload_token,
     validate_artifact_execution,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import track_authenticated_request
 from src.api.entities_api.services.sandbox_key import is_sent_to_the_sandbox
 from src.api.entities_api.utilities.mint_computer_ticket import (
@@ -48,7 +48,7 @@ from src.api.entities_api.utilities.mint_computer_ticket import (
 )
 
 router = APIRouter()
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 # Configuration
 SANDBOX_URL = os.getenv("SHELL_SERVER_EXTERNAL_URL", "ws://localhost:9000/ws/computer")
@@ -63,9 +63,7 @@ def get_sandbox_connection_ticket(
     """
     Exchanges a valid API Key for a short-lived WebSocket Ticket (JWT).
     """
-    logging_utility.info(
-        f"SDK Client '{auth_key.user_id}' requesting WS ticket for {room_id}"
-    )
+    logger.info(f"SDK Client '{auth_key.user_id}' requesting WS ticket for {room_id}")
 
     # 1. (Optional) Validation: Can this API Key access this room?
     # if not access_control.can_access(auth_key.user_id, room_id):
@@ -76,7 +74,7 @@ def get_sandbox_connection_ticket(
     try:
         ticket = mint_computer_ticket(user_id=auth_key.user_id, room_id=room_id)
     except TicketSigningUnavailable:
-        logging_utility.error("SANDBOX_AUTH_SECRET is missing in Main API env")
+        logger.error("SANDBOX_AUTH_SECRET is missing in Main API env")
         raise HTTPException(status_code=500, detail="Could not generate credentials")
 
     return {"room_id": room_id, "token": ticket, "ws_url": SANDBOX_URL}
@@ -190,7 +188,7 @@ def admit_sandbox_session(
         if is_sandbox_billing_enabled() and not request.holds_session_time:
             # A sandbox service from before sandbox billing would run sessions that nothing
             # holds or bills, so it gets no coding call while billing is on.
-            logging_utility.error(
+            logger.error(
                 "Coding call refused: sandbox billing is on and the sandbox service does "
                 "not hold session time. Upgrade the sandbox image."
             )

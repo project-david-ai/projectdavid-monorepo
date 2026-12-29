@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import queue as _queue_mod
 import threading
@@ -13,7 +14,6 @@ from typing import Any, AsyncGenerator, Dict, Generator, List, Optional, Union
 
 from dotenv import load_dotenv
 from projectdavid import StreamEvent
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
@@ -29,7 +29,7 @@ from src.api.entities_api.services.coding_condensation import turn_note
 from src.api.entities_api.services.run_settings import sampling
 
 load_dotenv()
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class OllamaDefaultBaseWorker(
@@ -111,12 +111,12 @@ class OllamaDefaultBaseWorker(
         self.setup_services()
 
         if not hasattr(self, "get_function_call_state"):
-            LOG.error("CRITICAL: ToolRoutingMixin failed to load.")
+            logger.error("CRITICAL: ToolRoutingMixin failed to load.")
             self.get_function_call_state = lambda: None
             self.set_function_call_state = lambda x: None
             self.set_tool_response_state = lambda x: None
 
-        LOG.debug("DefaultBaseWorker ready (assistant=%s)", assistant_id)
+        logger.debug("DefaultBaseWorker ready (assistant=%s)", assistant_id)
 
     # ─────────────────────────────────────────────────────────────────────
     # Primary async stream
@@ -220,7 +220,7 @@ class OllamaDefaultBaseWorker(
                 web_access_setting = False
                 research_worker_setting = False
 
-            LOG.critical(
+            logger.critical(
                 "██████ [ROLE CONFIG] SeniorEngineer=%s | DeepResearch=%s | "
                 "ResearchWorker=%s | JuniorEngineer=%s | WebAccess=%s ██████",
                 self.is_engineer,
@@ -247,7 +247,7 @@ class OllamaDefaultBaseWorker(
                 if self._scratch_pad_thread is None and meta.get("scratch_pad_thread"):
                     self._scratch_pad_thread = meta["scratch_pad_thread"]
 
-                LOG.info(
+                logger.info(
                     "STREAM ▸ Captured run_user_id=%s | batfish_owner=%s | scratch_pad_thread=%s",
                     self._run_user_id,
                     self._batfish_owner_user_id,
@@ -255,7 +255,7 @@ class OllamaDefaultBaseWorker(
                 )
             except Exception as exc:
                 self._run_user_id = None
-                LOG.warning("STREAM ▸ Could not resolve run_user_id: %s", exc)
+                logger.warning("STREAM ▸ Could not resolve run_user_id: %s", exc)
 
             # ── Identity swap & reload ────────────────────────────────────
             await self._handle_role_based_identity_swap(
@@ -263,7 +263,7 @@ class OllamaDefaultBaseWorker(
             )
 
             if self.assistant_id != _original_assistant_id:
-                LOG.info(
+                logger.info(
                     "Identity swapped from %s to %s. Reloading config.",
                     _original_assistant_id,
                     self.assistant_id,
@@ -272,7 +272,7 @@ class OllamaDefaultBaseWorker(
 
             if not self._scratch_pad_thread:
                 self._scratch_pad_thread = thread_id
-            LOG.info("STREAM ▸ Scratchpad pinned to: %s", self._scratch_pad_thread)
+            logger.info("STREAM ▸ Scratchpad pinned to: %s", self._scratch_pad_thread)
 
             # ── Build context window ──────────────────────────────────────
             # A coding Run's summary call (spec 016 phase 3) goes to the same model.
@@ -295,7 +295,7 @@ class OllamaDefaultBaseWorker(
                 research_worker=research_worker_setting,
                 junior_engineer=junior_engineer_setting,
             )
-            LOG.info("Inference context: %d messages", len(ctx))
+            logger.info("Inference context: %d messages", len(ctx))
 
             yield json.dumps({"type": "status", "status": "started", "run_id": run_id})
 
@@ -354,7 +354,7 @@ class OllamaDefaultBaseWorker(
                 try:
                     self._decision_payload = json.loads(decision_buffer.strip())
                 except Exception:
-                    LOG.warning("Failed to parse decision buffer")
+                    logger.warning("Failed to parse decision buffer")
 
             # ── Extract tool calls ────────────────────────────────────────
             tool_calls_batch = self.parse_and_set_function_calls(
@@ -417,14 +417,14 @@ class OllamaDefaultBaseWorker(
                 )
 
         except Exception as exc:
-            LOG.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
+            logger.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
             # OrchestratorCore owns run failure lifecycle.
             raise
 
         finally:
             stop_event.set()
             self.assistant_id = _original_assistant_id
-            LOG.info(
+            logger.info(
                 "ORCHESTRATOR ▸ Identity restored to %s. Ephemeral state cleared.",
                 _original_assistant_id,
             )

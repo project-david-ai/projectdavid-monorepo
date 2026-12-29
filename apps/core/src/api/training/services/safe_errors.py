@@ -14,10 +14,11 @@ package.
 
 from __future__ import annotations
 
-from fastapi import HTTPException
-from projectdavid_common import UtilsInterface
+import logging
 
-logging_utility = UtilsInterface.LoggingUtility()
+from fastapi import HTTPException
+
+logger = logging.getLogger(__name__)
 
 INTERNAL_ERROR = "Internal server error"
 
@@ -38,7 +39,7 @@ def internal_error(
 
     Call it inside the ``except`` block that caught the exception and ``raise`` the result.
     """
-    logging_utility.error("%s failed: %s", operation, exc, exc_info=exc)
+    logger.error("%s failed: %s", operation, exc, exc_info=exc)
     return HTTPException(status_code=status_code, detail=detail)
 
 

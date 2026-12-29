@@ -1,13 +1,14 @@
+import logging
+
 # src/api/entities_api/db/database.py
 import os
 import time
 from pathlib import Path
 
-from projectdavid_common import UtilsInterface
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
-logging_utility = UtilsInterface.LoggingUtility()
+logger = logging.getLogger(__name__)
 
 # --- ALL ENGINE AND SESSION LOGIC IS NOW CENTRALIZED HERE ---
 DATABASE_URL = os.getenv("DATABASE_URL")
@@ -31,7 +32,7 @@ def resolve_special_db_runtime_url(special_raw: str | None) -> str | None:
     """
     if running_in_docker():
         if special_raw:
-            logging_utility.warning(
+            logger.warning(
                 "SPECIAL_DB_URL is set inside a container — ignoring and "
                 "falling back to DATABASE_URL. SPECIAL_DB_URL is host-shell-only; "
                 "it should live in .env.migrations, not .env. "
@@ -116,6 +117,6 @@ def _wait_for_engine(engine_to_check, db_name, logger, retries=30, delay=3):
 def wait_for_databases():
     if not DATABASE_URL:
         raise ValueError("FATAL: DATABASE_URL environment variable is not set.")
-    _wait_for_engine(engine, "Main DB", logging_utility)
+    _wait_for_engine(engine, "Main DB", logger)
     if os.getenv("WAIT_FOR_SPECIAL_DB", "0") in ("1", "true", "True"):
-        _wait_for_engine(special_engine, "Special DB", logging_utility)
+        _wait_for_engine(special_engine, "Special DB", logger)

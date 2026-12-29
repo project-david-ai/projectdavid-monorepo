@@ -1421,7 +1421,7 @@ mutants:
     file: apps/core/src/api/entities_api/orchestration/mixins/coding_mixin.py
     edits:
       - find: "                        yield self._coding_frame(\n                            \"coding_output\", run_id, action_id, content=piece\n                        )\n"
-        replace: "                        LOG.info(\"CODING ▸ output %s\", piece)\n                        yield self._coding_frame(\n                            \"coding_output\", run_id, action_id, content=piece\n                        )\n"
+        replace: "                        logger.info(\"CODING ▸ output %s\", piece)\n                        yield self._coding_frame(\n                            \"coding_output\", run_id, action_id, content=piece\n                        )\n"
     tests: [test_coding_agent.py::test_the_record_of_a_call_keeps_its_facts_and_the_frames_reach_the_stream_only]
     rationale: A coding_output frame is logged as it is sent.
 
@@ -3359,8 +3359,8 @@ mutants:
     edits:
       - find: "        if minimal > budget:\n"
         replace: "        if False:\n"
-      - find: "        if cut is None:\n            LOG.warning(\n"
-        replace: "        if cut is None:\n            return conversation, size\n            LOG.warning(\n"
+      - find: "        if cut is None:\n            logger.warning(\n"
+        replace: "        if cut is None:\n            return conversation, size\n            logger.warning(\n"
     tests: [test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call]
     rationale: A context that cannot fit is sent over budget instead of ending the Run.
 
@@ -3659,7 +3659,7 @@ mutants:
     file: apps/core/src/api/entities_api/routers/openai_compat_router.py
     edits:
       - find: "        asked = parse_responses_request(await _read_body(request))\n"
-        replace: "        raw = await _read_body(request)\n        LOG.info(\"OPENAI_COMPAT body=%s\", raw[:4096])\n        asked = parse_responses_request(raw)\n"
+        replace: "        raw = await _read_body(request)\n        logger.info(\"OPENAI_COMPAT body=%s\", raw[:4096])\n        asked = parse_responses_request(raw)\n"
     tests: [test_openai_compat.py::test_the_responses_route_runs_nothing_and_stores_or_logs_no_text]
     rationale: A debugging line logs the Responses request body, so prompts, tool output and secrets in it reach the logs.
 
@@ -4388,8 +4388,8 @@ mutants:
     invariant: PI-21
     file: apps/core/src/api/entities_api/services/coding_frames.py
     edits:
-      - find: "            LOG.warning(\"CODING_FRAME_NOT_HELD run=%s frame=%s\", self.run_id, number)\n            return\n"
-        replace: "            LOG.warning(\"CODING_FRAME_NOT_HELD run=%s frame=%s\", self.run_id, number)\n            raise\n"
+      - find: "            logger.warning(\"CODING_FRAME_NOT_HELD run=%s frame=%s\", self.run_id, number)\n            return\n"
+        replace: "            logger.warning(\"CODING_FRAME_NOT_HELD run=%s frame=%s\", self.run_id, number)\n            raise\n"
     tests: [test_coding_agent.py::test_the_buffer_is_bounded_and_a_follower_is_told_what_it_lost]
     rationale: "A write to the buffer that fails stops the Run, which a lost connection to Redis would do to every Run that keeps running."
 

@@ -31,6 +31,8 @@ Config model:
     via --config-path. No late resolution — the DB row IS the execution plan.
 """
 
+import logging
+
 import json
 import os
 import queue
@@ -41,9 +43,12 @@ import threading
 import time
 
 import redis
-from projectdavid_common import UtilsInterface
 
-logging_utility = UtilsInterface.LoggingUtility()
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger(__name__)
 
 # ─── CONFIGURATION ──────────────────────────────────────────────────────────
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
@@ -149,7 +154,7 @@ def process_job(job_id: str, user_id: str):
         try:
             return _r.get(_cancel_key(job_id)) is not None
         except Exception as e:
-            logging_utility.warning(
+            logger.warning(
                 f"[{job_id}] Redis cancel check failed (will fall back to DB): {e}"
             )
             return False
@@ -161,7 +166,7 @@ def process_job(job_id: str, user_id: str):
             _job = _db.query(_TrainingJob).filter(_TrainingJob.id == job_id).first()
             return not _job or _job.status != _StatusEnum.in_progress
         except Exception as e:
-            logging_utility.warning(f"[{job_id}] DB cancel check failed: {e}")
+            logger.warning(f"[{job_id}] DB cancel check failed: {e}")
             return False
         finally:
             _db.close()
@@ -173,30 +178,30 @@ def process_job(job_id: str, user_id: str):
         try:
             pgid = _os.getpgid(process.pid)
             _os.killpg(pgid, signal.SIGTERM)
-            logging_utility.info(
+            logger.info(
                 f"[{job_id}] SIGTERM sent to process group {pgid}, "
                 f"waiting up to {SIGTERM_GRACE_SECONDS}s for graceful exit"
             )
         except ProcessLookupError:
-            logging_utility.info(f"[{job_id}] Process already exited before SIGTERM")
+            logger.info(f"[{job_id}] Process already exited before SIGTERM")
             return
         except Exception as e:
-            logging_utility.warning(f"[{job_id}] SIGTERM send failed: {e}")
+            logger.warning(f"[{job_id}] SIGTERM send failed: {e}")
 
         try:
             process.wait(timeout=SIGTERM_GRACE_SECONDS)
-            logging_utility.info(f"[{job_id}] Subprocess exited cleanly after SIGTERM")
+            logger.info(f"[{job_id}] Subprocess exited cleanly after SIGTERM")
         except _subprocess.TimeoutExpired:
-            logging_utility.warning(
+            logger.warning(
                 f"[{job_id}] SIGTERM grace period expired — escalating to SIGKILL"
             )
             try:
                 pgid = _os.getpgid(process.pid)
                 _os.killpg(pgid, signal.SIGKILL)
                 process.wait(timeout=5)
-                logging_utility.info(f"[{job_id}] Subprocess SIGKILLed")
+                logger.info(f"[{job_id}] Subprocess SIGKILLed")
             except Exception as e:
-                logging_utility.error(
+                logger.error(
                     f"[{job_id}] SIGKILL failed — subprocess may be orphaned: {e}"
                 )
 
@@ -206,12 +211,10 @@ def process_job(job_id: str, user_id: str):
             return True
         try:
             shutil.rmtree(output_path)
-            logging_utility.info(
-                f"[{job_id}] Deleted partial adapter output: {output_path}"
-            )
+            logger.info(f"[{job_id}] Deleted partial adapter output: {output_path}")
             return True
         except Exception as e:
-            logging_utility.warning(
+            logger.warning(
                 f"[{job_id}] Could not delete partial adapter {output_path}: {e}"
             )
             return False
@@ -235,11 +238,9 @@ def process_job(job_id: str, user_id: str):
                 **values,
             ):
                 _db.commit()
-                logging_utility.info(f"[{job_id}] Job finalized as CANCELLED")
+                logger.info(f"[{job_id}] Job finalized as CANCELLED")
         except Exception as e:
-            logging_utility.error(
-                f"[{job_id}] Failed to finalize cancelled status: {e}"
-            )
+            logger.error(f"[{job_id}] Failed to finalize cancelled status: {e}")
         finally:
             _db.close()
 
@@ -260,7 +261,7 @@ def process_job(job_id: str, user_id: str):
     try:
         job = db.query(_TrainingJob).filter(_TrainingJob.id == job_id).first()
         if not job:
-            logging_utility.warning(f"[{job_id}] Skipping — the job does not exist")
+            logger.warning(f"[{job_id}] Skipping — the job does not exist")
             return
         # The owner is the job row's, never the queue message's.
         owner_id = job.user_id
@@ -292,12 +293,12 @@ def process_job(job_id: str, user_id: str):
             output_path=model_rel_path,
         ):
             db.rollback()
-            logging_utility.info(f"[{job_id}] Skipping — the job is not queued")
+            logger.info(f"[{job_id}] Skipping — the job is not queued")
             _r.delete(_cancel_key(job_id))
             return
         db.commit()
         claimed = True
-        logging_utility.info(f"🚀 Node {_NODE_ID} claiming Training Job: {job_id}")
+        logger.info(f"🚀 Node {_NODE_ID} claiming Training Job: {job_id}")
         # The sweeper gives up a claimed job that stops beating (INV-TRN-06).
         heartbeat = _Heartbeat(
             _SessionLocal,
@@ -339,7 +340,7 @@ def process_job(job_id: str, user_id: str):
         # it without further resolution.
         resolved_config = dict(job.config or {})
         config_path = _write_training_config(job_id, resolved_config)
-        logging_utility.info(
+        logger.info(
             f"[{job_id}] Resolved training config written to {config_path} "
             f"(profile={resolved_config.get('_profile')}, "
             f"max_steps={resolved_config.get('max_steps')}, "
@@ -398,7 +399,7 @@ def process_job(job_id: str, user_id: str):
                         _job.updated_at = int(_time.time())
                         _db.commit()
                         write_counter["succeeded"] += 1
-                        logging_utility.info(
+                        logger.info(
                             f"[{job_id}] DB_WRITE_OK step={m.get('step')} "
                             f"elapsed={(_time.time() - t_start) * 1000:.1f}ms "
                             f"attempted={write_counter['attempted']} "
@@ -406,12 +407,12 @@ def process_job(job_id: str, user_id: str):
                         )
                     else:
                         write_counter["failed"] += 1
-                        logging_utility.warning(
+                        logger.warning(
                             f"[{job_id}] DB_WRITE_MISS — TrainingJob not found"
                         )
                 except Exception as write_err:
                     write_counter["failed"] += 1
-                    logging_utility.warning(
+                    logger.warning(
                         f"[{job_id}] DB_WRITE_FAIL step={m.get('step')} "
                         f"err={write_err}"
                     )
@@ -423,7 +424,7 @@ def process_job(job_id: str, user_id: str):
             target=_metrics_writer, daemon=True, name=f"metrics_writer_{job_id}"
         )
         writer_thread.start()
-        logging_utility.info(f"[{job_id}] Metrics writer thread started")
+        logger.info(f"[{job_id}] Metrics writer thread started")
 
         cancel_detected = False
         last_db_cancel_check = _time.time()
@@ -431,25 +432,25 @@ def process_job(job_id: str, user_id: str):
         try:
             for line in process.stdout:
                 line = line.strip()
-                logging_utility.info(f"[{job_id}] {line}")
+                logger.info(f"[{job_id}] {line}")
 
                 if line.startswith("PROGRESS:"):
                     try:
                         metrics = json.loads(line[9:])
                         metrics_queue.put(metrics)
-                        logging_utility.info(
+                        logger.info(
                             f"[{job_id}] QUEUED step={metrics.get('step')} "
                             f"qsize={metrics_queue.qsize()}"
                         )
                     except Exception as parse_err:
-                        logging_utility.warning(
+                        logger.warning(
                             f"[{job_id}] Failed to parse PROGRESS line: {parse_err}"
                         )
 
                 # Cancel check — fast path (Redis) + periodic slow path (DB)
                 if _is_cancel_requested(job_id):
                     cancel_detected = True
-                    logging_utility.info(f"[{job_id}] Cancel signal detected via Redis")
+                    logger.info(f"[{job_id}] Cancel signal detected via Redis")
                     break
 
                 now = _time.time()
@@ -457,13 +458,13 @@ def process_job(job_id: str, user_id: str):
                     last_db_cancel_check = now
                     if _db_confirms_cancel(job_id):
                         cancel_detected = True
-                        logging_utility.info(
+                        logger.info(
                             f"[{job_id}] Cancel signal detected via DB backstop"
                         )
                         break
 
         finally:
-            logging_utility.info(
+            logger.info(
                 f"[{job_id}] Stopping metrics writer — "
                 f"attempted={write_counter['attempted']} "
                 f"succeeded={write_counter['succeeded']} "
@@ -472,7 +473,7 @@ def process_job(job_id: str, user_id: str):
             )
             writer_stop.set()
             writer_thread.join(timeout=10)
-            logging_utility.info(
+            logger.info(
                 f"[{job_id}] Metrics writer stopped — "
                 f"final attempted={write_counter['attempted']} "
                 f"succeeded={write_counter['succeeded']} "
@@ -481,7 +482,7 @@ def process_job(job_id: str, user_id: str):
 
         # Cancel path
         if cancel_detected:
-            logging_utility.info(f"[{job_id}] Cancelling subprocess")
+            logger.info(f"[{job_id}] Cancelling subprocess")
             _terminate_subprocess(process, job_id)
             _finalize_cancelled(
                 job_id, _cleanup_partial_artifact(full_output_path, job_id)
@@ -493,7 +494,7 @@ def process_job(job_id: str, user_id: str):
 
         # Late-cancel race check
         if _db_confirms_cancel(job_id):
-            logging_utility.info(
+            logger.info(
                 f"[{job_id}] Late cancel detected post-subprocess — "
                 f"discarding artifact"
             )
@@ -547,10 +548,10 @@ def process_job(job_id: str, user_id: str):
             )
         )
         db.commit()
-        logging_utility.info(f"✨ Job {job_id} finalized successfully.")
+        logger.info(f"✨ Job {job_id} finalized successfully.")
 
     except Exception as e:
-        logging_utility.error("❌ Training Failure (%s): %s", job_id, e, exc_info=True)
+        logger.error("❌ Training Failure (%s): %s", job_id, e, exc_info=True)
         db.rollback()
         cleaned = _cleanup_partial_artifact(full_output_path, job_id)
         if claimed:
@@ -577,9 +578,7 @@ def process_job(job_id: str, user_id: str):
         # per job and a valuable audit artefact. LOCAL_SCRATCH is ephemeral
         # container storage, so it naturally clears on container restart.
         if config_path:
-            logging_utility.info(
-                f"[{job_id}] Training config retained at {config_path}"
-            )
+            logger.info(f"[{job_id}] Training config retained at {config_path}")
         db.close()
 
 
@@ -600,7 +599,7 @@ def remove_left_copies() -> None:
 def main():
     remove_left_copies()
     r = get_redis()
-    logging_utility.info(
+    logger.info(
         f"👷 Training Worker {NODE_ID} listening for jobs on queue: {QUEUE_NAME}"
     )
 
@@ -618,13 +617,11 @@ def main():
 
                 job_id = payload["job_id"]
                 user_id = payload["user_id"]
-                logging_utility.info(
-                    f"📬 Processing training job {job_id} on node {NODE_ID}"
-                )
+                logger.info(f"📬 Processing training job {job_id} on node {NODE_ID}")
                 process_job(job_id, user_id)
 
         except Exception as e:
-            logging_utility.error(f"Critical Loop Error: {e}")
+            logger.error(f"Critical Loop Error: {e}")
             time.sleep(5)
 
 

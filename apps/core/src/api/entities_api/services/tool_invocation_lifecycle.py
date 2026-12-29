@@ -9,6 +9,7 @@ or the release. What a dead process or a failed request left open is finished la
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any, Callable, Coroutine, Optional
 
 from anyio import CancelScope
@@ -18,11 +19,10 @@ from src.api.entities_api.clients.platform_tool_billing_bridge import (
     PlatformToolBillingBridge,
     ToolAdmissionReceipt,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import create_account_task
 from src.api.entities_api.services.tool_invocation_service import ToolInvocationService
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 def _write(method: str, /, sessions: Optional[Callable] = None, **values: Any) -> None:
@@ -54,7 +54,7 @@ async def confirm(
         else:
             await bridge.reject(core_user_id=owner_user_id, attempt_id=attempt_id)
     except Exception as exc:
-        LOG.error(
+        logger.error(
             "platform tool billing %s failed attempt=%s (%s)",
             action,
             attempt_id,

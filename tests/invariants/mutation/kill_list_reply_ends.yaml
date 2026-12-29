@@ -995,8 +995,8 @@ mutants:
     invariant: INV-RUN-10
     file: apps/core/src/api/entities_api/clients/vllm_raw_stream.py
     edits:
-      - find: "            LOG.error(\"VLLMRawStream ▸ %s: %s\", type(exc).__name__, exc)\n            raise\n"
-        replace: "            LOG.error(\"VLLMRawStream ▸ %s: %s\", type(exc).__name__, exc)\n"
+      - find: "            logger.error(\"VLLMRawStream ▸ %s: %s\", type(exc).__name__, exc)\n            raise\n"
+        replace: "            logger.error(\"VLLMRawStream ▸ %s: %s\", type(exc).__name__, exc)\n"
     tests:
       - "test_coding_reply_ends.py::test_a_run_whose_model_call_failed_is_never_completed[vllm-the connection breaks off]"
     rationale: "A connection to the vLLM server that broke off is the end of the answer."
@@ -1048,8 +1048,8 @@ mutants:
     invariant: INV-RUN-11
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
     edits:
-      - find: "            LOG.info(\"Inference context: %d messages\", len(ctx))\n"
-        replace: "            LOG.info(\"Inference context: %s\", json.dumps(ctx))\n"
+      - find: "            logger.info(\"Inference context: %d messages\", len(ctx))\n"
+        replace: "            logger.info(\"Inference context: %s\", json.dumps(ctx))\n"
     tests:
       - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_a_chat[ollama]"
       - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told[ollama]"
@@ -1059,8 +1059,8 @@ mutants:
     invariant: INV-RUN-11
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py
     edits:
-      - find: "            LOG.info(\"Inference context: %d messages\", len(ctx))\n"
-        replace: "            LOG.info(\"Inference context: %s\", json.dumps(ctx))\n"
+      - find: "            logger.info(\"Inference context: %d messages\", len(ctx))\n"
+        replace: "            logger.info(\"Inference context: %s\", json.dumps(ctx))\n"
     tests:
       - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_a_chat[servicenow]"
       - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told[servicenow]"
@@ -1070,8 +1070,8 @@ mutants:
     invariant: INV-RUN-11
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
     edits:
-      - find: "                    LOG.warning(\"Failed to parse decision buffer\")\n"
-        replace: "                    LOG.warning(\"Failed to parse decision buffer: %s\", decision_buffer[:50])\n"
+      - find: "                    logger.warning(\"Failed to parse decision buffer\")\n"
+        replace: "                    logger.warning(\"Failed to parse decision buffer: %s\", decision_buffer[:50])\n"
     tests:
       - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_a_chat[ollama]"
       - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told[ollama]"
@@ -1081,8 +1081,8 @@ mutants:
     invariant: INV-RUN-11
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
     edits:
-      - find: "                    LOG.warning(\"Failed to parse decision buffer\")\n"
-        replace: "                    LOG.warning(\"Failed to parse decision buffer: %s\", decision_buffer[:50])\n"
+      - find: "                    logger.warning(\"Failed to parse decision buffer\")\n"
+        replace: "                    logger.warning(\"Failed to parse decision buffer: %s\", decision_buffer[:50])\n"
     tests:
       - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told[vllm]"
     rationale: "The start of a decision record that vLLM's worker could not read stands in the log."
@@ -1092,7 +1092,7 @@ mutants:
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
       - find: "                                        len(xml_tool_buffer),\n"
-        replace: "                                        len(LOG.info(xml_tool_buffer) or xml_tool_buffer),\n"
+        replace: "                                        len(logger.info(xml_tool_buffer) or xml_tool_buffer),\n"
     tests:
       - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told[vllm]"
     rationale: "A call whose JSON is broken stands in the log, with the command or the file that it would have written."
@@ -1102,7 +1102,7 @@ mutants:
     file: apps/core/src/api/entities_api/clients/ollama_client.py
     edits:
       - find: "                        len(raw_line),\n"
-        replace: "                        len(LOG.info(raw_line) or raw_line),\n"
+        replace: "                        len(logger.info(raw_line) or raw_line),\n"
     tests:
       - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told[ollama]"
     rationale: "A line of the stream that is no JSON stands in the log, with what the model said in it."
@@ -1161,8 +1161,8 @@ mutants:
     invariant: INV-RUN-11
     file: apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py
     edits:
-      - find: "                    logging_utility.error(\"Execution Error: %s\", kind[:80])\n"
-        replace: "                    logging_utility.error(\"Execution Error: %s\", error)\n"
+      - find: "                    logger.error(\"Execution Error: %s\", kind[:80])\n"
+        replace: "                    logger.error(\"Execution Error: %s\", error)\n"
     tests:
       - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_runs_commands_are_and_print
     rationale: "What the sandbox quotes of the code that it refused stands in the log."
@@ -1172,7 +1172,7 @@ mutants:
     file: apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py
     edits:
       - find: "                                    len(clean_content),\n"
-        replace: "                                    len(LOG.info(clean_content) or clean_content),\n"
+        replace: "                                    len(logger.info(clean_content) or clean_content),\n"
     tests:
       - test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_the_interpreter_says_of_a_failure
     rationale: "What the interpreter's code printed as its error stands in the log."
@@ -1201,8 +1201,8 @@ mutants:
     invariant: INV-RUN-11
     file: apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py
     edits:
-      - find: "        LOG.info(\"[FILE_DEBUG] Shell harvest queue: %d file(s)\", len(harvested_files))\n"
-        replace: "        LOG.info(\"[FILE_DEBUG] Shell harvest queue: %s\", harvested_files)\n"
+      - find: "        logger.info(\n            \"[FILE_DEBUG] Shell harvest queue: %d file(s)\", len(harvested_files)\n        )\n"
+        replace: "        logger.info(\"[FILE_DEBUG] Shell harvest queue: %s\", harvested_files)\n"
     tests:
       - "test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote[computer-done]"
     rationale: "What the sandbox announced stands in the log, and the name of the file is in it."
@@ -1221,8 +1221,8 @@ mutants:
     invariant: INV-RUN-11
     file: apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py
     edits:
-      - find: "            logging_utility.error(\"StreamOutput Bridge Error: %s\", type(e).__name__)\n"
-        replace: "            logging_utility.error(\"StreamOutput Bridge Error: %s\", e)\n"
+      - find: "            logger.error(\"StreamOutput Bridge Error: %s\", type(e).__name__)\n"
+        replace: "            logger.error(\"StreamOutput Bridge Error: %s\", e)\n"
     tests:
       - "test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote[code_interpreter-refused]"
     rationale: "The code that the sandbox refused stands in the log when the interpreter's client gives up."

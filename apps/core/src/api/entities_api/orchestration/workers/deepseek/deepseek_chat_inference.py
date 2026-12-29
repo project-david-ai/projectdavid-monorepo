@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -8,7 +9,6 @@ from typing import Any, AsyncGenerator, Generator, Optional
 
 from dotenv import load_dotenv
 from projectdavid_common import ValidationInterface
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
 from src.api.entities_api.clients.async_to_sync import async_to_sync_stream
 from src.api.entities_api.dependencies import get_redis
@@ -32,7 +32,7 @@ from src.api.entities_api.orchestration.workers.deepseek.deepseek_async_client i
 from src.api.entities_api.utilities.safe_errors import STREAM_FAILED
 
 load_dotenv()
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class _ProviderMixins(
@@ -76,7 +76,7 @@ class DeepSeekChatInference(_ProviderMixins, OrchestratorCore):
         self.max_context_window = extra.get("max_context_window", 128000)
         self.threshold_percentage = extra.get("threshold_percentage", 0.8)
         self.setup_services()
-        LOG.debug(
+        logger.debug(
             "DeepSeekChatInference ready (assistant=%s)", assistant_id or "<lazy>"
         )
 
@@ -283,7 +283,7 @@ class DeepSeekChatInference(_ProviderMixins, OrchestratorCore):
                 ):
                     yield from _flush_fc()
         except Exception as exc:
-            LOG.error("[%s] DeepSeek SDK error: %s", run_id, exc, exc_info=True)
+            logger.error("[%s] DeepSeek SDK error: %s", run_id, exc, exc_info=True)
             err = {"type": "error", "content": STREAM_FAILED}
             if p := self._filter_fc(json.dumps(err)):
                 yield p
@@ -456,7 +456,7 @@ class DeepSeekChatInference(_ProviderMixins, OrchestratorCore):
             try:
                 await client.aclose()
             except Exception:
-                LOG.warning("DeepSeek client cleanup failed")
+                logger.warning("DeepSeek client cleanup failed")
 
     def process_conversation(
         self,

@@ -1,15 +1,15 @@
+import logging
+
 # Not routed since 2026-12-26: DeepSeek's own API is not served (services/unserved_models.py,
 # spec 005 T066). The worker it dispatches to cannot be built.
 from typing import Any, AsyncGenerator, Generator, Optional, Type
-
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
 from src.api.entities_api.orchestration.engine.inference_arbiter import InferenceArbiter
 from src.api.entities_api.orchestration.workers.deepseek.deepseek_chat_inference import (
     DeepSeekChatInference,
 )
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class DeepseekHandler:
@@ -30,7 +30,7 @@ class DeepseekHandler:
         self._sorted_sub_routes = sorted(
             self.SUBMODEL_CLASS_MAP.keys(), key=len, reverse=True
         )
-        LOG.info("HyperbolicHandler dispatcher initialized.")
+        logger.info("HyperbolicHandler dispatcher initialized.")
 
     def _get_specific_handler_instance(self, unified_model_id: str) -> Any:
         prefix = "deepseek-ai/"
@@ -40,30 +40,30 @@ class DeepseekHandler:
             else unified_model_id.lower()
         )
         if not unified_model_id.lower().startswith(prefix):
-            LOG.warning(
+            logger.warning(
                 f"Model ID '{unified_model_id}' did not start with expected prefix '{prefix}'."
             )
         SpecificHandlerClass = None
         for route_key, handler_cls in self.SUBMODEL_CLASS_MAP.items():
             route_key_lc = route_key.lower()
             if route_key_lc.endswith("/") and sub_model_id.startswith(route_key_lc):
-                LOG.debug(f"Matched prefix route: '{route_key}'")
+                logger.debug(f"Matched prefix route: '{route_key}'")
                 SpecificHandlerClass = handler_cls
                 break
             elif not route_key_lc.endswith("/") and route_key_lc in sub_model_id:
-                LOG.debug(f"Matched substring route: '{route_key}'")
+                logger.debug(f"Matched substring route: '{route_key}'")
                 SpecificHandlerClass = handler_cls
                 break
         if not SpecificHandlerClass:
-            LOG.error(
+            logger.error(
                 f"No handler found for model ID '{sub_model_id}' (original: '{unified_model_id}')"
             )
             raise ValueError(f"Unsupported DeepSeek model: {unified_model_id}")
-        LOG.debug(f"Dispatching to: {SpecificHandlerClass.__name__}")
+        logger.debug(f"Dispatching to: {SpecificHandlerClass.__name__}")
         try:
             return self.arbiter.get_provider_instance(SpecificHandlerClass)
         except Exception as e:
-            LOG.error(
+            logger.error(
                 f"Failed to obtain handler instance: {SpecificHandlerClass.__name__}",
                 exc_info=True,
             )
@@ -113,7 +113,7 @@ class DeepseekHandler:
                 "DeepSeek Flash requires the asynchronous chat-only path"
             )
 
-        LOG.debug(f"Dispatching stream for: {model}")
+        logger.debug(f"Dispatching stream for: {model}")
         handler = self._get_specific_handler_instance(model)
         yield from handler.stream(
             thread_id=thread_id,
@@ -129,7 +129,7 @@ class DeepseekHandler:
     def process_tool_calls(
         self, thread_id, run_id, assistant_id, model=None, api_key=None
     ) -> Generator[str, None, None]:
-        LOG.debug(f"Dispatching process_tool_calls for: {model}")
+        logger.debug(f"Dispatching process_tool_calls for: {model}")
         handler = self._get_specific_handler_instance(model)
         yield from handler.process_tool_calls(
             thread_id=thread_id,

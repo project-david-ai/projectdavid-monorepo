@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import logging
 import os
 from datetime import datetime
 from urllib.parse import quote, urlencode
@@ -16,7 +17,6 @@ from fastapi import (
     status,
 )
 from fastapi.responses import StreamingResponse
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import FileDeleteResponse, FileResponse
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
@@ -46,7 +46,7 @@ from src.api.entities_api.services.request_activity import track_authenticated_r
 
 load_dotenv()
 router = APIRouter()
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 # The longest lifetime a signed download link may be given: one day. A link is a bearer
 # credential, so a leaked one must not stay valid for years (PI-10). The services package
@@ -110,14 +110,14 @@ def download_file(
     db: Session = Depends(get_db),
 ):
     if datetime.utcnow().timestamp() > expires:
-        logging_utility.warning(f"Download URL expired for file_id: {file_id}")
+        logger.warning(f"Download URL expired for file_id: {file_id}")
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Signed URL expired")
 
     if not _verify_sig(file_id, expires, signature, use_real_filename):
-        logging_utility.warning(f"Invalid signature for file_id: {file_id}")
+        logger.warning(f"Invalid signature for file_id: {file_id}")
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid signature")
 
-    logging_utility.info(f"Signature OK, proceeding to stream file_id: {file_id}")
+    logger.info(f"Signature OK, proceeding to stream file_id: {file_id}")
 
     # A link minted before a soft deletion must stop working with it (INV-KNW-02).
     file_record = (
@@ -177,7 +177,7 @@ def upload_file_endpoint(
 ) -> FileResponse:
     user_id = auth_key.user_id
 
-    logging_utility.info(
+    logger.info(
         "User %s uploading %s (%s)",
         user_id,
         file.filename,
@@ -366,7 +366,7 @@ def retrieve_file_metadata(
 ):
     user_id = auth_key.user_id
 
-    logging_utility.info(
+    logger.info(
         "User %s reading metadata for %s",
         user_id,
         file_id,
@@ -403,7 +403,7 @@ def delete_file_endpoint(
 ):
     user_id = auth_key.user_id
 
-    logging_utility.info(
+    logger.info(
         "User %s hard-deleting %s",
         user_id,
         file_id,
@@ -425,7 +425,7 @@ def delete_file_endpoint(
         raise
     except Exception as exc:
         db.rollback()
-        logging_utility.error(
+        logger.error(
             "Source deletion incomplete for %s: %s", file_id, type(exc).__name__
         )
         raise HTTPException(
@@ -457,7 +457,7 @@ def soft_delete_file_endpoint(
 ):
     user_id = auth_key.user_id
 
-    logging_utility.info(
+    logger.info(
         "User %s soft-deleting %s",
         user_id,
         file_id,
@@ -530,7 +530,7 @@ def generate_signed_url(
         )
 
     url = _build_signed_url(file_id, expires_in, use_real_filename)
-    logging_utility.info("User %s generated signed URL for %s", user_id, file_id)
+    logger.info("User %s generated signed URL for %s", user_id, file_id)
     return {"signed_url": url}
 
 
@@ -590,7 +590,7 @@ def get_file_as_base64(
 ):
     user_id = auth_key.user_id
 
-    logging_utility.info(
+    logger.info(
         "User %s requesting base64 for %s",
         user_id,
         file_id,
@@ -629,7 +629,7 @@ def _verify_sig(
     secret = os.getenv("SIGNED_URL_SECRET", "")
 
     if not secret:
-        logging_utility.critical("SIGNED_URL_SECRET is not configured!")
+        logger.critical("SIGNED_URL_SECRET is not configured!")
         return False
 
     payload = f"{file_id}:{exp}:{str(real_name).lower()}"

@@ -18,11 +18,9 @@ from src.api.entities_api.constants.assistant import (
     WEB_SEARCH_PRESENTATION_FOLLOW_UP_INSTRUCTIONS,
 )
 from src.api.entities_api.constants.platform import ERROR_NO_CONTENT
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.safe_errors import TOOL_FAILED, public_text
 
-LOG = LoggingUtility()
 logger = logging.getLogger(__name__)
 
 
@@ -119,7 +117,7 @@ class PlatformToolHandlersMixin:
                 action=action,
             )
         except Exception as exc:
-            LOG.error("web_search handler failed: %s", exc, exc_info=True)
+            logger.error("web_search handler failed: %s", exc, exc_info=True)
             await self._submit_platform_tool_output(
                 thread_id=thread_id,
                 assistant_id=assistant_id,
@@ -142,7 +140,7 @@ class PlatformToolHandlersMixin:
             parsed = json.loads(output)
             output_text = parsed.get("result", {}).get("output", str(output))
         except Exception as exc:
-            LOG.error("code_interpreter output malformed: %s", exc, exc_info=True)
+            logger.error("code_interpreter output malformed: %s", exc, exc_info=True)
             output_text = f"ERROR: {public_text(exc, TOOL_FAILED)}"
 
         await self._submit_platform_tool_output(
@@ -209,7 +207,7 @@ class PlatformToolHandlersMixin:
             decision=decision,
         )
 
-        LOG.debug(
+        logger.debug(
             "Action %s created for %s", getattr(action, "id", "unknown"), tool_name
         )
 
@@ -220,7 +218,7 @@ class PlatformToolHandlersMixin:
                 platform.call_function, tool_name, arguments
             )
         except Exception as e:
-            LOG.error(f"PLATFORM-HANDLER ▸ Platform service call failed: {e}")
+            logger.error(f"PLATFORM-HANDLER ▸ Platform service call failed: {e}")
             result = f"CRITICAL ERROR: Platform service failed to execute {tool_name}"
 
         # 4. Route to per-tool handler
@@ -248,4 +246,4 @@ class PlatformToolHandlersMixin:
                 action=action,
             )
 
-        LOG.debug("Platform-tool %s finished for run %s", tool_name, run_id)
+        logger.debug("Platform-tool %s finished for run %s", tool_name, run_id)

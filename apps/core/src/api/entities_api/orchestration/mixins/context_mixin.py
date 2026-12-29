@@ -1,5 +1,6 @@
 # src/api/entities_api/orchestration/mixins/context_mixin.py
 import json
+import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -25,11 +26,10 @@ from src.api.entities_api.platform_tools.definitions.record_tool_decision import
     record_tool_decision,
 )
 from src.api.entities_api.services import agent_memory, coding_tool
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.tool_exchanges import complete_tool_exchanges
 from src.api.entities_api.utilities.safe_errors import SafeError
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class ContextMixin:
@@ -140,7 +140,9 @@ class ContextMixin:
                 )
             return notes or "No shared research notes were recorded."
         except Exception:
-            LOG.warning("RESEARCH_BUDGET ▸ shared notes unavailable during synthesis")
+            logger.warning(
+                "RESEARCH_BUDGET ▸ shared notes unavailable during synthesis"
+            )
             return "Shared research notes unavailable; use the evidence in conversation history."
 
     @property
@@ -262,7 +264,7 @@ class ContextMixin:
             else:
                 resolved_user_tools.append(tool)
 
-        LOG.debug(
+        logger.debug(
             "RESOLVED TOOLS: %s", json.dumps(resolved_platform_tools, default=str)
         )
 
@@ -787,7 +789,7 @@ class ContextMixin:
             )
             if self._research_budget["closed"]:
                 self._research_force_synthesis = True
-                LOG.info(
+                logger.info(
                     "RESEARCH_BUDGET ▸ closed role=%s run=%s reason=%s",
                     self._research_output_role,
                     self._active_run_id,
@@ -812,7 +814,7 @@ class ContextMixin:
                 self, "_core_owns_research_output", False
             ) and not synthesis_state.get("evidence"):
                 raise SafeError("Research has no successfully retrieved sources")
-            LOG.info(
+            logger.info(
                 "RESEARCH_BUDGET ▸ synthesis role=%s turn=%s run=%s",
                 "supervisor" if deep_research else "worker",
                 self._research_turn_number,
@@ -956,11 +958,11 @@ class ContextMixin:
                 thread_id, strict_images=True, expected_owner_id=owner_id
             )
         elif force_refresh:
-            LOG.debug(f"[CTX-REFRESH] Force Refresh Active for {thread_id}")
+            logger.debug(f"[CTX-REFRESH] Force Refresh Active for {thread_id}")
             try:
                 lean_hist = await self._native_exec.get_raw_messages(thread_id)
             except Exception as e:
-                LOG.warning(
+                logger.warning(
                     "[CTX-REFRESH] get_raw_messages failed for %s: %s. "
                     "Returning empty history.",
                     thread_id,
@@ -973,14 +975,14 @@ class ContextMixin:
 
         else:
             msgs = self.message_cache.get_history_sync(thread_id)
-            LOG.debug(f"[CTX-CACHE] Redis hit for {thread_id}")
+            logger.debug(f"[CTX-CACHE] Redis hit for {thread_id}")
 
         # 3. Hydrate images just-in-time  ← THE ONLY CHANGE
         #    If any message has unresolved file_id refs, bypass hydrate_messages
         #    and use get_formatted_messages (proven working path via DB).
         #    Text-only threads skip the DB query entirely — zero extra cost.
         if not managed_vision and any(msg.get("attachments") for msg in msgs):
-            LOG.debug(
+            logger.debug(
                 "[CTX] Attachments detected — using get_formatted_messages for hydration."
             )
             if getattr(self, "MANAGED_BEDROCK", False) is True:
@@ -1045,7 +1047,7 @@ class ContextMixin:
         # and providers refuse a history with such a call: each gets one (PI-19).
         normalized = complete_tool_exchanges(self._normalize_roles(full_context))
 
-        LOG.info(f"=== OUTBOUND CONTEXT (Size: {len(normalized)}) ===")
+        logger.info(f"=== OUTBOUND CONTEXT (Size: {len(normalized)}) ===")
 
         # Legacy truncation counts text only and may cut through a tool
         # exchange. Managed vision instead keeps the full context and lets
@@ -1100,7 +1102,7 @@ class ContextMixin:
                             system_text or "You are a helpful assistant."
                         )
                 except Exception as e:
-                    LOG.error(f"[CTX-MIXIN] Failed tool extraction: {e}")
+                    logger.error(f"[CTX-MIXIN] Failed tool extraction: {e}")
 
             if role == "tool" and not isinstance(content, str):
                 new_msg["content"] = json.dumps(content)

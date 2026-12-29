@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 from pathlib import Path
 
@@ -30,7 +31,6 @@ from sandbox.services.core_artifacts import (
     from_the_api,
     verify_pending_erasure,
 )
-from sandbox.services.logging_service import LoggingUtility
 from sandbox.services.room_manager import RoomManager
 from sandbox.services.run_workspaces import workspace_lock
 from sandbox.services.shell_session import PersistentShellSession
@@ -38,7 +38,7 @@ from sandbox.services.shell_session import PersistentShellSession
 # Load environment variables
 load_dotenv()
 
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 v1_router = APIRouter()
 room_manager = RoomManager()
 CODE_EXECUTION_SUBPROTOCOL = "projectdavid.code.v2"
@@ -55,7 +55,7 @@ async def validate_token(
     try:
         return await admit_session(token, mode=mode, room=room, role=role)
     except Exception:
-        logging_utility.warning("Sandbox admission rejected or unavailable")
+        logger.warning("Sandbox admission rejected or unavailable")
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return None
 
@@ -82,7 +82,7 @@ async def websocket_execute(
     try:
         admission = await admit_session_context(token, mode="execute")
     except Exception:
-        logging_utility.warning("Sandbox admission rejected or unavailable")
+        logger.warning("Sandbox admission rejected or unavailable")
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
     user_id = admission.owner_id
@@ -91,7 +91,7 @@ async def websocket_execute(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    logging_utility.info(f"Execution connection established for User: {user_id}")
+    logger.info(f"Execution connection established for User: {user_id}")
     most = owner_limits.executions_per_owner()
     with owner_limits.held.one("execution", user_id, most) as within:
         if not within:
@@ -112,7 +112,7 @@ async def _turn_away(websocket, *messages: dict) -> None:
             websocket.close(code=status.WS_1013_TRY_AGAIN_LATER), REFUSAL_SECONDS
         )
     except Exception:
-        logging_utility.warning("A refused sandbox client did not take the answer.")
+        logger.warning("A refused sandbox client did not take the answer.")
 
 
 async def _serve_execution(websocket, token, admission, framed_stdout: bool) -> None:
@@ -184,9 +184,9 @@ async def _serve_execution(websocket, token, admission, framed_stdout: bool) -> 
         await websocket.send_json({"error": f"Missing required field: {str(e)}"})
         await websocket.close(code=1003)
     except WebSocketDisconnect:
-        logging_utility.info(f"Client {user_id} disconnected")
+        logger.info(f"Client {user_id} disconnected")
     except Exception as e:
-        logging_utility.error(f"Unexpected error: {str(e)}")
+        logger.error(f"Unexpected error: {str(e)}")
         await websocket.send_json({"error": "Internal server error"})
         await websocket.close(code=1011)
 
@@ -218,7 +218,7 @@ async def websocket_endpoint(
 
     # 3. Handle Frontend UI (Viewer)
     if role == "viewer":
-        logging_utility.info(f"Viewer UI connected to Room: {room}")
+        logger.info(f"Viewer UI connected to Room: {room}")
         await room_manager.connect(room, websocket, user_id, viewer=True)
         try:
             # Keep the connection alive and listen for the client disconnecting
@@ -228,11 +228,11 @@ async def websocket_endpoint(
             pass
         finally:
             await room_manager.disconnect(room, websocket)
-            logging_utility.info(f"Viewer UI disconnected from Room: {room}")
+            logger.info(f"Viewer UI disconnected from Room: {room}")
         return
 
     # 4. Handle AI SDK (Executor)
-    logging_utility.info(f"Shell session started for User: {user_id} in Room: {room}")
+    logger.info(f"Shell session started for User: {user_id} in Room: {room}")
     most = owner_limits.shells_per_owner()
     with owner_limits.held.one("shell", user_id, most) as within:
         if not within:

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import logging
 import time
 from dataclasses import replace
 from typing import Any, Dict, List, Mapping, Optional, Tuple
@@ -41,12 +42,11 @@ from src.api.entities_api.services import (
     coding_tasks,
     coding_tool,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
 from src.api.entities_api.utilities.conversation_truncator import ConversationTruncator
 from src.api.entities_api.utilities.safe_errors import ContextWindowExceeded
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 def _now_us() -> int:
@@ -210,7 +210,7 @@ class CondensationMixin:
         if minimal > budget:
             # Even the system message, the task, the request and the newest exchange do not
             # fit: no call is sent, and the engine ends the Run (INV-COD-13).
-            LOG.warning(
+            logger.warning(
                 "CONDENSATION ▸ [Run: %s] context exhausted: budget=%d minimal=%d",
                 run_id,
                 budget,
@@ -243,7 +243,7 @@ class CondensationMixin:
         outcome.size_after = size
         self._condensation_outcome = outcome
         if outcome.steps:
-            LOG.info(
+            logger.info(
                 "CONDENSATION ▸ [Run: %s] %s budget=%d before=%d after=%d",
                 run_id,
                 "+".join(outcome.steps),
@@ -376,7 +376,7 @@ class CondensationMixin:
         # 3. The oldest whole exchanges after the head are left out.
         cut = conversation.truncation(system, aim - delta, budget - delta)
         if cut is None:
-            LOG.warning(
+            logger.warning(
                 "CONDENSATION ▸ [Run: %s] context exhausted after condensation: "
                 "budget=%d size=%d",
                 getattr(self, "_active_run_id", None),
@@ -427,7 +427,7 @@ class CondensationMixin:
         """
         self._lost_replies = getattr(self, "_lost_replies", 0) + 1
         self._condensation_failed = condensation.SUMMARY_TRIES
-        LOG.warning(
+        logger.warning(
             "CONDENSATION ▸ [Run: %s] a summary was paid for and is of no use: %s",
             getattr(self, "_active_run_id", None),
             why,
@@ -476,7 +476,7 @@ class CondensationMixin:
             if isinstance(exc, BrokenAnswer):
                 self._summary_is_lost("it is not whole")
                 return None
-            LOG.warning(
+            logger.warning(
                 "CONDENSATION ▸ [Run: %s] the summary call failed: %s",
                 run_id,
                 type(exc).__name__,

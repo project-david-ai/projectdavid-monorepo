@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 import time
 from contextlib import asynccontextmanager
@@ -9,7 +10,6 @@ from anyio import CancelScope, Event, Lock, create_task_group, sleep
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 from projectdavid_common import ValidationInterface
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from redis import Redis
 
@@ -63,7 +63,7 @@ from src.api.entities_api.utilities.safe_errors import (
 )
 
 router = APIRouter()
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -341,12 +341,10 @@ try:
     def _frame_chunk(chunk, run_id: str) -> str:
         return _rs_frame(chunk, run_id)
 
-    logging_utility.info(
-        "inference_router: Rust SSE framer active (delta_normalizer_rs)"
-    )
+    logger.info("inference_router: Rust SSE framer active (delta_normalizer_rs)")
 
 except ImportError:
-    logging_utility.warning(
+    logger.warning(
         "inference_router: Rust SSE framer not available — using pure Python fallback. "
         "Build with: cd rust/delta_normalizer && maturin develop --release"
     )
@@ -385,7 +383,7 @@ async def completions(
             provider_key_id=stream_request.provider_key_id,
             raw_api_key=stream_request.api_key,
         )
-        logging_utility.info(
+        logger.info(
             "Stateless completion called — model: %s, stream: false",
             stream_request.model,
         )
@@ -428,7 +426,7 @@ async def completions(
             }
         )
 
-    logging_utility.info(
+    logger.info(
         "Completions endpoint called — model: %s, run: %s, stream: %s",
         stream_request.model,
         stream_request.run_id,
@@ -522,7 +520,7 @@ async def completions(
                 )
 
             execution_options["max_turns"] = max_turns
-            logging_utility.info(
+            logger.info(
                 "RESEARCH WORKER BUDGET run=%s model=%s max_turns=%s",
                 run.id,
                 stream_request.model,
@@ -569,7 +567,7 @@ async def completions(
     except HTTPException:
         raise
     except Exception as e:
-        logging_utility.error(f"Ownership check failed: {e}", exc_info=True)
+        logger.error(f"Ownership check failed: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Ownership verification failed.")
 
     # Resolve credentials only AFTER authentication and Run ownership checks.
@@ -593,7 +591,7 @@ async def completions(
             model_id=effective_model
         )
     except ValueError as e:
-        logging_utility.warning("Invalid inference model for provider routing: %s", e)
+        logger.warning("Invalid inference model for provider routing: %s", e)
         raise HTTPException(status_code=422, detail=str(e)) from e
     except Exception as e:
         raise internal_error(
@@ -693,9 +691,7 @@ async def completions(
                 async with _closing_execution(execution):
                     async for chunk in execution:
                         if is_untrusted_media_frame(chunk):
-                            logging_utility.warning(
-                                "Discarding untrusted web_media frame"
-                            )
+                            logger.warning("Discarding untrusted web_media frame")
                             continue
                         yield chunk
         finally:
@@ -739,18 +735,14 @@ async def completions(
 
             except Exception as e:
                 error_occurred = True
-                logging_utility.error(
-                    "[%s] Stream loop error: %s", run_id, e, exc_info=True
-                )
+                logger.error("[%s] Stream loop error: %s", run_id, e, exc_info=True)
                 yield _frame_chunk(
                     {"type": "error", "run_id": run_id, "message": STREAM_FAILED},
                     run_id,
                 )
             finally:
                 elapsed = time.time() - start_time
-                logging_utility.info(
-                    f"Stream finished: {chunk_count} chunks in {elapsed:.2f}s"
-                )
+                logger.info(f"Stream finished: {chunk_count} chunks in {elapsed:.2f}s")
 
         body = stream_generator()
         if stream_request.keep_running:
@@ -826,15 +818,13 @@ async def completions(
                         or "Unknown error"
                     )
                     error_code = parsed.get("code")
-                    logging_utility.error(
+                    logger.error(
                         f"[{run_id}] Buffered mode — error chunk received: {error_message}"
                     )
                     break
 
                 else:
-                    logging_utility.info(
-                        f"[{run_id}] Buffered side-effect: type={chunk_type}"
-                    )
+                    logger.info(f"[{run_id}] Buffered side-effect: type={chunk_type}")
 
     except asyncio.CancelledError:
         if not _the_run_was_cancelled():
@@ -868,7 +858,7 @@ async def completions(
         raise HTTPException(status_code=500, detail=error_message)
 
     assembled_content = "".join(content_parts)
-    logging_utility.info(
+    logger.info(
         f"[{run_id}] Buffered response assembled: "
         f"{len(assembled_content)} chars in {elapsed:.2f}s"
     )

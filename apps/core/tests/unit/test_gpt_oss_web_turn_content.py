@@ -49,7 +49,7 @@ def worker_factory():
             "json": json,
             "re": re,
             "uuid": uuid,
-            "LOG": log,
+            "logger": log,
             "is_multimodal": lambda ctx: False,
             "get_delegated_model": lambda **kw: "model",
             "turn_note": turn_note,
@@ -70,7 +70,7 @@ def worker_factory():
         "mixins/tool_routing_mixin.py",
         "ToolRoutingMixin",
         "normalize_structured_function_calls",
-        {"json": json, "uuid": uuid, "LOG": log},
+        {"json": json, "uuid": uuid, "logger": log},
     )
     route = load_method(
         "mixins/tool_routing_mixin.py",
@@ -82,7 +82,7 @@ def worker_factory():
         "mixins/context_mixin.py",
         "ContextMixin",
         "prepare_native_tool_context",
-        {"json": json, "LOG": log},
+        {"json": json, "logger": log},
     )
     worker_type = type(
         "Worker",
@@ -101,7 +101,7 @@ def worker_factory():
                 "engine/orchestrator_core.py",
                 "OrchestratorCore",
                 "_flag_empty_turn",
-                {"LOG": log},
+                {"logger": log},
             ),
             "_judge_turn": load_method(
                 "engine/orchestrator_core.py",

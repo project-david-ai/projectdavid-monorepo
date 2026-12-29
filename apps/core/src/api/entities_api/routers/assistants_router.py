@@ -1,5 +1,4 @@
-# src/api/entities_api/routers/assistants_router.py
-
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -18,11 +17,13 @@ from src.api.entities_api.services.assistants_service import (
     SummaryFilters,
     SummaryPage,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.tool_authority import reject_reserved_function_names
 
+# src/api/entities_api/routers/assistants_router.py
+
+
 router = APIRouter()
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 @router.post("/assistants", response_model=ValidationInterface.AssistantRead)
@@ -30,7 +31,7 @@ def create_assistant(
     assistant: ValidationInterface.AssistantCreate,
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         "User '%s' – creating assistant id=%s",
         auth_key.user_id,
         assistant.id or "auto-generated",
@@ -56,7 +57,7 @@ def create_assistant(
     except HTTPException:
         raise
     except Exception as exc:
-        logging_utility.error("Create assistant error: %s", exc, exc_info=True)
+        logger.error("Create assistant error: %s", exc, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Internal server error",
@@ -100,7 +101,7 @@ def retrieve_assistant(
     assistant_id: str,
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         "User '%s' – get assistant id=%s",
         auth_key.user_id,
         assistant_id,
@@ -115,7 +116,7 @@ def retrieve_assistant(
     except HTTPException:
         raise
     except Exception as exc:
-        logging_utility.error("Get assistant error: %s", exc, exc_info=True)
+        logger.error("Get assistant error: %s", exc, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unexpected error",
@@ -131,7 +132,7 @@ def update_assistant(
     assistant_update: ValidationInterface.AssistantUpdate,
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         "User '%s' – update assistant id=%s",
         auth_key.user_id,
         assistant_id,
@@ -149,7 +150,7 @@ def update_assistant(
     except HTTPException:
         raise
     except Exception as exc:
-        logging_utility.error("Update assistant error: %s", exc, exc_info=True)
+        logger.error("Update assistant error: %s", exc, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unexpected error",
@@ -163,7 +164,7 @@ def update_assistant(
 def list_assistants(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         "User %s – list assistants",
         auth_key.user_id,
     )
@@ -177,7 +178,7 @@ def associate_assistant_with_user(
     assistant_id: str,
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         "User '%s' – associate assistant %s → user %s",
         auth_key.user_id,
         assistant_id,
@@ -194,7 +195,7 @@ def associate_assistant_with_user(
     except HTTPException:
         raise
     except Exception as exc:
-        logging_utility.error(
+        logger.error(
             "Associate assistant error: %s",
             exc,
             exc_info=True,
@@ -214,7 +215,7 @@ def disassociate_assistant_from_user(
     assistant_id: str,
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         "User '%s' – disassociate assistant %s ← user %s",
         auth_key.user_id,
         assistant_id,
@@ -230,7 +231,7 @@ def disassociate_assistant_from_user(
     except HTTPException:
         raise
     except Exception as exc:
-        logging_utility.error(
+        logger.error(
             "Disassociate assistant error: %s",
             exc,
             exc_info=True,
@@ -248,7 +249,7 @@ def delete_assistant(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     action_type = "PERMANENTLY" if permanent else "soft"
-    logging_utility.info(
+    logger.info(
         "User '%s' – %s deleting assistant id=%s",
         auth_key.user_id,
         action_type,
@@ -264,7 +265,7 @@ def delete_assistant(
     except HTTPException:
         raise
     except Exception as exc:
-        logging_utility.error("Delete assistant error: %s", exc, exc_info=True)
+        logger.error("Delete assistant error: %s", exc, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unexpected error",

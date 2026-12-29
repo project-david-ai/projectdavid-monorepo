@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import uuid
 from abc import ABC, abstractmethod
@@ -11,7 +12,6 @@ from typing import Any, AsyncGenerator, Dict, Optional, Union
 
 from projectdavid import StreamEvent
 from projectdavid_common.constants.ai_model_map import translate_model_id
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 # --- DEPENDENCIES ---
@@ -27,7 +27,7 @@ from src.api.entities_api.orchestration.engine.orchestrator_core import Orchestr
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
 from src.api.entities_api.services.coding_condensation import turn_note
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class ErgoBaseWorker(
@@ -115,7 +115,7 @@ class ErgoBaseWorker(
 
         self.setup_services()
 
-        LOG.debug(f"{self.__class__.__name__} ready (assistant={assistant_id})")
+        logger.debug(f"{self.__class__.__name__} ready (assistant={assistant_id})")
 
     @abstractmethod
     def _get_client_instance(self, api_key: str | None):
@@ -248,7 +248,7 @@ class ErgoBaseWorker(
                 web_access_setting = False
                 research_worker_setting = False
 
-            LOG.debug(
+            logger.debug(
                 "[ROLE CONFIG] "
                 "SeniorEngineer=%s | "
                 "DeepResearch=%s | "
@@ -280,7 +280,7 @@ class ErgoBaseWorker(
                 if self._scratch_pad_thread is None and meta_scratchpad:
                     self._scratch_pad_thread = meta_scratchpad
 
-                LOG.info(
+                logger.info(
                     "STREAM  Captured run_user_id=%s | batfish_owner=%s | scratch_pad_thread=%s",
                     self._run_user_id,
                     self._batfish_owner_user_id,
@@ -295,7 +295,7 @@ class ErgoBaseWorker(
             )
 
             if self.assistant_id != _original_assistant_id:
-                LOG.info(
+                logger.info(
                     f"Identity swapped from {_original_assistant_id} to {self.assistant_id}. Reloading config."
                 )
                 await self._ensure_config_loaded()
@@ -305,7 +305,7 @@ class ErgoBaseWorker(
             if not self._scratch_pad_thread:
                 self._scratch_pad_thread = thread_id
 
-            LOG.info(
+            logger.info(
                 "STREAM  Scratchpad thread pinned to: %s", self._scratch_pad_thread
             )
 
@@ -345,13 +345,13 @@ class ErgoBaseWorker(
             if self.USE_NATIVE_TOOLS:
                 ctx, native_tools = self.prepare_native_tool_context(ctx)
                 if native_tools:
-                    LOG.info(
+                    logger.info(
                         "NATIVE TOOLS  Extracted %d tool(s) for native dispatch: %s",
                         len(native_tools),
                         [t.get("function", {}).get("name") for t in native_tools],
                     )
                 else:
-                    LOG.warning(
+                    logger.warning(
                         "NATIVE TOOLS  USE_NATIVE_TOOLS=True but no tools extracted "
                         "from system message  falling back to text-embedded definitions."
                     )
@@ -406,7 +406,7 @@ class ErgoBaseWorker(
                 try:
                     self._decision_payload = json.loads(decision_buffer.strip())
                 except Exception:
-                    LOG.warning("Failed to parse Ergo decision buffer")
+                    logger.warning("Failed to parse Ergo decision buffer")
 
             tool_calls_batch = []
 

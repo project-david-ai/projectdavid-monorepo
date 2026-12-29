@@ -96,8 +96,8 @@ mutants:
     invariant: INV-AUT-24
     file: apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py
     edits:
-      - find: "            if problem:\n                LOG.warning(\n                    \"TOOL-ROUTER ▸ Refused the arguments"
-        replace: "            if False:\n                LOG.warning(\n                    \"TOOL-ROUTER ▸ Refused the arguments"
+      - find: "            if problem:\n                logger.warning(\n                    \"TOOL-ROUTER ▸ Refused the arguments"
+        replace: "            if False:\n                logger.warning(\n                    \"TOOL-ROUTER ▸ Refused the arguments"
     tests: [test_execution_authority.py::test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told, test_execution_authority.py::test_the_engine_hands_a_client_only_a_call_whose_arguments_fit]
     rationale: "The check's verdict is dropped: any arguments run."
 

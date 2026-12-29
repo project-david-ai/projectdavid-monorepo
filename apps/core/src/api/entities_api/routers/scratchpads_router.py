@@ -1,22 +1,23 @@
-﻿from __future__ import annotations
+from __future__ import annotations
+
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from projectdavid_common import ValidationInterface
 
 from src.api.entities_api.dependencies import get_api_key, get_scratchpad_service
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.scratchpad_service import ScratchpadService
 
 router = APIRouter()
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 def _internal_error(
     operation: str,
     exc: Exception,
 ) -> HTTPException:
-    logging_utility.error(
+    logger.error(
         "Scratchpad %s failed: %s",
         operation,
         exc,

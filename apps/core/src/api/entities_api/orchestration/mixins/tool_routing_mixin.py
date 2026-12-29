@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from contextlib import aclosing
 from typing import AsyncGenerator, Dict, List, Optional, Union
@@ -17,7 +18,6 @@ from src.api.entities_api.services import (
     coding_tool,
     tool_arguments,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.tool_authority import (
     CODING_TOOL_NAMES,
     ROUTED_TOOL_NAMES,
@@ -26,7 +26,7 @@ from src.api.entities_api.services.tool_authority import (
     switched_on_tool_names,
 )
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class ToolRoutingMixin:
@@ -121,7 +121,7 @@ class ToolRoutingMixin:
     # ------------------------------------------------------------------
 
     def set_tool_response_state(self, value: bool) -> None:
-        LOG.debug("TOOL-ROUTER ▸ set_tool_response_state(%s)", value)
+        logger.debug("TOOL-ROUTER ▸ set_tool_response_state(%s)", value)
         self._tool_response = value
 
     def get_tool_response_state(self) -> bool:
@@ -181,14 +181,14 @@ class ToolRoutingMixin:
                     try:
                         arguments = json.loads(arguments)
                     except json.JSONDecodeError:
-                        LOG.warning(
+                        logger.warning(
                             "TOOL-ROUTER structured call %s has invalid JSON arguments",
                             name,
                         )
                         continue
 
             if not isinstance(arguments, dict):
-                LOG.warning(
+                logger.warning(
                     "TOOL-ROUTER structured call %s arguments must be an object",
                     name,
                 )
@@ -207,7 +207,7 @@ class ToolRoutingMixin:
                 identity = ("payload", name, canonical_arguments)
 
             if identity in seen:
-                LOG.debug(
+                logger.debug(
                     "TOOL-ROUTER dropping duplicate structured call: %s",
                     name,
                 )
@@ -253,12 +253,14 @@ class ToolRoutingMixin:
         results = _rust_parse(accumulated_content, assistant_reply)
 
         if results:
-            LOG.info("L3-PARSER (Rust) ▸ Detected batch of %d tool(s).", len(results))
+            logger.info(
+                "L3-PARSER (Rust) ▸ Detected batch of %d tool(s).", len(results)
+            )
             self.set_tool_response_state(True)
             self.set_function_call_state(results)
             return results
 
-        LOG.debug("L3-PARSER (Rust) ✗ nothing found")
+        logger.debug("L3-PARSER (Rust) ✗ nothing found")
         return []
 
     # ------------------------------------------------------------------
@@ -292,7 +294,7 @@ class ToolRoutingMixin:
             cache = self.get_assistant_cache()
             cfg = await cache.retrieve(assistant_id)
         except Exception as exc:
-            LOG.warning(
+            logger.warning(
                 "TOOL-ROUTER ▸ Failed to load assistant %s config for gating: %s. "
                 "Failing closed — rejecting all platform tool calls.",
                 assistant_id,
@@ -336,7 +338,7 @@ class ToolRoutingMixin:
             cfg = await self.get_assistant_cache().retrieve(assistant_id)
             return tool_arguments.declared_parameters(cfg.get("tools"))
         except Exception as exc:
-            LOG.warning(
+            logger.warning(
                 "TOOL-ROUTER ▸ Failed to read the parameters of assistant %s: %s",
                 assistant_id,
                 type(exc).__name__,
@@ -404,7 +406,7 @@ class ToolRoutingMixin:
                 action_id, StatusEnum.failed.value
             )
         except Exception as exc:
-            LOG.error(
+            logger.error(
                 "TOOL-ROUTER ▸ Failed to record the refused call of %s: %s",
                 name,
                 type(exc).__name__,
@@ -419,7 +421,7 @@ class ToolRoutingMixin:
                 is_error=True,
             )
         except Exception as exc:
-            LOG.error(
+            logger.error(
                 "TOOL-ROUTER ▸ Failed to submit the refusal of %s: %s",
                 name,
                 type(exc).__name__,
@@ -469,14 +471,14 @@ class ToolRoutingMixin:
         calls for undeclared platform tools are rejected with an error message
         back to the model.
         """
-        LOG.info("TOOL-ROUTER ▸ The scratchpad id: %s", scratch_pad_thread)
-        LOG.info("TOOL-ROUTER ▸ The Real OwnerID: %s", self._batfish_owner_user_id)
+        logger.info("TOOL-ROUTER ▸ The scratchpad id: %s", scratch_pad_thread)
+        logger.info("TOOL-ROUTER ▸ The Real OwnerID: %s", self._batfish_owner_user_id)
 
         batch = self.get_function_call_state()
         if not batch:
             return
 
-        LOG.info("TOOL-ROUTER ▸ Dispatching Turn Batch (%s total)", len(batch))
+        logger.info("TOOL-ROUTER ▸ Dispatching Turn Batch (%s total)", len(batch))
 
         # ------------------------------------------------------------------
         # Resolve the platform tools this assistant has opted into. A model
@@ -511,7 +513,7 @@ class ToolRoutingMixin:
             if place in together:
                 members = together[place]
                 grouped = place + len(members)
-                LOG.info(
+                logger.info(
                     "TOOL-ROUTER ▶ dispatching %s calls at the same time", len(members)
                 )
                 self._tools_called.extend(member.tool for member in members)
@@ -541,7 +543,7 @@ class ToolRoutingMixin:
                     args = fc
 
             if not name:
-                LOG.error(
+                logger.error(
                     "TOOL-ROUTER ▸ Failed to resolve tool name for item in batch."
                 )
                 continue
@@ -559,7 +561,7 @@ class ToolRoutingMixin:
                     and name == "update_scratchpad"
                 )
             if reject_tool:
-                LOG.warning(
+                logger.warning(
                     "TOOL-ROUTER ▸ Rejecting unopted platform tool call: %s "
                     "(assistant=%s has not declared this tool in its tools array)",
                     name,
@@ -574,7 +576,7 @@ class ToolRoutingMixin:
                         is_error=True,
                     )
                 except Exception as exc:
-                    LOG.error(
+                    logger.error(
                         "TOOL-ROUTER ▸ Failed to submit rejection for %s: %s",
                         name,
                         exc,
@@ -585,7 +587,7 @@ class ToolRoutingMixin:
                 name, args, declared_parameters, allowed_platform_tool_names
             )
             if problem:
-                LOG.warning(
+                logger.warning(
                     "TOOL-ROUTER ▸ Refused the arguments of %s (assistant=%s)",
                     name,
                     assistant_id,
@@ -603,7 +605,7 @@ class ToolRoutingMixin:
                 )
                 continue
 
-            LOG.info("TOOL-ROUTER ▸ scratchpad thread id: %s", scratch_pad_thread)
+            logger.info("TOOL-ROUTER ▸ scratchpad thread id: %s", scratch_pad_thread)
             if getattr(self, "_research_output_role", None):
                 if search_correction_pending and name == "perform_web_search":
                     # The model has not seen the corrective response yet.
@@ -637,7 +639,7 @@ class ToolRoutingMixin:
                     else:
                         self._research_force_synthesis = True
                         feedback = "Research tool unavailable: " + str(reason)
-                    LOG.warning(
+                    logger.warning(
                         "RESEARCH_TOOL_BLOCKED run=%s tool=%s reason=%s",
                         run_id,
                         name,
@@ -651,7 +653,7 @@ class ToolRoutingMixin:
                         is_error=True,
                     )
                     continue
-            LOG.info("TOOL-ROUTER ▶ dispatching: %s (ID: %s)", name, current_call_id)
+            logger.info("TOOL-ROUTER ▶ dispatching: %s (ID: %s)", name, current_call_id)
             self._tools_called.append(name)
 
             # ----------------------------------------------------------
@@ -924,4 +926,4 @@ class ToolRoutingMixin:
                 ):
                     yield chunk
 
-        LOG.info("TOOL-ROUTER ▸ Batch dispatch Turn complete.")
+        logger.info("TOOL-ROUTER ▸ Batch dispatch Turn complete.")

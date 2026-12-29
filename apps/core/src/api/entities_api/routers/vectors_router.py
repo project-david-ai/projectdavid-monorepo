@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import os
 import struct
 import uuid
@@ -9,7 +10,7 @@ from typing import Annotated, List
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi import Path as FastApiPath
 from fastapi import Query, status
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -84,7 +85,7 @@ from src.api.entities_api.services.vectors_service import (
 from src.api.entities_api.utilities.check_admin_status import _is_admin
 
 router = APIRouter()
-log = UtilsInterface.LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 RECORD_EXISTS = "A file with this id is already recorded in the store."
@@ -124,7 +125,7 @@ def _storage_call(operation, *args, **kwargs):
             status_code=422, detail="Invalid vector configuration or dimensions."
         ) from exc
     except Exception as exc:
-        log.error("Vector storage operation failed: %s", exc)
+        logger.error("Vector storage operation failed: %s", exc)
         raise HTTPException(
             status_code=503, detail="Vector storage unavailable."
         ) from exc
@@ -216,7 +217,7 @@ def create_vector_store(
             detail="Only admins may specify owner_id.",
         )
 
-    log.info(
+    logger.info(
         "Create vector-store  owner=%s  requested_by=%s",
         owner_id,
         auth_key.user_id,
@@ -246,7 +247,7 @@ def create_vector_store(
         )
     runtime = get_vector_runtime()
     collection_name = new_collection_name()
-    log.info("Allocating collection %s for store %s", collection_name, store_id)
+    logger.info("Allocating collection %s for store %s", collection_name, store_id)
     _storage_call(
         runtime.create_store,
         store_name=collection_name,
@@ -272,11 +273,11 @@ def create_vector_store(
             try:
                 runtime.delete_store(collection_name)
             except Exception:
-                log.exception("Failed to compensate vector collection creation")
+                logger.exception("Failed to compensate vector collection creation")
             raise HTTPException(
                 status_code=409, detail="Vector store already exists."
             ) from exc
-        log.error(
+        logger.error(
             "Collection metadata creation unconfirmed | collection=%s", collection_name
         )
         raise HTTPException(
@@ -375,7 +376,7 @@ def delete_vector_store(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    log.info(
+    logger.info(
         "User '%s' – delete store %s permanent=%s",
         auth_key.user_id,
         vector_store_id,
@@ -418,7 +419,7 @@ def delete_vector_store(
         raise
     except Exception as exc:
         db.rollback()
-        log.error("Vector store metadata deletion failed: %s", exc)
+        logger.error("Vector store metadata deletion failed: %s", exc)
         raise HTTPException(
             status_code=503, detail="Vector store deletion could not be confirmed."
         ) from exc
@@ -572,7 +573,9 @@ def delete_file(
             for i in range(0, len(raw_ids), 256):
                 runtime.delete_points(collection, raw_ids[i : i + 256])
         except Exception:
-            log.warning("Raw vector physical cleanup pending for committed deletion.")
+            logger.warning(
+                "Raw vector physical cleanup pending for committed deletion."
+            )
 
 
 @router.delete(
@@ -850,7 +853,7 @@ def upsert_vectors(
             try:
                 runtime.delete_points(store.collection_name, result["point_ids"])
             except Exception:
-                log.exception("Failed to compensate file vector insertion")
+                logger.exception("Failed to compensate file vector insertion")
             raise HTTPException(
                 status_code=500, detail="File metadata creation failed."
             ) from exc

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import queue as _queue_mod
 import threading
@@ -13,7 +14,6 @@ from typing import Any, AsyncGenerator, Dict, Generator, Optional, Union
 
 from dotenv import load_dotenv
 from projectdavid import StreamEvent
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.cache.assistant_cache import AssistantCache
@@ -37,7 +37,7 @@ from src.api.entities_api.services.run_settings import sampling
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class LlamaBaseWorker(
@@ -148,12 +148,12 @@ class LlamaBaseWorker(
 
         # 5. Mixin Safety Stub
         if not hasattr(self, "get_function_call_state"):
-            LOG.error("CRITICAL: ToolRoutingMixin failed to load.")
+            logger.error("CRITICAL: ToolRoutingMixin failed to load.")
             self.get_function_call_state = lambda: None
             self.set_function_call_state = lambda x: None
             self.set_tool_response_state = lambda x: None
 
-        LOG.debug(f"{self.__class__.__name__} ready (assistant={assistant_id})")
+        logger.debug(f"{self.__class__.__name__} ready (assistant={assistant_id})")
 
     @abstractmethod
     def _get_client_instance(self, api_key: str):
@@ -296,7 +296,7 @@ class LlamaBaseWorker(
                 web_access_setting = False
                 research_worker_setting = False
 
-            LOG.critical(
+            logger.critical(
                 "██████[ROLE CONFIG] "
                 "SeniorEngineer=%s | "
                 "DeepResearch=%s | "
@@ -329,7 +329,7 @@ class LlamaBaseWorker(
                 if self._scratch_pad_thread is None and meta_scratchpad:
                     self._scratch_pad_thread = meta_scratchpad
 
-                LOG.info(
+                logger.info(
                     "STREAM ▸ Captured run_user_id=%s | batfish_owner=%s | scratch_pad_thread=%s",
                     self._run_user_id,
                     self._batfish_owner_user_id,
@@ -337,7 +337,7 @@ class LlamaBaseWorker(
                 )
             except Exception as e:
                 self._run_user_id = None
-                LOG.warning(
+                logger.warning(
                     "STREAM ▸ Could not resolve run_user_id: %s", type(e).__name__
                 )
 
@@ -349,7 +349,7 @@ class LlamaBaseWorker(
             )
 
             if self.assistant_id != _original_assistant_id:
-                LOG.info(
+                logger.info(
                     f"Identity swapped from {_original_assistant_id} to {self.assistant_id}. Reloading config."
                 )
                 await self._ensure_config_loaded()
@@ -360,7 +360,7 @@ class LlamaBaseWorker(
             if not self._scratch_pad_thread:
                 self._scratch_pad_thread = thread_id
 
-            LOG.info(
+            logger.info(
                 "STREAM ▸ Scratchpad thread pinned to: %s", self._scratch_pad_thread
             )
 
@@ -397,14 +397,14 @@ class LlamaBaseWorker(
             # 7. MULTIMODAL NORMALISATION
             # ------------------------------------------------------------------
             if is_multimodal(ctx):
-                LOG.info(
+                logger.info(
                     "QwenBaseWorker ▸ multimodal context detected — normalising to OpenAI "
                     "image_url format (max_images=%s).",
                     self.VISION_MAX_IMAGES,
                 )
                 ctx = normalise_for_chat(ctx, max_images=self.VISION_MAX_IMAGES)
 
-            LOG.info("Inference context: %d messages", len(ctx))
+            logger.info("Inference context: %d messages", len(ctx))
 
             # ------------------------------------------------------------------
             # 7b. NATIVE TOOL EXTRACTION
@@ -418,12 +418,12 @@ class LlamaBaseWorker(
             if self.USE_NATIVE_TOOLS:
                 ctx, native_tools = self.prepare_native_tool_context(ctx)
                 if native_tools:
-                    LOG.info(
+                    logger.info(
                         "NATIVE TOOLS ▸ Extracted %d tool(s) for native dispatch",
                         len(native_tools),
                     )
                 else:
-                    LOG.warning(
+                    logger.warning(
                         "NATIVE TOOLS ▸ USE_NATIVE_TOOLS=True but no tools extracted "
                         "from system message — falling back to text-embedded definitions."
                     )
@@ -435,7 +435,7 @@ class LlamaBaseWorker(
             _temperature = sampling(self, "temperature", kwargs.get("temperature", 0.6))
             _top_p = sampling(self, "top_p")
 
-            LOG.info(
+            logger.info(
                 "INFERENCE PARAMS ▸ max_tokens=%s | temperature=%s | top_p=%s",
                 _max_tokens,
                 _temperature,
@@ -481,7 +481,7 @@ class LlamaBaseWorker(
                     assistant_reply,
                     decision_buffer,
                 )
-                LOG.warning(
+                logger.warning(
                     "POST_ACCUM skip=%s reply_len=%d", should_skip, len(assistant_reply)
                 )
                 if should_skip:
@@ -500,7 +500,7 @@ class LlamaBaseWorker(
                 try:
                     self._decision_payload = json.loads(decision_buffer.strip())
                 except Exception:
-                    LOG.warning("Failed to parse decision buffer")
+                    logger.warning("Failed to parse decision buffer")
 
             # The tools were offered as data, and a provider sends its calls in kind. A
             # call that the model wrote into its text is read from there.
@@ -571,7 +571,7 @@ class LlamaBaseWorker(
                 )
 
         except Exception as exc:
-            LOG.error("[%s] Stream exception: %s", run_id, type(exc).__name__)
+            logger.error("[%s] Stream exception: %s", run_id, type(exc).__name__)
             # OrchestratorCore owns run failure lifecycle.
             raise
 

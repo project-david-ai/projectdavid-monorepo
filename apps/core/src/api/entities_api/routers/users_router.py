@@ -1,7 +1,8 @@
+import logging
+
 # src/api/entities_api/routers/users_router.py
 from fastapi import APIRouter, Depends, HTTPException, status
 from projectdavid_common import ValidationInterface
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.dependencies import get_api_key, get_db
@@ -12,7 +13,7 @@ from src.api.entities_api.services.user_service import UserService
 
 validation = ValidationInterface()
 router = APIRouter(prefix="/users", tags=["Users"])
-logging_utility = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 @router.post(
@@ -24,7 +25,7 @@ def create_user(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Creates a new user. Requires Admin authentication via API Key."""
-    logging_utility.info(f"User '{auth_key.user_id}' requesting to create a new user.")
+    logger.info(f"User '{auth_key.user_id}' requesting to create a new user.")
     requesting_admin = (
         db.query(UserModel).filter(UserModel.id == auth_key.user_id).first()
     )
@@ -36,7 +37,7 @@ def create_user(
     user_service = UserService()
     try:
         new_user = user_service.create_user(user_data)
-        logging_utility.info(
+        logger.info(
             f"User '{new_user.email}' (ID: {new_user.id}) created successfully by admin {requesting_admin.id}."
         )
         return new_user
@@ -56,9 +57,7 @@ def get_user(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Retrieves details for a specific user."""
-    logging_utility.info(
-        f"User '{auth_key.user_id}' requesting details for user ID: {user_id}"
-    )
+    logger.info(f"User '{auth_key.user_id}' requesting details for user ID: {user_id}")
     requesting_user = (
         db.query(UserModel).filter(UserModel.id == auth_key.user_id).first()
     )
@@ -94,9 +93,7 @@ def update_user(
     A non-administrator may update only themselves and may not change their email address
     or its verification (403): repeating the stored value is not a change.
     """
-    logging_utility.info(
-        f"User '{auth_key.user_id}' requesting to update user ID: {user_id}"
-    )
+    logger.info(f"User '{auth_key.user_id}' requesting to update user ID: {user_id}")
     requesting_user = (
         db.query(UserModel).filter(UserModel.id == auth_key.user_id).first()
     )
@@ -148,7 +145,7 @@ def delete_user(
     is unavailable, or 404 when completion cannot be confirmed.
     Requires administrator authentication.
     """
-    logging_utility.info(
+    logger.info(
         f"User '{auth_key.user_id}' requesting GDPR erasure for user ID: {user_id}"
     )
     requesting_admin = (
@@ -171,7 +168,7 @@ def delete_user(
     except HTTPException:
         raise
     except Exception as exc:
-        logging_utility.error(
+        logger.error(
             f"Unexpected error during GDPR erasure of user {user_id}: {exc}",
             exc_info=True,
         )

@@ -21,7 +21,7 @@ Usage:
     print(model.id)       # bm_abc123...
     print(model.endpoint) # unsloth/qwen2.5-1.5b-instruct-unsloth-bnb-4bit
 """
-
+import logging
 import os
 import posixpath
 import time
@@ -29,12 +29,11 @@ from typing import List, Optional
 
 from fastapi import HTTPException
 from projectdavid_common.utilities.identifier_service import IdentifierService
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from sqlalchemy.orm import Session
 
 from src.api.training.models.models import BaseModel
 
-logger = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL_HUB_RUNTIME_ROOT = "/opt/projectdavid/model-hub/models"
 

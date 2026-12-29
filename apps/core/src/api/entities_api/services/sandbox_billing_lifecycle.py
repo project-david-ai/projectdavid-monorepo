@@ -9,6 +9,7 @@ from the row (daemons/reconcile_sandbox_billing.py).
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any, Callable, Optional
 
 from anyio import CancelScope
@@ -18,11 +19,10 @@ from src.api.entities_api.clients.sandbox_billing_bridge import (
     SandboxBillingBridge,
     SandboxBillingUnavailable,
 )
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import create_account_task
 from src.api.entities_api.services.sandbox_billing_service import SandboxBillingService
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 def _write(method: str, /, sessions: Optional[Callable] = None, **values: Any) -> Any:
@@ -54,7 +54,7 @@ async def confirm(
         else:
             await bridge.reject(core_user_id=owner_user_id, session_id=session_id)
     except Exception as exc:
-        LOG.error(
+        logger.error(
             "sandbox billing %s failed session=%s (%s)",
             action,
             session_id,

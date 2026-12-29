@@ -16,8 +16,8 @@ def test_qwen_provider_exception_propagates():
 
     tail = source[pos:]
 
-    assert 'LOG.error("Managed stream failed: %s", type(exc).__name__)' in tail
-    assert 'LOG.error("Stream failed: %s", type(exc).__name__)' in tail
+    assert 'logger.error("Managed stream failed: %s", type(exc).__name__)' in tail
+    assert 'logger.error("Stream failed: %s", type(exc).__name__)' in tail
     assert "str(exc)" not in tail
     assert "{exc}" not in tail
     assert "\n            raise" in tail or "\n        raise" in tail

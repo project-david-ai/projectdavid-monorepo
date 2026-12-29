@@ -1,10 +1,11 @@
 # src/api/entities_api/routers/runs.py
 import asyncio
 import json
+import logging
 from typing import Any, Dict, Literal, Optional
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from projectdavid_common.schemas.enums import StatusEnum
 from projectdavid_orm.projectdavid_orm.execution_ledger import (
     ExecutionActor,
@@ -34,7 +35,7 @@ from src.api.entities_api.services.runs_service import RunService
 from src.api.entities_api.utilities.safe_errors import internal_error
 
 ent_validator = ValidationInterface()
-logging_utility = UtilsInterface.LoggingUtility()
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -44,7 +45,7 @@ def create_run(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     user_id = auth_key.user_id
-    logging_utility.info("[%s] Creating run for thread %s", user_id, run.thread_id)
+    logger.info("[%s] Creating run for thread %s", user_id, run.thread_id)
     run_service = RunService()
     try:
         new_run = run_service.create_run(
@@ -52,13 +53,13 @@ def create_run(
             user_id=user_id,
             is_protected_key=bool(auth_key.is_protected),
         )
-        logging_utility.info("Run created successfully: %s", new_run.id)
+        logger.info("Run created successfully: %s", new_run.id)
         return new_run
     except HTTPException as e:
-        logging_utility.error("HTTP error during run creation: %s", str(e))
+        logger.error("HTTP error during run creation: %s", str(e))
         raise
     except Exception as e:
-        logging_utility.error("Unexpected error during run creation: %s", str(e))
+        logger.error("Unexpected error during run creation: %s", str(e))
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An unexpected error occurred.",
@@ -70,17 +71,17 @@ def retrieve_run(
     run_id: str,
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(f"[{auth_key.user_id}] Retrieving run ID: {run_id}")
+    logger.info(f"[{auth_key.user_id}] Retrieving run ID: {run_id}")
     run_service = RunService()
     try:
         run = run_service.retrieve_run(run_id, user_id=auth_key.user_id)  # ← FIXED
-        logging_utility.info(f"Run retrieved successfully: {run_id}")
+        logger.info(f"Run retrieved successfully: {run_id}")
         return run
     except HTTPException as e:
-        logging_utility.error(f"HTTP error retrieving run {run_id}: {str(e)}")
+        logger.error(f"HTTP error retrieving run {run_id}: {str(e)}")
         raise e
     except Exception as e:
-        logging_utility.error(f"Unexpected error retrieving run {run_id}: {str(e)}")
+        logger.error(f"Unexpected error retrieving run {run_id}: {str(e)}")
         raise HTTPException(status_code=500, detail="An unexpected error occurred.")
 
 
@@ -91,7 +92,7 @@ def update_run_status(
     db: Session = Depends(get_db),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(
+    logger.info(
         f"[{auth_key.user_id}] Updating status of run {run_id} → {status_update.status}"
     )
     # Admin gate — ownership not checked; admin privilege is the guard here.
@@ -107,7 +108,7 @@ def update_run_status(
     run_service = RunService()
     try:
         updated_run = run_service.update_run_status(run_id, status_update.status)
-        logging_utility.info(f"Run status updated: {run_id}")
+        logger.info(f"Run status updated: {run_id}")
         return updated_run
     except ValidationError as e:
         raise HTTPException(status_code=422, detail=f"Validation error: {e.errors()}")
@@ -136,7 +137,7 @@ def update_run_fields(
     other keys in the payload are silently ignored by the service layer.
     No admin privileges required: the Run's owner may call it.
     """
-    logging_utility.info(
+    logger.info(
         "[%s] PATCH fields for run %s: %s",
         auth_key.user_id,
         run_id,
@@ -150,9 +151,7 @@ def update_run_fields(
     except HTTPException as e:
         raise e
     except Exception as e:
-        logging_utility.error(
-            "Unexpected error patching run %s fields: %s", run_id, str(e)
-        )
+        logger.error("Unexpected error patching run %s fields: %s", run_id, str(e))
         raise HTTPException(status_code=500, detail="An unexpected error occurred.")
 
 
@@ -162,7 +161,7 @@ def update_run_metadata(
     payload: Dict[str, Any] = Body(...),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info("[%s] Updating metadata for run %s", auth_key.user_id, run_id)
+    logger.info("[%s] Updating metadata for run %s", auth_key.user_id, run_id)
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Body must be a JSON object")
     metadata = (
@@ -180,13 +179,13 @@ def cancel_run(
     run_id: str,
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
-    logging_utility.info(f"[{auth_key.user_id}] Cancelling run {run_id}")
+    logger.info(f"[{auth_key.user_id}] Cancelling run {run_id}")
     run_service = RunService()
     try:
         cancelled_run = run_service.cancel_run(  # ← FIXED: user_id now forwarded
             run_id, user_id=auth_key.user_id
         )
-        logging_utility.info(f"Run cancelled successfully: {run_id}")
+        logger.info(f"Run cancelled successfully: {run_id}")
         return cancelled_run
     except HTTPException as e:
         raise e
@@ -319,7 +318,7 @@ def list_runs(
     status_filter: Optional[StatusEnum] = Query(None, alias="status"),
 ):
     user_id = auth_key.user_id
-    logging_utility.info(
+    logger.info(
         "[%s] Listing runs (limit=%s, order=%s, thread_id=%s)",
         user_id,
         limit,
@@ -380,7 +379,7 @@ def list_runs_for_assistant(
     except HTTPException:
         raise
     except Exception:
-        logging_utility.error("Failed to list runs for assistant %s", assistant_id)
+        logger.error("Failed to list runs for assistant %s", assistant_id)
         raise HTTPException(
             status_code=500,
             detail="An unexpected error occurred.",
@@ -399,7 +398,7 @@ def list_runs_for_thread(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     user_id = auth_key.user_id
-    logging_utility.info(
+    logger.info(
         "[%s] Listing runs for thread %s (limit=%s, order=%s)",
         user_id,
         thread_id,

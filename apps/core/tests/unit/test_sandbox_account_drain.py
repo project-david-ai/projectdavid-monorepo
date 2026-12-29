@@ -191,7 +191,6 @@ def route_harness(drain, monkeypatch):
         "sandbox.services.code_execution_service": SimpleNamespace(
             StreamingCodeExecutionHandler=Mock()
         ),
-        "sandbox.services.logging_service": SimpleNamespace(LoggingUtility=Mock()),
         "sandbox.services.room_manager": SimpleNamespace(RoomManager=lambda: rooms),
         "sandbox.services.shell_session": SimpleNamespace(
             PersistentShellSession=Mock()

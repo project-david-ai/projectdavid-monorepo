@@ -10,13 +10,13 @@ Regex-heavy helpers for:
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Dict, Optional
 
 from projectdavid_common.constants.ai_model_map import translate_model_id
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 
 class JsonUtilsMixin:
@@ -100,7 +100,7 @@ class JsonUtilsMixin:
         Ensures the input text represents a valid JSON dictionary.
         """
         if not isinstance(text, str) or not text.strip():
-            LOG.error("Received empty or non-string content for JSON validation.")
+            logger.error("Received empty or non-string content for JSON validation.")
             return False
 
         processed_text = text.strip()
@@ -127,7 +127,7 @@ class JsonUtilsMixin:
         except json.JSONDecodeError:
             pass
         except Exception as e:
-            LOG.error(f"Unexpected error during initial JSON parse: {e}")
+            logger.error(f"Unexpected error during initial JSON parse: {e}")
             return False
 
         # 2. Heuristic Fixes

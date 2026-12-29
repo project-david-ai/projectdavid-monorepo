@@ -56,7 +56,7 @@ def load_resolver():
         and not (
             isinstance(node, ast.Assign)
             and any(
-                isinstance(target, ast.Name) and target.id == "logging_utility"
+                isinstance(target, ast.Name) and target.id == "logger"
                 for target in node.targets
             )
         )
@@ -70,7 +70,7 @@ def load_resolver():
         BaseModel=BaseModel,
         InferenceDeployment=InferenceDeployment,
         StatusEnum=SimpleNamespace(active="active"),
-        logging_utility=Mock(),
+        logger=Mock(),
     )
     exec(compile(tree, str(RESOLVER), "exec"), namespace)
     return namespace["InferenceResolver"]
@@ -110,7 +110,7 @@ def load_worker_helpers():
         Dict=Dict,
         List=List,
         json=json,
-        LOG=Mock(),
+        logger=Mock(),
     )
     exec(compile(module, str(WORKER), "exec"), namespace)
     return namespace["VLLMDefaultBaseWorker"]

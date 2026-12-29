@@ -10,15 +10,15 @@ frame.
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, AsyncGenerator, Dict, Optional
 
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.services import agent_memory
-from src.api.entities_api.services.logging_service import LoggingUtility
 from src.api.entities_api.services.request_activity import run_tracked_sync
 
-LOG = LoggingUtility()
+logger = logging.getLogger(__name__)
 
 TEXT_FAILED = "Error: the memory could not be changed."
 
@@ -41,7 +41,7 @@ class MemoryMixin:
                 agent_memory.load_run_memory, run_id, coding=bool(self._coding)
             )
         except Exception as exc:
-            LOG.warning(
+            logger.warning(
                 "MEMORY ▸ The Run's memory could not be read: %s", type(exc).__name__
             )
             return None
@@ -92,7 +92,7 @@ class MemoryMixin:
         except agent_memory.MemoryRefused as refusal:
             failed, told = True, f"Error: {refusal}"
         except Exception as exc:
-            LOG.error("MEMORY ▸ %s failed: %s", name, type(exc).__name__)
+            logger.error("MEMORY ▸ %s failed: %s", name, type(exc).__name__)
             failed, told = True, TEXT_FAILED
 
         await self._native_exec.submit_tool_output(
