@@ -44,6 +44,13 @@ TOOL_POLICY_FILENAME = "platform-tool-bridge-policy.json"
 PLACEHOLDER_TOOL_POLICY = {"policies": [{"tool_name": "file_search", "rate_nanos": 1}]}
 TOOL_MOUNT = "/run/secrets/platform_tool_bridge_secret"  # nosec B105
 TOOL_ENABLED = "PLATFORM_TOOL_BILLING_TRANSPORT_ENABLED=true"
+SANDBOX_SECRET_FILENAME = "sandbox-bridge-secret"  # nosec B105
+SANDBOX_POLICY_FILENAME = "sandbox-bridge-policy.json"
+#: So that sandbox time can be billed on a local install: one nanodollar a second. It is not a
+#: price, and an operator writes their own.
+PLACEHOLDER_SANDBOX_POLICY = {"rate_nanos_per_hour": 3600}
+SANDBOX_MOUNT = "/run/secrets/sandbox_bridge_secret"  # nosec B105
+SANDBOX_ENABLED = "SANDBOX_BILLING_TRANSPORT_ENABLED=true"
 CORE_MANAGED_SECRET_MOUNT = "/run/secrets/managed_bridge_secret"  # nosec B105
 CORE_VECTOR_SECRET_MOUNT = "/run/secrets/vector_storage_secret"  # nosec B105
 PORTAL_BRIDGE_URL = "https://platform.local"
@@ -210,6 +217,39 @@ def _distinct_tools(tool: str, managed: str, vector: str) -> None:
         raise BillingProvisioningError("Platform tool bridge secret must be distinct.")
 
 
+def _ensure_sandbox_bridge(directory: Path, *, others: tuple[str, ...]) -> None:
+    """Create what is missing of the sandbox time bridge's files; an existing one is kept."""
+    secret_path = directory / SANDBOX_SECRET_FILENAME
+    if not secret_path.exists():
+        _atomic_write_text(secret_path, secrets.token_hex(32) + "\n")
+    policy_path = directory / SANDBOX_POLICY_FILENAME
+    if not policy_path.exists():
+        _atomic_write_text(
+            policy_path,
+            json.dumps(PLACEHOLDER_SANDBOX_POLICY, indent=2) + "\n",
+            mode=stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IROTH,
+        )
+    _distinct_sandbox(_sandbox_secret(directory), others)
+
+
+def _sandbox_secret(directory: Path) -> str:
+    try:
+        raw = (directory / SANDBOX_SECRET_FILENAME).read_text(encoding="utf-8")
+        policy = json.loads((directory / SANDBOX_POLICY_FILENAME).read_bytes())
+    except (OSError, ValueError):
+        raise BillingProvisioningError(
+            "Provide the existing sandbox bridge secret and JSON policy in credentials/."
+        ) from None
+    if not isinstance(policy, dict) or not policy:
+        raise BillingProvisioningError("Expected a non-empty sandbox policy object.")
+    return _validate_hex_secret(raw, "sandbox bridge secret")
+
+
+def _distinct_sandbox(sandbox: str, others: tuple[str, ...]) -> None:
+    if any(hmac.compare_digest(sandbox, other) for other in others):
+        raise BillingProvisioningError("Sandbox bridge secret must be distinct.")
+
+
 def validate_existing_billing_secrets(runtime_dir: Path) -> None:
     """Fail closed before Core startup if provisioned bridge secrets are missing or corrupt."""
     overlay = runtime_dir / BILLING_OVERLAY_FILENAME
@@ -239,8 +279,14 @@ def validate_existing_billing_secrets(runtime_dir: Path) -> None:
             "Managed inference and vector storage bridge secrets must be distinct."
         )
 
-    if TOOL_ENABLED in overlay.read_text(encoding="utf-8"):
-        _distinct_tools(_tool_secret(creds_dir), managed, vector)
+    written = overlay.read_text(encoding="utf-8")
+    others: tuple[str, ...] = (managed, vector)
+    if TOOL_ENABLED in written:
+        tool = _tool_secret(creds_dir)
+        _distinct_tools(tool, managed, vector)
+        others += (tool,)
+    if SANDBOX_ENABLED in written:
+        _distinct_sandbox(_sandbox_secret(creds_dir), others)
 
 
 def load_packaged_policy_text() -> str:
@@ -324,6 +370,7 @@ def _provisioned_bedrock_key(overlay_text: str) -> Path | None:
 def _build_core_billing_overlay(
     *,
     platform_tools: bool = False,
+    sandbox_time: bool = False,
     portal_bridge_url: str = PORTAL_BRIDGE_URL,
     bedrock_key_file: Path | None = None,
 ) -> dict[str, Any]:
@@ -407,6 +454,22 @@ def _build_core_billing_overlay(
                 "target": TOOL_MOUNT,
             }
         )
+    if sandbox_time:
+        api = model["services"]["api"]
+        api["environment"].extend(
+            [
+                SANDBOX_ENABLED,
+                f"SANDBOX_BILLING_BRIDGE_URL={portal_bridge_url}",
+                f"SANDBOX_BILLING_BRIDGE_SECRET_FILE={SANDBOX_MOUNT}",
+            ]
+        )
+        api["volumes"].append(
+            {
+                **managed_mount,
+                "source": f"./{CREDENTIALS_DIRNAME}/{SANDBOX_SECRET_FILENAME}",
+                "target": SANDBOX_MOUNT,
+            }
+        )
     return model
 
 
@@ -414,6 +477,7 @@ def _write_core_billing_overlay(
     runtime_dir: Path,
     *,
     platform_tools: bool = False,
+    sandbox_time: bool = False,
     bedrock_key_file: Path | None = None,
 ) -> Path:
     overlay_path = runtime_dir / BILLING_OVERLAY_FILENAME
@@ -425,7 +489,9 @@ def _write_core_billing_overlay(
             )
     content = _BILLING_OVERLAY_HEADER + yaml.safe_dump(
         _build_core_billing_overlay(
-            platform_tools=platform_tools, bedrock_key_file=bedrock_key_file
+            platform_tools=platform_tools,
+            sandbox_time=sandbox_time,
+            bedrock_key_file=bedrock_key_file,
         ),
         sort_keys=False,
     )
@@ -507,6 +573,7 @@ def _find_stale_backend_bridge_env(portal_dir: Path) -> tuple[str, ...]:
         "PORTAL_MANAGED_BRIDGE_",
         "PORTAL_VECTOR_STORAGE_BRIDGE_",
         "PORTAL_PLATFORM_TOOL_BRIDGE_",
+        "PORTAL_SANDBOX_BRIDGE_",
     )
     return tuple(sorted(key for key in values if key.startswith(prefixes)))
 
@@ -517,6 +584,7 @@ def provision_local_billing(
     portal_dir: Path,
     core_network: str | None = None,
     platform_tools: bool = False,
+    sandbox_time: bool = False,
     bedrock_key_file: Path | None = None,
 ) -> BillingProvisionResult:
     """Idempotently provision local Core + Portal billing bridges."""
@@ -541,6 +609,7 @@ def provision_local_billing(
             )
         validate_existing_billing_secrets(resolved_runtime)
         platform_tools = platform_tools or TOOL_ENABLED in original
+        sandbox_time = sandbox_time or SANDBOX_ENABLED in original
         bedrock_key_file = bedrock_key_file or _provisioned_bedrock_key(original)
     if bedrock_key_file is not None:
         bedrock_key_file = _require_bedrock_key(bedrock_key_file)
@@ -557,6 +626,27 @@ def provision_local_billing(
         raise BillingProvisioningError(
             "Portal uses platform tools. Review and supply --platform-tools."
         )
+    if not sandbox_time and any(
+        current.get(k)
+        for k in ("SANDBOX_BRIDGE_SECRET_PATH", "SANDBOX_BRIDGE_POLICY_PATH")
+    ):
+        raise BillingProvisioningError(
+            "Portal bills sandbox time. Review and supply --sandbox-time."
+        )
+    sandbox_paths: dict[str, str] = {}
+    if sandbox_time:
+        if not (frontend / "docker-compose.sandbox-billing.dev.yml").is_file():
+            raise BillingProvisioningError(
+                "Portal sandbox billing Compose file is missing."
+            )
+        sandbox_paths = {
+            "SANDBOX_BRIDGE_SECRET_PATH": (
+                creds_dir / SANDBOX_SECRET_FILENAME
+            ).as_posix(),
+            "SANDBOX_BRIDGE_POLICY_PATH": (
+                creds_dir / SANDBOX_POLICY_FILENAME
+            ).as_posix(),
+        }
     tool_paths: dict[str, str] = {}
     if platform_tools:
         if not (frontend / "docker-compose.platform-tools.dev.yml").is_file():
@@ -579,6 +669,7 @@ def provision_local_billing(
         "MANAGED_BRIDGE_POLICY_PATH": (creds_dir / POLICY_FILENAME).as_posix(),
         PORTAL_CA_EXPORT_ENV: (creds_dir / PORTAL_CA_DIRNAME).as_posix(),
         **tool_paths,
+        **sandbox_paths,
     }
     for key, value in expected.items():
         existing = current.get(key)
@@ -613,6 +704,11 @@ def provision_local_billing(
 
     if platform_tools:
         _ensure_tool_bridge(creds_dir, managed=managed_secret, vector=vector_secret)
+    if sandbox_time:
+        others: tuple[str, ...] = (managed_secret, vector_secret)
+        if platform_tools:
+            others += (_tool_secret(creds_dir),)
+        _ensure_sandbox_bridge(creds_dir, others=others)
     policy_path = creds_dir / POLICY_FILENAME
     if policy_path.exists():
         try:
@@ -637,6 +733,7 @@ def provision_local_billing(
     core_overlay_path = _write_core_billing_overlay(
         resolved_runtime,
         platform_tools=platform_tools,
+        sandbox_time=sandbox_time,
         bedrock_key_file=bedrock_key_file,
     )
     portal_env_path = _ensure_portal_frontend_env(

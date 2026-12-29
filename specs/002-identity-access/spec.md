@@ -393,7 +393,8 @@ covers provisioning.
   Invariant: INV-IAM-13.
 - **FR-020** (profiles are private, from dev at e0e16e4): A user's email and name MUST NOT be
   given to another tenant who holds nothing but the user's id. The participants of a thread see
-  each other by id alone; whether a user must consent to being named is open. Invariant:
+  each other by id alone; whether a user must consent to being named is open (naming one puts
+  nothing in that user's thread list: [003](../003-conversation/spec.md), INV-CNV-14). Invariant:
   INV-IAM-14.
 
 ### Key Entities *(include if feature involves data)*

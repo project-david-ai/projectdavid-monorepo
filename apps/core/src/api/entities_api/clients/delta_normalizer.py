@@ -79,6 +79,120 @@ _CALL_MARKS = re.compile(r"```\w*|<[^<>]*>")
 _SIGNS = r"\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af"
 _WORD = re.compile(rf"[{_SIGNS}]|[^\s{_SIGNS}]+")
 
+#: The two keys of a call written as a bare JSON object, and how such a call usually begins.
+_NAME_KEY = re.compile(r'"name"\s*:')
+_ARGUMENTS_KEY = re.compile(r'"arguments"\s*:')
+_BEGINS_AS_CALL = re.compile(r'\{\s*"name"\s*:\s*"[^"]+"\s*,\s*"arguments"\s*:\s*[{"]')
+#: What opens a string in JSON, with the curly marks that the call parser reads as quotation marks.
+_QUOTES = '"\u201c\u201d'
+#: How many characters of a reply's opening block wait for its end at most, where it shows by then
+#: what it is: a long answer must not leave its reader without a word until it is whole.
+_HELD_AT_MOST = 2000
+
+
+def _repaired(text: str) -> str:
+    """``text`` with the repairs that the call parser makes before it reads a call."""
+    for mark, plain in zip("\u2018\u2019\u201c\u201d", "''\"\""):
+        text = text.replace(mark, plain)
+    return re.sub(r",(\s*[}\]])", r"\1", text)
+
+
+def _reads_as_call(block: str) -> bool:
+    """Whether the block that opens a reply is a tool call.
+
+    By the call parser's rule that is an object with a name and arguments. A block that cannot be
+    read and has both keys is one too: a call that was meant must not pass for the reply.
+    """
+    repaired = _repaired(block)
+    for text in (block, repaired):
+        try:
+            value = json.loads(text)
+        except ValueError:
+            continue
+        if not isinstance(value, dict):
+            return False
+        name = value.get("name")
+        return (
+            isinstance(name, str)
+            and bool(name.strip())
+            and isinstance(value.get("arguments"), (dict, str))
+        )
+    return bool(_NAME_KEY.search(repaired) and _ARGUMENTS_KEY.search(repaired))
+
+
+class _OpeningBlock:
+    """The block in braces that a reply opens with: a call written bare, or the reply itself.
+
+    Some models write a call as a bare JSON object, and many a reply is nothing but an object,
+    where JSON was asked for. Which it is shows when the object is whole, so it is held back until
+    then. It passes on before that where the matter is settled: it is the reply where no string
+    begins behind its brace or it grew long without ``arguments``, and it is a call where it grew
+    long and began as one.
+    """
+
+    def __init__(self, run_id: str) -> None:
+        self._run_id = run_id
+        self._held: list = []
+        self._size = 0
+        self._depth = 0
+        self._quote = ""  # the mark that opened the string that the reader stands in
+        self._escaped = False
+        self._began = False  # a string began in it
+        self._passing = ""  # the type of its pieces' events, once that is settled
+        self._settled = False  # it is long, and was looked at
+
+    def take(self, text: str) -> tuple[list, str, bool]:
+        """Read on in ``text``: the events that follow, what stands behind the block, and whether
+        the block is over."""
+        for index, char in enumerate(text):
+            if self._quote:
+                if self._escaped:
+                    self._escaped = False
+                elif char == "\\":
+                    self._escaped = True
+                elif char == self._quote or (self._quote != '"' and char in _QUOTES):
+                    self._quote = ""
+            elif char in _QUOTES:
+                self._quote = char
+                self._began = True
+            elif self._depth == 1 and not self._began and not char.isspace():
+                # ``{name}`` and the like are no JSON object: words of the reply
+                self._held.append(text[:index])
+                self._passing = "content"
+                return self._pass(), text[index:], True
+            elif char == "{":
+                self._depth += 1
+            elif char == "}":
+                self._depth -= 1
+                if not self._depth:
+                    self._held.append(text[: index + 1])
+                    return self.end(), text[index + 1 :], True
+        self._held.append(text)
+        self._size += len(text)
+        if not self._settled and self._size > _HELD_AT_MOST:
+            self._settled = True
+            head = _repaired("".join(self._held))
+            if not _ARGUMENTS_KEY.search(head):
+                self._passing = "content"
+            elif _BEGINS_AS_CALL.match(head):
+                self._passing = "call_arguments"
+        return (self._pass() if self._passing else []), "", False
+
+    def end(self) -> list:
+        """The events of what is held, once the block is whole or the reply ends in it."""
+        if self._passing:
+            return self._pass()
+        block, self._held = "".join(self._held), []
+        kind = "call_arguments" if _reads_as_call(block) else "content"
+        return [self._event(kind, block)]
+
+    def _pass(self) -> list:
+        text, self._held = "".join(self._held), []
+        return [self._event(self._passing, text)] if text else []
+
+    def _event(self, kind: str, text: str) -> dict:
+        return {"type": kind, "content": text, "run_id": self._run_id}
+
 
 def _beside_its_values(text: str) -> str:
     """``text`` without what stands in braces or brackets. A value that never ends takes the rest."""
@@ -499,6 +613,7 @@ class DeltaNormalizer:
         buffer = ""
         state = "content"
         json_depth = 0
+        opening = None  # reads the block in braces that the reply opens with
         has_emitted_text = False
         xml_tool_buffer = ""
         last_finish_reason = None
@@ -727,8 +842,25 @@ class DeltaNormalizer:
 
             # 2. Buffer → state machine (Rust accelerated when available)
             if _RS_AVAILABLE:
-                events, buffer, state, json_depth, has_emitted_text, xml_tool_buffer = (
-                    cls._process_buffer_rs(
+                # The machine stops in front of a brace that opens the reply. What that opens is
+                # read by ``opening``, and the machine goes on with what stands behind it.
+                while buffer:
+                    if state == "naked_json":
+                        opening = opening or _OpeningBlock(run_id)
+                        events, buffer, over = opening.take(buffer)
+                        for ev in events:
+                            yield ev
+                        if over:
+                            opening, state = None, "content"
+                        continue
+                    (
+                        events,
+                        buffer,
+                        state,
+                        json_depth,
+                        has_emitted_text,
+                        xml_tool_buffer,
+                    ) = cls._process_buffer_rs(
                         buffer,
                         state,
                         json_depth,
@@ -736,15 +868,16 @@ class DeltaNormalizer:
                         xml_tool_buffer,
                         run_id,
                     )
-                )
-                for ev in events:
-                    if ev["type"] == "unread_block":
-                        if cls._is_a_lost_call(ev["content"]):
-                            begun.add()
-                        continue
-                    if ev["type"] == "tool_call":
-                        begun.add(**ev["content"])
-                    yield ev
+                    for ev in events:
+                        if ev["type"] == "unread_block":
+                            if cls._is_a_lost_call(ev["content"]):
+                                begun.add()
+                            continue
+                        if ev["type"] == "tool_call":
+                            begun.add(**ev["content"])
+                        yield ev
+                    if state != "naked_json":
+                        break
             else:
                 # ── Pure-Python fallback ───────────────────────────────────
                 while buffer:
@@ -799,6 +932,13 @@ class DeltaNormalizer:
                             }
                             buffer = buffer[cutoff:]
 
+                        # What a brace opens that opens the reply is read as a whole block.
+                        if not has_emitted_text and buffer.startswith(
+                            cls.NAKED_JSON_START
+                        ):
+                            state = "naked_json"
+                            continue
+
                         all_tags = [
                             (cls.CH_ANALYSIS, "channel_reasoning"),
                             (cls.CH_COMMENTARY, "channel_tool_meta"),
@@ -815,16 +955,11 @@ class DeltaNormalizer:
                             (cls.UNICODE_TC_BEGIN, "unicode_tool_router"),
                         ]
 
-                        if not has_emitted_text:
-                            all_tags.append((cls.NAKED_JSON_START, "naked_json"))
-
                         match_found = False
                         for tag, new_state in all_tags:
                             if buffer.startswith(tag):
                                 if new_state:
                                     state = new_state
-                                    if state == "naked_json":
-                                        json_depth = 1
                                     if state in [
                                         "fc",
                                         "tool_call_xml",
@@ -837,12 +972,6 @@ class DeltaNormalizer:
                                     has_emitted_text = True
                                     yield {
                                         "type": "content",
-                                        "content": tag,
-                                        "run_id": run_id,
-                                    }
-                                elif tag == cls.NAKED_JSON_START:
-                                    yield {
-                                        "type": "call_arguments",
                                         "content": tag,
                                         "run_id": run_id,
                                     }
@@ -1010,31 +1139,14 @@ class DeltaNormalizer:
                             yielded_something = True
 
                     elif state == "naked_json":
-                        if not buffer:
+                        opening = opening or _OpeningBlock(run_id)
+                        events, buffer, over = opening.take(buffer)
+                        for ev in events:
+                            yield ev
+                        if not over:
                             break
-                        chars_processed = 0
-                        complete_json = False
-                        for char in buffer:
-                            if char == "{":
-                                json_depth += 1
-                            elif char == "}":
-                                json_depth -= 1
-                            chars_processed += 1
-                            if json_depth == 0:
-                                complete_json = True
-                                break
-                        chunk = buffer[:chars_processed]
-                        yield {
-                            "type": "call_arguments",
-                            "content": chunk,
-                            "run_id": run_id,
-                        }
-                        buffer = buffer[chars_processed:]
-                        if complete_json:
-                            state = "content"
-                            yielded_something = True
-                        else:
-                            break
+                        opening, state = None, "content"
+                        yielded_something = True
 
                     elif state == "kimi_router":
                         if buffer.startswith(cls.KIMI_SEC_END):
@@ -1207,6 +1319,11 @@ class DeltaNormalizer:
                     if not yielded_something:
                         break
 
+        # What a reply that ends in its opening block is, is told by what there is of it.
+        if opening:
+            for ev in opening.end():
+                yield ev
+
         # A transport [DONE] is not a model finish_reason. Only use it as a
         # compatibility fallback when the provider omitted the latter and the
         # normalizer has no incomplete protocol state. Never override length,
@@ -1334,7 +1451,6 @@ class DeltaNormalizer:
                 "fc",
                 "tool_call_xml",
                 "tool_code_xml",
-                "naked_json",
             ]:
                 yield {"type": "call_arguments", "content": buffer, "run_id": run_id}
             elif state == "decision":

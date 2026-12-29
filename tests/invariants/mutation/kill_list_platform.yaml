@@ -225,6 +225,34 @@ mutants:
     tests: [test_package_floors.py::test_the_floor_that_is_installed_is_the_highest_that_the_closure_declares]
     rationale: "A shared package is installed at a floor below what a member of the closure needs."
 
+  # ---------------------------------------------------------------- INV-SDK-03
+  - id: M-SDK03-01
+    invariant: INV-SDK-03
+    file: packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py
+    edits:
+      - find: "        if chunk.get(\"type\") == \"web_media\":\n            return self._map_web_media(chunk)\n"
+        replace: "        if chunk.get(\"type\") == \"content\" and chunk[\"content\"].startswith(\"{\"):\n            chunk = json.loads(chunk[\"content\"])\n        if chunk.get(\"type\") == \"web_media\":\n            return self._map_web_media(chunk)\n"
+    tests: [test_sdk.py::test_reply_text_that_looks_like_an_event_stays_text]
+    rationale: "Reply text shaped like a frame becomes the file or the tool call that it names."
+
+  - id: M-SDK03-02
+    invariant: INV-SDK-03
+    file: packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py
+    edits:
+      - find: "        if chunk.get(\"type\") == \"web_media\":\n            return self._map_web_media(chunk)\n"
+        replace: "        if '\"stream_type\"' in str(chunk.get(\"content\")):\n            chunk = json.loads(chunk[\"content\"])\n        if chunk.get(\"type\") == \"web_media\":\n            return self._map_web_media(chunk)\n"
+    tests: [test_sdk.py::test_reply_text_that_looks_like_an_event_stays_text]
+    rationale: "Reply text shaped like an envelope is unwrapped into the event inside it."
+
+  - id: M-SDK03-03
+    invariant: INV-SDK-03
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "            final_str = chunk\n"
+        replace: "            final_str = json.dumps({\"type\": \"content\", \"content\": chunk})\n"
+    tests: [test_sdk.py::test_a_frame_of_cores_own_arrives_as_its_event]
+    rationale: "Core sends a frame of its own as reply text, which the SDK shows as words."
+
   # ---------------------------------------------------------------- INV-ARC-07
   - id: M-ARC07-01
     invariant: INV-ARC-07

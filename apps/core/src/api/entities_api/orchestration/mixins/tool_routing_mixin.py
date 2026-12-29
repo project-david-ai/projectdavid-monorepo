@@ -8,17 +8,22 @@ import uuid
 from contextlib import aclosing
 from typing import AsyncGenerator, Dict, List, Optional, Union
 
+from projectdavid_common.validation import StatusEnum
+
 from src.api.entities_api.services import (
+    agent_memory,
     coding_explore,
     coding_outside,
     coding_together,
     coding_tool,
+    tool_arguments,
 )
 from src.api.entities_api.services.tool_authority import (
     CODING_TOOL_NAMES,
     ROUTED_TOOL_NAMES,
     authorised_tool_names,
     routed_on_condition,
+    switched_on_tool_names,
 )
 
 logger = logging.getLogger(__name__)
@@ -32,6 +37,7 @@ class ToolRoutingMixin:
         _tool_response           — bool flag, True when tool calls are pending
         _function_calls          — List[Dict] of parsed tool calls for current turn
         _tools_called            — List[str] of tool names dispatched this turn
+        _refused_places          — places in the batch whose arguments were refused
         set/get_tool_response_state()
         set/get_function_call_state()
         reset/get_tools_called()
@@ -58,6 +64,7 @@ class ToolRoutingMixin:
         self.handle_invoke_skill()       — CodingMixin
         self.handle_task_tracker()       — CodingMixin
         self.handle_coding_calls_together()   — CodingMixin
+        self.handle_memory_call()             — MemoryMixin
         self._handover_to_consumer()          — ConsumerToolHandlersMixin
         self.get_assistant_cache()            — AssistantCacheMixin
         self._native_exec                     — NativeExecMixin
@@ -81,8 +88,15 @@ class ToolRoutingMixin:
         Models cannot fabricate access to platform tools that weren't declared —
         rejected calls return an error message to the model via
         submit_tool_output() so the next turn knows to stop attempting.
+        The web access switch authorises the web tools that it offers (INV-AUT-23).
         User-defined functions are NOT gated here; they fall through to
         _handover_to_consumer() which routes back to the SDK.
+
+    Arguments:
+        Before a call runs or is handed to the client, its arguments are held against the
+        parameters the tool declares (services/tool_arguments.py, INV-AUT-24). A refused call
+        is answered to the model and its place in the batch is kept in _refused_places, so
+        the engine hands nothing to the client for it. The coding tool checks its own calls.
 
     Parser:
         parse_and_set_function_calls() delegates to the fc_parser Rust extension
@@ -94,6 +108,7 @@ class ToolRoutingMixin:
     _tool_response: bool = False
     _function_calls: List[Dict] = []
     _tools_called: List[str] = []
+    _refused_places: frozenset = frozenset()
 
     # Names of all tool functions the dispatcher routes to a platform handler. One set,
     # derived from PLATFORM_TOOL_MAP plus the delegation tools in
@@ -288,6 +303,8 @@ class ToolRoutingMixin:
             return frozenset()
 
         allowed = set(authorised_tool_names(cfg.get("tools")))
+        # And what a switch of the Assistant offers beside its tools array (INV-AUT-23).
+        allowed |= switched_on_tool_names(cfg)
 
         # The coding tool's functions: only for a Run whose own snapshot declares the coding
         # tool (spec 016, INV-COD-01), which the engine read from the Run when it began.
@@ -297,12 +314,118 @@ class ToolRoutingMixin:
             # (INV-COD-52, INV-COD-53).
             allowed |= coding_tool.engine_tools(self._coding)
 
+        # The memory tools: only for a Run whose own memory may be written (spec 020), and
+        # never in place of the Assistant's own function of the same name.
+        memory = getattr(self, "_memory", None)
+        if memory is not None and memory.writable:
+            allowed |= agent_memory.TOOL_NAMES - set(
+                tool_arguments.declared_parameters(cfg.get("tools"))
+            )
+
         # A research worker is never allowed to write the scratchpad, whatever
         # its Assistant lists. The refusal in process_tool_calls says the same.
         if getattr(self, "_research_output_role", None) == "worker":
             allowed.discard("update_scratchpad")
 
         return frozenset(allowed)
+
+    async def _declared_tool_parameters(self, assistant_id: str) -> Dict:
+        """Function name -> parameters of each function the Assistant declares itself.
+
+        An Assistant that cannot be read declares nothing: the gates fail closed on their own.
+        """
+        try:
+            cfg = await self.get_assistant_cache().retrieve(assistant_id)
+            return tool_arguments.declared_parameters(cfg.get("tools"))
+        except Exception as exc:
+            logger.warning(
+                "TOOL-ROUTER ▸ Failed to read the parameters of assistant %s: %s",
+                assistant_id,
+                type(exc).__name__,
+            )
+            return {}
+
+    def _argument_problem(
+        self, name: str, args, declared: Dict, allowed: frozenset
+    ) -> Optional[str]:
+        """Why this call's arguments do not fit the tool it names, or None (INV-AUT-24).
+
+        The coding tool checks its own calls, a coding Run's calls to the web and to MCP
+        servers among them (INV-COD-50), and a call of the removed engineer delegation keeps
+        its fixed answer (INV-AUT-22). A name that neither the Assistant nor the platform
+        declares is left to the gates, which refuse it.
+        """
+        if name in CODING_TOOL_NAMES or name == "delegate_engineer_task":
+            return None
+        mcp = getattr(self, "_get_mcp_tool_executor", None)
+        if getattr(self, "_coding", None) and (
+            name in coding_outside.WEB_TOOLS or (mcp and mcp(name) is not None)
+        ):
+            return None
+        if routed_on_condition(name, getattr(self, "_coding", None), allowed):
+            # The names routed on a condition: the coding tool checks its own, and the
+            # memory tools are held here to the platform's definitions.
+            platform, parameters = True, agent_memory.parameters(name)
+        else:
+            platform = name in ROUTED_TOOL_NAMES
+            parameters = declared.get(name)
+            if parameters is None and platform:
+                parameters = tool_arguments.PLATFORM_PARAMETERS.get(name)
+        if parameters is None:
+            return None
+        return tool_arguments.argument_error(
+            name, args, parameters, exact_strings=platform
+        )
+
+    async def _refuse_arguments(
+        self,
+        *,
+        name: str,
+        args,
+        problem: str,
+        thread_id: str,
+        run_id: str,
+        assistant_id: str,
+        tool_call_id: Optional[str],
+        decision: Optional[Dict],
+    ) -> None:
+        """Record the refused call as a failed Action and tell the model what is wrong."""
+        action_id = None
+        try:
+            # Never "pending": a client must not take it for a call it has to run.
+            action = await self._native_exec.create_action(
+                tool_name=name,
+                run_id=run_id,
+                tool_call_id=tool_call_id,
+                function_args=args,
+                decision=decision,
+                status=StatusEnum.processing.value,
+            )
+            action_id = action.id
+            await self._native_exec.update_action_status(
+                action_id, StatusEnum.failed.value
+            )
+        except Exception as exc:
+            logger.error(
+                "TOOL-ROUTER ▸ Failed to record the refused call of %s: %s",
+                name,
+                type(exc).__name__,
+            )
+        try:
+            await self._native_exec.submit_tool_output(
+                thread_id=thread_id,
+                assistant_id=assistant_id,
+                tool_call_id=tool_call_id,
+                content=problem,
+                action_id=action_id,
+                is_error=True,
+            )
+        except Exception as exc:
+            logger.error(
+                "TOOL-ROUTER ▸ Failed to submit the refusal of %s: %s",
+                name,
+                type(exc).__name__,
+            )
 
     @staticmethod
     def _refusal_text(name: str) -> str:
@@ -366,6 +489,9 @@ class ToolRoutingMixin:
         allowed_platform_tool_names = await self._resolve_allowed_platform_tool_names(
             assistant_id
         )
+        declared_parameters = await self._declared_tool_parameters(assistant_id)
+        refused_places: set = set()
+        self._refused_places = refused_places
 
         # Neighbouring calls of a coding Run that only read run at the same time (INV-COD-44);
         # every other call, and one that has to pass a gate of its own, runs alone in its place.
@@ -455,6 +581,28 @@ class ToolRoutingMixin:
                         name,
                         exc,
                     )
+                continue
+
+            problem = self._argument_problem(
+                name, args, declared_parameters, allowed_platform_tool_names
+            )
+            if problem:
+                logger.warning(
+                    "TOOL-ROUTER ▸ Refused the arguments of %s (assistant=%s)",
+                    name,
+                    assistant_id,
+                )
+                refused_places.add(place)
+                await self._refuse_arguments(
+                    name=name,
+                    args=args,
+                    problem=problem,
+                    thread_id=thread_id,
+                    run_id=run_id,
+                    assistant_id=assistant_id,
+                    tool_call_id=current_call_id,
+                    decision=decision,
+                )
                 continue
 
             logger.info("TOOL-ROUTER ▸ scratchpad thread id: %s", scratch_pad_thread)
@@ -718,6 +866,21 @@ class ToolRoutingMixin:
                 name, coding, allowed_platform_tool_names
             ):
                 async for chunk in self.handle_task_tracker(
+                    thread_id=thread_id,
+                    run_id=run_id,
+                    assistant_id=assistant_id,
+                    arguments_dict=args,
+                    tool_call_id=current_call_id,
+                    decision=decision,
+                ):
+                    yield chunk
+
+            # Memory across sessions (spec 020): a Run whose memory may be written.
+            elif name in agent_memory.TOOL_NAMES and routed_on_condition(
+                name, coding, allowed_platform_tool_names
+            ):
+                async for chunk in self.handle_memory_call(
+                    name,
                     thread_id=thread_id,
                     run_id=run_id,
                     assistant_id=assistant_id,

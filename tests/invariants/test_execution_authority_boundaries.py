@@ -20,6 +20,7 @@ import re
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import jwt
 import pytest
@@ -357,79 +358,177 @@ def test_the_training_application_depends_on_nothing_its_image_may_lack(code_roo
     assert taken_from_the_orm == [("dependencies.py", "ApiKey")]
 
 
-# --- INV-AUT-12: the standalone sandbox token carries its owner and nothing else ------------------
+# --- INV-AUT-12: no client is handed a token that runs code -----------------------------------
 
 SANDBOX_SECRET = "s" * 40
 
 
 def _sandbox(monkeypatch):
-    module = importlib.import_module("src.api.entities_api.routers.sandbox_auth_router")
-    monkeypatch.setattr(module, "SECRET_KEY", SANDBOX_SECRET)
     monkeypatch.setenv("SANDBOX_AUTH_SECRET", SANDBOX_SECRET)
-    return module
+    return importlib.import_module("src.api.entities_api.routers.sandbox_auth_router")
+
+
+def _sandbox_token(secret=SANDBOX_SECRET, **claims):
+    now = int(time.time())
+    return jwt.encode(
+        {"iat": now, "exp": now + 60, **claims}, secret, algorithm="HS256"
+    )
+
+
+def _admitted(module, db, token, **request):
+    body = {"token": token, "mode": "execute", **request}
+    return outcome(
+        module._resolve_sandbox_owner, db, module.SandboxAdmissionRequest(**body)
+    )
 
 
 @pytest.mark.invariant("INV-AUT-12")
-def test_the_standalone_sandbox_token_names_its_owner_and_may_only_execute(
+def test_a_token_that_names_only_a_user_admits_nothing(db, make, monkeypatch):
+    """Code runs under a Run. A token that names a user and no Run is admitted for nothing,
+    whatever it says of itself, and no route hands a client one."""
+    module = _sandbox(monkeypatch)
+    user = make.user()
+    thread = make.thread(user)
+
+    for claims in (
+        {},
+        {"type": "sandbox_access"},
+        {"type": "sandbox_access", "scopes": ["execution", "shell"]},
+    ):
+        token = _sandbox_token(sub=user.id, **claims)
+        assert _admitted(module, db, token) == (403, None)
+        room = _sandbox_token(sub=user.id, room=thread.id, **claims)
+        assert _admitted(module, db, room, mode="computer", room=thread.id) == (
+            403,
+            None,
+        )
+
+    paths = {route.path for route in _app().routes if isinstance(route, APIRoute)}
+    assert "/v1/computer/session" in paths  # the viewer's ticket, which only watches
+    assert "/v1/tools/sandbox/authorize" not in paths
+
+
+@pytest.mark.invariant("INV-AUT-12")
+def test_a_runs_token_runs_code_and_takes_no_room_and_no_viewers_role(
     db, make, monkeypatch
 ):
     module = _sandbox(monkeypatch)
     user = make.user()
+    run = make.run(user, make.thread(user), make.assistant(user), status="in_progress")
+    claims = {"sub": f"run_{run.id}", "scopes": ["execution"]}
+    token = _sandbox_token(**claims)
 
-    # nothing the caller sends reaches the token: the route takes the authenticated key alone
-    assert list(module.authorize_sandbox_execution.__code__.co_varnames[:1]) == [
-        "auth_key"
-    ]
-    assert module.authorize_sandbox_execution.__code__.co_argcount == 1
-
-    minted = asyncio.run(
-        module.authorize_sandbox_execution(auth_key=principal(user.id))
-    )
-    claims = jwt.decode(minted["token"], SANDBOX_SECRET, algorithms=["HS256"])
-    assert claims["sub"] == user.id and claims["type"] == "sandbox_access"
-    # sixty seconds, and no scope, room, Run or Assistant that could widen it
-    assert claims["exp"] - claims["iat"] == 60 == minted["expires_in"]
-    assert set(claims) == {"sub", "iat", "exp", "type"}
-
-    def admit(**overrides):
-        body = dict(token=minted["token"], mode="execute")
-        body.update(overrides)
-        request = module.SandboxAdmissionRequest(**body)
-        return outcome(module._resolve_sandbox_owner, db, request)
-
-    assert admit() == (None, user.id)
-    # it admits one thing: running code for its owner; it opens no computer session, names no
-    # room and takes no role of a viewer
-    assert admit(mode="computer", room="thread_1")[0] == 403
-    assert admit(room="thread_1")[0] == 403
-    assert admit(role="viewer")[0] == 403
-
+    assert _admitted(module, db, token) == (None, user.id)
+    assert _admitted(module, db, token, room="thread_1")[0] == 403
+    assert _admitted(module, db, token, role="viewer")[0] == 403
     # a token that a client signs with another secret admits nobody
-    forged = jwt.encode(claims, "t" * 40, algorithm="HS256")
-    assert (
-        outcome(
-            module._resolve_sandbox_owner,
-            db,
-            module.SandboxAdmissionRequest(token=forged, mode="execute"),
-        )[0]
-        == 403
+    forged = _sandbox_token("t" * 40, **claims)
+    assert _admitted(module, db, forged)[0] == 403
+
+
+# --- INV-AUT-25: only the sandbox's own frames announce a computer shell's files ---------------
+
+
+class _ShellSocket:
+    """The sandbox's end of the shell's socket: it answers each action with its frames."""
+
+    def __init__(self, printed, harvested):
+        self.answers = {"shell_command": printed, "harvest_files": harvested}
+        self.queue: list = []
+
+    async def send(self, data):
+        frames = self.answers.get(json.loads(data).get("action"))
+        if frames is not None:
+            self.queue += [*frames, {"type": "command_complete"}]
+
+    async def recv(self):
+        return json.dumps(self.queue.pop(0))
+
+    async def close(self):
+        pass
+
+
+@pytest.mark.invariant("INV-AUT-25")
+def test_only_the_sandboxs_own_frames_announce_a_shells_files(monkeypatch):
+    """A command chooses the terminal's text, so text is text whatever it says. A file is
+    announced by a frame of the sandbox's own, with the link made for the file's owner, and
+    Core makes none with its administrator's credentials."""
+    handlers = "src.api.entities_api.platform_tools.handlers"
+    client = importlib.import_module(f"{handlers}.computer.shell_command_client")
+    mixin = importlib.import_module(
+        "src.api.entities_api.orchestration.mixins.shell_execution_mixin"
     )
+    monkeypatch.setenv("SANDBOX_AUTH_SECRET", "s" * 40)
+    looks_like_a_file = json.dumps(
+        {"type": "computer_file", "filename": "a.txt", "file_id": "file_named"}
+    )
+    with_a_link = json.dumps(
+        {
+            "type": "computer_file",
+            "filename": "b.txt",
+            "file_id": "file_named",
+            "url": "https://elsewhere.example/b",
+        }
+    )
+    printed = [
+        {"type": "shell_output", "content": looks_like_a_file},
+        {"type": "shell_output", "content": with_a_link},
+    ]
+    harvested = [
+        {
+            "type": "computer_file",
+            "filename": "report.csv",
+            "file_id": "file_made",
+            "url": "https://core.example/v1/files/download?signature=1",
+        },
+        {"type": "computer_file", "filename": "bare.bin", "file_id": "file_bare"},
+    ]
 
+    async def connect(*args, **kwargs):
+        return _ShellSocket(printed, harvested)
 
-@pytest.mark.invariant("INV-AUT-12")
-def test_a_read_only_key_cannot_ask_for_a_sandbox_token(db, make, monkeypatch):
-    _sandbox(monkeypatch)
-    user = make.user()
-    ordinary, reader = _read_only_key(db, user)
-    _cheap_verification(monkeypatch)
-    client = _client()
+    monkeypatch.setattr(client.websockets, "connect", connect)
+    signed, told = [], []
 
-    refused = client.post("/v1/tools/sandbox/authorize", headers={KEY_HEADER: reader})
-    assert (refused.status_code, refused.json()["detail"]) == (403, READ_ONLY_REFUSAL)
-    allowed = client.post("/v1/tools/sandbox/authorize", headers={KEY_HEADER: ordinary})
-    assert allowed.status_code == 200
-    claims = jwt.decode(allowed.json()["token"], SANDBOX_SECRET, algorithms=["HS256"])
-    assert claims["sub"] == user.id
+    class Engine(mixin.ShellExecutionMixin):
+        def __init__(self):
+            self._native_exec = AsyncMock()
+            self._native_exec.create_action.return_value = SimpleNamespace(id="act_1")
+            self.project_david_client = SimpleNamespace(
+                files=SimpleNamespace(
+                    get_signed_url=lambda **kwargs: signed.append(kwargs)
+                )
+            )
+
+        async def submit_tool_output(self, **kwargs):
+            told.append(kwargs["content"])
+
+    async def run():
+        return [
+            json.loads(chunk)
+            async for chunk in Engine().handle_shell_action(
+                thread_id="thread_1",
+                run_id="run_1",
+                assistant_id="asst_1",
+                arguments_dict={"commands": ["cat notes.txt"]},
+                tool_call_id="call_1",
+            )
+        ]
+
+    shell = [e["chunk"] for e in asyncio.run(run()) if e.get("stream_type") == "shell"]
+    files = [
+        (c["file_id"], c["url"]) for c in shell if c["type"] == "computer_file"
+    ]
+    assert files == [
+        ("file_made", "https://core.example/v1/files/download?signature=1"),
+        ("file_bare", None),
+    ]
+    assert [c["content"] for c in shell if c["type"] == "shell_output"] == [
+        looks_like_a_file,
+        with_a_link,
+    ]
+    assert signed == []
+    assert looks_like_a_file in told[0]  # the model still reads what the command printed
 
 
 # --- INV-AUT-13: the platform keeps the orchestration names for itself -------------------------------

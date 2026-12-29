@@ -24,6 +24,7 @@ from src.api.entities_api.models.models import (
 )
 
 from . import coding_revocations
+from .agent_memory import erase_notes
 from .coding_credentials import forget_owner_later
 from .coding_frames import owner_pattern as frames_pattern
 from .coding_git import close_owner_later, delete_owner_facts
@@ -523,6 +524,9 @@ def erase_user(storage, user_id: str) -> None:
         )
 
         db.execute(delete(Scratchpad).where(Scratchpad.owner_id == user_id))
+
+        # What the owner's agents remember about its end users and itself (spec 020).
+        erase_notes(db, user_id)
 
         # The owner's git link and workspace bindings (spec 016 phase 2c), before the
         # threads they point at.

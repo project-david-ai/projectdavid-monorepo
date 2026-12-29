@@ -330,6 +330,15 @@ def test_a_stranger_cannot_read_a_thread(db, make, owner_recorded):
 LISTINGS = [list_user_threads, list_user_thread_records]
 
 
+def _listed(route, db, user, **options):
+    """The ids of the listing that ``user``'s own key is answered."""
+    status, listed = outcome(
+        route, user.id, db=db, auth_key=principal(user.id), **options
+    )
+    assert status is None
+    return [getattr(item, "id", item) for item in listed]
+
+
 @pytest.mark.invariant("INV-CNV-03")
 @pytest.mark.parametrize("route", LISTINGS)
 def test_a_user_lists_their_own_threads(db, make, route):
@@ -337,9 +346,8 @@ def test_a_user_lists_their_own_threads(db, make, route):
     mine = make.thread(owner)
     shared = make.thread(other, participants=[owner])
     make.thread(other)
-    status, listed = outcome(route, owner.id, db=db, auth_key=principal(owner.id))
-    assert status is None
-    assert sorted(getattr(item, "id", item) for item in listed) == sorted(
+    assert _listed(route, db, owner) == [mine.id]
+    assert sorted(_listed(route, db, owner, include_shared=True)) == sorted(
         [mine.id, shared.id]
     )
 
@@ -355,6 +363,49 @@ def test_a_user_cannot_enumerate_another_users_threads(db, make, route):
     missing = _refusal(route, "user_missing", db=db, auth_key=principal(attacker.id))
     assert missing[0] == 404
     assert _refusal(route, victim.id, db=db, auth_key=principal(attacker.id)) == missing
+
+
+# --- INV-CNV-14: a user's list holds the user's own threads --------------------------------
+
+
+@pytest.mark.invariant("INV-CNV-14")
+@pytest.mark.parametrize("route", LISTINGS)
+@pytest.mark.parametrize("named_by", ["a creation", "an update"])
+def test_naming_a_user_in_a_thread_puts_nothing_in_their_list(
+    db, make, route, named_by
+):
+    """An owner names participants without asking them, so a list holds a thread for its
+    owner, and for a participant only when it asks for what others share."""
+    namer, named = make.user(), make.user()
+    own = make.thread(named)
+    service = ThreadService()
+    first = [named.id] if named_by == "a creation" else []
+    thread = service.create_thread(
+        validator.ThreadCreate(participant_ids=first), user_id=namer.id
+    )
+    if named_by == "an update":
+        service.update_thread(
+            thread.id,
+            validator.ThreadUpdate(participant_ids=[named.id]),
+            user_id=namer.id,
+        )
+
+    assert _listed(route, db, named) == [own.id]
+    assert sorted(_listed(route, db, named, include_shared=True)) == sorted(
+        [own.id, thread.id]
+    )
+    # a page starts behind a thread of the list that is paged, and behind no other
+    assert (
+        outcome(
+            route, named.id, after=thread.id, db=db, auth_key=principal(named.id)
+        )[0]
+        == 404
+    )
+    assert thread.id not in _listed(
+        route, db, named, after=thread.id, include_shared=True
+    )
+    # naming the user still shares the thread with them
+    assert service.get_thread(thread.id, user_id=named.id).id == thread.id
 
 
 # --- Message entity (inside the Thread aggregate) -------------------------------------------

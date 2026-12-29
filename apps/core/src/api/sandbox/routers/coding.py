@@ -220,6 +220,16 @@ async def coding_calls(request: Request) -> StreamingResponse:
 # -- Core's own calls -----------------------------------------------------------------------
 
 
+@coding_router.get("/internal/coding/billing", include_in_schema=False)
+async def billed_sessions(x_api_key: str = Header(default="")):
+    """The billed sessions whose end Core has not recorded (spec 016, sandbox time)."""
+    await _admin(x_api_key)
+    coding = service()
+    if coding is None or coding.billing is None:
+        return {"sessions": []}
+    return {"sessions": coding.billing.listing()}
+
+
 class WorkspaceRef(BaseModel):
     owner_id: str = Field(min_length=1, max_length=256)
     thread_id: str = Field(min_length=1, max_length=256)

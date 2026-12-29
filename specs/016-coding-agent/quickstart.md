@@ -649,6 +649,18 @@ memory, so eight in all is a ceiling, and the capabilities route shows both numb
 set. An account's erasure cancels its coding Runs when it starts, so it no longer waits for a task
 that is still running (INV-COD-34).
 
+### Bill sandbox time (T242 to T250)
+
+Sandbox time is billed only where the operator runs a billing service and switches it on. For local
+development, `pdavid provision-billing --portal-dir <checkout> --sandbox-time` writes the bridge's
+secret, a placeholder policy and the API's settings, and `pdavid --mode up` applies them. Then:
+
+- a coding Run's first call holds the session's time before anything starts; without credit the
+  model is told that the workspace cannot be used;
+- the session is closed when the held time ends, if not before;
+- when it ends, the billing service charges its time, at most what it held;
+- `docker compose logs api` shows the reconciliation that finishes what was left open.
+
 ## 7. Change the design
 
 Edit the documents in this folder. Every phase is built, so a new rule goes into the catalogue

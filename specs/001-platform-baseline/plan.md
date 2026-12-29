@@ -345,7 +345,7 @@ T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v8.0.0.*
+v8.2.0.*
 
 The table speaks of registered gaps. The convergence of 2026-12-26 found defects that are not
 registered yet, against principles I, II, III, V and XI among others: in this spec T205 to T207

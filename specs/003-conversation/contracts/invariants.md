@@ -11,10 +11,10 @@ Aggregates: Thread, Scratchpad.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 13 | 0 | 0 | 13 |
-| **all** | 13 | 0 | 0 | 13 |
+| aggregate | 14 | 0 | 0 | 14 |
+| **all** | 14 | 0 | 0 | 14 |
 
-39 test functions prove them, 0 open gaps touch them (11 closed) and 48 mutants are required to be killed.
+40 test functions prove them, 0 open gaps touch them (11 closed) and 52 mutants are required to be killed.
 
 ## Verify
 
@@ -49,9 +49,9 @@ Only the owner and the participants of a thread can read it; anyone else gets th
 
 ### INV-CNV-03: aggregate Thread, enforced
 
-A user lists only the threads they own or participate in: the authenticated key decides whose threads are listed, and any other user id answers like a user that does not exist.
+A user lists only the threads they own or participate in: the authenticated key decides whose threads are listed, and any other user id answers like a user that does not exist. Which of those threads a list holds is INV-CNV-14's.
 
-- Code: `apps/core/src/api/entities_api/services/threads_service.py::_threads_for_user`, `apps/core/src/api/entities_api/routers/threads_router.py::_own_user_id`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records`
+- Code: `apps/core/src/api/entities_api/services/threads_service.py::_listed`, `apps/core/src/api/entities_api/routers/threads_router.py::_own_user_id`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records`
 - Tests: `test_conversation.py`: `test_a_user_cannot_enumerate_another_users_threads`, `test_a_user_lists_their_own_threads`
 - Closed gaps: GAP-02 (high)
 - Mutants: M-CNV-03, M-CNV-15 to M-CNV-17
@@ -140,6 +140,14 @@ A route that writes a message or a tool output stores every field it accepts, or
 - Closed gaps: GAP-156 (medium)
 - Mutants: M-CNV13-01 to M-CNV13-03
 
+### INV-CNV-14: aggregate Thread, enforced
+
+A user's thread list holds the threads the user owns. An owner names a thread's participants without asking them, so naming a user puts nothing in that user's list: a list holds the threads a user takes part in only for a caller that asks for them (include_shared), and a page starts behind a thread of the list that is paged.
+
+- Code: `apps/core/src/api/entities_api/services/threads_service.py::_listed`, `apps/core/src/api/entities_api/services/threads_service.py::_page`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_threads`, `apps/core/src/api/entities_api/routers/threads_router.py::list_user_thread_records`
+- Tests: `test_conversation.py`: `test_naming_a_user_in_a_thread_puts_nothing_in_their_list`
+- Mutants: M-CNV14-01 to M-CNV14-04
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -195,6 +203,10 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-CNV-15 | INV-CNV-03 | `apps/core/src/api/entities_api/routers/threads_router.py` | The id listing follows the user id in the path again (GAP-02 reopened), so any user enumerates any other user's threads. | `test_a_user_cannot_enumerate_another_users_threads` |
 | M-CNV-16 | INV-CNV-03 | `apps/core/src/api/entities_api/routers/threads_router.py` | The record listing follows the user id in the path again, so thread records leak the same way. | `test_a_user_cannot_enumerate_another_users_threads` |
 | M-CNV-17 | INV-CNV-03 | `apps/core/src/api/entities_api/routers/threads_router.py` | A client that names another user receives its own list without a refusal, so it cannot tell that it asked for the wrong user. | `test_a_user_cannot_enumerate_another_users_threads` |
+| M-CNV14-01 | INV-CNV-14 | `apps/core/src/api/entities_api/services/threads_service.py` | Every list holds the threads that others named the user in. | `test_naming_a_user_in_a_thread_puts_nothing_in_their_list` |
+| M-CNV14-02 | INV-CNV-14 | `apps/core/src/api/entities_api/routers/threads_router.py` | The id listing holds shared threads for a caller that did not ask for them. | `test_naming_a_user_in_a_thread_puts_nothing_in_their_list` |
+| M-CNV14-03 | INV-CNV-14 | `apps/core/src/api/entities_api/routers/threads_router.py` | The record listing holds shared threads for a caller that did not ask for them. | `test_naming_a_user_in_a_thread_puts_nothing_in_their_list` |
+| M-CNV14-04 | INV-CNV-14 | `apps/core/src/api/entities_api/services/threads_service.py` | A page of one's own list starts behind a thread that another account named the user in. | `test_naming_a_user_in_a_thread_puts_nothing_in_their_list` |
 | M-CNV-18 | INV-CNV-07 | `apps/core/src/api/entities_api/services/message_service.py` | create_message copies the sender from the body again (GAP-03 reopened), so a user forges messages in another tenant's name. | `test_a_user_message_is_attributed_to_the_authenticated_principal` |
 | M-CNV-19 | INV-CNV-07 | `apps/core/src/api/entities_api/services/message_service.py` | The assistant-message route keeps the sender named in the body, so a caller forges a sender through the second route that stores messages. | `test_a_user_message_is_attributed_to_the_authenticated_principal` |
 | M-CNV-20 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | update_thread mutates the stored dict in place again (GAP-11 reopened), so every metadata change after the first is acknowledged and lost. | `test_every_accepted_thread_update_is_persisted` |

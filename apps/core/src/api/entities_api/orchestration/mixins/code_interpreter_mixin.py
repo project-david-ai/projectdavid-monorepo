@@ -13,6 +13,7 @@ from projectdavid_common import ToolValidator
 from projectdavid_common.validation import StatusEnum
 
 from src.api.entities_api.services.request_activity import run_tracked_sync
+from src.api.entities_api.services.tool_output import for_model
 from src.api.entities_api.utilities.safe_errors import public_text
 
 logger = logging.getLogger(__name__)
@@ -358,13 +359,13 @@ class CodeInterpreterMixin:
                 )
             else:
                 llm_content = self._format_level2_code_error(
-                    raw_output or "Unknown execution failure."
+                    for_model(raw_output or "Unknown execution failure.")
                 )
             user_content = raw_output or "❌ Code execution failed."
         else:
             user_content = raw_output or "[Code executed successfully.]"
             # A program that is one expression prints nothing: the model is told how to see it.
-            llm_content = raw_output or (
+            llm_content = for_model(raw_output) or (
                 "[Code executed successfully. It printed nothing: use print() to see a value.]"
             )
 

@@ -11,10 +11,14 @@ import jwt
 from projectdavid_common.utilities.tool_validator import ToolValidator
 from projectdavid_common.validation import StatusEnum
 
+from src.api.entities_api.platform_tools.handlers.computer.shell_command_client import (
+    SandboxFile,
+)
 from src.api.entities_api.platform_tools.handlers.computer.shell_command_interface import (
     run_shell_commands_async,
 )
 from src.api.entities_api.services.request_activity import run_tracked_sync
+from src.api.entities_api.services.tool_output import for_model
 from src.api.entities_api.utilities.safe_errors import public_text
 
 logger = logging.getLogger(__name__)
@@ -202,15 +206,12 @@ class ShellExecutionMixin:
             async for chunk in run_shell_commands_async(
                 commands, thread_id=thread_id, token=auth_token
             ):
-                # ── computer_file chunks ──────────────────────────────────────
-                if chunk.startswith('{"type": "computer_file"'):
-                    try:
-                        file_meta = json.loads(chunk)
-                        if file_meta.get("type") == "computer_file":
-                            harvested_files.append(file_meta)
-                            continue
-                    except json.JSONDecodeError:
-                        pass
+                # ── Files the sandbox announced ───────────────────────────────
+                # Only a frame of the sandbox's own names a file. The text is a
+                # command's to choose, so whatever it says, it stays text.
+                if isinstance(chunk, SandboxFile):
+                    harvested_files.append(chunk)
+                    continue
 
                 # ── Plain PTY text ────────────────────────────────────────────
                 # Accumulated for LLM tool output (submit_tool_output below).
@@ -316,6 +317,23 @@ class ShellExecutionMixin:
                     "error",
                     run_id,
                 )
+            # The link is the one the sandbox got from Core for the file's owner. Core signs
+            # none here: its own client holds the administrator's key, which could read any
+            # account's file.
+            yield json.dumps(
+                {
+                    "stream_type": "shell",
+                    "run_id": run_id,
+                    "chunk": {
+                        "type": "computer_file",
+                        "filename": filename,
+                        "file_id": file_id,
+                        "url": file_meta.get("url"),
+                        "mime_type": mime_type,
+                        "base64": None,
+                    },
+                }
+            )
 
         # ── Finalise ──────────────────────────────────────────────────────────
 
@@ -323,10 +341,12 @@ class ShellExecutionMixin:
 
         if execution_had_error:
             llm_content = self._format_level2_shell_error(
-                raw_output or "Unknown shell failure."
+                for_model(raw_output or "Unknown shell failure.")
             )
         else:
-            llm_content = raw_output or "[Shell commands executed successfully.]"
+            llm_content = (
+                for_model(raw_output) or "[Shell commands executed successfully.]"
+            )
 
         # NOTE: No final "content" SSE chunk is emitted here.
         # Previous versions yielded {"stream_type":"shell","chunk":{"type":"content",...}}

@@ -63,7 +63,7 @@ API keys are stored hashed in the database. The plain key is returned exactly on
 
 **Sharing an Assistant** — a user that an Assistant is shared with may use it. Its MCP tools then run as the owner of the registration, with that registration's own credential; the sharee never reads a token, a header or a credential reference, and the Assistant's vector stores answer only to their owner (INV-AUT-17). A message names only an Assistant that its writer owns or that was shared with them (INV-AUT-15).
 
-**The standalone sandbox token** — `POST /v1/tools/sandbox/authorize` signs a token that lives sixty seconds, for the owner of the key, carrying the subject, the issue and expiry times and the token's type and nothing else. Core's admission admits it for running code in the owner's own sandbox and for nothing else: no computer session, no room, no viewer role. A read-only key cannot ask for one (INV-AUT-12).
+**Sandbox tokens** — no route hands a client a token that runs code. Core signs such tokens for its own Runs and for the coding tool, and its admission check takes a program's owner from the signed Run; a token that names a user and no Run admits nothing (INV-AUT-12). The one sandbox token a client is given, `GET /v1/computer/session`, watches a computer session. A computer shell's files are announced by the sandbox's own frames alone, with the link made for the file's owner (INV-AUT-25).
 
 **Credentials in source** — no file of the applications or the packages may carry a password inside a connection URL, and a scan in the invariant suite fails the build on one (INV-AUT-18).
 

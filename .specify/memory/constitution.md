@@ -1,4 +1,23 @@
 <!--
+Sync Impact Report (8.2.0)
+- Version change: 8.1.0 -> 8.2.0 (MINOR: principles IV and IX gain requirements; nothing is weakened or
+  removed). It takes effect when the pull request that carries it merges.
+- Why: on 2026-12-29 the maintainer asked for sandbox time to be billed where an operator switches it on
+  (spec 016, tasks T242 to T250). Time that runs on the operator's machine is work that holds money, so
+  the rules that the platform already keeps for a metered call apply to a coding session.
+- Principles modified: IV (a coding session whose time is billed is metered work: held before it starts,
+  one recorded outcome, never billed beyond its hold, finished from the record by a later pass), IX (a
+  billed session is disposed of when the time that its hold covers ends).
+- Invariants: INV-COD-56, INV-COD-57 and INV-COD-58 are new.
+- Sections unchanged: the other principles; Domain model and invariant catalogue; Development workflow
+  and repository boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
+  this file).
+- Dependent documents: the spec, plan, data model, tasks, contracts and quickstart of 016 follow, and the
+  plan and the gap report of 001 name the version.
+-->
+
+<!--
 Sync Impact Report (8.1.0)
 - Version change: 8.0.0 -> 8.1.0 (MINOR: principle XII is added; principles I to V and X, the severity
   scale and the deployment rule gain requirements; nothing is weakened or removed). It takes effect when
@@ -793,15 +812,16 @@ identity snapshot and an attempt's identity are immutable; events form a per-epo
 evidence references are opaque; usage counts are never self-contradictory and never invented;
 dispatch happens at most once per attempt; recovery needs explicit proof of inactivity;
 reconciliation repairs only what is already terminal; retention purge never deletes a run that
-anchors evidence, a hold or a delegation. Work that holds money, an inference call or a metered tool
-call, is admitted before it runs and ends with one recorded outcome, and its hold is settled or
-released whatever ends the work; what a process that died left open is finished from the record by
-a later pass. The steps and the checkpoints of an Agent Mode Run
+anchors evidence, a hold or a delegation. Work that holds money, an inference call, a metered tool
+call or a coding session whose time is billed, is admitted before it runs and ends with one recorded
+outcome, and its hold is settled or released whatever ends the work; what a process that died left
+open is finished from the record by a later pass, on proof that the work can no longer continue and
+never because of its age. What is billed for such work is never more than its hold covered. The steps and the checkpoints of an Agent Mode Run
 (principle X) are evidence of the same standard: written by the transaction that makes the step,
 naming identities and never content, and recomputable from the rows. Rationale: billing, audits
 and incident reviews depend on this record being both complete and honest.
-Invariants: INV-LED-05, INV-LED-06, INV-INF-01, INV-INF-03, INV-HRN-03, INV-HRN-04, PI-04, PI-05,
-PI-12.
+Invariants: INV-LED-05, INV-LED-06, INV-INF-01, INV-INF-03, INV-HRN-03, INV-HRN-04, INV-COD-56,
+INV-COD-57, INV-COD-58, PI-04, PI-05, PI-12.
 
 ### V. Secrets never leave and errors say nothing
 
@@ -877,7 +897,8 @@ disposed of when it ends, whichever way it ends. For a coding session the execut
 of one Agent Mode Run (principle X): its sandbox is created at the attempt's first coding call,
 admits a call only while that attempt is the Run's current one, and is disposed of when the attempt
 ends, is superseded or is cancelled, or when it has been idle or alive longer than its limits,
-whichever comes first. Its workspace outlives it, holds only its owner's files and is never mounted
+whichever comes first. Where the operator bills the time of sessions, no session is created before
+its time is held, and the time that its hold covers is one of its limits. Its workspace outlives it, holds only its owner's files and is never mounted
 into a sandbox of another owner. The sandbox MUST give the code no credential of the platform (it receives
 an allowlisted environment, never the service's), no view of another tenant's files and no
 network of its own, and none of the host's files or processes; MUST bound what it can use (time, memory,
@@ -915,7 +936,7 @@ operator listed with its own private networks at addresses inside those networks
 bounds, and the sockets of the git proxy, which forward only each session's git traffic with its
 own repository, within bounds; it is the second wall, for when the first one fails.
 Invariants: INV-SBX-01 to 11, PI-14, INV-COD-02, INV-COD-05, PI-16, INV-COD-14, INV-COD-16,
-INV-COD-17, INV-COD-19, INV-COD-21, INV-COD-24, INV-COD-29, INV-COD-30.
+INV-COD-17, INV-COD-19, INV-COD-21, INV-COD-24, INV-COD-29, INV-COD-30, INV-COD-56, INV-COD-57.
 
 ### X. Agent execution is explicit, bounded and durable
 
@@ -1071,4 +1092,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 8.1.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-26
+**Version**: 8.2.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-29

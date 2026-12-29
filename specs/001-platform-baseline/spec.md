@@ -42,12 +42,13 @@ mutants:
 | [010-training](../010-training/spec.md) | Training | INV-TRN-01 to INV-TRN-03 | none (GAP-45 closed) |
 | [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01, INV-DST-02, INV-DST-03, INV-DST-04 | none (GAP-08, GAP-216 and GAP-217 closed) |
 | [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11, INV-SDK-01, INV-SDK-02 | none (GAP-09, GAP-108, GAP-218 closed) |
-| [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter and computer shell isolation) | INV-SBX-01 to INV-SBX-11, PI-14 | none (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101 and GAP-131 closed) |
+| [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter and computer shell isolation) | INV-SBX-01 to INV-SBX-19, PI-14 | none (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101 and GAP-131 closed) |
 | [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73, GAP-74 and GAP-121 closed) |
-| [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-22 | none (GAP-31 to GAP-35, GAP-37 to GAP-44 and GAP-64 closed; GAP-36 closed under INV-ARC-03) |
+| [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-24 | none (GAP-31 to GAP-35, GAP-37 to GAP-44 and GAP-64 closed; GAP-36 closed under INV-ARC-03) |
 | [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes, explorer sub-runs, the owner's network credentials, the egress proxy's cache of anonymous downloads, long outputs, commands in the background, what the repository tells agents and its skills, the task tracker, the one reading of a Run's change before it ends, the stop of a Run that goes in circles, reads that run together and what a Run asks outside its session) | INV-COD-01 to INV-COD-55, PI-16, PI-20, PI-21 | GAP-97 (open: accepted by the maintainer on 2026-12-26; GAP-55 to GAP-58, GAP-65 to GAP-70, GAP-72, GAP-79 to GAP-87, GAP-92, GAP-94 to GAP-96, GAP-98 to GAP-100, GAP-102, GAP-107, GAP-109 to GAP-111, GAP-113, GAP-116, GAP-119, GAP-121, GAP-123 to GAP-128, GAP-131, GAP-134 to GAP-137 and GAP-140 to GAP-142 closed) |
 | [017-outbound-gateway](../017-outbound-gateway/spec.md) | Outbound gateway (the agent egress plane, the browser's and SearxNG's networks, the outbound planes' shared core) | INV-GWY-01 to INV-GWY-06 | none (GAP-59 to GAP-62 closed) |
 | [018-durable-object-storage](../018-durable-object-storage/spec.md) | Durable object storage (the bytes of uploaded files, held by the backend that each file's record names: local, S3 or Samba) | none catalogued yet (in implementation; its own spec is the source) | none |
+| [020-agent-memory](../020-agent-memory/spec.md) | Memory across sessions (what an agent keeps about a user for later conversations) | INV-MEM-01 to INV-MEM-05 | none |
 | this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08 | none (GAP-15, GAP-16, GAP-18 and GAP-63 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
@@ -312,7 +313,7 @@ The platform CLI validates an offline license signed by Project David.
   a tenant cannot give a function the name of an orchestration tool or move the counter of its
   own turn budget; the web cache is kept per tenant; no source file carries a credential; a signer
   has no default secret and a tool failure says nothing about its cause. The decision is the same
-  in every execution mode. Invariants: INV-AUT-01 to INV-AUT-22. Constitution principle XI.
+  in every execution mode. Invariants: INV-AUT-01 to INV-AUT-24. Constitution principle XI.
 - **FR-020** (prompt caching): What a Run sends its model grows at its end, so that a host that keeps
   prompts can serve each call from the one before it; in such a cache, which all owners share, no owner is
   served what another owner's request left there; and what a host served and stored is recorded, settled
@@ -338,6 +339,11 @@ The platform CLI validates an offline license signed by Project David.
   ([tasks.md](tasks.md) T209): its base and what it copies from are named by digest, its Python
   packages have exact versions and no build runs a script from the network. Not kept by the other
   images, whose bases are named by tag and some of whose packages float; no task covers them yet.
+- **FR-025** (memory across sessions): An agent keeps notes about a user for later conversations
+  only where its Assistant declares memory, for one end user of one tenant at a time, and never
+  where the Thread names nobody (unless the Assistant keeps the account's own). The notes are data
+  to the model, bounded, readable and deletable by their owner and erased with the account.
+  Invariants: INV-MEM-01 to INV-MEM-05. Constitution principles I, II and XII.
 
 ### Key Entities *(include if feature involves data)*
 

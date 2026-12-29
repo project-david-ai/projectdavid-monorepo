@@ -87,6 +87,24 @@ placeholder policy that charges one nanodollar for a `file_search`;
 edit `credentials/platform-tool-bridge-policy.json` to try a price of
 your own. An existing secret or policy is kept.
 
+### Option C — Include sandbox time billing
+
+Add `--sandbox-time` to either command above to bill the time of
+coding sessions:
+
+```powershell
+pdavid provision-billing `
+    --portal-dir "<PATH_TO_PORTAL_REPOSITORY>" `
+    --bedrock-key-file "<PATH_TO_BEDROCK_KEY_FILE>" `
+    --sandbox-time
+```
+
+This creates the sandbox bridge secret and a placeholder policy that
+charges one nanodollar a second of session time; edit
+`credentials/sandbox-bridge-policy.json` to try a price of your own.
+An existing secret or policy is kept. Without the option, sandbox time
+is not billed.
+
 Billing provisioning automatically handles:
 
 - Billing bridge credentials.

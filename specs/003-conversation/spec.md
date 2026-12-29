@@ -13,7 +13,7 @@
 The Conversation context owns threads, their messages and participants, and the scratchpad a
 thread can carry. It takes the authenticated owner from Identity and access
 ([002](../002-identity-access/spec.md)) and supplies threads to Run execution
-([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-CNV-01` to `INV-CNV-11`
+([005](../005-run-execution/spec.md)). Its rules are the invariants `INV-CNV-01` to `INV-CNV-14`
 in [contracts/invariants.md](contracts/invariants.md), each proved by tests in
 `tests/invariants/test_conversation.py`, INV-CNV-10 in `tests/invariants/test_prompt_cache.py` and
 INV-CNV-11 also in `tests/invariants/test_coding_model_calls.py`.
@@ -25,6 +25,9 @@ thread purge). The same pass found behaviour that breaks a rule of this context,
 each in [tasks.md](tasks.md), Phase 13. GAP-151 (INV-CNV-01), GAP-153 (INV-CNV-10) and GAP-155
 (INV-CNV-12) and GAP-156 (INV-CNV-13) are closed (GAP-157 was
 [002](../002-identity-access/spec.md)'s).
+
+**Updated 2026-12-29**: a user's thread list holds the threads the user owns; those that others
+share with the user are listed when the caller asks for them (FR-018, INV-CNV-14).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -38,7 +41,7 @@ they put in the request.
 the platform's most direct data breach (GAP-01 was critical; closed 2026-12-11).
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_conversation.py -k
-"read_a_thread or read_their_thread or enumerate or lists_their_own"`.
+"read_a_thread or read_their_thread or enumerate or lists_their_own or puts_nothing"`.
 
 **Acceptance Scenarios**:
 
@@ -47,19 +50,22 @@ the platform's most direct data breach (GAP-01 was critical; closed 2026-12-11).
 2. **Given** A's thread, **When** stranger S reads it by id, **Then** S gets the answer for a
    thread that does not exist (INV-CNV-02; GAP-01, closed).
 3. **Given** threads owned by A and B, **When** A lists threads, **Then** only the threads A owns
-   or participates in are returned (INV-CNV-03).
+   are returned, and with `include_shared=true` also those A takes part in (INV-CNV-03,
+   INV-CNV-14).
 4. **Given** B's threads, **When** A lists threads naming B's user id in the path, **Then** none
    of B's threads are returned and the answer is the one for a user that does not exist
    (INV-CNV-03; GAP-02, closed).
 5. (from dev at e0e16e4) **Given** A's own user id, **When** A calls
    `GET /v1/threads/user/{id}` or `.../records`, **Then** the first returns the ids of the threads
-   A takes part in (the owned ones among them), the second their records, each with its owner and
+   A owns (with `include_shared=true`, those A takes part in as well), the second their records,
+   each with its owner and
    `materialized` (whether it holds a user message). Both are paged: the newest first, at most
    `limit` of them (10000, the most, by default), from behind the thread that `after` names,
    which is one of the caller's own list (else 404).
 6. (from dev at e0e16e4) **Given** any user id, **When** A creates a thread with it as a
-   participant, **Then** the thread appears in that user's list, and the answer to A carries that
-   user's id alone (INV-IAM-14 of [002](../002-identity-access/spec.md)).
+   participant, **Then** that user can read the thread and finds it in their list only when they
+   ask for what is shared with them (INV-CNV-14), and the answer to A carries that user's id
+   alone (INV-IAM-14 of [002](../002-identity-access/spec.md)).
 
 ---
 
@@ -174,8 +180,9 @@ that thread's owner.
 
 ### Edge Cases
 
-- A participant is added by the owner without consent; participants read the thread but never
-  change it or its messages (INV-CNV-04 confines messages to the owner).
+- A participant is added by the owner without consent, so the thread is not put in the
+  participant's list (INV-CNV-14); participants read the thread but never change it or its messages
+  (INV-CNV-04 confines messages to the owner).
 - `ThreadService.create_thread` called internally without participants (`participant_ids=None`)
   creates a thread that holds its creator alone; it used to fail (side finding, task T013, fixed
   2026-12-12). The router always passes a list.
@@ -250,6 +257,9 @@ that thread's owner.
   whatever user id the request names: the authenticated key decides, and any other user id
   MUST get the answer for a user that does not exist. Invariant: INV-CNV-03 (enforced since
   GAP-02 was closed).
+- **FR-018** (whose list): A user's thread list MUST hold the threads the user owns. It MUST hold
+  a thread that the user only takes part in when the caller asks for those (`include_shared`), and
+  a page MUST start behind a thread of the list that is paged. Invariant: INV-CNV-14.
 - **FR-004** (message access): Messages MUST be created, listed, read and deleted only by the
   thread owner, and a refused write MUST persist nothing. Invariant: INV-CNV-04.
 - **FR-005** (attachments): A message MUST attach only live files owned by its author.
@@ -310,9 +320,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 13 invariants of this context (all aggregate) are proved by at least one test
-  (39 test functions, some of them on a MySQL server); checked by `test_registry.py`.
-- **SC-002**: All 48 required conversation mutants are killed; checked by
+- **SC-001**: All 14 invariants of this context (all aggregate) are proved by at least one test
+  (40 test functions, some of them on a MySQL server); checked by `test_registry.py`.
+- **SC-002**: All 52 required conversation mutants are killed; checked by
   `python mutation/run_kill_list.py --context conversation`, and with `--mysql`
   for M-CNV-30.
 - **SC-003**: After remediation, the 5 gaps of the baseline (GAP-01 critical, GAP-02 and GAP-03

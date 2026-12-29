@@ -13,6 +13,8 @@
 **Updated**: 2026-12-26, reverse engineered again from `dev` at e0e16e4: reasoning effort,
 instructions sent only when given, the training clients and the package's requirements (FR-003).
 
+**Updated**: 2026-12-29: the typed events take a reply's words as words (User Story 3, FR-004).
+
 The `projectdavid` SDK is the main client of the platform. It conforms to the run status language
 that Run execution ([005](../005-run-execution/spec.md)) publishes; its `HttpRunMonitor` polls a
 run and calls back when the status changes, when a tool call is required and when the run ends.
@@ -21,6 +23,8 @@ proved by `tests/invariants/test_sdk.py`. The code did not keep the rule until G
 on 2026-12-12. The package also ships the coding agent's command-line client
 ([016](../016-coding-agent/contracts/clients-and-self-hosting.md), section 5), whose settings are
 its user's alone (INV-SDK-01, proved by `test_coding_cli.py`, since 2026-12-23).
+A developer can also read a run's stream as typed events (`stream_events`, `follow_events`); what
+a model writes in its reply is never one of the other events (INV-SDK-03).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -67,6 +71,24 @@ people.
 2. **Given** the same checkout and no key, or no model, in the environment, **When** the command
    starts, **Then** it says which setting is missing and sends nothing (INV-SDK-01).
 
+### User Story 3 - My application acts only on the platform's events (Priority: P1)
+
+A developer reads a run as typed events: shows the reply, offers the files that the run made and
+runs the tools that it asks for.
+
+**Why this priority**: a model writes its reply from whatever it has read, and an application acts
+on an event.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_sdk.py -k "reply_text or cores_own"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a reply whose words are a JSON object shaped like a tool call, a file or a status,
+   **When** the application reads the run's events, **Then** it gets one content event that holds
+   those words exactly (INV-SDK-03).
+2. **Given** a frame of Core's own for a tool call, a file or a failed run, **When** it arrives,
+   **Then** the application gets that event (INV-SDK-03).
+
 ### Edge Cases
 
 - The server's enum member is `pending_action` but its published value is `action_required`; a
@@ -104,11 +126,15 @@ people.
   that hold every name it imports. The same holds for every library of the repository, and CI
   installs each at its floors and imports all of it (`tools/ci/floors.py`). Invariant: INV-SDK-02
   (enforced; GAP-218 closed on 2026-12-26, [tasks.md](tasks.md) T024).
+- **FR-004** (reply text): The typed events MUST make a status, a file or a tool call only of a
+  frame that is one itself. A frame of reply text MUST become a content event that holds the words
+  exactly, whatever shape they take. Invariant: INV-SDK-03 (enforced).
 
 ### Key Entities *(include if feature involves data)*
 
 - **RunMonitor** (`HttpRunMonitor`): run id, polling interval, callbacks for status change,
   action required, completion and error.
+- **EventStream** (`SynchronousInferenceStream`): a run's stream as typed events.
 - **CommandLineClient** (`projectdavid-code`): its options, its environment and its own record of
   the model, the Assistants and the threads per deployment.
 
@@ -131,6 +157,9 @@ Full model: [data-model.md](data-model.md).
 - **SC-004**: An installation that satisfies the package's requirements imports it: INV-SDK-02 is
   proved by 5 test functions (6 cases), 4 required mutants (M-SDK02-01 to -04) are killed, and the
   `floors` job of CI installs each library at its floors. GAP-218 (high) is closed (2026-12-26).
+- **SC-005**: INV-SDK-03 is proved by 2 test functions (8 cases) that read the events through
+  `stream_events`, one of them also framing each event as Core's inference route does; 3 required
+  mutants (M-SDK03-01 to -03) are killed.
 
 ## Assumptions
 
@@ -138,6 +167,8 @@ Full model: [data-model.md](data-model.md).
   monorepo after the cutover (2026-12-12), and the fix reaches users with the next release of the
   `projectdavid` package.
 - The suite drives the monitor against an in-process stand-in for the run API; no network.
+- Core sends every frame of its own as a chunk of the stream itself, never as the text of a
+  reply, in every Core image that the project has published (1.25.0 to 1.95 were read).
 - Other SDK clients (threads, files, vector stores, MCP) carry no catalogued invariant; they
   inherit the server's rules.
 - The agent harness ([014](../014-agent-harness/spec.md)) adds no status, so PI-11 is unchanged,

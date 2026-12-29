@@ -99,9 +99,10 @@ and GAP-142 registered and closed with INV-COD-42 and INV-COD-41 restated, no am
 work: INV-COD-55 new, INV-COD-12, INV-COD-13 and INV-COD-41 restated, amendment 7.1.0; a check that informs and
 decides nothing: INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 restated, amendment 8.0.0), 2026-12-26 (the
 platform runs no test before a coding Run ends: INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and
-INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended before its release) |
-**Constitution**: v8.1.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (300 invariants, 214 gaps: 3 open, 211 closed)
+INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended before its release), 2026-12-29 (billed
+sandbox time: INV-COD-56, INV-COD-57 and INV-COD-58 new, amendment 8.2.0) |
+**Constitution**: v8.2.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (303 invariants, 214 gaps: 3 open, 211 closed)
 
 ## Summary
 
@@ -157,11 +158,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
-- **115 medium** and **35 low**, all closed but three medium: GAP-223, on a versioned bucket a file
+- **116 medium** and **35 low**, all closed but three medium: GAP-223, on a versioned bucket a file
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
-  completed on its model's word). The others were closed (GAP-243 on 2026-12-29, GAP-126 on 2026-12-24, GAP-80 to GAP-94,
+  completed on its model's word). The others were closed (GAP-243 and GAP-244 on 2026-12-29, GAP-126 on 2026-12-24, GAP-80 to GAP-94,
   GAP-98 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to GAP-123, GAP-125 and GAP-127 on
   2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and GAP-75 to GAP-79 on 2026-12-22, GAP-68 to
   GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47
@@ -3879,7 +3880,7 @@ the copy cannot be dropped the request answers 503 and deletes nothing (INV-CNV-
 
 A stranger's id as a participant returned that user's email address and full name. A thread read now carries the
 caller's own profile and the ids of the others (INV-IAM-14). Guard: M-IAM14-01. Whether a user must consent to being
-named at all is open for the owner.
+named at all is open for the owner; since 2026-12-29 naming one puts nothing in that user's thread list (INV-CNV-14).
 
 ### GAP-155: a thread's history was read and deleted by a scan of all messages (high, closed)
 
@@ -4216,6 +4217,25 @@ was refused: an owner who tuned them saw no effect and no refusal (INV-RUN-14, F
 - **What it does not do**: no live provider call was made, so that GPT-OSS and Qwen take the values
   rests on Amazon Bedrock's documentation. The compatible routes of spec 016 still send none (D7).
 
+### GAP-244: a reply that was a JSON object was taken for a tool call and lost (medium, closed)
+
+A reply that began with a brace before any other words was handed on as the arguments of a call, on
+every model whose calls are read from the text of its reply. No call was found in it, so nothing
+reached the client or the thread and the Run failed as one whose model had said nothing; prose that
+began with a brace lost the part in braces (INV-RUN-22, FR-028 of spec 005).
+
+- **Fix**: the block that opens a reply is held until its closing brace
+  (`clients/delta_normalizer.py::_OpeningBlock`). It is a call only by the call parser's rule, an
+  object with a name and arguments, or where it has both keys and cannot be read; anything else is
+  the reply. A long block goes on before it is whole once it shows what it is.
+- **Proof**: `test_run_completion.py::test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run`
+  and the tests beside it, on every worker that reads calls from text, and
+  `apps/core/tests/unit/test_opening_brace_normalizer.py` on the Python and the Rust normaliser.
+- **Guard**: M-RUN22-01 to M-RUN22-10.
+- **What it does not do**: no live model was asked. A reply of less than 2,000 characters that opens
+  with a brace now arrives in one piece, and a reply that is an object with a `name` and `arguments`
+  is still taken for a call.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` was included twice in `routers/__init__.py`: duplicate routes and OpenAPI
@@ -4349,7 +4369,8 @@ was refused: an owner who tuned them saw no effect and no refusal (INV-RUN-14, F
   existing behaviour, and accepted by the maintainer on 2026-12-17**: an API key could not be made to do less than
   its owner, so a read-only kind of key exists (M1, INV-AUT-11); `POST /v1/tools/sandbox/authorize`
   signs a 60-second execution token for any key holder without naming an Assistant or a Run, and
-  nothing in this repository calls it, so it is kept and bounded by proof (M2, INV-AUT-12); a
+  nothing in this repository calls it, so it is kept and bounded by proof (M2, INV-AUT-12; the
+  maintainer had the route removed on 2026-12-29, 015 T051); a
   sharee's Run uses the MCP tools that the owner attached, with the owner's credential, which the
   sharee never sees, so a share carries the use and never the credential (M3, INV-AUT-17). **Corrected
   on the maintainer's decision**: the root `AGENTS.md` forbade edits under `packages/` and `apps/`
