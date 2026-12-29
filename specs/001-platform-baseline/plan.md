@@ -744,7 +744,10 @@ Serve), `training-api` and `training-worker`. It publishes port 80 (`nginx`), 33
 `_invariants.yml`); `release.yml` versions and publishes each package and image from `main`, behind
 the repository's switches; `promote.yml` opens the promotion from `dev` to `main`; `deploy-core.yml`
 hands a release's API, router, sandbox and ingestion-worker images, pinned by digest, to a
-production host (`tools/deploy/core-production.py`). Training and local inference are not part of
+production host (`tools/deploy/core-production.py`), which refuses a release that the disk has no
+room for and, once a release has passed its checks, removes the images of earlier releases from
+those four repositories (kept: what runs, what ran before it for a rollback, and whatever a
+container holds; never a volume, never by force). Training and local inference are not part of
 that deployment.
 
 ## Complexity Tracking

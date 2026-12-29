@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3768 mutants. The 1984 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3770 mutants. The 1984 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1651,6 +1651,8 @@ The list has 3768 mutants. The 1984 of the context `coding` stand in [lists of i
 | M-INF09-10 | INV-INF-09 | `apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py` | A reply that calls itself whole and never said anything but reasoning is one. | `test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over` |
 | M-INF09-11 | INV-INF-09 | `apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py` | The end of the reasoning is handed over as the answer. | `test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over` |
 | M-INF09-12 | INV-INF-09 | `apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py` | What was held back when the reply ended is lost. | `test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over` |
+| M-INF09-61 | INV-INF-09 | `apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py` | Only the first envelope is read, and every later one goes out as the reply. | `test_reasoning_that_came_in_many_envelopes_is_no_part_of_the_reply`, `test_reasoning_in_many_envelopes_is_not_the_reply_of_a_run` |
+| M-INF09-62 | INV-INF-09 | `apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py` | What follows an envelope is taken for more of its reasoning, and the answer is lost. | `test_reasoning_that_came_in_many_envelopes_is_no_part_of_the_reply` |
 | M-INF09-13 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | Each try that a busy provider turned away keeps what the longest reply may cost. | `test_a_run_holds_no_credit_for_the_tries_that_were_not_served[the provider is busy]` |
 | M-INF09-14 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A call that the provider may have served and charged gives its hold back. | `test_a_call_that_was_not_served_gives_its_hold_back_at_once` |
 | M-INF09-15 | INV-INF-09 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A call that was never sent keeps its hold. | `test_a_run_holds_no_credit_for_the_tries_that_were_not_served[the connection fails]` |

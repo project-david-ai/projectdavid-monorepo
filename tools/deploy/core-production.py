@@ -18,6 +18,8 @@ ROOT = Path('/home/ubuntu/projectdavid-runtime')
 STATE = Path('/var/lib/projectdavid-core-deploy')
 SERVICES = ('sandbox', 'api', 'router', 'ingestion-worker')
 REPO = 'thanosprime/projectdavid-core-'
+# A release is about 6 GB of images; a pull below this much free space is refused.
+MINIMUM_FREE = 5 * 1024**3
 # Services that run the API's image with an entry point of their own (the coding proxies, the
 # agent egress plane and SearxNG's relay): each moves with the API, pinned to the same image.
 API_IMAGE = re.compile(re.escape(REPO) + r'api:[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:@sha256:[0-9a-f]{64})?')
@@ -299,6 +301,73 @@ def validate_workload_identity(model):
         raise RuntimeError('Workload identity preflight failed')
 
 
+def require_free_space(when):
+    """Refuse a pull that the disk has no room for, and say what holds the space."""
+    free = shutil.disk_usage(ROOT).free
+    if free >= MINIMUM_FREE:
+        return
+    try:
+        report = run('docker', 'system', 'df', timeout=60)
+    except (RuntimeError, subprocess.TimeoutExpired):
+        report = 'docker system df did not answer'
+    raise RuntimeError(f'Less than {MINIMUM_FREE // 1024**3} GiB free {when} pull ({free / 1024**3:.1f} GiB free). '
+                       'Remove images of earlier releases with docker image rm, never a volume, '
+                       f'and deploy again.\n{report}')
+
+
+def used_image_ids(refs_in_use):
+    """The images that a container holds, in any state, and those of ``refs_in_use``."""
+    containers = run('docker', 'ps', '--all', '--quiet', '--no-trunc').split()
+    used = set()
+    if containers:
+        used.update(run('docker', 'inspect', '--format', '{{.Image}}', *containers).split())
+    for ref in refs_in_use:
+        try:
+            used.add(image_id(ref))
+        except RuntimeError:
+            pass  # named by the configuration and not on the host: nothing to keep
+    return used
+
+
+def remove_image(reference):
+    """``docker image rm`` without force: whether Docker did it."""
+    try:
+        run('docker', 'image', 'rm', reference)
+        return True
+    except (RuntimeError, subprocess.TimeoutExpired):
+        return False
+
+
+def prune_superseded_images(keep, refs_in_use):
+    """After a deployment that passed, remove the images of earlier releases from the four
+    repositories that this script deploys. Kept: ``keep`` (what runs now and what ran before,
+    for a rollback), whatever a container holds and whatever the configuration names. No volume,
+    no other repository and nothing by force. It never fails a deployment."""
+    try:
+        keep = set(keep) | used_image_ids(refs_in_use)
+        repositories = {REPO + s for s in SERVICES}
+        listed = run('docker', 'image', 'ls', '--no-trunc', '--digests',
+                     '--format', '{{.Repository}} {{.Tag}} {{.Digest}} {{.ID}}')
+        stale = {}
+        for line in listed.splitlines():
+            repository, tag, digest, iid = line.split()
+            if repository in repositories and iid not in keep:
+                # A pull by digest leaves no tag; its name is then the digest.
+                name = f'{repository}:{tag}' if tag != '<none>' else f'{repository}@{digest}'
+                stale.setdefault(iid, []).append(name)
+        for iid, names in sorted(stale.items()):
+            # By its id an image with one name goes at once. Docker refuses the id of one with
+            # several names, so each of them is taken away instead.
+            if remove_image(iid) or any([remove_image(name) for name in names]):
+                print(f'Removed superseded image {iid}', flush=True)
+            else:
+                print(f'Superseded image kept, Docker would not remove it: {iid}', flush=True)
+        free = shutil.disk_usage(ROOT).free / 1024**3
+        print(f'Disk after cleanup: {free:.1f} GiB free', flush=True)
+    except Exception as error:  # the release is live and verified: cleaning up is not part of it
+        print(f'Superseded images were not removed: {error}', flush=True)
+
+
 def deploy(version, digests, apply=False):
     target = refs(version, digests)
     base = ROOT / 'docker-compose.yml'
@@ -326,14 +395,12 @@ def deploy(version, digests, apply=False):
     healthy(old)
     revision = db_revision()
     old_hash = run('docker', 'exec', container('api'), 'python', '-c', MIGRATION_HASH)
-    if shutil.disk_usage(ROOT).free < 5 * 1024**3:
-        raise RuntimeError('Less than 5 GiB free before pull')
+    require_free_space('before')
     for s in SERVICES:
         print(f'Pulling {target[s]}', flush=True)
         run('docker', 'pull', target[s], timeout=600)
     new = {s: image_id(pins[s]) for s in moving}
-    if shutil.disk_usage(ROOT).free < 5 * 1024**3:
-        raise RuntimeError('Less than 5 GiB free after pull')
+    require_free_space('after')
     new_hash = run('docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'python',
                    target['api'], '-c', MIGRATION_HASH)
     heads = run('docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'alembic',
@@ -385,6 +452,13 @@ def deploy(version, digests, apply=False):
         print('Previous configuration restored; deployment remains failed', flush=True)
         raise
     print(f'Core {version} deployed; readiness passed', flush=True)
+    # Only after a deployment that replaced an image: one that repeats the running release would
+    # take the release before it, which a rollback still needs.
+    if changed:
+        named = {service.get('image') for model in (before, expected_config)
+                 for service in model['services'].values()}
+        prune_superseded_images({*old.values(), *new.values()},
+                                sorted(ref for ref in named if ref and ref.startswith(REPO)))
 
 
 def main():
