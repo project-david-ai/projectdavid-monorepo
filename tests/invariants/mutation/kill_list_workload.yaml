@@ -239,6 +239,24 @@ mutants:
     tests: [test_workload_identity.py::test_the_guard_is_in_place_before_docker_starts_and_is_put_back]
     rationale: "Running the installer again restarts Docker and every container."
 
+  - id: M-WLD03-07
+    invariant: INV-WLD-03
+    file: apps/core/deploy/workload-identity/retire-temporary-rules.sh
+    edits:
+      - find: "  while number=$(last_jump \"$tool\") && [ -n \"$number\" ]; do\n    \"$tool\" -D DOCKER-USER \"$number\"\n  done\n"
+        replace: "  while \"$tool\" -C DOCKER-USER -j \"$chain\" 2>/dev/null; do \"$tool\" -D DOCKER-USER -j \"$chain\"; done\n"
+    tests: [test_workload_identity.py::test_a_temporary_block_is_removed_whole_and_only_while_the_guard_passes]
+    rationale: "A jump that matches something stays, and the script stops with the chain emptied and hooked."
+
+  - id: M-WLD03-08
+    invariant: INV-WLD-03
+    file: apps/core/deploy/workload-identity/retire-temporary-rules.sh
+    edits:
+      - find: "workload_preflight.py --guard-only\n"
+        replace: "workload_preflight.py --guard-only || true\n"
+    tests: [test_workload_identity.py::test_a_temporary_block_is_removed_whole_and_only_while_the_guard_passes]
+    rationale: "The temporary block goes while the guard does not hold, and containers reach the metadata service."
+
   # ---------------------------------------------------------------- INV-WLD-04
   - id: M-WLD04-01
     invariant: INV-WLD-04
