@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -328,16 +329,131 @@ class DeploymentTests(unittest.TestCase):
                       patch.object(host, 'run', side_effect=['', '', '', '', 'hash', '', '', '', '', 'hash', 'f2b7c91e4a63 (head)']),
                       patch.object(host, 'recreate', side_effect=fake_recreate),
                       patch.object(host, 'atomic_write', side_effect=lambda path, data: path.write_bytes(data)),
-                      patch.object(host, 'wait_healthy', side_effect=[RuntimeError('readiness'), None] if fail else None)):
+                      patch.object(host, 'wait_healthy', side_effect=[RuntimeError('readiness'), None] if fail else None),
+                      patch.object(host, 'prune_superseded_images') as prune):
                     if fail:
                         with self.assertRaisesRegex(RuntimeError, 'readiness'):
                             host.deploy('1.74.1', DIGESTS, apply=True)
                         self.assertEqual(base.read_text(), BASE)
                         self.assertEqual(calls, ['sandbox', 'api', 'ingestion-worker', 'sandbox', 'api', 'ingestion-worker'])
+                        prune.assert_not_called()
                     else:
                         host.deploy('1.74.1', DIGESTS, apply=True)
                         self.assertEqual(base.read_text(), host.replace_images(BASE, host.refs('1.74.1', DIGESTS)))
                         self.assertEqual(calls, ['sandbox', 'api', 'ingestion-worker'])
+                        keep, named = prune.call_args.args
+                        self.assertEqual(keep, {*old.values(), *new.values()})
+                        self.assertEqual(named, sorted({*(v['image'] for v in before['services'].values()),
+                                                        *(v['image'] for v in after['services'].values())}))
+
+    def test_redeploying_the_running_release_removes_no_image(self):
+        """A repeat replaces nothing, and its cleanup would take the release that a rollback needs."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = root / 'docker-compose.yml'
+            targets = host.refs('1.74.1', DIGESTS)
+            base.write_bytes(host.replace_images(BASE, targets).encode())
+            model = {'services': {s: {'image': ref} for s, ref in targets.items()}}
+            with (patch.object(host, 'ROOT', root), patch.object(host, 'STATE', root),
+                  patch.object(host, 'config', return_value=model),
+                  patch.object(host, 'report_sandbox_boundary'),
+                  patch.object(host, 'validate_platform_storage'),
+                  patch.object(host, 'live_id', return_value='same'),
+                  patch.object(host, 'image_id', return_value='same'),
+                  patch.object(host, 'container', return_value='cid'), patch.object(host, 'healthy'),
+                  patch.object(host, 'db_revision', return_value='f2b7c91e4a63'),
+                  patch.object(host.shutil, 'disk_usage', return_value=type('Disk', (), {'free': 20 * 1024**3})()),
+                  patch.object(host, 'run', side_effect=['', '', '', '', 'hash', '', '', '', '', 'hash',
+                                                         'f2b7c91e4a63 (head)']),
+                  patch.object(host, 'recreate') as recreate,
+                  patch.object(host, 'atomic_write'), patch.object(host, 'wait_healthy'),
+                  patch.object(host, 'prune_superseded_images') as prune):
+                host.deploy('1.74.1', DIGESTS, apply=True)
+            recreate.assert_not_called()
+            prune.assert_not_called()
+
+    def test_pruning_removes_only_superseded_images_of_the_four_repositories(self):
+        api, sandbox = host.REPO + 'api', host.REPO + 'sandbox'
+        # repository, tag, digest and id, as `docker image ls --digests` lists them
+        listed = '\n'.join([
+            f'{api} 1.95.3 sha256:d1 sha256:new-api', f'{api} 1.95.2 sha256:d2 sha256:old-api',
+            f'{api} 1.94 sha256:d3 sha256:older-api', f'{api} 1.94.0 sha256:d3 sha256:older-api',
+            f'{sandbox} <none> sha256:d4 sha256:held-by-a-stopped-container',
+            f'{sandbox} <none> sha256:d5 sha256:older-sandbox',
+            f'{sandbox} <none> sha256:d6 sha256:named-by-the-configuration',
+            f'{host.REPO}inference-worker 1.0 sha256:d7 sha256:another-repository',
+            'mysql 8.0 sha256:d8 sha256:mysql', '<none> <none> <none> sha256:dangling'])
+        commands = []
+
+        def fake_run(*args, **kwargs):
+            commands.append(args)
+            if args[:2] == ('docker', 'ps'):
+                return 'c1\nc2'
+            if args[:2] == ('docker', 'inspect'):
+                return 'sha256:held-by-a-stopped-container\nsha256:new-api'
+            if args[:3] == ('docker', 'image', 'ls'):
+                return listed
+            if args[-1] == 'sha256:older-api':  # it has two names: Docker refuses its id
+                raise RuntimeError('docker image failed (exit 1)')
+            return ''
+
+        ids = {'ref-named': 'sha256:named-by-the-configuration'}
+
+        def fake_image_id(ref):
+            if ref not in ids:
+                raise RuntimeError('docker image failed (exit 1)')
+            return ids[ref]
+
+        with (patch.object(host, 'run', side_effect=fake_run),
+              patch.object(host, 'image_id', side_effect=fake_image_id),
+              patch.object(host.shutil, 'disk_usage', return_value=type('Disk', (), {'free': 30 * 1024**3})()),
+              patch('builtins.print') as printed):
+            host.prune_superseded_images({'sha256:new-api', 'sha256:old-api'}, ['ref-named', 'ref-absent'])
+        removals = [args for args in commands if args[:3] == ('docker', 'image', 'rm')]
+        self.assertEqual(removals, [('docker', 'image', 'rm', reference) for reference in (
+            'sha256:older-api', f'{api}:1.94', f'{api}:1.94.0', 'sha256:older-sandbox')])  # no -f
+        said = [str(c.args[0]) for c in printed.call_args_list]
+        self.assertIn('Removed superseded image sha256:older-api', said)
+        self.assertIn('Removed superseded image sha256:older-sandbox', said)
+        self.assertIn(('docker', 'ps', '--all', '--quiet', '--no-trunc'), commands)
+        self.assertFalse([args for args in commands if 'prune' in args or 'volume' in args])
+
+    def test_pruning_never_fails_a_deployment(self):
+        refused = RuntimeError('docker image failed (exit 1)')
+        listed = (f'{host.REPO}api <none> sha256:da sha256:a\n'
+                  f'{host.REPO}api <none> sha256:db sha256:b')
+        with (patch.object(host, 'run', side_effect=['', listed, refused, refused, '']),
+              patch.object(host.shutil, 'disk_usage', return_value=type('Disk', (), {'free': 30 * 1024**3})()),
+              patch('builtins.print') as printed):
+            host.prune_superseded_images(set(), [])
+        said = ' '.join(str(c.args[0]) for c in printed.call_args_list)
+        self.assertIn('Superseded image kept, Docker would not remove it: sha256:a', said)
+        self.assertIn('Removed superseded image sha256:b', said)
+        with (patch.object(host, 'run', side_effect=subprocess.TimeoutExpired('docker', 300)),
+              patch('builtins.print') as printed):
+            host.prune_superseded_images(set(), [])
+        self.assertIn('Superseded images were not removed', printed.call_args.args[0])
+
+    def test_a_refusal_for_lack_of_space_says_what_holds_it(self):
+        disk = type('Disk', (), {'free': 3 * 1024**3})()
+        for when in ('before', 'after'):
+            with (patch.object(host.shutil, 'disk_usage', return_value=disk),
+                  patch.object(host, 'run', return_value='Images 40GB (30GB reclaimable)') as run):
+                with self.assertRaises(RuntimeError) as refusal:
+                    host.require_free_space(when)
+            said = str(refusal.exception)
+            self.assertIn(f'Less than 5 GiB free {when} pull (3.0 GiB free)', said)
+            self.assertIn('never a volume', said)
+            self.assertIn('30GB reclaimable', said)
+            run.assert_called_once_with('docker', 'system', 'df', timeout=60)
+        with (patch.object(host.shutil, 'disk_usage', return_value=disk),
+              patch.object(host, 'run', side_effect=RuntimeError('docker system failed (exit 1)'))):
+            with self.assertRaisesRegex(RuntimeError, 'did not answer'):
+                host.require_free_space('before')
+        with (patch.object(host.shutil, 'disk_usage', return_value=type('Disk', (), {'free': 5 * 1024**3})()),
+              patch.object(host, 'run') as run):
+            host.require_free_space('before')
+        run.assert_not_called()
 
     def test_companions_move_with_the_api(self):
         config = {'services': {**{s: {'image': f'{host.REPO}{s}:1.72.0'} for s in host.SERVICES},
@@ -396,8 +512,10 @@ class DeploymentTests(unittest.TestCase):
                                                          'f2b7c91e4a63 (head)']),
                   patch.object(host, 'recreate', side_effect=calls.append),
                   patch.object(host, 'atomic_write', side_effect=lambda path, data: path.write_bytes(data)),
-                  patch.object(host, 'wait_healthy') as wait):
+                  patch.object(host, 'wait_healthy') as wait,
+                  patch.object(host, 'prune_superseded_images') as prune):
                 host.deploy('1.74.1', DIGESTS, apply=True)
+            self.assertLessEqual({'old-api', 'new-api', 'old-router'}, prune.call_args.args[0])
             self.assertEqual(calls, ['sandbox', 'api', 'ingestion-worker', 'agent-egress', 'searxng-relay'])
             self.assertEqual(base.read_text(), host.replace_images(WITH_PLANE, targets, COMPANIONS))
             self.assertEqual(wait.call_args.args[0],
