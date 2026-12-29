@@ -204,6 +204,9 @@ class FakeWorker(Core, Context):
     async def _end_mcp_run_sessions(self, run_id):
         """These Runs open no session with an MCP server."""
 
+    async def _load_memory(self, run_id):
+        """These Runs' Assistants keep no memory."""
+
     def __init__(
         self,
         role,

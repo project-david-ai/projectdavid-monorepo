@@ -457,3 +457,15 @@ functions and 210 required mutants for this context, and one open gap (GAP-53).
   `test_run_execution.py`, `test_inference_accounting.py`, `test_managed_hold.py`, M-RUN14-12 to
   M-RUN14-21. No live provider call was made: that the models take the values rests on Amazon
   Bedrock's documentation.]
+
+## A reply that opens with a brace (2026-12-29)
+
+- [X] T097 MEDIUM [US9] GAP-244: on the models whose calls are read from text, a reply that begins
+  with a brace is taken for a call's arguments (`clients/delta_normalizer.py` and its Rust twin), so a
+  reply in JSON reaches nobody and the run fails as empty. Done when: such a reply is streamed, saved
+  and completes its run, and a call written bare is still carried out, per FR-028. Verified: found
+  while checking another fix in local DEV, and reproduced there with a stand-in model. [done
+  2026-12-29: both normalisers stop before a brace that opens a reply and one reader holds the block
+  until it shows what it is; INV-RUN-22, `test_run_completion.py`, `test_opening_brace_normalizer.py`,
+  M-RUN22-01 to M-RUN22-10. Local DEV with a stand-in model: before, 1 of 9 checks passed; with the
+  change, 9 of 9. No live model was asked]

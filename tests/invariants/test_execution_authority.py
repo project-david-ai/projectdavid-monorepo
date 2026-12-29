@@ -58,6 +58,8 @@ CONDITIONAL_HANDLERS = {
     "invoke_skill": "handle_invoke_skill",
     "task_tracker": "handle_task_tracker",
     "explore": "handle_explore",
+    "save_memory": "handle_memory_call",
+    "delete_memory": "handle_memory_call",
 }
 
 
@@ -82,6 +84,23 @@ ORCHESTRATION_BY_FUNCTION = {
 # The coding tool's two functions: no Assistant declaration authorises them, only the coding
 # declaration of the Run's own snapshot (spec 016, INV-COD-01; tests in test_coding_agent.py).
 CODING = {"terminal", "file_editor"}
+
+
+# Arguments that each platform tool's parameters accept: these proofs are about who may call,
+# and the dispatcher refuses a call whose arguments do not fit (INV-AUT-24).
+ARGUMENTS = {
+    "code_interpreter": {"code": "print(1)"},
+    "computer": {"commands": ["ls"]},
+    "file_search": {"query_text": "q"},
+    "perform_web_search": {"query": "q"},
+    "read_web_page": {"url": "https://example.com/"},
+    "scroll_web_page": {"url": "https://example.com/", "page": 0},
+    "search_web_page": {"url": "https://example.com/", "query": "q"},
+    "update_scratchpad": {"content": "c"},
+    "append_scratchpad": {"note": "n"},
+    "save_memory": {"content": "c"},
+    "delete_memory": {"memory_id": "mem_x"},
+}
 
 
 # --- the real dispatcher ---------------------------------------------------------------------
@@ -142,10 +161,28 @@ def _engine_class(seen):
         for name, method in {**HANDLERS, **CONDITIONAL_HANDLERS}.items()
     }
     attrs["_handover_to_consumer"] = consumer
+
+    async def memory(self, name, **kwargs):  # one method serves both names
+        seen.append(name)
+        return
+        yield
+
+    attrs["handle_memory_call"] = memory
     return type("DispatchEngine", (Engine,), attrs)
 
 
-def _dispatch(db, make, tools, names, *, fails=False, coding=None):
+def _dispatch(
+    db,
+    make,
+    tools,
+    names,
+    *,
+    fails=False,
+    coding=None,
+    config=None,
+    arguments=None,
+    memory=None,
+):
     """Hand ``names`` to the real dispatcher as one batch of the model's calls.
 
     Returns (names of the handlers that ran, the refusals the model was told).
@@ -154,7 +191,7 @@ def _dispatch(db, make, tools, names, *, fails=False, coding=None):
     thread, assistant = make.thread(owner), make.assistant(owner)
     run = make.run(owner, thread, assistant)
     seen: list = []
-    config = {"tools": tools}
+    config = {"tools": tools, **(config or {})}
     engine = _engine_class(seen)(
         assistant_id=assistant.id,
         thread_id=thread.id,
@@ -163,13 +200,16 @@ def _dispatch(db, make, tools, names, *, fails=False, coding=None):
     )
     engine.assistant_id = assistant.id
     engine._coding = coding
+    engine._memory = memory
     engine._batfish_owner_user_id = owner.id
     engine._run_user_id = owner.id
     engine.get_assistant_cache = lambda: _Config(config, fails=fails)
+    if arguments is None:
+        arguments = [ARGUMENTS.get(name, {}) for name in names]
     engine.set_function_call_state(
         [
-            {"id": f"call_{i}", "name": name, "arguments": {}}
-            for i, name in enumerate(names)
+            {"id": f"call_{i}", "name": name, "arguments": value}
+            for i, (name, value) in enumerate(zip(names, arguments))
         ]
     )
 
@@ -186,6 +226,15 @@ def _dispatch(db, make, tools, names, *, fails=False, coding=None):
         .all()
     ]
     return seen, refusals
+
+
+def _memory_of(*, writable):
+    """The memory of a Run as the engine holds it (spec 020)."""
+    from src.api.entities_api.services.agent_memory import RunMemory
+
+    return RunMemory(
+        user_id="u", run_id="r", thread_id="t", assistant_id="a", writable=writable
+    )
 
 
 def _routed():
@@ -485,8 +534,18 @@ def test_a_conditionally_routed_name_is_the_platforms_only_on_its_condition(db, 
     # a coding Run whose Assistant has functions of those names, and that declares no explorers
     ran, _ = _dispatch(db, make, [], names, coding={"own": names, "mode": "plan"})
     assert ran == consumers
-    # a coding Run that serves all three
-    ran, _ = _dispatch(db, make, [], names, coding={"explore": True, "mode": "plan"})
+    # a Run whose memory may not be written
+    ran, _ = _dispatch(db, make, [], names, memory=_memory_of(writable=False))
+    assert ran == consumers
+    # a coding Run that serves all of its three, in a Run whose memory may be written
+    ran, _ = _dispatch(
+        db,
+        make,
+        [],
+        names,
+        coding={"explore": True, "mode": "plan"},
+        memory=_memory_of(writable=True),
+    )
     assert sorted(ran) == names
 
     # the registry asks of a declaration what the coding tool asks of it
@@ -1287,3 +1346,218 @@ def test_a_vector_store_that_fails_is_not_described_in_what_file_search_returns(
     )
     assert "All vector store searches failed" in told
     assert CANARY not in told and "10.0.0.9" not in told and "qdrant" not in told
+
+
+# --- INV-AUT-23: the web access switch -------------------------------------------------------
+
+
+@pytest.mark.invariant("INV-AUT-23")
+def test_the_web_switch_authorises_the_web_tools_it_offers(db, make):
+    names = sorted(_routed())
+    web = PROVIDED_BY_TYPE["web_search"]
+
+    ran, refusals = _dispatch(db, make, [], names, config={"web_access": True})
+
+    assert sorted(ran) == sorted(web)
+    assert len(refusals) == len(names) - len(web)
+
+    for off in ({}, {"web_access": False}, {"web_access": None}):
+        ran, _ = _dispatch(db, make, [], names, config=off)
+        assert ran == [], off
+
+
+@pytest.mark.invariant("INV-AUT-23")
+@pytest.mark.parametrize(
+    "role",
+    [
+        {"deep_research": True},
+        {"is_engineer": True},
+        {"meta_data": {"junior_engineer": "true"}},
+        {"meta_data": {"junior_engineer_calling": True}},
+    ],
+    ids=["research-supervisor", "senior-engineer", "junior", "junior-calling"],
+)
+def test_the_web_switch_authorises_nothing_for_a_role_that_is_never_offered_the_web(
+    db, make, role
+):
+    ran, _ = _dispatch(
+        db, make, [], sorted(_routed()), config={"web_access": True, **role}
+    )
+
+    assert ran == []
+
+
+# --- INV-AUT-24: a call's arguments are held against the tool's parameters --------------------
+
+
+def _status(row):
+    return getattr(row.status, "value", row.status)
+
+
+_WEATHER = {
+    "type": "function",
+    "function": {
+        "name": "get_weather",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "city": {"type": "string"},
+                "count": {"type": "integer"},
+                "note": {"type": ["string", "null"]},
+                "days": {"anyOf": [{"type": "integer"}]},
+                "live": {"type": "boolean"},
+                "units": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["city"],
+        },
+    },
+}
+_EVERY_TYPE = [{"type": tool_type} for tool_type in PROVIDED_BY_TYPE]
+
+
+@pytest.mark.invariant("INV-AUT-24")
+def test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told(db, make):
+    from projectdavid_orm import Action
+
+    refused = [
+        ("code_interpreter", {}),
+        ("code_interpreter", {"code": None}),
+        ("computer", {"commands": "ls"}),
+        ("computer", {"commands": ["ls", 5]}),
+        ("file_search", {"query_text": 5}),
+        ("get_weather", {"count": 1}),
+        ("get_weather", {"city": {"x": CANARY}}),
+        ("get_weather", {"city": "Oslo", "count": "many"}),
+        ("get_weather", {"city": "Oslo", "count": 1.5}),
+        ("get_weather", {"city": "Oslo", "count": True}),
+        ("get_weather", {"city": "Oslo", "live": "maybe"}),
+        ("get_weather", {"city": "Oslo", "units": "C"}),
+        ("get_weather", f"not json {CANARY}"),
+        ("get_weather", [CANARY]),
+    ]
+
+    ran, refusals = _dispatch(
+        db,
+        make,
+        [*_EVERY_TYPE, _WEATHER],
+        [name for name, _ in refused],
+        arguments=[value for _, value in refused],
+    )
+
+    assert ran == []
+    assert len(refusals) == len(refused)
+    assert all("invalid arguments for" in text for text in refusals)
+    # what the model wrote is not repeated to it or to anyone who reads the thread
+    assert not any(CANARY in text for text in refusals)
+    # every refused call is on record, and none of them is left for a client to run
+    actions = db.query(Action).all()
+    assert len(actions) == len(refused)
+    assert {_status(action) for action in actions} == {"failed"}
+
+
+@pytest.mark.invariant("INV-AUT-24")
+def test_what_a_tool_can_take_goes_through(db, make):
+    taken = [
+        ("get_weather", {"city": "Paris", "count": "5", "live": "true"}),
+        ("get_weather", {"city": 75, "count": 2.0, "note": None, "units": ["C"]}),
+        ("get_weather", {"city": "Paris", "count": None, "days": "soon", "x": 1}),
+        ("computer", {"commands": []}),
+        ("file_search", {"query_text": "q", "top_k": "3"}),
+    ]
+
+    ran, refusals = _dispatch(
+        db,
+        make,
+        [*_EVERY_TYPE, _WEATHER],
+        [name for name, _ in taken],
+        arguments=[value for _, value in taken],
+    )
+
+    assert ran == [
+        "CONSUMER:get_weather",
+        "CONSUMER:get_weather",
+        "CONSUMER:get_weather",
+        "computer",
+        "file_search",
+    ]
+    assert refusals == []
+
+
+@pytest.mark.invariant("INV-AUT-24")
+def test_a_coding_runs_calls_outside_keep_the_coding_tools_own_checks():
+    """A coding Run records, shows and refuses its calls to the web and to MCP servers itself
+    (INV-COD-50), so the dispatcher's check leaves them to it, and nothing else."""
+    from src.api.entities_api.orchestration.mixins.tool_routing_mixin import (
+        ToolRoutingMixin,
+    )
+
+    # "lookup" is a tool of an MCP server: a declared function that Core runs itself.
+    declared = {"lookup": _WEATHER["function"]["parameters"]}
+    allowed = frozenset({"perform_web_search"})
+    engine = ToolRoutingMixin.__new__(ToolRoutingMixin)
+    engine._coding = None
+    engine._get_mcp_tool_executor = {"lookup": object()}.get
+    calls = ("perform_web_search", "lookup")
+    assert all(engine._argument_problem(c, {}, declared, allowed) for c in calls)
+
+    engine._coding = {"mode": "build"}
+    assert not any(engine._argument_problem(c, {}, declared, allowed) for c in calls)
+    # a client's own function is held to its parameters in a coding Run too
+    engine._get_mcp_tool_executor = {}.get
+    assert engine._argument_problem("lookup", {}, declared, allowed)
+
+
+@pytest.mark.invariant("INV-AUT-24")
+@pytest.mark.parametrize(
+    "required, handed_off", [("query", True), ("city", False)], ids=["fits", "refused"]
+)
+def test_the_engine_hands_a_client_only_a_call_whose_arguments_fit(
+    db, make, required, handed_off
+):
+    """A refused call is already answered: the Run goes on instead of waiting for a client that
+    was asked for nothing."""
+    from projectdavid_orm import Action
+
+    import test_agent_harness as harness_proofs
+
+    bundle = harness_proofs._bundle(make, agent_mode=False)
+    engine = harness_proofs._engine(
+        False,
+        bundle.thread,
+        bundle.assistant,
+        ["client_tool", "answer"],
+        real_tools=True,
+    )
+    config = {
+        "agent_mode": False,
+        "tools": [
+            {
+                "type": "function",
+                "function": {
+                    "name": "my_function",
+                    "parameters": {"type": "object", "required": [required]},
+                },
+            }
+        ],
+    }
+    engine.get_assistant_cache = lambda: _Config(config)
+    engine.assistant_config = dict(config)
+
+    async def go():
+        async for _ in engine.process_conversation(
+            bundle.thread.id, None, bundle.run.id, bundle.assistant.id, "model-x"
+        ):
+            pass
+
+    asyncio.run(go())
+    db.expire_all()
+
+    action = db.query(Action).one()
+    if handed_off:
+        assert _status(action) == "pending"
+        assert engine.played == ["client_tool"]
+    else:
+        assert _status(action) == "failed"
+        # the model was asked again, told what was wrong, and answered
+        assert engine.played == ["client_tool", "answer"]
+        assert _status(db.get(Run, bundle.run.id)) == "completed"

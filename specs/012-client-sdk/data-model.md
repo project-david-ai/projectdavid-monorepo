@@ -31,6 +31,14 @@ Reverse-engineered from `packages/sdk` (`utils/run_monitor.py`) and `packages/co
 |---|---|---|
 | its requirements | the floor of each shared package that it needs (`pyproject.toml`, `requirements.txt`) | every name that it imports is in the release that the floor names (INV-SDK-02); `tools/ci/floors.py` installs those releases, or the checkout's package where the floor is newer than the tree, and imports every module |
 
+### EventStream (`SynchronousInferenceStream`)
+
+| Part | Meaning | Rule |
+|---|---|---|
+| a frame | one chunk of the run's stream: reply text, reasoning, or a frame of Core's own (a status, a file, a tool call, or one of these in a `stream_type` envelope) | Core's own frames arrive as themselves |
+| a content frame | words of the model's reply | a content event with exactly those words, never decoded into another event (INV-SDK-03) |
+| `stream_events`, `follow_events` | the typed events of the frames | an application shows the words and acts on the other events |
+
 ## Published statuses
 
 The server publishes `StatusEnum` values as strings. For runs, which the SDK reads as

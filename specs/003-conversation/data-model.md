@@ -73,7 +73,7 @@ purges the first two; deleting the thread cascades to the row and purges all thr
 | Route | Who |
 |---|---|
 | `POST /v1/threads`, `GET`, `PUT`, `DELETE /v1/threads/{id}`, `PUT .../metadata` | owner; participants read (403 on a change) |
-| `GET /v1/threads/user/{own id}`, `.../records` | the key's own user (404 for any other) |
+| `GET /v1/threads/user/{own id}`, `.../records` | the key's own user (404 for any other); the user's own threads, and with `include_shared=true` those the user takes part in as well (INV-CNV-14) |
 | `POST /v1/messages`, `/messages/tools`, `/messages/assistant`; `GET`, `DELETE /v1/messages/{id}`; `GET /v1/threads/{id}/messages`, `.../formatted_messages` | the thread's owner |
 | `POST`, `GET /v1/scratchpads`; `GET`, `PATCH`, `DELETE /v1/scratchpads/{id}`; `.../content`, `.../entries`, `.../clear`; `GET /v1/threads/{id}/scratchpad` | the owner |
 

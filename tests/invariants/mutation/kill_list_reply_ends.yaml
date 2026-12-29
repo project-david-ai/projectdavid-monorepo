@@ -1201,21 +1201,21 @@ mutants:
     invariant: INV-RUN-11
     file: apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py
     edits:
-      - find: "                        file_id,\n                        type(url_err).__name__,\n"
-        replace: "                        filename,\n                        type(url_err).__name__,\n"
+      - find: "        LOG.info(\"[FILE_DEBUG] Shell harvest queue: %d file(s)\", len(harvested_files))\n"
+        replace: "        LOG.info(\"[FILE_DEBUG] Shell harvest queue: %s\", harvested_files)\n"
     tests:
       - "test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote[computer-done]"
-    rationale: "A file whose address cannot be made stands in the log with its name."
+    rationale: "What the sandbox announced stands in the log, and the name of the file is in it."
 
   - id: M-RUN11-17
     invariant: INV-RUN-11
     file: apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py
     edits:
-      - find: "                        file_id,\n                        type(url_err).__name__,\n"
-        replace: "                        file_id,\n                        url_err,\n"
+      - find: "            filename = file_meta.get(\"filename\")\n"
+        replace: "            filename = file_meta.get(\"filename\")\n            LOG.info(\"computer_file %s\", filename)\n"
     tests:
       - "test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote[computer-done]"
-    rationale: "What the store says of a file stands in the log, and the name of the file is in it."
+    rationale: "A file that a command made stands in the log with its name."
 
   - id: M-RUN11-18
     invariant: INV-RUN-11

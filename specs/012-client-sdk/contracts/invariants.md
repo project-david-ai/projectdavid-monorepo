@@ -5,17 +5,17 @@
 
 The non-negotiable rules of the `sdk` bounded context: its slice of the domain invariant catalogue, ratified by the [constitution](../../../.specify/memory/constitution.md). The whole catalogue, with every context and the cross-cutting rules, is [001-platform-baseline/contracts/invariants.md](../../../specs/001-platform-baseline/contracts/invariants.md).
 
-Aggregates: RunMonitor, CommandLineClient, PublishedPackage.
+Aggregates: RunMonitor, CommandLineClient, PublishedPackage, EventStream.
 
 ## Summary
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 2 | 0 | 0 | 2 |
+| aggregate | 3 | 0 | 0 | 3 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 3 | 0 | 0 | 3 |
+| **all** | 4 | 0 | 0 | 4 |
 
-12 test functions prove them, 0 open gaps touch them (3 closed) and 19 mutants are required to be killed.
+14 test functions prove them, 0 open gaps touch them (3 closed) and 22 mutants are required to be killed.
 
 ## Verify
 
@@ -57,6 +57,14 @@ A library of this repository, the SDK first, names for each shared package that 
 - Closed gaps: GAP-218 (high)
 - Mutants: M-SDK02-01 to M-SDK02-04
 
+### INV-SDK-03: aggregate EventStream, enforced
+
+What a model writes is not a platform event. The SDK makes a status, a file or a tool call only of a frame that is one itself, which is how Core sends each of its own. The words of a reply stay words, whatever shape they take: a content frame becomes a content event that holds them exactly, so reply text announces no file and asks no application to run a tool.
+
+- Code: `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py::SynchronousInferenceStream`, `apps/core/src/api/entities_api/routers/inference_router.py::_frame_chunk`
+- Tests: `test_sdk.py`: `test_a_frame_of_cores_own_arrives_as_its_event`, `test_reply_text_that_looks_like_an_event_stays_text`
+- Mutants: M-SDK03-01 to M-SDK03-03
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -91,6 +99,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SDK02-02 | INV-SDK-02 | `.github/workflows/ci.yml` | A library that does not import at its floors merges, because the gate does not ask. | `test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it` |
 | M-SDK02-03 | INV-SDK-02 | `tools/ci/floors.py` | Only the top package is imported, so a name that a module lacks goes unseen. | `test_a_name_that_the_floor_lacks_fails_the_import_of_the_whole_library` |
 | M-SDK02-04 | INV-SDK-02 | `tools/ci/floors.py` | A shared package is installed at a floor below what a member of the closure needs. | `test_the_floor_that_is_installed_is_the_highest_that_the_closure_declares` |
+| M-SDK03-01 | INV-SDK-03 | `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py` | Reply text shaped like a frame becomes the file or the tool call that it names. | `test_reply_text_that_looks_like_an_event_stays_text` |
+| M-SDK03-02 | INV-SDK-03 | `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py` | Reply text shaped like an envelope is unwrapped into the event inside it. | `test_reply_text_that_looks_like_an_event_stays_text` |
+| M-SDK03-03 | INV-SDK-03 | `apps/core/src/api/entities_api/routers/inference_router.py` | Core sends a frame of its own as reply text, which the SDK shows as words. | `test_a_frame_of_cores_own_arrives_as_its_event` |
 | M-SDK01-01 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The command starts as any program does that imports the SDK. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file` |
 | M-SDK01-02 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The reading is turned off once the SDK is imported, when the file has been read. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_the_command_speaks_to_the_platform_that_its_user_named` |
 | M-SDK01-03 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The start imports the SDK at the top of its module, as modules usually do. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_the_command_speaks_to_the_platform_that_its_user_named` |

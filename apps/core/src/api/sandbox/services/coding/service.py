@@ -39,6 +39,7 @@ from sandbox.services.isolation import (
 from . import check as work_check
 from . import git as session_git
 from . import helper, transfer_guest
+from .billing import BilledSession, BillingUnavailable, NoCredit, SessionTime
 from .egress import (
     SOCKET_NAME,
     TEXT_NOT_AVAILABLE,
@@ -50,8 +51,10 @@ from .egress import (
 )
 from .environments import CodingEnvironment, check_environment, parse_environments
 from .session import (
+    TEXT_BILLING_UNAVAILABLE,
     TEXT_ENDED,
     TEXT_IN_USE,
+    TEXT_NO_CREDIT,
     TEXT_NO_UNDO,
     TEXT_OTHER_SESSION,
     TEXT_PARAMETER,
@@ -234,6 +237,7 @@ class CodingService:
         events: EventSink | None = None,
         egress: EgressClient | None = None,
         git: session_git.GitRunDir | None = None,
+        billing: SessionTime | None = None,
     ):
         self.settings = settings
         self.environments = dict(environments)
@@ -242,6 +246,8 @@ class CodingService:
         self.events = events
         self.egress = egress
         self.git = git
+        #: Holds and reports the time of sessions where the platform bills it (spec 016).
+        self.billing = billing
         self.store = WorkspaceStore(settings) if settings is not None else None
         self.sessions: dict[tuple[str, ...], CodingSession] = {}
         self.busy: set[tuple[str, str]] = set()
@@ -260,6 +266,7 @@ class CodingService:
         runtime: SandboxRuntime | None,
         *,
         events: EventSink | None = None,
+        billing: SessionTime | None = None,
         euid: int | None = None,
     ) -> "CodingService":
         """The service as the deployment configures it; a refusal is in fixed words. One that
@@ -321,6 +328,7 @@ class CodingService:
             events=events,
             egress=egress,
             git=git,
+            billing=billing,
         )
 
     @property
@@ -411,6 +419,31 @@ class CodingService:
     async def _open(
         self, admission: CallAdmission, environment: CodingEnvironment
     ) -> CodingSession:
+        """A new session. Where the platform bills session time, the time is held before
+        anything runs, and a session that does not come up is told to Core as never started.
+        """
+        assert self.settings is not None
+        if self.billing is None:
+            return await self._launch(admission, environment)
+        billed = await self.billing.hold(
+            admission.run_id,
+            admission.attempt_id,
+            int(self.settings.lifetime_seconds),
+        )
+        if billed is None:  # this platform does not bill sandbox time
+            return await self._launch(admission, environment)
+        try:
+            return await self._launch(admission, environment, billed)
+        except BaseException:
+            await self.billing.end(billed)
+            raise
+
+    async def _launch(
+        self,
+        admission: CallAdmission,
+        environment: CodingEnvironment,
+        billed: BilledSession | None = None,
+    ) -> CodingSession:
         assert self.settings is not None and self.runtime is not None
         assert self.store is not None
         settings = self.settings
@@ -499,6 +532,11 @@ class CodingService:
             await session.kill()
             await self._close_network(egress_id)
             raise
+        if billed is not None and self.billing is not None:
+            # Set before anything can close the session, so that whatever closes it, the
+            # watchdog too, tells Core how long it lasted.
+            self.billing.started(billed)
+            session.billed = billed
         if launched.accounting_pid:
             session.watchdog = ResourceWatchdog(
                 pid=launched.accounting_pid,
@@ -601,6 +639,18 @@ class CodingService:
         if session.closed_reason is not None:
             return
         session.closed_reason = reason
+        try:
+            await self._tear_down(session, reason)
+        finally:
+            # Also when the teardown fails: Core would otherwise keep the record of its time
+            # open, and the time held for it, for good.
+            await self._report_time(session)
+
+    async def _report_time(self, session: CodingSession) -> None:
+        if session.billed is not None and self.billing is not None:
+            await self.billing.end(session.billed)
+
+    async def _tear_down(self, session: CodingSession, reason: str) -> None:
         session.measure_cpu()
         await session.kill()
         # The session's network ends with it: its socket, its tunnels and their counts.
@@ -663,13 +713,17 @@ class CodingService:
         now = time.monotonic() if now is None else now
         loop = asyncio.get_running_loop()
         for session in list(self.live_sessions()):
+            lifetime = settings.lifetime_seconds
+            if session.billed is not None and session.billed.max_seconds is not None:
+                # It never outlives the time that its hold covers.
+                lifetime = min(lifetime, session.billed.max_seconds)
             if session.lock.locked():
-                if now - session.opened_at >= settings.lifetime_seconds:
+                if now - session.opened_at >= lifetime:
                     await self.close(session, "lifetime")
                 continue
             if now - session.last_call_at >= settings.idle_seconds:
                 await self.close(session, "idle")
-            elif now - session.opened_at >= settings.lifetime_seconds:
+            elif now - session.opened_at >= lifetime:
                 await self.close(session, "lifetime")
             else:
                 used = await loop.run_in_executor(None, session.measure_cpu)
@@ -688,6 +742,8 @@ class CodingService:
                 ):
                     continue
                 await loop.run_in_executor(None, _remove, directory)
+        if self.billing is not None:
+            await self.billing.retry()
 
     # -- calls --------------------------------------------------------------------------------
 
@@ -871,6 +927,10 @@ class CodingService:
                 self._opening.add(opening)
                 try:
                     session = await self._open(admission, environment)
+                except NoCredit:
+                    return refused(TEXT_NO_CREDIT, operation)
+                except BillingUnavailable:
+                    return refused(TEXT_BILLING_UNAVAILABLE, operation, "failed")
                 except WorkspaceError as error:
                     if error.code == "limit":
                         return refused(TEXT_WORKSPACES, operation)

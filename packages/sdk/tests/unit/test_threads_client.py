@@ -1,6 +1,7 @@
 import json
 
 import httpx
+import pytest
 from projectdavid_common import ValidationInterface
 
 from projectdavid.clients.threads_client import ThreadsClient
@@ -52,6 +53,21 @@ def test_list_thread_records_uses_records_endpoint():
         result = client.list_thread_records("user_1")
 
     assert [record.id for record in result] == ["thread_1"]
+
+
+@pytest.mark.parametrize("method", ["list_threads", "list_thread_records"])
+def test_shared_threads_are_asked_for_and_not_by_default(method):
+    sent = []
+
+    def handler(request):
+        sent.append(dict(request.url.params))
+        return httpx.Response(200, json=[])
+
+    with _client(handler) as client:
+        getattr(client, method)("user_1")
+        getattr(client, method)("user_1", include_shared=True)
+
+    assert sent == [{}, {"include_shared": "true"}]
 
 
 def test_list_thread_records_validates_thread_read_models():
