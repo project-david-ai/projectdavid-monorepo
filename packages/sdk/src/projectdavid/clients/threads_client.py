@@ -42,6 +42,8 @@ class ThreadsClient(BaseAPIClient):
         self,
         participant_ids: Optional[List[str]] = None,
         meta_data: Optional[Dict[str, Any]] = None,
+        *,
+        end_user: Optional[str] = None,
     ) -> validator.ThreadRead:
         """
         Create a new conversation thread.
@@ -53,8 +55,16 @@ class ThreadsClient(BaseAPIClient):
             back‑end will default to *“the authenticated user only”*.
         meta_data:
             Arbitrary key/value metadata to attach to the thread.
+        end_user:
+            The end user of your app that this thread serves (stored as
+            ``meta_data["end_user"]``). An agent with memory keeps notes apart for
+            each end user, and has none in a thread that names no one.
         """
         meta_data = meta_data or {}
+        if end_user is not None:
+            if meta_data.get("end_user", end_user) != end_user:
+                raise ValueError("end_user and meta_data['end_user'] name two people.")
+            meta_data = {**meta_data, "end_user": end_user}
 
         payload = validator.ThreadCreate(
             participant_ids=participant_ids or None,  # ✨ schema wants None, not []
