@@ -764,6 +764,35 @@ def test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over(world, reason
 
 
 @pytest.mark.invariant("INV-INF-09")
+def test_reasoning_that_came_in_many_envelopes_is_no_part_of_the_reply(world):
+    """Bedrock wraps each piece of GPT-OSS's reasoning in an envelope of its own. The first one
+    alone was read as reasoning, so every later piece reached its reader as the reply's text."""
+    world.provider.frames = Provider.reply(
+        "<reasoning>Turn three</reasoning>",
+        "<reasoning>: reply with ",
+        "one word.</reasoning>\n",
+        "<reasoning> Ok.</reasoning>",
+        "again",
+    )
+    thought = "Turn three: reply with one word. Ok."
+    choice = _complete(world, model=NO_STOP).json()["choices"][0]
+    assert choice["message"] == {
+        "role": "assistant",
+        "content": "again",
+        "reasoning_content": thought,
+    }
+
+    *chunks, done = _events(_complete(world, model=NO_STOP, stream=True))
+    assert done == "data: [DONE]"
+    deltas = [json.loads(chunk[6:])["choices"][0]["delta"] for chunk in chunks]
+    assert "".join(d.get("reasoning_content", "") for d in deltas) == thought
+    assert "".join(d.get("content", "") for d in deltas) == "again"
+
+    said = _respond(world, model=NO_STOP).json()["output"][-1]["content"][0]["text"]
+    assert said == "again"
+
+
+@pytest.mark.invariant("INV-INF-09")
 def test_no_end_goes_out_before_the_billing_service_was_asked_to_settle(world):
     """The end of a finished reply waits for the answer to its settlement, whatever that is."""
 

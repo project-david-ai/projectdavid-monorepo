@@ -107,6 +107,27 @@ mutants:
     tests: [test_openai_compat.py::test_a_reply_that_ended_inside_of_its_reasoning_is_handed_over]
     rationale: What was held back when the reply ended is lost.
 
+  - id: M-INF09-61
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: "            self.state = \"between\"\n"
+        replace: "            self.state = \"content\"\n            content, self.buffer = self.buffer, \"\"\n            return \"\".join(thought), content\n"
+    tests:
+      - test_openai_compat.py::test_reasoning_that_came_in_many_envelopes_is_no_part_of_the_reply
+      - test_coding_reply_ends.py::test_reasoning_in_many_envelopes_is_not_the_reply_of_a_run
+    rationale: Only the first envelope is read, and every later one goes out as the reply.
+
+  - id: M-INF09-62
+    invariant: INV-INF-09
+    file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py
+    edits:
+      - find: "            if self.state != \"reasoning\":\n"
+        replace: "            if self.state == \"prefix\":\n"
+    tests:
+      - test_openai_compat.py::test_reasoning_that_came_in_many_envelopes_is_no_part_of_the_reply
+    rationale: What follows an envelope is taken for more of its reasoning, and the answer is lost.
+
   - id: M-COD39-29
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/clients/bedrock_gpt_oss_stream.py

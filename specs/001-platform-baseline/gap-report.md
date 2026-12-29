@@ -102,7 +102,7 @@ platform runs no test before a coding Run ends: INV-COD-27, INV-COD-41, INV-COD-
 INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended before its release), 2026-12-29 (billed
 sandbox time: INV-COD-56, INV-COD-57 and INV-COD-58 new, amendment 8.2.0) |
 **Constitution**: v8.2.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (303 invariants, 214 gaps: 3 open, 211 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (303 invariants, 216 gaps: 3 open, 213 closed)
 
 ## Summary
 
@@ -122,7 +122,7 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **57 high, all closed**. 29 of them were found
+- **58 high, all closed**. 29 of them were found
   by the brownfield reading of `dev` on 2026-12-26 and 27 (the tables below); the others were
   (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
   2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20, three on 2026-12-21, two on
@@ -4235,6 +4235,25 @@ began with a brace lost the part in braces (INV-RUN-22, FR-028 of spec 005).
 - **What it does not do**: no live model was asked. A reply of less than 2,000 characters that opens
   with a brace now arrives in one piece, and a reply that is an object with a `name` and `arguments`
   is still taken for a call.
+
+## What a real model's replies showed (closed on 2026-12-29)
+
+### GAP-245: a GPT-OSS reply showed the model's reasoning as its own text (high, closed)
+
+GPT-OSS on Bedrock writes its reasoning into its text and may wrap each piece of it in an envelope
+of its own, one after another. Core read the first envelope alone and took everything behind it for
+the answer, so the reasoning reached the reader as part of the reply, was saved into the thread with
+it and was sent to the model again on later turns (INV-INF-09, `clients/bedrock_gpt_oss_stream.py`).
+
+- **Fix**: every envelope that stands before the answer is read as reasoning; a tag quoted in the
+  answer stays as written. White space between two envelopes is dropped, and a stream that ends on a
+  half-written envelope is still a broken one.
+- **Proof**: `test_openai_compat.py::test_reasoning_that_came_in_many_envelopes_is_no_part_of_the_reply`
+  and `test_coding_reply_ends.py::test_reasoning_in_many_envelopes_is_not_the_reply_of_a_run`, both of
+  which fail on the code before the change, and `apps/core/tests/unit/test_bedrock_gpt_oss_stream.py`.
+- **Guard**: M-INF09-61 and M-INF09-62.
+- **What it does not do**: replies that were saved with their reasoning stay as they are. No live
+  model was asked after the change.
 
 ## Other observations (not invariant violations)
 

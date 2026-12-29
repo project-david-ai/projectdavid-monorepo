@@ -1055,6 +1055,30 @@ def test_a_reply_whose_reasoning_never_ended_is_asked_for_again(
     assert model_calls._ran(seen) == ["ls"] and len(seen.calls) == 3
 
 
+@pytest.mark.invariant("INV-INF-09")
+def test_reasoning_in_many_envelopes_is_not_the_reply_of_a_run(
+    db, make, managed, monkeypatch
+):
+    """A Run reads GPT-OSS through the same reader as the route: what Bedrock wraps in envelopes
+    of its own, one after another, is reasoning and is neither shown nor kept as the reply."""
+    envelopes = [
+        model_calls._delta({"content": f"<reasoning>{part}</reasoning>"})
+        for part in ("Think ", "some more.")
+    ]
+    turn = [*envelopes, *model_calls._turn("The cart is fixed.")]
+    turn.append(model_calls._delta({}, "stop"))
+    script = [lambda body: model_calls._answer([*turn, model_calls._usage(body)])]
+    seen = model_calls._play(db, make, monkeypatch, managed, script, family="gpt_oss")
+
+    client = seen.go()
+
+    assert model_calls._run(db, seen).status == "completed", client
+    stored = model_calls._thread(db, seen)
+    said = [m.content for m in stored if m.role == "assistant"]
+    assert said == ["The cart is fixed."]
+    assert "<reasoning>" not in client
+
+
 @pytest.mark.invariant("INV-COD-39", "INV-COD-38")
 def test_a_later_run_is_not_told_of_an_earlier_ones_cut_off_replies(
     db, make, managed, monkeypatch

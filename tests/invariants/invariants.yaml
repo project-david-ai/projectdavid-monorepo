@@ -1365,7 +1365,9 @@ invariants:
       failure keeps it for reconciliation. A reply that its budget cut off, or of which the
       provider withheld the rest, is handed over as far as it came with its finish reason, also when
       it ended inside of the reasoning that a model writes into its text, and a reply is written
-      whatever text it holds: what UTF-8 cannot carry goes out escaped. A caller who leaves never
+      whatever text it holds: what UTF-8 cannot carry goes out escaped. Reasoning that a model
+      writes into the head of its text, in one envelope or in many, goes out as reasoning and never
+      as the reply's text, on the route and in a Run. A caller who leaves never
       cuts the call short: it runs to its end like any other (INV-INF-14) and keeps the owner's
       in-flight slot until then.
     status: enforced

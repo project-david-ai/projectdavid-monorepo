@@ -1,4 +1,4 @@
-"""Adapt the verified leading Bedrock <reasoning> envelope to native deltas.
+"""Adapt the leading Bedrock <reasoning> envelopes to native deltas.
 
 Never parse a function from content or alter the managed transport terminal marker.
 """
@@ -15,6 +15,13 @@ _WHOLE = frozenset({"stop", "tool_calls"})
 
 
 class ReasoningPrefix:
+    """The reasoning that GPT-OSS on Bedrock writes at the head of its text.
+
+    Bedrock may wrap each piece of the reasoning in an envelope of its own, so a reply begins with
+    one envelope or with many, one after another. Only what stands before the answer is control
+    syntax: a tag quoted in the answer stays as it is written.
+    """
+
     def __init__(self):
         self.state = "prefix"
         self.buffer = ""
@@ -23,33 +30,39 @@ class ReasoningPrefix:
         if self.state == "content":
             return "", text
         self.buffer += text
-        if self.state == "prefix":
-            # Only a leading envelope is control syntax; quoted tags in a
-            # normal answer remain literal content.
-            probe = self.buffer.lstrip()
-            if probe.startswith(_OPEN):
-                self.buffer = probe[len(_OPEN) :]
-                self.state = "reasoning"
-            elif _OPEN.startswith(probe):
-                return "", ""
-            else:
-                self.state = "content"
-                content, self.buffer = self.buffer, ""
-                return "", content
-        end = self.buffer.find(_CLOSE)
-        if end >= 0:
-            reasoning = self.buffer[:end]
-            content = self.buffer[end + len(_CLOSE) :]
-            self.buffer = ""
-            self.state = "content"
-            return reasoning, content
-        keep = max(
-            (n for n in range(1, len(_CLOSE)) if self.buffer.endswith(_CLOSE[:n])),
-            default=0,
-        )
-        cutoff = len(self.buffer) - keep
-        reasoning, self.buffer = self.buffer[:cutoff], self.buffer[cutoff:]
-        return reasoning, ""
+        thought = []
+        while True:
+            if self.state != "reasoning":
+                # At the head of the reply, and behind an envelope, another one may begin. What
+                # may still turn out to begin one is held back.
+                probe = self.buffer.lstrip()
+                if probe.startswith(_OPEN):
+                    self.buffer = probe[len(_OPEN) :]
+                    self.state = "reasoning"
+                elif _OPEN.startswith(probe):
+                    break
+                else:
+                    self.state = "content"
+                    content, self.buffer = self.buffer, ""
+                    return "".join(thought), content
+            end = self.buffer.find(_CLOSE)
+            if end < 0:
+                keep = max(
+                    (
+                        n
+                        for n in range(1, len(_CLOSE))
+                        if self.buffer.endswith(_CLOSE[:n])
+                    ),
+                    default=0,
+                )
+                cutoff = len(self.buffer) - keep
+                thought.append(self.buffer[:cutoff])
+                self.buffer = self.buffer[cutoff:]
+                break
+            thought.append(self.buffer[:end])
+            self.buffer = self.buffer[end + len(_CLOSE) :]
+            self.state = "between"
+        return "".join(thought), ""
 
     def finish(self, finish_reason):
         """What was held back until the reply ended, as (reasoning, content)."""
@@ -96,5 +109,8 @@ async def normalize_reasoning(raw_stream):
             if reasoning:
                 clean["reasoning_content"] = reasoning
             yield {**frame, "choices": [{**choice, "delta": clean}]}
-    if parser.state == "reasoning" or parser.buffer:
+    # A stream that broke off without a finish reason, inside of its reasoning or with text still
+    # held back. White space behind a closed envelope is neither.
+    held = parser.buffer if parser.state == "prefix" else parser.buffer.strip()
+    if parser.state == "reasoning" or held:
         raise BrokenAnswer("Incomplete Bedrock GPT-OSS content stream")
