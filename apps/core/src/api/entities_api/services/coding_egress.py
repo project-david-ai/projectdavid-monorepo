@@ -183,6 +183,55 @@ def session_egress(
     return {"network": "allowlist", "hosts": list(hosts), "socket": name}
 
 
+def egress_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    """Whether coding network egress is enabled in this deployment."""
+    from src.api.entities_api.egress import policy as egress_policy
+
+    return egress_policy.egress_config(environ).enabled
+
+
+def control_present(environ: Optional[Mapping[str, str]] = None) -> bool:
+    """Whether the egress proxy control socket exists."""
+    control = _control(environ)
+    return control is not None and control.present()
+
+
+def forget_result(
+    owner_hash_hex: str,
+    host: Optional[str] = None,
+    *,
+    require_proxy_when_enabled: bool = False,
+) -> tuple[bool, Optional[str]]:
+    """Ask the proxy to drop ``owner_hash_hex``'s credential for ``host`` (or all hosts).
+
+    Returns ``(ok, error_code)`` with fixed non-sensitive error codes. When the proxy socket
+    is absent and ``require_proxy_when_enabled`` is True while egress is enabled, returns
+    ``(False, "proxy_missing")`` so a durable revocation stays pending until the proxy returns.
+    """
+    if not owner_hash_hex:
+        return True, None
+    control = _control()
+    if control is None or not control.present():
+        if require_proxy_when_enabled and egress_enabled():
+            return False, "proxy_missing"
+        return True, None
+    request: dict[str, Any] = {"op": "forget", "owner": owner_hash_hex}
+    if host is not None:
+        request["host"] = host
+    refused = False
+    for number in range(FORGET_TRIES):
+        answer = control.ask(request, timeout=FORGET_TRY_SECONDS)
+        if answer is not None:
+            if answer.get("ok") is True:
+                return True, None
+            refused = True
+            break
+        if number < len(FORGET_PAUSES):
+            _sleep(FORGET_PAUSES[number])
+    log.warning(TEXT_FORGET_FAILED)
+    return False, "proxy_refused" if refused else "proxy_unreachable"
+
+
 def forget(owner_id: str, host: Optional[str] = None) -> bool:
     """The proxy drops the owner's credential for ``host`` (or every credential of the owner's)
     from the sessions that hold it, at once: a credential that its owner deleted, replaced or
@@ -193,22 +242,10 @@ def forget(owner_id: str, host: Optional[str] = None) -> bool:
     or there is no proxy for a session to hold one; False, with one fixed log line that names
     no owner and no host, when the proxy could not be told (INV-COD-29).
     """
-    control = _control()
-    if not owner_id or control is None or not control.present():
+    if not owner_id:
         return True
-    request: dict[str, Any] = {"op": "forget", "owner": owner_hash(owner_id)}
-    if host is not None:
-        request["host"] = host
-    for number in range(FORGET_TRIES):
-        answer = control.ask(request, timeout=FORGET_TRY_SECONDS)
-        if answer is not None:
-            if answer.get("ok") is True:
-                return True
-            break
-        if number < len(FORGET_PAUSES):
-            _sleep(FORGET_PAUSES[number])
-    log.warning(TEXT_FORGET_FAILED)
-    return False
+    ok, _ = forget_result(owner_hash(owner_id), host, require_proxy_when_enabled=False)
+    return ok
 
 
 def close_attempt(run_id: str, attempt_id: Optional[str] = None) -> None:

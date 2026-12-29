@@ -160,6 +160,12 @@ def engine(tmp_path):
         cursor.close()
 
     Base.metadata.create_all(eng)
+    import sqlalchemy as sa
+    from src.api.entities_api.services.coding_revocations import (
+        coding_credential_revocations_table,
+    )
+
+    coding_credential_revocations_table(sa.MetaData()).create(eng, checkfirst=True)
     from src.api.entities_api.db import database as core_database
 
     previous = core_database.SessionLocal.kw.get("bind")

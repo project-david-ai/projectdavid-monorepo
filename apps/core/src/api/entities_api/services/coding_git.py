@@ -572,17 +572,29 @@ def _tokens(answer: Optional[Mapping[str, Any]]) -> list[str]:
     )
 
 
-def revoke(app: Optional[App], tokens: Iterable[str]) -> None:
-    """Revoke the tokens that the proxy gave back; best effort, never logged."""
+def revoke(app: Optional[App], tokens: Iterable[str]) -> bool:
+    """Revoke the tokens that the proxy gave back; bounded retries, never logged."""
     tokens = [token for token in tokens if token]
     if not tokens:
-        return
+        return True
     if app is None:
         log.warning("Git tokens could not be revoked: the app is not configured.")
-        return
+        return False
+    from src.api.entities_api.services import coding_egress
+
     client = GitHubApp(app)
+    all_ok = True
     for token in tokens:
-        client.revoke(token)
+        revoked = False
+        for attempt in range(coding_egress.FORGET_TRIES):
+            if client.revoke(token):
+                revoked = True
+                break
+            if attempt < len(coding_egress.FORGET_PAUSES):
+                coding_egress._sleep(coding_egress.FORGET_PAUSES[attempt])
+        if not revoked:
+            all_ok = False
+    return all_ok
 
 
 def _app_for_revocation(environ: Optional[Mapping[str, str]] = None) -> Optional[App]:
@@ -599,18 +611,52 @@ def _close(control: GitControl, request: Mapping[str, Any], app: Optional[App]) 
     return answer or {}
 
 
-def close_owner(owner_id: str, config: Optional[GitConfig] = None) -> None:
-    """Close the git sockets of the owner's sessions at once, which revokes their tokens
-    (the link deleted or replaced, the owner's erasure)."""
+def close_owner_result(
+    owner_hash_hex: str,
+    *,
+    config: Optional[GitConfig] = None,
+    require_proxy_when_enabled: bool = False,
+) -> tuple[bool, Optional[str]]:
+    """Close every git socket for ``owner_hash_hex`` with bounded retries.
+
+    Returns ``(ok, error_code)`` using fixed sanitised codes.
+    """
+    if not owner_hash_hex:
+        return True, None
+    from src.api.entities_api.services import coding_egress
+
     config = config or git_config()
     control = GitControl(config.control_dir)
-    if not owner_id or not control.present():
-        return
-    _close(
-        control,
-        {"op": "close_owner", "owner": owner_hash(owner_id)},
-        config.app or _app_for_revocation(),
+    if not control.present():
+        if require_proxy_when_enabled and config.enabled:
+            return False, "proxy_missing"
+        return True, None
+    app = config.app or _app_for_revocation()
+    request = {"op": "close_owner", "owner": owner_hash_hex}
+    refused = False
+    for attempt in range(coding_egress.FORGET_TRIES):
+        answer = control.ask(request)
+        if answer is not None:
+            if answer.get("ok") is True:
+                revoke(app, _tokens(answer))
+                return True, None
+            refused = True
+            break
+        if attempt < len(coding_egress.FORGET_PAUSES):
+            coding_egress._sleep(coding_egress.FORGET_PAUSES[attempt])
+    log.warning("The git proxy could not be told to close an owner's sessions.")
+    return False, "proxy_refused" if refused else "proxy_unreachable"
+
+
+def close_owner(owner_id: str, config: Optional[GitConfig] = None) -> bool:
+    """Close the git sockets of the owner's sessions at once, which revokes their tokens
+    (the link deleted or replaced, the owner's erasure)."""
+    if not owner_id:
+        return True
+    ok, _ = close_owner_result(
+        owner_hash(owner_id), config=config, require_proxy_when_enabled=False
     )
+    return ok
 
 
 def close_owner_later(owner_id: str) -> None:
@@ -1023,10 +1069,24 @@ def delete_link(db: Any, owner_id: str) -> None:
     deployment, and the git sockets of their sessions close at once, which revokes their
     tokens. The bindings stay, unusable until a new link. Deleting a link that does not exist
     changes nothing and is not an error."""
+    from src.api.entities_api.db.database import SessionLocal
+    from src.api.entities_api.services import coding_revocations
+
+    revocation_id: Optional[str] = None
     if tables_present():
         db.execute(sql_delete(CodingGitLink).where(CodingGitLink.owner_id == owner_id))
+        revocation_id = coding_revocations.enqueue(
+            db, kind=coding_revocations.KIND_GIT_OWNER, owner_id=owner_id
+        )
         db.commit()
-    close_owner(owner_id)
+    ok, err = close_owner_result(owner_hash(owner_id), require_proxy_when_enabled=True)
+    if revocation_id is not None:
+        if ok:
+            coding_revocations.mark_confirmed(SessionLocal, revocation_id)
+        else:
+            coding_revocations.record_failure(
+                SessionLocal, revocation_id, error_code=err or "proxy_unreachable"
+            )
 
 
 # -- a workspace from a repository (section 2) ----------------------------------------------------

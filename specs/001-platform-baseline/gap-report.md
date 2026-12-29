@@ -4092,6 +4092,25 @@ of the turn closes it too. A generator that is being closed cannot be closed aga
 Core logged an unretrieved error for each such cancel, and when the collection came first the scope
 counted its own cleanup as failed. A tracked stream is now closed by one of the two at a time.
 
+## What a new local install with billing showed (closed on 2026-12-28)
+
+A new install was brought up with billing switched on and run end to end with the billing service,
+with a stand-in for the model provider.
+
+### GAP-241: the local billing setup left Core unable to reach the billing service (medium, closed)
+
+Core calls the billing service over HTTPS only, but `provision-billing` pointed it at
+`https://platform.local` without the certificate authority of that name, so every managed model call,
+stored file and billed tool was refused as unavailable. It also kept the example's admin key path,
+which names no file. The overlay now gives Core the authority (`INTERNAL_TLS_CA_FILE`), mounts a
+provider key that the operator names and creates the tool bridge's files (INV-INF-30).
+
+### GAP-242: a runtime brought up as root on Linux refused every file upload (low, closed)
+
+The CLI made the file share as the running user, while Samba writes it as `SAMBA_USERID`. An empty
+share is now handed to that user when the CLI runs as root, and an unwritable one is named with the
+command that fixes it (INV-DST-05).
+
 ## Training application gaps (closed on 2026-12-26)
 
 ### GAP-210: a dataset could name another tenant's file (critical, closed)

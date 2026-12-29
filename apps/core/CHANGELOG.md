@@ -30,6 +30,37 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.94.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.93.1...core-v1.94.0) (2026-12-28)
+
+
+### Features
+
+* **core:** add dual-key credential and HMAC rotation CLI and runbook ([3030abf](https://github.com/project-david-ai/projectdavid-monorepo/commit/3030abfd0b02ed1aaf9c05fee046bf87b4f80d9a))
+* **core:** add dual-key credential and HMAC rotation CLI and runbook ([d1e2834](https://github.com/project-david-ai/projectdavid-monorepo/commit/d1e283441b984daa19d4be3d8ab3570af12f85b2))
+
+## [1.93.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.93.0...core-v1.93.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **core:** pin published services 1.6.0, common 0.86.0, and orm 1.29.0 ([1dbdd71](https://github.com/project-david-ai/projectdavid-monorepo/commit/1dbdd71b63ef971ebd2261bde55b26ac0a28ecf3))
+* **core:** pin published services 1.6.0, common 0.86.0, and orm 1.29.0 ([c8c293e](https://github.com/project-david-ai/projectdavid-monorepo/commit/c8c293e3b969f4e699979f4394ee4c4c901ec22c))
+
+## [1.93.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.92.0...core-v1.93.0) (2026-12-28)
+
+
+### Features
+
+* **core:** move workloads to the broker before the host changes its role ([b414f18](https://github.com/project-david-ai/projectdavid-monorepo/commit/b414f181ea29882eb92a448989d1ba117ec3758d))
+* **core:** move workloads to the broker before the host changes its role ([1251664](https://github.com/project-david-ai/projectdavid-monorepo/commit/1251664714b47195c745d613acd1071cb9d0ea61))
+* rebuild the specs from dev and close the gaps they found ([b3d0faf](https://github.com/project-david-ai/projectdavid-monorepo/commit/b3d0fafc838f1f777952d3c8ae3a63ff1f22a677))
+
+
+### Bug Fixes
+
+* **core,services:** enforce tenant ownership across internal and background file readers ([0969b23](https://github.com/project-david-ai/projectdavid-monorepo/commit/0969b23da6bb2463a3f2f70a0f2145a20ba7fe03))
+* **core,services:** enforce tenant ownership across internal and background file readers ([ce62f95](https://github.com/project-david-ai/projectdavid-monorepo/commit/ce62f954f6fbe00c7ef2db6652e6614b62c31767))
+
 ## [1.92.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.91.0...core-v1.92.0) (2026-12-27)
 
 

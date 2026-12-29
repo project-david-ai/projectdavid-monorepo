@@ -23,7 +23,7 @@ from src.api.entities_api.clients.inference_usage_persistence import (
     DurableInferenceAccounting,
 )
 from src.api.entities_api.db.database import SessionLocal
-from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services import coding_revocations, coding_tool
 from src.api.entities_api.services.admin_provisioning_service import (
     AdminProvisioningService,
 )
@@ -45,8 +45,11 @@ from run_writers import WRITERS, Scene
 pytestmark = pytest.mark.mysql
 
 KEYS = {
-    name: [column.name for column in table.primary_key.columns]
-    for name, table in Base.metadata.tables.items()
+    **{
+        name: [column.name for column in table.primary_key.columns]
+        for name, table in Base.metadata.tables.items()
+    },
+    coding_revocations.TABLE_NAME: ["id"],
 }
 
 

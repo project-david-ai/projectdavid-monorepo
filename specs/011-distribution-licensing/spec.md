@@ -161,7 +161,10 @@ and which image a joining worker runs.
 - **FR-006** (storage profiles): `--environment dev` selects the Samba backend and `sovereign` the
   local one; an existing `.env` that names another backend, or lacks the database address or a
   generated secret, is refused; before `up`, the CLI checks that the API and the ingestion worker
-  agree on the storage backend, without logging the composed configuration.
+  agree on the storage backend, without logging the composed configuration. On Linux Samba writes its
+  share as `SAMBA_USERID`: the CLI hands that user an empty share folder when it runs as root, and
+  otherwise names a folder that the user cannot write, with the command that fixes it (INV-DST-05;
+  GAP-242, closed).
 - **FR-007** (upgrades): A newer release adds missing settings and services through a generated
   overlay, migrates obsolete generated defaults, never replaces a value or a secret that is set,
   never edits the operator's own files and never adds a host bind without the operator's review.

@@ -5,6 +5,25 @@
 
 * **files:** default uploads to permanent retention ([a3ec5f1](https://github.com/project-david-ai/projectdavid-services/commit/a3ec5f1180eb7a2c8904bd108e02ee6ac8c04f62))
 
+## [1.6.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/services-v1.5.0...services-v1.6.0) (2026-12-28)
+
+
+### Features
+
+* rebuild the specs from dev and close the gaps they found ([b3d0faf](https://github.com/project-david-ai/projectdavid-monorepo/commit/b3d0fafc838f1f777952d3c8ae3a63ff1f22a677))
+
+
+### Bug Fixes
+
+* close what a fresh reading of the branch found in runs, limits and upgrades ([61f7197](https://github.com/project-david-ai/projectdavid-monorepo/commit/61f719726b7deddc93fed0e29ab3106be1d2d755))
+* **core,services:** enforce tenant ownership across internal and background file readers ([0969b23](https://github.com/project-david-ai/projectdavid-monorepo/commit/0969b23da6bb2463a3f2f70a0f2145a20ba7fe03))
+* **core,services:** enforce tenant ownership across internal and background file readers ([ce62f95](https://github.com/project-david-ai/projectdavid-monorepo/commit/ce62f954f6fbe00c7ef2db6652e6614b62c31767))
+* **files:** store and serve a file whatever its name, or refuse it ([388e27d](https://github.com/project-david-ai/projectdavid-monorepo/commit/388e27d33afa27ce2eee688b88606136ba76318f))
+* index local uploads, end a cancelled reply, report an unhealthy local root ([4a89f06](https://github.com/project-david-ai/projectdavid-monorepo/commit/4a89f0645b51c9cedeb6015fba56ca4dd3084909))
+* **packages:** declare floors that hold every imported name, and check them in CI ([54b71bc](https://github.com/project-david-ai/projectdavid-monorepo/commit/54b71bcd1fd6f5017422ad91c42f56269707a949))
+* **storage:** bound what one owner stores and stream downloads ([b496412](https://github.com/project-david-ai/projectdavid-monorepo/commit/b496412d605aa21e2162e2cf2aac00f2d70778ab))
+* **storage:** remove the bytes of uploads that stopped before their commit ([c64e44b](https://github.com/project-david-ai/projectdavid-monorepo/commit/c64e44b7cf2a2aa1c7e11e9971c87d80abe647bc))
+
 ## [1.5.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/services-v1.4.0...services-v1.5.0) (2026-12-22)
 
 

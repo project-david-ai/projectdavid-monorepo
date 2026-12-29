@@ -7,7 +7,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from projectdavid_common import UtilsInterface
 from projectdavid_orm.projectdavid_orm.models import Credential, McpServerRegistration
 from pydantic import BaseModel, ConfigDict
@@ -43,6 +43,7 @@ class CredentialService:
     """
 
     ENV_KEY = "PROJECT_DAVID_CREDENTIAL_KEY"
+    PREVIOUS_ENV_KEY = "PROJECT_DAVID_CREDENTIAL_KEYS_PREVIOUS"
     ENCRYPTION_VERSION = 1
 
     def __init__(
@@ -50,9 +51,22 @@ class CredentialService:
         *,
         session_factory: Callable[[], Any] = SessionLocal,
         key_provider: Callable[[], str | None] | None = None,
+        previous_keys_provider: Callable[[], str | None] | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._key_provider = key_provider or (lambda: os.getenv(self.ENV_KEY))
+        self._previous_keys_provider = previous_keys_provider or (
+            lambda: os.getenv(self.PREVIOUS_ENV_KEY)
+        )
+
+    @staticmethod
+    def _parse_fernet(raw_key: str, *, env_name: str) -> Fernet:
+        try:
+            return Fernet(raw_key.strip().encode("ascii"))
+        except (ValueError, UnicodeEncodeError) as exc:
+            raise CredentialConfigurationError(
+                f"{env_name} is not a valid Fernet key"
+            ) from exc
 
     def _cipher(self) -> Fernet:
         raw_key = self._key_provider()
@@ -60,12 +74,45 @@ class CredentialService:
         if raw_key is None or not raw_key.strip():
             raise CredentialConfigurationError(f"{self.ENV_KEY} is not configured")
 
+        return self._parse_fernet(raw_key, env_name=self.ENV_KEY)
+
+    def _previous_ciphers(self) -> tuple[Fernet, ...]:
+        raw_previous = self._previous_keys_provider()
+        if raw_previous is None or not raw_previous.strip():
+            return ()
+        ciphers: list[Fernet] = []
+        for entry in raw_previous.split(","):
+            candidate = entry.strip()
+            if not candidate:
+                continue
+            ciphers.append(
+                self._parse_fernet(candidate, env_name=self.PREVIOUS_ENV_KEY)
+            )
+        return tuple(ciphers)
+
+    def _decrypt_cipher(self) -> MultiFernet:
+        return MultiFernet([self._cipher(), *self._previous_ciphers()])
+
+    def decrypt_payload(
+        self, ciphertext: str, *, allow_previous: bool = True
+    ) -> dict[str, Any]:
+        """Decrypt one credential payload using the active key (and previous keys if allowed)."""
+        cipher = self._decrypt_cipher() if allow_previous else self._cipher()
         try:
-            return Fernet(raw_key.strip().encode("ascii"))
-        except (ValueError, UnicodeEncodeError) as exc:
-            raise CredentialConfigurationError(
-                f"{self.ENV_KEY} is not a valid Fernet key"
-            ) from exc
+            plaintext = cipher.decrypt(ciphertext.encode("ascii"))
+            payload = json.loads(plaintext.decode("utf-8"))
+        except (
+            InvalidToken,
+            UnicodeDecodeError,
+            UnicodeEncodeError,
+            json.JSONDecodeError,
+        ) as exc:
+            raise CredentialResolutionError("Credential decryption failed") from exc
+
+        if not isinstance(payload, dict) or not payload:
+            raise CredentialResolutionError("Credential payload is invalid")
+
+        return payload
 
     @staticmethod
     def _validate_kind(kind: str) -> str:
@@ -232,7 +279,9 @@ class CredentialService:
             authenticated_registration is not None
             or active_provider_credential is not None
         ):
-            self._cipher()
+            self._decrypt_cipher()
+        elif (self._previous_keys_provider() or "").strip():
+            self._previous_ciphers()
 
     def resolve_in_session(
         self,
@@ -269,21 +318,7 @@ class CredentialService:
         if version != self.ENCRYPTION_VERSION:
             raise CredentialResolutionError("Unsupported credential encryption version")
 
-        try:
-            plaintext = self._cipher().decrypt(ciphertext.encode("ascii"))
-            payload = json.loads(plaintext.decode("utf-8"))
-        except (
-            InvalidToken,
-            UnicodeDecodeError,
-            UnicodeEncodeError,
-            json.JSONDecodeError,
-        ) as exc:
-            raise CredentialResolutionError("Credential decryption failed") from exc
-
-        if not isinstance(payload, dict) or not payload:
-            raise CredentialResolutionError("Credential payload is invalid")
-
-        return payload
+        return self.decrypt_payload(ciphertext, allow_previous=True)
 
     def resolve(
         self,

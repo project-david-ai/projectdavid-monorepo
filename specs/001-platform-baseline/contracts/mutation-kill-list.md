@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3649 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3651 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1208,6 +1208,7 @@ The list has 3649 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-ARC08-03 | INV-ARC-08 | `apps/core/docker/inference/Dockerfile` | Each build takes the newest release of the database models, ahead of the API that migrates. | `test_the_inference_image_is_built_from_stated_inputs` |
 | M-ARC08-04 | INV-ARC-08 | `apps/core/docker/inference/Dockerfile` | The image takes a moving Tailscale that nothing checks. | `test_the_inference_image_is_built_from_stated_inputs` |
 | M-ARC08-05 | INV-ARC-08 | `apps/core/docker/inference/Dockerfile` | The inference worker reads the API's database with a release the API does not use. | `test_the_inference_image_is_built_from_stated_inputs` |
+| M-DST05-01 | INV-DST-05 | `packages/platform/projectdavid_platform/start_orchestration.py` | A root run leaves the file share where Samba cannot write it. | `test_the_share_that_samba_writes_is_handed_to_its_user_or_named` |
 | M-RUN08-01 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Each Run of a chat is told its own second, so none begins like the one before it (GAP-87). | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]`, `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-02 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Every model is told the hour alone, also where no host could serve anything again for it. | `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-03 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Ergo's worker, which has no such flag, goes on telling every Run its own second. | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]` |
@@ -1454,6 +1455,7 @@ The list has 3649 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-INF28-02 | INV-INF-28 | `apps/core/src/api/entities_api/clients/managed_billing_bridge.py` | The bridge's secret is printed with the object. | `test_the_billing_service_is_asked_once_with_the_secret_and_no_proxy_or_redirect` |
 | M-INF29-01 | INV-INF-29 | `packages/platform/projectdavid_platform/billing_provisioning.py` | A later run replaces the bridge's secrets. | `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on` |
 | M-INF29-02 | INV-INF-29 | `packages/platform/projectdavid_platform/billing_provisioning.py` | Local provisioning turns managed routing on. | `test_provisioning_keeps_the_bridges_secrets_private_and_never_turns_routing_on` |
+| M-INF30-01 | INV-INF-30 | `packages/platform/projectdavid_platform/billing_provisioning.py` | Core is pointed at the billing service without the authority of its address. | `test_provisioning_gives_core_the_authority_of_the_billing_address` |
 | M-RUN17-01 | INV-RUN-17 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A key that the provider refuses fails the Run without its code. | `test_a_providers_refusal_carries_the_code_that_its_status_says[401]` |
 | M-RUN17-02 | INV-RUN-17 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A provider's refusal of a context that is too long has no code. | `test_a_providers_refusal_carries_the_code_that_its_status_says[too-long]` |
 | M-RUN17-03 | INV-RUN-17 | `apps/core/src/api/entities_api/utilities/safe_errors.py` | A code is read off the words of an exception again. | `test_no_code_is_read_off_the_words_of_an_exception` |

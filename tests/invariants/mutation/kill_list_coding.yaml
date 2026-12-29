@@ -1873,8 +1873,8 @@ mutants:
     invariant: INV-COD-23
     file: apps/core/src/api/entities_api/services/coding_git.py
     edits:
-      - find: "    for token in tokens:\n        client.revoke(token)\n"
-        replace: "    for token in tokens:\n        pass\n"
+      - find: "            if client.revoke(token):\n"
+        replace: "            if True:\n"
     tests: [test_coding_git.py::test_unlinking_relinking_erasure_the_attempts_end_and_the_switch_revoke_tokens, test_coding_git.py::test_a_session_gets_git_only_when_every_fact_holds_and_never_its_token]
     rationale: "The tokens that the git proxy gives back are never revoked."
 
@@ -1918,8 +1918,8 @@ mutants:
     invariant: INV-COD-23
     file: apps/core/src/api/entities_api/services/coding_git.py
     edits:
-      - find: "        db.commit()\n    close_owner(owner_id)\n"
-        replace: "        db.commit()\n"
+      - find: "        db.commit()\n    ok, err = close_owner_result(owner_hash(owner_id), require_proxy_when_enabled=True)\n"
+        replace: "        db.commit()\n    ok, err = True, None\n"
     tests: [test_coding_git.py::test_unlinking_relinking_erasure_the_attempts_end_and_the_switch_revoke_tokens]
     rationale: "Deleting a link keeps the owner's sessions and their tokens."
 
@@ -1927,7 +1927,7 @@ mutants:
     invariant: INV-COD-23
     file: apps/core/src/api/entities_api/services/account_erasure.py
     edits:
-      - find: "    close_owner_later(user_id)\n"
+      - find: "        close_owner_later(user_id)\n"
         replace: ""
     tests: [test_coding_git.py::test_unlinking_relinking_erasure_the_attempts_end_and_the_switch_revoke_tokens]
     rationale: "An owner entering erasure keeps their git sockets and tokens."
@@ -2551,8 +2551,8 @@ mutants:
     invariant: INV-COD-26
     file: apps/core/src/api/entities_api/services/coding_git.py
     edits:
-      - find: "        db.execute(sql_delete(CodingGitLink).where(CodingGitLink.owner_id == owner_id))\n        db.commit()\n"
-        replace: "        db.execute(\n            sql_delete(CodingGitLink).where(\n                CodingGitLink.owner_id == owner_id,\n                CodingGitLink.host == configured_host(),\n            )\n        )\n        db.commit()\n"
+      - find: "        db.execute(sql_delete(CodingGitLink).where(CodingGitLink.owner_id == owner_id))\n        revocation_id = coding_revocations.enqueue(\n"
+        replace: "        db.execute(\n            sql_delete(CodingGitLink).where(\n                CodingGitLink.owner_id == owner_id,\n                CodingGitLink.host == configured_host(),\n            )\n        )\n        revocation_id = coding_revocations.enqueue(\n"
     tests: [test_coding_git.py::test_links_and_bindings_count_only_on_the_deployments_own_git_host]
     rationale: "An owner who deletes their link keeps their links on the deployment's earlier hosts, which they can no longer see."
 
@@ -5811,8 +5811,8 @@ mutants:
     invariant: INV-COD-29
     file: apps/core/src/api/entities_api/services/coding_egress.py
     edits:
-      - find: "    request: dict[str, Any] = {\"op\": \"forget\", \"owner\": owner_hash(owner_id)}\n"
-        replace: "    request: dict[str, Any] = {\"op\": \"forget\", \"owner\": owner_id}\n"
+      - find: "    ok, _ = forget_result(owner_hash(owner_id), host, require_proxy_when_enabled=False)\n"
+        replace: "    ok, _ = forget_result(owner_id, host, require_proxy_when_enabled=False)\n"
     tests:
       - test_coding_credentials.py::test_the_proxy_is_told_when_a_credential_is_replaced_or_deleted
       - test_coding_credentials.py::test_an_erased_account_loses_its_rows_and_the_proxy_forgets_its_credentials
@@ -5831,8 +5831,8 @@ mutants:
     invariant: INV-COD-29
     file: apps/core/src/api/entities_api/services/account_erasure.py
     edits:
-      - find: "    close_owner_later(user_id)\n    forget_owner_later(user_id)\n"
-        replace: "    close_owner_later(user_id)\n"
+      - find: "    revocations_drained = coding_revocations.drain_owner(SessionLocal, user_id)\n"
+        replace: "    revocations_drained = True\n"
     tests: [test_coding_credentials.py::test_an_erased_account_loses_its_rows_and_the_proxy_forgets_its_credentials]
     rationale: "An owner whose erasure begins keeps their credentials in the proxy's sessions until the sessions end."
 
@@ -5954,8 +5954,8 @@ mutants:
     invariant: INV-COD-29
     file: apps/core/src/api/entities_api/services/coding_credentials.py
     edits:
-      - find: "    if not created:\n        # The sessions that hold the old value drop it now.\n        coding_egress.forget(owner_id, host)\n"
-        replace: "    if not created:\n        pass\n"
+      - find: "    if not created:\n        # The sessions that hold the old value drop it now.\n        ok = coding_egress.forget(owner_id, host)\n"
+        replace: "    if not created:\n        ok = True\n"
     tests: [test_coding_credentials.py::test_the_proxy_is_told_when_a_credential_is_replaced_or_deleted]
     rationale: "A replaced credential stays in the proxy's sessions, which go on adding the old secret."
 
@@ -6001,8 +6001,8 @@ mutants:
     invariant: INV-COD-29
     file: apps/core/src/api/entities_api/services/coding_credentials.py
     edits:
-      - find: "    if not deleted:\n        raise CredentialFailure(404, TEXT_MISSING)\n    coding_egress.forget(owner_id, host)\n"
-        replace: "    coding_egress.forget(owner_id, host)\n"
+      - find: "    if not deleted:\n        raise CredentialFailure(404, TEXT_MISSING)\n    ok = coding_egress.forget(owner_id, host)\n"
+        replace: "    ok = coding_egress.forget(owner_id, host)\n"
     tests:
       - test_coding_credentials.py::test_another_owner_reads_lists_replaces_and_deletes_nothing_of_a_credential
       - test_coding_credentials.py::test_a_host_that_is_not_an_exact_name_is_refused_and_is_not_there_to_read_or_delete
@@ -6012,8 +6012,8 @@ mutants:
     invariant: INV-COD-29
     file: apps/core/src/api/entities_api/services/coding_credentials.py
     edits:
-      - find: "        raise CredentialFailure(404, TEXT_MISSING)\n    coding_egress.forget(owner_id, host)\n"
-        replace: "        raise CredentialFailure(404, TEXT_MISSING)\n"
+      - find: "        raise CredentialFailure(404, TEXT_MISSING)\n    ok = coding_egress.forget(owner_id, host)\n"
+        replace: "        raise CredentialFailure(404, TEXT_MISSING)\n    ok = True\n"
     tests: [test_coding_credentials.py::test_the_proxy_is_told_when_a_credential_is_replaced_or_deleted]
     rationale: "A deleted credential stays in the proxy's sessions, which go on adding it."
 

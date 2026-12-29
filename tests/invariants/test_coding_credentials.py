@@ -2251,6 +2251,14 @@ def test_an_erased_account_loses_its_rows_and_the_proxy_forgets_its_credentials(
     assert control.asked == [{"op": "forget", "owner": digest(owner_id)}]
     assert stored(db, owner_id) == []
     assert len(stored(db, other)) == 1
+    # Direct quarantine (begin_erasure) also notifies the proxy in the background.
+    control.asked.clear()
+    other_id = other.id
+    assert erase.module.begin_erasure(other_id) == "pending"
+    deadline = time.monotonic() + 10
+    while not control.asked and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert control.asked == [{"op": "forget", "owner": digest(other_id)}]
 
 
 @pytest.mark.invariant("INV-COD-29")

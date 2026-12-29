@@ -7,7 +7,11 @@ from sqlalchemy.engine import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from src.api.entities_api.models.models import ApiKey, File, FileStorage, User
-from src.api.entities_api.services import account_erasure, user_service
+from src.api.entities_api.services import (
+    account_erasure,
+    coding_revocations,
+    user_service,
+)
 from src.api.entities_api.services.erasure_state import PENDING, erasure_state, erasures
 
 
@@ -18,6 +22,7 @@ def identity_db(monkeypatch):
         for model in (User, ApiKey, File, FileStorage):
             model.__table__.create(engine)
         erasures.create(engine)
+        coding_revocations.REVOCATIONS.create(engine)
         factory = sessionmaker(engine)
         monkeypatch.setattr(user_service, "SessionLocal", factory)
         monkeypatch.setattr(account_erasure, "SessionLocal", factory)

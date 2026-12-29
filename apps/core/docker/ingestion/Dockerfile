@@ -20,7 +20,7 @@ RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: \
         --extra-index-url https://download.pytorch.org/whl/cpu \
         -r /tmp/ingestion_reqs_hashed.txt \
     && python -m pip check \
-    && python -c "from importlib.metadata import version; from projectdavid_orm.projectdavid_orm import models; assert version('projectdavid-orm') == '1.27.0'; assert {'pd_native_bytes', 'pd_native_events', 'pd_raw_bytes', 'pd_raw_receipts', 'pd_inventory_pauses', 'pd_vector_erasure_cutoffs', 'pd_storage_billing_owners', 'pd_storage_billing_intents', 'coding_git_links', 'coding_workspace_repositories'} <= set(models.Base.metadata.tables); assert 'reasoning_effort' in models.Assistant.__table__.columns; assert 'reasoning_effort' in models.Run.__table__.columns" \
+    && python -c "from importlib.metadata import version; from projectdavid_orm.projectdavid_orm import models; assert version('projectdavid-orm') == '1.29.0'; assert {'pd_native_bytes', 'pd_native_events', 'pd_raw_bytes', 'pd_raw_receipts', 'pd_inventory_pauses', 'pd_vector_erasure_cutoffs', 'pd_storage_billing_owners', 'pd_storage_billing_intents', 'coding_git_links', 'coding_workspace_repositories'} <= set(models.Base.metadata.tables); assert 'reasoning_effort' in models.Assistant.__table__.columns; assert 'reasoning_effort' in models.Run.__table__.columns" \
     && rm /tmp/ingestion_reqs_hashed.txt
 
 COPY src /app/src
@@ -31,7 +31,7 @@ USER ingestion
 # Fail the CI build on a missing ORM release, import dependency or CPU wheel.
 # Dummy URL is used for engine construction only; no database connection.
 RUN DATABASE_URL=mysql+pymysql://unused@localhost/unused \
-    python -c "import boto3, torch; assert torch.version.cuda is None; from importlib.metadata import version; from packaging.version import Version; assert Version(version('projectdavid-services')) >= Version('1.5.0'); from projectdavid_services.storage import validate_storage_configuration; from projectdavid_orm import IngestionActivity; from sqlalchemy.orm import configure_mappers; configure_mappers(); from src.api.entities_api.services.ingestion import worker, query_runtime; from projectdavid_services.utilities.samba_client import SambaClient; import pdfplumber, docx, pptx"
+    python -c "import boto3, torch; assert torch.version.cuda is None; from importlib.metadata import version; from packaging.version import Version; assert Version(version('projectdavid-services')) >= Version('1.6.0'); from projectdavid_services.storage import validate_storage_configuration; from projectdavid_orm import IngestionActivity; from sqlalchemy.orm import configure_mappers; configure_mappers(); from src.api.entities_api.services.ingestion import worker, query_runtime; from projectdavid_services.utilities.samba_client import SambaClient; import pdfplumber, docx, pptx"
 
 # Download only what the production encoder needs, at its committed revision.
 # No mutable model tag, model credentials or network-dependent cold start.

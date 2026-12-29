@@ -4,6 +4,29 @@
 
 * **platform:** pin Core images to :1.91 (Core 1.91.0)
 
+## [1.61.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.60.0...platform-v1.61.0) (2026-12-28)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.94 (Core 1.94.0)
+
+
+### Features
+
+* **core:** add dual-key credential and HMAC rotation CLI and runbook ([3030abf](https://github.com/project-david-ai/projectdavid-monorepo/commit/3030abfd0b02ed1aaf9c05fee046bf87b4f80d9a))
+* **core:** add dual-key credential and HMAC rotation CLI and runbook ([d1e2834](https://github.com/project-david-ai/projectdavid-monorepo/commit/d1e283441b984daa19d4be3d8ab3570af12f85b2))
+
+## [1.60.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.59.0...platform-v1.60.0) (2026-12-28)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.93 (Core 1.93.0)
+
+
+### Features
+
+* rebuild the specs from dev and close the gaps they found ([b3d0faf](https://github.com/project-david-ai/projectdavid-monorepo/commit/b3d0fafc838f1f777952d3c8ae3a63ff1f22a677))
+
 ## [1.59.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.58.1...platform-v1.59.0) (2026-12-27)
 
 ### Core image reconciliation

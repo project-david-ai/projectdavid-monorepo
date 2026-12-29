@@ -55,6 +55,24 @@
 
 * **orm:** add durable execution lineage and forensic audit models ([21f89d3](https://github.com/project-david-ai/projectdavid-orm/commit/21f89d385273d21e39fcc32911039fcde6457032))
 
+## [1.29.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.28.0...orm-v1.29.0) (2026-12-28)
+
+
+### Features
+
+* rebuild the specs from dev and close the gaps they found ([b3d0faf](https://github.com/project-david-ai/projectdavid-monorepo/commit/b3d0fafc838f1f777952d3c8ae3a63ff1f22a677))
+
+
+### Bug Fixes
+
+* **core:** let erasure finish, manage nothing without an owner, drop deleted history ([55aa8f4](https://github.com/project-david-ai/projectdavid-monorepo/commit/55aa8f4772185414df2d522de8da3c42e7616aea))
+* **packages:** declare floors that hold every imported name, and check them in CI ([54b71bc](https://github.com/project-david-ai/projectdavid-monorepo/commit/54b71bcd1fd6f5017422ad91c42f56269707a949))
+
+
+### Performance Improvements
+
+* keep a vector search and upload from reading all that a store holds ([6ddc3a3](https://github.com/project-david-ai/projectdavid-monorepo/commit/6ddc3a37c9e733cd0c1867e45591bf91905d93ae))
+
 ## [1.28.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.27.0...orm-v1.28.0) (2026-12-26)
 
 

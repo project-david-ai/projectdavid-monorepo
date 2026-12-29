@@ -9,7 +9,11 @@ from sqlalchemy.engine import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from src.api.entities_api.models.models import ApiKey, User
-from src.api.entities_api.services import account_erasure, runs_service
+from src.api.entities_api.services import (
+    account_erasure,
+    coding_revocations,
+    runs_service,
+)
 from src.api.entities_api.services.erasure_state import (
     COMPLETE,
     PENDING,
@@ -26,6 +30,7 @@ def admission_db(monkeypatch):
         User.__table__.create(engine)
         ApiKey.__table__.create(engine)
         erasures.create(engine)
+        coding_revocations.REVOCATIONS.create(engine)
         factory = sessionmaker(engine)
         monkeypatch.setattr(runs_service, "SessionLocal", factory)
         monkeypatch.setattr(account_erasure, "SessionLocal", factory)
