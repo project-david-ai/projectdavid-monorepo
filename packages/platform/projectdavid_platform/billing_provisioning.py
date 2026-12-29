@@ -471,7 +471,11 @@ def _ensure_portal_frontend_env(
 
 
 def _names_a_file(base: Path, value: str | None) -> bool:
-    return bool(value) and (base / Path(value).expanduser()).is_file()
+    return (
+        value is not None
+        and value != ""
+        and (base / Path(value).expanduser()).is_file()
+    )
 
 
 def _portal_exports_ca(frontend_dir: Path) -> bool:
