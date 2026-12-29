@@ -157,12 +157,19 @@ class ThreadsClient(BaseAPIClient):
             raise
 
     def list_threads(
-        self, user_id: str, limit: Optional[int] = None, after: Optional[str] = None
+        self,
+        user_id: str,
+        limit: Optional[int] = None,
+        after: Optional[str] = None,
+        include_shared: bool = False,
     ) -> List[str]:
         """The user's thread ids, the newest first: at most ``limit`` of them (10000 by
-        default), from behind the thread ``after``."""
+        default), from behind the thread ``after``. The list holds the threads the user
+        owns; ``include_shared`` adds those that others share with the user."""
         logging_utility.info("Listing threads for user: %s", user_id)
         page = {k: v for k, v in (("limit", limit), ("after", after)) if v is not None}
+        if include_shared:
+            page["include_shared"] = True
         try:
             response = self.client.get(
                 f"/v1/threads/user/{user_id}", params=page or None
@@ -184,11 +191,16 @@ class ThreadsClient(BaseAPIClient):
             logging_utility.error("Unexpected error listing threads: %s", str(e))
             raise
 
-    def list_thread_records(self, user_id: str) -> List[validator.ThreadRead]:
+    def list_thread_records(
+        self, user_id: str, include_shared: bool = False
+    ) -> List[validator.ThreadRead]:
         """List ordinary thread records without changing ``list_threads``."""
         logging_utility.info("Listing thread records for user: %s", user_id)
+        shared = {"include_shared": True} if include_shared else None
         try:
-            response = self.client.get(f"/v1/threads/user/{user_id}/records")
+            response = self.client.get(
+                f"/v1/threads/user/{user_id}/records", params=shared
+            )
             response.raise_for_status()
             return [
                 validator.ThreadRead.model_validate(record)
