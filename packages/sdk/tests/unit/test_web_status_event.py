@@ -6,7 +6,7 @@ from projectdavid import FileSearchStatusEvent
 from projectdavid.clients.synchronous_inference_wrapper import (
     SynchronousInferenceStream,
 )
-from projectdavid.events import WebStatusEvent
+from projectdavid.events import ContentEvent, WebStatusEvent
 
 
 @pytest.fixture
@@ -68,16 +68,12 @@ def test_web_status_metadata_round_trip(stream, payload):
     assert event.to_dict() == payload
 
 
-def test_web_status_embedded_json(stream, payload):
-    event = stream._map_chunk_to_event(
-        {
-            "type": "content",
-            "content": json.dumps(payload),
-        }
-    )
+def test_web_status_in_reply_text_stays_text(stream, payload):
+    text = json.dumps(payload)
+    event = stream._map_chunk_to_event({"type": "content", "content": text})
 
-    assert isinstance(event, WebStatusEvent)
-    assert event.to_dict() == payload
+    assert isinstance(event, ContentEvent)
+    assert event.content == text
 
 
 def test_web_status_delegation_envelope(stream, payload):
@@ -129,7 +125,7 @@ def test_a_failed_run_says_why_whoever_ended_its_stream(stream, said, message):
 
 
 @pytest.mark.parametrize("status", ["running", "success", "warning", "error"])
-@pytest.mark.parametrize("envelope", ["bare", "content", "delegation"])
+@pytest.mark.parametrize("envelope", ["bare", "delegation"])
 def test_file_search_status_round_trip(stream, status, envelope):
     payload = {
         "type": "file_search_status",
@@ -141,9 +137,7 @@ def test_file_search_status_round_trip(stream, status, envelope):
         "message": "File search lifecycle update.",
     }
     chunk = payload
-    if envelope == "content":
-        chunk = {"type": "content", "content": json.dumps(payload)}
-    elif envelope == "delegation":
+    if envelope == "delegation":
         chunk = {"stream_type": "delegation", "chunk": payload.copy()}
     event = stream._map_chunk_to_event(chunk)
     assert isinstance(event, FileSearchStatusEvent)

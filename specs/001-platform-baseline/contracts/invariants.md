@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 279 | 1 | 0 | 280 |
+| aggregate | 280 | 1 | 0 | 281 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 8 | 0 | 0 | 8 |
-| **all** | 308 | 2 | 0 | 310 |
+| **all** | 309 | 2 | 0 | 311 |
 
-1689 test functions prove them, 214 gaps are registered (3 open, 211 closed) and 3723 mutants are required to be killed.
+1691 test functions prove them, 214 gaps are registered (3 open, 211 closed) and 3726 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1509,7 +1509,7 @@ A runtime that the platform package brings up on Linux can store files: the shar
 
 Spec: [`012-client-sdk`](../../../specs/012-client-sdk/spec.md).
 
-Aggregates: RunMonitor, CommandLineClient, PublishedPackage.
+Aggregates: RunMonitor, CommandLineClient, PublishedPackage, EventStream.
 
 ### PI-11: process across runs, sdk, enforced
 
@@ -1537,6 +1537,14 @@ A library of this repository, the SDK first, names for each shared package that 
 - Tests: `test_package_floors.py`: `test_a_name_that_the_floor_lacks_fails_the_import_of_the_whole_library`, `test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it`, `test_every_shared_package_that_a_library_needs_has_a_floor`, `test_the_floor_that_is_installed_is_the_highest_that_the_closure_declares`, `test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports`
 - Closed gaps: GAP-218 (high)
 - Mutants: M-SDK02-01 to M-SDK02-04
+
+### INV-SDK-03: aggregate EventStream, enforced
+
+What a model writes is not a platform event. The SDK makes a status, a file or a tool call only of a frame that is one itself, which is how Core sends each of its own. The words of a reply stay words, whatever shape they take: a content frame becomes a content event that holds them exactly, so reply text announces no file and asks no application to run a tool.
+
+- Code: `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py::SynchronousInferenceStream`, `apps/core/src/api/entities_api/routers/inference_router.py::_frame_chunk`
+- Tests: `test_sdk.py`: `test_a_frame_of_cores_own_arrives_as_its_event`, `test_reply_text_that_looks_like_an_event_stays_text`
+- Mutants: M-SDK03-01 to M-SDK03-03
 
 ## Execution sandbox (Code Interpreter and computer shell isolation) (`sandbox`)
 

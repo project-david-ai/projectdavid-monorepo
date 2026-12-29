@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3723 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3726 mutants. The 1954 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1249,6 +1249,9 @@ The list has 3723 mutants. The 1954 of the context `coding` stand in [lists of i
 | M-SDK02-02 | INV-SDK-02 | `.github/workflows/ci.yml` | A library that does not import at its floors merges, because the gate does not ask. | `test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it` |
 | M-SDK02-03 | INV-SDK-02 | `tools/ci/floors.py` | Only the top package is imported, so a name that a module lacks goes unseen. | `test_a_name_that_the_floor_lacks_fails_the_import_of_the_whole_library` |
 | M-SDK02-04 | INV-SDK-02 | `tools/ci/floors.py` | A shared package is installed at a floor below what a member of the closure needs. | `test_the_floor_that_is_installed_is_the_highest_that_the_closure_declares` |
+| M-SDK03-01 | INV-SDK-03 | `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py` | Reply text shaped like a frame becomes the file or the tool call that it names. | `test_reply_text_that_looks_like_an_event_stays_text` |
+| M-SDK03-02 | INV-SDK-03 | `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py` | Reply text shaped like an envelope is unwrapped into the event inside it. | `test_reply_text_that_looks_like_an_event_stays_text` |
+| M-SDK03-03 | INV-SDK-03 | `apps/core/src/api/entities_api/routers/inference_router.py` | Core sends a frame of its own as reply text, which the SDK shows as words. | `test_a_frame_of_cores_own_arrives_as_its_event` |
 | M-ARC07-01 | INV-ARC-07 | `packages/platform/projectdavid_platform/docker-compose.yml` | The training worker, which runs jobs of any tenant, is root on the host again. | `test_no_shipped_service_takes_more_of_the_host_than_its_job_needs` |
 | M-ARC07-02 | INV-ARC-07 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | A generated inference worker may load kernel modules. | `test_no_shipped_service_takes_more_of_the_host_than_its_job_needs` |
 | M-ARC07-03 | INV-ARC-07 | `packages/platform/projectdavid_platform/docker-compose.training.yml` | The training API holds every secret of the deployment. | `test_no_shipped_service_takes_more_of_the_host_than_its_job_needs` |
