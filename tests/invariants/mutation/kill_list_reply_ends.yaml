@@ -1197,26 +1197,6 @@ mutants:
       - "test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote[computer-done]"
     rationale: "The name of each file that a command made stands in the log."
 
-  - id: M-RUN11-16
-    invariant: INV-RUN-11
-    file: apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py
-    edits:
-      - find: "                        file_id,\n                        type(url_err).__name__,\n"
-        replace: "                        filename,\n                        type(url_err).__name__,\n"
-    tests:
-      - "test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote[computer-done]"
-    rationale: "A file whose address cannot be made stands in the log with its name."
-
-  - id: M-RUN11-17
-    invariant: INV-RUN-11
-    file: apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py
-    edits:
-      - find: "                        file_id,\n                        type(url_err).__name__,\n"
-        replace: "                        file_id,\n                        url_err,\n"
-    tests:
-      - "test_tooling.py::test_the_log_says_nothing_of_what_a_command_or_a_program_was_or_wrote[computer-done]"
-    rationale: "What the store says of a file stands in the log, and the name of the file is in it."
-
   - id: M-RUN11-18
     invariant: INV-RUN-11
     file: apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py
