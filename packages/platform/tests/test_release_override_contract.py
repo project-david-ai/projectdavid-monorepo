@@ -7,6 +7,13 @@ import projectdavid_platform.start_orchestration as orchestration
 from projectdavid_platform.start_orchestration import Orchestrator
 
 
+@pytest.fixture(autouse=True)
+def the_sandbox_has_its_caps(monkeypatch):
+    """As from an operator's .env: the start then asks Docker nothing about this machine."""
+    monkeypatch.setenv("SANDBOX_SERVICE_MEMORY_LIMIT", "8g")
+    monkeypatch.setenv("SANDBOX_SERVICE_CPUS", "2")
+
+
 def _orchestrator():
     return Orchestrator.__new__(Orchestrator)
 
