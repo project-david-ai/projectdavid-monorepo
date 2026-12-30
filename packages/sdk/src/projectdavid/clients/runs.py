@@ -119,6 +119,11 @@ logging_utility = UtilsInterface.LoggingUtility()
 LOG = logging_utility
 
 
+class _NoReply(httpx.TransportError):
+    """No reply of Core's came to a call's answer, twice. Core may have it: the program that
+    answers is told, and nothing else is handed in for the call."""
+
+
 class AgentRunProgress(_LedgerReadModel):
     """The progress of a Run as ``GET /v1/runs/{run_id}/harness`` answers it, with no content.
 
@@ -470,7 +475,8 @@ class RunsClient(BaseAPIClient):
                     if not isinstance(result_content, str):
                         result_content = json.dumps(result_content)
 
-                    messages_client.submit_tool_output(
+                    self._hand_in(
+                        messages_client,
                         thread_id=thread_id,
                         tool_id=action_id,
                         tool_call_id=tool_call_id,
@@ -482,10 +488,13 @@ class RunsClient(BaseAPIClient):
                     action_handled_successfully = True
                     break
 
+                except _NoReply:
+                    raise
                 except Exception as tool_exc:
                     error_payload = json.dumps({"error": str(tool_exc)})
 
-                    messages_client.submit_tool_output(
+                    self._hand_in(
+                        messages_client,
                         thread_id=thread_id,
                         tool_id=action_id,
                         tool_call_id=tool_call_id,
@@ -498,6 +507,42 @@ class RunsClient(BaseAPIClient):
             time.sleep(interval)
 
         return action_handled_successfully
+
+    @staticmethod
+    def _hand_in(messages_client: Any, **answer: Any) -> None:
+        """Hand in a call's answer, and the same one again where no reply of Core's came: it
+        may have arrived, and Core keeps an answer that comes twice once."""
+        for again in (True, False):
+            try:
+                messages_client.submit_tool_output(**answer)
+                return
+            except (httpx.TransportError, httpx.HTTPStatusError) as e:
+                # These three are a proxy's, which got no reply of Core's itself.
+                if isinstance(e, httpx.HTTPStatusError) and (
+                    e.response.status_code not in (502, 503, 504)
+                ):
+                    raise
+                if not again:
+                    raise _NoReply(
+                        f"No reply came to the answer to call {answer['tool_id']}: {e}"
+                    ) from e
+
+    @staticmethod
+    def _record_end(actions_client: Any, action_id: str, status: str) -> None:
+        """Record how a call ended whose answer Core has.
+
+        The Run goes on with that answer. So a failure here is no failure of the call: an error
+        would be a second answer, and Core refuses one.
+        """
+        try:
+            actions_client.update_action(action_id, status=status)
+        except Exception as e:
+            logging_utility.warning(
+                "[SDK Helper] Call %s is answered, but not recorded as %s: %s",
+                action_id,
+                status,
+                e,
+            )
 
     def execute_pending_action(
         self,
@@ -526,7 +571,8 @@ class RunsClient(BaseAPIClient):
             if not isinstance(result_content, str):
                 result_content = json.dumps(result_content)
 
-            messages_client.submit_tool_output(
+            self._hand_in(
+                messages_client,
                 thread_id=thread_id,
                 tool_id=action_id,
                 tool_call_id=tool_call_id,
@@ -535,16 +581,13 @@ class RunsClient(BaseAPIClient):
                 assistant_id=assistant_id,
             )
 
-            actions_client.update_action(
-                action_id,
-                status=StatusEnum.completed.value,
-            )
-            return True
-
+        except _NoReply:
+            raise
         except Exception as e:
             instructional_hint = f"Error for '{tool_name}': {str(e)}"
 
-            messages_client.submit_tool_output(
+            self._hand_in(
+                messages_client,
                 thread_id=thread_id,
                 tool_id=action_id,
                 tool_call_id=tool_call_id,
@@ -553,11 +596,11 @@ class RunsClient(BaseAPIClient):
                 assistant_id=assistant_id,
             )
 
-            actions_client.update_action(
-                action_id,
-                status=StatusEnum.failed.value,
-            )
+            self._record_end(actions_client, action_id, StatusEnum.failed.value)
             return True
+
+        self._record_end(actions_client, action_id, StatusEnum.completed.value)
+        return True
 
     def execute_delegated_action(
         self,
@@ -585,7 +628,8 @@ class RunsClient(BaseAPIClient):
             if not isinstance(result_content, str):
                 result_content = json.dumps(result_content)
 
-            messages_client.submit_tool_output(
+            self._hand_in(
+                messages_client,
                 thread_id=thread_id,
                 tool_id=action_id,
                 tool_call_id=tool_call_id,
@@ -594,14 +638,11 @@ class RunsClient(BaseAPIClient):
                 assistant_id=assistant_id,
             )
 
-            actions_client.update_action(
-                action_id,
-                status=StatusEnum.completed.value,
-            )
-            return True
-
+        except _NoReply:
+            raise
         except Exception as e:
-            messages_client.submit_tool_output(
+            self._hand_in(
+                messages_client,
                 thread_id=thread_id,
                 tool_id=action_id,
                 tool_call_id=tool_call_id,
@@ -610,11 +651,11 @@ class RunsClient(BaseAPIClient):
                 assistant_id=assistant_id,
             )
 
-            actions_client.update_action(
-                action_id,
-                status=StatusEnum.failed.value,
-            )
+            self._record_end(actions_client, action_id, StatusEnum.failed.value)
             return True
+
+        self._record_end(actions_client, action_id, StatusEnum.completed.value)
+        return True
 
     def watch_run_events(
         self,
