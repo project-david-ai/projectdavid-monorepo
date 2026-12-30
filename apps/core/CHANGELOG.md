@@ -30,6 +30,24 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.97.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.96.0...core-v1.97.0) (2026-12-30)
+
+
+### Features
+
+* **core:** offer Brave Search as the web search provider ([faaa4c1](https://github.com/project-david-ai/projectdavid-monorepo/commit/faaa4c1aa63ece50c764a31430a96382e96c75f1))
+* **core:** send security headers, and HSTS where HTTPS fronts the API ([9c2efee](https://github.com/project-david-ai/projectdavid-monorepo/commit/9c2efeefd5616d3112aa1d1a7e551e4534105294))
+* **core:** upgraded libraries, saved downloads, security headers, sandbox limits and Brave Search ([311c2a9](https://github.com/project-david-ai/projectdavid-monorepo/commit/311c2a9aa9ed1c41c6acb244356d391bcbd628cc))
+* **platform:** limit what the sandbox service may take of its host ([5776e3d](https://github.com/project-david-ai/projectdavid-monorepo/commit/5776e3d84d8931490711e3edb8c1b12f82613e44))
+* **sdk:** let a signed file link ask for the file to be saved ([3274b6e](https://github.com/project-david-ai/projectdavid-monorepo/commit/3274b6e335c4bb5c4fc54685eaace2d5c518a48b))
+
+
+### Bug Fixes
+
+* **core:** import SessionLocal lazily in agent_memory ([4607329](https://github.com/project-david-ai/projectdavid-monorepo/commit/4607329a4435e91bd0c425a59bb84cda49c074a4))
+* **core:** import SessionLocal lazily in agent_memory ([243b6b2](https://github.com/project-david-ai/projectdavid-monorepo/commit/243b6b2dfb7023cd41641bcd6be479a8b72e32a1))
+* **core:** upgrade the libraries of the API, sandbox, ingestion and training images ([29043bb](https://github.com/project-david-ai/projectdavid-monorepo/commit/29043bb1a500aeb0e574978d410f4cb4972dd4bc))
+
 ## [1.96.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.95.3...core-v1.96.0) (2026-12-29)
 
 
