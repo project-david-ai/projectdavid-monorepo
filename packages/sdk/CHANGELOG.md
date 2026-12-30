@@ -53,6 +53,14 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.134.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.134.0...sdk-v1.134.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* reconcile licensing notices and package authors with terms of use ([09e27ac](https://github.com/project-david-ai/projectdavid-monorepo/commit/09e27acad0aeaede31b037c6d157573e201f9a3f))
+* reconcile licensing notices and package authors with terms of use ([c475e14](https://github.com/project-david-ai/projectdavid-monorepo/commit/c475e14d36ab40946084f0fc9bf329072fd1edad))
+
 ## [1.134.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.133.0...sdk-v1.134.0) (2026-12-30)
 
 

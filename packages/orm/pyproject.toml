@@ -4,11 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "projectdavid-orm"
-version = "1.29.0"
+version = "1.29.1"
 description = "Shared SQLAlchemy ORM models for ProjectDavid services"
 readme = "README.md"
 authors = [
-  { name = "Francis N.", email = "engineering@projectdavid.co.uk" }
+    { name = "Francis Neequaye Armah", email = "francis.neequaye@projectdavid.co.uk" },
+    # Names without an address go into a metadata field of their own (Author), and the package
+    # index shows that field in place of the names that stand with an address: it names everyone.
+    { name = "Francis Neequaye Armah" },
+    { name = "Xin Xu" },
 ]
 license = { text = "PolyForm Noncommercial License 1.0.0" }
 keywords = ["orm", "sqlalchemy", "models", "projectdavid", "internal"]
