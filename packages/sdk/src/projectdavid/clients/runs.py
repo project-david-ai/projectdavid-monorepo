@@ -1,12 +1,10 @@
 # src/projectdavid/clients/runs.py
 import json
 import logging
-import threading
 import time
 from typing import Any, Callable, Dict, List, Literal, Optional, Union
 
 import httpx
-import requests
 from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_common.validation import (
     ReasoningEffort,
@@ -667,47 +665,28 @@ class RunsClient(BaseAPIClient):
         assistant_id: str,
         thread_id: str,
     ) -> None:
-        url = f"{self.base_url}/v1/runs/{run_id}/events"
-        headers = self.client.headers
-
-        def _listen_and_handle():
-            resp = requests.get(
-                url,
-                headers=headers,
-                stream=True,
-                timeout=(10, 60),
-            )
-
-            resp.raise_for_status()
-            client = SSEClient(resp.iter_lines())
-
-            for event in client.events():
+        """Wait until the Run calls a function of the application, and answer that call."""
+        call = None
+        with self.client.stream(
+            "GET", f"/v1/runs/{run_id}/events", timeout=httpx.Timeout(60, connect=10)
+        ) as response:
+            response.raise_for_status()
+            for event in SSEClient(response.iter_bytes()).events():
                 if event.event == "action_required":
-                    action = json.loads(event.data)
-
-                    result = tool_executor(
-                        action.get("tool_name"),
-                        action.get("function_arguments", {}),
-                    )
-
-                    if not isinstance(result, str):
-                        result = json.dumps(result)
-
-                    messages_client.submit_tool_output(
-                        thread_id=thread_id,
-                        tool_id=action.get("action_id"),
-                        content=result,
-                        role="tool",
-                        assistant_id=assistant_id,
-                    )
+                    call = json.loads(event.data)
                     break
-
-        t = threading.Thread(
-            target=_listen_and_handle,
-            daemon=True,
-        )
-        t.start()
-        t.join()
+        if call:
+            self.execute_delegated_action(
+                tool_name=call["tool_name"],
+                args=call.get("function_arguments") or {},
+                action_id=call["action_id"],
+                tool_call_id=call.get("tool_call_id"),
+                thread_id=thread_id,
+                assistant_id=assistant_id,
+                tool_executor=tool_executor,
+                actions_client=actions_client,
+                messages_client=messages_client,
+            )
 
     def list_runs(
         self,

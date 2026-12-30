@@ -156,8 +156,13 @@ class Entity:
         return self._provider_keys_client
 
     def submit_function_call_output(self, thread, assistant_id, tool_id, content):
-
-        self._messages_client.submit_tool_output(thread, assistant_id, tool_id, content)
+        """Hand in what your function answered to the call whose Action is ``tool_id``."""
+        self.messages.submit_tool_output(
+            thread_id=thread,
+            assistant_id=assistant_id,
+            tool_id=tool_id,
+            content=content,
+        )
 
     @property
     def runs(self) -> RunsClient:
