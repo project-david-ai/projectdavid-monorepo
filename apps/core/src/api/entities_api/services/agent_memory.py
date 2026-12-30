@@ -26,17 +26,28 @@ import time
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 
 import sqlalchemy as sa
 from fastapi import HTTPException
 from projectdavid_common import UtilsInterface
 from sqlalchemy.orm import Session
 
-from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.models.models import Action, Assistant, Run, Thread, User
 from src.api.entities_api.services.erasure_state import require_mutable_user
+
+# Lazy so Alembic can inspect migration heads with no DATABASE_URL configured.
+SessionLocal: Callable[[], Any] | None = None
+
+
+def _default_sessions() -> Callable[[], Any]:
+    if SessionLocal is not None:
+        return SessionLocal
+    from src.api.entities_api.db.database import SessionLocal as db_session_local
+
+    return db_session_local
+
 
 TYPE = "memory"
 SCOPE_END_USER = "end_user"
@@ -220,7 +231,7 @@ def load_run_memory(run_id: str, *, coding: bool = False) -> Optional[RunMemory]
     """The memory of the stored Run (the engine reads it once per execution), or None when its
     Assistant declares none. A coding Run reads its memory and writes none of it.
     """
-    with SessionLocal() as db:
+    with _default_sessions()() as db:
         run = db.get(Run, run_id)
         if run is None:
             return None
@@ -416,7 +427,7 @@ def save_note(memory: RunMemory, content: Any) -> dict[str, Any]:
             f"A note holds at most {MAX_NOTE_CHARS} characters. Write it shorter."
         )
     partition = partition_key(memory.end_user)
-    with SessionLocal() as db:
+    with _default_sessions()() as db:
         _fence(db, memory.user_id)
         calls = db.execute(
             sa.select(sa.func.count())
@@ -465,7 +476,7 @@ def save_note(memory: RunMemory, content: Any) -> dict[str, Any]:
 
 def delete_note(memory: RunMemory, note_id: Any) -> None:
     """Forget a note of the Run's own partition, and of no other."""
-    with SessionLocal() as db:
+    with _default_sessions()() as db:
         _fence(db, memory.user_id)
         removed = db.execute(
             memories.delete().where(
@@ -491,7 +502,7 @@ def list_notes(
 ) -> tuple[list[dict[str, Any]], bool]:
     """The owner's notes, the newest first, and whether more follow. ``after`` is the id of the
     last note of the page before."""
-    with SessionLocal() as db:
+    with _default_sessions()() as db:
         query = sa.select(memories).where(memories.c.user_id == user_id)
         if end_user is not None:
             query = query.where(memories.c.partition_key == partition_key(end_user))
@@ -530,7 +541,7 @@ def list_notes(
 
 def delete_of_owner(user_id: str, note_id: str) -> None:
     """Delete one of the owner's notes; another tenant's is not found."""
-    with SessionLocal() as db:
+    with _default_sessions()() as db:
         read_committed(db)
         require_mutable_user(db, user_id)
         removed = db.execute(
@@ -545,7 +556,7 @@ def delete_of_owner(user_id: str, note_id: str) -> None:
 
 def delete_many_of_owner(user_id: str, *, end_user: Optional[str] = None) -> int:
     """Delete the owner's notes of one end user, or (``end_user`` None) every one of them."""
-    with SessionLocal() as db:
+    with _default_sessions()() as db:
         read_committed(db)
         require_mutable_user(db, user_id)
         statement = memories.delete().where(memories.c.user_id == user_id)
