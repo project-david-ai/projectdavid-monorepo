@@ -18,6 +18,7 @@ from src.api.entities_api.harness.errors import HarnessError
 from src.api.entities_api.models.models import Action, Run
 from src.api.entities_api.services import coding_explore, coding_outside
 from src.api.entities_api.services.run_claim import ENDED_STATUSES
+from src.api.entities_api.services.storable_values import refuse_unstorable
 from src.api.entities_api.utilities.conversion_utils import datetime_to_iso
 from src.api.entities_api.utilities.safe_errors import internal_error
 
@@ -214,6 +215,9 @@ class ActionService:
             read_committed(db)
             if user_id is not None:
                 self._assert_run_owner(db, action_data.run_id, user_id)
+                kept = ("tool_name", "tool_call_id", "status", "turn_index")
+                kept += ("function_args", "decision")
+                refuse_unstorable(Action, {k: getattr(action_data, k) for k in kept})
             try:
                 # [FIX 1] Move Logic Inside Try Block
                 # If this fails (e.g. AttributeError), it will now be caught by the generic Exception handler below
@@ -301,6 +305,8 @@ class ActionService:
         user_id: Optional[str] = None,
         harness_epoch_id: Optional[str] = None,
     ) -> validator.ActionRead:
+        if user_id is not None:
+            refuse_unstorable(Action, {"result": action_update.result})
         with SessionLocal() as db:
             read_committed(db)
             action = self._get_action_or_404(db, action_id, user_id)

@@ -16,6 +16,7 @@ from src.api.entities_api.harness.errors import HarnessFenced
 from src.api.entities_api.models.models import Action, Assistant, Message, Run, Thread
 from src.api.entities_api.services.assistant_access import assert_assistant_access
 from src.api.entities_api.services.erasure_state import fence_write
+from src.api.entities_api.services.storable_values import refuse_unstorable
 from src.api.entities_api.services.threads_service import ThreadService
 from src.api.entities_api.services.web_media_selection import (
     resolve_media_records,
@@ -740,6 +741,12 @@ class MessageService:
             )
 
     @staticmethod
+    def _reject_unstorable(message: validator.MessageCreate) -> None:
+        """What a client's message brings that its columns cannot hold (INV-ARC-13)."""
+        kept = ("content", "tool_id", "tool_call_id", "attachments", "meta_data")
+        refuse_unstorable(Message, {field: getattr(message, field) for field in kept})
+
+    @staticmethod
     def _reject_reserved_metadata(message: validator.MessageCreate) -> None:
         if "web_media" in (message.meta_data or {}):
             raise HTTPException(status_code=422, detail="Reserved web_media metadata")
@@ -786,6 +793,7 @@ class MessageService:
             fence_write(db, user_id)
             self._assert_thread_owner(db, message.thread_id, user_id)
             self._reject_parts(message.content)
+            self._reject_unstorable(message)
             self._assert_may_name_assistant(
                 db, message.assistant_id, user_id, is_protected_key
             )
@@ -1034,6 +1042,7 @@ class MessageService:
                 sender_id = user_id
                 self._reject_parts(content)
                 if client is not None:
+                    self._reject_unstorable(client)
                     self._reject_reserved_metadata(client)
                     self._assert_attachment_owners(
                         db, client.attachments or [], user_id
@@ -1176,6 +1185,7 @@ class MessageService:
             self._assert_thread_owner(db, message.thread_id, user_id)
             self._refuse_an_answer_to_what_core_runs(db, message)
             self._reject_parts(message.content)
+            self._reject_unstorable(message)
             self._assert_may_name_assistant(
                 db, message.assistant_id, user_id, is_protected_key
             )

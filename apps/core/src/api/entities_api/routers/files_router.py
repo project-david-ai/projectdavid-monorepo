@@ -44,6 +44,7 @@ from src.api.entities_api.services.ingestion.source_deletion import (
     soft_delete_source,
 )
 from src.api.entities_api.services.request_activity import track_authenticated_request
+from src.api.entities_api.services.storable_values import refuse_unstorable
 
 load_dotenv()
 router = APIRouter()
@@ -186,6 +187,7 @@ def upload_file_endpoint(
         file.filename,
         purpose,
     )
+    refuse_unstorable(FileModel, {"purpose": purpose})
 
     service = FileService(db)
 

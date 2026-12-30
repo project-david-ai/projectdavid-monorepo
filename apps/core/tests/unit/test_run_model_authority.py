@@ -77,11 +77,12 @@ def _create_run_with_mock_db(monkeypatch, *, override, default, resources=None):
         lambda *_: None,
     )
 
-    monkeypatch.setattr(
-        runs_service,
-        "Run",
-        lambda **kwargs: SimpleNamespace(**kwargs),
-    )
+    class UnmappedRun(SimpleNamespace):
+        """A Run's values without its mapping; its columns state what they hold."""
+
+        __table__ = runs_service.Run.__table__
+
+    monkeypatch.setattr(runs_service, "Run", UnmappedRun)
 
     monkeypatch.setattr(
         runs_service.RunService,

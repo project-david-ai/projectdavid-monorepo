@@ -60,6 +60,16 @@ def reject_engine_owned_fields(fields: Any) -> None:
         )
 
 
+def reject_cleared_metadata(fields: Any) -> None:
+    """Refuse a client write that puts something else in the place of the whole object.
+
+    A client's metadata is merged into what the Run has. A null instead of an object would take the
+    engine's keys away without naming one, the claim of the request that executes the Run among
+    them (INV-AUT-03, INV-RUN-13, GAP-254)."""
+    if "meta_data" in fields and not isinstance(fields["meta_data"], dict):
+        raise HTTPException(status_code=422, detail="meta_data must be an object.")
+
+
 def reject_engine_owned_metadata(meta_data: Any) -> None:
     """Refuse a client write that names a key the engine owns."""
     if not isinstance(meta_data, dict):
