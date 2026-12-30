@@ -12,7 +12,9 @@ These checks keep the suite honest while code and documents change:
 * the contracts are rendered from the catalogue: the whole catalogue and the kill list under
   ``specs/001-platform-baseline/contracts/``, each context's slice under its own spec;
 * every bounded context has its own Spec Kit spec (the platform's cross-cutting rules live in the
-  baseline), and each spec names its invariants, its gaps and its aggregates.
+  baseline), and each spec names its invariants, its gaps and its aggregates;
+* the constitution names every invariant, and the baseline's table and context map have each
+  context's invariants and aggregates.
 """
 
 from __future__ import annotations
@@ -45,10 +47,20 @@ ID = re.compile(r"^(INV-[A-Z]{3}-\d{2}|PI-\d{2})$")
 SPEC_DIR = re.compile(r"^specs/(\d{3})-[a-z0-9]+(?:-[a-z0-9]+)*$")
 SPEC_DOCUMENTS = ("spec.md", "plan.md", "data-model.md", "tasks.md")
 BASELINE = PurePosixPath(CATALOGUE["spec"]).parent.as_posix()
+RANGE = re.compile(r"\b(INV-[A-Z]{3}-|PI-)(\d{2})\b(?:\s+to\s+(?:\1)?(\d{2})\b)?")
 
 
 def _is_open(gap: dict) -> bool:
     return gap.get("status", "open") == "open"
+
+
+def _named(text: str) -> set[str]:
+    """The invariants that a text names, those inside "INV-IAM-01 to INV-IAM-05" included."""
+    return {
+        f"{prefix}{number:02d}"
+        for prefix, first, last in RANGE.findall(text)
+        for number in range(int(first), int(last or first) + 1)
+    }
 
 
 def _runner():
@@ -274,6 +286,29 @@ def test_each_context_spec_names_its_invariants_gaps_and_aggregates(context):
         assert re.search(
             rf"\b{aggregate}\b", model
         ), f"{spec_dir.name}/data-model.md does not model {aggregate}"
+
+
+def test_the_constitution_names_every_invariant():
+    text = (REPO_ROOT / CATALOGUE["constitution"]).read_text(encoding="utf-8")
+    named = _named(re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL))  # not the amendments' record
+    assert not set(INVARIANTS) - named, "the constitution does not name these"
+    assert not named - set(INVARIANTS), "the constitution names these, and the catalogue does not"
+
+
+def test_the_baseline_names_each_contexts_invariants_and_aggregates():
+    rows = {}
+    for line in (REPO_ROOT / CATALOGUE["spec"]).read_text(encoding="utf-8").splitlines():
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        spec = re.match(r"\[(\d{3}-[a-z0-9-]+)\]\(|this spec$", cells[0])
+        if spec and len(cells) == 4:
+            rows[f"specs/{spec[1]}" if spec[1] else BASELINE] = _named(cells[2])
+    model = (CONTRACTS_DIR.parent / "data-model.md").read_text(encoding="utf-8")
+    context_map = model[model.index("## Context map") : model.index("## Aggregates")]
+    for key, context in CONTEXTS.items():
+        owned = {inv["id"] for inv in INVARIANTS.values() if inv["context"] == key}
+        assert rows.get(context["spec"]) == owned, f"the row of {context['spec']}"
+        for aggregate in context["aggregates"]:
+            assert re.search(rf"\b{aggregate}\b", context_map), f"the context map lacks {aggregate}"
 
 
 def test_the_gap_report_covers_every_gap():

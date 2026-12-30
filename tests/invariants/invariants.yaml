@@ -80,7 +80,7 @@ contexts:
     spec: specs/015-execution-authority
   coding:
     name: Coding agent (workspaces and sessions)
-    aggregates: [CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLink, NetworkCredential, BilledSession]
+    aggregates: [CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLink, NetworkCredential, CredentialRevocation, BilledSession]
     spec: specs/016-coding-agent
   gateway:
     name: Outbound gateway (the agent egress plane, and where the browser and SearxNG sit)
@@ -802,7 +802,8 @@ invariants:
       Core's log does not hold what is said in a Run, a chat or a coding task, on any worker of the
       engine: not what the Run's model is sent, not what it says, thinks, decides or calls, also where
       Core cannot read that, nor what its commands and its code are and print or what their files are
-      called, nor the ticket that opens their room. A line names the Run, the model, the tool, a file's
+      called, nor the ticket that opens their room. No setting lets the lines through that a library
+      writes below INFO, which hold requests and answers. A line names the Run, the model, the tool, a file's
       id, sizes and what kind of failure there was. Of what a model's server says of its own failure one
       line holds the beginning, at most 300 characters, without known secrets and without the key that
       Core called it with. It goes nowhere else (INV-RUN-10), and no error that Core raises carries it.
@@ -820,6 +821,8 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::ShellExecutionMixin
       - apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py::CodeExecutionClient
       - apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::ShellClient
+      - apps/core/src/api/entities_api/app.py::log_level
+      - apps/core/src/api/sandbox/services/shell_session.py
   - id: INV-RUN-12
     kind: aggregate
     context: runs
@@ -1797,6 +1800,24 @@ invariants:
     code:
       - packages/platform/projectdavid_platform/billing_provisioning.py::provision_local_billing
       - packages/platform/projectdavid_platform/billing_provisioning.py::_build_core_billing_overlay
+  - id: INV-INF-31
+    kind: aggregate
+    context: accounting
+    aggregate: Credential
+    rule: >-
+      The operator can replace the key that encrypts stored credentials and the key that
+      fingerprints provider keys, and nothing stored is lost. A retired key reads and recognises:
+      a credential under it is still resolved, and a provider key stored under it still counts as
+      the same key. Every new write uses the active key alone. The command that moves the rows
+      changes nothing unless it is told to, leaves a row that it cannot read, or whose new
+      fingerprint is taken, as it was and names its id, and says that a retired key can go only
+      when no row needs it. A setting that holds no valid key stops every use before a row is
+      touched, and no key, secret or fingerprint reaches the command's output or a log.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/credential_service.py::CredentialService
+      - apps/core/src/api/entities_api/services/provider_key_service.py::ProviderKeyService
+      - apps/core/src/api/entities_api/cli/rotate_credential_keys.py::rotate_keys
   # ------------------------------------------------------------------ knowledge
   - id: INV-KNW-01
     kind: aggregate
@@ -2781,6 +2802,8 @@ invariants:
       reported and never swallowed or raised into the request, and what it leaves is found again
       by the sweepers. The end of an execution, the idle sweepers and the account erasure drain
       use the same removal, and erasure is refused while any workspace of the account is left.
+      A computer shell's directory that a crash or a restart left goes the same way, once it is
+      ten minutes old, twice the time after which a shell that nobody uses ends.
       The idle sweepers remove nothing while any process but the service's own runs beside them,
       except the processes of live coding sessions, whose sandboxes mount only coding workspaces
       (spec 016, T053).
@@ -2791,6 +2814,7 @@ invariants:
       - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_idle_workspaces
       - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_leftover_executions
       - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_beside_coding_sessions
+      - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_shell_workspaces
       - apps/core/src/api/sandbox/services/account_drain.py::drain_account
       - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
   - id: INV-SBX-08
@@ -3026,14 +3050,22 @@ invariants:
     aggregate: IsolationPolicy
     rule: >-
       What the sandbox service takes of the host for its runs together is bounded, whatever their
-      own limits: every shipped compose file gives it a cap on processes, half the CPU weight of
-      another service and the first place before the kernel's out-of-memory killer, and takes a
-      hard memory and CPU cap from the deployment's .env, off until one is set.
+      own limits: every shipped compose file gives it a cap on processes, on memory and on CPUs,
+      half the CPU weight of another service and the first place before the kernel's out-of-memory
+      killer. Where the deployment's .env sets no memory or CPU cap, the platform's start works it
+      out from the machine; what the operator sets stays. Where memory runs out, at the cap or on
+      the host, runs end and not the service, the one that holds the most of its limit first, and a
+      service that ended is started again however often it ends.
     status: enforced
     code:
       - packages/platform/projectdavid_platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator
       - apps/core/docker-compose.dev.example.yml
       - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime
+      - apps/core/src/api/sandbox/services/isolation/watchdog.py::first_to_go
+      - apps/core/src/api/sandbox/services/isolation/watchdog.py::put_in_order
+      - apps/core/docker/sandbox/supervisord.conf
   - id: PI-14
     kind: process
     context: sandbox
@@ -3343,11 +3375,13 @@ invariants:
       a delegation tree, the delegated model, the Run and the call that an explorer of a coding
       Run reads for) cannot be written by a client: creating a Run,
       replacing its metadata and patching its fields each refuse a Run that names one (422, naming
-      the key) and change nothing. The engine writes them through its own entry points, and a
-      client's own metadata is untouched.
+      the key) and change nothing. Nor can a client clear them: a patch merges an object into the
+      metadata and refuses anything else in its place, a null too. The engine writes them through
+      its own entry points, and a client's own metadata is untouched.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata
+      - apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_cleared_metadata
       - apps/core/src/api/entities_api/services/runs_service.py::RunService
       - apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService
       - apps/core/src/api/entities_api/routers/runs_router.py::create_run
@@ -4360,10 +4394,10 @@ invariants:
       handed only to the git proxy, which uses it for an hour at most; it is never stored or
       logged, is replaced after a new check once it is `CODING_GIT_TOKEN_REFRESH_SECONDS` old (kept
       until it expires while the host cannot be reached), and is revoked when its session closes,
-      its link is deleted, its owner enters erasure or the switch is turned off. The operator's
-      git host is reached at its own addresses only (INV-COD-26), with no redirect out of its REST
-      API and no proxy setting; the app's private key and client secret are read only by Core's
-      API, from files.
+      its link is replaced or deleted, its owner enters erasure (INV-COD-59) or the switch is
+      turned off. The operator's git host is reached at its own addresses only (INV-COD-26), with
+      no redirect out of its REST API and no proxy setting; the app's private key and client
+      secret are read only by Core's API, from files.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/github_app.py::GitHubApp
@@ -4600,9 +4634,9 @@ invariants:
       missing one tells. A credential that is replaced or deleted, and every credential of an
       owner whose erasure begins, is dropped at once from the proxy's sessions that hold it, and
       the erasure deletes the rows. A removal that the proxy does not answer is tried three times,
-      with a pause between them, and then said in one fixed log line (the sessions that hold the
-      credential keep it until they close); it never fails the owner's own call. A Run's snapshot
-      names the hosts whose requests carry the
+      with a pause between them, then said in one fixed log line and repeated from its record
+      (INV-COD-59); it never fails the owner's own call. A Run's snapshot names the hosts whose
+      requests carry the
       owner's credential (`credentials`: at most 8 exact names, only with the allow-list level and
       the operator's setting on, each on the session's own list and not denied, and carried by the
       snapshot only when the Run names any); Core's admission, after its transaction, reads the
@@ -5655,6 +5689,35 @@ invariants:
       - apps/core/src/api/entities_api/daemons/reconcile_sandbox_billing.py
       - apps/core/src/api/sandbox/services/coding/billing.py::SessionTime
       - apps/core/src/api/sandbox/routers/coding.py::billed_sessions
+  - id: INV-COD-59
+    kind: aggregate
+    context: coding
+    aggregate: CredentialRevocation
+    rule: >-
+      Access that is taken away reaches the proxy that holds it, also when that proxy is away. The
+      replacement or deletion of a network credential and of a git link, and the beginning of an
+      account's erasure, record the withdrawal in the transaction of the change, and the proxy is
+      told at once. A withdrawal that it did not confirm is repeated from its record, after 15
+      seconds and then after twice as long each time, at most 15 minutes, until it does, also after a
+      restart; a proxy whose socket is missing confirms nothing while its feature is on. An erasure
+      deletes nothing of the account before its withdrawals are confirmed. A record names the kind, a
+      hash of the owner, the host where one is meant, times and a fixed reason, never an owner's id,
+      a credential or a token. It is deleted a day after its confirmation, and an erased account's
+      with the erasure.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_revocations.py::enqueue
+      - apps/core/src/api/entities_api/services/coding_revocations.py::process_due
+      - apps/core/src/api/entities_api/services/coding_revocations.py::drain_owner
+      - apps/core/src/api/entities_api/services/coding_revocations.py::purge_confirmed
+      - apps/core/src/api/entities_api/services/coding_revocations.py::erase_owner
+      - apps/core/src/api/entities_api/services/coding_credentials.py::put
+      - apps/core/src/api/entities_api/services/coding_credentials.py::delete
+      - apps/core/src/api/entities_api/services/coding_git.py::complete_link
+      - apps/core/src/api/entities_api/services/coding_git.py::delete_link
+      - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+      - apps/core/src/api/entities_api/daemons/reconcile_coding_revocations.py::run_once
   - id: INV-GWY-01
     kind: aggregate
     context: gateway
@@ -6146,23 +6209,66 @@ invariants:
       The web framework keeps what Core does for its callers, whatever its version: a dependency
       with ``yield`` (the request's database session) ends when the route returns, before the
       answer is sent, so a stream holds no session and no connection of its own request; and a
-      JSON body sent without a Content-Type is read.
+      JSON body sent without a Content-Type is read. Core's package asks for versions that its
+      API image installs, so whoever installs it to work on it gets what production runs.
     status: enforced
     code:
       - apps/core/src/api/entities_api/app.py::create_app
       - apps/core/src/api/entities_api/dependencies.py::get_api_key
       - apps/core/src/api/training/app.py::create_app
       - apps/core/src/api/sandbox/main.py::create_app
+      - apps/core/pyproject.toml
   - id: INV-ARC-10
     kind: architecture
     context: platform
     rule: >-
       Every answer of the Core API, a redirect, a refusal, a preflight and an unhandled failure
       among them, carries X-Content-Type-Options nosniff and Referrer-Policy same-origin unless its
-      route states its own. Where the operator sets HSTS_MAX_AGE, it also carries
-      Strict-Transport-Security with that max-age; unset, empty or anything but digits, none does,
-      and it never asks for preload or includeSubDomains.
+      route states its own, and Strict-Transport-Security with the max-age that the operator sets in
+      HSTS_MAX_AGE, or five minutes where nobody sets one. With an empty value, or anything but
+      digits, none carries it, and it never asks for preload or includeSubDomains.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/security_headers.py::protect
       - apps/core/src/api/entities_api/app.py::create_app
+  - id: INV-ARC-11
+    kind: architecture
+    context: platform
+    rule: >-
+      The API image names the migration that it expects, one head, without a setting, a database or
+      a network, because a release asks the new image for it before anything changes. A migration
+      that takes its table from the service that uses it opens no database by importing it.
+    status: enforced
+    code:
+      - apps/core/alembic.ini
+      - apps/core/src/api/entities_api/services/coding_revocations.py
+      - apps/core/src/api/entities_api/services/agent_memory.py
+  - id: INV-ARC-12
+    kind: architecture
+    context: platform
+    rule: >-
+      The API's log is set up once, by the program that starts: no module that it imports configures
+      logging, since the first to do so wins and the program's own set-up then changes nothing.
+      The operator's LOG_LEVEL decides the level, never below INFO (INV-RUN-11), and an empty or
+      unknown one is INFO rather than an API that does not start.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/app.py::log_level
+  - id: INV-ARC-13
+    kind: architecture
+    context: platform
+    rule: >-
+      What a client sends for an Assistant, a Run, a message, an Action or an upload is stored as
+      it came, or refused with 422 before anything is written, in fixed words that name the field
+      and what it may hold: a text longer than its column, half of a surrogate pair, a number out
+      of its column's range, a value that JSON has no form for. The limits are those of the
+      database that the migrations build.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/storable_values.py::refuse_unstorable
+      - apps/core/src/api/entities_api/services/assistants_service.py::LIMITED_FIELDS
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+      - apps/core/src/api/entities_api/services/message_service.py::MessageService
+      - apps/core/src/api/entities_api/services/actions_service.py::ActionService
+      - apps/core/src/api/entities_api/services/coding_steering.py::send
+      - apps/core/src/api/entities_api/routers/files_router.py::upload_file_endpoint

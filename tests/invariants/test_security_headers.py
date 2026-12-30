@@ -1,8 +1,8 @@
 """The security headers of Core's answers (INV-ARC-10).
 
-Every answer says that its type is not to be guessed and that no other site gets the address it was
-asked at. Where the operator sets ``HSTS_MAX_AGE``, only where every client reaches Core over
-HTTPS, every answer also asks browsers to use HTTPS for the host.
+Every answer says that its type is not to be guessed, that no other site gets the address it was
+asked at, and that a browser which reached Core over HTTPS uses nothing else for the host: for five
+minutes, or for as long as the operator sets in ``HSTS_MAX_AGE``.
 """
 
 from __future__ import annotations
@@ -60,18 +60,24 @@ def _answers(client):
 
 
 @pytest.mark.invariant("INV-ARC-10")
-@pytest.mark.parametrize("max_age", [None, "300"])
-def test_every_answer_carries_the_headers(monkeypatch, max_age):
+@pytest.mark.parametrize(
+    "max_age, sent",
+    [
+        (None, ["max-age=300"]),  # nobody set anything: short enough to take back
+        ("86400", ["max-age=86400"]),
+        ("", []),
+    ],
+)
+def test_every_answer_carries_the_headers(monkeypatch, max_age, sent):
     answers = _answers(_client(monkeypatch, max_age))
-    expected = {name: [value] for name, value in ALWAYS.items()}
-    expected[HSTS] = [] if max_age is None else ["max-age=300"]
+    expected = {**{name: [value] for name, value in ALWAYS.items()}, HSTS: sent}
     for name, answer in answers.items():
         assert {header: answer.headers.get_list(header) for header in expected} == expected, name
 
 
 @pytest.mark.invariant("INV-ARC-10")
 def test_a_route_keeps_its_own_value(monkeypatch):
-    answer = _client(monkeypatch, "300").get("/probe-own-policy")
+    answer = _client(monkeypatch, None).get("/probe-own-policy")
     assert answer.headers.get_list("referrer-policy") == ["no-referrer"]
     assert answer.headers.get_list("x-content-type-options") == ["nosniff"]
     assert answer.headers.get_list(HSTS) == ["max-age=300"]

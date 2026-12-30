@@ -1,0 +1,618 @@
+# Required mutation kill list: what a comparison of the specs with the code found on 2026-12-30: the
+# rules that repairs of the days before had brought without one (withdrawn access, INV-COD-59; the
+# change of a key, INV-INF-31; what a shell leaves behind, INV-SBX-07; the migration head of an image,
+# INV-ARC-11) and the faults that the comparison itself found (GAP-246 on). Same schema as
+# kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-COD-59: access that is taken away reaches the proxy that holds it
+  - id: M-COD59-01
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "            revocation_id = coding_revocations.enqueue(\n                db,\n                kind=coding_revocations.KIND_EGRESS_CREDENTIAL,\n                owner_id=owner_id,\n                host=host,\n            )\n        db.commit()\n    except (CredentialConfigurationError, CredentialResolutionError):\n"
+        replace: "        db.commit()\n    except (CredentialConfigurationError, CredentialResolutionError):\n"
+    tests: [test_coding_revocations.py::test_put_replace_and_delete_persist_pending_revocation_and_retry_until_confirmed]
+    rationale: "A replaced credential whose removal the proxy missed stays with the sessions that hold it, and nothing repeats the removal."
+
+  - id: M-COD59-02
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/coding_credentials.py
+    edits:
+      - find: "        if deleted:\n            revocation_id = coding_revocations.enqueue(\n                db,\n                kind=coding_revocations.KIND_EGRESS_CREDENTIAL,\n                owner_id=owner_id,\n                host=host,\n            )\n        db.commit()\n    if not deleted:\n"
+        replace: "        db.commit()\n    if not deleted:\n"
+    tests: [test_coding_revocations.py::test_put_replace_and_delete_persist_pending_revocation_and_retry_until_confirmed]
+    rationale: "A deleted credential whose removal the proxy missed stays with the sessions that hold it."
+
+  - id: M-COD59-03
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "        revocation_id = _record_close(db, owner_id)\n        db.commit()\n"
+        replace: "        db.commit()\n"
+    tests: [test_coding_revocations.py::test_git_disconnect_and_token_revoke_retry_and_never_log_secrets]
+    rationale: "A deleted link leaves its sessions their tokens when the git proxy was away."
+
+  - id: M-COD59-04
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    revocation_id = _record_close(db, owner_id) if replaced else None\n"
+        replace: "    revocation_id = None\n"
+    tests: [test_coding_revocations.py::test_a_replaced_link_records_the_closing_that_the_proxy_did_not_confirm]
+    rationale: "A replaced link leaves the sessions of the old account their tokens when the git proxy was away."
+
+  - id: M-COD59-05
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/coding_git.py
+    edits:
+      - find: "    if ok:\n        coding_revocations.mark_confirmed(SessionLocal, revocation_id)\n"
+        replace: "    if True:\n        coding_revocations.mark_confirmed(SessionLocal, revocation_id)\n"
+    tests: [test_coding_revocations.py::test_a_replaced_link_records_the_closing_that_the_proxy_did_not_confirm]
+    rationale: "A closing that the proxy never heard of counts as confirmed."
+
+  - id: M-COD59-06
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        coding_revocations.enqueue_owner_if_absent(\n            db, kind=coding_revocations.KIND_EGRESS_OWNER, owner_id=user_id\n        )\n"
+        replace: ""
+    tests: [test_coding_revocations.py::test_an_erased_account_leaves_no_revocation_record]
+    rationale: "An erasure that the egress proxy missed is not repeated, and does not wait for it."
+
+  - id: M-COD59-07
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        if not revocations_drained:\n            _blocked()\n"
+        replace: ""
+    tests: [test_coding_revocations.py::test_an_erased_account_leaves_no_revocation_record]
+    rationale: "An account is erased while a proxy still holds its credentials."
+
+  - id: M-COD59-08
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        coding_revocations.erase_owner(db, user_id)\n"
+        replace: ""
+    tests: [test_coding_revocations.py::test_an_erased_account_leaves_no_revocation_record]
+    rationale: "The hash of an erased account and the hosts that it chose stay in the database."
+
+  - id: M-COD59-09
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/coding_revocations.py
+    edits:
+      - find: "            .where(REVOCATIONS.c.owner_hash == coding_egress.owner_hash(owner_id))\n            .order_by(REVOCATIONS.c.id)\n"
+        replace: "            .order_by(REVOCATIONS.c.id)\n"
+    tests: [test_coding_revocations.py::test_an_erased_account_leaves_no_revocation_record]
+    rationale: "An erasure deletes what other owners' proxies have still to be told."
+
+  - id: M-COD59-10
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/coding_revocations.py
+    edits:
+      - find: "            owner_hash=coding_egress.owner_hash(owner_id),\n"
+        replace: "            owner_hash=owner_id,\n"
+    tests: [test_coding_revocations.py::test_put_replace_and_delete_persist_pending_revocation_and_retry_until_confirmed]
+    rationale: "The record names the account itself."
+
+  - id: M-COD59-11
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/coding_revocations.py
+    edits:
+      - find: "            return coding_egress.forget_result(\n                owner_hash_hex, None, require_proxy_when_enabled=True\n            )\n"
+        replace: "            return coding_egress.forget_result(\n                owner_hash_hex, None, require_proxy_when_enabled=False\n            )\n"
+    tests: [test_coding_revocations.py::test_a_withdrawal_that_is_not_confirmed_is_repeated_less_and_less_often]
+    rationale: "A proxy that is restarting, so has no socket, counts as told, and an account is erased while it may come back with the credentials."
+
+  - id: M-COD59-12
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/coding_revocations.py
+    edits:
+      - find: "LONGEST_RETRY_SECONDS = 15 * 60\n"
+        replace: "LONGEST_RETRY_SECONDS = 24 * 60 * 60\n"
+    tests: [test_coding_revocations.py::test_a_withdrawal_that_is_not_confirmed_is_repeated_less_and_less_often]
+    rationale: "After an outage of some hours a withdrawal waits for hours more."
+
+  - id: M-COD59-13
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/coding_revocations.py
+    edits:
+      - find: "        FIRST_RETRY_SECONDS * (2 ** max(attempts - 1, 0)),\n"
+        replace: "        FIRST_RETRY_SECONDS,\n"
+    tests: [test_coding_revocations.py::test_a_withdrawal_that_is_not_confirmed_is_repeated_less_and_less_often]
+    rationale: "A proxy that is away for a day is asked every quarter of a minute for each record."
+
+  - id: M-COD59-14
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/coding_revocations.py
+    edits:
+      - find: "                    REVOCATIONS.c.status == STATUS_PENDING,\n                    REVOCATIONS.c.next_attempt_at_us <= stamp,\n                )\n                .order_by("
+        replace: "                    REVOCATIONS.c.status == STATUS_PENDING,\n                )\n                .order_by("
+    tests: [test_coding_revocations.py::test_put_replace_and_delete_persist_pending_revocation_and_retry_until_confirmed]
+    rationale: "Every pass repeats every withdrawal, whenever it is due."
+
+  - id: M-COD59-15
+    invariant: INV-COD-59
+    file: apps/core/docker/api/supervisord.conf
+    edits:
+      - find: "command=python -m src.api.entities_api.daemons.reconcile_coding_revocations --serve\ndirectory=/app\nautostart=true\n"
+        replace: "command=python -m src.api.entities_api.daemons.reconcile_coding_revocations --serve\ndirectory=/app\nautostart=false\n"
+    tests: [test_coding_revocations.py::test_the_reconciler_starts_with_the_api_and_outlives_a_pass_that_fails]
+    rationale: "Nothing repeats a withdrawal, because the program that does it is not started."
+
+  - id: M-COD59-16
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/daemons/reconcile_coding_revocations.py
+    edits:
+      - find: "            log.error(\"Coding revocation pass failed (%s).\", type(exc).__name__)\n"
+        replace: "            log.error(\"Coding revocation pass failed (%s).\", type(exc).__name__)\n            raise\n"
+    tests: [test_coding_revocations.py::test_the_reconciler_starts_with_the_api_and_outlives_a_pass_that_fails]
+    rationale: "One pass that fails, as while the database restarts, ends the program that repeats withdrawals."
+
+  - id: M-COD59-17
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/daemons/reconcile_coding_revocations.py
+    edits:
+      - find: "    counts[\"purged\"] = coding_revocations.purge_confirmed(sessions, limit=PAGE)\n"
+        replace: "    counts[\"purged\"] = 0\n"
+    tests: [test_coding_revocations.py::test_a_confirmed_revocation_goes_after_a_day_and_a_waiting_one_never]
+    rationale: "Records of confirmed withdrawals are kept for ever."
+
+  - id: M-COD59-18
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/coding_revocations.py
+    edits:
+      - find: "CONFIRMED_KEPT_SECONDS = 24 * 60 * 60\n"
+        replace: "CONFIRMED_KEPT_SECONDS = 30 * 24 * 60 * 60\n"
+    tests: [test_coding_revocations.py::test_a_confirmed_revocation_goes_after_a_day_and_a_waiting_one_never]
+    rationale: "A record names its owner's hash and host for a month after it served."
+
+  - id: M-COD59-19
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/coding_revocations.py
+    edits:
+      - find: "                    REVOCATIONS.c.confirmed_at_us <= cutoff,\n"
+        replace: ""
+    tests: [test_coding_revocations.py::test_a_confirmed_revocation_goes_after_a_day_and_a_waiting_one_never]
+    rationale: "A withdrawal that waited for more than a day leaves the operator's counts the moment it is confirmed."
+
+  - id: M-COD59-20
+    invariant: INV-COD-59
+    file: apps/core/src/api/entities_api/services/coding_revocations.py
+    edits:
+      - find: "                .limit(limit)\n            ).all()\n        ]\n        if ids:\n"
+        replace: "            ).all()\n        ]\n        if ids:\n"
+    tests: [test_coding_revocations.py::test_a_confirmed_revocation_goes_after_a_day_and_a_waiting_one_never]
+    rationale: "One pass deletes everything that is old in one transaction, however much it is."
+
+  # ---------------------------------------------------------------- INV-INF-31: the operator replaces a key and loses nothing
+  - id: M-INF31-01
+    invariant: INV-INF-31
+    file: apps/core/src/api/entities_api/services/credential_service.py
+    edits:
+      - find: "        return self._cipher().encrypt(serialized).decode(\"ascii\")\n"
+        replace: "        return MultiFernet([*self._previous_ciphers(), self._cipher()]).encrypt(serialized).decode(\"ascii\")\n"
+    tests: [test_credentials.py::test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation]
+    rationale: "New credentials are written under the retired key, so it can never go."
+
+  - id: M-INF31-02
+    invariant: INV-INF-31
+    file: apps/core/src/api/entities_api/services/credential_service.py
+    edits:
+      - find: "        return MultiFernet([self._cipher(), *self._previous_ciphers()])\n"
+        replace: "        return MultiFernet([self._cipher()])\n"
+    tests: [test_credentials.py::test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation]
+    rationale: "Every stored credential is unreadable from the change of the key until its row was moved."
+
+  - id: M-INF31-03
+    invariant: INV-INF-31
+    file: apps/core/src/api/entities_api/services/provider_key_service.py
+    edits:
+      - find: "            if fp not in candidates:\n                candidates.append(fp)\n"
+        replace: "            pass\n"
+    tests: [test_credentials.py::test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation]
+    rationale: "A provider key that is stored already is stored again after the change of the key."
+
+  - id: M-INF31-04
+    invariant: INV-INF-31
+    file: apps/core/src/api/entities_api/cli/rotate_credential_keys.py
+    edits:
+      - find: "                if mode == \"apply\":\n                    row.encrypted_payload = new_ciphertext\n                    db.commit()\n"
+        replace: "                if mode != \"verify\":\n                    row.encrypted_payload = new_ciphertext\n                    db.commit()\n"
+    tests: [test_credentials.py::test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation]
+    rationale: "The dry run changes the rows."
+
+  - id: M-INF31-05
+    invariant: INV-INF-31
+    file: apps/core/src/api/entities_api/cli/rotate_credential_keys.py
+    edits:
+      - find: "        if self.mode == \"verify\":\n"
+        replace: "        if self.mode == \"never\":\n"
+    tests: [test_credentials.py::test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation]
+    rationale: "The check says that the retired key can go while rows still need it."
+
+  - id: M-INF31-06
+    invariant: INV-INF-31
+    file: apps/core/src/api/entities_api/cli/rotate_credential_keys.py
+    edits:
+      - find: "            if collision is not None:\n"
+        replace: "            if False:\n"
+    tests: [test_credentials.py::test_rotation_refuses_hmac_collision_without_corrupting_rows]
+    rationale: "Two rows of the same provider key run into the database's own refusal instead of being named."
+
+  - id: M-INF31-07
+    invariant: INV-INF-31
+    file: apps/core/src/api/entities_api/cli/rotate_credential_keys.py
+    edits:
+      - find: "            except CredentialResolutionError as exc:\n                report.credentials_failed.append(cred_id)\n"
+        replace: "            except CredentialResolutionError as exc:\n"
+    tests: [test_credentials.py::test_a_rotation_leaves_what_it_cannot_read_and_stops_at_a_key_that_is_not_one]
+    rationale: "A row that no key reads is passed over, and the command reports success."
+
+  - id: M-INF31-08
+    invariant: INV-INF-31
+    file: apps/core/src/api/entities_api/cli/rotate_credential_keys.py
+    edits:
+      - find: "    credential_service._decrypt_cipher()\n    provider_key_service._fingerprint_secret()\n    provider_key_service._previous_fingerprint_secrets()\n"
+        replace: "    pass\n"
+    tests: [test_credentials.py::test_a_rotation_leaves_what_it_cannot_read_and_stops_at_a_key_that_is_not_one]
+    rationale: "A mistyped key is noticed only at the first row that needs it."
+
+  # ---------------------------------------------------------------- INV-SBX-07: what a shell left behind
+  - id: M-SBX07-12
+    invariant: INV-SBX-07
+    file: apps/core/src/api/sandbox/main.py
+    edits:
+      - find: "            removed, failed = sweep_shell_workspaces(SESSIONS_BASE_DIR, coding)\n"
+        replace: "            removed, failed = 0, 0\n"
+    tests: [test_sandbox.py::test_a_shells_leftover_directory_goes_once_no_shell_can_still_use_it]
+    rationale: "A shell's directory that a crash left stays until its account is erased."
+
+  - id: M-SBX07-13
+    invariant: INV-SBX-07
+    file: apps/core/src/api/sandbox/services/run_workspaces.py
+    edits:
+      - find: "SHELL_RETENTION_SECONDS = 10 * 60\n"
+        replace: "SHELL_RETENTION_SECONDS = 24 * 60 * 60\n"
+    tests: [test_sandbox.py::test_a_shells_leftover_directory_goes_once_no_shell_can_still_use_it]
+    rationale: "A shell's files outlive it by a day."
+
+  - id: M-SBX07-14
+    invariant: INV-SBX-07
+    file: apps/core/src/api/sandbox/services/isolation/workspace.py
+    edits:
+      - find: "                removed += 1\n            else:\n                failed += 1\n"
+        replace: "                removed += 1\n            else:\n                removed += 1\n"
+    tests: [test_sandbox.py::test_a_shells_leftover_directory_goes_once_no_shell_can_still_use_it]
+    rationale: "A directory that could not be removed is counted as removed."
+
+  - id: M-SBX07-15
+    invariant: INV-SBX-07
+    file: apps/core/src/api/sandbox/services/run_workspaces.py
+    edits:
+      - find: "        or not namespace_idle(allowed=allowed)\n"
+        replace: "        or False\n"
+    tests: [test_coding_agent.py::test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only]
+    rationale: "The sweep of shells' directories runs beside any process, one that still uses such a directory included."
+
+  - id: M-SBX07-16
+    invariant: INV-SBX-07
+    file: apps/core/src/api/sandbox/services/run_workspaces.py
+    edits:
+      - find: "    allowed = frozenset(coding.session_pids()) if coding is not None else frozenset()\n"
+        replace: "    allowed = frozenset()\n"
+    tests: [test_coding_agent.py::test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only]
+    rationale: "What a shell left stays for as long as coding sessions keep the sandbox busy."
+
+  # ---------------------------------------------------------------- INV-RUN-11: what a file is called is not the log's
+  - id: M-RUN11-28
+    invariant: INV-RUN-11
+    file: apps/core/src/api/sandbox/services/shell_session.py
+    edits:
+      - find: "                        type(failure).__name__,\n"
+        replace: "                        f\"{fname}: {failure}\",\n"
+    tests: [test_sandbox.py::test_a_shell_names_every_file_that_it_does_not_return]
+    rationale: "The log names a file of the Run whose upload failed, and what the failure said."
+
+  # ---------------------------------------------------------------- INV-ARC-09: a developer's install has the framework of production
+  - id: M-ARC09-03
+    invariant: INV-ARC-09
+    file: apps/core/pyproject.toml
+    edits:
+      - find: "  \"fastapi~=0.162.4\",\n"
+        replace: "  \"fastapi~=0.115.0\",\n"
+    tests: [test_request_handling.py::test_cores_package_asks_for_versions_that_its_image_installs]
+    rationale: "Core's package asks for a framework that its images no longer have, and an install of it cannot run Core."
+
+  # ---------------------------------------------------------------- INV-ARC-11: an image names its migration head without a setting
+  - id: M-ARC11-01
+    invariant: INV-ARC-11
+    file: apps/core/src/api/entities_api/services/agent_memory.py
+    edits:
+      - find: "SessionLocal: Callable[[], Any] | None = None\n"
+        replace: "from src.api.entities_api.db.database import SessionLocal  # noqa: E402\n"
+    tests: [test_process_start.py::test_an_image_names_its_one_migration_head_without_any_setting]
+    rationale: "A migration opens the database while it is imported, and the check of a new image fails."
+
+  - id: M-ARC11-02
+    invariant: INV-ARC-11
+    file: apps/core/src/api/entities_api/services/coding_revocations.py
+    edits:
+      - find: "SessionLocal: Callable[[], Any] | None = None\n"
+        replace: "from src.api.entities_api.db.database import SessionLocal  # noqa: E402\n"
+    tests: [test_process_start.py::test_an_image_names_its_one_migration_head_without_any_setting]
+    rationale: "The same, through the service of another migration."
+
+  - id: M-ARC11-03
+    invariant: INV-ARC-11
+    file: apps/core/migrations/versions/f7b2c4d9e1a3_sandbox_billing_sessions.py
+    edits:
+      - find: "down_revision: str | None = \"e5b9d3a7c1f2\"\n"
+        replace: "down_revision: str | None = \"c4f8a2d19e05\"\n"
+    tests: [test_process_start.py::test_an_image_names_its_one_migration_head_without_any_setting]
+    rationale: "Two migrations follow the same one, so an upgrade does not know which comes next."
+
+  # ---------------------------------------------------------------- INV-ARC-12: the API's log is the API's to set up
+  - id: M-ARC12-01
+    invariant: INV-ARC-12
+    file: apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
+    edits:
+      - find: "logger = logging.getLogger(\"ShellClient\")\n"
+        replace: "logging.basicConfig(level=logging.INFO)\nlogger = logging.getLogger(\"ShellClient\")\n"
+    tests: [test_process_start.py::test_the_api_alone_sets_up_its_log_as_the_operator_asks]
+    rationale: "A module that the API imports sets up the log first, and LOG_LEVEL does nothing."
+
+  - id: M-ARC12-02
+    invariant: INV-ARC-12
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "    level=log_level(), format="
+        replace: "    level=logging.INFO, format="
+    tests: [test_process_start.py::test_the_api_alone_sets_up_its_log_as_the_operator_asks]
+    rationale: "LOG_LEVEL does nothing."
+
+  - id: M-ARC12-03
+    invariant: INV-ARC-12
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "    return max(asked, logging.INFO) if isinstance(asked, int) else logging.INFO\n"
+        replace: "    return asked if isinstance(asked, int) else logging.INFO\n"
+    tests: [test_process_start.py::test_a_level_that_is_none_or_too_low_is_info]
+    rationale: "With LOG_LEVEL=DEBUG the libraries write requests, answers and tokens into the log."
+
+  - id: M-ARC12-04
+    invariant: INV-ARC-12
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "    return max(asked, logging.INFO) if isinstance(asked, int) else logging.INFO\n"
+        replace: "    return max(asked, logging.INFO)\n"
+    tests: [test_process_start.py::test_a_level_that_is_none_or_too_low_is_info]
+    rationale: "A mistyped or empty LOG_LEVEL keeps the API from starting."
+
+  # ---------------------------------------------------------------- INV-ARC-13: a value that its column cannot hold is refused by its name (GAP-253)
+  - id: M-ARC13-01
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/storable_values.py
+    edits:
+      - find: "TEXT_BYTES = 65_535\n"
+        replace: "TEXT_BYTES = 65_536\n"
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[POST /v1/assistants]"]
+    rationale: "Instructions of one byte more than MySQL holds go to the database, which refuses the row."
+
+  - id: M-ARC13-02
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/storable_values.py
+    edits:
+      - find: "        limit, unit = kind.length or TEXT_BYTES, \"bytes of UTF-8\"\n"
+        replace: "        limit, unit, size = kind.length or TEXT_BYTES, \"bytes of UTF-8\", len(value)\n"
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[POST /v1/runs]"]
+    rationale: "A text is measured in characters where its column counts bytes, so one in French or Chinese is let through too long."
+
+  - id: M-ARC13-03
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/storable_values.py
+    edits:
+      - find: "if size > limit else None"
+        replace: "if size >= limit else None"
+    tests: [test_storable_values.py::test_what_just_fits_is_stored_as_it_was_sent]
+    rationale: "A text that just fits is refused."
+
+  - id: M-ARC13-04
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/storable_values.py
+    edits:
+      - find: "        limit, unit, size = kind.length, \"characters\", len(value)\n"
+        replace: "        limit, unit = kind.length, \"characters\"\n"
+    tests: [test_storable_values.py::test_what_just_fits_is_stored_as_it_was_sent]
+    rationale: "A name is measured in bytes where its column counts characters, so half of what fits is refused."
+
+  - id: M-ARC13-05
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/storable_values.py
+    edits:
+      - find: "        size = len(value.encode(\"utf-8\"))\n"
+        replace: "        size = len(value.encode(\"utf-8\", \"replace\"))\n"
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[POST /v1/messages]"]
+    rationale: "A text cut inside an emoji goes to the database, whose client cannot send it."
+
+  - id: M-ARC13-06
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/storable_values.py
+    edits:
+      - find: "ensure_ascii=False, allow_nan=False"
+        replace: "ensure_ascii=True, allow_nan=False"
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[PUT /v1/runs/{run}/metadata]"]
+    rationale: "Half of a surrogate pair inside metadata goes to MySQL, which reads no such JSON."
+
+  - id: M-ARC13-07
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/storable_values.py
+    edits:
+      - find: "ensure_ascii=False, allow_nan=False"
+        replace: "ensure_ascii=False"
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[POST /v1/assistants]"]
+    rationale: "A NaN inside metadata goes to MySQL, which reads no such JSON."
+
+  - id: M-ARC13-08
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/storable_values.py
+    edits:
+      - find: "        if whole and -INTEGER_MAX - 1 <= value <= INTEGER_MAX:\n"
+        replace: "        if whole:\n"
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[PUT /v1/assistants/{assistant}]"]
+    rationale: "A number over the range of its column is refused by the database instead of by name."
+
+  - id: M-ARC13-09
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/storable_values.py
+    edits:
+      - find: "        whole = isinstance(value, int) and not isinstance(value, bool)\n"
+        replace: "        whole = isinstance(value, int)\n"
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[PATCH /v1/runs/{run}/fields]"]
+    rationale: "A true is stored as the time 1."
+
+  - id: M-ARC13-10
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/storable_values.py
+    edits:
+      - find: "    if not isinstance(value, str):\n        return TEXT_NO_TEXT, {}\n"
+        replace: "    if not isinstance(value, str):\n        return None\n"
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[PATCH /v1/runs/{run}/fields]"]
+    rationale: "An object for a text column goes to the database, which takes none."
+
+  - id: M-ARC13-11
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "        refuse_unstorable(Assistant, {k: getattr(assistant, k) for k in LIMITED_FIELDS})\n"
+        replace: ""
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[POST /v1/assistants]"]
+    rationale: "A new Assistant is refused by the database again, with a bare 500."
+
+  - id: M-ARC13-12
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "            refuse_unstorable(\n                Assistant, {key: data[key] for key in LIMITED_FIELDS if key in data}\n            )\n"
+        replace: ""
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[PUT /v1/assistants/{assistant}]"]
+    rationale: "A change of an Assistant is refused by the database again, with a bare 500."
+
+  - id: M-ARC13-13
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "        refuse_unstorable(Assistant, {\"model\": model.strip()})\n"
+        replace: ""
+    tests: [test_storable_values.py::test_an_uploads_purpose_and_the_playgrounds_model_are_held_to_it_too]
+    rationale: "The Playground's Assistant is refused by the database for a model name that its route lets through."
+
+  - id: M-ARC13-14
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            refuse_unstorable(\n                Run,\n                {\n"
+        replace: "            _ = (\n                Run,\n                {\n"
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[POST /v1/runs]"]
+    rationale: "A Run with instructions of its own over 64 KB is a bare 500 again."
+
+  - id: M-ARC13-15
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            refuse_unstorable(Run, safe)\n"
+        replace: ""
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[PATCH /v1/runs/{run}/fields]"]
+    rationale: "A patch of a Run's fields that a column cannot hold is a bare 500 again."
+
+  - id: M-ARC13-16
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            refuse_unstorable(Run, {\"meta_data\": new_metadata})\n"
+        replace: ""
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[PUT /v1/runs/{run}/metadata]"]
+    rationale: "A Run's metadata that JSON has no form for is a bare 500 again."
+
+  - id: M-ARC13-17
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            self._assert_thread_owner(db, message.thread_id, user_id)\n            self._reject_parts(message.content)\n            self._reject_unstorable(message)\n"
+        replace: "            self._assert_thread_owner(db, message.thread_id, user_id)\n            self._reject_parts(message.content)\n"
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[POST /v1/messages]"]
+    rationale: "A user's message with half an emoji is a bare 500 again."
+
+  - id: M-ARC13-18
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                    self._reject_unstorable(client)\n"
+        replace: ""
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[POST /v1/messages/assistant]"]
+    rationale: "A stored assistant's message with half an emoji is a bare 500 again."
+
+  - id: M-ARC13-19
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            self._refuse_an_answer_to_what_core_runs(db, message)\n            self._reject_parts(message.content)\n            self._reject_unstorable(message)\n"
+        replace: "            self._refuse_an_answer_to_what_core_runs(db, message)\n            self._reject_parts(message.content)\n"
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[POST /v1/messages/tools]"]
+    rationale: "A tool's output with half an emoji is a bare 500 again."
+
+  - id: M-ARC13-20
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "                refuse_unstorable(Action, {k: getattr(action_data, k) for k in kept})\n"
+        replace: ""
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[POST /v1/actions]"]
+    rationale: "A client's Action with a tool's name over 64 characters is a bare 500 again."
+
+  - id: M-ARC13-21
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            refuse_unstorable(Action, {\"result\": action_update.result})\n"
+        replace: "            pass\n"
+    tests: ["test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name[PUT /v1/actions/{action}]"]
+    rationale: "A client's result with half an emoji is a bare 500 again."
+
+  - id: M-ARC13-22
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/services/coding_steering.py
+    edits:
+      - find: "    refuse_unstorable(Message, {\"content\": content})\n"
+        replace: ""
+    tests: [test_storable_values.py::test_a_message_to_a_working_run_is_refused_before_it_waits]
+    rationale: "A message that no row can hold waits for the Run, and fails where the engine writes it."
+
+  - id: M-ARC13-23
+    invariant: INV-ARC-13
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "    refuse_unstorable(FileModel, {\"purpose\": purpose})\n"
+        replace: ""
+    tests: [test_storable_values.py::test_an_uploads_purpose_and_the_playgrounds_model_are_held_to_it_too]
+    rationale: "An upload whose purpose is too long is a bare 500 again, after its bytes were stored."
+
+  # ---------------------------------------------------------------- INV-AUT-03: a client cannot clear the engine's keys either (GAP-254)
+  - id: M-AUT03-13
+    invariant: INV-AUT-03
+    file: apps/core/src/api/entities_api/services/runs_service.py
+    edits:
+      - find: "            reject_cleared_metadata(safe)\n"
+        replace: ""
+    tests: [test_execution_authority.py::test_a_client_cannot_clear_the_engines_bookkeeping_with_a_null]
+    rationale: "A null in the place of a Run's metadata clears the engine's keys again."
+
+  - id: M-AUT03-14
+    invariant: INV-AUT-03
+    file: apps/core/src/api/entities_api/services/run_metadata_policy.py
+    edits:
+      - find: "    if \"meta_data\" in fields and not isinstance(fields[\"meta_data\"], dict):\n"
+        replace: "    if fields.get(\"meta_data\") and not isinstance(fields[\"meta_data\"], dict):\n"
+    tests: [test_execution_authority.py::test_a_client_cannot_clear_the_engines_bookkeeping_with_a_null]
+    rationale: "A null and an empty list are let through, and take the claim of the executing request away."

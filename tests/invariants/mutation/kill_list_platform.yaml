@@ -481,7 +481,7 @@ mutants:
       - find: "    security_headers.protect(app)\n"
         replace: ""
     tests: [test_security_headers.py::test_every_answer_carries_the_headers]
-    rationale: "No answer carries the headers, and HSTS_MAX_AGE does nothing."
+    rationale: "No answer carries the headers, whatever HSTS_MAX_AGE says."
 
   - id: M-ARC10-02
     invariant: INV-ARC-10
@@ -538,3 +538,21 @@ mutants:
         replace: "                    headers[name] = value\n"
     tests: [test_security_headers.py::test_a_route_keeps_its_own_value]
     rationale: "The policy that a route states for its own answer is replaced."
+
+  - id: M-ARC10-08
+    invariant: INV-ARC-10
+    file: apps/core/src/api/entities_api/services/security_headers.py
+    edits:
+      - find: "    max_age = hsts_value(os.getenv(\"HSTS_MAX_AGE\", DEFAULT_MAX_AGE))\n"
+        replace: "    max_age = hsts_value(os.getenv(\"HSTS_MAX_AGE\", \"\"))\n"
+    tests: [test_security_headers.py::test_every_answer_carries_the_headers]
+    rationale: "Browsers are asked for HTTPS only where an operator thought of it."
+
+  - id: M-ARC10-09
+    invariant: INV-ARC-10
+    file: apps/core/src/api/entities_api/services/security_headers.py
+    edits:
+      - find: "    max_age = hsts_value(os.getenv(\"HSTS_MAX_AGE\", DEFAULT_MAX_AGE))\n"
+        replace: "    max_age = hsts_value(os.getenv(\"HSTS_MAX_AGE\") or DEFAULT_MAX_AGE)\n"
+    tests: [test_security_headers.py::test_every_answer_carries_the_headers]
+    rationale: "An operator whose host also serves something over plain HTTP cannot turn the header off."

@@ -1,4 +1,4 @@
-"""Execution sandbox context, INV-SBX-01 to INV-SBX-18 and PI-14: untrusted code runs in a
+"""Execution sandbox context, INV-SBX-01 to INV-SBX-20 and PI-14: untrusted code runs in a
 disposable sandbox with the least privilege that lets it work.
 
 The Code Interpreter runs Python that a model wrote, for a tenant who may never have read it. The
@@ -34,9 +34,11 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import configparser
 import hashlib
 import importlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -81,6 +83,7 @@ from sandbox.services.isolation import (
     ResourceLimits,
     ResourceWatchdog,
     SandboxRuntime,
+    SessionLaunchRequest,
     build_child_env,
     create_runtime,
     gvisor,
@@ -1948,6 +1951,70 @@ def test_the_sweepers_remove_what_a_request_could_not_and_leave_the_rest(
 
 
 @pytest.mark.invariant("INV-SBX-07")
+def test_a_shells_leftover_directory_goes_once_no_shell_can_still_use_it(
+    tmp_path, monkeypatch, victim, caplog
+):
+    """A crash or a restart leaves a shell's directory behind, and nothing else removes it: the
+    service's own sweep does, at its start and then each minute, and its log only counts."""
+    from sandbox import main
+
+    if not shutil.rmtree.avoids_symlink_attacks:
+        pytest.skip("this platform cannot remove trees without following links")
+    monkeypatch.setattr(run_workspaces, "namespace_idle", lambda **_: True)
+    # twice the time after which a shell that nobody uses ends
+    kept = run_workspaces.SHELL_RETENTION_SECONDS
+    assert kept == 2 * shell_session.IDLE_TIMEOUT_SECONDS
+    sessions = tmp_path / "sessions"
+    owner = sessions / hashlib.sha256(b"tenant-a").hexdigest()
+    left, fresh, file_of = (
+        owner / name for name in ("execution-left", "execution-fresh", "kept-files")
+    )
+    hostile_tree(left, victim)
+    fresh.mkdir()
+    file_of.mkdir()
+    now = time.time()
+    for path, age in ((left, kept + 5), (fresh, kept - 60), (file_of, kept + 5)):
+        os.utime(path, (now - age, now - age), follow_symlinks=False)
+
+    async def one_pass(_seconds):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(main, "SESSIONS_BASE_DIR", str(sessions))
+    monkeypatch.setattr(main.asyncio, "sleep", one_pass)
+    monkeypatch.chdir(tmp_path)
+
+    def swept():
+        caplog.clear()
+        with caplog.at_level("INFO", logger=main.logger.name):
+            with pytest.raises(asyncio.CancelledError):
+                asyncio.run(main._workspace_sweeper())
+        return [
+            (record.levelname, record.getMessage())
+            for record in caplog.records
+            if record.name == main.logger.name
+        ]
+
+    words = "Residual shell workspace sweep: removed={} failed={}"
+    # A removal that fails is counted as one, and what it leaves is found again.
+    real_rmdir = os.rmdir
+
+    def refusing(path, *args, **kwargs):
+        if os.fspath(path) == "locked":
+            raise PermissionError(1, "refused")
+        return real_rmdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "rmdir", refusing)
+    assert swept() == [("WARNING", words.format(0, 1))]
+    assert left.exists()
+    monkeypatch.setattr(os, "rmdir", real_rmdir)
+    os.utime(left, (now - kept - 5, now - kept - 5), follow_symlinks=False)
+    assert swept() == [("INFO", words.format(1, 0))]
+    assert not left.exists() and fresh.is_dir() and file_of.is_dir()
+    assert_untouched(victim)
+    assert swept() == []
+
+
+@pytest.mark.invariant("INV-SBX-07")
 def test_the_erasure_drain_removes_a_hostile_tree_and_refuses_when_it_cannot(
     tmp_path, monkeypatch, victim
 ):
@@ -2806,14 +2873,15 @@ def test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out(code
 
 
 #: What the sandbox service may take of the host for its runs together: a share of the CPU half
-#: that of another service, a score that the out-of-memory killer takes first, a cap on processes,
-#: and hard memory and CPU caps that the deployment sets (0 leaves them off).
+#: that of another service, a score that the out-of-memory killer takes first, and caps on
+#: processes, memory and CPUs. Without a word from the deployment, the last two are half of the
+#: smallest machine that the platform supports.
 SANDBOX_SERVICE_BOUNDS = {
     "cpu_shares": 512,
     "oom_score_adj": 500,
     "pids_limit": "${SANDBOX_SERVICE_PIDS_LIMIT:-8192}",
-    "mem_limit": "${SANDBOX_SERVICE_MEMORY_LIMIT:-0}",
-    "cpus": "${SANDBOX_SERVICE_CPUS:-0}",
+    "mem_limit": "${SANDBOX_SERVICE_MEMORY_LIMIT:-8g}",
+    "cpus": "${SANDBOX_SERVICE_CPUS:-2}",
 }
 
 
@@ -2841,6 +2909,162 @@ def test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host(co
                 relative,
                 name,
             )
+
+
+@pytest.mark.invariant("INV-SBX-20")
+def test_the_platform_caps_the_sandbox_service_by_the_machine(monkeypatch, tmp_path):
+    """A fixed number fits no two machines, and Docker starts no container that may use more CPUs
+    than there are: the start of the stack works out the caps that ``.env`` does not set."""
+    from projectdavid_platform import start_orchestration
+
+    names = ("SANDBOX_SERVICE_MEMORY_LIMIT", "SANDBOX_SERVICE_CPUS")
+    monkeypatch.setattr(
+        start_orchestration, "validate_existing_billing_secrets", lambda folder: None
+    )
+
+    def caps(docker, env=""):
+        """The caps with which the stack starts, where ``docker info`` answers ``docker``."""
+        for name in names:
+            monkeypatch.setenv(name, "so that it is put back after the test")
+            monkeypatch.delenv(name)
+        (tmp_path / ".env").write_text(env)
+
+        def run(command, **options):
+            assert command[:2] == ["docker", "info"], command
+            if docker is None:
+                raise FileNotFoundError("docker")
+            return SimpleNamespace(stdout=docker)
+
+        started = []
+        tool = start_orchestration.Orchestrator.__new__(
+            start_orchestration.Orchestrator
+        )
+        tool._ENV_FILE = str(tmp_path / ".env")
+        tool.args, tool.log = SimpleNamespace(), logging.getLogger(__name__)
+        tool._validate_secrets = tool._check_version_upgrade = lambda: None
+        tool._refresh_profile_clients = lambda: None
+        tool._emit_progress = lambda stage: None
+        tool._compose_files = lambda: []
+        tool._run_command = run
+        # Compose reads the values from the environment, before the .env.
+        tool._run_compose_up_with_progress = lambda command, services: started.extend(
+            os.environ.get(name) for name in names
+        )
+        tool._handle_up()
+        return started
+
+    # The smallest machine that the platform supports, a small one and a large one.
+    supported = f"4 {16 * 1024 * MIB - 700 * MIB}\n"
+    assert caps(supported) == ["7680m", "3"]
+    assert caps(f"1 {4 * 1024 * MIB - 100 * MIB}\n") == ["1792m", "0.75"]
+    assert caps(f"64 {256 * 1024 * MIB}\n") == ["131072m", "48"]
+    # What the operator set stays, none (0) included; a name without a value sets nothing.
+    assert caps(
+        supported, "SANDBOX_SERVICE_MEMORY_LIMIT=0\nSANDBOX_SERVICE_CPUS=\n"
+    ) == ["0", "3"]
+    assert caps(supported, "SANDBOX_SERVICE_CPUS=1.5\n") == ["7680m", "1.5"]
+    # Without an answer that can be used, the compose file's own numbers stay.
+    for silent in (None, "", "Cannot connect to the daemon\n", "0 0\n"):
+        assert caps(silent) == [None, None], silent
+
+
+def order_of(proc, *pids):
+    return [int((proc / str(pid) / "oom_score_adj").read_text()) for pid in pids]
+
+
+@pytest.mark.invariant("INV-SBX-20")
+def test_every_run_goes_before_the_service_where_memory_runs_out(tmp_path, monkeypatch):
+    """At the service's memory cap, or on a host that has none left, the kernel ends processes
+    until there is enough, those with the highest ``oom_score_adj`` first."""
+    service = SANDBOX_SERVICE_BOUNDS["oom_score_adj"]
+    own = tmp_path / "proc" / "self" / "oom_score_adj"
+    own.parent.mkdir(parents=True)
+    own.write_text(f"{service}\n")
+    start = watchdog.first_to_go(tmp_path / "proc")
+    assert service < start < 1000, "a run starts ahead of the service, with room to move up"
+    assert watchdog.first_to_go(tmp_path / "none") == start
+    # The kernel refuses a process a lower place than its container has.
+    own.write_text("1000\n")
+    assert watchdog.first_to_go(tmp_path / "proc") == 1000
+
+    monkeypatch.setattr(gvisor, "first_to_go", lambda: 811)
+    rig = GVisorRig(tmp_path, monkeypatch)
+    session = SessionLaunchRequest(
+        root=str(rig.prefix),
+        workspace=str(tmp_path),
+        workspace_path="/workspace",
+        read_only=False,
+        command=("/bin/true",),
+        env={},
+        limits=HARDENED_LIMITS,
+    )
+    for launch in (
+        lambda: rig.launch("execution"),
+        lambda: rig.launch("shell", shell=True),
+        lambda: asyncio.run(rig.runtime.launch_session(session)),
+    ):
+        launch()
+        argv, _ = rig.calls[-1]
+        bundle = Path(argv[argv.index("--bundle") + 1])
+        spec = json.loads((bundle / "config.json").read_text())
+        assert spec["process"]["oomScoreAdj"] == 811
+
+
+@pytest.mark.invariant("INV-SBX-20")
+def test_the_run_that_holds_the_most_of_its_limit_goes_first(tmp_path):
+    """The kernel cannot tell: a guest's memory stands in a file, and not in the process whose end
+    frees it. So the watchdog, which knows what each run holds, keeps the order."""
+    proc = tmp_path / "proc"
+    service = SANDBOX_SERVICE_BOUNDS["oom_score_adj"]
+    start = watchdog.FIRST_TO_GO
+
+    def run(pid, limit):
+        """runsc, its gofer, the sentry and a process that only runs the guest's code."""
+        for member, children, place in (
+            (pid, (pid + 1, pid + 2), service),
+            (pid + 1, (), start),
+            (pid + 2, (pid + 3, pid + 4), start),
+            (pid + 3, (), service),
+        ):
+            write_proc(proc, member, children=children)
+            (proc / str(member) / "oom_score_adj").write_text(f"{place}\n")
+        # The last one has ended meanwhile: nothing of it is there.
+
+        def poll(held):
+            (proc / str(pid + 2) / "smaps_rollup").write_text(
+                rollup(rss=held, pss=held, anon=held, shmem=0)
+            )
+            watch = ResourceWatchdog(
+                pid=pid,
+                on_violation=lambda violation: None,
+                memory_bytes=limit * MIB,
+                proc_root=proc,
+            )
+            assert watch.check_once() is None
+            places = order_of(proc, *range(pid, pid + 4))
+            # Only the processes that hold the guest move. The end of one that runs its code
+            # frees nothing, so the kernel must not start with those.
+            assert places[0] == places[3] == service and places[1] == places[2]
+            assert service < start <= places[2] <= 1000
+            return places[2]
+
+        return poll
+
+    small, big, session = run(100, 1024), run(200, 1024), run(300, 2048)
+    assert small(20) < session(900) < big(900) < big(1024) == 1000
+    assert small(600) > small(20), "a run that gives memory back moves back"
+
+
+@pytest.mark.invariant("INV-SBX-20")
+def test_the_service_is_started_again_however_often_it_ends(code_root):
+    """supervisord gives a program up for good after ``startretries`` quick ends in a row, and its
+    container, which Docker sees running, then goes on without the service."""
+    settings = configparser.ConfigParser(interpolation=None)
+    settings.read(code_root / "apps/core/docker/sandbox/supervisord.conf")
+    program = settings["program:fastapi"]
+    assert program.getboolean("autostart") and program["autorestart"] == "true"
+    # Each quick end adds a second to the wait before the next start: so many take a year.
+    assert program.getint("startretries") >= 10_000
 
 
 SANDBOX_IMAGE = "projectdavid-core-sandbox"
@@ -3688,9 +3912,12 @@ def test_a_quiet_program_is_given_the_rest_of_its_wall_time(monkeypatch):
 # =================================================================================================
 
 
-@pytest.mark.invariant("INV-SBX-15")
-def test_a_shell_names_every_file_that_it_does_not_return(shell_room, monkeypatch):
+@pytest.mark.invariant("INV-SBX-15", "INV-RUN-11")
+def test_a_shell_names_every_file_that_it_does_not_return(
+    shell_room, monkeypatch, caplog
+):
     monkeypatch.setattr(shell_session, "MAX_HARVEST_FILE_SIZE_MB", 1)
+    caplog.set_level("DEBUG", logger=shell_session.logger.name)
 
     async def upload(owner, filename, path, **kwargs):
         if filename == "fails.txt":
@@ -3727,6 +3954,10 @@ def test_a_shell_names_every_file_that_it_does_not_return(shell_room, monkeypatc
         "ok.txt"
     ]
     assert "canary-secret" not in json.dumps(socket.frames)
+    # The client is told which files they were. The log says that an upload failed, and how.
+    assert "an upload failed (RuntimeError)" in caplog.text
+    for unsaid in ("fails.txt", "ok.txt", "big.bin", "inner.txt", "canary-secret"):
+        assert unsaid not in caplog.text
 
 
 @pytest.mark.invariant("INV-SBX-15")

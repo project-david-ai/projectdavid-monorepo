@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import functools
 import inspect
 import json
 import os
@@ -812,6 +813,34 @@ def test_the_run_routes_refuse_a_reserved_key_before_anything_changes(db, make):
     )
     db.expire_all()
     assert "batfish_owner_user_id" not in (db.get(Run, run.id).meta_data or {})
+
+
+@pytest.mark.invariant("INV-AUT-03")
+def test_a_client_cannot_clear_the_engines_bookkeeping_with_a_null(db, make):
+    """A patch that put a null in the place of the whole object named no key and took them all,
+    the claim of the request that executes the Run among them (GAP-254)."""
+    from src.api.entities_api.routers.runs_router import update_run_fields
+    from src.api.entities_api.services.runs_service import RunService
+
+    owner = make.user()
+    run = make.run(owner, make.thread(owner), make.assistant(owner))
+    claim = {"holder": "h", "seen_at": int(time.time())}
+    RunService().update_run_fields(run.id, meta_data={"execution_claim": claim})
+    patch = functools.partial(update_run_fields, run.id, auth_key=principal(owner.id))
+
+    for nothing in (None, [], "", "x", 0):
+        assert answer(patch, {"meta_data": nothing}) == (
+            422,
+            "meta_data must be an object.",
+        ), nothing
+        db.expire_all()
+        assert db.get(Run, run.id).meta_data == {"execution_claim": claim}, nothing
+
+    # an object is merged into what the Run has, as before; an empty one takes nothing away
+    patch({"meta_data": {}})
+    patch({"meta_data": {"label": "mine"}})
+    db.expire_all()
+    assert db.get(Run, run.id).meta_data == {"execution_claim": claim, "label": "mine"}
 
 
 # --- INV-AUT-04: a Run's identity comes from the Run row ---------------------------------------

@@ -4730,28 +4730,35 @@ def test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only(
         return sessions | others <= set(allowed)
 
     monkeypatch.setattr(run_workspaces, "namespace_idle", namespace_idle)
-    base = tmp_path / "account_executions"
+    base, shells = tmp_path / "account_executions", tmp_path / "sessions"
     owner = base / digest("tenant_c")
 
     def stale():
-        run, execution = owner / ("run-" + digest("old")), owner / "execution-old"
-        for path in (run, execution):
+        paths = (
+            owner / ("run-" + digest("old")),
+            owner / "execution-old",
+            shells / digest("tenant_c") / "execution-old",  # a computer shell's
+        )
+        for path in paths:
             path.mkdir(parents=True, exist_ok=True)
             long_ago = time.time() - run_workspaces.RETENTION_SECONDS - 3600
             os.utime(path, (long_ago, long_ago))
-        return run, execution
+        return paths
 
-    # beside the live session, both sweeps run
-    run, execution = stale()
+    # beside the live session, the sweeps run
+    paths = stale()
     assert run_workspaces.sweep_beside_coding_sessions(base, service) == (1, 1)
-    assert not run.exists() and not execution.exists()
+    assert run_workspaces.sweep_shell_workspaces(shells, service) == (1, 0)
+    assert not any(path.exists() for path in paths)
     # another process stops them, and so do processes of sessions that they are not told of
-    run, execution = stale()
+    paths = stale()
     others.add(max(sessions) + 1_000_003)
     assert run_workspaces.sweep_beside_coding_sessions(base, service) == (0, 0)
+    assert run_workspaces.sweep_shell_workspaces(shells, service) == (0, 0)
     others.clear()
     assert run_workspaces.sweep_beside_coding_sessions(base, None) == (0, 0)
-    assert run.exists() and execution.exists()
+    assert run_workspaces.sweep_shell_workspaces(shells, None) == (0, 0)
+    assert all(path.exists() for path in paths)
 
 
 def _outdate(store, owner, thread):

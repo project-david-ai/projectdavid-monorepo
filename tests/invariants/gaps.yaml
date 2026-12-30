@@ -5762,3 +5762,236 @@ gaps:
     regression_tests:
       - test_openai_compat.py::test_reasoning_that_came_in_many_envelopes_is_no_part_of_the_reply
       - test_coding_reply_ends.py::test_reasoning_in_many_envelopes_is_not_the_reply_of_a_run
+  - id: GAP-246
+    severity: medium
+    status: closed
+    title: Access that was taken away stayed with a proxy that missed the message
+    invariants: [INV-COD-59, INV-COD-23]
+    observed:
+      - apps/core/src/api/entities_api/services/coding_credentials.py::put
+      - apps/core/src/api/entities_api/services/coding_git.py::complete_link
+    impact: >-
+      The two proxies hold the credentials and the GitHub tokens that running sessions use. When an
+      owner replaced or deleted one, Core told the proxy, three times at most, and only its log knew
+      when that failed. A proxy that was restarting or did not answer at that moment kept the old
+      value until the session ended or the lease ran out, and an erasure counted as done meanwhile.
+    remediation: >-
+      Record what the proxy has to be told in the transaction of the change itself, and repeat it
+      until the proxy confirms it.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-29 for a credential that is replaced or deleted, a link that is deleted and an
+      erasure, which now waits for the confirmation, and 2026-12-30 for a link that a new one
+      replaces. A program in the API's container repeats what is waiting, after 15 seconds at first
+      and then after twice as long each time, at most 15 minutes.
+    regression_tests:
+      - test_coding_revocations.py::test_put_replace_and_delete_persist_pending_revocation_and_retry_until_confirmed
+      - test_coding_revocations.py::test_git_disconnect_and_token_revoke_retry_and_never_log_secrets
+      - test_coding_revocations.py::test_a_replaced_link_records_the_closing_that_the_proxy_did_not_confirm
+      - test_coding_revocations.py::test_a_withdrawal_that_is_not_confirmed_is_repeated_less_and_less_often
+      - test_coding_revocations.py::test_an_erased_account_leaves_no_revocation_record
+  - id: GAP-247
+    severity: medium
+    status: closed
+    title: Records of withdrawn access were kept for ever, those of an erased account too
+    invariants: [INV-COD-59]
+    observed:
+      - apps/core/src/api/entities_api/services/coding_revocations.py::enqueue
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+    impact: >-
+      A record holds a hash of its owner and the host of the credential. None was ever deleted, so
+      the table grew with every change of a credential, and the hosts that a person had chosen
+      stayed in the database after the account was erased, under a hash that anyone who knows the
+      account's id can compute.
+    remediation: >-
+      Delete a record a day after its proxy confirmed it, and an account's records with the account.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-30: the program that repeats withdrawals deletes what was confirmed more than a
+      day ago, a page in each pass, and an erasure deletes the owner's records once both proxies have
+      confirmed. A record that still waits is never deleted.
+    regression_tests:
+      - test_coding_revocations.py::test_a_confirmed_revocation_goes_after_a_day_and_a_waiting_one_never
+      - test_coding_revocations.py::test_an_erased_account_leaves_no_revocation_record
+  - id: GAP-248
+    severity: low
+    status: closed
+    title: LOG_LEVEL did nothing to the API's log
+    invariants: [INV-ARC-12]
+    observed:
+      - apps/core/src/api/entities_api/app.py
+      - apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
+    impact: >-
+      A module that the API imports set up the log while it was imported. The first set-up wins, so
+      the API's own changed nothing: an operator who asked for warnings only still got every line,
+      and the lines had no time.
+    remediation: >-
+      Let no imported module configure logging, and read the level in one place.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-30: the API alone sets up its log, with time, level and name on every line.
+      LOG_LEVEL takes INFO, WARNING, ERROR or CRITICAL. A lower level, an empty one and one that does
+      not exist count as INFO, since below it libraries write what they send (INV-RUN-11).
+    regression_tests:
+      - test_process_start.py::test_the_api_alone_sets_up_its_log_as_the_operator_asks
+      - test_process_start.py::test_a_level_that_is_none_or_too_low_is_info
+  - id: GAP-249
+    severity: medium
+    status: closed
+    title: An image could not name its migration head without a database
+    invariants: [INV-ARC-11]
+    observed:
+      - apps/core/src/api/entities_api/services/coding_revocations.py
+      - apps/core/src/api/entities_api/services/agent_memory.py
+    impact: >-
+      A release asks the new image for its migration head before it gives it any setting. A migration
+      takes its table from the service that uses it, and that service opened the database while it
+      was imported, so the question failed and the release stopped. It happened twice, with two
+      services, because nothing asked an image this question before a release did.
+    remediation: >-
+      Import the database where it is used, and ask the question in the suite.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-29 and 2026-12-30, one service each. The suite now asks for the head with an
+      empty environment, which also shows two heads.
+    regression_tests:
+      - test_process_start.py::test_an_image_names_its_one_migration_head_without_any_setting
+  - id: GAP-250
+    severity: low
+    status: closed
+    title: Core's package asked for a web framework that its images no longer had
+    invariants: [INV-ARC-09]
+    observed:
+      - apps/core/pyproject.toml
+      - apps/core/api_unhashed_reqs.txt
+    impact: >-
+      The images install from the pinned list, and `pip install apps/core` from the package's own
+      dependencies. The list had moved to a newer FastAPI and the package had not, so an install for
+      development got versions that Core is not built for and not tested with.
+    remediation: >-
+      Ask for the image's version in the package, and compare the two in the suite.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-30: the package asks for the image's FastAPI, and the suite compares every
+      dependency of the package that the image's list pins.
+    regression_tests:
+      - test_request_handling.py::test_cores_package_asks_for_versions_that_its_image_installs
+  - id: GAP-251
+    severity: low
+    status: closed
+    title: The sandbox's log named a file whose upload failed
+    invariants: [INV-RUN-11]
+    observed:
+      - apps/core/src/api/sandbox/services/shell_session.py::PersistentShellSession
+    impact: >-
+      What a file of a Run is called comes from the user or the model. When its upload failed, the
+      sandbox's log named it and gave the failure's own words, which can quote what was sent.
+    remediation: >-
+      Log that an upload failed, in which session, and the class of the failure.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-30: the line has the session and the class of the failure. The reader of the
+      stream still learns which file is missing (INV-SBX-13).
+    regression_tests:
+      - test_sandbox.py::test_a_shell_names_every_file_that_it_does_not_return
+  - id: GAP-252
+    severity: medium
+    status: closed
+    title: The files of a shell that ended with its server stayed on the host
+    invariants: [INV-SBX-07]
+    observed:
+      - apps/core/src/api/sandbox/main.py
+      - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_shell_workspaces
+    impact: >-
+      A shell removes its directory when it ends. One that ended with its server, by a crash or a
+      restart, left the directory behind, and nothing looked for it: files of a user stayed on the
+      host's disk until the account was erased.
+    remediation: >-
+      Remove what a shell left once no shell can still be using it.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-29: the sandbox server removes a shell's directory that nothing has changed for
+      ten minutes, twice the time after which an idle shell ends, at its start and then every
+      minute, and only while no shell and no code run is there. It touches nothing else.
+    regression_tests:
+      - test_sandbox.py::test_a_shells_leftover_directory_goes_once_no_shell_can_still_use_it
+      - test_coding_agent.py::test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only
+  - id: GAP-253
+    severity: medium
+    status: closed
+    title: A value that its column could not hold was answered as Core's own failure
+    invariants: [INV-ARC-13]
+    observed:
+      - apps/core/src/api/entities_api/services/assistants_service.py::AssistantService
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+      - apps/core/src/api/entities_api/services/message_service.py::MessageService
+      - apps/core/src/api/entities_api/services/actions_service.py::ActionService
+      - apps/core/src/api/entities_api/services/coding_steering.py::send
+      - apps/core/src/api/entities_api/routers/files_router.py::upload_file_endpoint
+    impact: >-
+      On MySQL an Assistant's instructions over 64 KB, a name over 128 characters, a tool id over 64
+      or a text that a client had cut inside an emoji was refused by the database, and the caller
+      got a bare 500 that named neither the field nor its limit. A message with half an emoji for a
+      coding Run at work was taken in, and failed only when the engine wrote it into the thread.
+    remediation: >-
+      Ask what a column holds before the row is written, and refuse by the field's name.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-30: each of these writes asks one check first, which reads the limits from the
+      models and answers 422 with the field and what it may hold. A test on MySQL holds the check
+      against the columns that the migrations build. Nothing that was stored before is refused now.
+    regression_tests:
+      - test_storable_values.py::test_a_value_that_its_column_cannot_hold_is_refused_by_its_name
+      - test_storable_values.py::test_an_uploads_purpose_and_the_playgrounds_model_are_held_to_it_too
+      - test_storable_values.py::test_a_message_to_a_working_run_is_refused_before_it_waits
+      - test_storable_values.py::test_what_just_fits_is_stored_as_it_was_sent
+      - test_mysql_storable_values.py::test_the_check_knows_the_limits_of_the_database
+  - id: GAP-254
+    severity: medium
+    status: closed
+    title: A null in the place of a Run's metadata took the engine's keys away
+    invariants: [INV-AUT-03]
+    observed:
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+    impact: >-
+      A patch of a Run's fields refuses a key of the engine's by its name, but a null in the place
+      of the whole object named none and cleared them all: the claim of the request that executes
+      the Run among them, which a second request of the same owner could then take. It concerned
+      the owner's own Run only.
+    remediation: >-
+      Take an object for a Run's metadata, which is merged, and refuse anything else.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-30: the patch answers 422 to a null and to every other value that is no object,
+      and the Run keeps what it has. The metadata route took an object only already.
+    regression_tests:
+      - test_execution_authority.py::test_a_client_cannot_clear_the_engines_bookkeeping_with_a_null
+  - id: GAP-255
+    severity: medium
+    status: closed
+    title: Where memory ran out, the sandbox service could end instead of a run, and stay down
+    invariants: [INV-SBX-20]
+    observed:
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime
+      - apps/core/docker/sandbox/supervisord.conf
+      - packages/platform/projectdavid_platform/docker-compose.yml
+    impact: >-
+      The service and its runs had one place in the kernel's order, so at the memory cap that an
+      operator had set, or on a host without memory, the kernel could end the service, and with it
+      the runs of every account. After four starts in a row that ended within a second supervisord
+      gave the service up, in a container that Docker saw running. Without a word from the operator
+      there was no memory or CPU cap at all.
+    remediation: >-
+      Put the runs ahead of the service in that order, the largest first, start the service again
+      without end, and cap it by the machine where the operator sets nothing.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-30: the processes that hold a run start ahead of the service, and the watchdog
+      moves them up by the share of its limit that the run holds; supervisord never gives the
+      service up; the compose files name a memory and a CPU cap, and the platform's start fits both
+      to the machine.
+    regression_tests:
+      - test_sandbox.py::test_every_run_goes_before_the_service_where_memory_runs_out
+      - test_sandbox.py::test_the_run_that_holds_the_most_of_its_limit_goes_first
+      - test_sandbox.py::test_the_service_is_started_again_however_often_it_ends
+      - test_sandbox.py::test_the_platform_caps_the_sandbox_service_by_the_machine

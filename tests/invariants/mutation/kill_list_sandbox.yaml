@@ -561,10 +561,10 @@ mutants:
     invariant: INV-SBX-20
     file: packages/platform/projectdavid_platform/docker-compose.yml
     edits:
-      - find: "    mem_limit: ${SANDBOX_SERVICE_MEMORY_LIMIT:-0}\n"
+      - find: "    mem_limit: ${SANDBOX_SERVICE_MEMORY_LIMIT:-8g}\n"
         replace: ""
     tests: [test_sandbox.py::test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host]
-    rationale: The deployment's memory cap is not applied.
+    rationale: The runs together may take all of the host's memory, and a cap in .env is not applied.
 
   - id: M-SBX20-04
     invariant: INV-SBX-20
@@ -574,3 +574,84 @@ mutants:
         replace: "    cpu_shares: 2048\n"
     tests: [test_sandbox.py::test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host]
     rationale: The runs take the CPU from the API and the data stores.
+
+  - id: M-SBX20-05
+    invariant: INV-SBX-20
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    cpus: ${SANDBOX_SERVICE_CPUS:-2}\n"
+        replace: "    cpus: ${SANDBOX_SERVICE_CPUS:-0}\n"
+    tests: [test_sandbox.py::test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host]
+    rationale: The CPU cap is off until an operator thinks of it.
+
+  - id: M-SBX20-06
+    invariant: INV-SBX-20
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "        self._cap_sandbox_service()\n"
+        replace: ""
+    tests: [test_sandbox.py::test_the_platform_caps_the_sandbox_service_by_the_machine]
+    rationale: Every machine gets the numbers of the smallest one, and Docker refuses the sandbox where there are fewer CPUs.
+
+  - id: M-SBX20-07
+    invariant: INV-SBX-20
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: "        for name in unset:\n"
+        replace: "        for name in _SANDBOX_CAPS:\n"
+    tests: [test_sandbox.py::test_the_platform_caps_the_sandbox_service_by_the_machine]
+    rationale: What the operator set is overwritten.
+
+  - id: M-SBX20-08
+    invariant: INV-SBX-20
+    file: packages/platform/projectdavid_platform/start_orchestration.py
+    edits:
+      - find: 'f"{cpus * 0.75:g}"'
+        replace: 'f"{cpus * 1.5:g}"'
+    tests: [test_sandbox.py::test_the_platform_caps_the_sandbox_service_by_the_machine]
+    rationale: The sandbox may use more CPUs than there are, so Docker does not start it.
+
+  - id: M-SBX20-09
+    invariant: INV-SBX-20
+    file: apps/core/src/api/sandbox/services/isolation/gvisor.py
+    edits:
+      - find: "            spec[\"process\"][\"oomScoreAdj\"] = first_to_go()\n"
+        replace: ""
+    tests: [test_sandbox.py::test_every_run_goes_before_the_service_where_memory_runs_out]
+    rationale: At the cap the kernel may end the service, and with it everybody's runs.
+
+  - id: M-SBX20-10
+    invariant: INV-SBX-20
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "    return max(FIRST_TO_GO, own)\n"
+        replace: "    return FIRST_TO_GO\n"
+    tests: [test_sandbox.py::test_every_run_goes_before_the_service_where_memory_runs_out]
+    rationale: In a container that stands higher the kernel refuses the place, and no sandbox starts.
+
+  - id: M-SBX20-11
+    invariant: INV-SBX-20
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "        put_in_order(pids, used / self.memory_bytes, self.proc_root)\n"
+        replace: ""
+    tests: [test_sandbox.py::test_the_run_that_holds_the_most_of_its_limit_goes_first]
+    rationale: The kernel ends small runs of others before the one that filled the memory.
+
+  - id: M-SBX20-12
+    invariant: INV-SBX-20
+    file: apps/core/src/api/sandbox/services/isolation/watchdog.py
+    edits:
+      - find: "            if int(order.read_text()) >= FIRST_TO_GO:\n"
+        replace: "            if order.read_text():\n"
+    tests: [test_sandbox.py::test_the_run_that_holds_the_most_of_its_limit_goes_first]
+    rationale: The kernel starts with processes whose end frees nothing, and takes one run after another.
+
+  - id: M-SBX20-13
+    invariant: INV-SBX-20
+    file: apps/core/docker/sandbox/supervisord.conf
+    edits:
+      - find: "startretries=1000000\n"
+        replace: ""
+    tests: [test_sandbox.py::test_the_service_is_started_again_however_often_it_ends]
+    rationale: After four quick ends in a row the service stays down, in a container that Docker sees running.

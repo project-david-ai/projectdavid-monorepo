@@ -400,7 +400,7 @@ def test_a_provider_worker_calls_with_the_key_of_the_request_or_not_at_all(
             pytest.fail(worker.__name__)
 
 
-@pytest.mark.invariant("INV-INF-06")
+@pytest.mark.invariant("INV-INF-31", "INV-INF-06")
 def test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation(
     db, make, monkeypatch, caplog, capsys
 ):
@@ -548,7 +548,7 @@ def test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation(
     assert rollback_svc.decrypt_payload(rotated_ct) == {"api_key": provider_secret}
 
 
-@pytest.mark.invariant("INV-INF-04")
+@pytest.mark.invariant("INV-INF-31", "INV-INF-04")
 def test_rotation_refuses_hmac_collision_without_corrupting_rows(
     db, make, monkeypatch, caplog
 ):
@@ -586,3 +586,55 @@ def test_rotation_refuses_hmac_collision_without_corrupting_rows(
     db.expire_all()
     assert db.get(ProviderKey, first.id).revoked_at is None
     assert db.get(ProviderKey, second.id).revoked_at is None
+
+
+@pytest.mark.invariant("INV-INF-31")
+def test_a_rotation_leaves_what_it_cannot_read_and_stops_at_a_key_that_is_not_one(
+    db, make, monkeypatch, caplog
+):
+    rot = importlib.import_module("src.api.entities_api.cli.rotate_credential_keys")
+    lost, old, new = (Fernet.generate_key().decode("ascii") for _ in range(3))
+    hmac_key = secrets.token_hex(32)
+    monkeypatch.setenv("PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY", hmac_key)
+    owner = make.user()
+
+    def stored(key, token):
+        monkeypatch.setenv("PROJECT_DAVID_CREDENTIAL_KEY", key)
+        return CredentialService().create(
+            user_id=owner.id, kind="mcp_bearer", payload={"token": token}
+        )
+
+    unreadable, readable = stored(lost, "tok-lost"), stored(old, "tok-kept")
+    monkeypatch.setenv("PROJECT_DAVID_CREDENTIAL_KEY", new)
+    monkeypatch.setenv("PROJECT_DAVID_CREDENTIAL_KEYS_PREVIOUS", old)
+
+    def ciphertext(reference):
+        db.expire_all()
+        return db.get(Credential, reference.id).encrypted_payload
+
+    before = ciphertext(unreadable)
+    # A row under neither key is named and left as it is; the others are moved all the same.
+    with caplog.at_level("ERROR"):
+        assert rot.main(["--apply"]) == 1
+    assert unreadable.id in caplog.text and "tok-" not in caplog.text
+    assert ciphertext(unreadable) == before
+    assert CredentialService(previous_keys_provider=lambda: None).resolve(
+        credential_id=readable.id, user_id=owner.id
+    ) == {"token": "tok-kept"}
+    # Until it is dealt with, no check says that the retired key can go.
+    assert rot.main(["--verify-only"]) == 1
+
+    # A setting that holds no key stops the command and every read, before any row is touched.
+    for name, wrong in (
+        ("PROJECT_DAVID_CREDENTIAL_KEYS_PREVIOUS", f"{old},not-a-key"),
+        ("PROJECT_DAVID_PROVIDER_KEY_HMAC_KEYS_PREVIOUS", "abcd"),
+    ):
+        with monkeypatch.context() as setting:
+            setting.setenv(name, wrong)
+            with pytest.raises(RuntimeError) as refused:
+                rot.rotate_keys(mode="apply", session_factory=_no_session)
+            assert wrong not in str(refused.value)
+
+
+def _no_session():
+    raise AssertionError("no row is read before the keys were checked")
