@@ -15,7 +15,7 @@ from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.harness import hooks as harness_hooks
 from src.api.entities_api.harness import vocabulary as harness_vocabulary
 from src.api.entities_api.harness.errors import HarnessError
-from src.api.entities_api.models.models import Action, Run
+from src.api.entities_api.models.models import Action, Message, Run
 from src.api.entities_api.services import coding_explore, coding_outside
 from src.api.entities_api.services.run_claim import ENDED_STATUSES
 from src.api.entities_api.services.storable_values import refuse_unstorable
@@ -34,6 +34,8 @@ TEXT_CODING_CALL = (
 )
 # A call of a tool of an MCP server is Core's to run (spec 005 FR-021).
 TEXT_CORE_RUNS_IT = "Core runs this tool call; its result comes from Core."
+# A call keeps its first answer (INV-RUN-23): the program that comes second is told so.
+TEXT_ANSWERED = "This tool call already has an answer; the first one counts."
 
 
 def core_runs(db, action: Action) -> bool:
@@ -62,6 +64,44 @@ def _is_engine_call(action: Action, run: Any) -> bool:
         )
         is not None
     )
+
+
+def answer_to(db, action: Action) -> Optional[Message]:
+    """The answer to a call that the thread of its Run holds."""
+    return (
+        db.query(Message)
+        .join(Run, Run.thread_id == Message.thread_id)
+        .filter(
+            Run.id == action.run_id,
+            Message.role == "tool",
+            Message.tool_id == action.id,
+        )
+        .order_by(Message.sequence_no)
+        .first()
+    )
+
+
+def _repeats_the_end(db, action: Action, update: Any) -> bool:
+    """Whether an owner's write says again how a call ended, so that nothing has to change.
+
+    A write that would take the end back is refused with 409: another state or another result of
+    a call that ended, and a claim of one that has its answer (INV-RUN-23). A call that was given
+    up before it had an answer can be claimed again.
+    """
+    db.refresh(action, with_for_update=True)
+    now, asked = action.status, update.status.value
+    if now != "completed" and answer_to(db, action) is None:
+        return False
+    if now in ("completed", "failed"):
+        kept, brought = action.result, update.result
+        if asked == now and (brought is None or brought == kept):
+            return True
+        refused = asked != now or kept is not None
+    else:
+        refused = asked not in ("completed", "failed")
+    if refused:
+        raise HTTPException(status_code=409, detail=TEXT_ANSWERED)
+    return False
 
 
 class ActionService:
@@ -314,11 +354,13 @@ class ActionService:
             self._refuse_a_write_of_what_core_runs(db, action, user_id)
 
             harness_hooks.lock_action(db, action)
+            if user_id is not None and _repeats_the_end(db, action, action_update):
+                return self._updated(action)
             previous_status = action.status
             action.status = action_update.status
             action.result = action_update.result
 
-            if str(action_update.status) == "completed":
+            if action_update.status == "completed":
                 action.is_processed = True
                 action.processed_at = datetime.now()
 
@@ -329,16 +371,19 @@ class ActionService:
             )
             db.commit()
             db.refresh(action)
+            return self._updated(action)
 
-            return validator.ActionRead(
-                id=action.id,
-                run_id=action.run_id,
-                tool_call_id=action.tool_call_id,
-                tool_name=action.tool_name,  # COMPATIBILITY FIX
-                status=action.status,
-                result=action.result,
-                processed_at=datetime_to_iso(action.processed_at),
-            )
+    @staticmethod
+    def _updated(action: Action) -> validator.ActionRead:
+        return validator.ActionRead(
+            id=action.id,
+            run_id=action.run_id,
+            tool_call_id=action.tool_call_id,
+            tool_name=action.tool_name,  # COMPATIBILITY FIX
+            status=action.status,
+            result=action.result,
+            processed_at=datetime_to_iso(action.processed_at),
+        )
 
     def get_actions_by_status(
         self,

@@ -19,32 +19,30 @@ messages_router = importlib.import_module(
 )
 
 
+STORED = SimpleNamespace(id="msg_1")
+
+
 @pytest.mark.parametrize(
-    "route, method",
+    "route, method, answer",
     [
-        ("create_message", "create_message"),
-        ("submit_tool_response", "submit_tool_output"),
-        ("save_assistant_message", "save_assistant_message_chunk"),
+        ("create_message", "create_message", STORED),
+        ("submit_tool_response", "submit_tool_output", (STORED, True)),
+        ("save_assistant_message", "save_assistant_message_chunk", None),
     ],
 )
-def test_a_write_that_waits_holds_up_no_other_request(monkeypatch, route, method):
+def test_a_write_that_waits_holds_up_no_other_request(
+    monkeypatch, route, method, answer
+):
     released = threading.Event()
 
     def waits_for_a_lock(self, *args, **kwargs):
         assert released.wait(timeout=5), "the event loop did not go on"
-        return None
+        return answer
 
     async def no_push(redis, message):
         return None
 
-    class _Stored(SimpleNamespace):
-        id = "msg_1"
-
-    def stored(self, *args, **kwargs):
-        waits_for_a_lock(self)
-        return None if method == "save_assistant_message_chunk" else _Stored()
-
-    monkeypatch.setattr(MessageService, method, stored)
+    monkeypatch.setattr(MessageService, method, waits_for_a_lock)
     monkeypatch.setattr(messages_router, "_push_to_redis", no_push)
     body = ValidationInterface.MessageCreate(
         thread_id="thread_1", assistant_id="asst_1", role="user", content="hello"
