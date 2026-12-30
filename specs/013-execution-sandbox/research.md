@@ -330,6 +330,36 @@ Recorded on 2026-12-26 from `dev` at e0e16e4; the changes were made without a sp
   one script under `none` with the acknowledgement, in the build only) remains.
 - **Not inspected**: the published images themselves.
 
+### D18. The sandbox service is bounded as a whole, and yields first
+
+Added on 2026-12-29: limits on what the service takes of its host as a whole.
+
+- **Decision**: every shipped compose file gives the sandbox container `cpu_shares: 512`,
+  `oom_score_adj: 500`, `pids_limit` of 8,192 (`SANDBOX_SERVICE_PIDS_LIMIT`), and takes
+  `mem_limit` and `cpus` from `SANDBOX_SERVICE_MEMORY_LIMIT` and `SANDBOX_SERVICE_CPUS`, unset by
+  default. The limits of each run stay as they are.
+- **Why**: the limits of one run do not add up to a limit of the service (eight coding sessions of
+  2 GiB and 16 runs of 1 GiB exceed a 16 GiB host), and where the host ran short the kernel could
+  kill MySQL before it killed a run.
+- **Why no hard memory or CPU cap by default**: the right number depends on the host and the load,
+  and a cap too low refuses work that ran yesterday. A CPU cap above the host's count also stops the
+  container from starting. The values should come from a measured workload.
+- **Measured** (the released 1.95 image, gVisor systrap, a 4-CPU cloud guest): one run alone
+  held 236 MiB and 50 tasks together with the idle service; 16 runs at once, each touching
+  300 MiB, held 3.5 GiB and 744 tasks, about 45 tasks a run. With a 2 GiB cap and 12 runs of
+  400 MiB, 9 finished and 3 were killed, and the service kept answering. With a process cap of
+  256 no run started at all. So the default cap on processes leaves room for about 160 runs at
+  once, and an operator who lowers it should keep about 50 tasks for each run that may overlap.
+  The limits of one account do not bound all accounts together, so enough of them still reach it.
+- **To undo**: remove `cpu_shares`, `oom_score_adj`, `pids_limit`, `mem_limit` and `cpus` from the
+  `sandbox` service and start it again.
+- **Read-only root filesystem**, evaluated and not switched on: the image starts and runs code
+  with `read_only: true` when `/run` and `/var/log/supervisor` are tmpfs and `/tmp`, `/app/logs`
+  and the coding workspaces are writable volumes (the start-up check reports gVisor and coding
+  sessions ready). `/tmp` holds the runs' workspaces, up to 1 GiB each, so putting it in memory
+  would count that against the memory cap, and a disk volume there outlives a restart. Switching
+  it on needs a run of the coding tools and the computer shell against it first.
+
 ## Open questions
 
 - What does production run today (`DISABLE_FIREJAIL`, `SANDBOX_RUNTIME`), and can its host run

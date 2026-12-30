@@ -166,3 +166,11 @@ GAP-237; 112 test functions, 192 cases; 190 required mutants).
 ## What the model reads of an execution (2026-12-29)
 
 - [X] T056 MEDIUM [US4] Bound what the model reads of one execution's output, per FR-022: a program or command could put megabytes into the context of every later call (INV-SBX-19; proved in `tests/invariants/test_sandbox.py`) [done 2026-12-29: `services/tool_output.py`, used by both execution tools]
+
+## What the service takes of the host (2026-12-29)
+
+- [X] T057 MEDIUM [US2] Bound what the sandbox service takes of the host for its runs together, per
+  FR-023: a process cap, half the CPU weight, first place before the out-of-memory killer, and hard
+  memory and CPU caps as settings of the deployment, in every shipped compose file and the generator
+  (INV-SBX-20; M-SBX20-01 to 04; research D18, with the measurements and the read-only filesystem
+  evaluation) [done 2026-12-29]

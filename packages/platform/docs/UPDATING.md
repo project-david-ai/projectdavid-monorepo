@@ -119,6 +119,15 @@ file counts until it is destroyed, 48 hours later by default (`SOFT_DELETE_GRACE
   erasure answers 503 (the storage guide's policy has both). To keep versions, set
   `STORAGE_S3_HARD_DELETE_VERSIONS=false`.
 
+**Sandbox.** The shipped `sandbox` service now has a cap of 8,192 processes (a run uses about 50,
+so about 160 runs at once), half the CPU weight of the other services and is first in line when the
+host runs out of memory, so that runs are stopped before the API and the databases are. `pdavid`
+keeps the `docker-compose.yml` that it wrote in your folder: an existing install gets these only by
+copying the lines of the shipped `sandbox` service into it. To cap its memory and CPU too, set
+`SANDBOX_SERVICE_MEMORY_LIMIT` (for example `8g`) and `SANDBOX_SERVICE_CPUS` in `.env` after
+watching what your runs use (`docker stats sandbox_api`). To undo, remove `cpu_shares`,
+`oom_score_adj`, `pids_limit`, `mem_limit` and `cpus` from the service and run `pdavid --mode up`.
+
 **Training.** Let running jobs and dataset preparations finish first. The new release marks a job
 failed when its worker reports nothing for five minutes, and an earlier worker reports nothing.
 
