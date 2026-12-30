@@ -50,7 +50,7 @@ from src.api.entities_api.services.ingestion.lifecycle import (
 from src.api.entities_api.services.ingestion.source_deletion import soft_delete_source
 from src.api.entities_api.services.ingestion.visibility import query_visible_store
 
-from invariant_support import answer, gap, http_status, outcome, principal
+from invariant_support import answer, app_routes, gap, http_status, outcome, principal
 
 CONTENT = b"hello world!"
 MAX_LIFETIME = 86_400  # PI-10: no download link outlives one day
@@ -79,14 +79,14 @@ def signing(monkeypatch):
     monkeypatch.setenv("DOWNLOAD_BASE_URL", "https://files.invalid")
 
 
-def _stored_file(db, make, owner, **overrides):
+def _stored_file(db, make, owner, system="samba", **overrides):
     row = make.file(owner)
     for key, value in overrides.items():
         setattr(row, key, value)
     db.add(
         FileStorage(
             file_id=row.id,
-            storage_system="samba",
+            storage_system=system,
             storage_path=f"{row.id}_notes.txt",
             is_primary=True,
         )
@@ -101,6 +101,7 @@ def _mint(db, owner, file_id, **query):
         file_id,
         expires_in=query.get("expires_in", 600),
         use_real_filename=query.get("use_real_filename", False),
+        as_attachment=query.get("as_attachment", False),
         db=db,
         auth_key=principal(owner.id),
     )
@@ -109,12 +110,15 @@ def _mint(db, owner, file_id, **query):
 
 def _params(url):
     query = parse_qs(urlparse(url).query)
-    return {
+    params = {
         "file_id": query["file_id"][0],
         "expires": int(query["expires"][0]),
         "signature": query["signature"][0],
         "use_real_filename": query["use_real_filename"][0] == "True",
     }
+    if "as_attachment" in query:
+        params["as_attachment"] = query["as_attachment"]
+    return params
 
 
 def _download(db, **params):
@@ -1294,7 +1298,7 @@ def test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store(db, mak
         app.dependency_overrides[get_api_key] = lambda: principal(user.id)
         client = TestClient(app, raise_server_exceptions=False)
         answers = {}
-        for route in app.routes:
+        for route in app_routes(app):
             path = getattr(route, "path", "")
             if not (
                 path.startswith("/v1/vector-stores/{vector_store_id}")
@@ -1349,6 +1353,113 @@ def test_a_download_runs_nothing_on_the_platforms_origin(db, make, files, signin
     active = ("text/html", "image/svg+xml", "text/javascript", "application/xhtml+xml")
     for mime_type in (*active, "text/xml", "application/xml", "text/markdown", None):
         assert served(mime_type) == ("attachment", None), mime_type
+
+
+class _OneObjectBucket:
+    """S3 as boto3 sees it, for reading one object."""
+
+    def get_object(self, Bucket, Key):
+        return {"Body": io.BytesIO(CONTENT)}
+
+
+@pytest.fixture(params=["samba", "local", "s3"])
+def stored_in(request, files, monkeypatch, tmp_path):
+    """A way to store a file in each of the backends that a download reads."""
+    if request.param == "local":
+        monkeypatch.setenv("STORAGE_BACKEND", "local")
+        monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(tmp_path))
+    if request.param == "s3":
+        from projectdavid_services.storage.config import load_storage_config
+        from projectdavid_services.storage.s3_backend import S3StorageBackend
+
+        config = load_storage_config({"STORAGE_BACKEND": "s3", "STORAGE_S3_BUCKET": "bucket",
+                                      "STORAGE_S3_REGION": "eu-west-1"})
+        backend = S3StorageBackend(config, client=_OneObjectBucket())
+        module = importlib.import_module("projectdavid_services.services.file_service")
+        monkeypatch.setattr(module, "get_storage_backend", lambda *a, **k: backend)
+
+    def store(db, make, owner, **overrides):
+        row = _stored_file(db, make, owner, system=request.param, **overrides)
+        if request.param == "local":
+            (tmp_path / f"{row.id}_notes.txt").write_bytes(CONTENT)
+        return row
+
+    return store
+
+
+def _body(answered):
+    async def read():
+        return b"".join([chunk async for chunk in answered.body_iterator])
+
+    return asyncio.run(read())
+
+
+@pytest.mark.invariant("INV-KNW-08")
+def test_a_link_that_asks_to_save_saves_every_type_and_cannot_be_turned_into_one_that_shows(
+    db, make, signing, stored_in
+):
+    owner = make.user()
+
+    def disposition(params):
+        answered = download_file(db=db, **params)
+        assert answered.headers["x-content-type-options"] == "nosniff"
+        assert _body(answered) == CONTENT
+        return answered.headers["content-disposition"].split(";")[0]
+
+    types = ("image/png", "application/pdf", "text/plain", "text/html", None)
+    for mime_type in types:
+        stored = stored_in(db, make, owner, mime_type=mime_type)
+        _, minted = _mint(db, owner, stored.id, as_attachment=True)
+        saving = _params(minted["signed_url"])
+        assert saving["as_attachment"] == ["true"], minted["signed_url"]
+        assert disposition(saving) == "attachment", mime_type
+
+        # A link that does not ask is what it was: no new field, and the same signature as before.
+        _, plain = _mint(db, owner, stored.id)
+        assert "as_attachment" not in plain["signed_url"]
+
+    # The choice is under the signature: neither taken away, turned round nor added.
+    for without in (
+        {key: value for key, value in saving.items() if key != "as_attachment"},
+        {**saving, "as_attachment": ["false"]},
+        {**_params(plain["signed_url"]), "as_attachment": ["true"]},
+    ):
+        assert _download(db, **without)[0] == 403, without
+    # ``false`` says what leaving it out says.
+    shown = {**_params(plain["signed_url"]), "as_attachment": ["false"]}
+    assert _download(db, **shown)[0] is None
+
+
+@pytest.mark.invariant("INV-KNW-08")
+def test_the_choice_to_save_is_read_from_the_address_once_and_as_written(
+    db, make, files, signing
+):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    router = importlib.import_module("src.api.entities_api.routers.files_router")
+    app = FastAPI()
+    app.include_router(router.router, prefix="/v1")
+    app.dependency_overrides[router.get_db] = lambda: db
+
+    owner = make.user()
+    stored = _stored_file(db, make, owner, mime_type="image/png")
+    _, minted = _mint(db, owner, stored.id, as_attachment=True)
+    address = minted["signed_url"].removeprefix("https://files.invalid")
+    client = TestClient(app)
+
+    saved = client.get(address)
+    assert saved.status_code == 200, saved.text
+    assert saved.headers["content-disposition"].startswith("attachment")
+    assert saved.content == CONTENT
+    for spoiled in (
+        address + "&as_attachment=false",
+        address + "&as_attachment=true",
+        address.replace("as_attachment=true", "as_attachment=True"),
+        address.replace("as_attachment=true", "as_attachment=1"),
+        address.replace("as_attachment=true", "as_attachment="),
+    ):
+        assert client.get(spoiled).status_code == 422, spoiled
 
 
 @pytest.mark.invariant("INV-KNW-10")

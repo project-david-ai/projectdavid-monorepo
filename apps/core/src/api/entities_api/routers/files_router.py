@@ -3,6 +3,7 @@ import hmac
 import logging
 import os
 from datetime import datetime
+from typing import Annotated, List, Optional
 from urllib.parse import quote, urlencode
 
 from dotenv import load_dotenv
@@ -107,13 +108,15 @@ def download_file(
     expires: int = Query(...),
     signature: str = Query(...),
     use_real_filename: bool = Query(False),
-    db: Session = Depends(get_db),
+    as_attachment: Annotated[Optional[List[str]], Query()] = None,
+    db: Session = Depends(get_db, scope="function"),
 ):
     if datetime.utcnow().timestamp() > expires:
         logger.warning(f"Download URL expired for file_id: {file_id}")
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Signed URL expired")
 
-    if not _verify_sig(file_id, expires, signature, use_real_filename):
+    save = _asked_to_save(as_attachment)
+    if not _verify_sig(file_id, expires, signature, use_real_filename, save):
         logger.warning(f"Invalid signature for file_id: {file_id}")
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid signature")
 
@@ -147,7 +150,7 @@ def download_file(
     fname = orig_name if use_real_filename else file_id
     media_type = mime or "application/octet-stream"
     declared = media_type.split(";", 1)[0].strip().lower()
-    disp = "inline" if declared in SHOWN_TYPES else "attachment"
+    disp = "inline" if declared in SHOWN_TYPES and not save else "attachment"
     headers = {
         "Content-Disposition": _content_disposition(disp, fname),
         "X-Content-Type-Options": "nosniff",
@@ -500,7 +503,10 @@ def generate_signed_url(
         ),
     ),
     use_real_filename: bool = Query(False),
-    db: Session = Depends(get_db),
+    as_attachment: Annotated[
+        bool, Query(description="The link saves the file, whatever its type")
+    ] = False,
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     user_id = auth_key.user_id
@@ -529,12 +535,14 @@ def generate_signed_url(
             "File not found",
         )
 
-    url = _build_signed_url(file_id, expires_in, use_real_filename)
+    url = _build_signed_url(file_id, expires_in, use_real_filename, as_attachment)
     logger.info("User %s generated signed URL for %s", user_id, file_id)
     return {"signed_url": url}
 
 
-def _build_signed_url(file_id: str, expires_in: int, use_real_filename: bool) -> str:
+def _build_signed_url(
+    file_id: str, expires_in: int, use_real_filename: bool, as_attachment: bool = False
+) -> str:
     secret = os.getenv("SIGNED_URL_SECRET", "")
     base_url = os.getenv("DOWNLOAD_BASE_URL", "").rstrip("/")
 
@@ -545,7 +553,7 @@ def _build_signed_url(file_id: str, expires_in: int, use_real_filename: bool) ->
         )
 
     exp = int(datetime.utcnow().timestamp() + expires_in)
-    payload = f"{file_id}:{exp}:{str(use_real_filename).lower()}"
+    payload = _signed_payload(file_id, exp, use_real_filename, as_attachment)
 
     sig = hmac.new(
         secret.encode(),
@@ -553,14 +561,15 @@ def _build_signed_url(file_id: str, expires_in: int, use_real_filename: bool) ->
         hashlib.sha256,
     ).hexdigest()
 
-    query = urlencode(
-        {
-            "file_id": file_id,
-            "expires": exp,
-            "signature": sig,
-            "use_real_filename": use_real_filename,
-        }
-    )
+    fields = {
+        "file_id": file_id,
+        "expires": exp,
+        "signature": sig,
+        "use_real_filename": use_real_filename,
+    }
+    if as_attachment:
+        fields["as_attachment"] = "true"
+    query = urlencode(fields)
 
     target_path = "/v1/files/download"
 
@@ -620,6 +629,23 @@ def get_file_as_base64(
 # ----------------------------------------------------------------------
 
 
+def _signed_payload(file_id: str, exp: int, real_name: bool, save: bool) -> str:
+    """What a link's signature covers. A link that saves says so here, so that nobody can add the
+    choice or take it away; without it the payload is what earlier links were signed over.
+    """
+    payload = f"{file_id}:{exp}:{str(real_name).lower()}"
+    return f"{payload}:attachment" if save else payload
+
+
+def _asked_to_save(as_attachment: Optional[List[str]]) -> bool:
+    """A link's ``as_attachment``: left out, or given once as ``true`` or ``false``."""
+    if as_attachment is None:
+        return False
+    if len(as_attachment) != 1 or as_attachment[0] not in ("true", "false"):
+        raise HTTPException(422, "as_attachment must be true or false, given once")
+    return as_attachment[0] == "true"
+
+
 def _verify_sig(
     file_id: str,
     exp: int,
@@ -633,7 +659,7 @@ def _verify_sig(
         logger.critical("SIGNED_URL_SECRET is not configured!")
         return False
 
-    payload = f"{file_id}:{exp}:{str(real_name).lower()}"
+    payload = _signed_payload(file_id, exp, real_name, save)
 
     expected = hmac.new(
         secret.encode(),
