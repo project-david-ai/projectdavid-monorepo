@@ -53,6 +53,14 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.134.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.133.0...sdk-v1.134.0) (2026-12-30)
+
+
+### Features
+
+* **core:** upgraded libraries, saved downloads, security headers, sandbox limits and Brave Search ([311c2a9](https://github.com/project-david-ai/projectdavid-monorepo/commit/311c2a9aa9ed1c41c6acb244356d391bcbd628cc))
+* **sdk:** let a signed file link ask for the file to be saved ([3274b6e](https://github.com/project-david-ai/projectdavid-monorepo/commit/3274b6e335c4bb5c4fc54685eaace2d5c518a48b))
+
 ## [1.133.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.132.0...sdk-v1.133.0) (2026-12-29)
 
 

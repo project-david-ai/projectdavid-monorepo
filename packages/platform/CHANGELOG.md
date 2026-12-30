@@ -4,6 +4,20 @@
 
 * **platform:** pin Core images to :1.95 (Core 1.95.0)
 
+## [1.63.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.62.0...platform-v1.63.0) (2026-12-30)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.97 (Core 1.97.0)
+
+
+### Features
+
+* **core:** offer Brave Search as the web search provider ([faaa4c1](https://github.com/project-david-ai/projectdavid-monorepo/commit/faaa4c1aa63ece50c764a31430a96382e96c75f1))
+* **core:** send security headers, and HSTS where HTTPS fronts the API ([9c2efee](https://github.com/project-david-ai/projectdavid-monorepo/commit/9c2efeefd5616d3112aa1d1a7e551e4534105294))
+* **core:** upgraded libraries, saved downloads, security headers, sandbox limits and Brave Search ([311c2a9](https://github.com/project-david-ai/projectdavid-monorepo/commit/311c2a9aa9ed1c41c6acb244356d391bcbd628cc))
+* **platform:** limit what the sandbox service may take of its host ([5776e3d](https://github.com/project-david-ai/projectdavid-monorepo/commit/5776e3d84d8931490711e3edb8c1b12f82613e44))
+
 ## [1.62.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.61.2...platform-v1.62.0) (2026-12-29)
 
 ### Core image reconciliation
