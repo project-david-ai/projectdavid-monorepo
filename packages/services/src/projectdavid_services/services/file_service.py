@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import io
+import logging
 import os
 import re
 import shutil
@@ -13,7 +14,6 @@ from urllib.parse import urlencode
 from fastapi import HTTPException
 from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_common.constants.mime_types import SUPPORTED_MIME_TYPES, get_mime_type
-from projectdavid_common.utilities.logging_service import LoggingUtility
 from projectdavid_orm import File, FileStorage, User
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -27,7 +27,7 @@ from ..storage import (
 from ..storage.samba_backend import SambaStorageBackend
 from ..utilities.samba_client import SambaClient
 
-logging_utility = LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 #: What of a file's name goes into its storage key: the characters that every file system and
 #: share takes, and no more of them than it takes.
