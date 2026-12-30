@@ -1,0 +1,157 @@
+# Required mutation kill list: the log of the SDK is the program's that uses it (spec 012, INV-SDK-05).
+# Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-SDK-05
+  - id: M-SDK05-01
+    invariant: INV-SDK-05
+    file: packages/common/src/projectdavid_common/utilities/logging_service.py
+    edits:
+      - find: "        super().__init__(logging.getLogger(__name__), {})\n"
+        replace: "        super().__init__(logging.getLogger(__name__), {})\n        self.logger.addHandler(logging.StreamHandler())\n"
+    tests: ["test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it"]
+    rationale: "Older releases of the SDK write every line to the program's standard error again."
+
+  - id: M-SDK05-02
+    invariant: INV-SDK-05
+    file: packages/common/src/projectdavid_common/utilities/logging_service.py
+    edits:
+      - find: "        super().__init__(logging.getLogger(__name__), {})\n"
+        replace: "        super().__init__(logging.getLogger(__name__), {})\n        self.logger.setLevel(logging.DEBUG)\n"
+    tests: ["test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it"]
+    rationale: "Older releases of the SDK write their DEBUG lines wherever the program's log goes."
+
+  - id: M-SDK05-03
+    invariant: INV-SDK-05
+    file: packages/common/src/projectdavid_common/utilities/logging_service.py
+    edits:
+      - find: "        super().__init__(logging.getLogger(__name__), {})\n"
+        replace: "        super().__init__(logging.getLogger(__name__), {})\n\n    def error(self, message, *args, **kwargs):\n        super().error(message % args, **kwargs)\n"
+    tests: ["test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it"]
+    rationale: "An error with a percent sign in its text is replaced by a TypeError."
+
+  - id: M-SDK05-04
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/base_client.py
+    edits:
+      - find: "logging_utility = logging.getLogger(__name__)\n"
+        replace: "logging_utility = logging.getLogger(__name__)\nlogging_utility.addHandler(logging.StreamHandler())\n"
+    tests: ["test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it"]
+    rationale: "The SDK shows its log in the program's standard error, whatever the program wants."
+
+  - id: M-SDK05-05
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/base_client.py
+    edits:
+      - find: "logging_utility = logging.getLogger(__name__)\n"
+        replace: "logging_utility = logging.getLogger(__name__)\nlogging_utility.setLevel(logging.DEBUG)\n"
+    tests: ["test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it"]
+    rationale: "The SDK's DEBUG lines, which quote messages, reach the log of a program that asked for none."
+
+  - id: M-SDK05-06
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/entity.py
+    edits:
+      - find: "logging_utility.info(\"Entity initialized with base_url: %s\", self.base_url)"
+        replace: "print(\"Entity initialized with base_url:\", self.base_url)"
+    tests: ["test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it"]
+    rationale: "The SDK prints into the output of the program that uses it."
+
+  - id: M-SDK05-07
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/messages_client.py
+    edits:
+      - find: "            logging_utility.debug(\n                \"Formatted messages after insertion"
+        replace: "            logging_utility.info(\n                \"Formatted messages after insertion"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_a_conversation]"]
+    rationale: "A program's log holds each conversation that it asks for."
+
+  - id: M-SDK05-08
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/messages_client.py
+    edits:
+      - find: "                logging_utility.debug(\"Inserted new system message: %s\", system_message)\n"
+        replace: "                logging_utility.info(\"Inserted new system message: %s\", system_message)\n"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_a_conversation]"]
+    rationale: "A program's log holds the instructions that it gives its model."
+
+  - id: M-SDK05-09
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/utils/monitor_launcher.py
+    edits:
+      - find: "logging_utility.info(f\"[ACTION] ID: {action_id}, Tool: {tool_name}\")"
+        replace: "logging_utility.info(f\"[ACTION] ID: {action_id}, Tool: {tool_name} {action}\")"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_a_watched_run]"]
+    rationale: "The arguments of a call stand in the log of the program that answers it."
+
+  - id: M-SDK05-10
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/utils/monitor_launcher.py
+    edits:
+      - find: "action.get(\"action_id\")"
+        replace: "action.get(\"id\")"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_a_watched_run]"]
+    rationale: "The line on a waiting call says None where the call's id belongs."
+
+  - id: M-SDK05-11
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/tools.py
+    edits:
+      - find: "LOG.info(\"Tools: Reading a page (refresh=%s)\", force_refresh)"
+        replace: "LOG.info(\"Tools: Reading %s (refresh=%s)\", url, force_refresh)"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_the_web]"]
+    rationale: "The log says which page was read."
+
+  - id: M-SDK05-12
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/tools.py
+    edits:
+      - find: "LOG.info(\"Tools: Scrolling a page to part %d\", page)"
+        replace: "LOG.info(\"Tools: Scrolling %s to part %d\", url, page)"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_the_web]"]
+    rationale: "The log says which page was read on."
+
+  - id: M-SDK05-13
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/tools.py
+    edits:
+      - find: "LOG.info(\"Tools: Searching a page\")"
+        replace: "LOG.info(\"Tools: Searching a page for %s\", query)"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_the_web]"]
+    rationale: "The log says what was looked for on a page."
+
+  - id: M-SDK05-14
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/tools.py
+    edits:
+      - find: "LOG.info(\"Tools: SERP search count=%d engines=%s\", count, engines or \"default\")"
+        replace: "LOG.info(\"Tools: SERP search %s count=%d\", query, count)"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_the_web]"]
+    rationale: "The log says what the web was searched for."
+
+  - id: M-SDK05-15
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "setLevel(logging.DEBUG if verbose else logging.WARNING)"
+        replace: "setLevel(logging.DEBUG)"
+    tests: ["test_sdk.py::test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked[]"]
+    rationale: "The command shows every request of the SDK between the lines of its transcript."
+
+  - id: M-SDK05-16
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "setLevel(logging.DEBUG if verbose else logging.WARNING)"
+        replace: "setLevel(logging.WARNING)"
+    tests: ["test_sdk.py::test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked[verbose]"]
+    rationale: "--verbose shows no more than the command does without it."
+
+  - id: M-SDK05-17
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    logging.basicConfig(format=\"%(asctime)s - %(levelname)s - %(name)s - %(message)s\")\n"
+        replace: ""
+    tests: ["test_sdk.py::test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked[verbose]"]
+    rationale: "Nothing writes the lines that --verbose asks for."

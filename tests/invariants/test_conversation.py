@@ -553,7 +553,7 @@ def test_a_tool_output_is_attributed_to_the_authenticated_principal(db, make):
     like every other message that arrives over HTTP, whatever the body names."""
     owner, victim = make.user(), make.user()
     thread = make.thread(owner)
-    submitted = MessageService().submit_tool_output(
+    submitted, _ = MessageService().submit_tool_output(
         _message(
             thread,
             role="assistant",

@@ -435,3 +435,13 @@ mutants:
         replace: "    if False:\n"
     tests: ["test_mysql_vector_lifecycle.py::test_each_pause_resumes_on_its_own_and_counts_once"]
     rationale: A search shows raw points that are suspended.
+
+  # ---------------------------------------------------------------- INV-RUN-23
+  - id: M-RUN23-21
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "    db.refresh(action, with_for_update=True)\n    now, asked"
+        replace: "    now, asked"
+    tests: ["test_mysql_meetings.py::test_the_end_of_a_call_meets_a_second_claim"]
+    rationale: "A claim that began before the call ended takes the end back."

@@ -150,6 +150,23 @@ class Scene:
             user_id=self.owner,
         )
 
+    def client_claims(self, action_id):
+        """A program of the owner's says that it runs the call now."""
+        return ActionService().update_action_status(
+            action_id, schemas.ActionUpdate(status="processing"), user_id=self.owner
+        )
+
+    def client_hands_in(self, action_id, content):
+        """A program of the owner's hands in what its function answered."""
+        message = schemas.MessageCreate(
+            thread_id=self.thread,
+            assistant_id=self.assistant,
+            role="tool",
+            tool_id=action_id,
+            content=content,
+        )
+        return MessageService().submit_tool_output(message, user_id=self.owner)
+
     def cancels(self):
         return RunService().cancel_run(self.run, user_id=self.owner)
 

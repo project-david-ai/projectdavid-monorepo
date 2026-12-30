@@ -16,7 +16,8 @@ import sys
 import pytest
 from conftest import CODE_ROOT, SOURCE_DIRS
 
-#: Imports the API and says who set up the log, and how it stands.
+#: Imports the API and says who set up the log, how it stands, and which of our loggers set up
+#: something for themselves.
 LOG_PROBE = """
 import json, logging, sys
 by, configure = [], logging.basicConfig
@@ -27,7 +28,13 @@ logging.basicConfig = recorded
 import src.api.entities_api.app
 root = logging.getLogger()
 form = root.handlers[0].formatter._fmt
-print("log:" + json.dumps([by, logging.getLevelName(root.level), form]))
+own = [
+    name
+    for name, one in root.manager.loggerDict.items()
+    if name.startswith(("src.", "entities_api", "projectdavid"))
+    and (getattr(one, "handlers", 0) or getattr(one, "level", 0))
+]
+print("log:" + json.dumps([by, logging.getLevelName(root.level), form, own]))
 """
 
 
@@ -49,7 +56,8 @@ def _run(*arguments, cwd, environ):
 @pytest.mark.invariant("INV-ARC-11")
 def test_an_image_names_its_one_migration_head_without_any_setting():
     """As a release asks it: ``alembic heads`` with no environment. A migration can take its
-    table from the service that uses it, and that service must not open a database for it."""
+    table from the service that uses it, and that service must not open a database for it.
+    """
     told = _run("-m", "alembic", "heads", cwd=CODE_ROOT / "apps/core", environ={})
     heads = re.findall(r"^([0-9a-f]+) \(head\)$", told, re.M)
     assert len(heads) == 1, told
@@ -60,10 +68,11 @@ def test_the_api_alone_sets_up_its_log_as_the_operator_asks(tmp_path):
     environ = {**os.environ, "LOG_LEVEL": "WARNING"}
     told = _run("-c", LOG_PROBE, cwd=tmp_path, environ=environ)
     (line,) = [line for line in told.splitlines() if line.startswith("log:")]
-    by, level, form = json.loads(line.removeprefix("log:"))
+    by, level, form, own = json.loads(line.removeprefix("log:"))
     assert by == ["src.api.entities_api.app"]
     assert level == "WARNING"
     assert "%(asctime)s" in form and "%(name)s" in form
+    assert own == [], "these write their lines whatever LOG_LEVEL says"
 
 
 @pytest.mark.invariant("INV-ARC-12", "INV-RUN-11")

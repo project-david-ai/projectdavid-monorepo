@@ -4,9 +4,15 @@ from __future__ import annotations
 
 import importlib
 import json
+import logging
+import os
+import subprocess
+import sys
 from types import SimpleNamespace
 
+import httpx
 import pytest
+from conftest import CODE_ROOT, SOURCE_DIRS
 from projectdavid_common.schemas.runs_schema import RunStatus
 from projectdavid_orm.enums import StatusEnum
 from src.api.entities_api.services import (
@@ -17,6 +23,8 @@ from src.api.entities_api.services.execution_ledger_service import (
     ExecutionLedgerService,
 )
 from src.api.entities_api.services.runs_service import TERMINAL_RUN_STATUSES
+
+from test_run_execution import _Client
 
 WIRE_TERMINAL = {"completed", "failed", "cancelled", "expired"}
 
@@ -154,6 +162,216 @@ def test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final(
     assert seen["error"] == [], seen
 
 
+# --- INV-SDK-04: a call that the SDK runs has one answer ----------------------------------------
+
+
+class _Line:
+    """The SDK's connection to Core's own routes, on which things get lost.
+
+    ``lost`` names what becomes of the answers that go down the line, one after the other: the
+    ``answer`` is lost, or Core's ``reply`` to it, or a proxy says that it got none (a status of 5xx)
+    or that the answer is too long for it (413). Or the ``end`` of every call is lost.
+    """
+
+    def __init__(self, http, lost=""):
+        self.http, self.lost, self.headers = http, lost.split(), {}
+
+    def get(self, path, **request):
+        return self.http.get(path, **request)
+
+    def stream(self, method, path, timeout):
+        return self.http.stream(method, path)
+
+    def post(self, path, **request):
+        lost = self.lost.pop(0) if self.lost and self.lost != ["end"] else None
+        if lost == "answer":
+            raise httpx.ConnectError("nobody is there")
+        reply = self.http.post(path, **request) if lost != "413" else None
+        if lost == "reply":
+            raise httpx.ReadTimeout("no reply came")
+        if lost:
+            asked = httpx.Request("POST", f"https://core.example{path}")
+            return httpx.Response(int(lost), request=asked)
+        return reply
+
+    def put(self, path, *, json, **request):
+        if self.lost == ["end"] and json["status"] != "processing":
+            raise httpx.ConnectError("nobody is there")
+        return self.http.put(path, json=json, **request)
+
+
+def _parts(line, *names):
+    """Clients of the SDK, by their classes' names, whose requests go down ``line``."""
+    entity, parts = importlib.import_module("projectdavid.entity"), []
+    for name in names:
+        part = getattr(entity, name)(
+            base_url="https://core.example", api_key="a-test-key"
+        )
+        part.client.close()
+        part.client = line
+        parts.append(part)
+    return parts
+
+
+def _program(client, action, helper, lost=""):
+    """A program of ``client`` that lets the SDK run its function; how often that ran."""
+    ran: list = []
+    runs, actions, messages = _parts(
+        _Line(client.http, lost), "RunsClient", "ActionsClient", "MessagesClient"
+    )
+    of = dict(
+        thread_id=client.thread.id,
+        assistant_id=client.assistant.id,
+        actions_client=actions,
+        messages_client=messages,
+    )
+    call = dict(
+        action_id=action.id, tool_name="lookup", tool_call_id=action.tool_call_id
+    )
+
+    def handles(function) -> bool:
+        def lookup(name, args):
+            ran.append((name, args))
+            return function()
+
+        of["tool_executor"] = lookup
+        if helper == "poll_and_execute_action":
+            return runs.poll_and_execute_action(action.run_id, interval=0.01, **of)
+        if helper == "watch_run_events":
+            runs.watch_run_events(action.run_id, **of)
+            return True  # it says nothing of how that went
+        if helper == "execute_delegated_action":
+            return runs.execute_delegated_action(
+                args=action.function_args, **call, **of
+            )
+        return runs.execute_pending_action(
+            action.run_id, streamed_args=action.function_args, **call, **of
+        )
+
+    return handles, ran
+
+
+HELPERS = [
+    "execute_pending_action",
+    "execute_delegated_action",
+    "poll_and_execute_action",
+    "watch_run_events",
+]
+
+
+@pytest.mark.invariant("INV-SDK-04")
+@pytest.mark.parametrize("helper", HELPERS)
+@pytest.mark.parametrize("lost", ["", "answer", "reply", "504", "end"])
+def test_a_call_that_the_sdk_runs_has_one_answer(db, make, helper, lost):
+    """Where a reply of Core got lost the SDK answered again, with an error of its own."""
+    client = _Client(make)
+    action = client.call()
+    handles, ran = _program(client, action, helper, lost)
+
+    assert handles(lambda: {"degrees": 21}) is True
+    assert ran == [("lookup", {"city": "Accra"})]
+    (kept,) = client.stored(db)
+    assert json.loads(kept.content) == {"degrees": 21}
+    ends = lost != "end" and helper != "poll_and_execute_action"
+    assert client.record(action)[0] == ("completed" if ends else "processing")
+
+
+@pytest.mark.invariant("INV-SDK-04")
+@pytest.mark.parametrize("helper", HELPERS)
+@pytest.mark.parametrize("lost", ["answer answer", "reply reply", "502 503"])
+def test_where_no_reply_comes_again_the_program_is_told_and_not_the_model(
+    db, make, helper, lost
+):
+    """The model was told that a function had failed which had done its work."""
+    client = _Client(make)
+    action = client.call()
+    handles, ran = _program(client, action, helper, lost)
+
+    with pytest.raises(httpx.TransportError, match=action.id):
+        handles(lambda: "sunny")
+    assert len(ran) == 1
+    arrived = lost != "answer answer"
+    assert [message.content for message in client.stored(db)] == ["sunny"] * arrived
+    assert client.record(action)[0] == "processing"
+
+
+@pytest.mark.invariant("INV-SDK-04")
+@pytest.mark.parametrize("helper", HELPERS)
+@pytest.mark.parametrize("lost", ["", "reply", "end"])
+def test_a_function_that_failed_is_answered_with_its_error(db, make, helper, lost):
+    """Also a function that uses the network itself: its failure is no lost reply of Core's."""
+    client = _Client(make)
+    action = client.call()
+    handles, _ = _program(client, action, helper, lost)
+
+    def fails():
+        raise httpx.ConnectError("no such city")
+
+    polls = helper == "poll_and_execute_action"
+    assert handles(fails) is (not polls)
+    (kept,) = client.stored(db)
+    assert "no such city" in json.loads(kept.content)["error"]
+    ends = lost != "end" and not polls
+    assert client.record(action)[0] == ("failed" if ends else "processing")
+
+
+@pytest.mark.invariant("INV-SDK-04")
+def test_an_answer_that_is_refused_is_followed_by_the_reason(db, make):
+    """The model learns why it reads no result, and the Run goes on."""
+    client = _Client(make)
+    action = client.call()
+    handles, _ = _program(client, action, "execute_pending_action", "413")
+
+    assert handles(lambda: "a very long page") is True
+    (kept,) = client.stored(db)
+    assert "413" in json.loads(kept.content)["error"]
+    assert client.record(action)[0] == "failed"
+
+
+@pytest.mark.invariant("INV-SDK-04")
+def test_an_answer_handed_in_by_the_program_itself_is_its_calls(db, make, monkeypatch):
+    """The entity's shortcut failed on its first use, and later it took the Assistant's id for the
+    answer."""
+    client = _Client(make)
+    action = client.call()
+    (messages,) = _parts(_Line(client.http), "MessagesClient")
+    entity = importlib.import_module("projectdavid.entity")
+    monkeypatch.setattr(entity, "MessagesClient", lambda **_: messages)
+    sdk = entity.Entity(base_url="https://core.example", api_key="a-test-key")
+
+    thread, assistant = client.thread.id, client.assistant.id
+    sdk.submit_function_call_output(thread, assistant, action.id, "sunny")
+    (kept,) = client.stored(db)
+    assert (kept.tool_id, kept.content) == (action.id, "sunny")
+
+
+@pytest.mark.invariant("INV-SDK-04", "INV-RUN-23")
+@pytest.mark.parametrize(
+    "helper, first",
+    [(helper, "the SDK") for helper in HELPERS[:2]]
+    + [(helper, "an answer alone") for helper in HELPERS],
+)
+def test_a_second_program_does_not_run_an_answered_call(db, make, helper, first):
+    """A function may send a letter: it ran once more, and its program was told that all went
+    well. Whoever hands in an answer alone leaves the call in the list of those that wait.
+    """
+    client = _Client(make)
+    action = client.call()
+    if first == "the SDK":
+        assert _program(client, action, helper)[0](lambda: "sunny") is True
+    else:
+        assert client.answers("sunny", tool_id=action.id).status_code == 200
+    second, ran = _program(client, action, helper)
+
+    with pytest.raises(Exception, match="409"):
+        second(lambda: "rainy")
+    assert ran == []
+    assert [message.content for message in client.stored(db)] == ["sunny"]
+    assert client.record(action)[0] == (
+        "completed" if first == "the SDK" else "pending"
+    )
+
+
 # --- INV-SDK-03: what a model writes is not a platform event ----------------------------------
 
 # One frame of each kind that asks for something or announces something, as Core sends it.
@@ -217,3 +435,146 @@ def test_a_frame_of_cores_own_arrives_as_its_event(frame):
     (event,) = _events([frame])
 
     assert type(event).__name__ != "ContentEvent"
+
+
+# --- INV-SDK-05: the log of the SDK is the program's that uses it ------------------------------
+
+#: A program that sets up no logging, and one of a release of the SDK that still asks the shared
+#: package for its helper: what a failed call raises there, and which loggers set themselves up.
+LOG_PROBE = """
+import json, logging
+from projectdavid import Entity
+from projectdavid_common import LoggingUtility
+raised, older = [], LoggingUtility()
+sdk = Entity(base_url="http://127.0.0.1:9", api_key="a-test-key")
+for fails in (lambda: sdk.users.retrieve_user("a%20b"), lambda: older.error("no user a%20b")):
+    try:
+        fails()
+    except Exception as error:
+        raised.append(type(error).__name__)
+own = [
+    name
+    for name, one in logging.root.manager.loggerDict.items()
+    if name.startswith("projectdavid") and (getattr(one, "handlers", 0) or getattr(one, "level", 0))
+]
+print(json.dumps([raised, own]))
+"""
+
+#: The command-line client as it starts, and two lines of the SDK.
+COMMAND_LOG_PROBE = """
+import logging, sys
+from projectdavid.cli import code
+code._show_log(verbose=sys.argv[1] == "verbose")
+log = logging.getLogger("projectdavid.clients.runs")
+log.debug("an ordinary line")
+log.warning("a warning")
+"""
+
+#: What the customer writes, the model says or a page holds.
+WORDS = "words of the customer"
+
+
+def _started(tmp_path, *arguments):
+    """A program of its own, which has not set up any logging."""
+    roots = [str(CODE_ROOT / place) for place in SOURCE_DIRS if "packages" in place]
+    done = subprocess.run(
+        [sys.executable, "-c", *arguments],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(roots)},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    return done
+
+
+@pytest.mark.invariant("INV-SDK-05")
+def test_the_sdk_leaves_the_log_to_the_program_that_uses_it(tmp_path):
+    """Every line went to standard error, and each error to standard output too. That one formatted
+    the text once more: a percent sign in it raised a TypeError in place of the error.
+    """
+    done = _started(tmp_path, LOG_PROBE)
+
+    (line,) = done.stdout.splitlines()  # the program's own line, and no other
+    raised, own = json.loads(line)
+    assert raised == ["RuntimeError"], "the call's own error, and none from logging it"
+    assert own == []
+    # Python shows a program's warnings and errors where it set up nothing, and no more.
+    assert "while retrieving user a%20b" in done.stderr
+    assert "Entity initialized" not in done.stderr
+
+
+@pytest.mark.invariant("INV-SDK-05")
+@pytest.mark.parametrize("asked", ["", "verbose"])
+def test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked(
+    tmp_path, asked
+):
+    done = _started(tmp_path, COMMAND_LOG_PROBE, asked)
+
+    assert "a warning" in done.stderr
+    assert ("an ordinary line" in done.stderr) == bool(asked)
+    assert done.stdout == ""
+
+
+def _a_conversation(client):
+    (messages,) = _parts(client.http, "MessagesClient")
+    thread = client.thread.id
+    kept = messages.create_message(thread, WORDS, client.assistant.id)
+    messages.retrieve_message(kept.id)
+    messages.list_messages(thread)
+    messages.get_messages_without_system_message(thread)
+    system, _ = messages.get_formatted_messages(thread, system_message=WORDS)
+    assert system["content"] == WORDS
+    return f"thread_id: {thread}"
+
+
+def _a_call(client):
+    action = client.call(function_args={"city": WORDS})
+    handles, _ = _program(client, action, "poll_and_execute_action")
+    assert handles(lambda: WORDS)
+    return f"Monitoring run {action.run_id}"
+
+
+def _a_watched_run(client):
+    from projectdavid.utils.monitor_launcher import MonitorLauncher
+
+    action = client.call(function_args={"city": WORDS})
+    runs, actions = _parts(client.http, "RunsClient", "ActionsClient")
+    told = MonitorLauncher(
+        SimpleNamespace(runs=runs),
+        actions,
+        action.run_id,
+        events=SimpleNamespace(HttpRunMonitor=lambda **handlers: handlers),
+    ).monitor
+    (pending,) = actions.get_pending_actions(action.run_id)
+    assert WORDS in json.dumps(pending)
+    told["on_action_required"](action.run_id, {}, [pending])
+    return f"ID: {action.id}, Tool: lookup"
+
+
+def _the_web(client):
+    answers = httpx.MockTransport(
+        lambda _: httpx.Response(200, json={"content": WORDS})
+    )
+    line = httpx.Client(base_url="https://core.example", transport=answers)
+    (tools,) = _parts(line, "ToolsClient")
+    page = f"https://page.example/{WORDS}"
+    assert tools.web_read(page) == WORDS
+    assert tools.web_scroll(page, 2) == WORDS
+    assert tools.web_search(page, WORDS) == WORDS
+    assert tools.web_serp(WORDS) == WORDS
+    return "Tools: SERP search"
+
+
+@pytest.mark.invariant("INV-SDK-05")
+@pytest.mark.parametrize("work", [_a_conversation, _a_call, _a_watched_run, _the_web])
+def test_an_ordinary_line_of_the_sdk_quotes_nobody(make, caplog, work):
+    """A program that keeps INFO lines had whole conversations in its log."""
+    client = _Client(make)
+    with caplog.at_level(logging.INFO, logger="projectdavid"):
+        done = work(client)
+
+    lines = [one for one in caplog.records if one.name.startswith("projectdavid.")]
+    assert any(done in one.getMessage() for one in lines), "the log says what was done"
+    assert WORDS not in caplog.text

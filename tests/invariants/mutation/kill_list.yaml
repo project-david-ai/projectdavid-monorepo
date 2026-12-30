@@ -817,8 +817,8 @@ mutants:
     invariant: INV-CNV-07
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "                sender_id=user_id,\n                thread_id=message.thread_id,\n                tool_id=message.tool_id,\n"
-        replace: "                thread_id=message.thread_id,\n                tool_id=message.tool_id,\n"
+      - find: "                sender_id=user_id,\n                thread_id=message.thread_id,\n                # Both names of the call"
+        replace: "                thread_id=message.thread_id,\n                # Both names of the call"
     tests: [test_conversation.py::test_a_tool_output_is_attributed_to_the_authenticated_principal]
     rationale: A tool output submitted over HTTP is stored without an author, so no caller answers for it and erasure cannot find it by sender.
 
@@ -4689,10 +4689,10 @@ mutants:
 
   - id: M-SBX11-10
     invariant: INV-SBX-11
-    file: apps/core/docker/api/compose.agent-summaries.yml
+    file: packages/platform/projectdavid_platform/docker-compose.ollama.yml
     edits:
-      - find: "services:\n  api:\n"
-        replace: "services:\n  sandbox:\n    env_file: .env\n  api:\n"
+      - find: "services:\n  ollama:\n"
+        replace: "services:\n  sandbox:\n    env_file: .env\n  ollama:\n"
     tests: [test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone]
     rationale: A compose file that no check reads hands the sandbox the whole .env again when it is loaded after the platform's.
 
@@ -6377,8 +6377,8 @@ mutants:
     invariant: INV-AUT-15
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "            self._assert_may_name_assistant(\n                db, message.assistant_id, user_id, is_protected_key\n            )\n            self._reject_reserved_metadata(message)\n            db_message = Message(\n"
-        replace: "            self._reject_reserved_metadata(message)\n            db_message = Message(\n"
+      - find: "            self._assert_may_name_assistant(\n                db, message.assistant_id, user_id, is_protected_key\n            )\n            self._reject_reserved_metadata(message)\n            call = self._answered_call(db, message)\n"
+        replace: "            self._reject_reserved_metadata(message)\n            call = self._answered_call(db, message)\n"
     tests: [test_execution_authority_boundaries.py::test_a_message_names_only_an_assistant_its_writer_may_use]
     rationale: Answering with a tool output stops checking the Assistant the message names.
 

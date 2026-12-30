@@ -343,6 +343,40 @@ def test_two_that_start_work_on_a_thread_meet(scene, meeting, one, other):
     meeting(one(scene), other(scene), alike=one is other)
 
 
+# --- INV-RUN-23: two programs that answer one call of a client -----------------------------------------
+
+
+@pytest.fixture
+def client_call(scene, db, make):
+    """A call of the owner's own function that an ordinary Run waits for."""
+    run = make.run(
+        db.get(User, scene.owner),
+        db.get(Thread, scene.thread),
+        db.get(Assistant, scene.assistant),
+        status="action_required",
+    )
+    action = make.action(run)
+    action.status, action.tool_call_id = "pending", "call_1"
+    db.commit()
+    return action.id
+
+
+@pytest.mark.invariant("INV-RUN-23")
+def test_two_answers_to_one_call_meet(scene, meeting, client_call):
+    meeting(
+        lambda: scene.client_hands_in(client_call, "sunny"),
+        lambda: scene.client_hands_in(client_call, "rainy"),
+    )
+
+
+@pytest.mark.invariant("INV-RUN-23")
+def test_the_end_of_a_call_meets_a_second_claim(scene, meeting, client_call):
+    meeting(
+        lambda: scene.client_answers(client_call),
+        lambda: scene.client_claims(client_call),
+    )
+
+
 @pytest.mark.invariant("INV-CNV-01")
 @pytest.mark.parametrize(
     "other",

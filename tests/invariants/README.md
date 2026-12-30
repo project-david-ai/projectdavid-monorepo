@@ -38,11 +38,11 @@ for the check before a coding Run ends, `mutation-kill-list-check.md` beside it.
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (some 40 minutes; --part K/N splits it)
-python -m pytest                     # plus the 3874 required mutants (some hours on 4 cores)
+python -m pytest                     # plus the 3963 required mutants (some hours on 4 cores)
 ```
 
 The tests with the marker `mysql` let two requests meet, step by step, on a MySQL server
-(`test_mysql_*.py`), because SQLite knows no row locks. They and the 47 mutants that need the server
+(`test_mysql_*.py`), because SQLite knows no row locks. They and the 48 mutants that need the server
 are skipped unless `INVARIANTS_MYSQL_URL` names one; the quickstart says how to start one that lasts
 for a run. CI always has one.
 

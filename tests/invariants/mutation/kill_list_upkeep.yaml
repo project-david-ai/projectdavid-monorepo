@@ -390,6 +390,24 @@ mutants:
     tests: [test_process_start.py::test_a_level_that_is_none_or_too_low_is_info]
     rationale: "A mistyped or empty LOG_LEVEL keeps the API from starting."
 
+  - id: M-ARC12-05
+    invariant: INV-ARC-12
+    file: packages/services/src/projectdavid_services/services/file_service.py
+    edits:
+      - find: "logging_utility = logging.getLogger(__name__)\n"
+        replace: "logging_utility = logging.getLogger(__name__)\nlogging_utility.setLevel(logging.DEBUG)\n"
+    tests: [test_process_start.py::test_the_api_alone_sets_up_its_log_as_the_operator_asks]
+    rationale: "The file service writes its DEBUG lines into the API's log, whatever LOG_LEVEL says."
+
+  - id: M-ARC12-06
+    invariant: INV-ARC-12
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "logging_utility = logging.getLogger(__name__)\n"
+        replace: "logging_utility = logging.getLogger(__name__)\nlogging_utility.addHandler(logging.StreamHandler())\n"
+    tests: [test_process_start.py::test_the_api_alone_sets_up_its_log_as_the_operator_asks]
+    rationale: "The SDK's lines stand in the API's log twice, once without a time or a level."
+
   # ---------------------------------------------------------------- INV-ARC-13: a value that its column cannot hold is refused by its name (GAP-253)
   - id: M-ARC13-01
     invariant: INV-ARC-13

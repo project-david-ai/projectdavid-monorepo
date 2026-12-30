@@ -64,7 +64,7 @@ contexts:
     spec: specs/011-distribution-licensing
   sdk:
     name: Client SDK (published language consumer)
-    aggregates: [RunMonitor, CommandLineClient, PublishedPackage, EventStream]
+    aggregates: [RunMonitor, CommandLineClient, PublishedPackage, EventStream, RunsClient]
     spec: specs/012-client-sdk
   sandbox:
     name: Execution sandbox (Code Interpreter and computer shell isolation)
@@ -1113,6 +1113,25 @@ invariants:
       - apps/core/src/api/entities_api/clients/delta_normalizer.py::DeltaNormalizer
       - apps/core/src/api/entities_api/clients/delta_normalizer.py::_OpeningBlock
       - apps/core/src/api/entities_api/clients/delta_normalizer.py::_reads_as_call
+  - id: INV-RUN-23
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A call of the client's own function keeps the answer that its thread got first. The same
+      answer again adds nothing and gets the stored message back; another one gets 409 with fixed
+      words. Of a call that has its answer, or that ended as completed, an owner's write can only
+      say how it ended, once: a claim, another end and another result get that 409 too, and the end
+      said again changes nothing. A call that was given up without an answer can be claimed again.
+      An answer is stored with both names of its call, the Action's and the model's, whichever the
+      client gave, and a call of another thread is no call of this one.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/message_service.py::submit_tool_output
+      - apps/core/src/api/entities_api/services/message_service.py::_answered_call
+      - apps/core/src/api/entities_api/services/actions_service.py::answer_to
+      - apps/core/src/api/entities_api/services/actions_service.py::_repeats_the_end
+      - apps/core/src/api/entities_api/routers/messages_router.py::submit_tool_response
   - id: INV-LED-01
     kind: aggregate
     context: ledger
@@ -2714,6 +2733,46 @@ invariants:
     code:
       - packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py::SynchronousInferenceStream
       - apps/core/src/api/entities_api/routers/inference_router.py::_frame_chunk
+  - id: INV-SDK-04
+    kind: aggregate
+    context: sdk
+    aggregate: RunsClient
+    rule: >-
+      A function that the SDK runs for a call gives Core one answer: what it returned, or its error
+      where it failed. Where no reply of Core's came to the answer, the same one is sent once more;
+      where none comes again, the program is told and nothing else is handed in, since Core may have
+      the answer. Where the end of the call could not be recorded, the Run goes on with the answer. A
+      call that another program has answered is not run, and the caller is told. An answer that the
+      program hands in by itself is the answer of the call that it names.
+    status: enforced
+    code:
+      - packages/sdk/src/projectdavid/clients/runs.py::execute_pending_action
+      - packages/sdk/src/projectdavid/clients/runs.py::execute_delegated_action
+      - packages/sdk/src/projectdavid/clients/runs.py::poll_and_execute_action
+      - packages/sdk/src/projectdavid/clients/runs.py::watch_run_events
+      - packages/sdk/src/projectdavid/clients/runs.py::_hand_in
+      - packages/sdk/src/projectdavid/clients/runs.py::_record_end
+      - packages/sdk/src/projectdavid/entity.py::submit_function_call_output
+  - id: INV-SDK-05
+    kind: aggregate
+    context: sdk
+    aggregate: PublishedPackage
+    rule: >-
+      The log of the SDK is the program's that uses it. The SDK prints nothing, and no logger of the
+      SDK or of the shared package has a handler or a level of its own: a line goes to Python's
+      logging under its module's name, `projectdavid.…`, and the program decides which lines it keeps
+      and where. A line of ordinary work (INFO) says what was done and for which id; it quotes no
+      message, no system message, no argument of a call, no page and no search. Writing a line about
+      an error does not replace that error by another. The command-line client is such a program: it
+      shows the SDK's warnings on standard error, and every line with `--verbose`.
+    status: enforced
+    code:
+      - packages/sdk/src/projectdavid/clients/base_client.py::logging_utility
+      - packages/sdk/src/projectdavid/clients/messages_client.py::MessagesClient
+      - packages/sdk/src/projectdavid/clients/tools.py::ToolsClient
+      - packages/sdk/src/projectdavid/utils/monitor_launcher.py::MonitorLauncher
+      - packages/sdk/src/projectdavid/cli/code.py::_show_log
+      - packages/common/src/projectdavid_common/utilities/logging_service.py::LoggingUtility
   # ------------------------------------------------------------------ sandbox
   - id: INV-SBX-01
     kind: aggregate
@@ -6304,12 +6363,15 @@ invariants:
     context: platform
     rule: >-
       The API's log is set up once, by the program that starts: no module that it imports configures
-      logging, since the first to do so wins and the program's own set-up then changes nothing.
+      logging, since the first to do so wins and the program's own set-up then changes nothing, and
+      no logger of Core, of its shared packages or of the SDK has a handler or a level of its own,
+      which would write its lines whatever the operator asked for.
       The operator's LOG_LEVEL decides the level, never below INFO (INV-RUN-11), and an empty or
       unknown one is INFO rather than an API that does not start.
     status: enforced
     code:
       - apps/core/src/api/entities_api/app.py::log_level
+      - packages/services/src/projectdavid_services/services/file_service.py::logging_utility
   - id: INV-ARC-13
     kind: architecture
     context: platform
