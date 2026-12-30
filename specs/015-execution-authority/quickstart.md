@@ -8,10 +8,10 @@ change the rules safely. Setup for the invariant suite is in
 
 ```bash
 cd tests/invariants
-python -m pytest test_execution_authority.py test_execution_authority_boundaries.py   # 50 passed (48 test functions: INV-AUT-01 to 22 and the INV-ARC-03 proof of GAP-36)
-python -m pytest test_iam.py -k every_route_that_names_a_resource   # the route walk, 71 route and method pairs, about 7 s
+python -m pytest test_execution_authority.py test_execution_authority_boundaries.py   # 63 cases (57 test functions: INV-AUT-01 to 25 and the INV-ARC-03 proof of GAP-36)
+python -m pytest test_iam.py -k every_route_that_names_a_resource   # the route walk over every route with a path parameter, about 7 s
 python -m pytest test_registry.py                      # catalogue, tests, kill list and specs agree
-python mutation/run_kill_list.py --context authority   # 107 mutants, about 3 min with 4 jobs
+python mutation/run_kill_list.py --context authority   # 132 mutants, about 3 min with 4 jobs
 python mutation/run_kill_list.py --check               # fragments still match the code
 ```
 

@@ -128,6 +128,9 @@ the whole path was read.
 - [X] T035 MEDIUM [US6] Offer Brave Search beside the metasearch service, per FR-021: a provider
   setting with the metasearch service as the default, the same result shape for text, images and
   videos, the key kept on the server, and a monthly limit counted in Redis past which the metasearch
-  service answers (INV-TOL-17; M-TOL17-01 to 07; `services/brave_search.py`, `BraveSearchClient`)
+  service answers (INV-TOL-17; M-TOL17-01 to 09; `services/brave_search.py`, `BraveSearchClient`)
   [done 2026-12-29: not run against Brave itself, for which the deployment's key and plan are needed;
   what the plan allows to keep of results is to be checked before it is switched on]
+- [X] T036 LOW Bring this spec's documents in line with what Phase 13 and T035 built: the edge cases, criteria and
+  rows of the constitution table that still called closed work open, the provider's settings and its count in the
+  data model, the new files in the plan [done 2026-12-30, against `dev` at 4607329a]

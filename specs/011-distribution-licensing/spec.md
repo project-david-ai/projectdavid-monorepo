@@ -18,7 +18,7 @@ does not keep a requirement, it stands and a task of that day's convergence name
 Distribution and licensing covers the operator's side of the platform: the `projectdavid_platform`
 CLI that installs and runs a deployment validates an offline license signed by Project David,
 and allows a finite grace period without one. It is a separate deployment concern with no tenant
-data. Its rules are the invariants `INV-DST-01`, `INV-DST-02`, `INV-DST-03` and `INV-DST-04` in
+data. Its rules are the invariants `INV-DST-01` to `INV-DST-05` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_distribution.py`. Where the code does not keep a rule, the rule still
 stands and the shortfall is a registered gap.
@@ -201,15 +201,16 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 4 invariants of this context (all aggregate) are proved by at least one test
-  (14 test functions); checked by `test_registry.py`.
-- **SC-002**: All 20 required licensing and distribution mutants are killed; checked by
+- **SC-001**: All 5 invariants of this context (all aggregate) are proved by at least one test
+  (15 test functions); checked by `test_registry.py`.
+- **SC-002**: All 21 required licensing and distribution mutants are killed; checked by
   `python mutation/run_kill_list.py --context distribution`.
 - **SC-003**: GAP-08 (medium) is closed (2026-12-12): the anchor is pinned in code and a marker
   that cannot be read or is dated ahead gives no grace, both detected by their strict expected
-  failures turning into unexpected passes and kept as regression tests. The convergence of
-  2026-12-26 found defects in the CLI's installation and upgrade behaviour that await registration
-  ([tasks.md](tasks.md), Phase 5).
+  failures turning into unexpected passes and kept as regression tests. The defects that the
+  convergence of 2026-12-26 found in the CLI's installation and upgrade behaviour are closed (GAP-216,
+  GAP-217; [tasks.md](tasks.md), Phase 5; T019 waits for the owner's decision), and so is GAP-242, which a
+  local setup on Linux found on 2026-12-28.
 
 ## Assumptions
 

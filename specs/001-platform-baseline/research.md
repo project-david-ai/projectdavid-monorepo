@@ -26,6 +26,15 @@ that every gap found became a task in the context's `tasks.md`. Findings were ch
 the whole path or by a throwaway probe against the code on SQLite; they are not registered in the
 catalogue until a fix or a decision registers them.
 
+**The pass of 2026-12-30** went the other way: every change that `dev` had taken since then, up to
+4607329, was held against the specs, plans, data models, contracts and tasks of the contexts that it
+touched, and each number and name in them was compared with the code or counted again. What had been
+built outside Spec Kit got its rule, proof and mutants (the replacement of the keys that protect what
+is stored, the record of access that is taken away), and what the comparison showed to be wrong in the
+code was repaired in the same change, each with a test that fails on the code before it (GAP-246 to
+GAP-254, and two that no invariant covers: [018](../018-durable-object-storage/tasks.md) T010 and the
+nightly kill list, which had come within minutes of its limit).
+
 ## Decisions
 
 ### D1. Test harness: real code, in-process infrastructure
@@ -38,7 +47,7 @@ catalogue until a fix or a decision registers them.
   (BIGINT auto-increment keys, `messages.sequence_no` assigned on insert), and SQLite foreign
   keys are switched on.
 - **Alternatives**: MySQL for every test (needs a server, and a database built anew for each of
-  some 2,300 tests); mocking services (would test the mocks). What only MySQL shows, its row locks,
+  some 5,300 tests); mocking services (would test the mocks). What only MySQL shows, its row locks,
   has tests of its own since 2026-12-22 (D11).
 
 ### D2. Gaps as strict expected failures
@@ -248,13 +257,14 @@ killed through the error type).
 | Redis (request activity, caches), Samba, Qdrant | Stand-ins | Infrastructure behaviour is out of the suite's scope; the domain rules around them are tested |
 | A provider's prompt cache | Stand-in | The suite proves that each request begins with the whole of the one before it, which is all that the strictest host asks for, and never that a host then serves it. That was measured on one hosted model, with small calls and with five real coding Runs ([016 research](../016-coding-agent/research.md), O43 and O44) |
 | Real HTTP, DNS and browser traffic | Stand-ins | The policy decisions are tested; nothing leaves the machine. The web reader's egress was also checked once against a real Chromium over CDP (not the browserless image) |
-| Column widths under MySQL strict mode (`Run.last_error` is `VARCHAR(256)`) | Emulated | SQLite does not enforce widths; the proofs check the length of what is stored and that a refused write cannot stop the `failed` transition |
+| Column widths under MySQL strict mode (`Run.last_error` is `VARCHAR(256)`) | Emulated, and compared with the server | SQLite does not enforce widths; the proofs check the length of what is stored and that a refused write cannot stop the `failed` transition. What a caller sends for an Assistant, a Run, a message, an Action or an upload is held to the widths by Core itself, whose limits a test compares with the columns that the migrations build on a MySQL server (INV-ARC-13, since 2026-12-30: until then the caller read a 500) |
 | Core's Rust extensions, the GPU training worker | Not run | Not built in this environment |
 | Private portal and governance repositories | Not read | AGENTS.md keeps the public and private boundary |
-| Shipped compose files, images and the running stack | Read, and rendered with `docker compose config` (2026-12-26) | No daemon and no GPU: what a published port or an image does when it runs was not observed, and the suite has no check that reads published ports |
+| Shipped compose files, images and the running stack | Checked as files; the stack was run outside the suite | The suite reads every compose file, generator and image file by itself: published ports, credentials, privileges, logins and the inference image's inputs (INV-ARC-05 to INV-ARC-08). It starts no container. Core, the sandbox and the billing side were run together in local development from 2026-12-27 on, which found GAP-238 to GAP-245; the training and inference images need a GPU and were not run |
 
 Core's own unit tests were run as a baseline in the same environment: 1404 passed, 11 failed, 9
 skipped; the 11 failures are tool-routing tests that need a compiled Rust extension missing
 there, unrelated to this work. With the extension built as CI builds it (`maturin build` in
-`apps/core/rust/fc_parser`) they pass: the last run, on 2026-12-13 after the empty-turn fix and
-its own unit tests, was 1697 passed, 9 skipped.
+`apps/core/rust/fc_parser`) they pass: 1697 passed and 9 skipped on 2026-12-13, after the empty-turn
+fix and its own unit tests; the last run, on 2026-12-30, was 2891 passed, 166 skipped and 11 expected
+failures in about 2 minutes.

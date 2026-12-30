@@ -7,8 +7,8 @@
 ## Summary
 
 Specify the Conversation bounded context as it exists on `dev` and make its rules executable:
-today 11 aggregate invariants on Thread and Scratchpad, proved by 30 test functions and guarded
-by 41 required mutants. At baseline four invariants were only partly kept or not kept at all; their 5
+today 14 aggregate invariants on Thread and Scratchpad, proved by 40 test functions and guarded
+by 52 required mutants. At baseline four invariants were only partly kept or not kept at all; their 5
 gaps became remediation tasks for the legacy `projectdavid-core` repository. Convergence,
 2026-12-11: the critical gap (GAP-01) was fixed in `apps/core` here at the maintainer's request,
 which made INV-CNV-02 enforced and added 3 required mutants. Convergence, 2026-12-12: the other
@@ -33,7 +33,9 @@ On 2026-12-26 a brownfield pass read the code again (`dev` at e0e16e4), describe
 artifacts had left out (the message, scratchpad and thread record routes, what deletion removes,
 the thread purge) and found four shortfalls, proposed as GAP-151, GAP-153, GAP-155 and GAP-156
 with INV-CNV-12 and INV-CNV-13; the work is Phase 13 of [tasks.md](tasks.md). All four
-were closed the same day, which makes 13 invariants.
+were closed the same day, which makes 13 invariants. On 2026-12-29 INV-CNV-14 followed (T041): a user's
+thread list holds the threads that the user owns, and those that the user takes part in only for a
+caller that asks for them.
 
 ## Technical Context
 
@@ -46,8 +48,9 @@ from `projectdavid_common` (`threads_schema.py`, `messages_schema.py`, `scratchp
 (`projectdavid_orm`); the suite uses one SQLite database per test bound to Core's
 `SessionLocal`, with `messages.sequence_no` assigned on insert as MySQL does
 
-**Testing**: pytest (`tests/invariants/test_conversation.py`, and `test_prompt_cache.py` for
-INV-CNV-10, against a stand-in for Redis), strict xfail for gaps, the
+**Testing**: pytest (`tests/invariants/test_conversation.py`, `test_erasure_content.py` for what is left
+of a thread after an erasure, `test_prompt_cache.py` for INV-CNV-10, against a stand-in for Redis, and
+`test_mysql_meetings.py` for two deletions that meet), strict xfail for gaps, the
 required kill list (`python mutation/run_kill_list.py --context conversation`)
 
 **Target Platform**: the Core API container
@@ -62,28 +65,29 @@ thread.
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; convergence tasks
 change `apps/core` only where the maintainer approves (T008, 2026-12-11); offline; no secrets in tests
 
-**Scale/Scope**: 2 aggregates (Thread with Message, Scratchpad), 13 invariants, 11 gaps (all closed)
+**Scale/Scope**: 2 aggregates (Thread with Message, Scratchpad), 14 invariants, 11 gaps (all closed)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v8.0.0, from dev at e0e16e4 (2026-12-26).*
+v8.3.0, from dev at 4607329 (2026-12-30).*
 
 | Principle | Today | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | foreign thread and message ids answer like missing ones (GAP-10, owned by [002](../002-identity-access/spec.md), closed 2026-12-12; a participant, who can see the thread, is told 403 on a change; M-IAM-29 to M-IAM-33 guard it). Closed: GAP-01 (critical), GAP-02 and GAP-151 (high), and GAP-154 (in 002) |
 | II Erasure fenced and durable | Passes | GAP-03 (high) closed 2026-12-12: every message that arrives over HTTP carries its caller's id; GAP-157 and GAP-159 (in 002) closed 2026-12-26 |
-| III Aggregates own their invariants | **Fails** | GAP-11, GAP-12 and GAP-89 closed: every accepted change of a thread is persisted and one message never stands for the conversation. GAP-153 closed: a deleted message leaves the history that models are sent. Open: the assistant message route drops fields it accepts (GAP-156) |
+| III Aggregates own their invariants | Passes | GAP-11, GAP-12 and GAP-89 closed: every accepted change of a thread is persisted and one message never stands for the conversation. GAP-153 closed: a deleted message leaves the history that models are sent. GAP-156 closed: a route that writes a message stores every field it accepts, or refuses the request (INV-CNV-13) |
 | IV Evidence append-only and verifiable | Not applicable | the context keeps no evidence records |
 | V Secrets never leave, errors say nothing | Passes | no secret is handled; a thread update logs the names of the changed fields and none of their values |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
-| VII One published language | Passes, one point | schemas come from `projectdavid_common`; `MessageCreate` allows list content that the store cannot keep (task T037) |
-| VIII Invariants are executable | Passes | 13 of 13 catalogued invariants proved, 48 required mutants |
+| VII One published language | Passes | schemas come from `projectdavid_common`; content that is not text, which the store cannot keep, is refused with 422 on every message route (T037) |
+| VIII Invariants are executable | Passes | 14 of 14 catalogued invariants proved, 52 required mutants |
 | IX to XI | Not applicable | no untrusted code, agent loop or tool authority in this context |
+| XII What a caller sizes is bounded | Passes | the work of one thread does not grow with the messages of all others (INV-CNV-12); a scratchpad has limits of size and count and a lifetime (FR-016) |
 
 The baseline may fail principles I to III here because it describes existing behaviour; each
-failure is a gap with a task in [tasks.md](tasks.md). The failures of 2026-12-26 are tasks of
-Phase 13.
+failure is a gap with a task in [tasks.md](tasks.md). The failures of 2026-12-26 were tasks of
+Phase 13 and are closed.
 
 ## Project Structure
 

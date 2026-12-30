@@ -162,3 +162,12 @@ accounting mutants killed; no gap open.
 ## GPT-OSS reasoning envelopes (2026-12-29)
 
 - [X] T043 HIGH [US4] GAP-245: a GPT-OSS reply showed the model's reasoning as its own text: Bedrock may wrap each piece of the reasoning in an envelope of its own, one after another, and `ReasoningPrefix` read only the first. It reads every envelope that stands before the answer; a tag quoted in the answer stays as written. Restate INV-INF-09, prove it in `tests/invariants/test_openai_compat.py` and `test_coding_reply_ends.py` (1 new test function each, both of which fail on the code before the change) and in Core's `tests/unit/test_bedrock_gpt_oss_stream.py`, and require M-INF09-61 and M-INF09-62 [done 2026-12-29: `clients/bedrock_gpt_oss_stream.py`]
+
+## The keys that protect stored secrets (2026-12-30)
+
+- [X] T044 MEDIUM [US3] Put the replacement of the two keys into the specification: it was built outside Spec Kit
+  (`cli/rotate_credential_keys.py`, retired keys in `services/credential_service.py` and
+  `services/provider_key_service.py`), and this spec still called it out of scope. FR-037 and INV-INF-31, proved
+  in `tests/invariants/test_credentials.py` (3 test functions, one of them new: a row that no key reads is left and
+  named, and a setting that holds no key stops the command before a row is touched), M-INF31-01 to M-INF31-08 in
+  `mutation/kill_list_upkeep.yaml` [done 2026-12-30]

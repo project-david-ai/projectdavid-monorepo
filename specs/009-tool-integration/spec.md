@@ -7,7 +7,8 @@
 **Status**: Baseline (reverse-engineered from the existing code; not a new feature). Extended on
 2026-12-26 from `dev` at e0e16e4: the platform tool invocation ledger and its billing hooks, the
 outcomes and limits of a web read, the retrieval budgets of a research tree and the life of an MCP
-registration. Requirements that the code does not yet keep say so and name their task.
+registration. What the code did not keep then is closed since ([tasks.md](tasks.md), Phase 13). Extended on
+2026-12-29 with a second search provider (FR-021), and compared with `dev` at 4607329a on 2026-12-30.
 
 **Input**: The Tool integration bounded context of the platform baseline
 ([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
@@ -17,7 +18,7 @@ Tool integration is the anti-corruption layer between tenants, models and the ne
 the outbound network policy (which addresses and origins the platform may reach), tenants' MCP
 server registrations, and the pinned connections the platform opens to them; Run execution
 ([005](../005-run-execution/spec.md)) drives model-directed web reads through it. Its rules are
-the invariants `INV-TOL-01` to `INV-TOL-16` and the process invariant `PI-06` in
+the invariants `INV-TOL-01` to `INV-TOL-17` and the process invariant `PI-06` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_tooling.py`, and INV-TOL-06 and INV-TOL-07 in `test_coding_outside.py`. Where the code
 does not keep a rule, the rule still stands and the shortfall is a registered gap.
@@ -256,10 +257,12 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   of a Run that only waits for its caller would lose what the server keeps for it.
 - Real network traffic, the headless browser and DNS are replaced by stand-ins in the suite.
 - A page's scripts can grow its document far beyond what was fetched. The conversion to text, the search
-  in the cached text and the read of an MCP result run in the one process and event loop that serve every
-  tenant, and are not bounded (from dev at e0e16e4: T024 to T026).
-- An owner who disables a registration that an Assistant uses: the Assistant's Runs fail before they
-  start and stay `queued` until the purge of stuck Runs removes them (from dev at e0e16e4: T027).
+  in the cached text and the read of an MCP result run in the one process that serves every tenant, so each
+  has a bound and none runs on the event loop (INV-TOL-10, INV-TOL-11; GAP-192 to GAP-194 closed).
+- An owner who disables a registration that an Assistant uses: the Assistant's Runs go on without its tools
+  (INV-TOL-12; GAP-195 closed).
+- A deployment that chose Brave Search and whose key was revoked, whose plan is spent or whose counter cannot
+  be reached: the metasearch service answers each search, and the log says why without the words (FR-021).
 - A scroll or a page search outside research has no search-first rule; three scrolls of one address are
   the limit within one call of the engine (the counts are kept in memory).
 - Only `file_search` is metered. The HTTP search route of a vector store is a different path and is not.
@@ -388,8 +391,8 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 18 invariants of this context (17 aggregate, 1 process) are proved by at least one test
-  (49 test functions); checked by `test_registry.py`.
-- **SC-002**: All 87 required tooling mutants are killed; checked by
+  (50 test functions); checked by `test_registry.py`.
+- **SC-002**: All 89 required tooling mutants are killed; checked by
   `python mutation/run_kill_list.py --context tooling`.
 - **SC-003**: After remediation, GAP-04 (critical) is closed and detected by its strict expected
   failure turning into an unexpected pass, and the web reader has its own required mutants.
@@ -398,9 +401,10 @@ Full model: [data-model.md](data-model.md).
   `outbound_network_policy` (constitution principle VI).
 - **SC-005** (from dev at e0e16e4): With billing on, the billing matrix, the refusal for want of credit,
   the administrator-only read and the default-off behaviour pass in Core's unit tests, and no attempt
-  stays pending longer than the reconciliation interval (the second part not met: T022, T023).
+  stays pending longer than the reconciliation interval once its Run or Action has ended (the second part met
+  since 2026-12-26: INV-TOL-08, INV-TOL-09).
 - **SC-006**: No single page read, page search or MCP result can hold the event loop of the API for longer
-  than a stated bound (not met: T024 to T026).
+  than a stated bound (met since 2026-12-26: INV-TOL-10, INV-TOL-11).
 
 ## Assumptions
 

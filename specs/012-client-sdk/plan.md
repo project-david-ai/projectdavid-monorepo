@@ -1,6 +1,6 @@
 # Implementation Plan: Client SDK (published language consumer)
 
-**Branch**: `012-client-sdk` | **Date**: 2026-12-10, updated 2026-12-26 | **Spec**: [spec.md](spec.md)
+**Branch**: `012-client-sdk` | **Date**: 2026-12-10, updated 2026-12-30 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `/specs/012-client-sdk/spec.md`
 
@@ -11,6 +11,10 @@ invariant PI-11, proved by 3 test functions (20 cases) and guarded by 10 require
 monitor did not recognise the published statuses until GAP-09 (high) was closed by a convergence
 task in `packages/sdk` (2026-12-12), so PI-11 is enforced. The shared method is recorded in
 [001 research](../001-platform-baseline/research.md).
+
+Three aggregate invariants followed: the settings of the command-line client (INV-SDK-01, 2026-12-23), what a
+published package asks for (INV-SDK-02, 2026-12-26) and that a reply's words are never an event (INV-SDK-03,
+2026-12-29). The context has 4 invariants, 14 test functions (39 cases) and 22 required mutants.
 
 ## Technical Context
 
@@ -34,18 +38,19 @@ strict expected failure
 
 **Project Type**: client library
 
-**Performance Goals**: the context's tests in seconds; its 10 mutants in about 10 seconds
+**Performance Goals**: the context's tests in seconds; its then 10 mutants in about 10 seconds
+(2026-12-12)
 
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; the convergence task
 changes `packages/sdk` on the maintainer's request to close every gap (2026-12-12); offline
 
-**Scale/Scope**: 3 aggregates (RunMonitor, CommandLineClient, PublishedPackage), 1 process and
-2 aggregate invariants, 3 gaps (closed), 1 convergence task of 2026-12-26 (done)
+**Scale/Scope**: 4 aggregates (RunMonitor, CommandLineClient, PublishedPackage, EventStream), 1 process
+and 3 aggregate invariants, 3 gaps (closed)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v8.0.0.*
+v8.0.0, and v8.3.0 on 2026-12-30.*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -56,7 +61,7 @@ v8.0.0.*
 | V Secrets never leave, errors say nothing | Passes | the command sends its user's key to the platform that its user named (INV-SDK-01, GAP-108 closed on 2026-12-23) |
 | VI Outbound access policy-gated | Not applicable | |
 | VII One published language | Passes | the monitor compares the strings the server publishes, taken from the values of `StatusEnum` (GAP-09 closed) |
-| VIII Invariants are executable | Passes | 3 of 3 invariants proved, 19 required mutants |
+| VIII Invariants are executable | Passes | 4 of 4 invariants proved, 22 required mutants |
 
 The baseline failed principle VII here because it described existing behaviour (the monitor
 compared against tuples instead of the published strings); the failure was GAP-09, closed by task
@@ -88,6 +93,8 @@ packages/sdk/src/projectdavid/utils/run_monitor.py   # HttpRunMonitor (the GAP-0
 packages/sdk/tests/unit/test_run_monitor.py          # 24 unit tests of the monitor
 packages/sdk/src/projectdavid_code/__init__.py       # the start of projectdavid-code (INV-SDK-01)
 packages/sdk/tests/unit/test_code_cli.py             # the command as pip installs it, among its other tests
+packages/sdk/src/projectdavid/events.py              # the typed events (INV-SDK-03)
+packages/sdk/src/projectdavid/clients/               # one client for each group of Core's routes, memories_client.py the newest
 packages/common/src/projectdavid_common/schemas/enums.py   # StatusEnum, the published values
 tests/invariants/test_sdk.py             # the proofs
 tests/invariants/test_coding_cli.py      # the proofs of INV-SDK-01

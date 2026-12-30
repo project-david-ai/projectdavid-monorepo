@@ -49,7 +49,10 @@ its own, written with the standard library (research D54)
 
 **Storage**: no table and no column in phases 1 to 2b; phase 2c adds two tables of the context
 `coding`, `coding_git_links` and `coding_workspace_repositories`, defined in the ORM package
-(`projectdavid_orm/coding_git.py`) with Core's migration `b823c6d0a89a` (research D52). The route writes inference usage attempts that exist. A
+(`projectdavid_orm/coding_git.py`) with Core's migration `b823c6d0a89a` (research D52). Billed sandbox time
+adds `sandbox_billing_sessions` (migration `f7b2c4d9e1a3`) and access that is taken away
+`coding_credential_revocations` (migration `c4f8a2d19e05`), both defined in Core, so that neither needs a
+release of the ORM package. The route writes inference usage attempts that exist. A
 workspace is a directory tree of the sandbox service (tree, baseline, undo history, metadata); a
 session is sandbox state; their record is execution ledger events; a summary is a thread message.
 The proxy's record is log lines and the session's closing event. The managed model registry (code,
@@ -304,13 +307,21 @@ there is no amendment. Nothing is added to what a Run may do, is recorded or is 
 the switch a coding Run makes one model call less (III, X). `CODING_REVIEW` keeps a default, which is now off.
 INV-COD-55 is restated with its test and required mutant (VIII).*
 
+*Re-checked on 2026-12-30 for access that is taken away (tasks T253 and T254) against v8.2.0, and it passes: the
+record is written in the transaction of the change that it follows (III); it names an owner by a hash and holds no
+credential, no token and no reason in a proxy's own words (V); an erasure waits for it as it waits for the
+account's other work, and deletes it (II); and what one pass does is bounded (XII). That an erasure waits for the
+proxies' confirmation, and that access which is taken away is told until it is confirmed, were no part of the
+constitution: principles II and V say so since v8.3.0, which the same pull request carries. INV-COD-59 is
+catalogued under the new aggregate CredentialRevocation (VIII).*
+
 | Principle | Status of the design | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | the route bills and admits the key's owner only and keeps no state; with the `local` source it serves a fine-tuned model only to its owner, an owner check that the Run path gains too (PG-02, INV-TRN-03); a workspace belongs to its thread's owner and its routes answer a foreign thread like a missing one; a session mounts one workspace and, with network on, one socket of its own; coding frames go only to the stream of the request that drives the Run; in 2c, a link and a binding answer another owner like missing ones, and a binding needs the owner's own linked account to read the repository (INV-IAM-10, INV-INF-08, INV-INF-13, INV-TRN-03, INV-COD-03, INV-COD-04, INV-COD-14, INV-COD-18, INV-COD-22) |
-| II Erasure fenced and durable | Passes | the key check and the attempt's reservation and claim refuse an erased owner (research E6); every coding call is admitted through Core, which applies the fence; workspaces join the erasure's later deletion step; in 2c, erasure closes the owner's git sockets, which revokes their tokens, and deletes the link and the bindings in its later step (INV-COD-04, INV-COD-22, INV-COD-23, PI-16) |
+| II Erasure fenced and durable | Passes | the key check and the attempt's reservation and claim refuse an erased owner (research E6); every coding call is admitted through Core, which applies the fence; workspaces join the erasure's later deletion step; in 2c, erasure closes the owner's git sockets, which revokes their tokens, and deletes the link and the bindings in its later step; that step deletes nothing before both proxies have confirmed what was taken away (INV-COD-04, INV-COD-22, INV-COD-23, INV-COD-59, PI-16) |
 | III Aggregates own their invariants | Passes | usage only through the inference usage service; Run and Action statuses only through their services; workspaces only through their service; the `condensation` key of a message's metadata is reserved for the engine (INV-INF-09, INV-COD-13) |
 | IV Evidence append-only and verifiable | Passes | session and condensation events name identities, sizes and digests and never content; a summary is trusted only when its digest matches its event; the proxy's log lines hold no path, query or body; the coding frames of the stream are never stored, so the record stays what INV-COD-10 allows; in 2c, a push's event holds commit ids and sizes, never a name, a message or a token (INV-COD-10, INV-COD-13, INV-COD-17, INV-COD-18, INV-COD-24) |
-| V Secrets never leave, errors say nothing | Passes (the owner's network credentials since v6.0.0, step 5) | fixed OpenAI-shaped texts, no provider text, no content or key in logs; a session gets no platform credential, and the proxy refuses credentials from the guest and adds none of its own; in 2c, the app's key stays in the API and the token minted for a session goes only to the git proxy, is never stored or logged and is revoked at close; since T047 an owner's network credential is encrypted, write-only and released only to the egress proxy of the owner's session, which holds it in memory and adds it to requests for its host (INV-INF-10, INV-INF-11, INV-COD-02, INV-COD-16, INV-COD-23, INV-COD-29, INV-COD-30) |
+| V Secrets never leave, errors say nothing | Passes (the owner's network credentials since v6.0.0, step 5) | fixed OpenAI-shaped texts, no provider text, no content or key in logs; a session gets no platform credential, and the proxy refuses credentials from the guest and adds none of its own; in 2c, the app's key stays in the API and the token minted for a session goes only to the git proxy, is never stored or logged and is revoked at close; since T047 an owner's network credential is encrypted, write-only and released only to the egress proxy of the owner's session, which holds it in memory and adds it to requests for its host; what is taken away is on record until the proxy that holds it confirms (INV-INF-10, INV-INF-11, INV-COD-02, INV-COD-16, INV-COD-23, INV-COD-29, INV-COD-30, INV-COD-59) |
 | VI Outbound access policy-gated | Passes (2b since v3.0.0, step 2; 2c since v4.0.0, step 3; private origins since v5.0.0, step 4) | the route's only outbound call is the managed transport to the operator's configured endpoint; in 2a a session has no network (INV-COD-02); in 2b a session's requests go through the egress proxy, which applies this principle's policy to every address and pins it, and refuses every private address but those of the operator's private origins, each inside the networks that the operator listed for that exact origin, never for an owner's name (INV-COD-15, research D17, D79, task T058); in 2c the git proxy's requests go only to the git host, over HTTPS, and each passes the policy too (INV-COD-20) |
 | VII One published language | Passes | no Run status is added; the route translates finish reasons at its edge; `context_exhausted` joins the harness's reason codes; the four coding frames are new stream types that the SDK maps to typed events, and an older SDK skips them (INV-COD-13, INV-COD-18) |
 | VIII Invariants are executable | Passes as a plan | every proposed rule names its test and its required mutant (contracts/proposed-invariants.md); each is catalogued by the phase that builds it (tasks.md) |
@@ -467,6 +478,11 @@ both); the time of a session is metered, not its processor time, because the san
 the session while it lives; only coding sessions are metered, not the one-off executions of imports,
 clones and exports, the code interpreter or the computer shell.
 
+Since version 8.3.0 (2026-12-30) principle II makes the erasure wait until every place outside the database
+that holds the account's access has confirmed that it dropped it, and principle V keeps access that is taken
+away on record until then. Tasks T253 and T254 are where that holds in this context: the egress proxy for the
+owner's network credentials and the git proxy for the tokens of the owner's sessions.
+
 ## Phases and pull requests
 
 Each phase is one pull request into `dev` (phase 2 is three: 2a, 2b and 2c), with every check
@@ -503,6 +519,7 @@ green, never merged by its author.
 | Later | `feat(core)`: the platform runs no test before a coding Run ends (built on 2026-12-26; tasks T233 to T235) | the look at what was changed, which runs nothing of the project; the one reading of the change; the line that names files a download leaves out; the model told to run the tests near its change itself and to say what it ran | INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and INV-COD-55 restated; GAP-97 accepted as open; principle X is weakened (v8.0.0) | T228 to T232 |
 | Later | `feat(core)`: a coding Run's change is read only where the operator switches that on (built on 2026-12-26; task T236) | `CODING_REVIEW` off by default; without it no reading, and no leftover file named to the model | INV-COD-55 restated; no constitution change | T233 to T235 |
 | Later | `feat(core)`, `feat(platform)`: billed sandbox time (built on 2026-12-29; tasks T242 to T250) | a switch, off by default, that holds each coding session's time with the operator's billing service before it starts, closes the session when the held time ends and settles it for what it used: a record of each billed session, the bridge to the billing service, the routes the sandbox service asks, the list it answers, the reconciliation that finishes what was left open, the refusal of a sandbox image from before, and `provision-billing --sandbox-time` for local development | INV-COD-56, INV-COD-57 and INV-COD-58; principles IV and IX gain requirements (v8.2.0) | T017 to T029 |
+| Later | `feat(core)`: access that is taken away reaches the proxy that holds it (built on 2026-12-29 outside Spec Kit, completed on 2026-12-30; tasks T253 and T254) | the record that a replaced or deleted credential or link and an erasure leave in their own transaction, the program that repeats it until the proxy confirms, the erasure that waits for it, and the end of a record: a day after its confirmation, and with the account | INV-COD-59, INV-COD-23 and INV-COD-29 restated, GAP-246 and GAP-247 closed; principles II and V gain requirements (v8.3.0) | T047, T061 to T071 |
 
 ## Project Structure
 
@@ -513,7 +530,7 @@ specs/016-coding-agent/
 ├── spec.md                        # what the coding agent promises, by phase
 ├── plan.md                        # this file
 ├── research.md                    # facts with commands, outside facts, decisions, maintainer items, risks
-├── data-model.md                  # CodingWorkspace, WorkspaceSession, ContextCondensation, value objects, states
+├── data-model.md                  # the aggregates (workspace, session, condensation, git link, network credential, withdrawn access, billed session), value objects, states, tables
 ├── quickstart.md                  # how each phase will be used and checked
 ├── contracts/
 │   ├── chat-completions.md        # phase 1: the route
@@ -536,10 +553,10 @@ specs/016-coding-agent/
 │   └── mutation-kill-list-check.md # the mutants of the check of a Run's work
 ├── checklists/
 │   └── requirements.md            # spec quality checklist
-└── tasks.md                       # phase 0 (the design), the built phases and the convergence of 2026-12-26
+└── tasks.md                       # phase 0 (the design), the built phases and the convergences since 2026-12-26
 ```
 
-### Source Code (repository root; as built, from `dev` at `e0e16e4`)
+### Source Code (repository root; as built, from `dev` at `e0e16e4`, with the files of T242 to T254)
 
 ```text
 apps/core/src/api/entities_api/
@@ -613,6 +630,15 @@ apps/core/src/api/sandbox/services/coding/egress.py  # 2b: the sandbox service's
 apps/core/src/api/entities_api/services/coding_egress.py  # T059: Core opens, keeps and closes an attempt's egress socket on the proxy's control socket for Core; T047: and hands it the credentials, and tells it to forget
 apps/core/src/api/entities_api/services/coding_credentials.py  # T047: the owner's network credentials: storage, the routes' service, the entries of a session, forgetting
 apps/core/src/api/entities_api/routers/coding_credentials_router.py  # T047: PUT, GET, DELETE /v1/coding/network-credentials[/{host}]
+apps/core/src/api/entities_api/services/coding_revocations.py  # T253: the record of access that was taken away, its repeats, its end; coding_credentials.py, coding_git.py and account_erasure.py write it in the transaction of the change
+apps/core/src/api/entities_api/daemons/reconcile_coding_revocations.py  # T253: a program of the API's container, a pass every 15 seconds
+apps/core/migrations/versions/c4f8a2d19e05_coding_credential_revocations.py  # T253: its table
+apps/core/src/api/entities_api/services/sandbox_billing_service.py, sandbox_billing_lifecycle.py  # T242, T244: the record of a billed session, its admission and its one outcome
+apps/core/src/api/entities_api/clients/sandbox_billing_bridge.py  # T243: Core's calls to the billing service
+apps/core/src/api/entities_api/routers/sandbox_billing_router.py  # T244: open, close and the record for an administrator
+apps/core/src/api/entities_api/daemons/reconcile_sandbox_billing.py  # T246, T251: finishes what was left open, and an operator's close by hand
+apps/core/src/api/sandbox/services/coding/billing.py  # T245, T252: the hold before anything is launched, the report at the end, the list
+apps/core/migrations/versions/f7b2c4d9e1a3_sandbox_billing_sessions.py  # T242: its table
 apps/core/src/api/entities_api/services/coding_capabilities.py  # T085: what the caller's owner may declare and the limits, made of the rules that refuse a declaration
 apps/core/src/api/entities_api/routers/coding_capabilities_router.py  # T085: GET /v1/coding/capabilities
 apps/core/src/api/entities_api/services/account_erasure.py  # T086: the quarantine cancels the account's coding Runs (cancel_coding_runs)
@@ -665,6 +691,8 @@ tests/invariants/test_coding_progress.py     # T219, T220 (INV-COD-54)
 tests/invariants/test_coding_egress.py       # phase 2b
 tests/invariants/test_coding_credentials.py  # T047 (INV-COD-29, INV-COD-30 and the restated rules)
 tests/invariants/test_coding_egress_cache.py # T083 (INV-COD-31 and the restated rules)
+tests/invariants/test_coding_revocations.py  # T253, T254 (INV-COD-59)
+tests/invariants/test_sandbox_billing.py     # T242 to T252 (INV-COD-56 to INV-COD-58)
 apps/core/tests/sandbox_isolation/test_coding_sessions.py  # 2a: hostile probes inside a real coding session; 2b: network probes; 2c: git probes over a stand-in host
 apps/core/tests/sandbox_isolation/test_coding_check.py, test_coding_together.py  # T118, T120, T122, T233: the look and the groups inside a real coding session
 apps/core/tests/sandbox_isolation/coding_network.py       # 2b: the CI job `image`'s check with the real internet, and the measurement
@@ -700,6 +728,7 @@ layer over it, so that no client reaches Core in a way the SDK cannot.
 | A pack reader in the git proxy (phase 2c) | refusing forced updates needs the pushed commits' ancestry, which the pack shows, with one question to the host where the pack's chain of parents leaves it; it is bounded, and M19 records the alternative that needs none (research D54) |
 | A cache in the egress proxy's memory (T083) | the registries see every session at the platform's shared addresses, and each session of an owner fetches the same files again; the proxy is the one place that sees every download after it left the session and already has the owner gates, the bounds and the log; the cache is one owner's, bounded, off by default, holds no credential and writes nothing (research D91, R23) |
 | A secret that the egress proxy holds for an owner's host (T047) | a private registry needs a secret in the request, and the proxy is the one place that sees the request after it has left the session; the secret is the owner's, one header for one exact host, read-only by protocol (nothing is uploaded or pushed with it) and in the proxy's memory for the session's life, where the alternative, a secret in the session, would give it to everything that runs there (research D90, R22) |
+| A table and a program for what a proxy still has to be told (T253) | an owner who takes access away has to be able to rely on it, and a proxy can be away at that moment; a line in a log tells nobody, and a request cannot wait for a proxy to come back. The record outlasts a restart of either side, holds no secret, and is gone a day after it served |
 | A deployment CA that guests trust | without ending TLS the proxy cannot hold requests to downloads, refuse credentials or check `Host` (research D25); the CA is trusted by guests only and its key stays in the proxy (research R9) |
 | A second request header for keys | OpenAI clients send `Authorization: Bearer`; it is accepted on the two route groups only, through the one key check (research D5) |
 | OpenAI's vocabulary at the edge of the route | it is the client's protocol; inside, the attempt, its statuses and its accounting are Core's (research D3) |

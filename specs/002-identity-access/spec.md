@@ -13,7 +13,7 @@
 Identity and access owns users, their API keys and account erasure. It is upstream of every
 other context: it authenticates each request, resolves the owner every other rule is decided
 against, and holds the erasure quarantine that every admission path must honour. Its rules are
-the invariants `INV-IAM-01` to `INV-IAM-12` and the process invariants `PI-02` and `PI-18` in
+the invariants `INV-IAM-01` to `INV-IAM-17` and the process invariants `PI-02` and `PI-18` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_iam.py` (INV-IAM-10, the key of the OpenAI-compatible routes, in
 `tests/invariants/test_openai_compat.py`; PI-18, erasure and the inference calls still running,
@@ -26,6 +26,10 @@ does not keep a rule, the rule still stands and the shortfall is a registered ga
 same pass found behaviour that breaks a rule of this context, with a task for each in
 [tasks.md](tasks.md), Phase 13. GAP-150 (INV-IAM-13), GAP-154 (INV-IAM-14) and GAP-159
 (INV-IAM-16) are closed, and so are GAP-157 (INV-IAM-04) and GAP-158 (INV-IAM-15).
+
+**Updated 2026-12-30**: an erasure waits until the two proxies of the coding agent have confirmed that they
+dropped the account's access (scenario 7 of story 2, FR-021), and an account's own agents forget with it
+([020](../020-agent-memory/spec.md)); against `dev` at 4607329a, Phase 15 of [tasks.md](tasks.md).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -120,6 +124,11 @@ unknown_user"` and `python -m pytest test_inference_accounting.py test_openai_co
    after the share was removed, **When** the erasure is completed, **Then** it completes; the Run
    keeps its record, without the tool declarations and resources that it had copied from an
    assistant that goes (INV-IAM-13).
+7. **Given** a proxy that holds access of the account (a network credential, a cached answer, a
+   GitHub token) and is restarting or does not answer, **When** the erasure is completed, **Then** it
+   is refused (409), the receipt stays pending and nothing is deleted. Core repeats the request by
+   itself, less and less often but at least every 15 minutes, and a retry after the proxy confirmed
+   it completes the erasure (INV-COD-59 of [016](../016-coding-agent/spec.md); GAP-246 closed).
 
 ---
 
@@ -236,8 +245,8 @@ covers provisioning.
   operator closes it with `python -m src.api.entities_api.daemons.recover_inference_attempts`
   (a dry run unless `--confirmed-inactive`) after checking that it cannot run (PI-18, PI-04).
 - Erasure and the coding agent's git (016 phase 2c): the quarantine closes the git sockets of the
-  owner's coding sessions at once, which revokes their tokens, and the erasure's later step deletes
-  the owner's linked GitHub account and the repository bindings of their workspaces, before the
+  owner's coding sessions at once, which revokes their tokens, the erasure waits until the git proxy
+  has confirmed it (INV-COD-59), and its later step deletes the owner's linked GitHub account and the repository bindings of their workspaces, before the
   threads they point at. A link holds the account's id and login, never a token, so nothing else of
   the owner's GitHub account is kept (016: INV-COD-22, INV-COD-23).
 - Erasure and the coding agent's steering (016 T079): an owner under erasure sends a coding Run no
@@ -252,14 +261,13 @@ covers provisioning.
   owner's other cached keys, and an owner under erasure starts and follows no such Run, as with
   every request of such an owner (016: PI-21).
 - Erasure and the coding agent's network credentials (016 T047): the quarantine tells the egress
-  proxy to forget every network credential that it holds for the owner's live sessions (nothing
-  waits for it), an owner under erasure stores no new one (409, as with every write of such an
+  proxy to forget every network credential that it holds for the owner's live sessions, and the
+  erasure waits until it has confirmed that (INV-COD-59), an owner under erasure stores no new one (409, as with every write of such an
   owner), and the erasure's later step deletes the owner's credentials with the rest of their
   rows in the credentials table, so nothing of a secret that the owner chose outlives the
   account (016: INV-COD-29).
 - Erasure and the egress proxy's cache (016 T083): the same `forget` that drops an owner's network
-  credentials drops every answer that the proxy's cache kept for the owner (nothing waits for it),
-  so nothing that the owner's sessions downloaded outlives the account in the proxy's memory; the
+  credentials drops every answer that the proxy's cache kept for the owner, so nothing that the owner's sessions downloaded outlives the account in the proxy's memory; the
   cache is memory alone, so no later step of the erasure has anything of it to delete (016:
   INV-COD-31).
 - Core serves a call's usage record only to a key of its owner, and the quarantine revokes every
@@ -396,6 +404,11 @@ covers provisioning.
   each other by id alone; whether a user must consent to being named is open (naming one puts
   nothing in that user's thread list: [003](../003-conversation/spec.md), INV-CNV-14). Invariant:
   INV-IAM-14.
+- **FR-021** (access that lies outside the database, 2026-12-29): The transaction that puts an account
+  under quarantine MUST also record that each proxy which holds access of the account has to drop it, and
+  the request MUST be repeated until the proxy confirms it, also after a restart of Core. Erasure MUST
+  delete nothing before that, and MUST delete those records with the account. Invariant: INV-COD-59 of
+  [016](../016-coding-agent/spec.md) (GAP-246 and GAP-247 closed).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -424,10 +437,12 @@ Full model: [data-model.md](data-model.md).
   2026-12-23. The pass of 2026-12-26 raised GAP-150, GAP-154 and GAP-159, registered and closed
   the same day, as were GAP-157 and GAP-158; GAP-223 (old
   versions of files that were deleted before an erasure) stays open.
+  GAP-246 and GAP-247 (what an erasure does about the proxies) are gaps of 016, closed on 2026-12-29 and
+  2026-12-30.
 - **SC-004**: Zero admission paths accept an account under erasure (PI-02 together with PI-01,
   PI-03 and INV-LED-08 in the contexts that own them).
 - **SC-005**: Every erasure that began can be completed by retrying it once the account's own
-  work has ended.
+  work has ended and the proxies that held its access have answered.
 - **SC-006**: After a completed erasure, no tenant can read content that only the erased account
   wrote, but for the unattributable records of the edge case above.
 

@@ -23,7 +23,8 @@ a coding Run ends (up to 8.0.0). The maintainer's decisions M1 to M24 are in
 [research.md](research.md), section 7: all are decided (most on 2026-12-21, M23 and M24 on
 2026-12-23), but the model data of M8 is still to come in part. Phase 3 leaves ordinary Runs on the
 legacy truncation, as FR-030 asks (M11), and GitLab and Bitbucket are not served (M20). Billed sandbox time (user story 14, FR-115 to FR-118) was added on
-2026-12-29, at the maintainer's request.
+2026-12-29, at the maintainer's request. Since the same day access that an owner takes away is on record
+until the proxy that holds it confirms that it is gone (FR-119, tasks.md, phase 41).
 
 **Input**: The request to turn a coding-agent design, agreed in discussion, into a Spec Kit design.
 The design builds a coding agent on Core's own agent loop, harness ([014](../014-agent-harness/spec.md))
@@ -74,7 +75,7 @@ section 2):
 
 This context specifies the coding agent in four phases, the second in three pull requests (2a, 2b
 and 2c), and later phases. The design proposed the rules `INV-COD-01` to `INV-COD-24` for the new
-context `coding` (this spec; later tasks added `INV-COD-25` to `INV-COD-55`), `INV-INF-08` to
+context `coding` (this spec; later tasks added `INV-COD-25` to `INV-COD-59`), `INV-INF-08` to
 `INV-INF-14` for `accounting`
 ([007](../007-inference-accounting/spec.md)), `INV-IAM-10` for `identity`
 ([002](../002-identity-access/spec.md)), `INV-TRN-03` for `training`
@@ -446,6 +447,11 @@ and clones a repository through the stack's proxy while every probe of
    owner's credential, an operator's private origin, a request that asks something of a cache (a
    `Cache-Control`, a range or a condition), a `HEAD` and an answer that its host did not make fit
    to keep are all sent to the host, and nothing is kept for them (INV-COD-31).
+10. **Given** an owner who replaces or deletes a stored credential, or whose account's erasure begins,
+    while the proxy restarts or does not answer (tasks T253), **When** the proxy is back, **Then** Core
+    tells it again from the record that the change left, also after a restart of Core's own, until the
+    proxy confirms that no session holds the old value; the owner's call did not wait for this, and
+    the erasure deletes nothing before it (INV-COD-59).
 
 ---
 
@@ -645,6 +651,10 @@ the sandbox service, the logs, the ledger or the frames.
    finds the branch up to date; and **When** the owner asks for a pull request while another
    request opens one, or GitHub's answer to the opening is lost, **Then** Core answers the open
    pull request and never opens a second (INV-COD-21, INV-COD-24, INV-COD-25, tasks T082).
+10. **Given** an owner who deletes the link, or replaces it by a new one, while the git proxy is away
+    (tasks T253, T254), **When** the proxy answers again, **Then** Core has it close the sockets of the
+    owner's sessions, which revokes their tokens, and until then the closing stays on record
+    (INV-COD-59).
 
 ---
 
@@ -876,10 +886,13 @@ service's sessions with a double for Core.
   drops the old value at once, and the Run's next call hands it the new one or none. A call whose
   admission read the old row just before the change can hand the proxy the old value until the
   Run's next call (research R22).
+- The proxy is told again of a withdrawal that it had missed, after the owner stored a new credential
+  for the same host (T253): the record names the owner and the host, not one value, so the running
+  sessions lose the new one too, and the Run's next call hands it to the proxy again.
 - A host that a Run names in `credentials` has no stored credential, or its credential cannot be read
-  because the operator replaced the platform's credential key (T047): the session's requests to it
-  go without a credential and the log says so in a fixed text; the instruction block names a host
-  only when a row exists.
+  because the operator replaced the platform's credential key without keeping the old one as a retired
+  key (T047; INV-INF-31): the session's requests to it go without a credential and the log says so in a
+  fixed text; the instruction block names a host only when a row exists.
 - The operator sets `CODING_EGRESS_CREDENTIALS` to 0, withdraws the owner's permission or denies a
   host while a Run that names it works (T047): from the next call the proxy is handed no credential
   for it, and a declaration that names one is refused; what the owner stored stays and can be read
@@ -946,9 +959,11 @@ service's sessions with a double for Core.
   and the name that the session's git configuration uses; each new token's answer gives the current
   full name, to which the git proxy sends; if the app or the account has lost access, the session's
   git becomes unavailable.
-- The owner deletes their link, or loses access, during a session (phase 2c): Core closes the
-  session's git socket at once when the link goes, and at the next replacement of its token when
-  the access goes; the token is revoked and the next call closes the session with `git_changed`.
+- The owner deletes or replaces their link, or loses access, during a session (phase 2c): Core closes
+  the session's git socket at once when the link goes, and at the next replacement of its token when
+  the access goes; the token is revoked and the next call closes the session with `git_changed`. A git
+  proxy that could not be told is told again until it confirms (T253); the token expires within the
+  hour in any case.
 - A page asks for a push, for a key or for an address with the code in it (tasks T142, T143): the marks tell
   the model whose words these are; an address that it puts together is not opened; and a push and a call to
   a server wait for the owner in approve mode. In build mode a model that follows the page can still push to
@@ -1360,8 +1375,8 @@ Phase 2c (pushes from sessions; contract: contracts/git-push.md; proposed and bu
   minted by Core for one session or clone, narrowed to the bound repository and to reading or
   writing its contents, valid for at most an hour, minted after the linked account's access is
   checked, handed only to the git proxy, never stored or logged, replaced within 30 minutes and
-  revoked when its session closes; the app's key MUST stay in Core's API. Proposed invariant:
-  INV-COD-23.
+  revoked when its session closes, when the owner's link is replaced or deleted and when the owner's
+  erasure begins (FR-119); the app's key MUST stay in Core's API. Invariant: INV-COD-23.
 - **FR-046** (bounds and record): A session's git requests, connections, bytes, push size, pushes
   and time per request MUST be bounded by default; each git request MUST be logged without a path,
   a repository's or branch's name or a token; each push MUST be a `coding_push_finished` event of
@@ -1489,7 +1504,8 @@ Every phase:
   the tunnel's own host after every check of FR-025 and FR-026 has passed, dropping the session's
   own header of that name; it MUST add none to a refused request, a redirect's next host or another
   name, MUST log that a request carried one and never what it was, and MUST drop a credential at
-  once when its owner replaces or deletes it or is erased. The model MUST be told which hosts carry
+  once when its owner replaces or deletes it or is erased (FR-119 holds where it could not be told). The
+  model MUST be told which hosts carry
   the owner's credential and nothing else about it. The SDK MUST offer the owner's routes, and the
   CLI and its ACP mode MUST declare hosts and credentials, with no secret on a command line.
   Contract: contracts/network-credentials.md. Invariants: INV-COD-29, INV-COD-30; INV-COD-01,
@@ -1551,8 +1567,8 @@ Every phase:
   an erasure does not wait hours for a task that the owner can no longer see. A Run that cannot be
   cancelled, or that ended meanwhile, MUST stop neither the quarantine nor the others, and a failure
   MUST leave a fixed log line only. Erasure MUST still delete nothing until every Run of the account
-  has recorded its end and the sandbox has drained. Invariant: INV-COD-34; PI-02, PI-16 and PI-18
-  restated.
+  has recorded its end, the sandbox has drained and both proxies have confirmed what was taken away
+  (FR-119). Invariant: INV-COD-34; PI-02, PI-16 and PI-18 restated.
 - **FR-063** (the policy that the platform ships to the billing service; tasks T088, built on
   2026-12-21): The managed bridge policy that `pdavid provision-billing` writes MUST bound each
   managed model's completion at exactly Core's cap for it and its prompt at no less than the model's
@@ -1734,6 +1750,20 @@ Reasoning effort (reverse engineered from `dev` at `e0e16e4`; built by commit 42
   to an administrator's key only. Core states no price and holds no balance: the price and the wallet are the
   billing service's. Invariants INV-COD-56, INV-COD-57.
 
+Access that is taken away (built 2026-12-29, outside Spec Kit; written down and completed 2026-12-30):
+
+- **FR-119** (access that is taken away; tasks T253 and T254): Where an owner replaces or deletes a network
+  credential or a git link, or an account's erasure begins, Core MUST record in the same transaction what the
+  proxy that holds the access has to be told, MUST tell it at once, and MUST repeat it until the proxy confirms
+  it: after 15 seconds, then after twice as long each time, at most 15 minutes, also after a restart of Core or
+  of the proxy. While the feature is on, a proxy whose control socket is missing MUST NOT count as told. The
+  owner's call MUST NOT fail because the proxy is away. An erasure MUST delete nothing of the account before
+  everything on record for it is confirmed. A record MUST hold a hash of the owner, the host where one is meant,
+  times, a count and a fixed reason, and MUST NOT hold the owner's id, a credential or a token. It MUST be deleted
+  a day after its confirmation, and an erased account's with the erasure. Contracts:
+  contracts/network-credentials.md and contracts/git-push.md, section 6 of each. Invariant INV-COD-59; INV-COD-23
+  and INV-COD-29 restated.
+
 ### Key Entities *(include if feature involves data)*
 
 - **CodingWorkspace** (aggregate): the files of one thread's coding work: the tree that sessions
@@ -1753,6 +1783,10 @@ Reasoning effort (reverse engineered from `dev` at `e0e16e4`; built by commit 42
   `header`), the user name or header name that the kind uses and the secret, encrypted and never
   returned; at most one for an owner and a host, deleted with the account. It is a row of the
   platform's credentials table of kind `network`.
+- **CredentialRevocation** (aggregate, T253): what the egress proxy or the git proxy still has to be
+  told of access that its owner took away: the kind, a hash of the owner, the host where one is meant,
+  how often it was tried and when it is due next, and whether the proxy confirmed it; deleted a day
+  after that, and with the account.
 - **ContextCondensation** (aggregate): one recorded change to what a coding Run's model calls see:
   a mask boundary, or a summary that replaces the middle of the history.
 - **BilledSession** (aggregate, T242): the record of one coding session whose time the platform bills: its
@@ -1784,7 +1818,8 @@ Reasoning effort (reverse engineered from `dev` at `e0e16e4`; built by commit 42
   `training` context (base models, fine-tuned models and their deployments).
 
 Sandbox billing adds one table, the record of billed sessions, because the billing service reads it as its
-evidence (FR-116). Phases 1 to 2b add no table and no column: the workspace and the session are files and sandbox
+evidence (FR-116), and FR-119 adds one, the record of access that was taken away, because it has to outlast a
+restart. Phases 1 to 2b add no table and no column: the workspace and the session are files and sandbox
 state, their lease is the attempt, and their record is ledger events. The network credentials of
 T047 add none either: they are rows of the platform's credentials table, and the cache of T083 is
 memory alone. Phase 2c adds two tables, an
@@ -1995,6 +2030,11 @@ the sandbox service nor a client can change (research D52). Full model:
 - **SC-034** (FR-115 to FR-117): In a local stack with sandbox billing on, a coding Run's session is held before
   it starts and settled once for its time after it ends, a Run whose user has no credit starts no session, and
   no charge is larger than its hold.
+- **SC-035** (FR-119): Against Core's real services with a stand-in for each proxy that refuses, does not answer
+  or has no socket: a credential that is replaced or deleted, a link that is replaced or deleted and an erasure
+  each leave a record, and the proxy is told again until it confirms; the pauses double from 15 seconds to 15
+  minutes; the erasure deletes nothing until then and leaves no record behind; a confirmed record is gone after a
+  day, and a waiting one is never deleted.
 
 ## Assumptions
 

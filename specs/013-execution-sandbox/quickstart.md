@@ -7,9 +7,9 @@ invariant suite is in [001 quickstart](../001-platform-baseline/quickstart.md).
 
 ```bash
 cd tests/invariants
-python -m pytest test_sandbox.py                       # 142 passed, none expected to fail
+python -m pytest test_sandbox.py                       # 199 passed, none expected to fail
 python -m pytest test_registry.py                      # catalogue, tests, kill list and specs agree
-python mutation/run_kill_list.py --context sandbox     # 190 mutants (179 took about ten minutes)
+python mutation/run_kill_list.py --context sandbox     # 216 mutants (179 took about ten minutes)
 ```
 
 Run the kill list as an unprivileged user, as CI does: one mutant (M-SBX07-02) removes the step that
@@ -132,7 +132,8 @@ that produced it. Compare with [benchmarks.md](benchmarks.md) and redo the arith
 | The compose files that start the sandbox | `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml` and its packaged copy, the generator `apps/core/src/api/entities_api/cli/generate_docker_compose.py` |
 | The container's boundary check | `apps/core/tests/sandbox_isolation/container_boundary.py` |
 | Invariant proofs | `tests/invariants/test_sandbox.py` |
+| What a shell that ended with its server left behind | swept by the server (INV-SBX-07); its log says `Residual shell workspace sweep: removed=N failed=N` when there was anything |
 | Real-runtime probes | `apps/core/tests/sandbox_isolation/` |
 | Unit tests | `apps/core/tests/unit/test_sandbox_*.py` |
-| Required mutants | `tests/invariants/mutation/kill_list.yaml` (`M-SBX*`, `M-PI14-*`) |
+| Required mutants | `tests/invariants/mutation/kill_list*.yaml` (`M-SBX*`, `M-PI14-*`) |
 | Decisions and evidence | [research.md](research.md), [threat-model.md](threat-model.md), [control-inventory.md](control-inventory.md) |

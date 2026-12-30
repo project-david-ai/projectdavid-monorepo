@@ -1,6 +1,6 @@
 # Implementation Plan: Knowledge (files, vector stores, ingestion)
 
-**Branch**: `008-knowledge` | **Date**: 2026-12-10 | **Updated**: 2026-12-26 | **Spec**: [spec.md](spec.md)
+**Branch**: `008-knowledge` | **Date**: 2026-12-10 | **Updated**: 2026-12-30 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `/specs/008-knowledge/spec.md`
 
@@ -17,8 +17,10 @@ The shared method is recorded in [001 research](../001-platform-baseline/researc
 On 2026-12-26 the context was reverse-engineered again from `dev` at e0e16e4: a shadow inventory
 of vector content, metered vector storage, the billing of `file_search`, the text search path and
 the file storage backends had been built without a change here. They are described by FR-008 to
-FR-019. Ten shortfalls (GAP-180 to GAP-189, not yet catalogued) and the missing proofs are the
-tasks of Phase 6 in [tasks.md](tasks.md).
+FR-019. Its ten shortfalls (GAP-180 to GAP-189; GAP-181 belongs to
+[009](../009-tool-integration/spec.md)) and the missing proofs were the tasks of Phase 6 in
+[tasks.md](tasks.md) and are closed since 2026-12-27, with INV-KNW-06 to INV-KNW-22; a run of the whole
+stack added GAP-239 (T042). On 2026-12-29 a link that saves the file whatever its type followed (T043).
 
 ## Technical Context
 
@@ -50,8 +52,9 @@ daemon), the ingestion worker and the query encoder (private port 9011)
 
 **Project Type**: web service plus a library (the services package)
 
-**Performance Goals**: the context's tests in a few seconds; its 29 mutants in about a minute
-on 4 cores
+**Performance Goals**: the context's tests on SQLite in a few seconds, those on a MySQL server (56 of
+its 99 test functions) in a few minutes; its 103 mutants in some minutes on 4 cores, 27 of them on the
+server
 
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; the convergence tasks
 change `apps/core` and `packages/services` on the maintainer's request to close every gap
@@ -60,30 +63,31 @@ change `apps/core` and `packages/services` on the maintainer's request to close 
 storage billing (`VECTOR_STORAGE_BILLING_TRANSPORT`) are off by default
 
 **Scale/Scope**: 2 aggregates (File, VectorStore with VectorStoreFile), 1 value object (signed
-link), 20 invariants (18 aggregate, 2 process), 12 gaps (all closed). Ingestion is one
+link), 24 invariants (22 aggregate, 2 process), 13 gaps (all closed). Ingestion is one
 process that takes one document at a time for all owners; the query encoder runs one encoding at a
 time
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v8.0.0 (2026-12-26).*
+v8.3.0 (2026-12-30).*
 
 | Principle | Today | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | a foreign file id answers like a missing one on every read path (GAP-10 of [002](../002-identity-access/spec.md) and GAP-06, closed 2026-12-12); an administrator has no reach into an owner's vector store (GAP-185, closed 2026-12-26) and a chosen id says nothing about another tenant (GAP-188, closed 2026-12-27) |
-| II Erasure fenced and durable | **Fails** | store use and ingestion take the erasure fence, and erasure waits for ingestion to drain; but a failed source read, a user's own action during it or a dead worker leaves evidence that blocks erasure for good (GAP-180), and the purge daemon can drop a file's row and keep its bytes (GAP-182) |
+| II Erasure fenced and durable | Passes | store use and ingestion take the erasure fence, and erasure waits for ingestion to drain; only work that could still write keeps it waiting (INV-KNW-06, GAP-180 closed), and a purge removes a row only after every copy is confirmed absent where it was written (INV-KNW-07, GAP-182 closed) |
 | III Aggregates own their invariants | Passes | admission, visibility and publication are decided inside the store's ingestion services; a tool attempt's terminal state is final |
-| IV Evidence append-only and verifiable | Passes | inventory events and tool invocation attempts are written once and replayed (INV-KNW-19) |
-| V Secrets never leave, errors say nothing | **Fails** | GAP-07, GAP-14, GAP-16 and GAP-18 closed 2026-12-12; a download link's signature is written to the traces (GAP-184) |
+| IV Evidence append-only and verifiable | Passes | inventory events and tool invocation attempts are written once and replayed (INV-KNW-19); money held for a search ends settled or released (GAP-181, INV-TOL-08 and INV-TOL-09 of 009) |
+| V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-14, GAP-16 and GAP-18 closed 2026-12-12; a link's signature is in no log and no trace (INV-KNW-09, GAP-184 closed), and a link runs nothing on the platform's origin (INV-KNW-08, GAP-183 closed) |
 | VI Outbound access policy-gated | Not applicable | storage, vector database, encoder and billing bridges are operator-configured; no tenant or model chooses a destination |
 | VII One published language | Passes | GAP-14 closed: the services signer signs the payload Core verifies |
-| VIII Invariants are executable | Passes | 24 of 24 invariants proved, 95 required mutants (since 2026-12-27 FR-018 and FR-019 have theirs, INV-KNW-19 and INV-KNW-20, and FR-017's cost rule INV-KNW-22) |
+| VIII Invariants are executable | Passes | 24 of 24 invariants proved, 103 required mutants (since 2026-12-27 FR-018 and FR-019 have theirs, INV-KNW-19 and INV-KNW-20, and FR-017's cost rule INV-KNW-22) |
 | IX to XI (sandbox, agent execution, authority) | Passes | `file_search` searches only stores of the Run's owner that the Assistant names; a model supplies the query and its options (`top_k`, filters), never a store |
+| XII What a caller sizes is bounded | Passes | stores, files and bytes of one owner, the stores and encodings of one search, the time and memory of one document, and what a search or a raw upload reads (INV-KNW-11 to INV-KNW-13, INV-KNW-22; GAP-186 and GAP-187 closed) |
 
-No principle names two rules that this context needs: that money held for work is always settled
-or released (GAP-181), and that a download does not run a tenant's content on the platform's
-origin (GAP-183). See the 2026-12-26 report.
+The pass of 2026-12-26 found two rules that this context needs and no principle named: that money held
+for work is always settled or released, and that a download does not run a tenant's content on the
+platform's origin. Constitution v8.1.0 added both (principles IV and V).
 
 ## Project Structure
 
@@ -103,7 +107,7 @@ specs/008-knowledge/
 
 Research, the gap report and the quickstart are shared:
 [001-platform-baseline](../001-platform-baseline/). The operator notes of the inventory and the
-storage pilot are in `apps/core/docs/vector-storage-inventory.md`.
+storage billing are in `apps/core/docs/vector-storage-inventory.md`.
 
 ### Source Code (repository root)
 
@@ -117,7 +121,7 @@ apps/core/src/api/entities_api/
 ├── clients/platform_tool_billing_bridge.py
 ├── orchestration/mixins/file_search_mixin.py   # the tool, its admission and settlement
 ├── services/tool_invocation_service.py
-├── observability/tracing.py             # instruments every route (GAP-184)
+├── observability/tracing.py             # instruments every route but the download (INV-KNW-09)
 ├── daemons/purge_soft_deleted_files.py, purge_soft_deleted_vector_stores.py,
 │   purge_expired_files.py, reconcile_vector_storage_billing.py, reconcile_vector_inventory.py
 ├── utilities/samba_client.py            # storage only: its signer was deleted (GAP-14)

@@ -174,3 +174,35 @@ GAP-237; 112 test functions, 192 cases; 190 required mutants).
   memory and CPU caps as settings of the deployment, in every shipped compose file and the generator
   (INV-SBX-20; M-SBX20-01 to 04; research D18, with the measurements and the read-only filesystem
   evaluation) [done 2026-12-29]
+
+## What a shell leaves behind, and what the log says of it (2026-12-30)
+
+Found by comparing the spec with `dev` at 4607329a. The sweep of shells' directories was built on 2026-12-29
+outside Spec Kit.
+
+- [X] T058 MEDIUM [US2] Remove the directory of a computer shell that ended with its server, by a crash or a
+  restart, per FR-006: until then it stayed on the host until the account was erased (GAP-252, INV-SBX-07
+  restated). `services/run_workspaces.py::sweep_shell_workspaces`, `services/isolation/workspace.py::sweep_execution_dirs`
+  and the sweeper of `main.py`: at the start and then every minute, ten minutes after the directory's last
+  change, and only while nothing but coding sessions runs [built 2026-12-29; the rule, a test through the
+  service's own sweeper and the required mutants M-SBX07-12 to -16 added 2026-12-30]
+- [X] T059 LOW [US6] Keep the name of a file whose upload failed, and the words of the failure, out of the
+  sandbox's log: `services/shell_session.py` says that an upload failed, in which session, and the class of the
+  failure (GAP-251; 005, INV-RUN-11 restated; M-RUN11-28) [done 2026-12-30]
+
+## The service's caps by default, and what goes when memory runs out (2026-12-30)
+
+The maintainer asked that the two caps which T057 left off be on. Turning the memory cap on showed what
+the kernel did at it (research D18, measured with the released image).
+
+- [X] T060 MEDIUM [US2] Cap the sandbox service's memory and CPUs by default, per FR-023: the compose
+  files and the generator name 8 GB and 2 CPUs, and `start_orchestration.py::_cap_sandbox_service`
+  gives half of the machine's memory and three quarters of its CPUs where `.env` sets none
+  (INV-SBX-20 restated; M-SBX20-03 re-anchored, M-SBX20-05 to -08; the platform's `docs/UPDATING.md`
+  and [migration-plan.md](migration-plan.md) section 14) [done 2026-12-30]
+- [X] T061 MEDIUM [US2] End runs and not the service where memory runs out (GAP-255):
+  `isolation/gvisor.py` starts the processes that hold a run ahead of the service in the kernel's
+  order, `isolation/watchdog.py::put_in_order` keeps the run that holds the most of its limit in
+  front, and `docker/sandbox/supervisord.conf` starts the service again without end (INV-SBX-20
+  restated; M-SBX20-09 to -13; `test_what_a_run_holds_decides_when_the_kernel_ends_it` against the
+  real runtime) [done 2026-12-30]

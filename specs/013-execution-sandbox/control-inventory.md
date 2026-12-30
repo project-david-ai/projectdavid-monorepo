@@ -52,6 +52,9 @@ refused unless the operator states the acknowledgement, which is how GAP-21 to G
 | C34 | CPU time, processes, file size, open files | runtime | No (named at start-up) | Yes (rlimits, defaults set) | Yes (rlimits, defaults set) | INV-SBX-05 |
 | C35 | Hardened default limits for every runtime | policy | Yes | Yes | Yes | INV-SBX-05; GAP-24 closed |
 | C36 | A limit the runtime cannot enforce itself is named at start-up | service | Yes | Yes | Yes | INV-SBX-05 |
+| C37 | A limit ends an execution and each command of a shell whatever its client does and whatever it prints; a client that does not read delays neither | service | Yes | Yes | Yes | INV-SBX-14; GAP-202 to GAP-204 closed |
+| C38 | One owner holds a bounded share at once: 8 programs, 4 computer shells, 10 GiB of saved run workspaces, each a default that an operator may replace; another owner is served meanwhile | service | Yes | Yes | Yes | INV-SBX-16; GAP-206 closed |
+| C39 | The program that runs is the program that was sent | service | Yes | Yes | Yes | INV-SBX-13; GAP-201 closed |
 
 ## When it ends
 
@@ -61,10 +64,12 @@ refused unless the operator states the acknowledgement, which is how GAP-21 to G
 | C41 | The runtime's own state (bundle, container) is cleaned once, and not at all when nothing started | service and runtime | n/a | n/a | Yes | PI-14, INV-SBX-03 |
 | C42 | The one-off workspace is removed; a run's workspace is kept for its run | service | Yes | Yes | Yes | PI-14 |
 | C43 | A hostile tree is removed completely and nothing it links to is touched; a failed removal is reported, not swallowed | service | Yes | Yes | Yes | INV-SBX-07 |
-| C44 | The sweepers remove what a request could not; the erasure drain refuses while a workspace is left | service | Yes | Yes | Yes | INV-SBX-07 |
+| C44 | The sweepers remove what a request could not, and the directory of a computer shell that ended with its server, ten minutes after its last change; the erasure drain refuses while a workspace is left | service | Yes | Yes | Yes | INV-SBX-07; GAP-252 closed |
 | C45 | Only regular, non-link files are uploaded, as the owner | service | Yes | Yes | Yes | PI-14 |
 | C46 | The client is told in fixed words, and the socket is closed | service | Yes | Yes | Yes | PI-14 |
 | C47 | Detached background processes do not survive the execution | runtime | No (measured) | Killed after the idle timeout | Yes | threat-model R4 |
+| C48 | What is not returned is named to the client with its reason, at most 100 files are returned, and no log line names a file | service | Yes | Yes | Yes | INV-SBX-15, INV-RUN-11; GAP-205, GAP-251 closed |
+| C49 | An erasure's drain waits for the drained account's own work and for no other's; the model reads at most 30,000 characters of one output | service and Core | Yes | Yes | Yes | INV-SBX-12, INV-SBX-19; GAP-200 closed |
 
 ## For the operator
 
@@ -99,11 +104,15 @@ refused unless the operator states the acknowledgement, which is how GAP-21 to G
 | C74 | On a real engine, for the development compose file and the platform's: canary values stand in for every credential and only the sandbox's arrives; from the sandbox container nothing answers but its own network, while the same targets answer from the stack's network (the controls) | CI | `apps/core/tests/sandbox_isolation/container_boundary.py`, the job `image` |
 | C75 | The checks of C70 to C72 do not trust a list: every compose file and every generator of one that the repository ships is found by a search of the tree, and a file that those checks do not read may not define the sandbox service or its network, run the sandbox's image or put a service other than the API on that network | tooling | INV-SBX-11 (`test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone`), M-SBX11-10 to M-SBX11-12 |
 | C76 | A deployment that keeps a compose file of its own gets the change as an override file, the order, read-only checks that print names only, the rollback and the credentials to rotate; under constitution v1.7.0 the boundary is in place there only once those checks pass. The sandbox's doctor reports the boundary from inside the container (T032); an upgrade that checks it is planned (T031) | operator | [migration-plan.md](migration-plan.md), sections 9.2 to 9.5 (the override file's merge measured with Docker Compose 5.7.1) |
+| C77 | What the service takes of the host for all its runs together is bounded: at most 8,192 processes, half the CPU weight of another service, the first place before the kernel's out-of-memory killer, and memory and CPU caps, worked out from the machine unless the deployment sets them | tooling | INV-SBX-20 (`test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host`, `test_the_platform_caps_the_sandbox_service_by_the_machine`), M-SBX20-01 to M-SBX20-08; research D18 |
+| C79 | Where memory runs out, runs end and not the service: the processes that hold a run stand ahead of the service in the kernel's order, further ahead the more of its limit the run holds, and a service that ended is started again however often | service | INV-SBX-20 (`test_every_run_goes_before_the_service_where_memory_runs_out`, `test_the_run_that_holds_the_most_of_its_limit_goes_first`, `test_the_service_is_started_again_however_often_it_ends`), M-SBX20-09 to M-SBX20-13; `test_what_a_run_holds_decides_when_the_kernel_ends_it` against real gVisor; GAP-255 closed |
+| C78 | A browser watches a shell through the API's relay, with a viewer's ticket for one room, and sends it nothing; it never reaches the sandbox | service and Core | INV-SBX-18, M-SBX18-01 to M-SBX18-04 |
 
 ## Controls that are not provided
 
-The regex blocklist of the handler is not counted (research D10). Rate limiting, per-tenant
-quotas and abuse detection are application policies outside this context (threat-model R10). The
+The regex blocklist of the handler is not counted (research D10). What one owner holds at once is
+bounded (C38); rates, what an execution may cost and abuse detection are application policies outside
+this context (threat-model R10). The
 one credential of the sandbox container opens the API's internal sandbox routes only
 (INV-SBX-17); a deployment whose own compose file passes the admin key holds that one until it is
 replaced. The computer shell has no network at all rather than an allow-list

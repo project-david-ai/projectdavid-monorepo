@@ -23,7 +23,8 @@ credentials, so boto3 in the images needs no new code path.
 **Storage**: no table, column, migration or Redis key.
 
 **Testing**: the invariant suite (`test_workload_identity.py`, with the Docker records, `/proc`,
-STS, S3 and the purge socket stood in for; `kill_list_workload.yaml`); the IAM policy simulator
+STS, S3 and the purge socket stood in for: 25 functions; `kill_list_workload.yaml`: 53 required
+mutants); the IAM policy simulator
 (`permission_matrix.py`); a lab run of the host parts on a systemd host
 ([quickstart.md](quickstart.md)).
 
@@ -36,7 +37,10 @@ release publishes it).
 
 ## Constitution Check
 
-*Checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md) v8.0.0.*
+*Checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md) v8.0.0 when it
+was built, and again on 2026-12-30 against v8.3.0 at `dev` 4607329. That version took two of its
+requirements from here: a container gets the rights of its own work alone (V), and a release is held to
+the host's own checks where a deployment uses workload identities (the workflow section).*
 
 - **I. Tenant isolation**: passes. No route or query changes; the roles narrow what each process
   can reach beneath the platform.
@@ -51,7 +55,8 @@ release publishes it).
   container whatever opens the connection.
 - **VII. One published language**: passes; no API, frame or SDK type changes.
 - **VIII. Invariants are executable**: passes; seven invariants with proofs and required mutants.
-- **IX to XI**: unchanged.
+- **IX to XII**: not touched. What the broker reads from a caller is one line of bounded length, and
+  its sessions and requests have time limits of their own.
 - **Development workflow (controls in deployment configuration)**: the shipped Compose files and
   generators are **not** changed, on purpose: a local or sovereign deployment must not need AWS or
   a broker. The control is delivered as an overlay. A check finds every shipped Compose file and
@@ -98,7 +103,7 @@ readable through the Systems Manager managed policy.
 ## Project Structure
 
 ```text
-specs/019-workload-identity/        spec, plan, data model, tasks, quickstart, contracts
+specs/019-workload-identity/        spec, plan, data model, tasks, quickstart, contracts, checklist
 apps/core/deploy/workload-identity/ broker, preflight, guard rules, units, installer, overlays,
                                     checks, Terraform and runbook
 apps/core/src/api/entities_api/workload_identity/  the SDK's credential client and config

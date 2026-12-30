@@ -15,6 +15,9 @@ instructions sent only when given, the training clients and the package's requir
 
 **Updated**: 2026-12-29: the typed events take a reply's words as words (User Story 3, FR-004).
 
+**Updated**: 2026-12-30, compared with `dev` at 4607329a: what the package gained since 2026-12-28 (shared
+threads, an agent's memory, links that save a file) is under Assumptions.
+
 The `projectdavid` SDK is the main client of the platform. It conforms to the run status language
 that Run execution ([005](../005-run-execution/spec.md)) publishes; its `HttpRunMonitor` polls a
 run and calls back when the status changes, when a tool call is required and when the run ends.
@@ -301,6 +304,19 @@ Full model: [data-model.md](data-model.md).
   `medium`, `high`, `xhigh` or `max`, `projectdavid_common`'s `ReasoningEffort`); the server
   decides what a model supports. `runs.create_run` sends `instructions` only when the caller gives
   them. No status is added, and PI-11 is unchanged.
+- Shared threads (003 T041, 2026-12-28): `threads.list_threads` and `threads.list_thread_records` list the
+  threads that the user owns, as Core does since then (INV-CNV-14), and `include_shared=True` adds those that
+  others share with the user. The parameter is sent only when it is asked for, so nothing changes against an
+  older Core, whose list held both.
+- An agent's memory ([020](../020-agent-memory/spec.md), 2026-12-28): `threads.create_thread(end_user=...)` names
+  the end user whom a thread serves, in the thread's metadata, and refuses a name that differs from one in
+  `meta_data`. `client.memories` (`MemoriesClient`: `list_memories`, `delete_memory`, `delete_memories`) lets the
+  owner read and delete what agents saved; it writes nothing, and deleting everything has to be asked for by name
+  (`delete_all=True`). The `memory_status` frame arrives as `MemoryStatusEvent` (`state` is `saved`, `deleted` or
+  `off`, with the note or the reason). No status is added, and PI-11 is unchanged; an older SDK skips the frame.
+- Links that save a file (008 FR-021, 2026-12-29): `files.get_signed_url(as_attachment=True)` asks for a link that
+  saves the file whatever its type. The parameter is sent only when it is given, and a Core that does not know it
+  answers a link as before.
 - `client.datasets`, `client.training`, `client.registry`, `client.deployments` and the legacy
   `client.models` call the training application ([010](../010-training/spec.md)); no invariant of
   this context covers them.

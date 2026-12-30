@@ -100,3 +100,11 @@ are proposals that are not registered yet.
   text of a content frame, which no published Core needs (every one sends its own frames as themselves); INV-SDK-03,
   FR-004, `tests/invariants/test_sdk.py`, M-SDK03-01 to -03; three tests of the package that expected a status
   decoded from reply text now expect the text [done 2026-12-29]
+
+## Phase 12: What the package gained since 2026-12-28 (2026-12-30)
+
+- [X] T026 LOW Record three calls that reached the package with their features and stood in no document of this
+  spec: `include_shared` of the thread lists (003: T041), `end_user`, `client.memories` and `MemoryStatusEvent`
+  (020: T006) and `as_attachment` of a signed link (008: FR-021); no status added, so PI-11 is unchanged; their tests
+  are the package's own (`tests/unit/test_threads_client.py`, `tests/unit/test_memories_client.py` and
+  `tests/unit/test_files_client_signed_url.py`) [done 2026-12-30]

@@ -1,8 +1,9 @@
 # Vector inventory and storage billing
 
-Both are off by default. Nothing enrolls automatically, and production does not turn them on.
-Their tests are `tests/invariants/test_mysql_vector_*.py` (MySQL and an in-memory Qdrant), and the
-rules they prove are INV-KNW-19 to INV-KNW-22.
+Both are off by default, and no owner is enrolled automatically. `pdavid provision-billing` turns
+both on for a local stack that has a billing service. Their tests are
+`tests/invariants/test_mysql_vector_*.py` (MySQL and an in-memory Qdrant), and the rules they prove
+are INV-KNW-19 to INV-KNW-22.
 
 ## Settings
 

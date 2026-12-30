@@ -80,7 +80,7 @@ model. The same service answers the owner's usage reads (FR-029): the attempts t
 | Field | Meaning | Rule |
 |---|---|---|
 | `owner_id`, `provider`, `name` | owner-scoped key | foreign ids are not found (INV-INF-05) |
-| `fingerprint` | HMAC-SHA256 under `PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY` (32 bytes), bound to owner and provider | no valid key: registration fails closed (INV-INF-04); deduplicates an owner's identical secrets |
+| `fingerprint` | HMAC-SHA256 under `PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY` (32 bytes), bound to owner and provider | no valid key: registration fails closed (INV-INF-04); deduplicates an owner's identical secrets, also one whose fingerprint was made with a retired key (`PROJECT_DAVID_PROVIDER_KEY_HMAC_KEYS_PREVIOUS`, INV-INF-31) |
 | `credential_id` | the encrypted secret | released only by `resolve_for_inference` for an active key of the requested provider (PI-09) |
 | `revoked_at` | permanent revocation | fingerprint cleared, ciphertext retired, never revived (INV-INF-05) |
 
@@ -92,7 +92,10 @@ and no read model or listing carries the secret, the fingerprint or the credenti
 
 `owner_id`, `kind`, `encryption_version`, `encrypted_payload` (Fernet under
 `PROJECT_DAVID_CREDENTIAL_KEY`). Resolved only for its owner and kind; a wrong or missing key
-fails closed (INV-INF-06). MCP registrations also reference credentials
+fails closed (INV-INF-06). A payload under a retired key (`PROJECT_DAVID_CREDENTIAL_KEYS_PREVIOUS`) is still
+read, and every write uses the active key (INV-INF-31). `cli/rotate_credential_keys.py` writes each row under
+the active keys, in the order user, provider key, credential, after it has read the new payload back; it leaves
+revoked rows alone. MCP registrations also reference credentials
 ([009](../009-tool-integration/data-model.md)). The attempts, provider keys and credentials of a
 deleted account go with its row (`ON DELETE CASCADE`).
 

@@ -34,6 +34,9 @@ failure codes and the buffered reply, the event stream and the lists: stories 11
 FR-026). The same pass found behaviour that breaks these requirements or a rule. The proposed
 GAP-160 to GAP-169 are catalogued and closed since; the tasks are in [tasks.md](tasks.md), Phase 25.
 
+**Updated 2026-12-30**: what the log may hold of a run (story 10, FR-016) covers the names of a run's files
+and the lines of libraries as well (INV-RUN-11 restated, GAP-251 closed), against `dev` at 4607329a.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - One run at a time, on my own thread and assistant (Priority: P1)
@@ -400,6 +403,13 @@ conversation, and long after its owner has deleted it.
    calls it (INV-RUN-11).
 4. **Given** a model's server that refuses a request and quotes it, **Then** the log holds the status and the
    beginning of its answer, without the key, and no more (INV-RUN-11; T064).
+5. **Given** a file of a run that could not be stored, **Then** the log says that an upload failed, in which
+   session and what kind of failure it was, and neither what the file is called nor the failure's own words;
+   the reader of the run is told which file is missing (INV-RUN-11; INV-SBX-15 of
+   [013](../013-execution-sandbox/spec.md); GAP-251 closed 2026-12-30).
+6. **Given** an operator who asks for more than the API's usual log (`LOG_LEVEL=DEBUG`), **Then** the level stays
+   at INFO, since below it the libraries that carry requests write what they send and receive (INV-RUN-11;
+   INV-ARC-12 of [001](../001-platform-baseline/spec.md)).
 
 ### User Story 11 - A call of the client's own tool is handed back (Priority: P2)
 
@@ -608,9 +618,10 @@ invariant of this context covers the story.
   INV-RUN-10.
 - **FR-016** (what is said in a run is not in the log): No line of Core's log may hold what a run's model is
   sent or what it says, thinks, decides or calls, also where Core cannot read that, nor the commands and the code
-  that its tools run, what those print, or the ticket of their room, on whichever worker and whether the run is a
-  chat or a coding task. A line MUST name the run where it speaks of one, and MAY name the model, the tool, sizes
-  and what failed. The beginning of what a model's server says of its own failure MAY be written, without known
+  that its tools run, what those print, what their files are called, or the ticket of their room, on whichever
+  worker and whether the run is a chat or a coding task. No setting of an operator's may let through the lines
+  that a library writes below INFO, which hold requests and answers. A line MUST name the run where it speaks of
+  one, and MAY name the model, the tool, a file's id, sizes and what failed. The beginning of what a model's server says of its own failure MAY be written, without known
   secrets and without the key of the call; an error that Core raises MUST NOT carry it. Invariant: INV-RUN-11.
 - **FR-017** (a stop in order leaves no run behind): When the API is asked to stop, every run whose reply is still being
   written MUST end before the process does, as after its owner's cancel, whether its client watches it or not. The
@@ -720,11 +731,11 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 26 invariants of this context (21 aggregate, 5 process) are proved by at least
-  one test (121 test functions, some of them on a MySQL server); checked by
+- **SC-001**: All 27 invariants of this context (22 aggregate, 5 process) are proved by at least
+  one test (132 test functions, some of them on a MySQL server); checked by
   `test_registry.py`. PI-19 is partial: its proofs for coding runs pass and its proof for ordinary
   runs is the strict expected failure of GAP-53.
-- **SC-002**: All 274 required run mutants are killed; checked by
+- **SC-002**: All 295 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45 and M-RUN13-10.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
@@ -758,7 +769,8 @@ Full model: [data-model.md](data-model.md).
   INV-RUN-11, which is new; its regression tests and 27 required mutants guard it. GAP-132 (high: a stop of Core
   left every reply that was being written `in_progress`, and its thread refused the next run) was found by an
   independent reading and closed that day with INV-RUN-12, which is new; its regression tests and 5 required
-  mutants guard it.
+  mutants guard it. GAP-251 (low: the sandbox's log named a file whose upload failed) was found when the
+  specifications were compared with the code, and closed on 2026-12-30 with INV-RUN-11 restated.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).

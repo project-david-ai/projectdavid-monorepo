@@ -161,3 +161,10 @@ GAP-154, GAP-157, GAP-158 and GAP-159 registered and closed.
 ## Phase 14: Erasure on versioned buckets (2026-12-26)
 
 - [X] T041 HIGH [US3] GAP-223, INV-IAM-17: erasure keeps old versions of files on a versioned bucket unless STORAGE_S3_HARD_DELETE_VERSIONS is true or a purge service runs. [done 2026-12-27: an erasure removes every version of the files the account still has, unless the variable is `false`; a store with no listing of versions gets the plain deletion, and any other refusal answers 503; M-IAM-91 to M-IAM-94. Decided: other deletions still follow the variable, so a file deleted before the erasure keeps its versions until the bucket removes them (GAP-223, now medium, open)]
+
+## Phase 15: What lies outside the database (2026-12-30)
+
+From `dev` at 4607329a.
+
+- [X] T042 MEDIUM [US2] Make an erasure wait for the coding agent's two proxies, per FR-021: the quarantine records in its own transaction that the egress proxy and the git proxy must drop what they hold of the account, `erase_user` asks them once more and answers 409 while one has not confirmed it, and the records go with the account in the step that deletes the rest. Before, nothing waited for either proxy, and one that missed the message kept the access until the session ended. The rule, the repeats and the mutants are those of [016](../016-coding-agent/tasks.md) (T253, T254; INV-COD-59; GAP-246, GAP-247) [the wait done 2026-12-29, the deletion of the records 2026-12-30]
+- [X] T043 LOW [US2] Say in [data-model.md](data-model.md) that an erasure also removes what the account's agents remember ([020](../020-agent-memory/spec.md)) and the coding agent's network credentials; both were built with their features and missing in the table [done 2026-12-30]

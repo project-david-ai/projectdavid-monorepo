@@ -441,8 +441,8 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   orders and reads no error, per FR-027. [done 2026-12-27: INV-RUN-21, `test_run_execution.py`, M-RUN-50,
   M-RUN-51]
 
-**Checkpoint (2026-12-26)**: nothing of this phase is built. The catalogue has 17 invariants, 77 test
-functions and 210 required mutants for this context, and one open gap (GAP-53).
+**Checkpoint (2026-12-27)**: the phase is built. When it was written, on 2026-12-26, the catalogue had 17
+invariants, 77 test functions and 210 required mutants for this context, and one open gap (GAP-53).
 
 ## A managed Run's sampling values (2026-12-29)
 
@@ -469,3 +469,12 @@ functions and 210 required mutants for this context, and one open gap (GAP-53).
   until it shows what it is; INV-RUN-22, `test_run_completion.py`, `test_opening_brace_normalizer.py`,
   M-RUN22-01 to M-RUN22-10. Local DEV with a stand-in model: before, 1 of 9 checks passed; with the
   change, 9 of 9. No live model was asked]
+
+## The log, compared with the code again (2026-12-30)
+
+- [X] T098 LOW [US10] GAP-251: the sandbox's log named a file whose upload failed and gave the failure's own
+  words, and nothing said that the API's log has no level below INFO, where libraries write requests and
+  answers. INV-RUN-11 and FR-016 say both now. `apps/core/src/api/sandbox/services/shell_session.py` writes the
+  session and the class of the failure; `app.py::log_level` takes nothing lower than INFO (001: INV-ARC-12,
+  GAP-248). Proved by `test_a_shell_names_every_file_that_it_does_not_return` in `test_sandbox.py` and by
+  `test_process_start.py`; M-RUN11-28 (013 tasks T059) [done 2026-12-30]

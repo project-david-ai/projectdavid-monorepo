@@ -4,6 +4,9 @@
 
 **Created**: 2026-12-26
 
+**Updated**: 2026-12-30: read against the code on `dev` at 4607329; nothing below had to change. The
+script that retires a temporary firewall chain was repaired on 2026-12-29 ([tasks.md](tasks.md), T019).
+
 **Status**: Implemented; the cutover of a deployment is its operator's ([tasks.md](tasks.md), phase
 3). Everything here is inert until a host is given the Compose overlay, the broker and the
 firewall rules; local and self-hosted deployments are unchanged.

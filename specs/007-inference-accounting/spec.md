@@ -31,8 +31,9 @@ Messages API, as a third dialect under a prefix and a switch of its own (INV-INF
 managed models' hosts: why they matter, which models have one and what a request must look like to be
 served from it are in [contracts/prompt-caching.md](contracts/prompt-caching.md), and INV-INF-18 keeps
 the owners apart who share such a cache and counts what it served and stored. Since 2026-12-26 a
-managed call is held to buy nothing that its hold does not cover (INV-INF-26). Its rules
-are the invariants `INV-INF-01` to `INV-INF-29` and the process invariants `PI-03`,
+managed call is held to buy nothing that its hold does not cover (INV-INF-26), and since 2026-12-30 the
+operator can replace the keys that protect stored secrets without losing one (INV-INF-31). Its rules
+are the invariants `INV-INF-01` to `INV-INF-31` and the process invariants `PI-03`,
 `PI-04` and `PI-09` in [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py`,
 `tests/invariants/test_openai_compat.py`, `tests/invariants/test_managed_bridge_policy.py`,
@@ -46,7 +47,8 @@ keys, output budgets, the billing bridge and its local provisioning (FR-022 to F
 [contracts/models-keys-and-usage.md](contracts/models-keys-and-usage.md)). That reading found the code
 short of the rules at some edges, INV-INF-11 and INV-INF-16 among them; each shortfall is a task of
 [tasks.md](tasks.md), Phase 4, and is registered in the catalogue
-when it is closed (GAP-170, GAP-171, GAP-173 and GAP-174 so far).
+when it is closed (GAP-170, GAP-171, GAP-173, GAP-174, GAP-176, GAP-178 and GAP-179 so far; GAP-175 is
+T040, which waits for a measurement).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -150,6 +152,12 @@ encryption and fingerprint keys, the platform refuses to store secrets.
 5. **Given** a revoked key, or a key of another provider, **When** its secret is requested or it
    is named in usage lineage, **Then** nothing is released and the reservation conflicts
    (PI-09).
+6. **Given** secrets that are stored, **When** the operator replaces the key that encrypts them or the key
+   that fingerprints them and keeps the old one as retired, **Then** every stored secret still works, the
+   same provider key registered again is still recognised, and what is written from then on uses the new key
+   alone; **When** the operator runs the command that moves the rows, **Then** it changes nothing unless
+   told to, names the rows that it could not move, prints no key, secret or fingerprint, and says that the
+   old key can go only once no row needs it (INV-INF-31).
 
 ---
 
@@ -340,6 +348,9 @@ tests/unit/test_managed_billing_transport.py`.
   has expired: every managed call is refused and releases its hold (INV-INF-09).
 - A caller sends a different `api_key` with every request: Core keeps a bounded number of clients and
   closes those that it drops (INV-INF-19).
+- A stored credential that no configured key reads, for example one whose key was lost: the command that
+  moves the rows to a new key leaves it as it was, names its id and ends with a failure, so that the
+  operator does not take the change of keys for finished (INV-INF-31).
 - A request to a Kimi model that holds no image but more than 4,000,000 bytes of messages and tools is
   refused: the bound of the vision models applies to all that they are sent (FR-031).
 
@@ -577,6 +588,15 @@ that it is not met, the task it names closes the difference.
   The completion budget that is sent MUST be the one the billing service authorized, never more than
   was asked, and nothing MUST be sent that raises the price or the number of replies. Invariant:
   INV-INF-26.
+- **FR-037** (the operator's keys can be replaced, 2026-12-30, from `dev` at 4607329a): An operator MUST be
+  able to replace the encryption key and the fingerprint key without losing what is stored and without a
+  migration. `PROJECT_DAVID_CREDENTIAL_KEYS_PREVIOUS` and `PROJECT_DAVID_PROVIDER_KEY_HMAC_KEYS_PREVIOUS`
+  (separated by commas) MUST be read as retired keys, which read and recognise and never write. The command
+  `python -m src.api.entities_api.cli.rotate_credential_keys` MUST change nothing by default
+  (`--dry-run`), move the rows with `--apply`, and with `--verify-only` answer 0 only when no row needs a
+  retired key. A setting that holds no valid key MUST stop every use before a row is touched. No output and
+  no log MAY hold a key, a secret or a fingerprint. The order of the steps, with the way back, is in
+  `apps/core/SECURITY.md`. Invariant: INV-INF-31.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -596,9 +616,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 32 invariants of this context (29 aggregate, 3 process) are proved by at least one test
-  (130 test functions, some of them on a MySQL server); checked by `test_registry.py`.
-- **SC-002**: All 245 required accounting mutants are killed; checked by
+- **SC-001**: All 34 invariants of this context (31 aggregate, 3 process) are proved by at least one test
+  (136 test functions, some of them on a MySQL server); checked by `test_registry.py`.
+- **SC-002**: All 256 required accounting mutants are killed; checked by
   `python mutation/run_kill_list.py --context accounting`, and with `--mysql`
   for M-INF-13 and M-INF02-04.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
@@ -610,7 +630,10 @@ Full model: [data-model.md](data-model.md).
   routes promise and did not hold at their edges) were found and closed the same day. The reading of
   2026-12-26 found further shortfalls, which tasks.md, Phase 4, records and proposes as GAP-170 to
   GAP-179; they enter this count when they are catalogued. GAP-170, GAP-171,
-  GAP-173 and GAP-174 were catalogued and closed the same day.
+  GAP-173 and GAP-174 were catalogued and closed the same day, GAP-176, GAP-178 and GAP-179 the day after,
+  GAP-241 on 2026-12-28 and GAP-245 on 2026-12-29. GAP-172 is GAP-164 of [005](../005-run-execution/spec.md),
+  GAP-177 was built as a field that was missing (T036), and GAP-175 is not catalogued until a measurement
+  decides it (T040).
 - **SC-004**: Every requirement added on 2026-12-26 (FR-022 to FR-035) is met and proved by a test;
   those about tenant isolation, money and secrets are catalogued invariants with a required mutant
   (tasks.md, Phase 4).
@@ -630,8 +653,9 @@ Full model: [data-model.md](data-model.md).
 - Core holds no price. What a token read from a cache or written to it costs is the billing service's to
   say, and Core tells it which tokens were which.
 - The encryption key (`PROJECT_DAVID_CREDENTIAL_KEY`, a Fernet key) and the fingerprint key
-  (`PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY`) are deployment configuration; their rotation is out of
-  scope.
+  (`PROJECT_DAVID_PROVIDER_KEY_HMAC_KEY`) are deployment configuration. When to replace them is the
+  operator's decision; that nothing is lost by it is FR-037. Replacing them does not undo what somebody could
+  have read with the old ones: the providers' keys themselves have to be renewed then.
 - A model call of an Agent Mode Run is accounted by its own attempt records, as before. It is not
   an Action, and the agent harness ([014](../014-agent-harness/spec.md)) records the turn, not the
   call: its events and the attempts only share the Run id.

@@ -15,8 +15,8 @@ status (`RunService`, `ActionService`), and writes to the execution ledger that 
 (ledger epoch) of a Run is its lease, its number is the generation, and every write of the engine
 carries it and is refused once a newer one exists. Nothing is replayed: what a lost worker left open
 is closed as an unknown outcome. Ordinary chat gets no session, attempt, actor, ledger event or turn number. Make the rules executable: 11
-invariants (10 on the three aggregates, 1 process), proved by 85 test functions (193 cases) and
-guarded by 119 required mutants, with every registered gap of the context closed (GAP-27 to GAP-30,
+invariants (10 on the three aggregates, 1 process), proved by 86 test functions (194 cases) and
+guarded by 120 required mutants, with every registered gap of the context closed (GAP-27 to GAP-30,
 GAP-65, GAP-71, GAP-73, GAP-74, GAP-121, GAP-208 and GAP-209). The investigation that preceded the design, with the classification of
 the twelve capabilities the request asked about, the decisions and what is left to the maintainer,
 is [research.md](research.md). The shared method is recorded in
@@ -56,7 +56,7 @@ isolation and the tool opt-in; no content in the record; no change to the SDK, t
 vocabulary or any route but one added; no edit to `packages/` and no ORM or common release
 
 **Scale/Scope**: 3 aggregates, 14 event types, 9 reason codes of its own and 9 of the coding
-agent's, 4 fixed texts, 1 route, 1 recovery program, 11 invariants, 11 gaps (all closed), 119 mutants
+agent's, 4 fixed texts, 1 route, 1 recovery program, 11 invariants, 11 gaps (all closed), 120 mutants
 
 ## Constitution Check
 
@@ -65,7 +65,9 @@ v1.3.0, which this work amends (see the Sync Impact Report in that file); rechec
 v2.0.0 (2026-12-19), which adds one sentence to principle X for the coding session of spec 016.
 Rechecked on 2026-12-26 against v8.0.0, after reading the code of `dev` at e0e16e4: principle X was
 amended by 6.2.0, 6.3.0, 7.0.0, 7.1.0 and 8.0.0; the shortfalls found in the harness are tasks of
-[tasks.md](tasks.md), Phase 11.*
+[tasks.md](tasks.md), Phase 11, closed since. Rechecked on 2026-12-30 against v8.3.0 at `dev` 4607329:
+principle X says since 8.1.0 that one request executes a Run at a time outside Agent Mode too, which is
+INV-RUN-13 of [005](../005-run-execution/spec.md).*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -76,9 +78,11 @@ amended by 6.2.0, 6.3.0, 7.0.0, 7.1.0 and 8.0.0; the shortfalls found in the har
 | V Secrets never leave, errors say nothing | Passes | four fixed texts and nine reason codes; the ledger's allow-list refuses a detail that is content (INV-HRN-05, INV-HRN-10); INV-ARC-03's scan covers the new code |
 | VI Outbound access policy-gated | Not applicable here | the harness opens no connection and imports no network client (INV-HRN-07); the tools that do are unchanged |
 | VII One published language | Passes | no status is added; the harness reads and writes the existing ones (INV-HRN-02, PI-11) |
-| VIII Invariants are executable | Passes | 11 of 11 invariants proved, 119 required mutants (the takeover and recovery ones killed on 2026-12-26) |
+| VIII Invariants are executable | Passes | 11 of 11 invariants proved, 120 required mutants (the takeover and recovery ones killed on 2026-12-26) |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes, unchanged | a lost worker's code execution is never repeated (INV-HRN-09); the sandbox's own disposal is what ends a process the worker left |
 | X Agent execution is explicit, bounded and durable | Passes | INV-HRN-01 to 10 and PI-15 hold as their tests state them and the eleven registered gaps are closed; the API's container runs the recovery program (T020) |
+| XI Authority is decided by the platform | Passes | what a call of an agent may do is [015](../015-execution-authority/spec.md)'s decision, read by the same code as a chat's; the harness holds none of it (INV-HRN-07) |
+| XII What a caller sizes is bounded | Passes | the turns of a Run are its budget's (INV-HRN-05, INV-RUN-20), and an event holds identities, never what was said (INV-HRN-10) |
 
 Principle X is new with this work and says what none of I to IX said: who may execute a Run, what
 happens to the steps of a Run whose process dies, and that a Run which loops for hundreds of turns

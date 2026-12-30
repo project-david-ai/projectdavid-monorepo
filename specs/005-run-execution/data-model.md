@@ -80,6 +80,8 @@ What the code enforces:
 - What is said in a run lives in its thread's messages and in its actions, never in Core's log (INV-RUN-11;
   GAP-122 closed 2026-12-23). A worker writes how many messages it sends, a reader of calls how long the one was
   that it could not read, and the computer's and the interpreter's clients the size of a command and of an output.
+  The sandbox names a file that it could not store to the reader alone, and the API's log has no level below INFO,
+  whatever `LOG_LEVEL` says (GAP-251 closed 2026-12-30).
 - A run that the API was serving when it was asked to stop is `cancelled` (INV-RUN-12; GAP-132 closed 2026-12-23). The
   server gives its open requests four seconds (`--timeout-graceful-shutdown` in `docker/api/supervisord.conf`) and
   cancels the rest; `stop_all`, the application's shutdown handler, waits up to `STOP_SECONDS` more until each has

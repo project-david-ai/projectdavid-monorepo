@@ -7,11 +7,11 @@
 ## Summary
 
 Specify the Run execution bounded context as it exists on `dev` and make its rules executable:
-10 aggregate invariants on Run and the process invariants PI-01 (quarantine-first admission),
+22 aggregate invariants on Run and the process invariants PI-01 (quarantine-first admission),
 PI-12 (evidence-preserving purge), PI-13 (a turn with no reply and no tool call completes no
 run), PI-17 (every tool exchange reaches a model whose prompt Core writes as text, or that
 Ollama serves) and PI-19 (a long run's context keeps its task, its request and whole tool
-exchanges; partial), proved by 63 test functions and guarded by 177 required mutants. One invariant was only
+exchanges; partial), proved by 132 test functions and guarded by 295 required mutants. One invariant was only
 partly kept (GAP-13); it became a remediation task and was closed in `apps/core` on 2026-12-12.
 The first convergence pass over the context then found proofs that
 let 20 plausible faults live (the other clocks and the failure text after a status change, the
@@ -67,8 +67,11 @@ shared method is recorded in
 A pass of 2026-12-26 reverse engineered what `dev` at e0e16e4 had gained without a specification (the model of a
 queued run, reasoning effort, a client's tool call, deep research, failure codes and the buffered reply, the
 stream and list routes) into stories 11 and 12 and FR-018 to FR-026, and found the defects that Phase 25 of
-[tasks.md](tasks.md) holds (proposed GAP-160 to GAP-169, not yet catalogued). The catalogue then held 17
-invariants of this context, 77 test functions and 210 required mutants.
+[tasks.md](tasks.md) holds (GAP-160 to GAP-169, catalogued and closed since). The catalogue then held 17
+invariants of this context, 77 test functions and 210 required mutants. INV-RUN-13 to INV-RUN-22 came with that
+phase and with what runs of the whole stack showed after it (GAP-238, GAP-240, GAP-243, GAP-244). A comparison of
+the specifications with `dev` at 4607329a on 2026-12-30 restated INV-RUN-11, which now covers what a run's files are
+called and the lines of libraries (GAP-251, T098).
 
 ## Technical Context
 
@@ -93,20 +96,22 @@ GAP-46, GAP-47 and GAP-51 are closed, and GAP-53 is open with one strict xfail),
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in about two minutes; its 210 mutants in about twelve
-minutes on 4 cores
+**Performance Goals**: the context's four main test files (369 tests) in about two and a half minutes,
+and the 293 of its 295 mutants that need no MySQL server in about nine minutes on 4 cores
+(2026-12-30)
 
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; convergence tasks
 change `apps/core` on the maintainer's request to close every gap (T008 and T011, 2026-12-12);
 offline; no real inference provider
 
-**Scale/Scope**: 1 aggregate (Run with Action), 26 invariants (21 aggregate, 5 process), 24 gaps (23
+**Scale/Scope**: 1 aggregate (Run with Action), 27 invariants (22 aggregate, 5 process), 27 gaps (26
 closed; GAP-53 open); the publisher of the run status language
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v1.0.0; the row of principle X was added against v6.2.0 on 2026-12-23.*
+v1.0.0; the row of principle X was added against v6.2.0 on 2026-12-23, and the plan was checked again against
+v8.3.0 on 2026-12-30, which names what the log may not hold (principle V); it passes.*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -114,14 +119,14 @@ v1.0.0; the row of principle X was added against v6.2.0 on 2026-12-23.*
 | II Erasure fenced and durable | Passes | PI-01 enforced: admission takes the quarantine fence first |
 | III Aggregates own their invariants | Passes with a gap | INV-RUN-01 enforced at admission and when a finished run resumes; INV-RUN-04 enforced, for every status change and not only the common ones; GAP-13 (medium, a field patch wrote terminal timestamps without a status change) closed 2026-12-12 and GAP-76 (low, a cancelled run could carry the text of a failure) closed 2026-12-22; PI-13 enforced: a model turn with no reply and no tool call completes no run and saves nothing, the engine asks once more and then fails the run in fixed words (GAP-19, medium, closed 2026-12-13; on Ergo since GAP-91, medium, closed 2026-12-23); INV-RUN-09 enforced: no run is completed because its model wrote a call in a form that its worker was never going to read (GAP-91), or because its provider sent one in the form in which the tools were offered (GAP-117, high, closed 2026-12-23); INV-RUN-10 enforced: no run is completed whose call to its model failed, on any worker (GAP-93, medium, closed 2026-12-23), and PI-13 holds on every worker of the engine since then; PI-19 partial since 2026-12-19: a coding run's context keeps its task, its request and whole exchanges (016 phase 3), an ordinary run's does not yet (GAP-53, medium, open by decision, 016 research M11) |
 | IV Evidence append-only and verifiable | Passes | PI-12 enforced: purge keeps every evidence-bearing run |
-| V Secrets never leave, errors say nothing | Passes | the run engine stores a fixed text, or the words of a failure raised for the caller, in `Run.last_error` and streams the same in its error frame; the exception goes to the server log with the run id, the `failed` transition does not depend on writing the reason, and a refused transition does not stop the frame: GAP-18 (INV-ARC-03) closed 2026-12-12, tasks T011 and T032 to T034; the run list route and the creation of an action, which belong to this aggregate, answer an unexpected failure with a fixed message too (M-ARC03-24 and M-ARC03-25); INV-RUN-11 enforced: the log holds nothing of what is said in a run, on any worker (GAP-122, medium, closed 2026-12-23) |
+| V Secrets never leave, errors say nothing | Passes | the run engine stores a fixed text, or the words of a failure raised for the caller, in `Run.last_error` and streams the same in its error frame; the exception goes to the server log with the run id, the `failed` transition does not depend on writing the reason, and a refused transition does not stop the frame: GAP-18 (INV-ARC-03) closed 2026-12-12, tasks T011 and T032 to T034; the run list route and the creation of an action, which belong to this aggregate, answer an unexpected failure with a fixed message too (M-ARC03-24 and M-ARC03-25); INV-RUN-11 enforced: the log holds nothing of what is said in a run, on any worker, nor what its files are called, at any level that an operator can set (GAP-122, medium, closed 2026-12-23; GAP-251, low, closed 2026-12-30) |
 | VI Outbound access policy-gated | Passes (not owned here) | runs drive the web reader; PI-06 is enforced since GAP-04 closed on 2026-12-11 in [009](../009-tool-integration/spec.md) |
 | VII One published language | Passes here | the vocabulary is one `StatusEnum` (INV-ARC-02 in [001](../001-platform-baseline/spec.md)); the SDK's mismatch, GAP-09 in [012](../012-client-sdk/spec.md), was closed on 2026-12-12 |
-| VIII Invariants are executable | Passes | 26 of 26 invariants proved (PI-19 partly by its strict expected failure), 274 required mutants |
+| VIII Invariants are executable | Passes | 27 of 27 invariants proved (PI-19 partly by its strict expected failure), 295 required mutants |
 | X Agent execution explicit, bounded and durable (since v6.2.0 also what any run sends its model) | Passes | INV-RUN-08 enforced for chats and agents alike: one clock for all the calls of a run, cuts far apart where the host may serve a prompt again (GAP-87, medium, closed 2026-12-23) |
 
-At e0e16e4 the rows above are not the whole picture: a run can be executed twice at once and a tool call can stay
-without a result (III, X), and settings that a client sets are dropped (Phase 25 of [tasks.md](tasks.md)).
+At e0e16e4 the rows above were not the whole picture: a run could be executed twice at once and a tool call could stay
+without a result (III, X), and settings that a client set were dropped. Phase 25 of [tasks.md](tasks.md) closed that.
 
 The baseline was allowed to fail principle III here because it described existing behaviour; the
 failure was a gap with a task in [tasks.md](tasks.md), closed on 2026-12-12.

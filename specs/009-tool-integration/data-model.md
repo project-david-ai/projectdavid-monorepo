@@ -5,7 +5,8 @@ Core's `outbound_network_policy.py`, `mcp_registration_service.py`,
 `orchestration/mcp_outbound_transport.py` and `web_reader.py`. Invariant ids refer to
 [contracts/invariants.md](contracts/invariants.md). Extended on 2026-12-26 from `dev` at e0e16e4 with
 `tool_invocation_service.py`, `clients/platform_tool_billing_bridge.py`, `mixins/file_search_mixin.py`,
-`mixins/web_search_mixin.py` and `native_execution_service.research_control`.
+`mixins/web_search_mixin.py` and `native_execution_service.research_control`, and on 2026-12-29 with
+`brave_search.py`.
 
 ## Aggregates
 
@@ -44,7 +45,7 @@ characters, hashed where two would collide). The registration's life (from dev a
 |---|---|
 | register (`POST /v1/mcp/servers`) | one per owner and identity key; the form of the URL only, no network; the same authentication type returns the existing row, another type conflicts |
 | look up tools (`GET .../tools`, one page a call), attach (every page) | Core connects under the destination rule; 502 names a failure by its class; attaching reads at most 100 pages and refuses a repeated cursor |
-| update (`PATCH`) | name, timeout, enabled only; a disabled one cannot be looked up or attached, and a Run of an Assistant that uses it fails before it starts (T027) |
+| update (`PATCH`) | name, timeout, enabled only; a disabled one cannot be looked up or attached, and a Run of an Assistant that uses it goes on without its tools (INV-TOL-12) |
 | replace the token (`PUT .../credential`) | bearer only, 409 otherwise and where the credential is shared |
 | delete | attachments, their tool definitions and the unreferenced credential go with it |
 
@@ -153,6 +154,22 @@ most 400 characters and 32 words and scans off the event loop, 100,000 character
 holds at most `WEB_BROWSER_SESSIONS_PER_OWNER` (4) of them in one Core process, further reads of
 theirs wait up to 60 seconds and then answer `WEB_BUSY`.
 
+## Web search (FR-021, INV-TOL-15, INV-TOL-17)
+
+`web_search_client` gives a search to the provider that the deployment chose. Both give the same record of a
+result: title, address, words of the page, engine, score, and for images and videos the picture's address.
+
+| Setting | Meaning |
+|---|---|
+| `WEB_SEARCH_PROVIDER` | `searxng` (the metasearch service of the stack, the default) or `brave`; any other word is reported in the log and means `searxng` |
+| `BRAVE_SEARCH_API_KEY` | goes in one header to `https://api.search.brave.com`, never to another host and never into the log; without it the metasearch service answers |
+| `BRAVE_SEARCH_MONTHLY_LIMIT` | the most requests to Brave in a calendar month (UTC), 1,000 by default; 0 sends none |
+
+The count of a month is one key in Redis (`web_search:brave:<year>-<month>`, kept 62 days), raised before a request
+is sent and lowered again when the request is not allowed. A request that cannot be counted is not sent. A search
+that Brave does not answer is asked of the metasearch service in the same call. Nothing of a search is stored by
+Core beyond what the Run's thread holds.
+
 ## ResearchBudget (from dev at e0e16e4)
 
 Counted from the execution ledger's events of the current attempt of a research tree's first Run, under a
@@ -169,7 +186,7 @@ What a Run searched for and read is in its thread. Core's log has none of it:
 
 | Line | What it says |
 |---|---|
-| Core's own (`web_search_mixin.py`, `web_reader.py`, `native_execution_service.py`) | the Run, the tool, counts, whether the page came from the cache, and a failure by its class |
+| Core's own (`web_search_mixin.py`, `brave_search.py`, `web_reader.py`, `native_execution_service.py`) | the Run, the tool, counts, whether the page came from the cache, and a failure by its class |
 | Core's own on a research worker (`delegation_mixin.py`) | the worker, the tool that it calls, that it noted something or handed its report back, and how long that was |
 | `httpx`, which writes the whole address of every request | nothing while such a request runs (`content_free`), and what it always wrote for the platform's other requests |
 | `httpx2` and the MCP client, which write the whole address of a server, and Core's own lines on a call to it (`mcp_tool_executor.py`) | the server's origin in the place of each address, in the message and in a stack trace (`name_origins`): an owner can have put a key behind it |

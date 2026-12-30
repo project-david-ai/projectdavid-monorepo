@@ -55,6 +55,11 @@ same in runs, the ledger, the reconciler and erasure (INV-ARC-02 in
 or `max` (`projectdavid_common`, `ReasoningEffort`); a client sends it only when its caller gives
 it (from `dev` at e0e16e4).
 
+Three more are sent only when a caller gives them, so that an older Core is asked what it always was (from `dev`
+at 4607329a): `include_shared` of a user's thread list ([003](../003-conversation/spec.md), INV-CNV-14), `end_user`
+in a new thread's metadata ([020](../020-agent-memory/data-model.md)) and `as_attachment` of a signed file link
+([008](../008-knowledge/spec.md), INV-KNW-08).
+
 ## Relationships to other contexts
 
 Conformist downstream of Run execution ([005](../005-run-execution/spec.md)): it adopts the
