@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3963 mutants. The 2004 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3966 mutants. The 2004 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1384,6 +1384,9 @@ The list has 3963 mutants. The 2004 of the context `coding` stand in [lists of i
 | M-RUN08-18 | INV-RUN-08 | `apps/core/src/api/entities_api/cache/message_cache.py` | The engine's own messages push the oldest ones out one by one. | `test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while[the engine]` |
 | M-RUN08-19 | INV-RUN-08 | `apps/core/src/api/entities_api/cache/message_cache.py` | A caller that awaits pushes the oldest messages out one by one. | `test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while[a caller that awaits]` |
 | M-RUN08-20 | INV-RUN-08 | `apps/core/src/api/entities_api/routers/messages_router.py` | The messages that a client posts push the oldest ones out one by one. | `test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while[the route]` |
+| M-RUN08-21 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py` | Kimi's host is asked to keep the instructions alone, so each call of a Run pays in full for all that was said and done before it (GAP-175). | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[kimi]` |
+| M-RUN08-22 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py` | Each message of a Kimi chat begins like none before it, and its host stores the whole chat again. | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[kimi]` |
+| M-RUN08-23 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py` | Where a deployment has the instructions alone kept, the start of each Run changes them, and they are stored again for every message. | `test_where_only_the_instructions_are_kept_nothing_that_changes_stands_in_them` |
 | M-CNV10-01 | INV-CNV-10 | `apps/core/src/api/entities_api/cache/message_cache.py` | A reply or a result that comes after the history expired is taken for the whole conversation (GAP-89). | `test_no_message_begins_a_history_and_every_one_goes_on_with_it` |
 | M-CNV10-02 | INV-CNV-10 | `apps/core/src/api/entities_api/cache/message_cache.py` | A caller that awaits begins an expired history with its one message. | `test_no_message_begins_a_history_and_every_one_goes_on_with_it` |
 | M-CNV10-03 | INV-CNV-10 | `apps/core/src/api/entities_api/cache/message_cache.py` | A caller that awaits over a client that does not begins an expired history with its one message. | `test_no_message_begins_a_history_and_every_one_goes_on_with_it` |

@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 13 | 0 | 0 | 13 |
 | **all** | 328 | 2 | 0 | 330 |
 
-1796 test functions prove them, 230 gaps are registered (3 open, 227 closed) and 3963 mutants are required to be killed.
+1797 test functions prove them, 231 gaps are registered (3 open, 228 closed) and 3966 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -447,12 +447,12 @@ Only an administrator sets a run's status through the API.
 
 ### INV-RUN-08: aggregate Run, enforced
 
-What a Run sends its model grows at its end, so that a prompt cache can serve the next call from this one. The clock, the last line of the system message, says the same in every call of a Run: the time when the Run began, or the present when the Run is taken up again an hour or more after that. Where the model's host may serve the start of a prompt again (INV-INF-18) the clock names the hour alone, so the Runs of a chat within one hour go on from one another as well, and a history that no longer fits is cut by whole quarters of its budget, so its start stays where it is until a quarter has been added again; such a cut leaves out nothing of the newest request or the newest tool exchange that a cut to fit would have kept, and begins with no result whose call is gone. On every other host the clock names the second and the history is cut to fit, as before. Kimi's worker says in a line of its own at which second its Run began, so a Kimi chat's next Run goes on from the instructions and tools.
+What a Run sends its model grows at its end, so that a prompt cache can serve the next call from this one. The clock, the last line of the system message, says the same in every call of a Run: the time when the Run began, or the present when the Run is taken up again an hour or more after that. Where the model's host may serve the start of a prompt again (INV-INF-18) the clock names the hour alone, so the Runs of a chat within one hour go on from one another as well, and a history that no longer fits is cut by whole quarters of its budget, so its start stays where it is until a quarter has been added again; such a cut leaves out nothing of the newest request or the newest tool exchange that a cut to fit would have kept, and begins with no result whose call is gone. On every other host the clock names the second and the history is cut to fit, as before. No request names a point up to which such a host is to keep it, because the host then charges what stands behind the point in full at every call. A deployment can ask for that on Kimi (BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE): then its instructions and tools alone are kept, and the second at which the Run began stands behind them.
 
-- Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_today`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_host_reuses_prompts`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/utilities/conversation_truncator.py::_cut_in_steps`, `apps/core/src/api/entities_api/cache/message_cache.py::_kept`
-- Tests: `test_coding_model_calls.py`: `test_a_later_run_is_told_its_own_steps_and_none_of_an_earlier_one`, `test_each_call_begins_with_all_that_the_call_before_it_was_sent`; `test_prompt_cache.py`: `test_a_chat_that_no_longer_fits_is_cut_in_steps_where_a_prompt_is_served_again`, `test_a_cut_in_steps_keeps_the_present_work_that_fits`, `test_a_cut_in_steps_leaves_out_whole_quarters_of_the_budget`, `test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while`, `test_a_run_that_waited_for_its_client_goes_on_from_its_last_call`, `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent`, `test_every_managed_model_says_what_its_host_does`, `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again`
-- Closed gaps: GAP-87 (medium)
-- Mutants: M-RUN08-01 to M-RUN08-20
+- Code: `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_today`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_host_reuses_prompts`, `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window`, `apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py::_managed_request_options`, `apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py::_apply_managed_prompt_cache`, `apps/core/src/api/entities_api/utilities/conversation_truncator.py::_cut_in_steps`, `apps/core/src/api/entities_api/cache/message_cache.py::_kept`
+- Tests: `test_coding_model_calls.py`: `test_a_later_run_is_told_its_own_steps_and_none_of_an_earlier_one`, `test_each_call_begins_with_all_that_the_call_before_it_was_sent`; `test_prompt_cache.py`: `test_a_chat_that_no_longer_fits_is_cut_in_steps_where_a_prompt_is_served_again`, `test_a_cut_in_steps_keeps_the_present_work_that_fits`, `test_a_cut_in_steps_leaves_out_whole_quarters_of_the_budget`, `test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while`, `test_a_run_that_waited_for_its_client_goes_on_from_its_last_call`, `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent`, `test_every_managed_model_says_what_its_host_does`, `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again`, `test_where_only_the_instructions_are_kept_nothing_that_changes_stands_in_them`
+- Closed gaps: GAP-87 (medium), GAP-175 (medium)
+- Mutants: M-RUN08-01 to M-RUN08-23
 
 ### INV-RUN-09: aggregate Run, enforced
 
@@ -2968,4 +2968,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
-The 227 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 228 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

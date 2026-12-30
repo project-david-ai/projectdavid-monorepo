@@ -115,15 +115,16 @@ account behind AWS's MCP server: INV-TOL-18 and INV-TOL-19 new, INV-TOL-16 and I
 registered; what the protocol asks of a call: INV-TOL-20 new, GAP-256 registered and closed; amendment 8.4.0; one
 answer to a call of the client's own function: INV-RUN-23 and INV-SDK-04 new, GAP-257 registered and closed; whose
 the SDK's log is: INV-SDK-05 new, INV-ARC-12 restated, GAP-258 registered and closed; two older ways of the SDK to
-answer a call: GAP-259 registered and closed; amendment 8.5.0) |
+answer a call: GAP-259 registered and closed; what Kimi's host is asked to keep: INV-RUN-08 restated, GAP-175 registered
+and closed after a measurement; amendment 8.5.0) |
 **Constitution**: v8.5.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (330 invariants, 230 gaps: 3 open, 227 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (330 invariants, 231 gaps: 3 open, 228 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 3963 required mutants is killed by the suite. The
+enforced in code, and each of its 3966 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -173,11 +174,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
-- **126 medium** and **39 low**, all closed but three medium: GAP-223, on a versioned bucket a file
+- **127 medium** and **39 low**, all closed but three medium: GAP-223, on a versioned bucket a file
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
-  completed on its model's word). The others were closed (GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
+  completed on its model's word). The others were closed (GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
   2026-12-29, GAP-241 and GAP-242 on 2026-12-28, those of GAP-150 to GAP-240 on 2026-12-26 and 27, GAP-126 on 2026-12-24, GAP-80 to GAP-94,
   GAP-98 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to GAP-123, GAP-125 and GAP-127 on
   2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and GAP-75 to GAP-79 on 2026-12-22, GAP-68 to
@@ -472,8 +473,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   (GAP-257, medium, run execution and SDK contexts); the SDK wrote its log, conversations included, into the
   program that used it (GAP-258, medium, SDK context and platform); and two of the SDK's ways to answer a call never
   did (GAP-259, low, SDK context).
+- **1 that the reading of 2026-12-26 had left for a measurement, closed** (2026-12-30): a Run's requests had Kimi's host
+  keep the instructions alone, so each call paid in full for all that had been said and done before it (GAP-175, medium,
+  run execution context).
 
-All 230 gaps are registered: 227 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
+All 231 gaps are registered: 228 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
 expected failures, and GAP-97 is open and accepted, described in `gaps.yaml`. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -483,7 +487,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 227 closed ones keep their entries
+catalogue is updated. The 228 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -631,6 +635,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-257 | medium | closed 2026-12-30 | III | INV-RUN-23, INV-SDK-04 | A second answer to one tool call was taken, and an answered call could be run again |
 | GAP-258 | medium | closed 2026-12-30 | V | INV-SDK-05, INV-ARC-12 | The SDK wrote its log into the program that used it, conversations included |
 | GAP-259 | low | closed 2026-12-30 | III | INV-SDK-04 | Two of the SDK's ways to answer a call never did |
+| GAP-175 | medium | closed 2026-12-30 | X | INV-RUN-08 | Each call of a Kimi Run paid in full for all that was said and done before it |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
 | GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
@@ -4553,6 +4558,24 @@ found when the repairs of GAP-257 were read once more.
   route, and hand in an answer by the short way.
 - **Guard**: M-SDK04-12 to M-SDK04-14.
 
+### GAP-175: each call of a Kimi Run paid in full for all that was said and done before it (medium, closed)
+
+A host with a prompt cache charges the start of a prompt that it has kept at a small part of the price (contract
+[prompt caching](../007-inference-accounting/contracts/prompt-caching.md)). A Run's request to Kimi named a cache point behind
+the instructions, by default since 2026-12-26 (007: T028). That asks for the explicit mode, in which AWS keeps what stands
+before a point and no more. The reading of the same day saw what follows from it: the instructions are served, and the whole
+history is charged as new input at every call, so the longer a Run lasts, the more of its cost is paid again. Nothing said
+so to anybody, since every answer was right. Whether the host does as its documentation says was left to a measurement.
+On 2026-12-30 20 small calls to Kimi K3.1 and K3 showed it to the token ([016 research](../016-coding-agent/research.md),
+O52): the fifth call of such a Run was charged 6,268 of its 8,052 tokens in full, and 7 of 7,973 where nothing was named.
+
+- **Fix**: `orchestration/workers/bedrock/bedrock_kimi.py` names no cache point, as for every other host that keeps prompts,
+  and tells the model the hour in place of the second at which its Run began, so that a chat's next Run goes on from the one
+  before. A deployment that wants the instructions alone kept sets `BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE=true` (INV-RUN-08).
+- **Proof**: `test_prompt_cache.py` holds a chat's Runs and the calls of one Run on Kimi to what it holds the other hosts to,
+  and with the setting on it looks for anything that changes before the point.
+- **Guard**: M-RUN08-21 to M-RUN08-23.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` was included twice in `routers/__init__.py`: duplicate routes and OpenAPI
@@ -4713,11 +4736,11 @@ found when the repairs of GAP-257 were read once more.
 
 ## What was verified and what was not
 
-- **Verified offline** (2026-12-30): 5468 invariant test cases against the real production code (330
+- **Verified offline** (2026-12-30): 5470 invariant test cases against the real production code (330
   invariants, 19 contexts), registry checks for catalogue, markers, kill list, closed gaps and rendered
-  contracts, and 491 of the 3963 required mutants, all killed: those of the code that the last change
-  touched and those of a Run; the nightly run plays the whole list. 229 of the cases and 48 of the
-  mutants need a MySQL server on the same machine. On 4 cores the 5239 cases that need none took 16
+  contracts, and 532 of the 3966 required mutants, all killed: those of the code and the tests that the
+  last change touched and those of a Run; the nightly run plays the whole list. 229 of the cases and 48 of
+  the mutants need a MySQL server on the same machine. On 4 cores the 5241 cases that need none took 16
   minutes in three parts beside each other, with other checks beside them, and the 229 on MySQL 8 minutes
   the same way. One case does not pass in the container that this was measured in, with or without the
   change, and passes in CI: that git leaves no lock behind when it is stopped

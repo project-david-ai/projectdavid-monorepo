@@ -26,7 +26,7 @@ quality. It does not mean implementation work is complete.
 ## Requirement completeness
 
 - [x] CHK005 Every functional requirement names the invariant that makes it testable (FR-022 to FR-034 since
-  2026-12-27, tasks T034; FR-035 names INV-RUN-08, and says that a Kimi Run does not meet it until T040 decides)
+  2026-12-27, tasks T034; FR-035 names INV-RUN-08, which a Kimi Run meets since 2026-12-30, T040)
 - [x] CHK006 Acceptance scenarios state the outcomes the tests assert (conflicts, refusals, no-ops)
 - [x] CHK007 No `[NEEDS CLARIFICATION]` markers remain
 - [x] CHK008 Edge cases cover replays, database constraints, recovery proof and lock order
@@ -35,6 +35,6 @@ quality. It does not mean implementation work is complete.
 
 - [x] CHK009 Every invariant of the context is proved by at least one test (`test_registry.py`)
 - [x] CHK010 Every enforced invariant has a required mutant
-- [x] CHK011 Open work is in tasks.md: of what the reading of 2026-12-26 found, T040 is left
+- [x] CHK011 Open work is in tasks.md: of what the reading of 2026-12-26 found, nothing is left since T040 (2026-12-30)
 - [x] CHK012 The replacement of the operator's keys is a requirement with a runbook, a way back and a statement
   of what it does not undo (FR-037, checked 2026-12-30 against `dev` at 4607329a)

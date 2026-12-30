@@ -4175,6 +4175,30 @@ gaps:
       or ctx.
     regression_tests:
       - test_credentials.py::test_a_request_that_is_refused_as_invalid_gets_none_of_its_values_back
+  - id: GAP-175
+    severity: medium
+    status: closed
+    title: Each call of a Kimi Run paid in full for all that was said and done before it
+    invariants: [INV-RUN-08]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py::_managed_request_options
+      - apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py::_apply_managed_prompt_cache
+    impact: >-
+      A Run's request to Kimi named a cache point behind the instructions, which asks the host to keep
+      those alone. The host read them from its cache and charged the whole history as new input at
+      every call, where the compatible routes, which name nothing, were served all of the call before.
+    remediation: >-
+      Name no cache point, and tell the model the hour, as on every other host that keeps prompts, so
+      that a chat's next Run goes on from the one before.
+    encoded_by: []
+    resolution: >-
+      Read 2026-12-26, measured on both Kimi models and closed 2026-12-30 (spec 007 T040): a Kimi request
+      names no point and carries the clock by the hour. A deployment that sets
+      BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE to true keeps the earlier way.
+    regression_tests:
+      - test_prompt_cache.py::test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent
+      - test_prompt_cache.py::test_where_only_the_instructions_are_kept_nothing_that_changes_stands_in_them
+
   - id: GAP-176
     severity: low
     status: closed

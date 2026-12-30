@@ -36,7 +36,8 @@ GAP-160 to GAP-169 are catalogued and closed since; the tasks are in [tasks.md](
 
 **Updated 2026-12-30**: what the log may hold of a run (story 10, FR-016) covers the names of a run's files
 and the lines of libraries as well (INV-RUN-11 restated, GAP-251 closed), against `dev` at 4607329a. A call of
-the client's own function has one answer (story 11, FR-029: INV-RUN-23 is new, GAP-257 closed).
+the client's own function has one answer (story 11, FR-029: INV-RUN-23 is new, GAP-257 closed), and a run on
+Kimi is served what its earlier calls were sent (story 8, FR-013: INV-RUN-08 restated, GAP-175 closed).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -611,7 +612,8 @@ invariant of this context covers the story.
   [007](../007-inference-accounting/spec.md)) that time MUST name the hour alone, so that the next run of
   a chat goes on from this one, and a history that no longer fits MUST be cut by whole quarters of its
   budget, without leaving out what a cut to fit would have kept of the newest request and the newest tool
-  exchange. Invariant: INV-RUN-08.
+  exchange. What a request asks of such a host's cache MUST NOT leave the history out: it names no cache
+  point, unless a deployment asks for one on Kimi (GAP-175, closed 2026-12-30). Invariant: INV-RUN-08.
 - **FR-014** (calls are asked for in the form that is read): A worker that takes its model's calls as data
   alone MUST NOT tell the model to write a call, a plan or a decision record as text, whatever the role of
   the run and the settings of its Assistant, nor ask for one so when it asks again. A worker that reads
@@ -752,10 +754,10 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 28 invariants of this context (23 aggregate, 5 process) are proved by at least
-  one test (142 test functions, some of them on a MySQL server); checked by
+  one test (143 test functions, some of them on a MySQL server); checked by
   `test_registry.py`. PI-19 is partial: its proofs for coding runs pass and its proof for ordinary
   runs is the strict expected failure of GAP-53.
-- **SC-002**: All 316 required run mutants are killed; checked by
+- **SC-002**: All 319 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45, M-RUN13-10 and
   M-RUN23-21.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
@@ -794,7 +796,10 @@ Full model: [data-model.md](data-model.md).
   specifications were compared with the code, and closed on 2026-12-30 with INV-RUN-11 restated. GAP-257
   (medium: a second answer to one call was taken, and an answered call could be run again) was found by
   the same comparison and closed that day with INV-RUN-23, which is new; its regression tests and 21
-  required mutants guard it, one of them on a MySQL server.
+  required mutants guard it, one of them on a MySQL server. GAP-175 (medium: each call of a run on Kimi paid
+  in full for all that was said before it, because its requests had the host keep the instructions alone) was
+  read on 2026-12-26 and closed on 2026-12-30, when calls to both Kimi models had shown it, with INV-RUN-08
+  restated; its regression tests and 3 required mutants guard it.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).

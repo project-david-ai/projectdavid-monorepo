@@ -73,7 +73,9 @@ phase and with what runs of the whole stack showed after it (GAP-238, GAP-240, G
 the specifications with `dev` at 4607329a on 2026-12-30 restated INV-RUN-11, which now covers what a run's files are
 called and the lines of libraries (GAP-251, T098). It also asked what happens when two programs answer one call, and
 nothing in Core kept the first one's answer apart: INV-RUN-23 does now, and GAP-257 records the defect and its closure
-(T099).
+(T099). The same day calls to both Kimi models settled what the reading of 2026-12-26 had left open: a run's requests
+to Kimi had its host keep the instructions alone. They name no cache point now, INV-RUN-08 is restated and GAP-175
+closed (T100).
 
 ## Technical Context
 
@@ -99,9 +101,9 @@ GAP-46, GAP-47 and GAP-51 are closed, and GAP-53 is open with one strict xfail),
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's four main test files (381 tests) in about three minutes, and the 313
-of its 316 mutants that need no MySQL server in about 16 minutes on 4 cores, both with other checks
-beside them (2026-12-30)
+**Performance Goals**: the context's four main test files (382 tests) in about three minutes, and the mutants
+that need no MySQL server (313 of the 316 that there were) in about 16 minutes on 4 cores, both with other
+checks beside them (2026-12-30)
 
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; convergence tasks
 change `apps/core` on the maintainer's request to close every gap (T008 and T011, 2026-12-12);
@@ -126,8 +128,8 @@ names the one answer to a call (principle III); it passes.*
 | V Secrets never leave, errors say nothing | Passes | the run engine stores a fixed text, or the words of a failure raised for the caller, in `Run.last_error` and streams the same in its error frame; the exception goes to the server log with the run id, the `failed` transition does not depend on writing the reason, and a refused transition does not stop the frame: GAP-18 (INV-ARC-03) closed 2026-12-12, tasks T011 and T032 to T034; the run list route and the creation of an action, which belong to this aggregate, answer an unexpected failure with a fixed message too (M-ARC03-24 and M-ARC03-25); INV-RUN-11 enforced: the log holds nothing of what is said in a run, on any worker, nor what its files are called, at any level that an operator can set (GAP-122, medium, closed 2026-12-23; GAP-251, low, closed 2026-12-30) |
 | VI Outbound access policy-gated | Passes (not owned here) | runs drive the web reader; PI-06 is enforced since GAP-04 closed on 2026-12-11 in [009](../009-tool-integration/spec.md) |
 | VII One published language | Passes here | the vocabulary is one `StatusEnum` (INV-ARC-02 in [001](../001-platform-baseline/spec.md)); the SDK's mismatch, GAP-09 in [012](../012-client-sdk/spec.md), was closed on 2026-12-12 |
-| VIII Invariants are executable | Passes | 28 of 28 invariants proved (PI-19 partly by its strict expected failure), 316 required mutants |
-| X Agent execution explicit, bounded and durable (since v6.2.0 also what any run sends its model) | Passes | INV-RUN-08 enforced for chats and agents alike: one clock for all the calls of a run, cuts far apart where the host may serve a prompt again (GAP-87, medium, closed 2026-12-23) |
+| VIII Invariants are executable | Passes | 28 of 28 invariants proved (PI-19 partly by its strict expected failure), 319 required mutants |
+| X Agent execution explicit, bounded and durable (since v6.2.0 also what any run sends its model) | Passes | INV-RUN-08 enforced for chats and agents alike: one clock for all the calls of a run, cuts far apart where the host may serve a prompt again (GAP-87, medium, closed 2026-12-23), and no request that has such a host leave the history out (GAP-175, medium, closed 2026-12-30) |
 
 At e0e16e4 the rows above were not the whole picture: a run could be executed twice at once and a tool call could stay
 without a result (III, X), and settings that a client set were dropped. Phase 25 of [tasks.md](tasks.md) closed that.

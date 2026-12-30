@@ -55,7 +55,8 @@ added without the spec: managed model families and public names, images, reasoni
 resolution, output budgets, the billing bridge and its local provisioning. The documents now state it
 (FR-022 to FR-035 and two contracts). Core unit tests prove most of it, the catalogue little: the
 counts stay 21 invariants, 97 test functions and 201 required mutants. The shortfalls found are tasks
-T029 to T040 (Phase 4), all closed since but T040, which waits for a measurement.
+T029 to T040 (Phase 4), all closed since; T040 on 2026-12-30, after a measurement on both Kimi models (O52 of
+016's research): what Core asked of Kimi's cache left a Run's history out of it.
 
 By 2026-12-29 the catalogue held the rules of FR-022 to FR-034 (T034), what a hold must cover (INV-INF-26,
 T041) and the local billing setup (INV-INF-30, T042). On 2026-12-30 the documents were compared with `dev` at
@@ -114,8 +115,8 @@ against v6.2.0 on 2026-12-23, the whole table against v8.0.0 on 2026-12-26 and a
 | V Secrets never leave, errors say nothing | Passes | INV-INF-04, INV-INF-06, INV-INF-07, PI-09 enforced; keyed operations fail closed; a request that is refused as invalid is answered without what it carried (T033, GAP-174 closed), a revoked key leaves the provider clients (T029, GAP-170 closed), and both keys that protect stored secrets can be replaced without losing one (INV-INF-31) |
 | VI Outbound access policy-gated | Not applicable | provider calls are made by the run worker, outside this context |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 34 of 34 invariants proved, 256 required mutants; FR-035 is not met and waits for T040 |
-| X Agent execution is explicit, bounded and durable | Passes, with a note | what a host's cache served and stored is recorded with each call and shown in the summaries (T036); a Kimi Run's history is asked not to be stored (FR-035, T040) |
+| VIII Invariants are executable | Passes | 34 of 34 invariants proved, 256 required mutants; FR-035's rule is INV-RUN-08 of 005 |
+| X Agent execution is explicit, bounded and durable | Passes | what a host's cache served and stored is recorded with each call and shown in the summaries (T036); since 2026-12-30 a Kimi Run's history is kept too (FR-035, T040; GAP-175 closed) |
 
 ## Project Structure
 

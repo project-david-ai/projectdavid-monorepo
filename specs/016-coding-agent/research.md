@@ -1567,7 +1567,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     question: 0 of 9. The same tools (5,100 tokens) with another system message: 0 of 2. The same text
     under a clock one second later: 0 of 1. A loop in which each request ended with a steps line that the
     next one lacked: only the first request was read, at each of 4 calls. The same request again after 53
-    idle minutes: 0 of 1. The two Kimi models were not measured.
+    idle minutes: 0 of 1. The two Kimi models were not measured then (O52).
   Sources: https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html, the model cards
   beside it (`model-card-amazon-ergo-1-0.html`, `model-card-moonshot-ai-kimi-k3.html`,
   `model-card-moonshot-ai-kimi-k3-1-highspeed.html`, `model-card-openai-gpt-oss-120b.html`,
@@ -1639,6 +1639,25 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
     (https://arxiv.org/abs/2403.14720). A year later authors of several laboratories broke twelve defences
     of many kinds, most of them in more than 90% of their tries, with attacks made for each of them
     (https://arxiv.org/abs/2510.09023). Both are known from their abstracts; the papers were not reachable.
+
+- **O52** (measured 2026-12-30) What the prompt cache of the two Kimi models does, asked for by a maintainer to
+  decide 007's T040. 20 calls of 1,793 to 8,052 tokens through Core: the compatible route, whose requests name
+  nothing (the implicit mode), and Runs, whose requests to Kimi then named one point behind the instructions (the
+  explicit mode).
+  - *Nothing named.* One conversation that grew by a tool's call and its result, five requests on K3.1 and three on
+    K3: each read all of the request before but its last seven tokens (1,786, 3,331, 4,876 and 6,421 on K3.1; 1,788 and
+    3,333 on K3) and wrote what was new.
+  - *One point.* A Run whose model called a client's function again and again, five calls on K3.1 and four on K3:
+    each call after the first read the instructions with the tool (1,784 and 1,783 tokens) and nothing more, wrote
+    nothing, and was charged the rest as plain input: 1,633, 3,178, 4,723 and 6,268 tokens on K3.1.
+  - *A common beginning* (K3.1, nothing named). The same instructions under another time and with another question: 1,767
+    of 1,820 tokens read. Under the first time again, with a third question: 1,796 of 1,820. So this host, unlike
+    Ergo's (O43), also serves what two requests have in common where they part later.
+  - It is what AWS writes of open-weight models: in the explicit mode what stands behind the last point is processed in
+    full at each call, and the implicit mode suits conversations and agent loops
+    ([open-weight models](https://aws.amazon.com/blogs/machine-learning/use-prompt-caching-with-open-weight-models-on-amazon-bedrock/)).
+  - Not measured: two points, a point beside the implicit mode, how long an entry stays, and a second Run of one thread
+    without the point, because the Core that was asked still named it.
 
 ## 4. Decisions
 

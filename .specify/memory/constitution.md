@@ -6,18 +6,20 @@ Sync Impact Report (8.5.0)
   Two of them were faults that no principle judged: Core took a second answer to one call of a client's own
   function, and the SDK sent one by itself (GAP-257); and the SDK wrote its log, conversations included, into the
   program that used it (GAP-258). And a release was called done without a look at the headers that the running API
-  sends (001 T213).
+  sends (001 T213). Principle X judged a third already: a Run on Kimi paid in full for its history at every call
+  (GAP-175), which a measurement confirmed.
 - Principles modified: III (a call of a client's own function keeps the answer that it got first, and whoever gives
   another one is told so), V (the SDK leaves its log to the program that uses it, and its ordinary lines quote
   nobody).
 - Section modified: Development workflow and repository boundaries (a release stands only where the API that it
   started sends its security headers).
-- Invariants: INV-RUN-23, INV-SDK-04 and INV-SDK-05 are new; INV-ARC-12 is restated.
+- Invariants: INV-RUN-23, INV-SDK-04 and INV-SDK-05 are new; INV-ARC-12 and INV-RUN-08 are restated.
 - Sections unchanged: the other principles; Domain model and invariant catalogue; Governance.
 - Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
   this file).
-- Dependent documents: the specs, plans, data models, contracts and tasks of 005 and 012, the data model of 003, a
-  line each in 009, 016 and 017, and the spec, plan, data model, quickstart, tasks and gap report of 001.
+- Dependent documents: the specs, plans, data models, contracts and tasks of 005 and 012, the spec, plan, contract
+  on prompt caching, checklist and tasks of 007, the data model of 003, the research of 016, a line each in 009 and
+  017, and the spec, plan, data model, quickstart, tasks and gap report of 001.
 -->
 
 <!--

@@ -47,8 +47,8 @@ keys, output budgets, the billing bridge and its local provisioning (FR-022 to F
 [contracts/models-keys-and-usage.md](contracts/models-keys-and-usage.md)). That reading found the code
 short of the rules at some edges, INV-INF-11 and INV-INF-16 among them; each shortfall is a task of
 [tasks.md](tasks.md), Phase 4, and is registered in the catalogue
-when it is closed (GAP-170, GAP-171, GAP-173, GAP-174, GAP-176, GAP-178 and GAP-179 so far; GAP-175 is
-T040, which waits for a measurement).
+when it is closed (GAP-170, GAP-171, GAP-173, GAP-174, GAP-176, GAP-178 and GAP-179, and GAP-175 on
+2026-12-30, after a measurement).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -464,7 +464,7 @@ tests/unit/test_managed_billing_transport.py`.
   them, MUST NOT be settled. Contract: contracts/prompt-caching.md. Invariant: INV-INF-18.
 
 FR-022 to FR-035 were reverse engineered from `dev` at `e0e16e4` (2026-12-26). Since 2026-12-27 the
-catalogue holds their rules (tasks T034), all but FR-035, which is not met; where a requirement says
+catalogue holds their rules (tasks T034), and FR-035's since 2026-12-30 (T040); where a requirement says
 that it is not met, the task it names closes the difference.
 
 - **FR-022** (names of the managed models): The managed models are those of Core's registry
@@ -575,9 +575,10 @@ that it is not met, the task it names closes the difference.
   (GAP-174): every 422 of Core names the place and the reason and holds none of the request's values.
 - **FR-035** (the cache serves a Run): What Core asks of a host's prompt cache MUST let a call of a Run
   be served from what the call before it sent, its history included (principle X, INV-RUN-08,
-  [contracts/prompt-caching.md](contracts/prompt-caching.md)). A Run's request to a Kimi model asks for
-  the explicit mode with one cache point after the instructions, and AWS says of open-weight models that
-  in that mode only what stands up to a cache point is stored. Not met as far as that holds (T040).
+  [contracts/prompt-caching.md](contracts/prompt-caching.md)). A request therefore names no cache point: with
+  one behind the instructions, as a Run's request to a Kimi model had it until 2026-12-30, the host keeps
+  those alone and charges the history as new input at every call (measured, 016 research O52; T040). A
+  deployment MAY ask for that mode on Kimi (`BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE=true`).
 - **FR-036** (nothing is bought that is not held for; asked by the maintainer on 2026-12-26): The
   billing service holds an owner's credit before a managed call is sent, so what is held MUST cover
   what is sent. The input that Core states with the admission MUST be no smaller than the request can
@@ -632,8 +633,8 @@ Full model: [data-model.md](data-model.md).
   GAP-179; they enter this count when they are catalogued. GAP-170, GAP-171,
   GAP-173 and GAP-174 were catalogued and closed the same day, GAP-176, GAP-178 and GAP-179 the day after,
   GAP-241 on 2026-12-28 and GAP-245 on 2026-12-29. GAP-172 is GAP-164 of [005](../005-run-execution/spec.md),
-  GAP-177 was built as a field that was missing (T036), and GAP-175 is not catalogued until a measurement
-  decides it (T040).
+  GAP-177 was built as a field that was missing (T036), and GAP-175 was catalogued and closed on 2026-12-30, when a
+  measurement had decided it (T040); its rule, INV-RUN-08, is 005's.
 - **SC-004**: Every requirement added on 2026-12-26 (FR-022 to FR-035) is met and proved by a test;
   those about tenant isolation, money and secrets are catalogued invariants with a required mutant
   (tasks.md, Phase 4).

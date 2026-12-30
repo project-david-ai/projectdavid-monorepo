@@ -725,14 +725,18 @@ invariants:
       start stays where it is until a quarter has been added again; such a cut leaves out nothing
       of the newest request or the newest tool exchange that a cut to fit would have kept, and
       begins with no result whose call is gone. On every other host the clock names the second and
-      the history is cut to fit, as before. Kimi's worker says in a line of its own at which second
-      its Run began, so a Kimi chat's next Run goes on from the instructions and tools.
+      the history is cut to fit, as before. No request names a point up to which such a host is to
+      keep it, because the host then charges what stands behind the point in full at every call. A
+      deployment can ask for that on Kimi (BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE): then its instructions
+      and tools alone are kept, and the second at which the Run began stands behind them.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_today
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_host_reuses_prompts
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
+      - apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py::_managed_request_options
+      - apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py::_apply_managed_prompt_cache
       - apps/core/src/api/entities_api/utilities/conversation_truncator.py::_cut_in_steps
       - apps/core/src/api/entities_api/cache/message_cache.py::_kept
   - id: INV-RUN-09

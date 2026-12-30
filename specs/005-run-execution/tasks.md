@@ -489,3 +489,11 @@ invariants, 77 test functions and 210 required mutants for this context, and one
   [done 2026-12-30: INV-RUN-23; `test_run_execution.py`, `test_mysql_meetings.py`; M-RUN23-01 to M-RUN23-21,
   the last one on MySQL. The write that completes a call now says when: the state had been compared with a
   text that it never has. The SDK's half is 012: T027]
+
+## What a run on Kimi is served (2026-12-30)
+
+- [X] T100 MEDIUM [US8] GAP-175: a run's requests to Kimi named a cache point behind the instructions
+  (`orchestration/workers/bedrock/bedrock_kimi.py`), so its host kept those alone and each call paid in full for
+  the whole history. Done when: a call of a run on Kimi, and the next run of a chat, begin with all that the one
+  before was sent and ask the host for nothing less, per FR-013. Verified: 20 calls to both models (016 research O52),
+  which decided 007: T040. [done 2026-12-30: INV-RUN-08 restated; `test_prompt_cache.py`; M-RUN08-21 to M-RUN08-23]
