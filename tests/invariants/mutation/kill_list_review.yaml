@@ -371,7 +371,7 @@ mutants:
     invariant: INV-GWY-01
     file: apps/core/src/api/entities_api/app.py
     edits:
-      - find: "    app.add_event_handler(\"startup\", agent_egress_client.check_routing)\n"
+      - find: "    app.router.add_event_handler(\"startup\", agent_egress_client.check_routing)\n"
         replace: ""
     tests: [test_outbound_gateway.py::test_core_checks_its_routing_when_it_starts]
     rationale: Core never checks at start whether its clients can be routed through the plane.

@@ -4069,6 +4069,12 @@ def test_what_no_reply_could_repeat_is_refused_before_anything_is_spent(
     assert _spent(world) == (4, 4, 4, 0, 4)
 
 
+def _post_escaped(client, route, body, key):
+    """Send a body as a client that escapes what UTF-8 cannot carry writes it (``\\ud83d``)."""
+    headers = {**_auth(key), "Content-Type": "application/json"}
+    return client.post(route, content=json.dumps(body), headers=headers)
+
+
 @pytest.mark.invariant("INV-INF-09", "INV-INF-11")
 @pytest.mark.parametrize("route, fields", WHOLE_REPLIES)
 def test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds(claude, route, fields):
@@ -4082,9 +4088,9 @@ def test_a_reply_that_was_paid_for_is_written_whatever_text_it_holds(claude, rou
     if route == "/v1/responses":
         asked.update(instructions=f"Be {half}", metadata={half: half})
     with _client() as client:
-        whole = client.post(route, json={"model": MANAGED, **asked}, headers=_auth(world.key))
-        streamed = client.post(
-            route, json={"model": MANAGED, "stream": True, **asked}, headers=_auth(world.key)
+        whole = _post_escaped(client, route, {"model": MANAGED, **asked}, world.key)
+        streamed = _post_escaped(
+            client, route, {"model": MANAGED, "stream": True, **asked}, world.key
         )
     assert (whole.status_code, streamed.status_code) == (200, 200), whole.text[:300]
     assert _spent(world) == (2, 2, 2, 0, 2)
@@ -4110,9 +4116,7 @@ def test_an_error_that_names_a_place_is_written_whatever_the_place_is_called(
     half = "\ud83d"
     with _client() as client:
         unknown, nowhere = (
-            client.post(
-                route, json={"model": MANAGED, **fields, **change}, headers=_auth(world.key)
-            )
+            _post_escaped(client, route, {"model": MANAGED, **fields, **change}, world.key)
             for change in ({half: 1}, {"model": half})
         )
     assert (unknown.status_code, nowhere.status_code) == (400, 404), unknown.text[:300]

@@ -955,3 +955,13 @@ ids marked "proposed" are not registered yet.
 ## Phase 67: superseded images after a deployment (2026-12-29, no amendment)
 
 - [X] T210 MEDIUM [US4] Keep releases from filling the production host's disk (compute and disk hardening): after a deployment that replaced an image and passed its checks, the deploy script removes the images of earlier releases from the four repositories that it deploys, keeping what runs, what ran before (the rollback), and whatever a container holds or the configuration names; it uses no force, touches no volume and no other repository, and never fails a deployment. A refusal for lack of space says how much is free and what Docker holds. 4 new test functions in `tools/tests/test_core_deployment.py` and 2 older ones extended; tried on a real Docker daemon with the containerd image store [done 2026-12-29: `tools/deploy/core-production.py`; the host runs the new script only once it is installed there, by hand]
+
+## Phase 68: the web stack of the Core images (2026-12-29, no amendment)
+
+- [X] T211 MEDIUM [US4] Upgrade the libraries of the Core images to current releases (FastAPI and Starlette, PyJWT, cryptography, and the smaller ones) and keep what Core did before: FastAPI 0.118 and later end a dependency's `yield` after the answer is sent, so a stream would hold its database session for as long as it lasts; 0.132 refuses a JSON body without a Content-Type; and Starlette 1.0 removed the application's event handlers. Every `Depends(get_db)` says `scope="function"`, the three applications read such a body as before, and the handlers are registered on the router. FR-026, INV-ARC-09: 2 test functions in `test_request_handling.py`; 2 required mutants (M-ARC09-01, -02) [done 2026-12-29]
+
+
+## Phase 69: browser security headers on the Core API (2026-12-29, no amendment)
+
+- [X] T212 MEDIUM [US4] Give every answer of the Core API the same browser security headers as the rest of the platform (`nosniff`, `Referrer-Policy: same-origin`) and let the operator of a Core that HTTPS fronts ask browsers for HTTPS only with `HSTS_MAX_AGE`: a pure ASGI middleware around the other middlewares, and the same 500 answer for an unhandled failure, which Starlette sends outside all of them. HSTS is unset by default; the env examples say how to stage it. FR-027, INV-ARC-10: 3 test functions in `test_security_headers.py`; 7 required mutants (M-ARC10-01 to -07) [done 2026-12-29]
+- [ ] T213 Have the Core deployment (`tools/deploy/core-production.py`) check the security headers of the running API before it calls a release done, once `HSTS_MAX_AGE` is set on a server: today the headers are proved by the test suite alone

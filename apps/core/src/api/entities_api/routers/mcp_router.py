@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 )
 def create_mcp_server(
     registration: validator.McpServerRegistrationCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(f"[{auth_key.user_id}] registering MCP server")
@@ -40,7 +40,7 @@ def create_mcp_server(
     response_model=list[validator.McpServerRegistrationRead],
 )
 def list_mcp_servers(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(f"[{auth_key.user_id}] listing MCP servers")
@@ -56,7 +56,7 @@ def list_mcp_servers(
 )
 def get_mcp_server(
     server_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(f"[{auth_key.user_id}] reading MCP server " f"{server_id}")
@@ -74,7 +74,7 @@ def get_mcp_server(
 def update_mcp_server(
     server_id: str,
     registration: validator.McpServerRegistrationUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(f"[{auth_key.user_id}] updating MCP server " f"{server_id}")
@@ -127,7 +127,7 @@ async def _rotation_auth(request: Request) -> McpServerAuth:
 )
 def rotate_mcp_server_credential(
     server_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
     auth: McpServerAuth = Depends(_rotation_auth),
 ):
@@ -149,7 +149,7 @@ def rotate_mcp_server_credential(
 )
 def delete_mcp_server(
     server_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(f"[{auth_key.user_id}] deleting MCP server " f"{server_id}")
@@ -170,7 +170,7 @@ def delete_mcp_server(
 async def discover_mcp_server_tools(
     server_id: str,
     cursor: str | None = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(f"[{auth_key.user_id}] discovering MCP server " f"{server_id}")
@@ -202,7 +202,7 @@ async def discover_mcp_server_tools(
 )
 def list_assistant_mcp_tools(
     assistant_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(
@@ -223,7 +223,7 @@ def list_assistant_mcp_tools(
 async def attach_assistant_mcp_tools(
     assistant_id: str,
     attachment: validator.AssistantMcpToolsAttach,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(
@@ -246,7 +246,7 @@ async def attach_assistant_mcp_tools(
 def detach_assistant_mcp_tools(
     assistant_id: str,
     attachment: validator.AssistantMcpToolsDetach,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(

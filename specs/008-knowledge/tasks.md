@@ -117,3 +117,12 @@ T022, T024, T026, T028, T029 and T035 were reproduced by probes; the others were
 Order: T022 before T023 (same evidence), T024 before T025. T026, T028, T029 and T035 are
 independent of each other. T034 is wanted before T033 and T037, which change money code that no CI
 test guards today.
+
+## Phase 7: links that save the file (2026-12-29, no amendment)
+
+- [X] T043 MEDIUM [US2] Let the owner ask for a link that saves the file whatever its type, so that a
+  download button does not open an image or a PDF in the tab instead. `as_attachment` on the
+  signed-URL route and on the download route, inside what the signature covers and only when true,
+  so that earlier links stay valid; the SDK takes it too. Done when: tests show every type saved,
+  the choice neither added, turned round nor removed by a holder, and a doubled or misspelled value
+  refused, with required mutants. Per FR-021, US2/AC7 [done 2026-12-29: INV-KNW-08; M-KNW08-03 to 06]

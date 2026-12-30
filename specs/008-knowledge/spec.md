@@ -96,6 +96,10 @@ or signing or link_signer"`.
    2026-12-26).
 6. **Given** any download, **Then** its signature reaches no log and no trace (FR-011, INV-KNW-09;
    GAP-184, closed 2026-12-26).
+7. **Given** a link that the owner minted to save the file (`as_attachment=true`), **When** it is
+   opened, **Then** the browser saves it whatever its type; **and When** that choice is taken off
+   the link, turned round, or added to a link minted without it, **Then** the download is refused
+   (403) (FR-021, INV-KNW-08).
 
 ---
 
@@ -338,6 +342,11 @@ with `INVARIANTS_MYSQL_URL` set.
 - **FR-020** (local files): With `STORAGE_BACKEND=local`, the files that Core stores MUST be
   readable by the ingestion worker of the shipped stack, which does not run as root, and by no
   other user (INV-KNW-18; GAP-239, found by a run of the whole stack on 2026-12-27).
+- **FR-021** (save on request): The owner MUST be able to mint a link that saves the file whatever
+  its type (`as_attachment=true` on the signed-URL route, `get_signed_url(as_attachment=True)` in
+  the SDK). The signature covers the choice, a link minted without it is what it was before, and a
+  download MUST refuse (422) a value other than `true` or `false` given once. Invariant:
+  INV-KNW-08.
 
 FR-009, FR-010, FR-012 to FR-019 were written from what the code does or plainly sets out to do;
 where the code falls short, the requirement names the gap.
@@ -346,7 +355,8 @@ where the code falls short, the requirement names the gap.
 
 - **File** (aggregate root): owner, purpose, size, MIME type, storage locations, soft deletion,
   expiry.
-- **Signed download link** (value object): file id, expiry, filename flag, HMAC signature.
+- **Signed download link** (value object): file id, expiry, filename flag, whether it saves the
+  file, HMAC signature.
 - **VectorStore** (aggregate root): owner, status, embedding identity, and its
   **VectorStoreFile** associations with ingestion generation, lease, attempts and chunk count.
 - **Ingestion activity**: the durable record that a document or query is being processed for an

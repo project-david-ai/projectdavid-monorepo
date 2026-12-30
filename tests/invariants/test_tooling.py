@@ -16,6 +16,7 @@ import logging
 import re
 import shutil
 import subprocess
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
@@ -29,10 +30,13 @@ from fastapi import HTTPException
 from projectdavid_common import ValidationInterface
 from projectdavid_orm import VectorStore
 from projectdavid_orm.enums import StatusEnum
+from redis import exceptions as redis_errors
 from sqlalchemy.orm import sessionmaker
 from src.api.entities_api.orchestration.mcp_outbound_transport import (
     McpOutboundTransport,
 )
+from src.api.entities_api.orchestration.mixins import web_search_mixin as web_search
+from src.api.entities_api.services import brave_search
 from src.api.entities_api.services import outbound_network_policy as policy
 from src.api.entities_api.services.mcp_registration_service import (
     McpRegistrationService,
@@ -43,6 +47,7 @@ from src.api.entities_api.services.outbound_network_policy import (
     public_address,
     resolve_mcp_destination,
 )
+from src.api.entities_api.utilities.safe_errors import SafeError
 
 from invariant_support import http_status, outcome
 
@@ -194,7 +199,9 @@ def test_a_tool_list_that_cannot_be_used_is_the_servers_fault(
 
 @pytest.mark.invariant("INV-TOL-15")
 def test_core_builds_no_search_engine_address_from_a_models_words(code_root):
-    address = re.compile(r"https?://[^\"' ]*(duckduckgo|google|bing)\.[^\"' ]*\?q=\{")
+    address = re.compile(
+        r"https?://[^\"' ]*(duckduckgo|google|bing|brave)\.[^\"' ]*\?q=\{"
+    )
     for path in sorted((code_root / "apps/core/src").rglob("*.py")):
         assert not address.search(path.read_text(encoding="utf-8-sig")), path
 
@@ -1906,3 +1913,223 @@ def test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file(code_r
         assert not names - listed, (example, sorted(names - listed))
         checked.append(example)
     assert checked and checked[0].startswith("packages/platform/"), checked
+
+
+# --- INV-TOL-17: Brave Search, only where the deployment chose it ------------------------------
+
+BRAVE_KEY = "BSA" + "k" * 29
+_HTTPX_CLIENT = httpx.AsyncClient  # a test stands in for it, maybe more than once
+
+
+class _Count:
+    """Redis, as far as the month's count of Brave requests needs it."""
+
+    def __init__(self, fails=False):
+        self.used: dict[str, int] = {}
+        self.expiry: dict[str, int] = {}
+        self.fails = fails
+
+    async def incr(self, key):
+        if self.fails:
+            raise redis_errors.ConnectionError("redis is down")
+        self.used[key] = self.used.get(key, 0) + 1
+        return self.used[key]
+
+    async def decr(self, key):
+        self.used[key] -= 1
+        return self.used[key]
+
+    async def expire(self, key, seconds):
+        self.expiry[key] = seconds
+
+    async def aclose(self):
+        pass
+
+
+def _web(monkeypatch, brave=None, count=None, searxng_status=200):
+    """Both search services, answering in process: every request that left is listed."""
+    sent: list[httpx.Request] = []
+    count = count or _Count()
+
+    def answer(request):
+        sent.append(request)
+        if request.url.host == "searxng":
+            found = [{"title": "from searxng", "url": "https://s.example/", "score": 1}]
+            return httpx.Response(searxng_status, json={"results": found})
+        if brave is not None:
+            return brave(request)
+        found = [
+            {"title": "A &amp; B", "url": "https://a.example/", "description": "one"},
+            {"title": "second", "url": "https://b.example/", "description": "two"},
+        ]
+        return httpx.Response(200, json={"web": {"results": found}})
+
+    def client(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(answer)
+        return _HTTPX_CLIENT(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", client)
+    monkeypatch.setattr(brave_search.Redis, "from_url", lambda *a, **k: count)
+    for name in ("WEB_SEARCH_PROVIDER", "BRAVE_SEARCH_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("BRAVE_SEARCH_MONTHLY_LIMIT", raising=False)
+    return sent, count
+
+
+def _choose_brave(monkeypatch, limit=None):
+    monkeypatch.setenv("WEB_SEARCH_PROVIDER", "brave")
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", BRAVE_KEY)
+    if limit is not None:
+        monkeypatch.setenv("BRAVE_SEARCH_MONTHLY_LIMIT", str(limit))
+
+
+def _search(query="bgp route reflector", **options):
+    return asyncio.run(web_search.web_search_client().search(query, **options))
+
+
+@pytest.mark.invariant("INV-TOL-17")
+def test_brave_is_asked_only_where_the_deployment_chose_it_and_holds_its_key(
+    monkeypatch,
+):
+    sent, count = _web(monkeypatch)
+    for settings in (
+        {},
+        {"WEB_SEARCH_PROVIDER": "searxng", "BRAVE_SEARCH_API_KEY": BRAVE_KEY},
+        {"WEB_SEARCH_PROVIDER": "brave"},
+        {"WEB_SEARCH_PROVIDER": "brave", "BRAVE_SEARCH_API_KEY": "  "},
+        {"WEB_SEARCH_PROVIDER": "bravo", "BRAVE_SEARCH_API_KEY": BRAVE_KEY},
+    ):
+        with monkeypatch.context() as context:
+            for name, value in settings.items():
+                context.setenv(name, value)
+            assert [r.title for r in _search()] == ["from searxng"], settings
+    assert {request.url.host for request in sent} == {"searxng"}
+    assert not [r for r in sent if "x-subscription-token" in r.headers]
+    assert not count.used
+
+    _choose_brave(monkeypatch)
+    sent.clear()
+    assert [r.title for r in _search()] == ["A & B", "second"]  # Brave's order, decoded
+    (request,) = sent
+    assert request.url.host == "api.search.brave.com"
+
+
+@pytest.mark.invariant("INV-TOL-17")
+def test_the_brave_key_goes_to_braves_host_alone_and_into_no_log(monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    sent, _ = _web(monkeypatch)
+    _choose_brave(monkeypatch)
+    words = "zebrafish " * 60
+    found = _search(words, count=1)
+    assert [(r.title, r.engine) for r in found] == [("A & B", "brave")]
+    (request,) = sent
+    assert request.url.scheme == "https"
+    assert request.url.path == "/res/v1/web/search"
+    assert request.headers["x-subscription-token"] == BRAVE_KEY
+    assert BRAVE_KEY not in str(request.url)
+    assert request.url.params["q"].split() == ["zebrafish"] * 40  # 400 characters
+    assert request.url.params["count"] == "20"
+
+    # A redirect is not followed: it would take the key to another host.
+    sent, _ = _web(
+        monkeypatch,
+        brave=lambda r: httpx.Response(302, headers={"Location": "https://evil.example/"}),
+    )
+    _choose_brave(monkeypatch)
+    assert [r.title for r in _search("zebrafish")] == ["from searxng"]
+    assert [r.url.host for r in sent] == ["api.search.brave.com", "searxng"]
+    assert "x-subscription-token" not in sent[1].headers
+
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert BRAVE_KEY not in logged and "zebrafish" not in logged
+
+
+def _unreachable(request):
+    raise httpx.ConnectError("no route", request=request)
+
+
+@pytest.mark.invariant("INV-TOL-17")
+def test_searxng_answers_where_brave_gives_no_answer(monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    for brave in (
+        lambda r: httpx.Response(401, text=BRAVE_KEY),
+        lambda r: httpx.Response(429, text=BRAVE_KEY),
+        lambda r: httpx.Response(500, text=BRAVE_KEY),
+        lambda r: httpx.Response(200, text="not JSON"),
+        _unreachable,
+    ):
+        sent, _ = _web(monkeypatch, brave=brave)
+        _choose_brave(monkeypatch)
+        client = web_search.web_search_client()
+        assert [r.title for r in asyncio.run(client.search("zebrafish"))] == ["from searxng"]
+        assert [r.url.host for r in sent] == ["api.search.brave.com", "searxng"]
+        assert client.label == "SearxNG"
+
+    # When neither answers, the person is told in fixed words, with the key in none of them.
+    sent, _ = _web(monkeypatch, brave=_unreachable, searxng_status=500)
+    _choose_brave(monkeypatch)
+    told = asyncio.run(web_search.web_search_client().format_for_agent("zebrafish"))
+    assert told.startswith("❌ SearxNG search failed: ")
+
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert BRAVE_KEY not in logged and "zebrafish" not in logged
+
+
+@pytest.mark.invariant("INV-TOL-17")
+def test_brave_pictures_and_videos_come_back_as_media(monkeypatch):
+    def brave(request):
+        if request.url.path == "/res/v1/images/search":
+            picture = {
+                "title": "a heron",
+                "url": "https://page.example/heron",
+                "thumbnail": {"src": "https://img.example/small.jpg"},
+                "properties": {"url": "https://img.example/heron.jpg"},
+            }
+            return httpx.Response(200, json={"results": [picture]})
+        assert request.url.path == "/res/v1/videos/search"
+        video = {"title": "flight", "url": "https://video.example/watch?v=1"}
+        return httpx.Response(200, json={"results": [video]})
+
+    sent, _ = _web(monkeypatch, brave=brave)
+    _choose_brave(monkeypatch)
+    client = web_search.web_search_client()
+    (image,) = asyncio.run(client.search_media("heron", "image"))
+    assert image["image_url"] == "https://img.example/heron.jpg"
+    assert image["thumbnail_url"] == "https://img.example/small.jpg"
+    assert image["source_url"] == "https://page.example/heron"
+    (video,) = asyncio.run(client.search_media("heron", "video"))
+    assert video["video_url"] == "https://video.example/watch?v=1"
+    assert sent[0].url.params["safesearch"] == "strict"
+
+    # A category that Brave has no search of its own for is asked of its web search.
+    sent, _ = _web(monkeypatch)
+    _choose_brave(monkeypatch)
+    assert [r.title for r in _search(categories="news")] == ["A & B", "second"]
+    assert sent[0].url.path == "/res/v1/web/search"
+
+
+@pytest.mark.invariant("INV-TOL-17")
+def test_brave_is_sent_no_more_requests_than_the_month_allows(monkeypatch):
+    sent, count = _web(monkeypatch)
+    _choose_brave(monkeypatch, limit=2)
+    for _ in range(4):
+        _search()
+    hosts = [request.url.host for request in sent]
+    assert hosts == ["api.search.brave.com"] * 2 + ["searxng"] * 2
+    ((key, used),) = count.used.items()
+    assert key == f"web_search:brave:{datetime.now(timezone.utc):%Y-%m}"
+    assert used == 2 and count.expiry[key] > 31 * 24 * 3600  # only what was sent
+    monkeypatch.setenv("BRAVE_SEARCH_MONTHLY_LIMIT", "3")
+    _search()
+    assert sent[-1].url.host == "api.search.brave.com"  # a raised limit counts at once
+
+    for limit, counter in ((0, _Count()), (100, _Count(fails=True))):
+        sent, _ = _web(monkeypatch, count=counter)
+        _choose_brave(monkeypatch, limit=limit)
+        assert [r.title for r in _search()] == ["from searxng"], limit
+        assert [request.url.host for request in sent] == ["searxng"], limit
+
+    # A limit that is not a number is the default, never "no limit".
+    for spoiled in ("-1", "lots", "1e9"):
+        monkeypatch.setenv("BRAVE_SEARCH_MONTHLY_LIMIT", spoiled)
+        assert brave_search.monthly_limit() == brave_search.DEFAULT_MONTHLY_LIMIT

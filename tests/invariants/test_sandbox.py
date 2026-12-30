@@ -54,7 +54,7 @@ import httpx
 import jwt
 import pytest
 import yaml
-from invariant_support import COMPOSE_SOURCES, every_compose_document
+from invariant_support import COMPOSE_SOURCES, app_routes, every_compose_document
 
 from sandbox.services import (
     account_drain,
@@ -64,6 +64,7 @@ from sandbox.services import (
 )
 from sandbox.services import code_execution_service as execution
 from sandbox.services import owner_limits
+from sandbox.services.coding.settings import CodingSettings
 from sandbox.services.isolation import (
     DEFAULT_RUNTIME,
     HARDENED_LIMITS,
@@ -2804,6 +2805,44 @@ def test_the_sandbox_network_is_shared_only_with_the_api_and_has_no_way_out(code
         ], overlay.name
 
 
+#: What the sandbox service may take of the host for its runs together: a share of the CPU half
+#: that of another service, a score that the out-of-memory killer takes first, a cap on processes,
+#: and hard memory and CPU caps that the deployment sets (0 leaves them off).
+SANDBOX_SERVICE_BOUNDS = {
+    "cpu_shares": 512,
+    "oom_score_adj": 500,
+    "pids_limit": "${SANDBOX_SERVICE_PIDS_LIMIT:-8192}",
+    "mem_limit": "${SANDBOX_SERVICE_MEMORY_LIMIT:-0}",
+    "cpus": "${SANDBOX_SERVICE_CPUS:-0}",
+}
+
+
+@pytest.mark.invariant("INV-SBX-20")
+def test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host(code_root):
+    default_pids = int(
+        SANDBOX_SERVICE_BOUNDS["pids_limit"].rsplit(":-", 1)[1].rstrip("}")
+    )
+    # The cap must leave room for what the limits of each run allow together: every coding
+    # session of the service at its own process limit, twice over.
+    assert default_pids >= 2 * CodingSettings().sessions_total * CodingSettings().processes
+    for relative, document in compose_files(code_root).items():
+        services = document["services"]
+        sandbox = services["sandbox"]
+        assert {
+            key: sandbox.get(key) for key in SANDBOX_SERVICE_BOUNDS
+        } == SANDBOX_SERVICE_BOUNDS, relative
+        # Every other service weighs more at the CPU and is killed after the sandbox.
+        for name, other in services.items():
+            if name == "sandbox":
+                continue
+            settings = other or {}
+            assert settings.get("cpu_shares", 1024) > sandbox["cpu_shares"], (relative, name)
+            assert settings.get("oom_score_adj", 0) < sandbox["oom_score_adj"], (
+                relative,
+                name,
+            )
+
+
 SANDBOX_IMAGE = "projectdavid-core-sandbox"
 SANDBOX_BUILD = "docker/sandbox"
 
@@ -4170,7 +4209,7 @@ def test_an_owner_relays_a_bounded_number_of_viewers(viewers, monkeypatch):
 @pytest.mark.invariant("INV-SBX-18")
 def test_the_api_serves_the_viewers_way_to_a_shell():
     app = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
-    assert "/ws/computer" in [getattr(route, "path", None) for route in app.routes]
+    assert "/ws/computer" in [route.path for route in app_routes(app)]
 
 
 @pytest.mark.invariant("INV-SBX-18")

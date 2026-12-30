@@ -14,6 +14,7 @@ import httpx
 from projectdavid_common import ToolValidator
 from projectdavid_common.validation import StatusEnum
 
+from src.api.entities_api.services import brave_search
 from src.api.entities_api.utilities.content_free_log import content_free
 from src.api.entities_api.utilities.safe_errors import (
     TOOL_FAILED,
@@ -150,6 +151,9 @@ class SearxNGClient:
     not discovery.
     """
 
+    #: What the status lines and the failure text call the search.
+    label = "SearxNG"
+
     def __init__(
         self,
         base_url: str = SEARXNG_BASE_URL,
@@ -180,6 +184,23 @@ class SearxNGClient:
         Raises:
             RuntimeError: On HTTP error or connection failure.
         """
+        raw = await self._raw_results(query, engines, categories, language)
+        results = sorted(
+            [SearxNGResult(r) for r in raw],
+            key=lambda r: r.score,
+            reverse=True,
+        )
+        logger.info("✅ %s returned %d results", self.label, len(results))
+        return results[:count]
+
+    async def _raw_results(
+        self,
+        query: str,
+        engines: Optional[List[str]],
+        categories: str,
+        language: str,
+    ) -> List[Dict[str, Any]]:
+        """One request to SearxNG, answered as it answers."""
         params: Dict[str, Any] = {
             "q": query,
             "format": "json",
@@ -209,14 +230,7 @@ class SearxNGClient:
             logger.error("SearxNG connection error at %s: %s", self.base_url, exc)
             raise SafeError("Could not reach the search service") from exc
 
-        raw = data.get("results", [])
-        results = sorted(
-            [SearxNGResult(r) for r in raw],
-            key=lambda r: r.score,
-            reverse=True,
-        )
-        logger.info("✅ SearxNG returned %d results", len(results))
-        return results[:count]
+        return data.get("results", [])
 
     async def search_media(
         self,
@@ -291,7 +305,7 @@ class SearxNGClient:
             results = await self.search(query=query, count=count, engines=engines)
         except RuntimeError as exc:
             return (
-                "❌ SearxNG search failed: "
+                f"❌ {self.label} search failed: "
                 f"{public_text(exc, 'the search service failed.')}"
             )
 
@@ -331,6 +345,39 @@ class SearxNGClient:
             )
 
         return "\n".join(lines)
+
+
+class BraveSearchClient(SearxNGClient):
+    """The same client, answered by Brave Search. SearxNG answers instead once the month's
+    limit is spent, and where Brave gives no answer (spec 009 FR-021)."""
+
+    label = "Brave"
+
+    async def _raw_results(
+        self,
+        query: str,
+        engines: Optional[List[str]],
+        categories: str,
+        language: str,
+    ) -> List[Dict[str, Any]]:
+        if await brave_search.within_budget():
+            logger.info("🔎 Brave Search query of %d characters", len(query))
+            try:
+                found = await brave_search.results(
+                    query, categories, language, timeout=self.timeout
+                )
+            except SafeError as exc:
+                logger.warning("%s: asking SearxNG instead", public_text(exc, "Brave"))
+            else:
+                self.label = "Brave"
+                return found
+        self.label = "SearxNG"  # whom the log and a failure now speak of
+        return await super()._raw_results(query, engines, categories, language)
+
+
+def web_search_client() -> SearxNGClient:
+    """The client of the search provider that the deployment chose."""
+    return BraveSearchClient() if brave_search.selected() else SearxNGClient()
 
 
 # ---------------------------------------------------------------------------
@@ -906,9 +953,10 @@ class WebSearchMixin:
             # ----------------------------------------------------------------
             elif tool_name == "perform_web_search":
                 query_val = arguments_dict["query"]
-                yield emit(f"Querying SearxNG: '{query_val}'...")
+                searxng = web_search_client()
+                label = getattr(searxng, "label", "SearxNG")
+                yield emit(f"Querying {label}: '{query_val}'...")
 
-                searxng = SearxNGClient()
                 yield emit("Parsing search results...")
                 text_content = ""
                 text_ok = False

@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 )
 def create_user(
     user_data: validation.UserCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Creates a new user. Requires Admin authentication via API Key."""
@@ -53,7 +53,7 @@ def create_user(
 @router.get("/{user_id}", response_model=validation.UserRead)
 def get_user(
     user_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Retrieves details for a specific user."""
@@ -84,7 +84,7 @@ def get_user(
 def update_user(
     user_id: str,
     user_update: UserUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Updates the profile of a specific user.
@@ -134,7 +134,7 @@ def update_user(
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_user(
     user_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """

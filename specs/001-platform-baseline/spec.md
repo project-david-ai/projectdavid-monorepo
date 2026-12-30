@@ -24,7 +24,7 @@ promise, the requirement still stands and the shortfall is a registered gap
 ## Bounded context specifications
 
 This baseline is the overview: the context map, the requirements that cut across contexts, the
-platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08), the gap report
+platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08, INV-ARC-09, INV-ARC-10), the gap report
 and the kill list. Each bounded context has its own Spec Kit spec, with its user stories,
 requirements, data model, plan, tasks and a generated contract of its invariants, gaps and
 mutants:
@@ -49,7 +49,7 @@ mutants:
 | [017-outbound-gateway](../017-outbound-gateway/spec.md) | Outbound gateway (the agent egress plane, the browser's and SearxNG's networks, the outbound planes' shared core) | INV-GWY-01 to INV-GWY-06 | none (GAP-59 to GAP-62 closed) |
 | [018-durable-object-storage](../018-durable-object-storage/spec.md) | Durable object storage (the bytes of uploaded files, held by the backend that each file's record names: local, S3 or Samba) | none catalogued yet (in implementation; its own spec is the source) | none |
 | [020-agent-memory](../020-agent-memory/spec.md) | Memory across sessions (what an agent keeps about a user for later conversations) | INV-MEM-01 to INV-MEM-05 | none |
-| this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08 | none (GAP-15, GAP-16, GAP-18 and GAP-63 closed) |
+| this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08, INV-ARC-09, INV-ARC-10 | none (GAP-15, GAP-16, GAP-18 and GAP-63 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
 every context it spans. `tests/invariants/invariants.yaml` names each context's spec, and
@@ -344,6 +344,24 @@ The platform CLI validates an offline license signed by Project David.
   where the Thread names nobody (unless the Assistant keeps the account's own). The notes are data
   to the model, bounded, readable and deletable by their owner and erased with the account.
   Invariants: INV-MEM-01 to INV-MEM-05. Constitution principles I, II and XII.
+- **FR-026** (framework upgrades): An upgrade of the web framework MUST keep what Core does for
+  its callers: a request's database session is released when the route returns, before its answer
+  is sent, so that a stream holds none, and a JSON body sent without a Content-Type is read.
+  Invariant: INV-ARC-09 ([tasks.md](tasks.md) T211).
+- **FR-027** (browser security headers): Every answer of the Core API, a redirect, a refusal, a
+  preflight and an unhandled failure among them, MUST carry `X-Content-Type-Options: nosniff` and
+  `Referrer-Policy: same-origin`, unless its route states its own. No framing rule is added,
+  because an application may show a file of Core's or a watched computer in a frame of its own.
+  Where the operator sets `HSTS_MAX_AGE`, every answer MUST also carry `Strict-Transport-Security`
+  with that max-age, and MUST carry none where the value is unset, empty or not a number of
+  seconds; it MUST NOT ask for `preload` or `includeSubDomains`. The operator sets it only where
+  every client reaches Core over HTTPS and every certificate renews by itself, and raises it in
+  stages: 300, then 86400, 2592000 and 31536000, each after checking that sign-in, API clients,
+  the SDK and integrations work. Core cannot see the caller's transport, so no value is set by
+  default. A refusal that a proxy in front makes itself (its rate limit, a body too large, an
+  upstream that does not answer) carries none of these, and the training service sends none:
+  browsers keep the policy from earlier answers.
+  Invariant: INV-ARC-10 ([tasks.md](tasks.md) T212).
 
 ### Key Entities *(include if feature involves data)*
 

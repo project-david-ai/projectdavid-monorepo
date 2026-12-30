@@ -46,7 +46,7 @@ invariants; where a status was not tested it says so.
 ## Threats and controls
 
 Status per runtime, from the invariants and the real-runtime probes: closed (the runtime provides the
-control), **not provided** (the runtime lacks it) or not tested. `none` and Firejail lack several
+control), mitigated (reduced, not removed), **not provided** (the runtime lacks it) or not tested. `none` and Firejail lack several
 controls by design; the platform's answer is that they do not run generated code unless the
 operator states the acknowledgement (INV-SBX-02), which closed GAP-21 to GAP-24, so a **not
 provided** cell is a property of a development runtime and no longer a registered shortfall.
@@ -76,6 +76,7 @@ provided** cell is a property of a development runtime and no longer a registere
 | T21 | A process in the sandbox container itself (an unsafe runtime, or code that escaped a sandbox) reads the deployment's secrets or reaches the database, the cache, the vector store, the file share, the host or the internet | the container gets only the names that the service reads, with one credential; it joins only `sandbox_network`, which the API alone shares, which is internal and whose bridge has no address on the host; it publishes no port and adds no capability or device | closed | closed | closed | INV-SBX-11, INV-SBX-09; GAP-49 closed; the boundary check of the CI job `image` |
 | T22 | The sandbox's user becomes root inside the container | no `sudo`, no sudoers rule; the service and every shell run as `sandboxuser` | closed | closed | closed | INV-SBX-10 |
 | T23 | The controls of T21 never arrive: a compose file added to the repository later, or a deployment that keeps a compose file of its own, still hands the sandbox container the whole configuration file and the stack's network after an upgrade | the suite finds every compose file and generator of the repository by itself and holds each to INV-SBX-11; for a deployment's own file, the migration plan's override file, read-only checks and rollback, and the rule that the boundary is in place there only once those checks pass (constitution v1.7.0) | closed; by hand in a deployment's own file | closed; by hand in a deployment's own file | closed; by hand in a deployment's own file | INV-SBX-11 (M-SBX11-10 to M-SBX11-12); [migration-plan.md](migration-plan.md) section 9; R15 |
+| T24 | Runs that together hold more memory, CPU or processes than the host has starve the data stores and the API, or the kernel kills one of them | a process cap, a smaller CPU weight and first place before the out-of-memory killer for the sandbox service; hard memory and CPU caps as a setting of the deployment, off until it sets them; a deployment's own compose file needs the settings | mitigated | mitigated | mitigated | INV-SBX-20; [research](research.md) D18 |
 
 ## Not covered, and residual risks
 

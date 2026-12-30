@@ -17,7 +17,7 @@ router = APIRouter()
 
 def get_admin_user_id(
     user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> str:
     """Only an administrator changes what the deployment's GPUs serve (INV-TRN-05)."""
     if not _is_admin(user_id, db):
@@ -38,7 +38,7 @@ def list_models_endpoint(
     limit: int = Query(50, ge=1, le=MAX_PAGE),
     offset: int = Query(0, ge=0),
     user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     """List all fine-tuned models belonging to the user."""
     service = ModelRegistryService(db)
@@ -53,7 +53,7 @@ def list_models_endpoint(
 def get_model_endpoint(
     model_id: str,
     user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     """Retrieve metadata for a specific fine-tuned model."""
     service = ModelRegistryService(db)
@@ -65,7 +65,7 @@ def get_model_endpoint(
 def delete_model_endpoint(
     model_id: str,
     user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     """Soft-delete a model from the registry."""
     ModelRegistryService(db).soft_delete_model(model_id, user_id)
@@ -92,7 +92,7 @@ def activate_model_endpoint(
         ),
     ),
     user_id: str = Depends(get_admin_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     """
     Promote a fine-tuned model to 'Active' status. **Admin only.**
@@ -114,7 +114,7 @@ def activate_model_endpoint(
 def deactivate_model_endpoint(
     model_id: str,
     user_id: str = Depends(get_admin_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     """Take a fine-tuned model's deployment down. **Admin only.**"""
     service = ModelRegistryService(db)
@@ -137,7 +137,7 @@ def activate_base_model_endpoint(
         ),
     ),
     user_id: str = Depends(get_admin_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     """
     Deploy a standard backbone model from the catalog (no LoRA). **Admin only.**
@@ -159,7 +159,7 @@ def activate_base_model_endpoint(
 def deactivate_base_model_endpoint(
     base_model_id: str,
     user_id: str = Depends(get_admin_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     """Shutdown a specific standard backbone deployment. **Admin only.**"""
     service = ModelRegistryService(db)
@@ -172,7 +172,7 @@ def deactivate_base_model_endpoint(
 @router.post("/deactivate-all")
 def deactivate_all_endpoint(
     user_id: str = Depends(get_admin_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     """
     Emergency Stop: Deactivates ALL deployments, whoever owns the models they serve.

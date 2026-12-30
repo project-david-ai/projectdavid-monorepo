@@ -36,7 +36,7 @@ def _own_user_id(path_user_id: str, auth_key: ApiKeyModel) -> str:
 @router.post("", response_model=ValidationInterface.ThreadReadDetailed)
 def create_thread(
     thread: ValidationInterface.ThreadCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(f"[{auth_key.user_id}] Creating thread")
@@ -59,7 +59,7 @@ def create_thread(
 @router.get("/{thread_id}", response_model=ValidationInterface.ThreadReadDetailed)
 def get_thread(
     thread_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(f"[{auth_key.user_id}] Fetching thread: {thread_id}")
@@ -70,7 +70,7 @@ def get_thread(
 @router.delete("/{thread_id}", response_model=ValidationInterface.ThreadDeleted)
 def delete_thread(
     thread_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(f"[{auth_key.user_id}] Deleting thread: {thread_id}")
@@ -83,7 +83,7 @@ def list_user_threads(
     limit: PageLimit = THREAD_PAGE_MAX,
     after: Optional[str] = None,
     include_shared: bool = False,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """The key's own threads. ``include_shared`` adds those that others share with it."""
@@ -105,7 +105,7 @@ def list_user_thread_records(
     limit: PageLimit = THREAD_PAGE_MAX,
     after: Optional[str] = None,
     include_shared: bool = False,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """The key's own threads. ``include_shared`` adds those that others share with it."""
@@ -124,7 +124,7 @@ def list_user_thread_records(
 def update_thread_metadata(
     thread_id: str,
     metadata: dict,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(f"[{auth_key.user_id}] Updating metadata for thread {thread_id}")
@@ -137,7 +137,7 @@ def update_thread_metadata(
 def update_thread(
     thread_id: str,
     thread_update: ValidationInterface.ThreadUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(f"[{auth_key.user_id}] Updating thread {thread_id}")

@@ -89,7 +89,7 @@ def retrieve_run(
 def update_run_status(
     run_id: str,
     status_update: ValidationInterface.RunStatusUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(
@@ -482,7 +482,7 @@ def list_run_execution(
     run_id: str,
     limit: int = Query(25, ge=1, le=100),
     after: Optional[str] = Query(None, min_length=1, max_length=64),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     root = _ledger_owned_root(db, run_id, auth_key.user_id)
@@ -584,7 +584,7 @@ def list_run_delegations(
     run_id: str,
     limit: int = Query(25, ge=1, le=100),
     after: Optional[str] = Query(None, min_length=1, max_length=64),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     root = _ledger_owned_root(db, run_id, auth_key.user_id)
@@ -664,7 +664,7 @@ def list_run_execution_events(
     run_id: str,
     limit: int = Query(25, ge=1, le=100),
     after: Optional[int] = Query(None, ge=1),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     root = _ledger_owned_root(db, run_id, auth_key.user_id)
@@ -742,7 +742,7 @@ def list_run_execution_events(
 @router.get("/runs/{run_id}/harness")
 def get_run_harness(
     run_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """The progress of an Agent Mode Run (specs/014-agent-harness): mode, turn, attempt, lease,

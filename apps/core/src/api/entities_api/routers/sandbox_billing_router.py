@@ -96,7 +96,7 @@ def _billed_attempt(run_id: str, attempt_id: str) -> tuple[str, bool]:
 @router.post("/internal/sandbox/coding-billing/open", include_in_schema=False)
 async def open_billed_session(
     report: SessionOpenReport,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_sandbox_caller),
 ):
     """Before a coding session starts: hold its time, or say that it may not start.
@@ -140,7 +140,7 @@ async def open_billed_session(
 def close_billed_session(
     report: SessionCloseReport,
     background: BackgroundTasks,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_sandbox_caller),
 ):
     """A billed session ended, or did not start. The first report counts; a repeat changes
@@ -161,7 +161,7 @@ def close_billed_session(
 
 
 def _require_admin(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ) -> str:
     user = db.query(UserModel).filter(UserModel.id == auth_key.user_id).first()
@@ -176,7 +176,7 @@ def _require_admin(
 @router.get("/sandbox-billing/{session_id}")
 def get_sandbox_billing_session(
     session_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     _admin_id: str = Depends(_require_admin),
 ):
     """Return one authoritative session record for the billing service to verify."""

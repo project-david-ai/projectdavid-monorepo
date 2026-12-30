@@ -76,7 +76,7 @@ def summarize_usage(
     owner_user_id: str = Depends(_require_accounting_owner),
     filters: usage_query.UsageFilters = Depends(_filters),
     group_by: Optional[UsageGroupBy] = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     """Aggregate recorded attempts, separating provider counts and estimates."""
     try:
@@ -95,7 +95,7 @@ def list_usage_attempts(
     filters: usage_query.UsageFilters = Depends(_filters),
     limit: int = Query(50, ge=1, le=100),
     after: Optional[str] = Query(None, min_length=1, max_length=2048),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     """List recorded attempts in descending reservation order; use next_cursor."""
     try:
@@ -112,7 +112,7 @@ def list_usage_attempts(
 def retrieve_usage_attempt(
     attempt_id: str,
     owner_user_id: str = Depends(_require_accounting_owner),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     """Read one owned attempt; foreign and nonexistent IDs are indistinguishable."""
     try:

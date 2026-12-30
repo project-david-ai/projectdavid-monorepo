@@ -31,7 +31,10 @@ same payload from the same configuration, with the same bound and a default of 3
 so Core verifies and streams its links; no signer has a fallback key (GAP-07 and GAP-14
 closed). The signature travels in the query string. The route sends only PNG, JPEG, GIF, WebP, PDF
 and plain text `inline`, everything else as an attachment, always with `nosniff`, and every inline
-answer but a PDF with `Content-Security-Policy: default-src 'none'; sandbox` (FR-010, INV-KNW-08). The route gets no span and the
+answer but a PDF with `Content-Security-Policy: default-src 'none'; sandbox` (FR-010, INV-KNW-08).
+A link minted with `as_attachment=true` carries that in its address and in the signed payload
+(which ends in `:attachment`), and the route then sends every type as an attachment; without it the
+payload is what it always was (FR-021). The route gets no span and the
 shipped proxies write none of its requests to their access logs (FR-011, INV-KNW-09).
 
 ### VectorStore (root, table `vector_stores`)

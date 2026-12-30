@@ -39,7 +39,7 @@ def health_check(
     check_storage: bool = Query(
         False, description="When true, also verify active durable storage connectivity."
     ),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Dict[str, Any]:
     """
     Check application health by verifying database connectivity and optionally storage.

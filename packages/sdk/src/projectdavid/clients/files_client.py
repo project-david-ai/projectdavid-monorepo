@@ -349,6 +349,7 @@ class FileClient(BaseAPIClient):
         file_id: str,
         expires_in: Optional[int] = None,
         use_real_filename: Optional[bool] = None,
+        as_attachment: Optional[bool] = None,
     ) -> Optional[str]:  # Return Optional[str] as it can fail
         """
         Retrieve a signed URL for the file, optionally specifying expiration and filename usage.
@@ -357,6 +358,8 @@ class FileClient(BaseAPIClient):
             file_id (str): The ID of the file.
             expires_in (Optional[int]): Validity duration in seconds. Server default used if None.
             use_real_filename (Optional[bool]): Request original filename in download URL. Server default used if None.
+            as_attachment (Optional[bool]): Make the link save the file, whatever its type. Without it a browser
+                shows images, PDF and plain text. Needs a server that knows the option; an older one ignores it.
 
         Returns:
             Optional[str]: The signed URL, or None if retrieval fails.
@@ -367,6 +370,8 @@ class FileClient(BaseAPIClient):
             params["expires_in"] = expires_in
         if use_real_filename is not None:
             params["use_real_filename"] = use_real_filename
+        if as_attachment is not None:
+            params["as_attachment"] = as_attachment
 
         try:
             # *** PATH CHANGED ***

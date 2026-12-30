@@ -29,7 +29,8 @@ logger = logging.getLogger(__name__)
 
 
 def create_app():
-    app = FastAPI()
+    # As the API: a JSON body sent without a Content-Type is read.
+    app = FastAPI(strict_content_type=False)
     app.include_router(v1_router, prefix="/ws")
     app.include_router(coding_routes.coding_router, prefix="/ws")
 

@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 284 | 1 | 0 | 285 |
+| aggregate | 286 | 1 | 0 | 287 |
 | process | 21 | 1 | 0 | 22 |
-| architecture | 8 | 0 | 0 | 8 |
-| **all** | 313 | 2 | 0 | 315 |
+| architecture | 10 | 0 | 0 | 10 |
+| **all** | 317 | 2 | 0 | 319 |
 
-1732 test functions prove them, 216 gaps are registered (3 open, 213 closed) and 3770 mutants are required to be killed.
+1745 test functions prove them, 216 gaps are registered (3 open, 213 closed) and 3796 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1085,12 +1085,12 @@ A purge removes a file's rows only after every copy is confirmed absent where it
 
 ### INV-KNW-08: aggregate File, enforced
 
-A download runs nothing on the platform's origin: a signed link shows only PNG, JPEG, GIF, WebP, PDF and plain text in the browser and saves every other file, and what it shows other than a PDF has no right of the origin.
+A download runs nothing on the platform's origin: a signed link shows only PNG, JPEG, GIF, WebP, PDF and plain text in the browser and saves every other file, and what it shows other than a PDF has no right of the origin. A link asked to save the file saves every type, and that choice is covered by its signature: nobody holding the link can add it, turn it round or take it away.
 
 - Code: `apps/core/src/api/entities_api/routers/files_router.py::download_file`
-- Tests: `test_knowledge.py`: `test_a_download_runs_nothing_on_the_platforms_origin`
+- Tests: `test_knowledge.py`: `test_a_download_runs_nothing_on_the_platforms_origin`, `test_a_link_that_asks_to_save_saves_every_type_and_cannot_be_turned_into_one_that_shows`, `test_the_choice_to_save_is_read_from_the_address_once_and_as_written`
 - Closed gaps: GAP-183 (medium)
-- Mutants: M-KNW08-01, M-KNW08-02
+- Mutants: M-KNW08-01 to M-KNW08-06
 
 ### INV-KNW-09: aggregate File, enforced
 
@@ -1350,7 +1350,7 @@ A tool list of a tenant's server that cannot be used, such as one with duplicate
 
 ### INV-TOL-15: aggregate WebRead, enforced
 
-A web search goes to the deployment's metasearch service, which takes the words as a parameter: no part of Core builds a search engine's address out of the words of a model.
+A web search goes to the deployment's metasearch service or, where the deployment chose it, to Brave Search's API, and either takes the words as a parameter: no part of Core builds a search engine's address out of the words of a model.
 
 - Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`
 - Tests: `test_tooling.py`: `test_core_builds_no_search_engine_address_from_a_models_words`
@@ -1363,6 +1363,14 @@ Every setting that turns on charging for platform tools, names the contact for s
 - Code: `apps/core/.env.example`, `apps/core/env.example`, `packages/platform/projectdavid_platform/.env.example`
 - Tests: `test_tooling.py`: `test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file`
 - Mutants: M-TOL16-01
+
+### INV-TOL-17: aggregate WebRead, enforced
+
+Brave Search is asked only where the deployment chose it and holds its key, and is sent no more requests in a calendar month than the deployment allows: past that, without a count, without a key, or where Brave gives no answer, the metasearch service answers. The key goes to Brave's host alone, on no redirect and into no log.
+
+- Code: `apps/core/src/api/entities_api/services/brave_search.py`, `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py::web_search_client`
+- Tests: `test_tooling.py`: `test_brave_is_asked_only_where_the_deployment_chose_it_and_holds_its_key`, `test_brave_is_sent_no_more_requests_than_the_month_allows`, `test_brave_pictures_and_videos_come_back_as_media`, `test_searxng_answers_where_brave_gives_no_answer`, `test_the_brave_key_goes_to_braves_host_alone_and_into_no_log`
+- Mutants: M-TOL17-01 to M-TOL17-09
 
 ## Training (`training`)
 
@@ -1728,6 +1736,14 @@ What the model reads of one execution of the Code Interpreter or of the computer
 - Code: `apps/core/src/api/entities_api/services/tool_output.py::for_model`, `apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py::handle_code_interpreter_action`, `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::handle_shell_action`
 - Tests: `test_sandbox.py`: `test_a_short_output_reaches_the_model_as_it_is`, `test_the_model_reads_a_bounded_part_of_what_a_command_wrote`, `test_the_model_reads_a_bounded_part_of_what_a_program_wrote`
 - Mutants: M-SBX19-01 to M-SBX19-06
+
+### INV-SBX-20: aggregate IsolationPolicy, enforced
+
+What the sandbox service takes of the host for its runs together is bounded, whatever their own limits: every shipped compose file gives it a cap on processes, half the CPU weight of another service and the first place before the kernel's out-of-memory killer, and takes a hard memory and CPU cap from the deployment's .env, off until one is set.
+
+- Code: `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
+- Tests: `test_sandbox.py`: `test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host`
+- Mutants: M-SBX20-01 to M-SBX20-04
 
 ### PI-14: process across runs, sandbox, enforced
 
@@ -2826,6 +2842,22 @@ The inference image is built from inputs that are each stated: its base image an
 - Code: `apps/core/docker/inference/Dockerfile`
 - Tests: `test_platform_images.py`: `test_the_inference_image_is_built_from_stated_inputs`
 - Mutants: M-ARC08-01 to M-ARC08-05
+
+### INV-ARC-09: architecture, enforced
+
+The web framework keeps what Core does for its callers, whatever its version: a dependency with ``yield`` (the request's database session) ends when the route returns, before the answer is sent, so a stream holds no session and no connection of its own request; and a JSON body sent without a Content-Type is read.
+
+- Code: `apps/core/src/api/entities_api/app.py::create_app`, `apps/core/src/api/entities_api/dependencies.py::get_api_key`, `apps/core/src/api/training/app.py::create_app`, `apps/core/src/api/sandbox/main.py::create_app`
+- Tests: `test_request_handling.py`: `test_a_json_body_without_a_content_type_is_read`, `test_no_database_session_is_held_while_an_answer_is_sent`
+- Mutants: M-ARC09-01, M-ARC09-02
+
+### INV-ARC-10: architecture, enforced
+
+Every answer of the Core API, a redirect, a refusal, a preflight and an unhandled failure among them, carries X-Content-Type-Options nosniff and Referrer-Policy same-origin unless its route states its own. Where the operator sets HSTS_MAX_AGE, it also carries Strict-Transport-Security with that max-age; unset, empty or anything but digits, none does, and it never asks for preload or includeSubDomains.
+
+- Code: `apps/core/src/api/entities_api/services/security_headers.py::protect`, `apps/core/src/api/entities_api/app.py::create_app`
+- Tests: `test_security_headers.py`: `test_a_route_keeps_its_own_value`, `test_every_answer_carries_the_headers`, `test_https_only_is_asked_for_a_number_of_seconds`
+- Mutants: M-ARC10-01 to M-ARC10-07
 
 ## Gap register
 

@@ -455,3 +455,86 @@ mutants:
         replace: "                return\n"
     tests: ["test_distribution.py::test_the_share_that_samba_writes_is_handed_to_its_user_or_named"]
     rationale: A root run leaves the file share where Samba cannot write it.
+
+  - id: M-ARC09-01
+    invariant: INV-ARC-09
+    file: apps/core/src/api/entities_api/dependencies.py
+    edits:
+      - find: "async def get_api_key(\n    api_key_header: Optional[str] = Security(_api_key_scheme),\n    db: Session = Depends(get_db, scope=\"function\"),\n"
+        replace: "async def get_api_key(\n    api_key_header: Optional[str] = Security(_api_key_scheme),\n    db: Session = Depends(get_db),\n"
+    tests: [test_request_handling.py::test_no_database_session_is_held_while_an_answer_is_sent]
+    rationale: "Every route that checks a key, a stream among them, holds a session until its answer is sent."
+
+  - id: M-ARC09-02
+    invariant: INV-ARC-09
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "        strict_content_type=False,\n"
+        replace: ""
+    tests: [test_request_handling.py::test_a_json_body_without_a_content_type_is_read]
+    rationale: "A client that sends no Content-Type is refused after the upgrade."
+
+  - id: M-ARC10-01
+    invariant: INV-ARC-10
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "    security_headers.protect(app)\n"
+        replace: ""
+    tests: [test_security_headers.py::test_every_answer_carries_the_headers]
+    rationale: "No answer carries the headers, and HSTS_MAX_AGE does nothing."
+
+  - id: M-ARC10-02
+    invariant: INV-ARC-10
+    file: apps/core/src/api/entities_api/services/security_headers.py
+    edits:
+      - find: "    if not (max_age.isascii() and max_age.isdigit()):\n"
+        replace: "    if not max_age.isascii():\n"
+    tests: [test_security_headers.py::test_https_only_is_asked_for_a_number_of_seconds]
+    rationale: "A mistyped value goes into the header as it is."
+
+  - id: M-ARC10-03
+    invariant: INV-ARC-10
+    file: apps/core/src/api/entities_api/services/security_headers.py
+    edits:
+      - find: "    return f\"max-age={max_age}\"\n"
+        replace: "    return f\"max-age={max_age}; includeSubDomains\"\n"
+    tests: [test_security_headers.py::test_every_answer_carries_the_headers]
+    rationale: "Every name below the host is bound to HTTPS, whether it serves it or not."
+
+  - id: M-ARC10-04
+    invariant: INV-ARC-10
+    file: apps/core/src/api/entities_api/services/security_headers.py
+    edits:
+      - find: "    app.add_exception_handler(Exception, failed)\n"
+        replace: ""
+    tests: [test_security_headers.py::test_every_answer_carries_the_headers]
+    rationale: "An unhandled failure is answered without the headers."
+
+  - id: M-ARC10-05
+    invariant: INV-ARC-10
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "    security_headers.protect(app)\n"
+        replace: ""
+      - find: "    # CORS \u2014 allows ReDoc/Elements/Swagger to fetch openapi.json cross-origin\n"
+        replace: "    security_headers.protect(app)\n    # CORS \u2014 allows ReDoc/Elements/Swagger to fetch openapi.json cross-origin\n"
+    tests: [test_security_headers.py::test_every_answer_carries_the_headers]
+    rationale: "A preflight is answered by the CORS middleware around the headers, so without them."
+
+  - id: M-ARC10-06
+    invariant: INV-ARC-10
+    file: apps/core/src/api/entities_api/services/security_headers.py
+    edits:
+      - find: "DEFAULTS = {\"X-Content-Type-Options\": \"nosniff\", \"Referrer-Policy\": \"same-origin\"}\n"
+        replace: "DEFAULTS = {}\n"
+    tests: [test_security_headers.py::test_every_answer_carries_the_headers]
+    rationale: "Browsers guess the types of Core's answers and send their addresses to other sites."
+
+  - id: M-ARC10-07
+    invariant: INV-ARC-10
+    file: apps/core/src/api/entities_api/services/security_headers.py
+    edits:
+      - find: "                    headers.setdefault(name, value)\n"
+        replace: "                    headers[name] = value\n"
+    tests: [test_security_headers.py::test_a_route_keeps_its_own_value]
+    rationale: "The policy that a route states for its own answer is replaced."

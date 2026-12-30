@@ -282,8 +282,8 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   page's own requests included, MUST pass the outbound policy, go to the address checked for
   its origin, and MUST NOT reach internal, loopback or metadata addresses. Invariant: PI-06
   (enforced since GAP-04 was closed). A web search MUST go to the deployment's metasearch service,
-  which takes the words as a parameter; Core MUST build no search engine's address from a model's
-  words (INV-TOL-15).
+  or to Brave Search's API where the deployment chose it (FR-021), which takes the words as a
+  parameter; Core MUST build no search engine's address from a model's words (INV-TOL-15).
 - **FR-007** (the log): No log line of Core MUST say what a Run searched the web for, which page it opened or
   what it looked for there, nor what a research worker noted and handed back, and of the address of an MCP
   server a line MUST hold the origin at most, a library's own lines included. Invariant: INV-TOL-06 (since
@@ -359,6 +359,15 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   read of an address that already failed; and a search by a worker after three searches without a read.
   Evidence MUST be counted only after the tool's message was stored and its Action completed, and the
   execution ledger MUST hold only digests and facts, never an address or a text.
+- **FR-021** (a second search provider, 2026-12-29): A deployment MUST be able to answer the web
+  searches of its Runs from Brave Search instead of its metasearch service, by setting
+  `WEB_SEARCH_PROVIDER=brave` and a key; the results MUST come in the same shape for text, images and
+  videos. The metasearch service stays the default, and MUST answer where the choice is unknown,
+  the key is missing, the month's limit is spent or Brave gives no answer. The key MUST go to
+  Brave's host alone, on no redirect and into no log. The deployment MUST bound the requests of a
+  calendar month (`BRAVE_SEARCH_MONTHLY_LIMIT`, 1,000 by default): only a request that is sent is
+  counted, and one that cannot be counted is not sent. The administrator's route
+  `/v1/tools/web/serp` stays the metasearch service's. Invariant: INV-TOL-17.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -378,9 +387,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 17 invariants of this context (16 aggregate, 1 process) are proved by at least one test
-  (45 test functions); checked by `test_registry.py`.
-- **SC-002**: All 80 required tooling mutants are killed; checked by
+- **SC-001**: All 18 invariants of this context (17 aggregate, 1 process) are proved by at least one test
+  (49 test functions); checked by `test_registry.py`.
+- **SC-002**: All 87 required tooling mutants are killed; checked by
   `python mutation/run_kill_list.py --context tooling`.
 - **SC-003**: After remediation, GAP-04 (critical) is closed and detected by its strict expected
   failure turning into an unexpected pass, and the web reader has its own required mutants.

@@ -26,7 +26,7 @@ router = APIRouter(
 
 
 def _require_admin(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ) -> str:
     user = db.query(UserModel).filter(UserModel.id == auth_key.user_id).first()
@@ -41,7 +41,7 @@ def _require_admin(
 @router.get("/{attempt_id}")
 def get_tool_invocation(
     attempt_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     _admin_id: str = Depends(_require_admin),
 ):
     """Return one authoritative tool-invocation record for Portal verification."""
