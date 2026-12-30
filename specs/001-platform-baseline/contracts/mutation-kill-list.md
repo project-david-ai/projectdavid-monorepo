@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3770 mutants. The 1984 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3796 mutants. The 1984 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1046,6 +1046,10 @@ The list has 3770 mutants. The 1984 of the context `coding` stand in [lists of i
 | M-TOL11-05 | INV-TOL-11 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A hundred pages of tools are kept. | `test_a_tool_list_is_bounded_page_by_page_and_as_a_whole` |
 | M-KNW08-01 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | A file that runs is shown in the browser. | `test_a_download_runs_nothing_on_the_platforms_origin` |
 | M-KNW08-02 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | What is shown keeps the rights of the origin. | `test_a_download_runs_nothing_on_the_platforms_origin` |
+| M-KNW08-03 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | A link asked to save shows the file. | `test_a_link_that_asks_to_save_saves_every_type_and_cannot_be_turned_into_one_that_shows` |
+| M-KNW08-04 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | The choice is not under the signature: a holder turns a saving link into a showing one. | `test_a_link_that_asks_to_save_saves_every_type_and_cannot_be_turned_into_one_that_shows` |
+| M-KNW08-05 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | The link does not carry what was asked for. | `test_a_link_that_asks_to_save_saves_every_type_and_cannot_be_turned_into_one_that_shows` |
+| M-KNW08-06 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | A second or misspelled choice is read as one of them. | `test_the_choice_to_save_is_read_from_the_address_once_and_as_written` |
 | M-KNW09-01 | INV-KNW-09 | `apps/core/src/api/entities_api/observability/tracing.py` | The download route is traced with its whole address. | `test_a_download_link_reaches_no_trace` |
 | M-KNW09-02 | INV-KNW-09 | `packages/platform/projectdavid_platform/docker/nginx/nginx.conf` | The proxy writes a download link to its access log. | `test_no_shipped_proxy_writes_a_download_link_to_its_access_log` |
 | M-TOL10-07 | INV-TOL-10 | `apps/core/src/api/entities_api/cache/web_cache.py` | A query of any length scans the page. | `test_a_page_search_is_bounded_and_runs_off_the_loop` |
@@ -1094,6 +1098,15 @@ The list has 3770 mutants. The 1984 of the context `coding` stand in [lists of i
 | M-KNW18-01 | INV-KNW-18 | `packages/services/src/projectdavid_services/storage/local_backend.py` | A stored file is its writer's alone, so the indexing of every local upload fails. | `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
 | M-KNW18-02 | INV-KNW-18 | `packages/platform/projectdavid_platform/docker-compose.yml` | The worker is not a member of the API's group, so it cannot read the uploads. | `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
 | M-KNW18-03 | INV-KNW-18 | `packages/services/src/projectdavid_services/storage/local_backend.py` | Every user of the host reads every tenant's uploads. | `test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
+| M-TOL17-01 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | Brave is asked without a key, so every search fails. | `test_brave_is_asked_only_where_the_deployment_chose_it_and_holds_its_key` |
+| M-TOL17-02 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | A misspelled choice is read as a choice of Brave. | `test_brave_is_asked_only_where_the_deployment_chose_it_and_holds_its_key` |
+| M-TOL17-03 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | One request more than the month allows is paid for. | `test_brave_is_sent_no_more_requests_than_the_month_allows` |
+| M-TOL17-04 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | With no count, Brave is paid without bound. | `test_brave_is_sent_no_more_requests_than_the_month_allows` |
+| M-TOL17-05 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | A redirect takes the key to another host. | `test_the_brave_key_goes_to_braves_host_alone_and_into_no_log` |
+| M-TOL17-06 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | A search's words are written to the log with its address. | `test_the_brave_key_goes_to_braves_host_alone_and_into_no_log` |
+| M-TOL17-07 | INV-TOL-17 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The month's limit is not asked. | `test_brave_is_sent_no_more_requests_than_the_month_allows` |
+| M-TOL17-08 | INV-TOL-17 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | A revoked key or a spent plan ends every web search. | `test_searxng_answers_where_brave_gives_no_answer` |
+| M-TOL17-09 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | Searches that never went to Brave use up the month, and a raised limit does nothing. | `test_brave_is_sent_no_more_requests_than_the_month_allows` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |
@@ -1274,6 +1287,15 @@ The list has 3770 mutants. The 1984 of the context `coding` stand in [lists of i
 | M-ARC08-04 | INV-ARC-08 | `apps/core/docker/inference/Dockerfile` | The image takes a moving Tailscale that nothing checks. | `test_the_inference_image_is_built_from_stated_inputs` |
 | M-ARC08-05 | INV-ARC-08 | `apps/core/docker/inference/Dockerfile` | The inference worker reads the API's database with a release the API does not use. | `test_the_inference_image_is_built_from_stated_inputs` |
 | M-DST05-01 | INV-DST-05 | `packages/platform/projectdavid_platform/start_orchestration.py` | A root run leaves the file share where Samba cannot write it. | `test_the_share_that_samba_writes_is_handed_to_its_user_or_named` |
+| M-ARC09-01 | INV-ARC-09 | `apps/core/src/api/entities_api/dependencies.py` | Every route that checks a key, a stream among them, holds a session until its answer is sent. | `test_no_database_session_is_held_while_an_answer_is_sent` |
+| M-ARC09-02 | INV-ARC-09 | `apps/core/src/api/entities_api/app.py` | A client that sends no Content-Type is refused after the upgrade. | `test_a_json_body_without_a_content_type_is_read` |
+| M-ARC10-01 | INV-ARC-10 | `apps/core/src/api/entities_api/app.py` | No answer carries the headers, and HSTS_MAX_AGE does nothing. | `test_every_answer_carries_the_headers` |
+| M-ARC10-02 | INV-ARC-10 | `apps/core/src/api/entities_api/services/security_headers.py` | A mistyped value goes into the header as it is. | `test_https_only_is_asked_for_a_number_of_seconds` |
+| M-ARC10-03 | INV-ARC-10 | `apps/core/src/api/entities_api/services/security_headers.py` | Every name below the host is bound to HTTPS, whether it serves it or not. | `test_every_answer_carries_the_headers` |
+| M-ARC10-04 | INV-ARC-10 | `apps/core/src/api/entities_api/services/security_headers.py` | An unhandled failure is answered without the headers. | `test_every_answer_carries_the_headers` |
+| M-ARC10-05 | INV-ARC-10 | `apps/core/src/api/entities_api/app.py` | A preflight is answered by the CORS middleware around the headers, so without them. | `test_every_answer_carries_the_headers` |
+| M-ARC10-06 | INV-ARC-10 | `apps/core/src/api/entities_api/services/security_headers.py` | Browsers guess the types of Core's answers and send their addresses to other sites. | `test_every_answer_carries_the_headers` |
+| M-ARC10-07 | INV-ARC-10 | `apps/core/src/api/entities_api/services/security_headers.py` | The policy that a route states for its own answer is replaced. | `test_a_route_keeps_its_own_value` |
 | M-RUN08-01 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Each Run of a chat is told its own second, so none begins like the one before it (GAP-87). | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]`, `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-02 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Every model is told the hour alone, also where no host could serve anything again for it. | `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-03 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Ergo's worker, which has no such flag, goes on telling every Run its own second. | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]` |
@@ -1619,6 +1641,10 @@ The list has 3770 mutants. The 1984 of the context `coding` stand in [lists of i
 | M-SBX18-02 | INV-SBX-18 | `apps/core/src/api/entities_api/routers/computer_viewer_router.py` | A ticket for one room reaches the sandbox for another. | `test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on` |
 | M-SBX18-03 | INV-SBX-18 | `apps/core/src/api/entities_api/routers/computer_viewer_router.py` | One account opens as many relays as it likes. | `test_an_owner_relays_a_bounded_number_of_viewers` |
 | M-SBX18-04 | INV-SBX-18 | `apps/core/src/api/entities_api/app.py` | The API serves no way to a shell, and the sandbox publishes none. | `test_the_api_serves_the_viewers_way_to_a_shell` |
+| M-SBX20-01 | INV-SBX-20 | `packages/platform/projectdavid_platform/docker-compose.yml` | Where memory runs out, the kernel may kill a data store before a run. | `test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host` |
+| M-SBX20-02 | INV-SBX-20 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The runs together start processes without end. | `test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host` |
+| M-SBX20-03 | INV-SBX-20 | `packages/platform/projectdavid_platform/docker-compose.yml` | The deployment's memory cap is not applied. | `test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host` |
+| M-SBX20-04 | INV-SBX-20 | `packages/platform/projectdavid_platform/docker-compose.yml` | The runs take the CPU from the API and the data stores. | `test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

@@ -538,3 +538,39 @@ mutants:
         replace: ""
     tests: [test_sandbox.py::test_the_api_serves_the_viewers_way_to_a_shell]
     rationale: The API serves no way to a shell, and the sandbox publishes none.
+
+  - id: M-SBX20-01
+    invariant: INV-SBX-20
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    oom_score_adj: 500\n"
+        replace: ""
+    tests: [test_sandbox.py::test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host]
+    rationale: Where memory runs out, the kernel may kill a data store before a run.
+
+  - id: M-SBX20-02
+    invariant: INV-SBX-20
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    pids_limit: ${SANDBOX_SERVICE_PIDS_LIMIT:-8192}\n"
+        replace: ""
+    tests: [test_sandbox.py::test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host]
+    rationale: The runs together start processes without end.
+
+  - id: M-SBX20-03
+    invariant: INV-SBX-20
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    mem_limit: ${SANDBOX_SERVICE_MEMORY_LIMIT:-0}\n"
+        replace: ""
+    tests: [test_sandbox.py::test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host]
+    rationale: The deployment's memory cap is not applied.
+
+  - id: M-SBX20-04
+    invariant: INV-SBX-20
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    cpu_shares: 512\n"
+        replace: "    cpu_shares: 2048\n"
+    tests: [test_sandbox.py::test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host]
+    rationale: The runs take the CPU from the API and the data stores.

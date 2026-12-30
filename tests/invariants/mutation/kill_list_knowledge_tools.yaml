@@ -305,6 +305,46 @@ mutants:
       - "test_knowledge.py::test_a_download_runs_nothing_on_the_platforms_origin"
     rationale: "What is shown keeps the rights of the origin."
 
+  - id: M-KNW08-03
+    invariant: INV-KNW-08
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "SHOWN_TYPES and not save else \"attachment\""
+        replace: "SHOWN_TYPES else \"attachment\""
+    tests:
+      - "test_knowledge.py::test_a_link_that_asks_to_save_saves_every_type_and_cannot_be_turned_into_one_that_shows"
+    rationale: "A link asked to save shows the file."
+
+  - id: M-KNW08-04
+    invariant: INV-KNW-08
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "    return f\"{payload}:attachment\" if save else payload\n"
+        replace: "    return payload\n"
+    tests:
+      - "test_knowledge.py::test_a_link_that_asks_to_save_saves_every_type_and_cannot_be_turned_into_one_that_shows"
+    rationale: "The choice is not under the signature: a holder turns a saving link into a showing one."
+
+  - id: M-KNW08-05
+    invariant: INV-KNW-08
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "        fields[\"as_attachment\"] = \"true\"\n"
+        replace: "        pass\n"
+    tests:
+      - "test_knowledge.py::test_a_link_that_asks_to_save_saves_every_type_and_cannot_be_turned_into_one_that_shows"
+    rationale: "The link does not carry what was asked for."
+
+  - id: M-KNW08-06
+    invariant: INV-KNW-08
+    file: apps/core/src/api/entities_api/routers/files_router.py
+    edits:
+      - find: "    if len(as_attachment) != 1 or as_attachment[0] not in (\"true\", \"false\"):\n"
+        replace: "    if not as_attachment:\n"
+    tests:
+      - "test_knowledge.py::test_the_choice_to_save_is_read_from_the_address_once_and_as_written"
+    rationale: "A second or misspelled choice is read as one of them."
+
   - id: M-KNW09-01
     invariant: INV-KNW-09
     file: apps/core/src/api/entities_api/observability/tracing.py
@@ -789,3 +829,93 @@ mutants:
     tests:
       - "test_knowledge.py::test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does"
     rationale: "Every user of the host reads every tenant's uploads."
+
+  - id: M-TOL17-01
+    invariant: INV-TOL-17
+    file: apps/core/src/api/entities_api/services/brave_search.py
+    edits:
+      - find: "    if not (os.getenv(KEY_SETTING) or \"\").strip():\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_tooling.py::test_brave_is_asked_only_where_the_deployment_chose_it_and_holds_its_key"
+    rationale: "Brave is asked without a key, so every search fails."
+
+  - id: M-TOL17-02
+    invariant: INV-TOL-17
+    file: apps/core/src/api/entities_api/services/brave_search.py
+    edits:
+      - find: "    if choice != \"brave\":\n"
+        replace: "    if choice not in (\"brave\", \"bravo\"):\n"
+    tests:
+      - "test_tooling.py::test_brave_is_asked_only_where_the_deployment_chose_it_and_holds_its_key"
+    rationale: "A misspelled choice is read as a choice of Brave."
+
+  - id: M-TOL17-03
+    invariant: INV-TOL-17
+    file: apps/core/src/api/entities_api/services/brave_search.py
+    edits:
+      - find: "        spent = used > limit\n"
+        replace: "        spent = used > limit + 1\n"
+    tests:
+      - "test_tooling.py::test_brave_is_sent_no_more_requests_than_the_month_allows"
+    rationale: "One request more than the month allows is paid for."
+
+  - id: M-TOL17-04
+    invariant: INV-TOL-17
+    file: apps/core/src/api/entities_api/services/brave_search.py
+    edits:
+      - find: "        logger.error(\"A Brave Search request was not counted: %s\", type(exc).__name__)\n        return False\n"
+        replace: "        return True\n"
+    tests:
+      - "test_tooling.py::test_brave_is_sent_no_more_requests_than_the_month_allows"
+    rationale: "With no count, Brave is paid without bound."
+
+  - id: M-TOL17-05
+    invariant: INV-TOL-17
+    file: apps/core/src/api/entities_api/services/brave_search.py
+    edits:
+      - find: "follow_redirects=False"
+        replace: "follow_redirects=True"
+    tests:
+      - "test_tooling.py::test_the_brave_key_goes_to_braves_host_alone_and_into_no_log"
+    rationale: "A redirect takes the key to another host."
+
+  - id: M-TOL17-06
+    invariant: INV-TOL-17
+    file: apps/core/src/api/entities_api/services/brave_search.py
+    edits:
+      - find: "            with content_free():\n                response = await client.get("
+        replace: "            if True:\n                response = await client.get("
+    tests:
+      - "test_tooling.py::test_the_brave_key_goes_to_braves_host_alone_and_into_no_log"
+    rationale: "A search's words are written to the log with its address."
+
+  - id: M-TOL17-07
+    invariant: INV-TOL-17
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "        if await brave_search.within_budget():\n"
+        replace: "        if True:\n"
+    tests:
+      - "test_tooling.py::test_brave_is_sent_no_more_requests_than_the_month_allows"
+    rationale: "The month's limit is not asked."
+
+  - id: M-TOL17-08
+    invariant: INV-TOL-17
+    file: apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py
+    edits:
+      - find: "                logger.warning(\"%s: asking SearxNG instead\", public_text(exc, \"Brave\"))\n"
+        replace: "                raise\n"
+    tests:
+      - "test_tooling.py::test_searxng_answers_where_brave_gives_no_answer"
+    rationale: "A revoked key or a spent plan ends every web search."
+
+  - id: M-TOL17-09
+    invariant: INV-TOL-17
+    file: apps/core/src/api/entities_api/services/brave_search.py
+    edits:
+      - find: "            await client.decr(key)\n"
+        replace: "            pass\n"
+    tests:
+      - "test_tooling.py::test_brave_is_sent_no_more_requests_than_the_month_allows"
+    rationale: "Searches that never went to Brave use up the month, and a raised limit does nothing."

@@ -1906,7 +1906,9 @@ invariants:
     rule: >-
       A download runs nothing on the platform's origin: a signed link shows only PNG, JPEG, GIF,
       WebP, PDF and plain text in the browser and saves every other file, and what it shows other
-      than a PDF has no right of the origin.
+      than a PDF has no right of the origin. A link asked to save the file saves every type, and
+      that choice is covered by its signature: nobody holding the link can add it, turn it round
+      or take it away.
     status: enforced
     code:
       - apps/core/src/api/entities_api/routers/files_router.py::download_file
@@ -2316,8 +2318,9 @@ invariants:
     context: tooling
     aggregate: WebRead
     rule: >-
-      A web search goes to the deployment's metasearch service, which takes the words as a
-      parameter: no part of Core builds a search engine's address out of the words of a model.
+      A web search goes to the deployment's metasearch service or, where the deployment chose it,
+      to Brave Search's API, and either takes the words as a parameter: no part of Core builds a
+      search engine's address out of the words of a model.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader
@@ -2334,6 +2337,19 @@ invariants:
       - apps/core/.env.example
       - apps/core/env.example
       - packages/platform/projectdavid_platform/.env.example
+  - id: INV-TOL-17
+    kind: aggregate
+    context: tooling
+    aggregate: WebRead
+    rule: >-
+      Brave Search is asked only where the deployment chose it and holds its key, and is sent no
+      more requests in a calendar month than the deployment allows: past that, without a count,
+      without a key, or where Brave gives no answer, the metasearch service answers. The key goes
+      to Brave's host alone, on no redirect and into no log.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/brave_search.py
+      - apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py::web_search_client
   # ------------------------------------------------------------------ training
   - id: INV-TRN-01
     kind: aggregate
@@ -3004,6 +3020,20 @@ invariants:
       - apps/core/src/api/entities_api/services/tool_output.py::for_model
       - apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py::handle_code_interpreter_action
       - apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::handle_shell_action
+  - id: INV-SBX-20
+    kind: aggregate
+    context: sandbox
+    aggregate: IsolationPolicy
+    rule: >-
+      What the sandbox service takes of the host for its runs together is bounded, whatever their
+      own limits: every shipped compose file gives it a cap on processes, half the CPU weight of
+      another service and the first place before the kernel's out-of-memory killer, and takes a
+      hard memory and CPU cap from the deployment's .env, off until one is set.
+    status: enforced
+    code:
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - apps/core/docker-compose.dev.example.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
   - id: PI-14
     kind: process
     context: sandbox
@@ -6109,3 +6139,30 @@ invariants:
     status: enforced
     code:
       - apps/core/docker/inference/Dockerfile
+  - id: INV-ARC-09
+    kind: architecture
+    context: platform
+    rule: >-
+      The web framework keeps what Core does for its callers, whatever its version: a dependency
+      with ``yield`` (the request's database session) ends when the route returns, before the
+      answer is sent, so a stream holds no session and no connection of its own request; and a
+      JSON body sent without a Content-Type is read.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/app.py::create_app
+      - apps/core/src/api/entities_api/dependencies.py::get_api_key
+      - apps/core/src/api/training/app.py::create_app
+      - apps/core/src/api/sandbox/main.py::create_app
+  - id: INV-ARC-10
+    kind: architecture
+    context: platform
+    rule: >-
+      Every answer of the Core API, a redirect, a refusal, a preflight and an unhandled failure
+      among them, carries X-Content-Type-Options nosniff and Referrer-Policy same-origin unless its
+      route states its own. Where the operator sets HSTS_MAX_AGE, it also carries
+      Strict-Transport-Security with that max-age; unset, empty or anything but digits, none does,
+      and it never asks for preload or includeSubDomains.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/security_headers.py::protect
+      - apps/core/src/api/entities_api/app.py::create_app

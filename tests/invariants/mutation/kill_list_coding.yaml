@@ -4478,7 +4478,7 @@ mutants:
     invariant: PI-21
     file: apps/core/src/api/entities_api/app.py
     edits:
-      - find: "    app.add_event_handler(\"shutdown\", coding_frames.stop_all)\n"
+      - find: "    app.router.add_event_handler(\"shutdown\", coding_frames.stop_all)\n"
         replace: ""
     tests: [test_coding_agent.py::test_the_owners_cancel_and_the_processs_stop_end_a_run_that_keeps_running]
     rationale: "The API never cancels the Runs that keep running when its process stops."

@@ -11,11 +11,11 @@ Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocation
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 16 | 0 | 0 | 16 |
+| aggregate | 17 | 0 | 0 | 17 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 17 | 0 | 0 | 17 |
+| **all** | 18 | 0 | 0 | 18 |
 
-45 test functions prove them, 0 open gaps touch them (14 closed) and 80 mutants are required to be killed.
+50 test functions prove them, 0 open gaps touch them (14 closed) and 89 mutants are required to be killed.
 
 ## Verify
 
@@ -162,7 +162,7 @@ A tool list of a tenant's server that cannot be used, such as one with duplicate
 
 ### INV-TOL-15: aggregate WebRead, enforced
 
-A web search goes to the deployment's metasearch service, which takes the words as a parameter: no part of Core builds a search engine's address out of the words of a model.
+A web search goes to the deployment's metasearch service or, where the deployment chose it, to Brave Search's API, and either takes the words as a parameter: no part of Core builds a search engine's address out of the words of a model.
 
 - Code: `apps/core/src/api/entities_api/services/web_reader.py::UniversalWebReader`
 - Tests: `test_tooling.py`: `test_core_builds_no_search_engine_address_from_a_models_words`
@@ -175,6 +175,14 @@ Every setting that turns on charging for platform tools, names the contact for s
 - Code: `apps/core/.env.example`, `apps/core/env.example`, `packages/platform/projectdavid_platform/.env.example`
 - Tests: `test_tooling.py`: `test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file`
 - Mutants: M-TOL16-01
+
+### INV-TOL-17: aggregate WebRead, enforced
+
+Brave Search is asked only where the deployment chose it and holds its key, and is sent no more requests in a calendar month than the deployment allows: past that, without a count, without a key, or where Brave gives no answer, the metasearch service answers. The key goes to Brave's host alone, on no redirect and into no log.
+
+- Code: `apps/core/src/api/entities_api/services/brave_search.py`, `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py::web_search_client`
+- Tests: `test_tooling.py`: `test_brave_is_asked_only_where_the_deployment_chose_it_and_holds_its_key`, `test_brave_is_sent_no_more_requests_than_the_month_allows`, `test_brave_pictures_and_videos_come_back_as_media`, `test_searxng_answers_where_brave_gives_no_answer`, `test_the_brave_key_goes_to_braves_host_alone_and_into_no_log`
+- Mutants: M-TOL17-01 to M-TOL17-09
 
 ## Gaps
 
@@ -261,6 +269,15 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL14-01 | INV-TOL-14 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A server's bad list is the platform's 500 again. | `test_a_tool_list_that_cannot_be_used_is_the_servers_fault` |
 | M-TOL15-01 | INV-TOL-15 | `apps/core/src/api/entities_api/services/web_reader.py` | A model's words are put into a search engine's address as they are. | `test_core_builds_no_search_engine_address_from_a_models_words` |
 | M-TOL16-01 | INV-TOL-16 | `packages/platform/projectdavid_platform/.env.example` | An operator does not learn that reads of sec.gov wait for a contact address. | `test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file` |
+| M-TOL17-01 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | Brave is asked without a key, so every search fails. | `test_brave_is_asked_only_where_the_deployment_chose_it_and_holds_its_key` |
+| M-TOL17-02 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | A misspelled choice is read as a choice of Brave. | `test_brave_is_asked_only_where_the_deployment_chose_it_and_holds_its_key` |
+| M-TOL17-03 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | One request more than the month allows is paid for. | `test_brave_is_sent_no_more_requests_than_the_month_allows` |
+| M-TOL17-04 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | With no count, Brave is paid without bound. | `test_brave_is_sent_no_more_requests_than_the_month_allows` |
+| M-TOL17-05 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | A redirect takes the key to another host. | `test_the_brave_key_goes_to_braves_host_alone_and_into_no_log` |
+| M-TOL17-06 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | A search's words are written to the log with its address. | `test_the_brave_key_goes_to_braves_host_alone_and_into_no_log` |
+| M-TOL17-07 | INV-TOL-17 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The month's limit is not asked. | `test_brave_is_sent_no_more_requests_than_the_month_allows` |
+| M-TOL17-08 | INV-TOL-17 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | A revoked key or a spent plan ends every web search. | `test_searxng_answers_where_brave_gives_no_answer` |
+| M-TOL17-09 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | Searches that never went to Brave use up the month, and a raised limit does nothing. | `test_brave_is_sent_no_more_requests_than_the_month_allows` |
 | M-TOL06-01 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The log holds the words of every web search. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-02 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The HTTP library writes the whole address of each search, with its words, into the log. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-03 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | A search that fails stands in the log with its words. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |

@@ -11,11 +11,11 @@ Aggregates: ExecutionSandbox, SandboxWorkspace, IsolationPolicy.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 19 | 0 | 0 | 19 |
+| aggregate | 20 | 0 | 0 | 20 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 20 | 0 | 0 | 20 |
+| **all** | 21 | 0 | 0 | 21 |
 
-115 test functions prove them, 0 open gaps touch them (20 closed) and 198 mutants are required to be killed.
+116 test functions prove them, 0 open gaps touch them (20 closed) and 202 mutants are required to be killed.
 
 ## Verify
 
@@ -197,6 +197,14 @@ What the model reads of one execution of the Code Interpreter or of the computer
 - Code: `apps/core/src/api/entities_api/services/tool_output.py::for_model`, `apps/core/src/api/entities_api/orchestration/mixins/code_interpreter_mixin.py::handle_code_interpreter_action`, `apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::handle_shell_action`
 - Tests: `test_sandbox.py`: `test_a_short_output_reaches_the_model_as_it_is`, `test_the_model_reads_a_bounded_part_of_what_a_command_wrote`, `test_the_model_reads_a_bounded_part_of_what_a_program_wrote`
 - Mutants: M-SBX19-01 to M-SBX19-06
+
+### INV-SBX-20: aggregate IsolationPolicy, enforced
+
+What the sandbox service takes of the host for its runs together is bounded, whatever their own limits: every shipped compose file gives it a cap on processes, half the CPU weight of another service and the first place before the kernel's out-of-memory killer, and takes a hard memory and CPU cap from the deployment's .env, off until one is set.
+
+- Code: `packages/platform/projectdavid_platform/docker-compose.yml`, `apps/core/docker-compose.dev.example.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
+- Tests: `test_sandbox.py`: `test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host`
+- Mutants: M-SBX20-01 to M-SBX20-04
 
 ### PI-14: process across runs, sandbox, enforced
 
@@ -444,6 +452,10 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SBX18-02 | INV-SBX-18 | `apps/core/src/api/entities_api/routers/computer_viewer_router.py` | A ticket for one room reaches the sandbox for another. | `test_a_viewer_is_relayed_to_its_room_as_a_viewer_and_passes_nothing_on` |
 | M-SBX18-03 | INV-SBX-18 | `apps/core/src/api/entities_api/routers/computer_viewer_router.py` | One account opens as many relays as it likes. | `test_an_owner_relays_a_bounded_number_of_viewers` |
 | M-SBX18-04 | INV-SBX-18 | `apps/core/src/api/entities_api/app.py` | The API serves no way to a shell, and the sandbox publishes none. | `test_the_api_serves_the_viewers_way_to_a_shell` |
+| M-SBX20-01 | INV-SBX-20 | `packages/platform/projectdavid_platform/docker-compose.yml` | Where memory runs out, the kernel may kill a data store before a run. | `test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host` |
+| M-SBX20-02 | INV-SBX-20 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | The runs together start processes without end. | `test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host` |
+| M-SBX20-03 | INV-SBX-20 | `packages/platform/projectdavid_platform/docker-compose.yml` | The deployment's memory cap is not applied. | `test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host` |
+| M-SBX20-04 | INV-SBX-20 | `packages/platform/projectdavid_platform/docker-compose.yml` | The runs take the CPU from the API and the data stores. | `test_every_compose_file_bounds_what_the_sandbox_service_takes_of_the_host` |
 | M-SBX06-18 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | A command takes several times the limit of its session before anybody looks. | `test_a_sessions_memory_is_looked_at_every_half_second` |
 | M-SBX06-19 | INV-SBX-06 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | The look at the memory waits until a workspace of many files has been measured. | `test_a_long_walk_through_a_workspace_does_not_hold_up_the_look_at_the_memory` |
 | M-SBX06-20 | INV-SBX-06 | `apps/core/src/api/sandbox/services/coding/service.py` | What unpacks an archive may hold as much memory as the archive asks for. | `test_a_transfer_that_passes_the_memory_limit_is_ended_and_leaves_nothing[import]` |
