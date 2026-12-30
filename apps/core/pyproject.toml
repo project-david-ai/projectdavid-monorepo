@@ -9,7 +9,11 @@ description = "Unified multi vendor AI inference API"
 readme = "README.md"
 
 authors = [
-  { name = "Francis Neequaye Armah", email = "francis.neequaye@projectdavid.co.uk" }
+    { name = "Francis Neequaye Armah", email = "francis.neequaye@projectdavid.co.uk" },
+    # Names without an address go into a metadata field of their own (Author), and the package
+    # index shows that field in place of the names that stand with an address: it names everyone.
+    { name = "Francis Neequaye Armah" },
+    { name = "Xin Xu" },
 ]
 
 license = { file = "LICENSE" }

@@ -53,7 +53,7 @@ The SDK does not validate API keys, enforce rate limits, or check permissions. A
 
 ## Responsible Disclosure
 
-The Project David SDK is maintained by a solo engineer. We appreciate your patience and your help in keeping the ecosystem safe.
+The Project David SDK is maintained by Forty Minute Systems Ltd. We appreciate your patience and your help in keeping the ecosystem safe.
 
-*Project David is created and maintained by Francis Neequaye Armah.*
-*All intellectual property is solely owned by the author.*
+*Project David is maintained by Forty Minute Systems Ltd.*
+*Intellectual property rights remain vested in Forty Minute Systems Ltd and its respective licensors.*

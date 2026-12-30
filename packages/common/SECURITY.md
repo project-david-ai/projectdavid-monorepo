@@ -32,4 +32,4 @@ You will receive acknowledgment within 48 hours. Please do not disclose the issu
 
 ## Responsible Disclosure
 
-We are a small team (currently a solo maintainer). We appreciate your patience and your help in keeping the `projectdavid` ecosystem safe for our 280k+ users.
+We are a small team. We appreciate your patience and your help in keeping the `projectdavid` ecosystem safe for our 280k+ users.

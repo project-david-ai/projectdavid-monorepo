@@ -39,6 +39,5 @@ The community edition remains free for noncommercial use. Commercial licensing e
 
 ---
 
-*Project David is created and maintained by Francis Neequaye Armah.*
-*All intellectual property is solely owned by the author.*
-*There are no co-owners, investors, or encumbrances on the IP.*
+*Project David is maintained by Forty Minute Systems Ltd.*
+*Intellectual property rights remain vested in Forty Minute Systems Ltd and its respective licensors.*
