@@ -19,7 +19,12 @@ from src.api.entities_api.routers.computer_viewer_router import (
 from src.api.entities_api.routers.openai_compat_router import (
     router as openai_compat_router,
 )
-from src.api.entities_api.services import agent_egress_client, coding_frames, coding_git
+from src.api.entities_api.services import (
+    agent_egress_client,
+    coding_frames,
+    coding_git,
+    security_headers,
+)
 from src.api.entities_api.services.anthropic_messages_service import anthropic_enabled
 from src.api.entities_api.services.credential_service import CredentialService
 from src.api.entities_api.services.openai_compat_service import compat_enabled
@@ -81,6 +86,8 @@ def create_app(init_db: bool = True) -> FastAPI:
     )
 
     app.add_middleware(RequestActivityMiddleware)
+    # After the other middlewares, so that their own answers carry the header too.
+    security_headers.protect(app)
     app.add_exception_handler(RequestValidationError, _invalid_request)
 
     # Spec 017: with AGENT_EGRESS_UNSAFE_DIRECT, Core says at start that the connections that a
