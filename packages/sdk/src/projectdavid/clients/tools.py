@@ -1,12 +1,12 @@
+import logging
 import time
 from typing import Any, Dict, List, Optional
 
 import httpx
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
 from projectdavid.clients.base_client import BaseAPIClient
 
-LOG = LoggingUtility()
+LOG = logging.getLogger(__name__)
 
 
 class ToolsClientError(Exception):
@@ -99,7 +99,7 @@ class ToolsClient(BaseAPIClient):
         """
         Orders the API to visit a URL, scrape it, and return the first page (Page 0).
         """
-        LOG.info("Tools: Reading URL %s (refresh=%s)", url, force_refresh)
+        LOG.info("Tools: Reading a page (refresh=%s)", force_refresh)
 
         payload = {"url": url, "force_refresh": force_refresh}
         resp = self._request_with_retries("POST", "/v1/tools/web/read", json=payload)
@@ -111,7 +111,7 @@ class ToolsClient(BaseAPIClient):
         """
         Retrieves a specific page chunk from a previously read URL.
         """
-        LOG.info("Tools: Scrolling URL %s to page %d", url, page)
+        LOG.info("Tools: Scrolling a page to part %d", page)
 
         payload = {"url": url, "page": page}
         resp = self._request_with_retries("POST", "/v1/tools/web/scroll", json=payload)
@@ -123,7 +123,7 @@ class ToolsClient(BaseAPIClient):
         """
         Searches the entire document (all pages) for a specific keyword.
         """
-        LOG.info("Tools: Searching URL %s for '%s'", url, query)
+        LOG.info("Tools: Searching a page")
 
         payload = {"url": url, "query": query}
         resp = self._request_with_retries("POST", "/v1/tools/web/search", json=payload)
@@ -158,12 +158,7 @@ class ToolsClient(BaseAPIClient):
             results = client.tools.web_serp("bgp route reflector design", count=5)
             results = client.tools.web_serp("python async", engines=["duckduckgo"])
         """
-        LOG.info(
-            "Tools: SERP search '%s' count=%d engines=%s",
-            query,
-            count,
-            engines or "default",
-        )
+        LOG.info("Tools: SERP search count=%d engines=%s", count, engines or "default")
 
         payload: Dict[str, Any] = {"query": query, "count": count}
         if engines:

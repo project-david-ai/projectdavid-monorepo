@@ -1729,14 +1729,11 @@ def parser() -> argparse.ArgumentParser:
     return parse
 
 
-def _quiet_sdk(verbose: bool) -> None:
-    """The SDK logs every request at INFO on standard error; the CLI keeps only its warnings."""
-    level = logging.DEBUG if verbose else logging.WARNING
-    for name in ("projectdavid_common.utilities.logging_service", "httpx"):
-        logger = logging.getLogger(name)
-        logger.setLevel(level)
-        for handler in logger.handlers:
-            handler.setLevel(level)
+def _show_log(verbose: bool) -> None:
+    """The SDK's log on standard error: its warnings, and with ``--verbose`` every line."""
+    logging.basicConfig(format="%(asctime)s - %(levelname)s - %(name)s - %(message)s")
+    for name in ("projectdavid", "httpx"):
+        logging.getLogger(name).setLevel(logging.DEBUG if verbose else logging.WARNING)
 
 
 def _http_failure(exc: httpx.HTTPError, base_url: str) -> CodeError:
@@ -2147,7 +2144,7 @@ def run(
         options = parser().parse_args(argv)
     except SystemExit as exc:  # argparse has printed the usage
         return int(exc.code or 0)
-    _quiet_sdk(options.verbose)
+    _show_log(options.verbose)
     terminal = Terminal(
         out,
         err,
@@ -2170,7 +2167,7 @@ def run(
         terminal=terminal,
         client_factory=client_factory,
     )
-    # The SDK prints its error logs to standard output: they must not mix with the transcript.
+    # Standard output is the transcript's: what a library prints must not mix with it.
     sink: TextIO = err if options.verbose else io.StringIO()
     with contextlib.redirect_stdout(sink):
         try:

@@ -1,9 +1,8 @@
 # projectdavid/utils/validation.py
+import logging
 from typing import Any, Dict, List, Optional
 
-from projectdavid_common import UtilsInterface
-
-LOG = UtilsInterface.LoggingUtility()
+LOG = logging.getLogger(__name__)
 
 
 # ------------------------------------------------------------ #

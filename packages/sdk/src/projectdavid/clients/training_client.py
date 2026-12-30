@@ -1,11 +1,12 @@
+import logging
 import os
 from typing import Optional
 
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 
 from projectdavid.clients.base_client import BaseAPIClient
 
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 validator = ValidationInterface()
 
 

@@ -1,16 +1,17 @@
 #! projectdavid/clients/threads_client.py
+import logging
 from typing import Any, Dict, List, Optional
 
 import httpx
 from dotenv import load_dotenv
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from pydantic import ValidationError
 
 from projectdavid.clients.base_client import BaseAPIClient
 
 load_dotenv()
 validator = ValidationInterface()
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 
 class ThreadsClient(BaseAPIClient):

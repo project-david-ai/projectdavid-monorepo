@@ -1,9 +1,9 @@
 # src/projectdavid/entity.py
+import logging
 import os
 from typing import Optional
 
 from dotenv import load_dotenv
-from projectdavid_common import UtilsInterface
 
 from .clients.actions_client import ActionsClient
 from .clients.api_key_client import ApiKeysClient
@@ -35,7 +35,7 @@ from .clients.workspaces_client import WorkspacesClient
 from .utils.run_monitor import HttpRunMonitor
 
 # Initialize logging utility.
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 
 class MissingAPIKeyError(ValueError):

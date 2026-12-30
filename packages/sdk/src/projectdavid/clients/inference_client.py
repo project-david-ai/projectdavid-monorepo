@@ -1,12 +1,13 @@
 import asyncio
 import json
+import logging
 import re
 import time
 from typing import Any, AsyncGenerator, AsyncIterator, Dict, List, Optional, Tuple, cast
 
 import httpx
 from dotenv import load_dotenv
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from projectdavid_common.validation import StreamRequest
 from pydantic import ValidationError
 from pydantic_core import InitErrorDetails
@@ -14,7 +15,7 @@ from pydantic_core import InitErrorDetails
 from projectdavid.clients.base_client import BaseAPIClient
 
 load_dotenv()
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 #: A coding Run that keeps running when its stream closes (spec 016 T080) is followed again after
 #: its connection is lost: this many times in a row at most, after these waits (seconds).

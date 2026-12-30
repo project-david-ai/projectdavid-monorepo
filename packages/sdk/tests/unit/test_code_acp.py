@@ -691,8 +691,8 @@ def test_cores_refusal_reaches_the_editor_and_only_the_protocol_is_on_stdout(
     )
 
     async def scenario():
-        # By hand, to see every byte of standard output: the SDK prints its error logs, which
-        # --verbose sends to standard error and which must never reach the protocol.
+        # By hand, to see every byte of standard output: the SDK's log, which --verbose shows on
+        # standard error, must never reach the protocol.
         with agent.errors.open("ab") as errors:
             process = await asyncio.create_subprocess_exec(
                 *agent.command,
@@ -745,7 +745,7 @@ def test_cores_refusal_reaches_the_editor_and_only_the_protocol_is_on_stdout(
     assert returncode == 0
     # Every line of standard output is a protocol message; the SDK's log went to stderr.
     assert all(isinstance(json.loads(line), dict) for line in lines)
-    assert "Intercepted Error Log:" in agent.stderr()
+    assert "Inference Stream HTTP Error: 422" in agent.stderr()
 
 
 def test_what_the_agent_does_not_offer_is_refused(repo, deployment, agent):
@@ -865,7 +865,7 @@ def test_standard_output_carries_only_the_protocol(tmp_path):
     text = io.StringIO()
     with protocol.open("w") as real:
         stdout = _ProtocolStdout(real, text)
-        print("Intercepted Error Log:", file=stdout)
+        print("a library's own words", file=stdout)
         stdout.buffer.write(b'{"jsonrpc": "2.0"}\n')
         stdout.buffer.flush()
         assert stdout.fileno() == real.fileno()
@@ -873,7 +873,7 @@ def test_standard_output_carries_only_the_protocol(tmp_path):
         assert not real.closed
 
     assert protocol.read_text() == '{"jsonrpc": "2.0"}\n'
-    assert text.getvalue() == "Intercepted Error Log:\n"
+    assert text.getvalue() == "a library's own words\n"
 
 
 def test_a_binary_file_or_a_mode_is_named_not_shown(tmp_path):

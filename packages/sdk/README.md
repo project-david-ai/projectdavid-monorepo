@@ -202,6 +202,21 @@ These credentials serve different roles and should not be treated as interchange
 
 ---
 
+## Logging
+
+The SDK logs through Python's `logging`, under the name `projectdavid`, and prints nothing. A program that sets up no logging sees the SDK's warnings and errors on standard error. To see each step, or less, set it up as for any library:
+
+```python
+import logging
+
+logging.basicConfig(level=logging.INFO)
+logging.getLogger("projectdavid").setLevel(logging.WARNING)  # only this library's warnings
+```
+
+At `INFO` a line says what was done and for which id. At `DEBUG` lines can hold whole requests and answers, conversations included.
+
+---
+
 ## Assistants
 
 Assistants define model configuration, instructions, and available tools.

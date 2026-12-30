@@ -1,15 +1,16 @@
 # projectdavid/clients/registry_client.py
 
+import logging
 import os
 from typing import Optional
 
 import httpx
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from pydantic import ValidationError
 
 from projectdavid.clients.base_client import BaseAPIClient
 
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 validator = ValidationInterface()
 
 

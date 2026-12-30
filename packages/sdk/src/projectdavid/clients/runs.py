@@ -1,5 +1,6 @@
 # src/projectdavid/clients/runs.py
 import json
+import logging
 import threading
 import time
 from typing import Any, Callable, Dict, List, Literal, Optional, Union
@@ -115,7 +116,7 @@ class ExecutionEventPage(_LedgerReadModel):
 
 
 ent_validator = ValidationInterface()
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 LOG = logging_utility
 
 

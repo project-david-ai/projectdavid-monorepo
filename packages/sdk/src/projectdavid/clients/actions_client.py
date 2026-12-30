@@ -1,4 +1,5 @@
 #!
+import logging
 import os
 import time  # Import the time module for timing
 from datetime import datetime
@@ -11,7 +12,7 @@ from pydantic import ValidationError
 
 # --- Setup ---
 validation = ValidationInterface()
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 load_dotenv()
 
 # --- Constants for Timeout ---

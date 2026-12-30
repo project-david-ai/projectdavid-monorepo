@@ -11,13 +11,13 @@ you pass (`json=`, `data=`, `files=`, etc.).
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Optional
 
 import httpx
-from projectdavid_common import UtilsInterface
 
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 
 class BaseAPIClient:

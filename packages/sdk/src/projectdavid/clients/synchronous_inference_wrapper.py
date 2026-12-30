@@ -1,10 +1,11 @@
 import asyncio
 import json
+import logging
 import re
 from typing import Any, Dict, Generator, List, Optional, Union, cast
 
 import nest_asyncio
-from projectdavid_common import ToolValidator, UtilsInterface
+from projectdavid_common import ToolValidator
 
 from projectdavid.events import (
     CodeExecutionGeneratedFileEvent,
@@ -40,7 +41,7 @@ from projectdavid.events import (
     WebStatusEvent,
 )
 
-LOG = UtilsInterface.LoggingUtility()
+LOG = logging.getLogger(__name__)
 
 # The frames of the coding tool's calls (spec 016, INV-COD-18).
 _CODING_FRAMES = frozenset(

@@ -1,5 +1,6 @@
 # client_sdk/api_keys_client.py (or wherever you keep your SDK clients)
 
+import logging
 from typing import List, Optional
 
 import httpx
@@ -11,9 +12,8 @@ from projectdavid_common.schemas.api_key_schemas import (
     ApiKeyDetails,
     ApiKeyListResponse,
 )
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
-logging_utility = LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 #: How the prefix of a read-only key begins, as the server issues it.
 READ_ONLY_KEY_PREFIX = "ro_"

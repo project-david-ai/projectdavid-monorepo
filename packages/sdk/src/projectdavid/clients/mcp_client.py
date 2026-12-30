@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from copy import deepcopy
 from typing import Any, Optional, overload
 
 import httpx
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from projectdavid_common.schemas.mcp_schemas import McpServerAuth
 from pydantic import BaseModel, ConfigDict
 
 from projectdavid.clients.base_client import BaseAPIClient
 
 validator = ValidationInterface()
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 
 _MAX_DISCOVERY_PAGES = 100

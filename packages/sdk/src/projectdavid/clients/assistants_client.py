@@ -1,10 +1,11 @@
 # src/projectdavid/clients/assistants.py
+import logging
 import time
 from typing import Any, Dict, List, Optional, Union
 
 import httpx
 from dotenv import load_dotenv
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from projectdavid_common.constants.platform import TOOLS_ID_MAP
 from projectdavid_common.constants.timeouts import DEFAULT_TIMEOUT  # noqa: F401
 from pydantic import ValidationError
@@ -15,7 +16,7 @@ ent_validator = ValidationInterface()
 
 # Load environment variables
 load_dotenv()
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 
 class AssistantsClientError(Exception):
