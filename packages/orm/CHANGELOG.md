@@ -55,6 +55,14 @@
 
 * **orm:** add durable execution lineage and forensic audit models ([21f89d3](https://github.com/project-david-ai/projectdavid-orm/commit/21f89d385273d21e39fcc32911039fcde6457032))
 
+## [1.29.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.29.0...orm-v1.29.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* reconcile licensing notices and package authors with terms of use ([09e27ac](https://github.com/project-david-ai/projectdavid-monorepo/commit/09e27acad0aeaede31b037c6d157573e201f9a3f))
+* reconcile licensing notices and package authors with terms of use ([c475e14](https://github.com/project-david-ai/projectdavid-monorepo/commit/c475e14d36ab40946084f0fc9bf329072fd1edad))
+
 ## [1.29.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.28.0...orm-v1.29.0) (2026-12-28)
 
 
