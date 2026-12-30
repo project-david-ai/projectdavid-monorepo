@@ -528,6 +528,9 @@ def erase_user(storage, user_id: str) -> None:
         # What the owner's agents remember about its end users and itself (spec 020).
         erase_notes(db, user_id)
 
+        # The records of what the proxies were told to forget, all confirmed by now.
+        coding_revocations.erase_owner(db, user_id)
+
         # The owner's git link and workspace bindings (spec 016 phase 2c), before the
         # threads they point at.
         delete_owner_facts(db, user_id)
