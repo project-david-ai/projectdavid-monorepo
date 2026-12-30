@@ -26,6 +26,12 @@ variable "kms_key_arn" {
   default     = ""
 }
 
+variable "connect_owner_accounts" {
+  type        = bool
+  description = "Let the API take the roles that owners make for it in their own AWS accounts. MCP_AWS_PRINCIPAL_ARN is then the output core_api_role_arn."
+  default     = false
+}
+
 variable "core_instance_arn" {
   type        = string
   description = "Optional. Only this instance's role credentials may then assume the workload roles."

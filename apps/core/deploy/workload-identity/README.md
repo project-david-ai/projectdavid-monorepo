@@ -47,7 +47,8 @@ the role it has until step 5, so everything before that step is undone on the ho
    roles be made under certain IAM paths and with permissions boundaries, set `role_paths`,
    `permissions_boundaries` and `instance_profile_path`. Name in `management_only_hosts` the other
    hosts that step 8 gives a role of their own. If a bucket policy names the old role, to allow or
-   to deny it, add the new roles.
+   to deny it, add the new roles. Set `connect_owner_accounts` only if owners may connect their own
+   AWS accounts ([below](#owners-own-aws-accounts)).
    Check the policies (read-only):
    ```bash
    python3 permission_matrix.py --bucket BUCKET --prefix PREFIX --backup-bucket BACKUPS
@@ -131,6 +132,22 @@ In this mode erasure removes versions as it did before the cutover, so check tha
 
 Return to the enforced mode with cutover steps 2 to 7. If the host is back on its old role, set
 `transition_role_arn` (step 1) again first. Only one of the two overlays may be present.
+
+## Owners' own AWS accounts
+
+Optional, and off until you do this. An owner can open their own AWS account, to read, to AWS's MCP server with
+a role that they make there ([Core's guide](../../MCP.md)). Core asks AWS for that role with the API's identity:
+
+1. Apply Terraform with `connect_owner_accounts = true`. It gives the API's role, and no other, the right to ask for
+   roles of other accounts, with an external ID, and denies it every role of your own account. A permissions
+   boundary of that role has to allow `sts:AssumeRole` too.
+2. Set `MCP_AWS_PRINCIPAL_ARN` in the API's `.env` to the output `core_api_role_arn`, and recreate `api` as in step 3
+   of the cutover. In the interim mode the API runs with the host's role: then this is its ARN, and the policy
+   `terraform/policies/owners-aws-accounts.json` belongs on it.
+3. Register `https://aws-mcp.us-east-1.api.aws/mcp` as an owner and ask for
+   `GET /v1/mcp/servers/{id}/aws-role`: it answers `"available": true`. If not, the API's log says why.
+
+To end it, empty the setting and recreate `api`. No role is used from then on, whatever owners stored.
 
 ## Operating it
 

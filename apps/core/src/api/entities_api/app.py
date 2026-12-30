@@ -26,6 +26,7 @@ from src.api.entities_api.services import (
     security_headers,
 )
 from src.api.entities_api.services.anthropic_messages_service import anthropic_enabled
+from src.api.entities_api.services.aws_account_access import AwsAccessRefused
 from src.api.entities_api.services.credential_service import CredentialService
 from src.api.entities_api.services.openai_compat_service import compat_enabled
 from src.api.entities_api.services.request_activity import RequestActivityMiddleware
@@ -61,6 +62,16 @@ async def _invalid_request(
     named = ("type", "loc", "msg")
     errors = [{key: error[key] for key in named} for error in refused.errors()]
     return JSONResponse(status_code=422, content={"detail": errors})
+
+
+async def _refused_aws_role(
+    request: Request, refused: AwsAccessRefused
+) -> JSONResponse:
+    """Why an owner's AWS role is not kept: a fixed text, and a code that a client can act on."""
+    status = {"off": 409, "not_aws": 409, "unavailable": 503}.get(refused.code, 422)
+    return JSONResponse(
+        status_code=status, content={"detail": str(refused), "code": refused.code}
+    )
 
 
 def create_app(init_db: bool = True) -> FastAPI:
@@ -101,6 +112,7 @@ def create_app(init_db: bool = True) -> FastAPI:
     # After the other middlewares, so that their own answers carry the header too.
     security_headers.protect(app)
     app.add_exception_handler(RequestValidationError, _invalid_request)
+    app.add_exception_handler(AwsAccessRefused, _refused_aws_role)
 
     # Spec 017: with AGENT_EGRESS_UNSAFE_DIRECT, Core says at start that the connections that a
     # tenant or a model directs leave without the agent egress plane.

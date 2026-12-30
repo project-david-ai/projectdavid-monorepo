@@ -16,6 +16,7 @@ from typing import Any, AsyncContextManager
 
 from mcp.types import CallToolResult, TextContent
 
+from src.api.entities_api.services.aws_account_access import AwsAccessRefused
 from src.api.entities_api.services.outbound_network_policy import (
     BOUND_TEXT,
     OutboundBoundReached,
@@ -168,8 +169,9 @@ class McpToolExecutor:
         )
 
     @staticmethod
-    def _reached_a_bound(exc: BaseException) -> bool:
-        """Whether a bound of the egress plane is behind *exc*, in its causes or its group."""
+    def _own_refusal(exc: BaseException) -> str | None:
+        """What the platform itself refused behind *exc*, in its causes or its group: a bound
+        of the egress plane, or the owner's AWS role."""
         seen: set[int] = set()
         stack = [exc]
         while stack:
@@ -178,10 +180,12 @@ class McpToolExecutor:
                 continue
             seen.add(id(current))
             if isinstance(current, OutboundBoundReached):
-                return True
+                return BOUND_TEXT
+            if isinstance(current, AwsAccessRefused):
+                return str(current)
             stack += [current.__cause__, current.__context__]
             stack += list(getattr(current, "exceptions", ()))
-        return False
+        return None
 
     def failure_result(
         self,
@@ -195,8 +199,9 @@ class McpToolExecutor:
         nothing of the call (spec 016, INV-COD-10).
         """
 
-        if self._reached_a_bound(exc):
-            return self.refused_result(BOUND_TEXT)
+        reason = self._own_refusal(exc)
+        if reason is not None:
+            return self.refused_result(reason)
 
         logged = not is_content_free()
         LOG.error(

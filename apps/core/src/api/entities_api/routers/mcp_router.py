@@ -1,10 +1,12 @@
 """Authenticated MCP registration management API."""
 
 import logging
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from projectdavid_common import ValidationInterface
 from projectdavid_common.schemas.mcp_schemas import McpServerAuth
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.dependencies import get_api_key, get_db
@@ -140,6 +142,76 @@ def rotate_mcp_server_credential(
         token=auth.token,
         is_protected_key=bool(auth_key.is_protected),
     )
+
+
+class AwsRole(BaseModel):
+    """A role that the caller made in their own AWS account."""
+
+    role_arn: str = Field(min_length=1, max_length=2048)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class AwsAccess(BaseModel):
+    """The AWS role of a registration, and what its owner needs to make one.
+
+    ``available`` says whether this deployment connects AWS accounts at all.
+    """
+
+    role_arn: str | None = None
+    available: bool
+    principal_arn: str | None = None
+    external_id: str | None = None
+    policy_arn: str | None = None
+    trust_policy: dict[str, Any] | None = None
+
+
+@router.get("/mcp/servers/{server_id}/aws-role", response_model=AwsAccess)
+def get_mcp_server_aws_role(
+    server_id: str,
+    db: Session = Depends(get_db, scope="function"),
+    auth_key: ApiKeyModel = Depends(get_api_key),
+):
+    return McpRegistrationService().aws_access(
+        server_id=server_id, user_id=auth_key.user_id
+    )
+
+
+@router.put("/mcp/servers/{server_id}/aws-role", response_model=AwsAccess)
+def set_mcp_server_aws_role(
+    server_id: str,
+    role: AwsRole,
+    db: Session = Depends(get_db, scope="function"),
+    auth_key: ApiKeyModel = Depends(get_api_key),
+):
+    """Open the caller's AWS account to AWS's MCP server, to read, with a role that they made."""
+    service = McpRegistrationService()
+    service.set_aws_role(
+        server_id=server_id,
+        user_id=auth_key.user_id,
+        role_arn=role.role_arn.strip(),
+        is_protected_key=bool(auth_key.is_protected),
+    )
+    return service.aws_access(server_id=server_id, user_id=auth_key.user_id)
+
+
+@router.delete(
+    "/mcp/servers/{server_id}/aws-role",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+)
+def remove_mcp_server_aws_role(
+    server_id: str,
+    db: Session = Depends(get_db, scope="function"),
+    auth_key: ApiKeyModel = Depends(get_api_key),
+):
+    McpRegistrationService().set_aws_role(
+        server_id=server_id,
+        user_id=auth_key.user_id,
+        role_arn=None,
+        is_protected_key=bool(auth_key.is_protected),
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete(

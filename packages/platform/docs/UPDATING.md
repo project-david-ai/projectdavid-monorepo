@@ -136,6 +136,10 @@ for the next five minutes (HSTS). Over plain HTTP browsers ignore this, so a sta
 as before. Where the same host name also serves something else over plain HTTP, set `HSTS_MAX_AGE=`,
 with no value, in `.env`; where everything uses HTTPS, raise it in stages (see `.env.example`).
 
+**AWS accounts.** Users who register AWS's MCP server can open their own AWS account to it, to read, with a role
+that they make there. This is off until you name the AWS role or user that the API runs with in
+`MCP_AWS_PRINCIPAL_ARN` (see `.env.example`, and section 30 of Core's `MCP.md` for what a user does).
+
 **Log.** Every line of the API's log now has its time, its level and the name of the part that wrote
 it. `LOG_LEVEL` in `.env` takes `INFO`, `WARNING`, `ERROR` or `CRITICAL`; it changed nothing before. A
 lower level counts as `INFO`, since below it libraries write the requests and answers that they carry.

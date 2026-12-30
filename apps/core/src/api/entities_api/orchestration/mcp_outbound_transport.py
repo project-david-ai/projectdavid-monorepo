@@ -63,7 +63,8 @@ def refused_responses() -> Iterator[list]:
         _REFUSED.reset(token)
 
 
-def _note(reason: str) -> None:
+def note(reason: str) -> None:
+    """Give the call that is being served the reason for which it gets no response."""
     reasons = _REFUSED.get()
     if reasons is not None:
         reasons.append(reason)
@@ -82,7 +83,7 @@ class _BoundedStream(httpx2.AsyncByteStream):
         async for chunk in self._stream:
             read += len(chunk)
             if read > self._limit:
-                _note(self._refusal)
+                note(self._refusal)
                 raise McpResponseRefused(self._refusal)
             yield chunk
 
@@ -142,7 +143,7 @@ class McpOutboundTransport(httpx2.AsyncHTTPTransport):
         try:
             response = await super().handle_async_request(pinned)
         except OutboundBoundReached:
-            _note(BOUND_TEXT)
+            note(BOUND_TEXT)
             raise
         encoding = response.headers.get("content-encoding", "").strip().lower()
         if encoding in ("", "identity"):

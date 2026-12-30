@@ -980,6 +980,13 @@ PATCH   /mcp/servers/{server_id}
 DELETE  /mcp/servers/{server_id}
 
 
+The owner's AWS role, for AWS's own server (section 30)
+
+GET     /mcp/servers/{server_id}/aws-role
+PUT     /mcp/servers/{server_id}/aws-role
+DELETE  /mcp/servers/{server_id}/aws-role
+
+
 Discovery
 
 GET     /mcp/servers/{server_id}/tools
@@ -1502,3 +1509,60 @@ Project David provides:
 That division is the core of the architecture.
 
 It lets MCP capabilities participate in Project David without making the rest of the system MCP-specific.
+
+---
+
+# 30. AWS's MCP server and an owner's own AWS account
+
+AWS runs an MCP server at `https://aws-mcp.<region>.api.aws/mcp` (`us-east-1` and
+[others](https://docs.aws.amazon.com/agent-toolkit/latest/userguide/getting-started-aws-mcp-server.html)). Register it
+without a token, like any other server. Its documentation tools (`aws___search_documentation`,
+`aws___read_documentation` and more) answer at once. Its other tools, such as `aws___run_script`, act in an AWS
+account, with the rights of whoever signed the request.
+
+An owner opens their own account to it, to read, in three steps. The deployment has to allow it: its operator sets
+`MCP_AWS_PRINCIPAL_ARN` (`.env.example`; for a deployment with workload identities,
+[its guide](deploy/workload-identity/README.md#owners-own-aws-accounts)).
+
+```text
+owner                          Core                                AWS
+  |                              |                                   |
+  | GET .../aws-role             |                                   |
+  |<-- trust_policy, policy_arn  |                                   |
+  |                              |                                   |
+  | makes a role in their account with that trust policy ----------->|
+  |                              |                                   |
+  | PUT .../aws-role {role_arn}  | asks for the role                 |
+  |                              |   as somebody else: refused ----->|
+  |                              |   as this owner: given ---------->|
+  |<-- 200                       |                                   |
+```
+
+1. `GET /v1/mcp/servers/{server_id}/aws-role` answers `available: true` with the `trust_policy` for the role. Its
+   condition on `sts:ExternalId` is what keeps every other user of this deployment out. The id is the owner's user
+   id; it is not a secret.
+2. In their AWS account the owner makes the role with that trust policy and gives it `policy_arn`
+   (AWS's `ReadOnlyAccess`), or a narrower policy. With the AWS CLI, `trust.json` being the trust policy:
+
+   ```bash
+   aws iam create-role --role-name ProjectDavidRead --assume-role-policy-document file://trust.json
+   aws iam attach-role-policy --role-name ProjectDavidRead \
+     --policy-arn arn:aws:iam::aws:policy/ReadOnlyAccess
+   ```
+3. `PUT /v1/mcp/servers/{server_id}/aws-role` with `{"role_arn": "arn:aws:iam::<account>:role/ProjectDavidRead"}`.
+   A new role can need some seconds until AWS knows it everywhere.
+
+From then on Core signs every request to the server with a session of that role. A session lasts 15 minutes and can
+only read, whatever the role allows, and Core reads the role again for each one. `DELETE` takes it back; so does
+deleting the role in AWS. Core stores the role's name, encrypted, and no key.
+
+What to know before connecting an account:
+
+- `ReadOnlyAccess` reads what is stored, too, such as the objects in S3. Give the role a narrower policy to keep a
+  part of the account out of an agent's sight.
+- Whoever may use an Assistant that has the server's tools uses them with its owner's role.
+- What the tools answer goes to the model and stands in the thread like every other tool result.
+
+A refusal answers with a `code` and a text: `off`, `not_aws` (409), `not_a_role`, `refused`, `open` (422) and
+`unavailable` (503). `open` means that AWS gives the role without the external ID: the trust policy lacks its
+condition. A tool call without a role that AWS gives is not sent; the model reads why.
