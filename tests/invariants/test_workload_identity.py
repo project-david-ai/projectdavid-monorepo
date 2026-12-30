@@ -437,10 +437,15 @@ def _allows(policies: list[str], probe) -> bool:
             if not any(_like(r, probe.resource) for r in _listed(statement["Resource"])):
                 continue
             if condition := statement.get("Condition"):
-                assert set(condition) == {"StringLike"}
-                assert set(condition["StringLike"]) == {"s3:prefix"}
-                patterns = _listed(condition["StringLike"]["s3:prefix"])
-                if probe.prefix is None or not any(_like(p, probe.prefix) for p in patterns):
+                ((operator, keys),) = condition.items()
+                ((key, wanted),) = keys.items()
+                given = dict(probe.context).get(key)
+                if operator == "Null":
+                    met = (given is None) == (wanted == "true")
+                else:
+                    assert operator == "StringLike"
+                    met = given is not None and any(_like(p, given) for p in _listed(wanted))
+                if not met:
                     continue
             if statement["Effect"] == "Deny":
                 return False
@@ -465,7 +470,7 @@ def test_each_role_may_do_its_own_work_and_nothing_else(deploy):
             if _allows(documents, probe) is not expected
         ]
         assert wrong == [], wrong[:5]
-        assert len(asked) > 300 and 15 < sum(expected for *_, expected in asked) < 40
+        assert len(asked) > 300 and 15 < sum(expected for *_, expected in asked) < 50
 
     # Pinned apart from the matrix's own table, so that neither can change unnoticed.
     scoped = deployments[0]
@@ -473,6 +478,7 @@ def test_each_role_may_do_its_own_work_and_nothing_else(deploy):
     backup = "arn:aws:s3:::example-backups/dump.sql.gz"
     refused = {
         "core-api": [("s3:DeleteObjectVersion", mine), ("s3:GetObjectVersion", mine)],
+        "core-api-for-owners": [("s3:DeleteObjectVersion", mine), ("s3:GetObjectVersion", mine)],
         "core-ingestion": [("s3:PutObject", mine), ("s3:DeleteObject", mine)],
         "storage-purger": [("s3:GetObject", mine), ("s3:PutObject", mine)],
         "core-host": [("s3:GetObject", mine), ("s3:DeleteObject", mine)],
@@ -483,6 +489,15 @@ def test_each_role_may_do_its_own_work_and_nothing_else(deploy):
         documents = matrix.documents(role, scoped, policies)
         for action, resource in [*refused.get(role, []), ("s3:GetObject", backup)]:
             assert not _allows(documents, matrix.Probe(action, resource)), (role, action)
+        for account, named, may in (
+            ("210987654321", "user_a", role == "core-api-for-owners"),
+            ("210987654321", None, False),
+            (scoped.account, "user_a", False),
+        ):
+            probe = matrix.Probe(
+                "sts:AssumeRole", f"arn:aws:iam::{account}:role/any", external_id=named
+            )
+            assert _allows(documents, probe) is may, (role, account, named)
 
 
 @pytest.mark.invariant("INV-WLD-02")
@@ -525,6 +540,14 @@ def test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about(deplo
     every = " ".join(re.search(r"all_roles = concat\((.*?)\n  \)", text, re.S)[1].split())
     for role in ("aws_iam_role.core_host.id", "aws_iam_role.workload :", "aws_iam_role.management_only :"):
         assert role in every, role
+    owners = block('resource "aws_iam_role_policy"', "owners_aws_accounts")
+    assert "count = var.connect_owner_accounts ? 1 : 0" in owners
+    assert 'role = aws_iam_role.workload["core_api"].id' in owners
+    assert "policies/owners-aws-accounts.json" in owners
+    assert "account_id = data.aws_caller_identity.current.account_id" in owners
+    variables = (deploy.directory / "terraform" / "variables.tf").read_text("utf-8")
+    switch = variables.split('variable "connect_owner_accounts"')[1].split("\n}")[0]
+    assert re.search(r"default +\= false", switch)
     assert re.findall(r'resource "aws_iam_role" "(\w+)"', text) == [
         "workload",
         "core_host",

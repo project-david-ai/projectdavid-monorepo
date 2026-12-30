@@ -8,7 +8,8 @@
 2026-12-26 from `dev` at e0e16e4: the platform tool invocation ledger and its billing hooks, the
 outcomes and limits of a web read, the retrieval budgets of a research tree and the life of an MCP
 registration. What the code did not keep then is closed since ([tasks.md](tasks.md), Phase 13). Extended on
-2026-12-29 with a second search provider (FR-021), and compared with `dev` at 4607329a on 2026-12-30.
+2026-12-29 with a second search provider (FR-021), compared with `dev` at 4607329a on 2026-12-30, and extended
+the same day with an owner's own AWS account behind AWS's MCP server (User Story 7, FR-022).
 
 **Input**: The Tool integration bounded context of the platform baseline
 ([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
@@ -18,10 +19,11 @@ Tool integration is the anti-corruption layer between tenants, models and the ne
 the outbound network policy (which addresses and origins the platform may reach), tenants' MCP
 server registrations, and the pinned connections the platform opens to them; Run execution
 ([005](../005-run-execution/spec.md)) drives model-directed web reads through it. Its rules are
-the invariants `INV-TOL-01` to `INV-TOL-17` and the process invariant `PI-06` in
+the invariants `INV-TOL-01` to `INV-TOL-19` and the process invariant `PI-06` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
-`tests/invariants/test_tooling.py`, and INV-TOL-06 and INV-TOL-07 in `test_coding_outside.py`. Where the code
-does not keep a rule, the rule still stands and the shortfall is a registered gap.
+`tests/invariants/test_tooling.py`, INV-TOL-06 and INV-TOL-07 in `test_coding_outside.py`, and INV-TOL-18 and
+INV-TOL-19 in `test_aws_account.py`. Where the code does not keep a rule, the rule still stands and the
+shortfall is a registered gap.
 
 Three parts were added after the baseline without a specification and are described here from the code
 (from dev at e0e16e4): where the operator charges for platform tools, Core admits, records and reports
@@ -231,6 +233,43 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
 
 ---
 
+### User Story 7 - My agents can look into my own AWS account, and only look (Priority: P2)
+
+*2026-12-30, at the maintainer's request.* AWS runs an MCP server. Its documentation tools answer anybody; its
+other tools act in an AWS account, with the rights of whoever signed the request. A tenant who registered that
+server opens their own account to it with a role that they make there. Their agents then read that account
+through the server: what runs in it, how it is set up and what it logs.
+
+**Why this priority**: an agent that writes or repairs what runs on AWS has to see what is there. AWS advises a
+role with an [external ID](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_common-scenarios_third-party.html)
+for a service outside the account, and against keys that last. What can go wrong is serious: another tenant's
+agent that reads the account, or a model that changes something in it.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_aws_account.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a deployment whose operator named the AWS identity that Core runs with, **When** the owner of a
+   registration of `https://aws-mcp.<region>.api.aws/mcp` asks for its `aws-role`, **Then** they get that
+   identity, their external ID and the trust policy that their role needs. Where the operator named none, or
+   AWS says that Core runs as somebody else, they are told that this deployment connects no AWS accounts
+   (INV-TOL-18).
+2. **Given** a role with that trust policy in the owner's account, **When** they put its ARN there, **Then**
+   Core keeps it, encrypted, once AWS has let Core take it with the owner's external ID and has refused a longer
+   one. Another tenant's role, a role that asks for no external ID, one that does not exist and a name that is
+   not a role's are refused, each with a code and a fixed text (INV-TOL-18).
+3. **Given** a registration with a role, **When** its tools are looked up, attached or called, **Then** every
+   request to the server is signed with a session of the role, which can only read, whatever the role allows
+   (INV-TOL-19).
+4. **Given** an open connection, **When** the owner takes the role back, replaces it or deletes the
+   registration, **Then** the role is gone from the store, and the connection stops using it within ten minutes
+   (INV-TOL-18, INV-TOL-19).
+5. **Given** a role that was deleted in AWS, or a sign-in service of AWS's that does not answer, **When** the
+   tools are looked up or called, **Then** no request is sent to the server, and the owner or the model reads
+   which of the two it was, without the account or the role (INV-TOL-19).
+
+---
+
 ### Edge Cases
 
 - DNS rebinding: a name that resolves public at registration and private later is defeated by
@@ -266,6 +305,19 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
 - A scroll or a page search outside research has no search-first rule; three scrolls of one address are
   the limit within one call of the engine (the counts are kept in memory).
 - Only `file_search` is metered. The HTTP search route of a vector store is a different path and is not.
+- A role that trusts the deployment without asking for the external ID could be used by every tenant who learns
+  its name. Core finds that out by asking for the role as somebody else first, and does not keep it. A trust
+  policy that its owner loosens later is not looked at again.
+- AWS takes some seconds to know a new role everywhere, so the first `PUT` after it was made can be refused.
+- "Only read" is AWS's own policy `ReadOnlyAccess`, which reads what is stored too, such as the objects in S3.
+  An owner who wants less gives the role a narrower policy: a session never has more than both allow.
+- Who may use an Assistant that is shared with them uses its MCP tools as its owner's (INV-AUT-17), so also the
+  owner's AWS role.
+- A registration of AWS's server without a role is asked as any other server without a token: its documentation
+  tools answer, and the others refuse.
+- Core does not refuse a role of the deployment's own account, since a person who runs the platform for
+  themselves may have only the one. The shipped AWS policy for Core's own identity does
+  ([019](../019-workload-identity/spec.md), FR-004).
 
 ## Requirements *(mandatory)*
 
@@ -371,11 +423,21 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   calendar month (`BRAVE_SEARCH_MONTHLY_LIMIT`, 1,000 by default): only a request that is sent is
   counted, and one that cannot be counted is not sent. The administrator's route
   `/v1/tools/web/serp` stays the metasearch service's. Invariant: INV-TOL-17.
+- **FR-022** (an owner's AWS account, 2026-12-30): Where the operator named the AWS identity that Core runs with
+  (`MCP_AWS_PRINCIPAL_ARN`, empty by default) and AWS confirmed it, the owner of a registration of AWS's MCP
+  server (`https://aws-mcp.<region>.api.aws/mcp`) MUST be able to see, set and take back a role of their own AWS
+  account for it: `GET`, `PUT` and `DELETE /v1/mcp/servers/{id}/aws-role`. Core MUST keep the role's name,
+  encrypted, and no key of the account; it MUST keep only a role that AWS gives it for the owner's external ID
+  and refuses it for another; it MUST take the role with no right but to read, for 15 minutes at a time, and sign
+  every request of the connection with it (AWS Signature Version 4); and without the role it MUST send nothing
+  and say why in one of its own texts. Every other registration MUST stay as it is. Invariants: INV-TOL-18,
+  INV-TOL-19.
 
 ### Key Entities *(include if feature involves data)*
 
 - **McpServerRegistration** (aggregate root): owner, name, URL, normalised URL and identity key,
-  transport, authentication and credential, timeout, enabled flag.
+  transport, authentication and credential (a token, or the owner's AWS role for AWS's own server), timeout,
+  enabled flag.
 - **OutboundOrigin** (value object): scheme, lower-cased host, port.
 - **McpConnection** (session): one authorised origin and one pinned address, of one Run, with which it ends.
 - **ToolInvocationAttempt** (aggregate, from dev at e0e16e4): one metered call of a platform tool, bound
@@ -390,9 +452,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 18 invariants of this context (17 aggregate, 1 process) are proved by at least one test
-  (50 test functions); checked by `test_registry.py`.
-- **SC-002**: All 89 required tooling mutants are killed; checked by
+- **SC-001**: All 20 invariants of this context (19 aggregate, 1 process) are proved by at least one test
+  (58 test functions); checked by `test_registry.py`.
+- **SC-002**: All 114 required tooling mutants are killed; checked by
   `python mutation/run_kill_list.py --context tooling`.
 - **SC-003**: After remediation, GAP-04 (critical) is closed and detected by its strict expected
   failure turning into an unexpected pass, and the web reader has its own required mutants.
@@ -405,6 +467,8 @@ Full model: [data-model.md](data-model.md).
   since 2026-12-26: INV-TOL-08, INV-TOL-09).
 - **SC-006**: No single page read, page search or MCP result can hold the event loop of the API for longer
   than a stated bound (met since 2026-12-26: INV-TOL-10, INV-TOL-11).
+- **SC-007** (2026-12-30): An owner who has a role in their AWS account connects it with one request, and no
+  request of theirs changes anything in the account (INV-TOL-19).
 
 ## Assumptions
 

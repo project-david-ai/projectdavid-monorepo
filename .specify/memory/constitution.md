@@ -1,4 +1,22 @@
 <!--
+Sync Impact Report (8.4.0)
+- Version change: 8.3.0 -> 8.4.0 (MINOR: principle V gains a requirement; nothing is weakened or removed). It
+  takes effect when the pull request that carries it merges.
+- Why: on 2026-12-30 the maintainer asked that agents can use AWS's MCP server, whose tools act in an AWS
+  account (spec 009, User Story 7). The platform had held no right in an account of an owner's at a cloud, and
+  no principle said how it may.
+- Principle modified: V (an owner lets the platform into their own account of a cloud with a role that is given
+  for that owner alone, only reads, lasts minutes and can be taken back; no key of the account is kept).
+- Invariants: INV-TOL-18 and INV-TOL-19 are new; INV-TOL-16 and INV-WLD-02 are restated.
+- Sections unchanged: the other principles; Domain model and invariant catalogue; Development workflow and
+  repository boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
+  this file).
+- Dependent documents: the spec, plan, data model, contract, checklist and tasks of 009, the spec, plan,
+  contract and tasks of 019, a line each in 016 and 017, and the counts of 001.
+-->
+
+<!--
 Sync Impact Report (8.3.0)
 - Version change: 8.2.0 -> 8.3.0 (MINOR: principles I, II, V and XI and the workflow section gain
   requirements; nothing is weakened or removed). It takes effect when the pull request that carries it
@@ -878,12 +896,15 @@ holds it is told again until it confirms that it dropped it. The keys that prote
 replaced without losing any of it. What a Run says, runs or searches for is in no log line, at any level
 that an operator can choose. Where a deployment gives its services identities of a cloud, a container gets
 the rights of its own work alone, for a short time and from the host, and no container reaches the
-cloud's metadata service. Rationale: a leak through a log line, an error message or a default
+cloud's metadata service. An owner lets the platform into their own account of a cloud with a role that
+the platform is given for that owner alone, that only reads, for minutes at a time and until they take
+it back; no key of that account is kept. Rationale: a leak through a log line, an error message or a default
 secret is still a leak, and so is a secret that outlives the decision to withdraw it.
 Invariants: INV-IAM-01, INV-IAM-03, INV-IAM-10, INV-IAM-12, INV-INF-04, INV-INF-06, INV-INF-07,
 INV-INF-10, INV-INF-27, INV-INF-29 to 31, INV-KNW-08 to 10, INV-KNW-18, INV-RUN-11, INV-RUN-17,
-INV-TOL-06, INV-TOL-14, INV-ARC-03, INV-ARC-06, INV-ARC-10, INV-ARC-12, INV-DST-01 to 03, INV-SDK-01,
-INV-AUT-07, INV-AUT-18, INV-COD-23, INV-COD-29, INV-COD-30, INV-COD-59, INV-WLD-01 to 04, PI-09, PI-10.
+INV-TOL-06, INV-TOL-14, INV-TOL-18, INV-TOL-19, INV-ARC-03, INV-ARC-06, INV-ARC-10, INV-ARC-12,
+INV-DST-01 to 03, INV-SDK-01, INV-AUT-07, INV-AUT-18, INV-COD-23, INV-COD-29, INV-COD-30, INV-COD-59,
+INV-WLD-01 to 04, PI-09, PI-10.
 
 ### VI. Outbound access is policy-gated
 
@@ -1154,4 +1175,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 8.3.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-30
+**Version**: 8.4.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-30

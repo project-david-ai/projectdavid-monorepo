@@ -2350,9 +2350,9 @@ invariants:
     context: tooling
     aggregate: WebRead
     rule: >-
-      Every setting that turns on charging for platform tools, names the contact for sec.gov or
-      bounds the wait for a web search is listed, with its default and meaning, in each example
-      environment file that the repository ships.
+      Every setting that turns on charging for platform tools, names the contact for sec.gov,
+      bounds the wait for a web search or opens owners' AWS accounts is listed, with its default
+      and meaning, in each example environment file that the repository ships.
     status: enforced
     code:
       - apps/core/.env.example
@@ -2371,6 +2371,44 @@ invariants:
     code:
       - apps/core/src/api/entities_api/services/brave_search.py
       - apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py::web_search_client
+  - id: INV-TOL-18
+    kind: aggregate
+    context: tooling
+    aggregate: McpServerRegistration
+    rule: >-
+      A registration takes an AWS role only from its owner, only where it names AWS's own MCP
+      server and has no token, and only a role that is kept for that owner: AWS lets Core take it
+      with the owner's id as the external ID, and refuses an external ID that only begins like it.
+      An owner is asked to trust the identity that the operator named, once AWS has confirmed that
+      Core runs with it, and no other; without one no role is kept or used. The role is stored
+      encrypted, and Core does not start without the key that opens it; it is gone when it is
+      replaced or taken back, and with the registration.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/aws_account_access.py::check
+      - apps/core/src/api/entities_api/services/aws_account_access.py::principal
+      - apps/core/src/api/entities_api/services/aws_account_access.py::trust_policy
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::set_aws_role
+      - apps/core/src/api/entities_api/services/credential_service.py::validate_runtime_configuration
+      - apps/core/src/api/entities_api/routers/mcp_router.py::set_mcp_server_aws_role
+  - id: INV-TOL-19
+    kind: aggregate
+    context: tooling
+    aggregate: McpConnection
+    rule: >-
+      Every request to AWS's MCP server for a registration with an AWS role is signed with a
+      session of that role, which can only read, whatever the role allows, and lasts a quarter of
+      an hour. A connection that needs the next one reads the role again, so what its owner took
+      back ends with the session. Where AWS gives no session, no request is sent, and the model or
+      the owner is told one of the platform's fixed reasons; neither it nor the log names the
+      account or the role.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/aws_account_access.py::take
+      - apps/core/src/api/entities_api/services/aws_account_access.py::RoleSigner
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_remote_client_context
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::discover_tools
+      - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::McpToolExecutor
   # ------------------------------------------------------------------ training
   - id: INV-TRN-01
     kind: aggregate
@@ -5907,12 +5945,14 @@ invariants:
     rule: >-
       Each identity may do its own work and nothing else: the API reads, writes and deletes
       (leaving a delete marker) the objects under the deployment's prefix and lists that prefix,
-      and may neither read nor remove a version; the ingestion worker reads current objects
-      only; the purge service lists and removes versions under the prefix and reads and writes
-      nothing; the Core host's own role may only assume these three (and, in the interim mode
-      alone, holds their rights as well); during a cutover alone the role the host had before may
-      assume them too, and only from that instance; the other hosts' roles manage them and reach
-      no data; and no role reaches a backup bucket, whatever else is attached to it.
+      and may neither read nor remove a version (and, only where the deployment lets owners
+      connect their own AWS accounts, asks for a role of another account, with an external ID);
+      the ingestion worker reads current objects only; the purge service lists and removes
+      versions under the prefix and reads and writes nothing; the Core host's own role may only
+      assume these three (and, in the interim mode alone, holds their rights as well); during a
+      cutover alone the role the host had before may assume them too, and only from that
+      instance; the other hosts' roles manage them and reach no data; and no role reaches a
+      backup bucket, whatever else is attached to it.
     status: enforced
     code:
       - apps/core/deploy/workload-identity/terraform/main.tf

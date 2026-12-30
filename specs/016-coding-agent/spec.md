@@ -1263,7 +1263,9 @@ Phase 2 (coding tools):
   and how they ended; recorded by their operation and facts alone; and, in approve mode, held until the owner
   says yes wherever something leaves the platform. A call to an MCP server MUST wait in plan mode too. A
   client MUST show an owner who is asked all that a yes would send. The same tools in a Run without the
-  coding tool MUST stay as they are. Contracts: contracts/coding-tools.md, section 13;
+  coding tool MUST stay as they are. One of these servers can be AWS's, which reads the owner's own AWS
+  account with a role that they made ([009](../009-tool-integration/spec.md), FR-022); its calls go the
+  same way. Contracts: contracts/coding-tools.md, section 13;
   contracts/clients-and-self-hosting.md, sections 3, 5 and 6. Invariant: INV-COD-50.
 - **FR-082** (others' words; task T142, built on 2026-12-23): What such a call brought, a failure too, MUST reach
   the model as others' words that give no orders, between marks that the text cannot write itself, in every

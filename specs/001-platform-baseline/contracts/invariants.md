@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 288 | 1 | 0 | 289 |
+| aggregate | 290 | 1 | 0 | 291 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 13 | 0 | 0 | 13 |
-| **all** | 322 | 2 | 0 | 324 |
+| **all** | 324 | 2 | 0 | 326 |
 
-1767 test functions prove them, 226 gaps are registered (3 open, 223 closed) and 3874 mutants are required to be killed.
+1775 test functions prove them, 226 gaps are registered (3 open, 223 closed) and 3903 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1366,11 +1366,11 @@ A web search goes to the deployment's metasearch service or, where the deploymen
 
 ### INV-TOL-16: aggregate WebRead, enforced
 
-Every setting that turns on charging for platform tools, names the contact for sec.gov or bounds the wait for a web search is listed, with its default and meaning, in each example environment file that the repository ships.
+Every setting that turns on charging for platform tools, names the contact for sec.gov, bounds the wait for a web search or opens owners' AWS accounts is listed, with its default and meaning, in each example environment file that the repository ships.
 
 - Code: `apps/core/.env.example`, `apps/core/env.example`, `packages/platform/projectdavid_platform/.env.example`
 - Tests: `test_tooling.py`: `test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file`
-- Mutants: M-TOL16-01
+- Mutants: M-TOL16-01, M-TOL16-02
 
 ### INV-TOL-17: aggregate WebRead, enforced
 
@@ -1379,6 +1379,22 @@ Brave Search is asked only where the deployment chose it and holds its key, and 
 - Code: `apps/core/src/api/entities_api/services/brave_search.py`, `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py::web_search_client`
 - Tests: `test_tooling.py`: `test_brave_is_asked_only_where_the_deployment_chose_it_and_holds_its_key`, `test_brave_is_sent_no_more_requests_than_the_month_allows`, `test_brave_pictures_and_videos_come_back_as_media`, `test_searxng_answers_where_brave_gives_no_answer`, `test_the_brave_key_goes_to_braves_host_alone_and_into_no_log`
 - Mutants: M-TOL17-01 to M-TOL17-09
+
+### INV-TOL-18: aggregate McpServerRegistration, enforced
+
+A registration takes an AWS role only from its owner, only where it names AWS's own MCP server and has no token, and only a role that is kept for that owner: AWS lets Core take it with the owner's id as the external ID, and refuses an external ID that only begins like it. An owner is asked to trust the identity that the operator named, once AWS has confirmed that Core runs with it, and no other; without one no role is kept or used. The role is stored encrypted, and Core does not start without the key that opens it; it is gone when it is replaced or taken back, and with the registration.
+
+- Code: `apps/core/src/api/entities_api/services/aws_account_access.py::check`, `apps/core/src/api/entities_api/services/aws_account_access.py::principal`, `apps/core/src/api/entities_api/services/aws_account_access.py::trust_policy`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::set_aws_role`, `apps/core/src/api/entities_api/services/credential_service.py::validate_runtime_configuration`, `apps/core/src/api/entities_api/routers/mcp_router.py::set_mcp_server_aws_role`
+- Tests: `test_aws_account.py`: `test_a_role_is_kept_only_when_it_is_kept_for_its_owner`, `test_a_role_that_is_replaced_or_taken_back_is_gone`, `test_core_does_not_start_without_the_key_of_a_stored_role`, `test_only_a_registration_of_awss_server_takes_a_role_and_only_from_its_owner`, `test_owners_trust_only_the_identity_that_core_runs_with`
+- Mutants: M-TOL18-01 to M-TOL18-13
+
+### INV-TOL-19: aggregate McpConnection, enforced
+
+Every request to AWS's MCP server for a registration with an AWS role is signed with a session of that role, which can only read, whatever the role allows, and lasts a quarter of an hour. A connection that needs the next one reads the role again, so what its owner took back ends with the session. Where AWS gives no session, no request is sent, and the model or the owner is told one of the platform's fixed reasons; neither it nor the log names the account or the role.
+
+- Code: `apps/core/src/api/entities_api/services/aws_account_access.py::take`, `apps/core/src/api/entities_api/services/aws_account_access.py::RoleSigner`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_remote_client_context`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::discover_tools`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::McpToolExecutor`
+- Tests: `test_aws_account.py`: `test_a_role_that_is_taken_back_ends_with_its_session`, `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads`, `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told`
+- Mutants: M-TOL19-01 to M-TOL19-11
 
 ## Training (`training`)
 
@@ -2697,11 +2713,11 @@ Where a deployment uses workload identities, a container gets cloud credentials 
 
 ### INV-WLD-02: aggregate WorkloadIdentity, enforced
 
-Each identity may do its own work and nothing else: the API reads, writes and deletes (leaving a delete marker) the objects under the deployment's prefix and lists that prefix, and may neither read nor remove a version; the ingestion worker reads current objects only; the purge service lists and removes versions under the prefix and reads and writes nothing; the Core host's own role may only assume these three (and, in the interim mode alone, holds their rights as well); during a cutover alone the role the host had before may assume them too, and only from that instance; the other hosts' roles manage them and reach no data; and no role reaches a backup bucket, whatever else is attached to it.
+Each identity may do its own work and nothing else: the API reads, writes and deletes (leaving a delete marker) the objects under the deployment's prefix and lists that prefix, and may neither read nor remove a version (and, only where the deployment lets owners connect their own AWS accounts, asks for a role of another account, with an external ID); the ingestion worker reads current objects only; the purge service lists and removes versions under the prefix and reads and writes nothing; the Core host's own role may only assume these three (and, in the interim mode alone, holds their rights as well); during a cutover alone the role the host had before may assume them too, and only from that instance; the other hosts' roles manage them and reach no data; and no role reaches a backup bucket, whatever else is attached to it.
 
 - Code: `apps/core/deploy/workload-identity/terraform/main.tf`, `apps/core/deploy/workload-identity/terraform/policies`, `apps/core/deploy/workload-identity/permission_matrix.py::intended`
 - Tests: `test_workload_identity.py`: `test_each_role_may_do_its_own_work_and_nothing_else`, `test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about`, `test_the_live_permission_check_passes_each_role_and_fails_a_role_with_more`
-- Mutants: M-WLD02-01 to M-WLD02-11
+- Mutants: M-WLD02-01 to M-WLD02-15
 
 ### INV-WLD-03: aggregate MetadataGuard, enforced
 

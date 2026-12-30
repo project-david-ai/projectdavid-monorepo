@@ -110,15 +110,17 @@ with INV-MEM-01 to INV-MEM-05, no amendment, no gap registered; current librarie
 INV-ARC-09 and INV-ARC-10, no gap registered), 2026-12-30 (the specs held against the code once more: INV-COD-59,
 INV-INF-31, INV-ARC-11, INV-ARC-12 and INV-ARC-13 new, INV-COD-23, INV-COD-29, INV-SBX-07, INV-RUN-11, INV-ARC-09 and
 INV-AUT-03 restated, GAP-246 to GAP-254 registered and closed; the sandbox service capped and HTTPS asked for by
-default: INV-SBX-20 and INV-ARC-10 restated, GAP-255 registered and closed; amendment 8.3.0) |
-**Constitution**: v8.3.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (324 invariants, 226 gaps: 3 open, 223 closed)
+default: INV-SBX-20 and INV-ARC-10 restated, GAP-255 registered and closed; amendment 8.3.0; an owner's own AWS
+account behind AWS's MCP server: INV-TOL-18 and INV-TOL-19 new, INV-TOL-16 and INV-WLD-02 restated, no gap
+registered; amendment 8.4.0) |
+**Constitution**: v8.4.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (326 invariants, 226 gaps: 3 open, 223 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 3874 required mutants is killed by the suite. The
+enforced in code, and each of its 3903 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 

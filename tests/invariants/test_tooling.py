@@ -1897,7 +1897,7 @@ def test_a_bound_of_the_plane_reaches_the_model_in_one_text(dns, monkeypatch):
 @pytest.mark.invariant("INV-TOL-16")
 def test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file(code_root):
     """An operator finds them without reading the source: a new one of the bridge fails this."""
-    names = {"PROJECTDAVID_SEC_CONTACT", "SEARXNG_TIMEOUT"}
+    names = {"PROJECTDAVID_SEC_CONTACT", "SEARXNG_TIMEOUT", "MCP_AWS_PRINCIPAL_ARN"}
     for source in (code_root / "apps/core/src").rglob("*.py"):
         names |= set(re.findall(r'"(PLATFORM_TOOL_BILLING_[A-Z_]+)"', source.read_text()))
     assert len(names) >= 6, names

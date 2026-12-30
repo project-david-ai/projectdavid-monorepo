@@ -90,7 +90,10 @@ backends and an S3 deployment without the overlay behave as before.
   the metadata service and shared credential files disabled for them.
 - **FR-004**: Each role has only its workload's rights on the deployment's prefix; the Core host's
   own role may only assume those roles; the other hosts' roles only manage them; no role reaches a
-  backup bucket.
+  backup bucket. Where the operator lets owners connect their own AWS accounts
+  (`connect_owner_accounts`, off by default; [009](../009-tool-integration/spec.md), FR-022), the
+  API's role may also ask for a role of another account, with an external ID, and for no role of its
+  own account.
 - **FR-005**: Removing object versions is a permission of the purge service alone, which removes
   every version of one already-deleted key on the API's request and confirms that none remains.
 - **FR-006**: Core reports an erasure complete only when the purge service confirms it, or, without

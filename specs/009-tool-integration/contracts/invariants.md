@@ -11,17 +11,17 @@ Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocation
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 17 | 0 | 0 | 17 |
+| aggregate | 19 | 0 | 0 | 19 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 18 | 0 | 0 | 18 |
+| **all** | 20 | 0 | 0 | 20 |
 
-50 test functions prove them, 0 open gaps touch them (14 closed) and 89 mutants are required to be killed.
+58 test functions prove them, 0 open gaps touch them (14 closed) and 114 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_outside.py test_outbound_gateway.py test_tooling.py
+python -m pytest test_aws_account.py test_coding_outside.py test_outbound_gateway.py test_tooling.py
 python mutation/run_kill_list.py --context tooling
 python -m pytest test_registry.py
 ```
@@ -170,11 +170,11 @@ A web search goes to the deployment's metasearch service or, where the deploymen
 
 ### INV-TOL-16: aggregate WebRead, enforced
 
-Every setting that turns on charging for platform tools, names the contact for sec.gov or bounds the wait for a web search is listed, with its default and meaning, in each example environment file that the repository ships.
+Every setting that turns on charging for platform tools, names the contact for sec.gov, bounds the wait for a web search or opens owners' AWS accounts is listed, with its default and meaning, in each example environment file that the repository ships.
 
 - Code: `apps/core/.env.example`, `apps/core/env.example`, `packages/platform/projectdavid_platform/.env.example`
 - Tests: `test_tooling.py`: `test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file`
-- Mutants: M-TOL16-01
+- Mutants: M-TOL16-01, M-TOL16-02
 
 ### INV-TOL-17: aggregate WebRead, enforced
 
@@ -183,6 +183,22 @@ Brave Search is asked only where the deployment chose it and holds its key, and 
 - Code: `apps/core/src/api/entities_api/services/brave_search.py`, `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py::web_search_client`
 - Tests: `test_tooling.py`: `test_brave_is_asked_only_where_the_deployment_chose_it_and_holds_its_key`, `test_brave_is_sent_no_more_requests_than_the_month_allows`, `test_brave_pictures_and_videos_come_back_as_media`, `test_searxng_answers_where_brave_gives_no_answer`, `test_the_brave_key_goes_to_braves_host_alone_and_into_no_log`
 - Mutants: M-TOL17-01 to M-TOL17-09
+
+### INV-TOL-18: aggregate McpServerRegistration, enforced
+
+A registration takes an AWS role only from its owner, only where it names AWS's own MCP server and has no token, and only a role that is kept for that owner: AWS lets Core take it with the owner's id as the external ID, and refuses an external ID that only begins like it. An owner is asked to trust the identity that the operator named, once AWS has confirmed that Core runs with it, and no other; without one no role is kept or used. The role is stored encrypted, and Core does not start without the key that opens it; it is gone when it is replaced or taken back, and with the registration.
+
+- Code: `apps/core/src/api/entities_api/services/aws_account_access.py::check`, `apps/core/src/api/entities_api/services/aws_account_access.py::principal`, `apps/core/src/api/entities_api/services/aws_account_access.py::trust_policy`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::set_aws_role`, `apps/core/src/api/entities_api/services/credential_service.py::validate_runtime_configuration`, `apps/core/src/api/entities_api/routers/mcp_router.py::set_mcp_server_aws_role`
+- Tests: `test_aws_account.py`: `test_a_role_is_kept_only_when_it_is_kept_for_its_owner`, `test_a_role_that_is_replaced_or_taken_back_is_gone`, `test_core_does_not_start_without_the_key_of_a_stored_role`, `test_only_a_registration_of_awss_server_takes_a_role_and_only_from_its_owner`, `test_owners_trust_only_the_identity_that_core_runs_with`
+- Mutants: M-TOL18-01 to M-TOL18-13
+
+### INV-TOL-19: aggregate McpConnection, enforced
+
+Every request to AWS's MCP server for a registration with an AWS role is signed with a session of that role, which can only read, whatever the role allows, and lasts a quarter of an hour. A connection that needs the next one reads the role again, so what its owner took back ends with the session. Where AWS gives no session, no request is sent, and the model or the owner is told one of the platform's fixed reasons; neither it nor the log names the account or the role.
+
+- Code: `apps/core/src/api/entities_api/services/aws_account_access.py::take`, `apps/core/src/api/entities_api/services/aws_account_access.py::RoleSigner`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_remote_client_context`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::discover_tools`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::McpToolExecutor`
+- Tests: `test_aws_account.py`: `test_a_role_that_is_taken_back_ends_with_its_session`, `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads`, `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told`
+- Mutants: M-TOL19-01 to M-TOL19-11
 
 ## Gaps
 
@@ -278,6 +294,31 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL17-07 | INV-TOL-17 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The month's limit is not asked. | `test_brave_is_sent_no_more_requests_than_the_month_allows` |
 | M-TOL17-08 | INV-TOL-17 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | A revoked key or a spent plan ends every web search. | `test_searxng_answers_where_brave_gives_no_answer` |
 | M-TOL17-09 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | Searches that never went to Brave use up the month, and a raised limit does nothing. | `test_brave_is_sent_no_more_requests_than_the_month_allows` |
+| M-TOL16-02 | INV-TOL-16 | `packages/platform/projectdavid_platform/.env.example` | An operator does not learn how owners can connect their AWS accounts. | `test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file` |
+| M-TOL18-01 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A role whose trust policy asks for no external ID is kept: everybody here can use it. | `test_a_role_is_kept_only_when_it_is_kept_for_its_owner` |
+| M-TOL18-02 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A role that trusts every id of this deployment passes as its owner's. | `test_a_role_is_kept_only_when_it_is_kept_for_its_owner` |
+| M-TOL18-03 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | Another owner's role is kept, or one that does not exist. | `test_a_role_is_kept_only_when_it_is_kept_for_its_owner` |
+| M-TOL18-04 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | An address that only begins like AWS's server takes a role. | `test_only_a_registration_of_awss_server_takes_a_role_and_only_from_its_owner` |
+| M-TOL18-05 | INV-TOL-18 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | Any server that its owner registered takes a role. | `test_only_a_registration_of_awss_server_takes_a_role_and_only_from_its_owner` |
+| M-TOL18-06 | INV-TOL-18 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A role takes the place of a registration's token. | `test_only_a_registration_of_awss_server_takes_a_role_and_only_from_its_owner` |
+| M-TOL18-07 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | Owners are asked to trust an identity that Core does not run with: a stranger's. | `test_owners_trust_only_the_identity_that_core_runs_with` |
+| M-TOL18-08 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | An identity whose name only begins like the one that Core runs with is confirmed. | `test_owners_trust_only_the_identity_that_core_runs_with` |
+| M-TOL18-09 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | The trust policy that owners are given lets every tenant of the deployment use their role. | `test_owners_trust_only_the_identity_that_core_runs_with` |
+| M-TOL18-10 | INV-TOL-18 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A role that was replaced or taken back stays in the store. | `test_a_role_that_is_replaced_or_taken_back_is_gone` |
+| M-TOL18-11 | INV-TOL-18 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | Any key of the owner changes what a protected Assistant's tools reach. | `test_a_role_that_is_replaced_or_taken_back_is_gone` |
+| M-TOL18-12 | INV-TOL-18 | `apps/core/src/api/entities_api/services/credential_service.py` | Core starts without the key that a stored role needs, and each use of it fails. | `test_core_does_not_start_without_the_key_of_a_stored_role` |
+| M-TOL18-13 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | The name of a user passes as that of a role. | `test_a_role_is_kept_only_when_it_is_kept_for_its_owner` |
+| M-TOL19-01 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A model changes and deletes in the owner's account whatever the role allows. | `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads` |
+| M-TOL19-02 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A role that was taken back is used for an hour. | `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads` |
+| M-TOL19-03 | INV-TOL-19 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | Requests go out unsigned, so AWS answers none that acts in the owner's account. | `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads` |
+| M-TOL19-04 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | The signature covers a header that the transport changes, and AWS refuses every request. | `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads` |
+| M-TOL19-05 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A connection goes on with a session that has ended. | `test_a_role_that_is_taken_back_ends_with_its_session` |
+| M-TOL19-06 | INV-TOL-19 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | An open connection keeps a role that its owner took back. | `test_a_role_that_is_taken_back_ends_with_its_session` |
+| M-TOL19-07 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | An owner who looks up the tools reads the name of an exception. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
+| M-TOL19-08 | INV-TOL-19 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | Looking up one page of tools does not say why there is no session. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
+| M-TOL19-09 | INV-TOL-19 | `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py` | A Run's call reads the name of an exception where AWS gave no session. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
+| M-TOL19-10 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | An owner whose role is gone reads that AWS could not be asked. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
+| M-TOL19-11 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | The log names the owner's account in AWS's own words. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
 | M-TOL06-01 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The log holds the words of every web search. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-02 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The HTTP library writes the whole address of each search, with its words, into the log. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-03 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | A search that fails stands in the log with its words. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |

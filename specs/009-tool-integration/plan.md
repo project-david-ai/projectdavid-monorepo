@@ -48,6 +48,22 @@ A second search provider, 2026-12-29 (T035): a deployment can have Brave Search 
 the interface that the metasearch client had, within a number of requests a month (INV-TOL-17). It was built
 against Brave's documentation and has not been run against Brave itself.
 
+An owner's AWS account, 2026-12-30 (User Story 7, FR-022; T037 to T040), at the maintainer's request: AWS's MCP
+server reads an owner's account when the request is signed for it. What was decided, and what not:
+
+| Question | Decision | Why not the other way |
+|---|---|---|
+| How an owner opens the account | A role that they make, with their user id as the external ID; Core takes it when it needs it | Keys of a user last until somebody deletes them, and Core would have to keep them. AWS's sign-in in the browser serves only the applications on a list of [AWS's own](https://docs.aws.amazon.com/signin/latest/userguide/aws-mcp-server.html). |
+| What a model may do there | Read, enforced by the session's own policy whatever the role allows | The server's tools run any call of AWS's interface. Trusting each owner to make a narrow role leaves one mistake between a model and their account. |
+| Where the role is kept | In a Credential of the registration, whose authentication type stays `none` | Another type in the shared schema would break every client that reads the list of servers, and a new table needs a migration. |
+| Whom owners trust | The identity that the operator names, once AWS confirmed that Core runs with it | A mistyped one would have owners open their accounts to a stranger. |
+| When the role is read | For every session, so again within ten minutes | Once per connection would leave a role that was taken back in use until the Run ends. |
+| A role without a condition on the external ID | Refused, after asking for it as somebody else | Every tenant who learns its name could use it ([the confused deputy](https://docs.aws.amazon.com/IAM/latest/UserGuide/confused-deputy.html)). |
+
+The form of the signature was tried against AWS's real server, with the example key of AWS's documentation: it
+answered that the credentials are invalid, and for another service name that the scope is wrong. A whole call
+with a real account has not been made yet.
+
 ## Technical Context
 
 **Language/Version**: Python 3.12 for the suite; Core runs on Python 3.11 and 3.12
@@ -61,7 +77,8 @@ with `resolve_public_destination`), `favicon_resolver.py`; router `mcp_router.py
 `mcp_schemas.py`.
 From dev at e0e16e4 also `tool_invocation_service.py`, `clients/platform_tool_billing_bridge.py`,
 `routers/tool_invocations_router.py`, `mixins/file_search_mixin.py`, `mixins/web_search_mixin.py`,
-`cache/web_cache.py` and `native_execution_service.research_control`; since 2026-12-29 `brave_search.py`
+`cache/web_cache.py` and `native_execution_service.research_control`; since 2026-12-29 `brave_search.py`; since
+2026-12-30 `aws_account_access.py`, with `boto3` and `botocore`, which the API image has for the file storage
 
 **Storage**: MySQL tables `mcp_server_registrations` (unique per owner and identity key) and
 `credentials` for MCP authentication; the policy itself is stateless, configured by
@@ -70,12 +87,14 @@ tenant's page cache in Redis and the research events of the execution ledger. Se
 `PLATFORM_TOOL_BILLING_TRANSPORT_ENABLED`, `_BRIDGE_URL`, `_BRIDGE_SECRET_FILE`, `_ALLOW_DEV_HTTP`,
 `PROJECTDAVID_SEC_CONTACT`, `SEARXNG_URL`, `SEARXNG_TIMEOUT`, `BROWSER_WS_ENDPOINT`,
 `WEB_FAVICONS_ENABLED`, `WEB_BROWSER_SESSIONS_PER_OWNER`, `MCP_MAX_RESPONSE_BYTES`,
-`MCP_MAX_TOOL_LIST_BYTES`, `WEB_SEARCH_PROVIDER`, `BRAVE_SEARCH_API_KEY`, `BRAVE_SEARCH_MONTHLY_LIMIT`
+`MCP_MAX_TOOL_LIST_BYTES`, `WEB_SEARCH_PROVIDER`, `BRAVE_SEARCH_API_KEY`, `BRAVE_SEARCH_MONTHLY_LIMIT`,
+`MCP_AWS_PRINCIPAL_ARN` (and AWS's own `AWS_REGION` for the sign-in service)
 
 **Testing**: pytest (`tests/invariants/test_tooling.py`) with stand-ins for DNS, the network and
 the browser (context and page route interception, WebSocket routing, the context's own
 network), strict xfail for GAP-04 until it was closed, the required kill list
-(`python mutation/run_kill_list.py --context tooling`)
+(`python mutation/run_kill_list.py --context tooling`); `test_aws_account.py` with stand-ins for AWS's sign-in
+service and its MCP server that check what AWS checks: who may take a role, and every signature
 
 **Target Platform**: the Core API container and the run worker that executes tools
 
@@ -88,25 +107,25 @@ minute on 4 cores (2026-12-11)
 change `apps/core` only where the maintainer approves (T007, 2026-12-11); strictly offline: no test opens
 a real socket or resolves a real name
 
-**Scale/Scope**: 4 aggregates (one a value object, one a session, one the record of a metered call), 18
-invariants (17 aggregate, 1 process), 14 gaps (all closed)
+**Scale/Scope**: 4 aggregates (one a value object, one a session, one the record of a metered call), 20
+invariants (19 aggregate, 1 process), 14 gaps (all closed)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
 v1.0.0 at the baseline; rechecked on 2026-12-26 against v8.0.0 for the parts added from dev at e0e16e4, and on
-2026-12-30 against v8.3.0.*
+2026-12-30 against v8.4.0.*
 
 | Principle | Today | Evidence |
 |---|---|---|
-| I Tenant isolation | Passes | INV-TOL-03 enforced |
+| I Tenant isolation | Passes | INV-TOL-03 enforced; an AWS role is kept only when it is its owner's alone (INV-TOL-18) |
 | II Erasure fenced and durable | Passes | erasure deletes the account's registrations and credentials and refuses to remove another tenant's registration ([002](../002-identity-access/spec.md)); a session with an MCP server counts as active work of its account and ends with its Run, so it holds up no erasure (INV-TOL-07). A billing hold takes the erasure fence (INV-TOL-08, GAP-196 closed) and is closed only on proof that its call cannot go on (INV-TOL-09); the ledger of tool calls holds ids of billed use and is kept |
 | III Aggregates own their invariants | Passes | identity and destination rules live in the registration service and the policy |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
-| V Secrets never leave, errors say nothing | Passes | credentialed endpoints are rejected (INV-TOL-02); MCP secrets live in encrypted credentials ([007](../007-inference-accounting/spec.md)); the log names a server by its origin, whatever its owner put behind it (INV-TOL-06); the key of the search provider goes to its host alone (INV-TOL-17) |
-| VI Outbound access policy-gated | Passes | MCP traffic, favicons and, since GAP-04 (critical) was closed on 2026-12-11, every request of a web read pass the policy; a search goes to a host that the deployment named, never to an address built from a model's words (INV-TOL-15) |
+| V Secrets never leave, errors say nothing | Passes | credentialed endpoints are rejected (INV-TOL-02); MCP secrets live in encrypted credentials ([007](../007-inference-accounting/spec.md)); the log names a server by its origin, whatever its owner put behind it (INV-TOL-06); the key of the search provider goes to its host alone (INV-TOL-17); an owner's AWS account is opened with a role that they can take back, to read, minutes at a time, and no key of it is kept (INV-TOL-18, INV-TOL-19) |
+| VI Outbound access policy-gated | Passes | MCP traffic, favicons and, since GAP-04 (critical) was closed on 2026-12-11, every request of a web read pass the policy; a search goes to a host that the deployment named, never to an address built from a model's words (INV-TOL-15); AWS's sign-in service is the operator's destination, and AWS's MCP server passes the policy as every other |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 18 of 18 invariants proved, 89 required mutants; the research budgets of FR-020 are proved mainly by Core unit tests |
+| VIII Invariants are executable | Passes | 20 of 20 invariants proved, 114 required mutants; the research budgets of FR-020 are proved mainly by Core unit tests |
 | X Agent execution is explicit, bounded and durable | Passes | a research tree's retrieval is budgeted (FR-020); the reading of one page, one page search and one MCP result are bounded (INV-TOL-10, INV-TOL-11) |
 | XI Authority | Passes | the gate is [015](../015-execution-authority/spec.md); the billing decision is the operator's service, never the model's |
 | XII What a caller sizes has a bound | Passes | an owner's browser sessions, a page, a page search, an MCP answer and a list of tools (INV-TOL-10, INV-TOL-11); what searches may cost a deployment in a month (INV-TOL-17) |
@@ -148,6 +167,7 @@ apps/core/src/api/entities_api/
 ├── orchestration/mixins/consumer_tool_handlers_mixin.py  # _end_mcp_run_sessions, called by engine/orchestrator_core.py (T021)
 ├── routers/mcp_router.py
 ├── services/brave_search.py                 # INV-TOL-17: the second search provider and its month's limit (T035)
+├── services/aws_account_access.py           # INV-TOL-18, INV-TOL-19: an owner's AWS role, its check and its signature (T037, T038)
 ├── services/tool_invocation_service.py      # from dev at e0e16e4: the ledger of metered tool calls
 ├── services/tool_invocation_lifecycle.py    # INV-TOL-08: each step of a metered call ends in one outcome
 ├── daemons/reconcile_tool_invocations.py    # INV-TOL-09: unconfirmed outcomes are asked again
@@ -159,9 +179,10 @@ apps/core/src/api/entities_api/
 packages/orm/src/projectdavid_orm/projectdavid_orm/models.py   # McpServerRegistration
 tests/invariants/test_tooling.py             # the proofs (new)
 tests/invariants/test_coding_outside.py      # T020, T021 (INV-TOL-06, INV-TOL-07), over the platform's real web tools and MCP client
+tests/invariants/test_aws_account.py         # T037, T038 (INV-TOL-18, INV-TOL-19), over Core's routes and its real MCP client
 tests/invariants/mutation/kill_list.yaml     # M-TOL-01 to M-TOL-10 (new), M-TOL-11 to M-TOL-22 (convergence)
 tests/invariants/mutation/kill_list_outside.yaml  # M-TOL06-01 to -16, M-TOL07-01 to -10 (T020, T021)
-tests/invariants/mutation/kill_list_knowledge_tools.yaml  # M-TOL08 to M-TOL12 and M-TOL17
+tests/invariants/mutation/kill_list_knowledge_tools.yaml  # M-TOL08 to M-TOL12 and M-TOL17 to M-TOL19
 apps/core/tests/unit/test_web_egress.py      # Core unit tests for PinnedWebEgress (T007)
 apps/core/tests/unit/test_web_reader_egress.py   # Core unit tests for the reader's routing (T007)
 apps/core/src/api/entities_api/cache/web_cache.py  # page cache key web_session:v3: (T007), v4: per tenant since 015

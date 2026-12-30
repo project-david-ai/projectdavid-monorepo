@@ -393,7 +393,8 @@ No table, column, route or Run status is added (data-model.md).
   URL. Confirmed by the build against the pinned SearxNG image (research O8).
 - Docker Engine 28.0 or later, as the sandbox's network already requires (`gateway_mode`
   isolated).
-- The model providers, the billing service, the git host's API, a search provider that the deployment chose and
+- The model providers, the billing service, the git host's API, a search provider that the deployment chose, AWS's
+  sign-in service (where owners may connect their own AWS accounts: [009](../009-tool-integration/spec.md), FR-022) and
   the stack's own services are destinations that the operator configured; they stay outside the plane in this design
   (`INV-AUT-05`), and a closed API is a later step (User Story 6).
 

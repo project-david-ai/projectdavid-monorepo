@@ -134,3 +134,32 @@ the whole path was read.
 - [X] T036 LOW Bring this spec's documents in line with what Phase 13 and T035 built: the edge cases, criteria and
   rows of the constitution table that still called closed work open, the provider's settings and its count in the
   data model, the new files in the plan [done 2026-12-30, against `dev` at 4607329a]
+
+## Phase 15: an owner's own AWS account behind AWS's MCP server (2026-12-30, constitution v8.4.0)
+
+At the maintainer's request (User Story 7, FR-022). What was decided is in [plan.md](plan.md).
+
+- [X] T037 MEDIUM [US7] Keep an owner's AWS role for a registration of AWS's MCP server, and only one that AWS
+  gives Core for that owner alone: the routes `GET`, `PUT` and `DELETE /v1/mcp/servers/{id}/aws-role`, the
+  setting `MCP_AWS_PRINCIPAL_ARN` and AWS's word that Core runs with it, the trust policy that owners are
+  given, the encrypted Credential of the kind `aws_role` (INV-TOL-18). 5 test functions of 11 cases in
+  `test_aws_account.py`; 13 required mutants (M-TOL18-01 to -13) [done 2026-12-30:
+  `services/aws_account_access.py`, `services/mcp_registration_service.py`, `services/credential_service.py`,
+  `routers/mcp_router.py`, `app.py`]
+- [X] T038 MEDIUM [US7] Sign every request of such a connection with a session of the role that can only read,
+  read the role again for each session, send nothing without one, and tell the owner or the model why
+  (INV-TOL-19). The look-up of tools names every reason that the platform has for refusing a response, as
+  attaching did. 3 test functions of 4 cases; 11 required mutants (M-TOL19-01 to -11), one re-anchored
+  (M-GWY04-17) [done 2026-12-30: `services/aws_account_access.py`,
+  `orchestration/mcp_outbound_transport.py`, `orchestration/mcp_tool_executor.py`]
+- [X] T039 LOW [US7] Give an operator what they need to switch it on: the setting in every example environment
+  file (INV-TOL-16 restated; M-TOL16-02), the optional right in the Terraform of
+  [019](../019-workload-identity/spec.md) (T021 there), and the way through it in `apps/core/MCP.md` and the
+  platform's `docs/UPDATING.md` [done 2026-12-30]
+- [ ] T040 MEDIUM [US7] Make one whole call with a real AWS account: a role made as `apps/core/MCP.md` says, the
+  tools looked up, a documentation call, a script that reads, and a script that would change something and is
+  refused. It needs a deployment with an AWS identity and an account to read; until now AWS's real server has
+  only judged the form of the signature.
+
+**Checkpoint (2026-12-30)**: INV-TOL-18 and INV-TOL-19 are enforced. Nothing changes for a deployment that names
+no identity, for other servers and for registrations with a token.

@@ -27,6 +27,7 @@ operator's, after approval.
 
 - [X] T019 [US2] `retire-temporary-rules.sh` removes a temporary chain whose jump matches something, a destination for one: it deleted only a jump without a match, emptied the chain and stopped before IPv6 (INV-WLD-03; `test_a_temporary_block_is_removed_whole_and_only_while_the_guard_passes`; M-WLD03-07, M-WLD03-08) [done 2026-12-29]
 - [X] T020 The checklist that the other contexts have ([checklists/requirements.md](checklists/requirements.md)), and the constitution check against v8.3.0 [done 2026-12-30]
+- [X] T021 [US1] The API's right to ask for the roles that owners make in their own AWS accounts: a policy of its own behind the Terraform variable `connect_owner_accounts`, off by default, that asks for an external ID and denies every role of the deployment's account; the permission matrix knows roles with and without an external ID ([009](../009-tool-integration/spec.md), T039; FR-004, INV-WLD-02 restated; M-WLD02-12 to -15) [done 2026-12-30]
 
 ## Phase 3: the cutover (operator, after approval; the runbook's steps)
 

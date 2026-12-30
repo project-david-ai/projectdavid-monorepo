@@ -23,7 +23,7 @@ credentials, so boto3 in the images needs no new code path.
 **Storage**: no table, column, migration or Redis key.
 
 **Testing**: the invariant suite (`test_workload_identity.py`, with the Docker records, `/proc`,
-STS, S3 and the purge socket stood in for: 25 functions; `kill_list_workload.yaml`: 53 required
+STS, S3 and the purge socket stood in for: 25 functions; `kill_list_workload.yaml`: 57 required
 mutants); the IAM policy simulator
 (`permission_matrix.py`); a lab run of the host parts on a systemd host
 ([quickstart.md](quickstart.md)).
@@ -38,9 +38,9 @@ release publishes it).
 ## Constitution Check
 
 *Checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md) v8.0.0 when it
-was built, and again on 2026-12-30 against v8.3.0 at `dev` 4607329. That version took two of its
-requirements from here: a container gets the rights of its own work alone (V), and a release is held to
-the host's own checks where a deployment uses workload identities (the workflow section).*
+was built, and again on 2026-12-30 against v8.4.0. Version 8.3.0 took two of its requirements from here: a
+container gets the rights of its own work alone (V), and a release is held to the host's own checks where a
+deployment uses workload identities (the workflow section).*
 
 - **I. Tenant isolation**: passes. No route or query changes; the roles narrow what each process
   can reach beneath the platform.
@@ -74,6 +74,7 @@ the host's own checks where a deployment uses workload identities (the workflow 
 | Where the metadata rules live | nftables, `prerouting` at raw priority, in a table of their own | `DOCKER-USER` runs in the forward path and belongs to Docker's rules; a rule per container address goes stale. |
 | How it is turned on | An overlay, a host installer and a workflow variable | Changing the shipped files would make every installation need AWS. |
 | How presence is asked before deletion | A listing under the key | A role scoped to a prefix may be refused a `HEAD` of a missing key. |
+| What the API may do in owners' AWS accounts | Ask for a role with an external ID, where the operator switched it on; Core then checks each role ([009](../009-tool-integration/plan.md)) | Naming the accounts in the policy would need a change of the infrastructure for each owner. The right to ask gives nothing by itself: the owner's role decides. |
 
 ## Migration plan
 

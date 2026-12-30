@@ -488,6 +488,7 @@ UNWALKED_ROUTES = {
     "/v1/mcp/servers/{server_id}": _MCP,
     "/v1/mcp/servers/{server_id}/credential": _MCP,
     "/v1/mcp/servers/{server_id}/tools": _MCP,
+    "/v1/mcp/servers/{server_id}/aws-role": "the AWS role of an MCP registration: INV-TOL-18",
     "/v1/provider-keys/{provider_key_id}": _PROVIDER_KEY,
     "/v1/coding/network-credentials/{host}": (
         "a network credential, found by its owner and host (no identifier to guess): INV-COD-29"

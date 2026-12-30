@@ -5,8 +5,8 @@ Core's `outbound_network_policy.py`, `mcp_registration_service.py`,
 `orchestration/mcp_outbound_transport.py` and `web_reader.py`. Invariant ids refer to
 [contracts/invariants.md](contracts/invariants.md). Extended on 2026-12-26 from `dev` at e0e16e4 with
 `tool_invocation_service.py`, `clients/platform_tool_billing_bridge.py`, `mixins/file_search_mixin.py`,
-`mixins/web_search_mixin.py` and `native_execution_service.research_control`, and on 2026-12-29 with
-`brave_search.py`.
+`mixins/web_search_mixin.py` and `native_execution_service.research_control`, on 2026-12-29 with
+`brave_search.py`, and on 2026-12-30 with `aws_account_access.py`.
 
 ## Aggregates
 
@@ -47,7 +47,35 @@ characters, hashed where two would collide). The registration's life (from dev a
 | look up tools (`GET .../tools`, one page a call), attach (every page) | Core connects under the destination rule; 502 names a failure by its class; attaching reads at most 100 pages and refuses a repeated cursor |
 | update (`PATCH`) | name, timeout, enabled only; a disabled one cannot be looked up or attached, and a Run of an Assistant that uses it goes on without its tools (INV-TOL-12) |
 | replace the token (`PUT .../credential`) | bearer only, 409 otherwise and where the credential is shared |
+| connect an AWS account (`GET`, `PUT`, `DELETE .../aws-role`) | AWS's own server without a token only, 409 otherwise; the next section |
 | delete | attachments, their tool definitions and the unreferenced credential go with it |
+
+### The AWS role of a registration (FR-022, INV-TOL-18, INV-TOL-19)
+
+A registration of `https://aws-mcp.<region>.api.aws/mcp` has the authentication type `none`, as before: the
+server answers its documentation tools to anybody. With a role its `credential_id` names an encrypted Credential
+of the kind `aws_role`, whose content is the role's ARN and nothing else. No table and no column is new, and
+clients that know nothing of the role read the registration as before.
+
+`GET` answers `role_arn` (null without one) and `available`; where the deployment connects AWS accounts, also what
+an owner needs to make a role: `principal_arn` (the identity to trust), `external_id` (the owner's user id),
+`trust_policy` (the whole document) and `policy_arn` (`ReadOnlyAccess`, which the role itself needs too, or a
+narrower one). `PUT` takes `role_arn`. A refusal carries one of these codes and a fixed text:
+
+| Code | Status | Meaning |
+|---|---|---|
+| `not_aws` | 409 | another server, or a registration with a token |
+| `off` | 409 | the operator named no identity, or not the one that Core runs with |
+| `not_a_role` | 422 | not the ARN of a role |
+| `refused` | 422 | AWS did not give the role: it is gone, or does not trust this deployment with this external ID |
+| `open` | 422 | AWS gave the role for another external ID too |
+| `unavailable` | 503 | AWS's sign-in service did not answer, or answered something else |
+
+A `RoleSession` is what a connection holds of it: the temporary credentials that AWS gave (`AssumeRole`, 900
+seconds, the external ID, and `ReadOnlyAccess` as the session's own policy) and when they end. It lives in the
+memory of that connection alone, is replaced five minutes before its end after the role was read from the store
+again, and signs each request: the host, the content type, the time, the token and the body, for the service
+`aws-mcp` in the region that the address names.
 
 ## ToolInvocationAttempt (table `tool_invocation_attempts`, from dev at e0e16e4)
 
@@ -202,6 +230,8 @@ it, which can quote an answer that it cannot read (INV-COD-10 of [016](../016-co
 |---|---|
 | Agent configuration ([004](../004-agent-configuration/spec.md)) | Downstream: MCP registrations manage assistants' MCP tools |
 | Run execution ([005](../005-run-execution/spec.md)) | Customer: runs call MCP tools and the web reader |
-| Inference accounting and credentials ([007](../007-inference-accounting/spec.md)) | Shares the Credential aggregate for MCP authentication |
+| Inference accounting and credentials ([007](../007-inference-accounting/spec.md)) | Shares the Credential aggregate for MCP authentication and an owner's AWS role |
+| Workload identity ([019](../019-workload-identity/spec.md)) | Gives Core the identity that owners' roles trust, and the right to ask for them |
+| AWS's sign-in service (STS) | Outside the platform: gives Core a session with an owner's role |
 | Execution ledger ([006](../006-execution-ledger/spec.md)) | Holds the events that research budgets are counted from |
 | The operator's billing service | Outside the platform: prices, balances and holds of metered tools |

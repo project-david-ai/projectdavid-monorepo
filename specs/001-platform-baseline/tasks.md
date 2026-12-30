@@ -1002,3 +1002,11 @@ turned out to have holes.
 registered and closed; T213 stays open (the deployment's own look at the headers). The counts are
 324 invariants in 19 contexts, 3968 invariant test cases, 5347 without the mutants (227 of them on MySQL), 9221
 collected, 3874 mutants (47 of them on MySQL) and 226 gaps (3 open, 223 closed).
+
+## Phase 72: an owner's own AWS account behind AWS's MCP server (2026-12-30, constitution v8.4.0)
+
+- [X] T227 MEDIUM [US1] [US4] Let an owner open their own AWS account, to read, to the MCP server that AWS runs, with a role that AWS gives the platform for that owner alone (009: User Story 7, T037 to T039; 019: T021; principle V). No gap: nothing that existed fell short of a rule. 8 test functions of 15 cases in `test_aws_account.py`, three extended (`test_workload_identity.py`, `test_outbound_gateway.py`, whose closed list of outbound clients knows AWS's client library now, and `test_tooling.py`); 29 required mutants, one re-anchored (M-GWY04-17). One whole call with a real AWS account is open (009: T040) [done 2026-12-30]
+
+**Checkpoint (2026-12-30, an owner's own AWS account)**: INV-TOL-18 and INV-TOL-19 are added and enforced; INV-TOL-16
+and INV-WLD-02 are restated; the counts are 326 invariants in 19 contexts, 3983 invariant test cases, 5372 without the
+mutants (227 of them on MySQL), 9275 collected, 3903 mutants (47 of them on MySQL) and 226 gaps (3 open, 223 closed).
