@@ -130,6 +130,8 @@ def create_app(init_db: bool = True) -> FastAPI:
         docs_url="/docs",
         openapi_url="/openapi.json",
         lifespan=lifespan,
+        # As the API: a JSON body sent without a Content-Type is read.
+        strict_content_type=False,
     )
 
     app.add_middleware(

@@ -94,7 +94,7 @@ def verify_admin_privileges(db: Session, auth_key: ApiKeyModel) -> UserModel:
 async def read_url(
     payload: WebReadRequest,
     reader: UniversalWebReader = Depends(get_web_reader),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """
@@ -116,7 +116,7 @@ async def read_url(
 async def scroll_url(
     payload: WebScrollRequest,
     reader: UniversalWebReader = Depends(get_web_reader),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """
@@ -140,7 +140,7 @@ async def scroll_url(
 async def search_url(
     payload: WebSearchRequest,
     reader: UniversalWebReader = Depends(get_web_reader),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """
@@ -160,7 +160,7 @@ async def search_url(
 @router.post("/tools/web/serp", summary="Structured SERP search via SearxNG")
 async def serp_search(
     payload: SerpSearchRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """

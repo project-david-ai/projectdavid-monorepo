@@ -75,7 +75,7 @@ def _require_admin(current_user_id: str, db: Session) -> None:
 )
 def register_base_model(
     payload: BaseModelRegisterRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     current_user_id: str = Depends(get_current_user_id),
 ) -> BaseModelRead:
     _require_admin(current_user_id, db)
@@ -103,7 +103,7 @@ def register_base_model(
 )
 def register_local_base_model(
     payload: LocalBaseModelRegisterRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     current_user_id: str = Depends(get_current_user_id),
 ) -> BaseModelRead:
     _require_admin(
@@ -138,7 +138,7 @@ def register_local_base_model(
 def list_base_models(
     limit: int = Query(default=50, ge=1, le=200, description="Page size."),
     offset: int = Query(default=0, ge=0, description="Pagination offset."),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     current_user_id: str = Depends(get_current_user_id),
 ) -> BaseModelList:
     service = RegistryService(db)
@@ -168,7 +168,7 @@ def list_base_models(
 )
 def get_base_model(
     model_ref: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     current_user_id: str = Depends(get_current_user_id),
 ) -> BaseModelRead:
     service = RegistryService(db)
@@ -193,7 +193,7 @@ def get_base_model(
 )
 def deregister_base_model(
     model_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     current_user_id: str = Depends(get_current_user_id),
 ) -> BaseModelDeleted:
     _require_admin(current_user_id, db)

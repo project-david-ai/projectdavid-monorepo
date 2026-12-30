@@ -12,5 +12,5 @@ websockets==15.0.1
 # ------------------------------------------------------------------ #
 # Internal packages
 projectdavid>=1.120.0
-PyJWT==2.10.1
+PyJWT==2.15.0
 opencv-python-headless==4.11.0.86

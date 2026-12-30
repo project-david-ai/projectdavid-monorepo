@@ -56,7 +56,7 @@ class AdminProvisionUserResponse(BaseModel):
 )
 def admin_provision_user(
     request_data: AdminProvisionUserRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Ensure one verified Project David user and one active Black Bird key."""
@@ -103,7 +103,7 @@ def admin_provision_user(
 def admin_create_api_key_for_user(
     target_user_id: str,
     request_data: ApiKeyCreateRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """
@@ -166,7 +166,7 @@ def admin_create_api_key_for_user(
 def protect_service_key(
     target_user_id: str,
     key_prefix: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """
@@ -210,7 +210,7 @@ class ProtectedResourcesResponse(BaseModel):
 def inspect_protected_resources(
     target_user_id: str,
     key_prefix: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Inspect designated Portal resources without returning credential material."""

@@ -85,6 +85,17 @@ def answer(
     return None, result
 
 
+def app_routes(app) -> list:
+    """Every route the application answers, under the path and methods it serves it with.
+
+    A router that was included is one entry of ``app.routes``; this walks into it.
+    ``route.original_route`` is the route object that the router declared.
+    """
+    from fastapi.routing import iter_route_contexts
+
+    return list(iter_route_contexts(app.routes))
+
+
 def principal(user_id: str, *, protected: bool = False) -> SimpleNamespace:
     """The minimal authenticated-key shape the routers read (user_id, is_protected)."""
     return SimpleNamespace(user_id=user_id, is_protected=protected)

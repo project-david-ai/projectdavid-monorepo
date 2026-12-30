@@ -56,7 +56,7 @@ def _record_use(db: Session, key: ApiKey) -> None:
 def get_current_user_id(
     api_key_header: Optional[str] = Security(_api_key_header_scheme),
     bearer_token: Optional[HTTPAuthorizationCredentials] = Security(_bearer_scheme),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     request: Request = None,
 ) -> str:
     """

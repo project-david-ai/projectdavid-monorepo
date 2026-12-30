@@ -91,7 +91,7 @@ def _key_check_limiter() -> CapacityLimiter:
 
 async def get_api_key(
     api_key_header: Optional[str] = Security(_api_key_scheme),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     request: Request = None,
 ) -> ApiKey:
     """The one check of a presented key, never on the event loop (INV-IAM-11).
@@ -133,7 +133,7 @@ SANDBOX_SERVICE = object()
 
 async def get_sandbox_caller(
     api_key_header: Optional[str] = Security(_api_key_scheme),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     request: Request = None,
 ):
     """The caller of an internal sandbox route: the sandbox service by its own key, which no

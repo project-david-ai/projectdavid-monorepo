@@ -176,7 +176,7 @@ def _resolve_sandbox_owner(
 @router.post("/internal/sandbox/admission", include_in_schema=False)
 def admit_sandbox_session(
     request: SandboxAdmissionRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_sandbox_caller),
 ):
     if not is_sandbox_or_admin(db, auth_key):
@@ -521,7 +521,7 @@ def _session_details(event_type: str, details: dict) -> dict | None:
 @router.post("/internal/sandbox/coding-events", include_in_schema=False)
 def record_coding_session_event(
     report: CodingEventReport,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_sandbox_caller),
 ):
     """A coding session's opening or closing, reported by the sandbox service.
@@ -573,7 +573,7 @@ class SandboxErasureRequest(BaseModel):
 @router.post("/internal/sandbox/erasure-pending", include_in_schema=False)
 def verify_sandbox_erasure_pending(
     request: SandboxErasureRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_sandbox_caller),
 ):
     if not is_sandbox_or_admin(db, auth_key):
@@ -591,7 +591,7 @@ class SandboxCallerRequest(BaseModel):
 @router.post("/internal/sandbox/caller", include_in_schema=False)
 def confirm_sandbox_caller(
     request: SandboxCallerRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_sandbox_caller),
 ):
     """Whether ``key`` is one that this API presents to the sandbox. A sandbox whose compose

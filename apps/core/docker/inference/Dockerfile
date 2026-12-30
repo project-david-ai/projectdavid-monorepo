@@ -34,7 +34,7 @@ RUN pip install --no-cache-dir \
     "projectdavid-common==0.86.0" \
     "projectdavid-orm==1.29.0" \
     "passlib==1.7.4" \
-    "python-dotenv==1.1.1" \
+    "python-dotenv==1.2.4" \
     && python3 -c "import huggingface_hub"
 
 COPY src/api/training/inference_worker.py /app/inference_worker.py

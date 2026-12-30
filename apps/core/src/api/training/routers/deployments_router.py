@@ -92,7 +92,7 @@ def _require_admin(current_user_id: str, db: Session) -> None:
 )
 def activate_base_model(
     payload: ActivateBaseModelRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     current_user_id: str = Depends(get_current_user_id),
 ) -> DeploymentActivationResponse:
     _require_admin(current_user_id, db)
@@ -131,7 +131,7 @@ def activate_base_model(
 )
 def activate_fine_tuned_model(
     payload: ActivateFineTunedModelRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     current_user_id: str = Depends(get_current_user_id),
 ) -> DeploymentActivationResponse:
     _require_admin(current_user_id, db)
@@ -172,7 +172,7 @@ def activate_fine_tuned_model(
 def update_deployment(
     deployment_id: str,
     payload: DeploymentUpdateRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     current_user_id: str = Depends(get_current_user_id),
 ) -> dict:
     _require_admin(current_user_id, db)
@@ -196,7 +196,7 @@ def update_deployment(
     ),
 )
 def get_runtime_capabilities(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     current_user_id: str = Depends(get_current_user_id),
 ) -> dict:
     _require_admin(current_user_id, db)
@@ -222,7 +222,7 @@ def get_runtime_capabilities(
     ),
 )
 def list_deployments(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     current_user_id: str = Depends(get_current_user_id),
 ) -> DeploymentListResponse:
     _require_admin(current_user_id, db)
@@ -253,7 +253,7 @@ def list_deployments(
 )
 def deactivate_base_model(
     model_ref: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     current_user_id: str = Depends(get_current_user_id),
 ) -> DeploymentDeactivationResponse:
     _require_admin(current_user_id, db)
@@ -275,7 +275,7 @@ def deactivate_base_model(
 )
 def deactivate_fine_tuned_model(
     model_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     current_user_id: str = Depends(get_current_user_id),
 ) -> DeploymentDeactivationResponse:
     _require_admin(current_user_id, db)
@@ -297,7 +297,7 @@ def deactivate_fine_tuned_model(
     ),
 )
 def deactivate_all(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     current_user_id: str = Depends(get_current_user_id),
 ) -> DeactivateAllResponse:
     _require_admin(current_user_id, db)

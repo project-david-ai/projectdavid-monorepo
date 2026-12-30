@@ -22,7 +22,7 @@ import os
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
-from invariant_support import principal
+from invariant_support import app_routes, principal
 from projectdavid_orm.projectdavid_orm.models import Credential
 from src.api.entities_api.egress import credentials as wire_rules
 from src.api.entities_api.egress import policy as egress_policy
@@ -539,8 +539,8 @@ def test_the_route_is_the_callers_alone_and_a_request_without_a_key_gets_nothing
     real = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
     mounted = {
         (method, route.path)
-        for route in real.routes
-        for method in getattr(route, "methods", ())
+        for route in app_routes(real)
+        for method in getattr(route, "methods", None) or ()
     }
     assert ("GET", "/v1/coding/capabilities") in mounted
     anonymous = TestClient(real, raise_server_exceptions=False)

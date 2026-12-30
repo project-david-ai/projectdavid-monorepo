@@ -122,3 +122,12 @@ the whole path was read.
 - [X] T032 LOW [US5] Name the new settings where an operator looks, per FR-009 (partial): `PLATFORM_TOOL_BILLING_*`, `PROJECTDAVID_SEC_CONTACT` and `SEARXNG_TIMEOUT` are in no example environment file (`apps/core/.env.example`, `apps/core/env.example`, `packages/platform/projectdavid_platform/.env.example`) (read). Done when: each is listed with its default and meaning. [done 2026-12-27: INV-TOL-16]
 - [X] T033 LOW [US6] Keep the operator's contact on `sec.gov`, per FR-015 (partial): `services/web_reader.py:325` puts `PROJECTDAVID_SEC_CONTACT` into the `User-Agent` for a `sec.gov` address and `services/web_egress.py:162-169` follows a redirect to another origin with every header but `Authorization`, so a `sec.gov` page that redirects elsewhere hands the operator's e-mail address to that host (read). Done when: the headers are chosen again for each hop by its host, and a test redirects a `sec.gov` address to another host and finds the default `User-Agent` there. [done 2026-12-27: GAP-199, INV-TOL-13]
 - [X] T034 LOW [US3] Answer a server's malformed tool list as the server's fault, per FR-017 and FR-018 (partial): `services/mcp_registration_service.py:819` and `:886` adapt the list outside the handler that answers 502, so duplicate or empty tool names (`orchestration/mcp_tool_discovery.py:110`, `:157`) reach the owner as a 500 (read). Done when: a malformed list is a 502 with a fixed detail on look-up and on attach, with a test for duplicate names. [done 2026-12-27: GAP-230, INV-TOL-14]
+
+## Phase 14: a second search provider (2026-12-29)
+
+- [X] T035 MEDIUM [US6] Offer Brave Search beside the metasearch service, per FR-021: a provider
+  setting with the metasearch service as the default, the same result shape for text, images and
+  videos, the key kept on the server, and a monthly limit counted in Redis past which the metasearch
+  service answers (INV-TOL-17; M-TOL17-01 to 07; `services/brave_search.py`, `BraveSearchClient`)
+  [done 2026-12-29: not run against Brave itself, for which the deployment's key and plan are needed;
+  what the plan allows to keep of results is to be checked before it is switched on]

@@ -68,7 +68,7 @@ class CodingCapabilities(BaseModel):
 
 @router.get("", response_model=CodingCapabilities)
 def read_capabilities(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """The caller's capabilities for coding sessions: never another owner's."""

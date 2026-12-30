@@ -206,7 +206,7 @@ def create_vector_store(
         default=None,
         description="Target user-id (admin-only). If omitted, the store is created for the caller.",
     ),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     if owner_id is None:
@@ -291,7 +291,7 @@ def create_vector_store(
     summary="List current user's Vector Stores",
 )
 def list_my_vector_stores(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
@@ -305,7 +305,7 @@ def list_my_vector_stores(
 )
 def list_vector_stores_by_user(
     owner_id: str = Query(..., description="Target user-id"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     if not _is_admin(auth_key.user_id, db):
@@ -322,7 +322,7 @@ def list_vector_stores_by_user(
 )
 def get_vector_store_by_collection(
     name: str = Query(..., description="Collection name to look up"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
@@ -340,7 +340,7 @@ def get_vector_store_by_collection(
 )
 def get_vector_store(
     vector_store_id: str = FastApiPath(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
@@ -373,7 +373,7 @@ def delete_vector_store(
         False,
         description="Set true to permanently destroy the DB record and Qdrant collection.",
     ),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(
@@ -436,7 +436,7 @@ def delete_vector_store(
 def add_file(
     file_data: NativeAttachmentCreate | RawAttachmentCreate,
     vector_store_id: str = FastApiPath(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
@@ -478,7 +478,7 @@ def add_file(
 )
 def list_files(
     vector_store_id: str = FastApiPath(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
@@ -498,7 +498,7 @@ def list_files(
 def get_file(
     vector_store_id: str,
     file_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     store = _require_store_access(vector_store_id, auth_key, VectorStoreDBService(db))
@@ -519,7 +519,7 @@ def get_file(
 def delete_file(
     vector_store_id: str = FastApiPath(...),
     file_path: str = Query(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
@@ -585,7 +585,7 @@ def delete_file(
 def detach_native_file(
     vector_store_id: str,
     file_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Hide a managed attachment; retain its source and cleanup locator."""
@@ -606,7 +606,7 @@ def update_file_status(
     file_status: ValidationInterface.VectorStoreFileUpdateStatus,
     vector_store_id: str = FastApiPath(...),
     file_id: str = FastApiPath(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)
@@ -675,7 +675,7 @@ def _replay_raw_upload(data, store_id, receipt):
 def upsert_vectors(
     data: VectorUpsert,
     vector_store_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
     idempotency_key: Annotated[
         list[str] | None,
@@ -868,7 +868,7 @@ def upsert_vectors(
 def search_vectors(
     data: VectorSearch | TextSearch,
     vector_store_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     service = VectorStoreDBService(db)

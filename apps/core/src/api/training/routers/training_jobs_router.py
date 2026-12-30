@@ -24,7 +24,7 @@ router = APIRouter()
 def create_training_job_endpoint(
     payload: ValidationInterface.TrainingJobCreate,
     user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     service = TrainingService(db)
     job = service.create_training_job(
@@ -47,7 +47,7 @@ def list_training_jobs_endpoint(
     limit: int = Query(50, ge=1, le=MAX_PAGE),
     offset: int = Query(0, ge=0),
     user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     status_filter = None
     if status:
@@ -76,7 +76,7 @@ def list_training_jobs_endpoint(
 def get_training_job_endpoint(
     job_id: str,
     user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     service = TrainingService(db)
     job = service.get_training_job(job_id=job_id, user_id=user_id)
@@ -91,7 +91,7 @@ def get_training_job_endpoint(
 def cancel_training_job_endpoint(
     job_id: str,
     user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     """
     Cancel a training job.
@@ -118,7 +118,7 @@ def cancel_training_job_endpoint(
 )
 def peek_queue_endpoint(
     user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     service = TrainingService(db)
     items = service.peek_training_queue(user_id=user_id)

@@ -15,7 +15,7 @@ Aggregates: File, VectorStore.
 | process | 2 | 0 | 0 | 2 |
 | **all** | 24 | 0 | 0 | 24 |
 
-97 test functions prove them, 0 open gaps touch them (13 closed) and 99 mutants are required to be killed.
+99 test functions prove them, 0 open gaps touch them (13 closed) and 103 mutants are required to be killed.
 
 ## Verify
 
@@ -109,12 +109,12 @@ A purge removes a file's rows only after every copy is confirmed absent where it
 
 ### INV-KNW-08: aggregate File, enforced
 
-A download runs nothing on the platform's origin: a signed link shows only PNG, JPEG, GIF, WebP, PDF and plain text in the browser and saves every other file, and what it shows other than a PDF has no right of the origin.
+A download runs nothing on the platform's origin: a signed link shows only PNG, JPEG, GIF, WebP, PDF and plain text in the browser and saves every other file, and what it shows other than a PDF has no right of the origin. A link asked to save the file saves every type, and that choice is covered by its signature: nobody holding the link can add it, turn it round or take it away.
 
 - Code: `apps/core/src/api/entities_api/routers/files_router.py::download_file`
-- Tests: `test_knowledge.py`: `test_a_download_runs_nothing_on_the_platforms_origin`
+- Tests: `test_knowledge.py`: `test_a_download_runs_nothing_on_the_platforms_origin`, `test_a_link_that_asks_to_save_saves_every_type_and_cannot_be_turned_into_one_that_shows`, `test_the_choice_to_save_is_read_from_the_address_once_and_as_written`
 - Closed gaps: GAP-183 (medium)
-- Mutants: M-KNW08-01, M-KNW08-02
+- Mutants: M-KNW08-01 to M-KNW08-06
 
 ### INV-KNW-09: aggregate File, enforced
 
@@ -308,6 +308,10 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW-17 | INV-KNW-03 | `apps/core/src/api/entities_api/routers/vectors_router.py` | An administrator reads another tenant's store. | `test_an_administrator_who_is_not_the_owner_has_no_reach_into_a_store` |
 | M-KNW08-01 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | A file that runs is shown in the browser. | `test_a_download_runs_nothing_on_the_platforms_origin` |
 | M-KNW08-02 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | What is shown keeps the rights of the origin. | `test_a_download_runs_nothing_on_the_platforms_origin` |
+| M-KNW08-03 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | A link asked to save shows the file. | `test_a_link_that_asks_to_save_saves_every_type_and_cannot_be_turned_into_one_that_shows` |
+| M-KNW08-04 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | The choice is not under the signature: a holder turns a saving link into a showing one. | `test_a_link_that_asks_to_save_saves_every_type_and_cannot_be_turned_into_one_that_shows` |
+| M-KNW08-05 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | The link does not carry what was asked for. | `test_a_link_that_asks_to_save_saves_every_type_and_cannot_be_turned_into_one_that_shows` |
+| M-KNW08-06 | INV-KNW-08 | `apps/core/src/api/entities_api/routers/files_router.py` | A second or misspelled choice is read as one of them. | `test_the_choice_to_save_is_read_from_the_address_once_and_as_written` |
 | M-KNW09-01 | INV-KNW-09 | `apps/core/src/api/entities_api/observability/tracing.py` | The download route is traced with its whole address. | `test_a_download_link_reaches_no_trace` |
 | M-KNW09-02 | INV-KNW-09 | `packages/platform/projectdavid_platform/docker/nginx/nginx.conf` | The proxy writes a download link to its access log. | `test_no_shipped_proxy_writes_a_download_link_to_its_access_log` |
 | M-KNW10-01 | INV-KNW-10 | `packages/services/src/projectdavid_services/services/file_service.py` | The client's name goes into the storage key, so a long or unusual name fails in storage. | `test_any_name_is_stored_and_downloads_or_is_refused` |

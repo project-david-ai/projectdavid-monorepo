@@ -82,7 +82,7 @@ def bootstrap_playground_assistant(
 def assistant_summaries(
     filters: Annotated[SummaryFilters, Query()],
     auth_key: ApiKeyModel = Depends(get_api_key),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     """List owned active assistants. Treat name-prefix wildcards literally."""
     return AssistantService.list_summaries(

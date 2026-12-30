@@ -4,6 +4,8 @@
 from collections import Counter
 from pathlib import Path
 
+from fastapi.routing import iter_route_contexts
+
 from src.api.entities_api.routers import api_router
 
 ENTITIES = Path(__file__).resolve().parents[2] / "src" / "api" / "entities_api"
@@ -12,8 +14,8 @@ ENTITIES = Path(__file__).resolve().parents[2] / "src" / "api" / "entities_api"
 def test_no_route_is_mounted_twice():
     mounted = Counter(
         (method, route.path)
-        for route in api_router.routes
-        for method in getattr(route, "methods", None) or {"WEBSOCKET"}
+        for route in iter_route_contexts(api_router.routes)
+        for method in route.methods or {"WEBSOCKET"}
     )
     assert mounted, "the router mounts nothing"
     assert not sorted(key for key, count in mounted.items() if count > 1)

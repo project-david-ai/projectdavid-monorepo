@@ -39,7 +39,7 @@ from src.api.entities_api.services.scratchpad_resource_service import (
 from src.api.entities_api.services.scratchpad_service import ScratchpadService
 from src.api.entities_api.services.threads_service import ThreadService
 
-from invariant_support import answer, http_status, principal
+from invariant_support import answer, app_routes, http_status, principal
 
 
 @pytest.mark.invariant("INV-IAM-01")
@@ -694,7 +694,7 @@ def test_every_route_that_names_a_resource_answers_a_foreign_id_like_a_missing_o
         return reply.status_code, text
 
     walked, unwalked = {}, set()
-    for route in app.routes:
+    for route in app_routes(app):
         path = getattr(route, "path", "")
         names = re.findall(r"{([^}:]+)", path)
         if not names:

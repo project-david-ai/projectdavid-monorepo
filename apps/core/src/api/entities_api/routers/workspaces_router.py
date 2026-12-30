@@ -192,7 +192,7 @@ def _from_repository(
 def put_workspace(
     thread_id: str,
     request: Optional[WorkspacePut] = Body(default=None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Make the thread's workspace, empty or from an archive; it replaces the one it had."""
@@ -247,7 +247,7 @@ def put_workspace(
 @router.get("/{thread_id}/workspace", response_model=WorkspaceStatus)
 def get_workspace(
     thread_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """The workspace's sizes and times: no path and no content."""
@@ -278,7 +278,7 @@ def get_workspace(
 def export_workspace(
     thread_id: str,
     request: WorkspaceExport,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """A diff against the baseline, or an archive of the tree, as a file of the owner."""
@@ -322,7 +322,7 @@ def open_pull_request(
     thread_id: str,
     request: PullRequestOpen,
     response: Response,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Open a pull request from the workspace's branch on GitHub: 201 when it is opened, 200
@@ -359,7 +359,7 @@ def open_pull_request(
 )
 def delete_workspace(
     thread_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Remove the workspace and its undo history; 409 while a session works on it."""

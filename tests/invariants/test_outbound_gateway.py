@@ -145,6 +145,7 @@ OUTBOUND_CLIENTS = {
     "services/agent_egress_client.py": "gateway",
     "services/web_reader.py": "stack",  # the browser, over CDP
     "services/searxng_service.py": "stack",
+    "services/brave_search.py": "operator",  # Brave's API, where the deployment chose it
     "services/search_service.py": "stack",
     "orchestration/mixins/web_search_mixin.py": "stack",
     "platform_tools/handlers/web/web_search_handler.py": "stack",
