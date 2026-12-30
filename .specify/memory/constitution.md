@@ -1,13 +1,15 @@
 <!--
 Sync Impact Report (8.4.0)
-- Version change: 8.3.0 -> 8.4.0 (MINOR: principle V gains a requirement; nothing is weakened or removed). It
-  takes effect when the pull request that carries it merges.
-- Why: on 2026-12-30 the maintainer asked that agents can use AWS's MCP server, whose tools act in an AWS
-  account (spec 009, User Story 7). The platform had held no right in an account of an owner's at a cloud, and
-  no principle said how it may.
-- Principle modified: V (an owner lets the platform into their own account of a cloud with a role that is given
-  for that owner alone, only reads, lasts minutes and can be taken back; no key of the account is kept).
-- Invariants: INV-TOL-18 and INV-TOL-19 are new; INV-TOL-16 and INV-WLD-02 are restated.
+- Version change: 8.3.0 -> 8.4.0 (MINOR: principles V and VII gain a requirement each; nothing is weakened or
+  removed). It takes effect when the pull request that carries it merges.
+- Why: on 2026-12-30 the maintainer asked that agents can use GitHub's and AWS's MCP servers. AWS's tools act in
+  an AWS account (spec 009, User Story 7): the platform had held no right in an account of an owner's at a cloud,
+  and no principle said how it may. Trying GitHub's server showed that it refused every call, because Core left
+  out what the newest version of the protocol asks (GAP-256).
+- Principles modified: V (an owner lets the platform into their own account of a cloud with a role that is given
+  for that owner alone, only reads, lasts minutes and can be taken back; no key of the account is kept), VII (Core
+  keeps to the version of the protocol that it has agreed on with an outside server).
+- Invariants: INV-TOL-18, INV-TOL-19 and INV-TOL-20 are new; INV-TOL-16 and INV-WLD-02 are restated.
 - Sections unchanged: the other principles; Domain model and invariant catalogue; Development workflow and
   repository boundaries; Governance.
 - Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
@@ -944,8 +946,10 @@ INV-COD-26, INV-COD-51, INV-GWY-01 to 06, INV-ARC-04, PI-06.
 Contexts and clients share one vocabulary for the run lifecycle and one set of terminal
 statuses; the SDK recognises every status the server publishes. Core imports its own modules
 under one canonical package name so each module and singleton exists once per process.
-Rationale: two spellings of a status or a module silently split behaviour.
-Invariants: INV-ARC-01, INV-ARC-02, INV-SDK-02, INV-SDK-03, INV-INF-25, INV-RUN-21, PI-11.
+With a server outside of the platform Core does what the version of the protocol asks that both have agreed on.
+Rationale: two spellings of a status or a module silently split behaviour, and a server that misses what its
+protocol asks refuses the call, whose reason the model never learns.
+Invariants: INV-ARC-01, INV-ARC-02, INV-SDK-02, INV-SDK-03, INV-INF-25, INV-RUN-21, INV-TOL-20, PI-11.
 
 ### VIII. Invariants are executable
 

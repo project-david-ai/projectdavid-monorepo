@@ -9,7 +9,8 @@
 outcomes and limits of a web read, the retrieval budgets of a research tree and the life of an MCP
 registration. What the code did not keep then is closed since ([tasks.md](tasks.md), Phase 13). Extended on
 2026-12-29 with a second search provider (FR-021), compared with `dev` at 4607329a on 2026-12-30, and extended
-the same day with an owner's own AWS account behind AWS's MCP server (User Story 7, FR-022).
+the same day with an owner's own AWS account behind AWS's MCP server (User Story 7, FR-022) and with what a
+server's version of the protocol asks of a call (FR-023).
 
 **Input**: The Tool integration bounded context of the platform baseline
 ([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
@@ -19,7 +20,7 @@ Tool integration is the anti-corruption layer between tenants, models and the ne
 the outbound network policy (which addresses and origins the platform may reach), tenants' MCP
 server registrations, and the pinned connections the platform opens to them; Run execution
 ([005](../005-run-execution/spec.md)) drives model-directed web reads through it. Its rules are
-the invariants `INV-TOL-01` to `INV-TOL-19` and the process invariant `PI-06` in
+the invariants `INV-TOL-01` to `INV-TOL-20` and the process invariant `PI-06` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_tooling.py`, INV-TOL-06 and INV-TOL-07 in `test_coding_outside.py`, and INV-TOL-18 and
 INV-TOL-19 in `test_aws_account.py`. Where the code does not keep a rule, the rule still stands and the
@@ -136,6 +137,9 @@ being erased (GAP-120 was medium; closed 2026-12-23).
    a fixed line (INV-TOL-11).
 9. **Given** a disabled registration with tools on an Assistant, **When** a Run of that Assistant starts,
    **Then** its model is not offered those tools and the Run ends as any other (INV-TOL-12).
+10. **Given** a server that speaks MCP 2026-07-28 or later and whose tool marks an argument, as GitHub's marks the
+    repository's owner, **When** a Run calls the tool, **Then** the call repeats that argument in its header and
+    the server answers it (INV-TOL-20; GAP-256, closed).
 
 ---
 
@@ -432,6 +436,13 @@ agent that reads the account, or a model that changes something in it.
   every request of the connection with it (AWS Signature Version 4); and without the role it MUST send nothing
   and say why in one of its own texts. Every other registration MUST stay as it is. Invariants: INV-TOL-18,
   INV-TOL-19.
+- **FR-023** (what the protocol asks of a call, 2026-12-30): Core MUST call a tool as the version of MCP asks that
+  the server speaks. From 2026-07-28 on that means the headers `Mcp-Param-*`, which repeat the arguments that the
+  tool's schema marks (`x-mcp-header`); so on such a connection Core MUST read the server's list until it has the
+  tool, once and before its first call. That reading MUST end after 100 pages, at the size that a list may have
+  (`MCP_MAX_TOOL_LIST_BYTES`) and with the registration's time limit for all pages together. A tool that was not
+  found MUST be called all the same, so that the server answers for it, and a server of an older version MUST NOT
+  be asked for anything before the call. Invariant: INV-TOL-20.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -452,9 +463,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 20 invariants of this context (19 aggregate, 1 process) are proved by at least one test
-  (58 test functions); checked by `test_registry.py`.
-- **SC-002**: All 114 required tooling mutants are killed; checked by
+- **SC-001**: All 21 invariants of this context (20 aggregate, 1 process) are proved by at least one test
+  (61 test functions); checked by `test_registry.py`.
+- **SC-002**: All 120 required tooling mutants are killed; checked by
   `python mutation/run_kill_list.py --context tooling`.
 - **SC-003**: After remediation, GAP-04 (critical) is closed and detected by its strict expected
   failure turning into an unexpected pass, and the web reader has its own required mutants.

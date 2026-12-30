@@ -112,15 +112,15 @@ INV-INF-31, INV-ARC-11, INV-ARC-12 and INV-ARC-13 new, INV-COD-23, INV-COD-29, I
 INV-AUT-03 restated, GAP-246 to GAP-254 registered and closed; the sandbox service capped and HTTPS asked for by
 default: INV-SBX-20 and INV-ARC-10 restated, GAP-255 registered and closed; amendment 8.3.0; an owner's own AWS
 account behind AWS's MCP server: INV-TOL-18 and INV-TOL-19 new, INV-TOL-16 and INV-WLD-02 restated, no gap
-registered; amendment 8.4.0) |
+registered; what the protocol asks of a call: INV-TOL-20 new, GAP-256 registered and closed; amendment 8.4.0) |
 **Constitution**: v8.4.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (326 invariants, 226 gaps: 3 open, 223 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (327 invariants, 227 gaps: 3 open, 224 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 3903 required mutants is killed by the suite. The
+enforced in code, and each of its 3909 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -170,11 +170,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117).
-- **123 medium** and **38 low**, all closed but three medium: GAP-223, on a versioned bucket a file
+- **124 medium** and **38 low**, all closed but three medium: GAP-223, on a versioned bucket a file
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
-  completed on its model's word). The others were closed (GAP-246 to GAP-255 on 2026-12-30, GAP-243 and GAP-244 on
+  completed on its model's word). The others were closed (GAP-246 to GAP-256 on 2026-12-30, GAP-243 and GAP-244 on
   2026-12-29, GAP-241 and GAP-242 on 2026-12-28, those of GAP-150 to GAP-240 on 2026-12-26 and 27, GAP-126 on 2026-12-24, GAP-80 to GAP-94,
   GAP-98 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to GAP-123, GAP-125 and GAP-127 on
   2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and GAP-75 to GAP-79 on 2026-12-22, GAP-68 to
@@ -461,8 +461,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
 - **1 found when a memory cap was tried on the sandbox's own image, closed** (2026-12-30): at the cap the kernel could
   end the service and with it the runs of every account, and after a few quick ends nothing started it again
   (GAP-255, medium, sandbox context).
+- **1 found when GitHub's own MCP server was tried, closed** (2026-12-30): it refused every call of a tool that names a
+  repository, because Core left out headers that MCP asks for since its version of 2026-07-28 (GAP-256, medium, tool
+  integration context).
 
-All 226 gaps are registered: 223 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
+All 227 gaps are registered: 224 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
 expected failures, and GAP-97 is open and accepted, described in `gaps.yaml`. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -472,7 +475,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 223 closed ones keep their entries
+catalogue is updated. The 224 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -616,6 +619,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-253 | medium | closed 2026-12-30 | III | INV-ARC-13 | A value that its column could not hold was answered as Core's own failure |
 | GAP-254 | medium | closed 2026-12-30 | III, XI | INV-AUT-03 | A null in the place of a Run's metadata took the engine's keys away |
 | GAP-255 | medium | closed 2026-12-30 | IX, XII | INV-SBX-20 | Where memory ran out, the sandbox service could end instead of a run, and stay down |
+| GAP-256 | medium | closed 2026-12-30 | VII | INV-TOL-20 | A server that speaks MCP 2026-07-28 refused the calls of its tools |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
 | GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
@@ -4454,6 +4458,26 @@ host (INV-SBX-20).
   `sandbox_isolation/test_limits.py::test_what_a_run_holds_decides_when_the_kernel_ends_it`. The sandbox's image
   was also filled past a cap by hand ([../013-execution-sandbox/research.md](../013-execution-sandbox/research.md), D18).
 - **Guard**: M-SBX20-01 to M-SBX20-13.
+
+### GAP-256: a server that speaks MCP 2026-07-28 refused the calls of its tools (medium, closed)
+
+Since its version of 2026-07-28 MCP has a call repeat in headers the arguments that the tool's schema marks, so
+that a proxy in front of a server can read them, and a server refuses a call without them with 400. The MCP SDK that
+Core uses does this by itself, with the marks of a listing on the same connection. A Run never listed: Core reads a
+server's tools when their owner attaches them, on another connection. So each call of such a tool was refused, and
+the model read only that it had failed (INV-TOL-20). GitHub's own server marks the repository's owner and name in
+44 of the 59 tools that only read. Looking its tools up and attaching them worked, so nothing pointed to it, and no
+test had a server of that version whose tools mark anything.
+
+- **Fix**: where the server speaks such a version, the client reads its list until it has the tool, once and
+  before the first call (`orchestration/mcp_remote_client.py::_look_up`), within the bounds of a discovery and the
+  time of one request. An older server is asked for nothing before the call.
+- **Proof**: `test_tooling.py::test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks`, against the SDK's
+  own server, which refuses such a call like GitHub's,
+  `test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway` and
+  `test_tooling.py::test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call`. With GitHub's server,
+  version 2.4.2 and built from its source, an agent read an issue and the log of a CI job.
+- **Guard**: M-TOL20-01 to M-TOL20-06.
 
 ## Other observations (not invariant violations)
 

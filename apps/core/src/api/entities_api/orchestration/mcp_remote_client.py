@@ -7,6 +7,7 @@ tool routing, persistence, and policy enforcement belong to later MCP milestones
 
 from __future__ import annotations
 
+import asyncio
 import math
 from types import TracebackType
 from typing import TYPE_CHECKING, Any
@@ -20,10 +21,16 @@ from mcp.types import (
     ListToolsResult,
     ServerCapabilities,
 )
+from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 from typing_extensions import Self
+
+from .mcp_outbound_transport import max_tool_list_bytes
 
 if TYPE_CHECKING:
     from httpx2 import AsyncClient
+
+#: How many pages of a server's tool list are read.
+MAX_TOOL_PAGES = 100
 
 
 class McpClientStateError(RuntimeError):
@@ -66,6 +73,8 @@ class RemoteMcpClient:
         )
         self._connected = False
         self._entered = False
+        #: The tools that this connection has listed, or has looked for in vain.
+        self._looked_up: set[str] = set()
 
     @staticmethod
     def _validate_url(url: str) -> str:
@@ -152,7 +161,31 @@ class RemoteMcpClient:
     async def list_tools(self, *, cursor: str | None = None) -> ListToolsResult:
         """Return one raw ``tools/list`` page from the connected MCP server."""
 
-        return await self._active_client().list_tools(cursor=cursor)
+        page = await self._active_client().list_tools(cursor=cursor)
+        self._looked_up.update(tool.name for tool in page.tools)
+        return page
+
+    async def _look_up(self, name: str) -> None:
+        """Read the server's tool list until *name* is on it, within the platform's bounds.
+
+        From MCP 2026-07-28 on, a call repeats in headers the arguments that the tool's schema
+        marks, and a server refuses a call without them. The SDK takes the marks from a listing
+        on the same connection. All pages together get the time of one request.
+        """
+        cursor = None
+        room = max_tool_list_bytes()
+        async with asyncio.timeout(self._read_timeout_seconds):
+            for _ in range(MAX_TOOL_PAGES):
+                page = await self.list_tools(cursor=cursor)
+                room -= sum(
+                    len(tool.model_dump_json(by_alias=True).encode())
+                    for tool in page.tools
+                )
+                cursor = page.next_cursor
+                if name in self._looked_up or cursor is None or room < 0:
+                    break
+        # Whether there is a tool of this name is the server's to say, when it is called.
+        self._looked_up.add(name)
 
     async def call_tool(
         self,
@@ -163,12 +196,20 @@ class RemoteMcpClient:
     ) -> CallToolResult:
         """Return the raw result of a ``tools/call`` request.
 
+        On a connection that speaks MCP 2026-07-28 or later the tool is looked up first.
+
         ``progress_callback`` is passed directly to the official MCP SDK.
         The callback remains an ephemeral execution concern; Project David
         does not persist protocol progress notifications as tool results.
         """
 
-        return await self._active_client().call_tool(
+        client = self._active_client()
+        if (
+            client.protocol_version in MODERN_PROTOCOL_VERSIONS
+            and name not in self._looked_up
+        ):
+            await self._look_up(name)
+        return await client.call_tool(
             name,
             arguments,
             progress_callback=progress_callback,

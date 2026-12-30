@@ -41,7 +41,7 @@ mutants:
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07, PI-22 | none (GAP-17, GAP-73 to GAP-75, GAP-78 and GAP-166 closed) |
 | [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-31, PI-03, PI-04, PI-09 | none (GAP-52, GAP-54, GAP-70, GAP-78, GAP-88, GAP-90, GAP-109, GAP-112, GAP-114 to GAP-116, GAP-133, GAP-134, GAP-170, GAP-171, GAP-173, GAP-174, GAP-176, GAP-178, GAP-179, GAP-241 and GAP-245 closed) |
 | [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-22, PI-08, PI-10 | none (GAP-06, GAP-07, GAP-14, GAP-180, GAP-182 to GAP-189 and GAP-239 closed) |
-| [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-19, PI-06 | none (GAP-04, GAP-118, GAP-120, GAP-181, GAP-190 to GAP-196, GAP-199 and GAP-230 closed; GAP-60 closed under PI-06 and INV-GWY-06) |
+| [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-20, PI-06 | none (GAP-04, GAP-118, GAP-120, GAP-181, GAP-190 to GAP-196, GAP-199, GAP-230 and GAP-256 closed; GAP-60 closed under PI-06 and INV-GWY-06) |
 | [010-training](../010-training/spec.md) | Training | INV-TRN-01 to INV-TRN-11 | none (GAP-45, GAP-210 to GAP-213 and GAP-219 closed) |
 | [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01 to INV-DST-05 | none (GAP-08, GAP-216, GAP-217 and GAP-242 closed) |
 | [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11, INV-SDK-01 to INV-SDK-03 | none (GAP-09, GAP-108 and GAP-218 closed) |
@@ -448,9 +448,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (326) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (327) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (3903, 47 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (3909, 47 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
 - **SC-003**: Every registered gap (226) is either open, and then encoded as a strict expected
   failure or documented, or closed (223), and then guarded by its regression tests and at least one
@@ -581,7 +581,8 @@ Full model: [data-model.md](data-model.md).
   E34), closed by its first phase. The gaps since are named with their source in the
   [gap report](gap-report.md): GAP-150 to GAP-237 come from the second convergence of every context
   (2026-12-26 and 27), GAP-246 to GAP-254 from holding the specs against the code (2026-12-30), and
-  GAP-255 from trying a memory cap on the sandbox's own image the same day.
+  GAP-255 from trying a memory cap on the sandbox's own image and GAP-256 from trying GitHub's own MCP server
+  the same day.
 - Since 2026-12-26 this overview also describes `dev` at e0e16e4, and since 2026-12-30 `dev` at 4607329.
   The platform ships in two
   ways: as a self-hosted stack that the `pdavid` CLI (`packages/platform`) configures and runs from

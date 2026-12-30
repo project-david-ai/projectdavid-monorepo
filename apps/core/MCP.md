@@ -309,6 +309,8 @@ The client validates remote URLs as absolute HTTP or HTTPS endpoints.
 
 Authentication headers, TLS customization, and similar transport configuration can be supplied through a caller-owned HTTP client. The remote client itself does not need to become the persistence layer for raw credentials.
 
+The client does what the negotiated version of the protocol asks. Since MCP 2026-07-28 the schema of a tool can mark arguments (`x-mcp-header`) that a call repeats in `Mcp-Param-*` headers, and a server refuses a call without them; GitHub's marks the repository's owner and name. The SDK takes the marks from a listing on the same connection, so before the first call of a tool the client reads the server's list until it has it. That reading keeps to the bounds of a discovery and to the time limit of one request. An older server is asked for nothing before the call.
+
 This separation keeps protocol transport independent from Project David capability policy.
 
 ---

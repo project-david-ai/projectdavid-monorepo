@@ -18,6 +18,7 @@ import shutil
 import subprocess
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from typing import Annotated
 from urllib.parse import parse_qs, urlsplit
 
 import anyio
@@ -30,6 +31,7 @@ from fastapi import HTTPException
 from projectdavid_common import ValidationInterface
 from projectdavid_orm import VectorStore
 from projectdavid_orm.enums import StatusEnum
+from pydantic import Field
 from redis import exceptions as redis_errors
 from sqlalchemy.orm import sessionmaker
 from src.api.entities_api.orchestration.mcp_outbound_transport import (
@@ -1601,16 +1603,20 @@ class _Chunked(httpx2.AsyncByteStream):
             yield self.data[start : start + 512]
 
 
-def _mcp_server(monkeypatch, *, result="done", pages=None, events=False, encoding=None):
+def _mcp_server(
+    monkeypatch, *, result="done", pages=None, events=False, encoding=None, speaks=None, wait=0.0
+):
     """The platform's own MCP client and transport talk to a server made of these answers.
 
     ``pages`` are the pages of its tool list, ``result`` the text of its one tool, ``events``
-    whether it answers a call with server-sent events.
+    whether it answers a call with server-sent events, ``speaks`` the version of the protocol where
+    it needs no handshake, and ``wait`` the seconds that it takes for a page.
     """
     from src.api.entities_api.services import mcp_registration_service as service
 
     served: list = []
     asked: list = []
+    methods: list = []
     tool = {"name": "tool", "inputSchema": {"type": "object"}}
 
     async def send(self, request):
@@ -1621,7 +1627,10 @@ def _mcp_server(monkeypatch, *, result="done", pages=None, events=False, encodin
         if "id" not in message:
             return httpx2.Response(202, request=request)
         method, params = message["method"], message.get("params") or {}
-        if method == "initialize":
+        methods.append(method)
+        if method == "server/discover" and speaks:
+            answer = {"result": {"supportedVersions": [speaks], "capabilities": {"tools": {}}}}
+        elif method == "initialize":
             answer = {
                 "result": {
                     "protocolVersion": params["protocolVersion"],
@@ -1630,6 +1639,7 @@ def _mcp_server(monkeypatch, *, result="done", pages=None, events=False, encodin
                 }
             }
         elif method == "tools/list":
+            await asyncio.sleep(wait)
             listed = pages or [[tool]]
             page = int(params.get("cursor") or 0)
             answer = {"result": {"tools": listed[page]}}
@@ -1639,6 +1649,8 @@ def _mcp_server(monkeypatch, *, result="done", pages=None, events=False, encodin
             answer = {"result": {"content": [{"type": "text", "text": result}]}}
         else:
             answer = {"error": {"code": -32601, "message": "unknown method"}}
+        if speaks and "result" in answer:
+            answer["result"] |= {"resultType": "complete", "ttlMs": 0, "cacheScope": "private"}
         body = json.dumps({"jsonrpc": "2.0", "id": message["id"], **answer}).encode()
         headers = {"content-type": "application/json"}
         if events and method == "tools/call":
@@ -1656,12 +1668,13 @@ def _mcp_server(monkeypatch, *, result="done", pages=None, events=False, encodin
     return SimpleNamespace(
         served=served,
         asked=asked,
+        methods=methods,
         registration=registration,
         service=service.McpRegistrationService(),
     )
 
 
-def _call_tool(server):
+async def _tool_called(server, **arguments):
     from src.api.entities_api.orchestration.mcp_tool_executor import McpToolExecutor
     from src.api.entities_api.orchestration.tool_abi import ToolCallEnvelope
 
@@ -1669,8 +1682,12 @@ def _call_tool(server):
         SimpleNamespace(provider_name="remote_tool", remote_name="tool", server_id="mcpreg_a"),
         lambda: server.service._remote_client_context(**server.registration),
     )
-    call = ToolCallEnvelope("remote_tool", {}, "run_a", "thread_a", "asst_a", "call_a")
-    return asyncio.run(executor.execute(call))
+    call = ToolCallEnvelope("remote_tool", arguments, "run_a", "thread_a", "asst_a", "call_a")
+    return await executor.execute(call)
+
+
+def _call_tool(server):
+    return asyncio.run(_tool_called(server))
 
 
 @pytest.mark.invariant("INV-TOL-11")
@@ -1743,6 +1760,102 @@ def test_a_tool_list_is_bounded_page_by_page_and_as_a_whole(dns, monkeypatch):
     assert refused.value.status_code == 502
     assert "more tools than" in refused.value.detail
     assert sum(server.served) < 80_000  # no page after the one that did not fit
+
+
+# ------------------------------------------ what a server's protocol asks of a call (INV-TOL-20)
+#: An argument that a call repeats in a header, as the schema of its tool says it.
+Owner = Annotated[str, Field(json_schema_extra={"x-mcp-header": "owner"})]
+
+
+@pytest.mark.invariant("INV-TOL-20")
+def test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks(dns, monkeypatch):
+    """The other side is the MCP SDK's own server, which refuses a call without them."""
+    from mcp.server import MCPServer
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    dns.table["mcp.example"] = ["93.184.215.14"]
+    server = _mcp_server(monkeypatch)
+    outside, asked = MCPServer(name="server", version="1"), []
+
+    @outside.tool(name="tool")
+    async def issues(owner: Owner) -> str:
+        return f"the issues of {owner}"
+
+    @outside.tool(name="other")
+    async def runs(owner: Owner) -> str:
+        return f"the runs of {owner}"
+
+    app = outside.streamable_http_app(
+        json_response=True,
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
+    inside = httpx2.ASGITransport(app=app)
+
+    async def send(self, request):
+        asked.append((request.headers["mcp-method"], request.headers.get("mcp-param-owner")))
+        return await inside.handle_async_request(request)
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
+
+    async def play():
+        async with outside.session_manager.run():
+            answer = await _tool_called(server, owner="octo")
+            assert (answer.is_error, answer.content) == (False, "the issues of octo")
+            assert asked == [
+                ("server/discover", None),
+                ("tools/list", None),
+                ("tools/call", "octo"),
+            ]
+
+            # one look at the list is enough for the connection
+            del asked[:]
+            async with server.service._remote_client_context(**server.registration) as client:
+                for tool, owner in (("tool", "a"), ("other", "b"), ("tool", "c")):
+                    assert not (await client.call_tool(tool, {"owner": owner})).is_error
+            assert [method for method, _ in asked].count("tools/list") == 1
+            assert [owner for method, owner in asked if method == "tools/call"] == ["a", "b", "c"]
+
+    asyncio.run(play())
+
+
+@pytest.mark.invariant("INV-TOL-20")
+def test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call(dns, monkeypatch):
+    dns.table["mcp.example"] = ["93.184.215.14"]
+    server = _mcp_server(monkeypatch)
+    assert _call_tool(server).content == "done"
+    before = server.methods[: server.methods.index("tools/call")]
+    assert "tools/list" not in before and "initialize" in before
+
+
+@pytest.mark.invariant("INV-TOL-20")
+def test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway(dns, monkeypatch):
+    """A server whose list never comes to the tool: it is one tenant's, and the process everybody's."""
+    dns.table["mcp.example"] = ["93.184.215.14"]
+    monkeypatch.setenv("MCP_MAX_TOOL_LIST_BYTES", "50000")
+
+    def tool(n, described=0):
+        described = {"description": "d" * described}
+        return {"name": f"tool_{n}", "inputSchema": {"type": "object"}, **described}
+
+    def looked_up(server):
+        before = server.methods[: server.methods.index("tools/call")]
+        return before.count("tools/list")
+
+    many = [[tool(n, described=12_000)] for n in range(20)]
+    server = _mcp_server(monkeypatch, pages=many, speaks="2026-07-28")
+    assert _call_tool(server).content == "done"
+    assert looked_up(server) == 5  # no page after the one that did not fit
+
+    endless = [[tool(n)] for n in range(150)]
+    server = _mcp_server(monkeypatch, pages=endless, speaks="2026-07-28")
+    assert _call_tool(server).content == "done"
+    assert looked_up(server) == 100
+
+    slow = _mcp_server(monkeypatch, pages=endless, speaks="2026-07-28", wait=0.05)
+    slow.registration["timeout_seconds"] = 0.5
+    late = _call_tool(slow)
+    assert late.is_error and "timed out" in late.content
+    assert "tools/call" not in slow.methods
 
 
 @pytest.mark.invariant("INV-TOL-10")

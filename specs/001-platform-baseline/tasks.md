@@ -1010,3 +1010,11 @@ collected, 3874 mutants (47 of them on MySQL) and 226 gaps (3 open, 223 closed).
 **Checkpoint (2026-12-30, an owner's own AWS account)**: INV-TOL-18 and INV-TOL-19 are added and enforced; INV-TOL-16
 and INV-WLD-02 are restated; the counts are 326 invariants in 19 contexts, 3983 invariant test cases, 5372 without the
 mutants (227 of them on MySQL), 9275 collected, 3903 mutants (47 of them on MySQL) and 226 gaps (3 open, 223 closed).
+
+## Phase 73: what the protocol asks of a call (2026-12-30, constitution v8.4.0)
+
+- [X] T228 MEDIUM [US1] [US4] Call the tools of a server that speaks MCP 2026-07-28 or later as that version asks: such a server refuses a call that does not repeat in headers the arguments which the tool's schema marks, and the MCP SDK knows the marks only from a listing on the same connection, which a Run never made (009: FR-023, T041; GAP-256, INV-TOL-20; principle VII). Found by a trial with GitHub's own server, built from its source. 3 test functions in `test_tooling.py`; 6 required mutants (M-TOL20-01 to -06) [done 2026-12-30]
+
+**Checkpoint (2026-12-30, what the protocol asks of a call)**: INV-TOL-20 is added and enforced; GAP-256 is registered and
+closed. The counts are 327 invariants in 19 contexts, 3986 invariant test cases, 5377 without the mutants (227 of them
+on MySQL), 9286 collected, 3909 mutants (47 of them on MySQL) and 227 gaps (3 open, 224 closed).

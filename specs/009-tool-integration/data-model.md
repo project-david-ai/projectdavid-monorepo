@@ -120,6 +120,10 @@ One authorised origin, one DNS resolution, one pinned address for the session's 
 original Host header and TLS SNI are kept; a request to any other origin is blocked
 (INV-TOL-05).
 
+Core and the server agree on a version of MCP when the connection opens. Where it is 2026-07-28 or later, the
+connection remembers which tools it has listed, and reads the server's list until it has a tool before the first
+call of it: that is how the call can repeat in its headers the arguments that the tool's schema marks (INV-TOL-20).
+
 `McpRunSessionManager` keeps one for each owner, Run and server, as a task of the worker's event loop. The Run's
 first call to the server opens it. It counts as active work of the owner's account, for which an erasure waits; in
 a coding Run the task of the Run counts, with all that it holds ([016](../016-coding-agent/spec.md)). It ends with

@@ -64,6 +64,17 @@ The form of the signature was tried against AWS's real server, with the example 
 answered that the credentials are invalid, and for another service name that the scope is wrong. A whole call
 with a real account has not been made yet.
 
+What the protocol asks of a call, 2026-12-30 (FR-023; T041): a trial with GitHub's own MCP server, built from its
+source, showed that it refused every call of a tool that names a repository (GAP-256). Since its version of
+2026-07-28 MCP has a call repeat in headers the arguments that the tool's schema marks, so that a proxy in front of
+a server can read them ([GitHub's notes](https://github.com/github/github-mcp-server/blob/main/docs/streamable-http.md)).
+The MCP SDK does this by itself, with the marks of a listing on the same connection; Core lists when an owner
+attaches tools and never in a Run. INV-TOL-20 is new: before the first call of a tool the client reads the server's
+list until it has it. Not taken: keeping the marks with the attached tool, because they are the server's to change
+and the SDK takes them from nowhere else; and listing on every connection, because an older server needs nothing of
+it. For a server with one page it costs no request more: the SDK asks for the list after a call anyway, to check the
+result against the tool's schema.
+
 ## Technical Context
 
 **Language/Version**: Python 3.12 for the suite; Core runs on Python 3.11 and 3.12
@@ -107,8 +118,8 @@ minute on 4 cores (2026-12-11)
 change `apps/core` only where the maintainer approves (T007, 2026-12-11); strictly offline: no test opens
 a real socket or resolves a real name
 
-**Scale/Scope**: 4 aggregates (one a value object, one a session, one the record of a metered call), 20
-invariants (19 aggregate, 1 process), 14 gaps (all closed)
+**Scale/Scope**: 4 aggregates (one a value object, one a session, one the record of a metered call), 21
+invariants (20 aggregate, 1 process), 15 gaps (all closed)
 
 ## Constitution Check
 
@@ -124,8 +135,8 @@ v1.0.0 at the baseline; rechecked on 2026-12-26 against v8.0.0 for the parts add
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
 | V Secrets never leave, errors say nothing | Passes | credentialed endpoints are rejected (INV-TOL-02); MCP secrets live in encrypted credentials ([007](../007-inference-accounting/spec.md)); the log names a server by its origin, whatever its owner put behind it (INV-TOL-06); the key of the search provider goes to its host alone (INV-TOL-17); an owner's AWS account is opened with a role that they can take back, to read, minutes at a time, and no key of it is kept (INV-TOL-18, INV-TOL-19) |
 | VI Outbound access policy-gated | Passes | MCP traffic, favicons and, since GAP-04 (critical) was closed on 2026-12-11, every request of a web read pass the policy; a search goes to a host that the deployment named, never to an address built from a model's words (INV-TOL-15); AWS's sign-in service is the operator's destination, and AWS's MCP server passes the policy as every other |
-| VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 20 of 20 invariants proved, 114 required mutants; the research budgets of FR-020 are proved mainly by Core unit tests |
+| VII One published language | Passes | a call of an MCP server's tool carries what the server's version of the protocol asks (INV-TOL-20; GAP-256 closed) |
+| VIII Invariants are executable | Passes | 21 of 21 invariants proved, 120 required mutants; the research budgets of FR-020 are proved mainly by Core unit tests |
 | X Agent execution is explicit, bounded and durable | Passes | a research tree's retrieval is budgeted (FR-020); the reading of one page, one page search and one MCP result are bounded (INV-TOL-10, INV-TOL-11) |
 | XI Authority | Passes | the gate is [015](../015-execution-authority/spec.md); the billing decision is the operator's service, never the model's |
 | XII What a caller sizes has a bound | Passes | an owner's browser sessions, a page, a page search, an MCP answer and a list of tools (INV-TOL-10, INV-TOL-11); what searches may cost a deployment in a month (INV-TOL-17) |
@@ -163,6 +174,7 @@ apps/core/src/api/entities_api/
 ├── utilities/content_free_log.py            # INV-TOL-06: the libraries' lines held back or cut to an origin, a failure named by its class (T020)
 ├── services/favicon_resolver.py             # already policy-gated
 ├── orchestration/mcp_outbound_transport.py  # pinned MCP sessions
+├── orchestration/mcp_remote_client.py       # the MCP SDK's client on such a session; INV-TOL-20: a tool's look-up before its first call (T041)
 ├── orchestration/mcp_run_session_manager.py # INV-TOL-07: a Run's sessions with MCP servers, which end with it (T021)
 ├── orchestration/mixins/consumer_tool_handlers_mixin.py  # _end_mcp_run_sessions, called by engine/orchestrator_core.py (T021)
 ├── routers/mcp_router.py
@@ -182,7 +194,7 @@ tests/invariants/test_coding_outside.py      # T020, T021 (INV-TOL-06, INV-TOL-0
 tests/invariants/test_aws_account.py         # T037, T038 (INV-TOL-18, INV-TOL-19), over Core's routes and its real MCP client
 tests/invariants/mutation/kill_list.yaml     # M-TOL-01 to M-TOL-10 (new), M-TOL-11 to M-TOL-22 (convergence)
 tests/invariants/mutation/kill_list_outside.yaml  # M-TOL06-01 to -16, M-TOL07-01 to -10 (T020, T021)
-tests/invariants/mutation/kill_list_knowledge_tools.yaml  # M-TOL08 to M-TOL12 and M-TOL17 to M-TOL19
+tests/invariants/mutation/kill_list_knowledge_tools.yaml  # M-TOL08 to M-TOL12 and M-TOL17 to M-TOL20
 apps/core/tests/unit/test_web_egress.py      # Core unit tests for PinnedWebEgress (T007)
 apps/core/tests/unit/test_web_reader_egress.py   # Core unit tests for the reader's routing (T007)
 apps/core/src/api/entities_api/cache/web_cache.py  # page cache key web_session:v3: (T007), v4: per tenant since 015

@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 290 | 1 | 0 | 291 |
+| aggregate | 291 | 1 | 0 | 292 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 13 | 0 | 0 | 13 |
-| **all** | 324 | 2 | 0 | 326 |
+| **all** | 325 | 2 | 0 | 327 |
 
-1775 test functions prove them, 226 gaps are registered (3 open, 223 closed) and 3903 mutants are required to be killed.
+1778 test functions prove them, 227 gaps are registered (3 open, 224 closed) and 3909 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1395,6 +1395,15 @@ Every request to AWS's MCP server for a registration with an AWS role is signed 
 - Code: `apps/core/src/api/entities_api/services/aws_account_access.py::take`, `apps/core/src/api/entities_api/services/aws_account_access.py::RoleSigner`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_remote_client_context`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::discover_tools`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::McpToolExecutor`
 - Tests: `test_aws_account.py`: `test_a_role_that_is_taken_back_ends_with_its_session`, `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads`, `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told`
 - Mutants: M-TOL19-01 to M-TOL19-11
+
+### INV-TOL-20: aggregate McpConnection, enforced
+
+A tool of an MCP server is called as the server's version of the protocol asks. On a connection that speaks MCP 2026-07-28 or later the platform reads the server's list until it has the tool, once and before the first call of it, and a call repeats in its headers the arguments that the tool's schema marks. That reading ends at a hundred pages, at the size that a list may have, and with the time of one request; a tool that it did not find is called all the same, and the server answers for it. An older server is asked for nothing before the call.
+
+- Code: `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::_look_up`, `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::call_tool`
+- Tests: `test_tooling.py`: `test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks`, `test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call`, `test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway`
+- Closed gaps: GAP-256 (medium)
+- Mutants: M-TOL20-01 to M-TOL20-06
 
 ## Training (`training`)
 
@@ -2932,4 +2941,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
-The 223 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 224 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

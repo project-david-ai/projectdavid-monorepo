@@ -163,3 +163,16 @@ At the maintainer's request (User Story 7, FR-022). What was decided is in [plan
 
 **Checkpoint (2026-12-30)**: INV-TOL-18 and INV-TOL-19 are enforced. Nothing changes for a deployment that names
 no identity, for other servers and for registrations with a token.
+
+## Phase 16: what the protocol asks of a call (2026-12-30, constitution v8.4.0)
+
+- [X] T041 MEDIUM [US3] Look a tool up on the connection before its first call, per FR-023 (GAP-256, INV-TOL-20):
+  a server that speaks MCP 2026-07-28 refused each call of a tool whose schema marks arguments, GitHub's own among
+  them. `RemoteMcpClient._look_up` reads the list within the bounds of a discovery and the time of one request. 3
+  test functions in `test_tooling.py`, one of them against the SDK's own server, and one in Core's unit tests over
+  HTTP; 6 required mutants (M-TOL20-01 to -06). Tried with GitHub's server v2.4.2, built from its source: an agent
+  read an issue and the log of a CI job [done 2026-12-30: `orchestration/mcp_remote_client.py`,
+  `services/mcp_registration_service.py`]
+
+**Checkpoint (2026-12-30, what the protocol asks of a call)**: INV-TOL-20 is enforced and GAP-256 closed. GitHub's
+hosted server was not tried, which needs a token.

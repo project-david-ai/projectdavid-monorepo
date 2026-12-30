@@ -1170,3 +1170,63 @@ mutants:
     tests:
       - "test_aws_account.py::test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told"
     rationale: "The log names the owner's account in AWS's own words."
+
+  - id: M-TOL20-01
+    invariant: INV-TOL-20
+    file: apps/core/src/api/entities_api/orchestration/mcp_remote_client.py
+    edits:
+      - find: "            and name not in self._looked_up\n        ):\n            await self._look_up(name)\n"
+        replace: "            and name not in self._looked_up\n        ):\n            pass\n"
+    tests:
+      - "test_tooling.py::test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks"
+    rationale: "GitHub's server refuses every call that names a repository."
+
+  - id: M-TOL20-02
+    invariant: INV-TOL-20
+    file: apps/core/src/api/entities_api/orchestration/mcp_remote_client.py
+    edits:
+      - find: "            client.protocol_version in MODERN_PROTOCOL_VERSIONS\n            and name not"
+        replace: "            client.protocol_version\n            and name not"
+    tests:
+      - "test_tooling.py::test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call"
+    rationale: "Every older server is asked for its whole list before the first call of a tool."
+
+  - id: M-TOL20-03
+    invariant: INV-TOL-20
+    file: apps/core/src/api/entities_api/orchestration/mcp_remote_client.py
+    edits:
+      - find: "        self._looked_up.update(tool.name for tool in page.tools)\n"
+        replace: ""
+    tests:
+      - "test_tooling.py::test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks"
+    rationale: "Each further tool of a server has its whole list read again."
+
+  - id: M-TOL20-04
+    invariant: INV-TOL-20
+    file: apps/core/src/api/entities_api/orchestration/mcp_remote_client.py
+    edits:
+      - find: " or cursor is None or room < 0:\n"
+        replace: " or cursor is None:\n"
+    tests:
+      - "test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway"
+    rationale: "A server's list without end is read, page after page, into the process of everybody."
+
+  - id: M-TOL20-05
+    invariant: INV-TOL-20
+    file: apps/core/src/api/entities_api/orchestration/mcp_remote_client.py
+    edits:
+      - find: "            for _ in range(MAX_TOOL_PAGES):\n                page = await self.list_tools"
+        replace: "            for _ in range(10**6):\n                page = await self.list_tools"
+    tests:
+      - "test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway"
+    rationale: "A Run asks a server for pages as long as it has some."
+
+  - id: M-TOL20-06
+    invariant: INV-TOL-20
+    file: apps/core/src/api/entities_api/orchestration/mcp_remote_client.py
+    edits:
+      - find: "asyncio.timeout(self._read_timeout_seconds)"
+        replace: "asyncio.timeout(None)"
+    tests:
+      - "test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway"
+    rationale: "A server that takes its time for each page holds a Run for a hundred times as long."

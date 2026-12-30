@@ -30,7 +30,10 @@ from src.api.entities_api.orchestration.mcp_outbound_transport import (
     max_tool_list_bytes,
     refused_responses,
 )
-from src.api.entities_api.orchestration.mcp_remote_client import RemoteMcpClient
+from src.api.entities_api.orchestration.mcp_remote_client import (
+    MAX_TOOL_PAGES,
+    RemoteMcpClient,
+)
 from src.api.entities_api.orchestration.mcp_tool_discovery import (
     McpDiscoveredTool,
     McpToolDiscoveryPage,
@@ -59,9 +62,6 @@ from src.api.entities_api.utilities.cache_utils import get_sync_invalidator
 
 validator = ValidationInterface()
 logger = logging.getLogger(__name__)
-
-_MAX_DISCOVERY_PAGES = 100
-
 
 TEXT_UNUSABLE_TOOL_LIST = "Remote MCP server returned a tool list that cannot be used."
 
@@ -973,7 +973,7 @@ class McpRegistrationService:
                     auth_type=auth_type,
                     credential_id=credential_id,
                 ) as client:
-                    for _ in range(_MAX_DISCOVERY_PAGES):
+                    for _ in range(MAX_TOOL_PAGES):
                         result = await client.list_tools(cursor=cursor)
                         room -= sum(
                             len(tool.model_dump_json(by_alias=True).encode())

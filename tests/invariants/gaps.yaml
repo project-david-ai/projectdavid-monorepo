@@ -5995,3 +5995,28 @@ gaps:
       - test_sandbox.py::test_the_run_that_holds_the_most_of_its_limit_goes_first
       - test_sandbox.py::test_the_service_is_started_again_however_often_it_ends
       - test_sandbox.py::test_the_platform_caps_the_sandbox_service_by_the_machine
+  - id: GAP-256
+    severity: medium
+    status: closed
+    title: A server that speaks MCP 2026-07-28 refused the calls of its tools
+    invariants: [INV-TOL-20]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::RemoteMcpClient
+    impact: >-
+      From that version of the protocol on, a call repeats in headers the arguments that the tool's
+      schema marks, and the MCP SDK takes the marks from a listing on the same connection. A Run
+      never listed, so every call of such a tool was refused with 400, and the model read only that
+      it had failed. GitHub's own server marks the owner and the repository in most of its tools.
+      Looking the tools up and attaching them worked, so nothing pointed to it.
+    remediation: >-
+      Look the tool up on the connection before its first call.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-30: the client reads the server's list until it has the tool, within the bounds
+      of a list and the time of one request, where the server speaks a version that asks for the
+      headers. An agent read an issue and the log of a CI job with GitHub's server, built from its
+      source.
+    regression_tests:
+      - test_tooling.py::test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks
+      - test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway
+      - test_tooling.py::test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call

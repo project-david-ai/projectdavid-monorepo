@@ -11,11 +11,11 @@ Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocation
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 19 | 0 | 0 | 19 |
+| aggregate | 20 | 0 | 0 | 20 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 20 | 0 | 0 | 20 |
+| **all** | 21 | 0 | 0 | 21 |
 
-58 test functions prove them, 0 open gaps touch them (14 closed) and 114 mutants are required to be killed.
+61 test functions prove them, 0 open gaps touch them (15 closed) and 120 mutants are required to be killed.
 
 ## Verify
 
@@ -200,6 +200,15 @@ Every request to AWS's MCP server for a registration with an AWS role is signed 
 - Tests: `test_aws_account.py`: `test_a_role_that_is_taken_back_ends_with_its_session`, `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads`, `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told`
 - Mutants: M-TOL19-01 to M-TOL19-11
 
+### INV-TOL-20: aggregate McpConnection, enforced
+
+A tool of an MCP server is called as the server's version of the protocol asks. On a connection that speaks MCP 2026-07-28 or later the platform reads the server's list until it has the tool, once and before the first call of it, and a call repeats in its headers the arguments that the tool's schema marks. That reading ends at a hundred pages, at the size that a list may have, and with the time of one request; a tool that it did not find is called all the same, and the server answers for it. An older server is asked for nothing before the call.
+
+- Code: `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::_look_up`, `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::call_tool`
+- Tests: `test_tooling.py`: `test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks`, `test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call`, `test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway`
+- Closed gaps: GAP-256 (medium)
+- Mutants: M-TOL20-01 to M-TOL20-06
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -224,6 +233,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-195 | medium | INV-TOL-12 | A disabled MCP server stranded the Runs of the Assistants that used it | Closed 2026-12-26 (spec 009 T027). The Assistant's configuration that a Run reads leaves out the tools of a disabled registration, and hydration binds no executor for it; the Run goes on without the server, and a call that names one of its tools is refused. | `test_coding_outside.py::test_a_disabled_registration_takes_its_tools_from_a_run_and_strands_none` |
 | GAP-199 | low | INV-TOL-13 | A redirect from sec.gov handed the operator's contact to another host | Closed 2026-12-27 (spec 009 T033). The egress asks for the headers of each hop's address, and the reader gives the contact to sec.gov hosts alone. | `test_tooling.py::test_the_operators_contact_reaches_sec_gov_alone` |
 | GAP-230 | low | INV-TOL-14 | A tenant server's malformed tool list answered 500 | Closed 2026-12-27 (spec 009 T034). Both paths answer 502 with a fixed detail. | `test_tooling.py::test_a_tool_list_that_cannot_be_used_is_the_servers_fault` |
+| GAP-256 | medium | INV-TOL-20 | A server that speaks MCP 2026-07-28 refused the calls of its tools | Closed 2026-12-30: the client reads the server's list until it has the tool, within the bounds of a list and the time of one request, where the server speaks a version that asks for the headers. An agent read an issue and the log of a CI job with GitHub's server, built from its source. | `test_tooling.py::test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks`, `test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway`, `test_tooling.py::test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call` |
 
 ## Required mutants
 
@@ -319,6 +329,12 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL19-09 | INV-TOL-19 | `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py` | A Run's call reads the name of an exception where AWS gave no session. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
 | M-TOL19-10 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | An owner whose role is gone reads that AWS could not be asked. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
 | M-TOL19-11 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | The log names the owner's account in AWS's own words. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
+| M-TOL20-01 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | GitHub's server refuses every call that names a repository. | `test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks` |
+| M-TOL20-02 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | Every older server is asked for its whole list before the first call of a tool. | `test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call` |
+| M-TOL20-03 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | Each further tool of a server has its whole list read again. | `test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks` |
+| M-TOL20-04 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | A server's list without end is read, page after page, into the process of everybody. | `test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway` |
+| M-TOL20-05 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | A Run asks a server for pages as long as it has some. | `test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway` |
+| M-TOL20-06 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | A server that takes its time for each page holds a Run for a hundred times as long. | `test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway` |
 | M-TOL06-01 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The log holds the words of every web search. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-02 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The HTTP library writes the whole address of each search, with its words, into the log. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-03 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | A search that fails stands in the log with its words. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |

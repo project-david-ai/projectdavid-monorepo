@@ -2409,6 +2409,22 @@ invariants:
       - apps/core/src/api/entities_api/services/mcp_registration_service.py::_remote_client_context
       - apps/core/src/api/entities_api/services/mcp_registration_service.py::discover_tools
       - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::McpToolExecutor
+  - id: INV-TOL-20
+    kind: aggregate
+    context: tooling
+    aggregate: McpConnection
+    rule: >-
+      A tool of an MCP server is called as the server's version of the protocol asks. On a
+      connection that speaks MCP 2026-07-28 or later the platform reads the server's list until it
+      has the tool, once and before the first call of it, and a call repeats in its headers the
+      arguments that the tool's schema marks. That reading ends at a hundred pages, at the size
+      that a list may have, and with the time of one request; a tool that it did not find is
+      called all the same, and the server answers for it. An older server is asked for nothing
+      before the call.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::_look_up
+      - apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::call_tool
   # ------------------------------------------------------------------ training
   - id: INV-TRN-01
     kind: aggregate

@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 3903 mutants. The 2004 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 3909 mutants. The 2004 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1132,6 +1132,12 @@ The list has 3903 mutants. The 2004 of the context `coding` stand in [lists of i
 | M-TOL19-09 | INV-TOL-19 | `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py` | A Run's call reads the name of an exception where AWS gave no session. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
 | M-TOL19-10 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | An owner whose role is gone reads that AWS could not be asked. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
 | M-TOL19-11 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | The log names the owner's account in AWS's own words. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
+| M-TOL20-01 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | GitHub's server refuses every call that names a repository. | `test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks` |
+| M-TOL20-02 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | Every older server is asked for its whole list before the first call of a tool. | `test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call` |
+| M-TOL20-03 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | Each further tool of a server has its whole list read again. | `test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks` |
+| M-TOL20-04 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | A server's list without end is read, page after page, into the process of everybody. | `test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway` |
+| M-TOL20-05 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | A Run asks a server for pages as long as it has some. | `test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway` |
+| M-TOL20-06 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | A server that takes its time for each page holds a Run for a hundred times as long. | `test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |
