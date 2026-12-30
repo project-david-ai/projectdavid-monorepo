@@ -1047,10 +1047,8 @@ def test_each_call_begins_with_all_that_the_call_before_it_was_sent(
     hour = f"between {began.hour:02d}:00 and {began.hour + 1:02d}:00 UTC"
     said = f"{began:%Y-%m-%d %H:%M:%S} UTC" if family == "qwen" else f"{began:%Y-%m-%d}, {hour}"
     head = seen.calls[-1]["messages"][0]["content"]
-    if family == "kimi":  # its worker says the start to the second, in a part after all else
-        assert head[-1]["text"] == f"Run started at: {began:%Y-%m-%d %H:%M:%S} UTC"
-    else:  # the clock is the last line: what stands before it is the same for every Run
-        assert head.endswith(f"Today's date and time: {said}")
+    # the clock is the last line: what stands before it is the same for every Run
+    assert head.endswith(f"Today's date and time: {said}")
 
     # every builder of a system message takes the clock from the one place that knows the Run
     source = Path(context_mixin.__file__).read_text(encoding="utf-8")

@@ -21,7 +21,7 @@ class BedrockKimiWorker(KimiBaseWorker):
     NATIVE_STREAM_ONLY = True
 
     def _runtime_timestamp(self) -> str:
-        # Supply the persisted Run time after tool extraction, outside any breakpoint.
+        # Said after tool extraction, outside any breakpoint: _apply_managed_prompt_cache.
         return ""
 
     def _get_model_map(self, model):
@@ -61,17 +61,18 @@ class BedrockKimiWorker(KimiBaseWorker):
             "max_completion_tokens": limit,
             "reasoning_effort": effective_effort,
         }
-        # On by default; any value but "true" turns it off.
+        # Only where a deployment asks for it: in this mode the host keeps nothing behind the
+        # cache point, and each call of a Run pays in full for all that was said and done.
         if (
             spec.prompt_caching
-            and os.getenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", "true").strip().lower()
+            and os.getenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", "").strip().lower()
             == "true"
         ):
             options["prompt_cache_options"] = {"mode": "explicit", "ttl": "30m"}
         return options
 
     def _apply_managed_prompt_cache(self, ctx, request_options, *, run):
-        """Keep the entire previous request prefix stable across tool rounds."""
+        """Say the time last, so that a request begins with the whole of the one before it."""
         first = ctx[0] if ctx else {}
         content = first.get("content")
         if (
@@ -83,6 +84,12 @@ class BedrockKimiWorker(KimiBaseWorker):
             request_options.pop("prompt_cache_options", None)
             return ctx
 
+        if "prompt_cache_options" not in request_options:
+            # The host keeps each request whole, so the next Run of a chat may go on from it: the
+            # clock is that of every such host.
+            clock = super()._runtime_timestamp()
+            return [{**first, "content": f"{content}\n\n{clock}"}, *ctx[1:]]
+
         # The orchestrator persists started_at once, before the first turn.
         # A missing lifecycle write must not turn creation time into "now".
         epoch = run.started_at
@@ -92,18 +99,15 @@ class BedrockKimiWorker(KimiBaseWorker):
             label = "Run created at"
         instant = datetime.fromtimestamp(epoch, timezone.utc)
         timestamp = f"{label}: {instant:%Y-%m-%d %H:%M:%S} UTC"
-        if "prompt_cache_options" in request_options:
-            # Only instructions are reusable across Runs at this breakpoint.
-            content = [
-                {
-                    "type": "text",
-                    "text": content,
-                    "prompt_cache_breakpoint": {"mode": "explicit"},
-                },
-                {"type": "text", "text": timestamp},
-            ]
-        else:
-            content = f"{content}\n\n{timestamp}"
+        # Only instructions are reusable across Runs at this breakpoint.
+        content = [
+            {
+                "type": "text",
+                "text": content,
+                "prompt_cache_breakpoint": {"mode": "explicit"},
+            },
+            {"type": "text", "text": timestamp},
+        ]
         return [{**first, "content": content}, *ctx[1:]]
 
     async def _execute_stream_request(self, client, payload: dict):

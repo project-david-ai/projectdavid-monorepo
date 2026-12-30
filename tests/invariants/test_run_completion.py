@@ -602,9 +602,7 @@ def test_the_managed_families_are_told_the_same_of_a_task(
         own = [
             line
             for line in lines
-            if chats.MARK.match(line)
-            or "date and time" in line
-            or line.startswith("Run started at:")
+            if chats.MARK.match(line) or "date and time" in line
         ]
         assert len(own) == (2 if family in chats.REUSED else 1)
         told[family] = [line for line in lines if line and line not in own]
