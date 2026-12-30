@@ -71,7 +71,7 @@ async def put_network_credential(
     host: str,
     request: Request,
     response: Response,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Store the owner's credential for a host, replacing the one that is there. 201 for a new
@@ -98,7 +98,7 @@ async def put_network_credential(
     "", response_model=list[NetworkCredential], response_model_exclude_none=True
 )
 def list_network_credentials(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """The owner's credentials, oldest first, without their values."""
@@ -110,7 +110,7 @@ def list_network_credentials(
 )
 def read_network_credential(
     host: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     try:
@@ -124,7 +124,7 @@ def read_network_credential(
 )
 def delete_network_credential(
     host: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Remove the owner's credential for a host; the sessions that hold it drop it at once."""

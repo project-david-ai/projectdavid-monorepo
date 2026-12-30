@@ -31,7 +31,7 @@ from projectdavid_orm import ApiKey, Message, Run
 from src.api.entities_api.dependencies import get_api_key
 from src.api.entities_api.services.api_key_service import ApiKeyService
 
-from invariant_support import answer, http_status, outcome, principal
+from invariant_support import answer, app_routes, http_status, outcome, principal
 
 validator = ValidationInterface()
 
@@ -150,8 +150,8 @@ def _unsafe_routes():
         return seen
 
     routes = []
-    for route in _app().routes:
-        if not isinstance(route, APIRoute):
+    for route in app_routes(_app()):
+        if not isinstance(route.original_route, APIRoute):
             continue
         methods = sorted(set(route.methods) & UNSAFE_METHODS)
         if methods and get_api_key in dependants(route.dependant):
@@ -403,7 +403,9 @@ def test_a_token_that_names_only_a_user_admits_nothing(db, make, monkeypatch):
             None,
         )
 
-    paths = {route.path for route in _app().routes if isinstance(route, APIRoute)}
+    paths = {
+        route.path for route in app_routes(_app()) if isinstance(route.original_route, APIRoute)
+    }
     assert "/v1/computer/session" in paths  # the viewer's ticket, which only watches
     assert "/v1/tools/sandbox/authorize" not in paths
 

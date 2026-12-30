@@ -30,7 +30,7 @@ from projectdavid_common import ValidationInterface
 from projectdavid_orm import Message, Run, VectorStore
 from projectdavid_orm.enums import StatusEnum
 
-from invariant_support import answer, http_status, principal
+from invariant_support import answer, app_routes, http_status, principal
 
 validator = ValidationInterface()
 
@@ -1194,16 +1194,16 @@ def test_every_route_authenticates_its_caller_or_is_on_the_public_list():
     # The sandbox's key authenticates on its internal routes and on no other.
     assert all(
         route.path.startswith("/v1/internal/sandbox/")
-        for route in app.routes
-        if isinstance(route, APIRoute)
+        for route in app_routes(app)
+        if isinstance(route.original_route, APIRoute)
         and _api_key_dependants(route.dependant, {dependencies.get_sandbox_caller})
     )
 
     open_routes = {}
-    for route in app.routes:
+    for route in app_routes(app):
         methods = sorted(getattr(route, "methods", None) or {"GET"} - {"HEAD"})
         methods = [m for m in methods if m not in {"HEAD", "OPTIONS"}]
-        if isinstance(route, APIRoute):
+        if isinstance(route.original_route, APIRoute):
             if _api_key_dependants(route.dependant, auth):
                 continue
         for method in methods:

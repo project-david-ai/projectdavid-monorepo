@@ -172,7 +172,7 @@ def download_file(
 def upload_file_endpoint(
     purpose: str = Form(..., description="Purpose (e.g. assistants)"),
     file: UploadFile = File(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ) -> FileResponse:
     user_id = auth_key.user_id
@@ -205,7 +205,7 @@ def upload_file_endpoint(
 def upload_sandbox_artifact(
     owner_id: str = Form(...),
     file: UploadFile = File(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_sandbox_caller),
 ):
     """Trusted sandbox service delegates ownership, not the socket client."""
@@ -239,7 +239,7 @@ def upload_sandbox_artifact(
 def upload_execution_artifact(
     upload_token: str = Form(...),
     file: UploadFile = File(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_sandbox_caller),
 ):
     """Register a generated file using only Core-issued execution provenance."""
@@ -287,7 +287,7 @@ def list_files_endpoint(
         description="Last file ID from the previous page",
     ),
     purpose: str | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     scope = (
@@ -361,7 +361,7 @@ def list_files_endpoint(
 )
 def retrieve_file_metadata(
     file_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     user_id = auth_key.user_id
@@ -398,7 +398,7 @@ def retrieve_file_metadata(
 )
 def delete_file_endpoint(
     file_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     user_id = auth_key.user_id
@@ -452,7 +452,7 @@ def delete_file_endpoint(
 )
 def soft_delete_file_endpoint(
     file_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     user_id = auth_key.user_id
@@ -585,7 +585,7 @@ def _build_signed_url(file_id: str, expires_in: int, use_real_filename: bool) ->
 )
 def get_file_as_base64(
     file_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     user_id = auth_key.user_id
@@ -625,6 +625,7 @@ def _verify_sig(
     exp: int,
     sig: str,
     real_name: bool,
+    save: bool = False,
 ) -> bool:
     secret = os.getenv("SIGNED_URL_SECRET", "")
 

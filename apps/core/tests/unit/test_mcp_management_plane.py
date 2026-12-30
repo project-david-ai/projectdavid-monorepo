@@ -1,6 +1,6 @@
 """MCP management-plane routing contracts."""
 
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, iter_route_contexts
 
 from src.api.entities_api.dependencies import get_api_key, get_db
 from src.api.entities_api.routers import api_router
@@ -53,8 +53,8 @@ EXPECTED = {
 def route_contracts(router):
     contracts = set()
 
-    for route in router.routes:
-        if not isinstance(route, APIRoute):
+    for route in iter_route_contexts(router.routes):
+        if not isinstance(route.original_route, APIRoute):
             continue
 
         for method in route.methods:

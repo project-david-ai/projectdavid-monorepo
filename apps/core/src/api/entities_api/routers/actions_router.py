@@ -43,7 +43,7 @@ def decide_coding_call(
 @router.post("/actions", response_model=ValidationInterface.ActionRead)
 def create_action(
     action: ValidationInterface.ActionCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(f"User '{auth_key.user_id}' - Received request to create a new action.")
@@ -72,7 +72,7 @@ def create_action(
 @router.get("/actions/{action_id}", response_model=ValidationInterface.ActionRead)
 def get_action(
     action_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(
@@ -104,7 +104,7 @@ def get_action(
 def update_action_status(
     action_id: str,
     action_update: ValidationInterface.ActionUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(
@@ -140,7 +140,7 @@ def update_action_status(
 def get_actions_by_status(
     run_id: str,
     status: Optional[str] = "pending",
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(
@@ -173,7 +173,7 @@ def get_actions_by_status(
 @router.get("/actions/pending/{run_id}", response_model=List[Dict[str, Any]])
 def get_pending_actions(
     run_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """
@@ -210,7 +210,7 @@ def get_pending_actions(
 @router.delete("/actions/{action_id}", status_code=http_status.HTTP_204_NO_CONTENT)
 def delete_action(
     action_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     logger.info(

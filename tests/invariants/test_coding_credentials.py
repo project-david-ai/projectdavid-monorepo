@@ -47,7 +47,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from invariant_support import principal
+from invariant_support import app_routes, principal
 from projectdavid_orm import Run
 from projectdavid_orm.projectdavid_orm.models import Credential
 from src.api.entities_api.egress import credentials as wire_rules
@@ -1948,8 +1948,8 @@ def test_the_routes_are_mounted_and_need_a_key_and_a_stored_value_needs_the_cred
     app = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
     paths = {
         (method, route.path)
-        for route in app.routes
-        for method in getattr(route, "methods", ())
+        for route in app_routes(app)
+        for method in getattr(route, "methods", None) or ()
     }
     for method, path in (
         ("PUT", BASE + "/{host}"),

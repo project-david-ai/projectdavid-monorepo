@@ -55,6 +55,17 @@ def create_app(init_db: bool = True) -> FastAPI:
         docs_url="/mydocs",
         redoc_url="/altredoc",
         openapi_url="/openapi.json",
+        # A JSON body sent without a Content-Type is read, as it always was. Core takes its key
+        # from a header, never from a cookie, so no other site can send a request as a user.
+        strict_content_type=False,
+        # Core traces with setup_tracing alone, which leaves out the signed download route
+        # (INV-KNW-09); FastAPI's built-in telemetry would not, should it ever take over.
+        telemetry={
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "auto_configure": False,
+        },
     )
 
     # 🧠 OTel MUST be initialised before router binding
@@ -74,10 +85,10 @@ def create_app(init_db: bool = True) -> FastAPI:
 
     # Spec 017: with AGENT_EGRESS_UNSAFE_DIRECT, Core says at start that the connections that a
     # tenant or a model directs leave without the agent egress plane.
-    app.add_event_handler("startup", agent_egress_client.announce_mode)
+    app.router.add_event_handler("startup", agent_egress_client.announce_mode)
     # And whether its clients can be routed through the plane at all (httpx or httpcore may
     # have changed what the routing reads): it says so, rather than refuse every call unseen.
-    app.add_event_handler("startup", agent_egress_client.check_routing)
+    app.router.add_event_handler("startup", agent_egress_client.check_routing)
 
     app.include_router(api_router, prefix="/v1")
     # A browser watches a computer shell here: the sandbox publishes no port (spec 013 T030).
@@ -108,11 +119,11 @@ def create_app(init_db: bool = True) -> FastAPI:
 
             validate_storage_configuration()
 
-        app.add_event_handler(
+        app.router.add_event_handler(
             "startup",
             validate_mcp_credential_configuration,
         )
-        app.add_event_handler(
+        app.router.add_event_handler(
             "startup",
             validate_storage_runtime_configuration,
         )
@@ -122,11 +133,11 @@ def create_app(init_db: bool = True) -> FastAPI:
             # token is revoked; nothing waits for it.
             threading.Thread(target=coding_git.close_all_when_off, daemon=True).start()
 
-        app.add_event_handler("startup", close_git_sockets_when_off)
+        app.router.add_event_handler("startup", close_git_sockets_when_off)
 
     # A stop of the process cancels the coding Runs that keep running in it, as it cancels a
     # Run whose stream is open, and ends their buffers (spec 016 T080).
-    app.add_event_handler("shutdown", coding_frames.stop_all)
+    app.router.add_event_handler("shutdown", coding_frames.stop_all)
 
     @app.get("/")
     def read_root():

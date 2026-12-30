@@ -71,7 +71,7 @@ async def start_github_link(
 @router.post("/github/complete", response_model=GitLink)
 async def complete_github_link(
     request: LinkComplete,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
     redis: Redis = Depends(get_redis),
 ):
@@ -94,7 +94,7 @@ async def complete_github_link(
 
 @router.get("/github", response_model=GitLink)
 def read_github_link(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """The owner's link: the account's id and login, never a token."""
@@ -108,7 +108,7 @@ def read_github_link(
     "/github", status_code=status.HTTP_204_NO_CONTENT, response_class=Response
 )
 def delete_github_link(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """Remove the owner's link; the git sockets of their sessions close at once."""

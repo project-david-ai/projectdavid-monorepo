@@ -69,7 +69,7 @@ def create_api_key(
             "can create, change, run or revoke nothing."
         ),
     ),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """
@@ -109,7 +109,7 @@ def create_api_key(
 def list_api_keys(
     user_id: str,
     include_inactive: bool = False,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """
@@ -143,7 +143,7 @@ def list_api_keys(
 def get_api_key_details(
     user_id: str,
     key_prefix: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """
@@ -180,7 +180,7 @@ def get_api_key_details(
 def revoke_api_key(
     user_id: str,
     key_prefix: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """

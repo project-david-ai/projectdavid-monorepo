@@ -33,7 +33,7 @@ router = APIRouter()
 def create_dataset_endpoint(
     payload: ValidationInterface.DatasetCreate,
     user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     logger.info(
         "POST /datasets — user=%s name=%s format=%s file_id=%s",
@@ -68,7 +68,7 @@ def list_datasets_endpoint(
     limit: int = Query(50, ge=1, le=MAX_PAGE),
     offset: int = Query(0, ge=0),
     user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     status_filter = None
     if status:
@@ -102,7 +102,7 @@ def list_datasets_endpoint(
 def get_dataset_endpoint(
     dataset_id: str,
     user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     dataset = DatasetService(db).get(dataset_id=dataset_id, user_id=user_id)
     return ValidationInterface.DatasetRead.model_validate(dataset)
@@ -120,7 +120,7 @@ def get_dataset_endpoint(
 async def prepare_dataset_endpoint(
     dataset_id: str,
     user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     return DatasetService(db).prepare(dataset_id=dataset_id, user_id=user_id)
 
@@ -145,7 +145,7 @@ def delete_dataset_endpoint(
         ),
     ),
     user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     result = DatasetService(db).delete(
         dataset_id=dataset_id,

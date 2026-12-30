@@ -25,7 +25,7 @@ from sqlalchemy.orm import sessionmaker
 from src.api.training.services.dataset_service import DatasetService
 from src.api.training.services.training_service import TrainingService
 
-from invariant_support import answer, http_status
+from invariant_support import answer, app_routes, http_status
 
 
 class _Redis:
@@ -408,8 +408,8 @@ def test_every_training_route_authenticates_and_only_an_administrator_changes_se
 
     routes = [
         (method, route.path)
-        for route in app.routes
-        if isinstance(route, APIRoute)
+        for route in app_routes(app)
+        if isinstance(route.original_route, APIRoute)
         for method in sorted(route.methods)
     ]
     assert len(routes) >= 25 and OWNERS_MAY_CHANGE <= set(routes)
