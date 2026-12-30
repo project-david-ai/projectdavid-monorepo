@@ -166,7 +166,7 @@ All repos run Bandit, Ruff, and mypy in CI. Known suppressions are documented in
 
 ## Responsible Disclosure
 
-Project David is maintained by a solo engineer. We appreciate your patience and your help in keeping the ecosystem safe for the operators and organisations depending on it across more than 100 countries.
+Project David is maintained by Forty Minute Systems Ltd. We appreciate your patience and your help in keeping the ecosystem safe for the operators and organisations depending on it across more than 100 countries.
 
-*Project David is created and maintained by Francis Neequaye Armah.*
-*All intellectual property is solely owned by the author.*
+*Project David is maintained by Forty Minute Systems Ltd.*
+*Intellectual property rights remain vested in Forty Minute Systems Ltd and its respective licensors.*
