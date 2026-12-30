@@ -287,8 +287,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     config = load_storage_config()
     src = get_storage_backend(
         args.source_backend,
-        config=config,
-        local_root_override=args.source_local_root,
+        # A backend made from a configuration takes its root from there alone.
+        config=load_storage_config(local_root_override=args.source_local_root),
     )
     dst = get_storage_backend(args.target_backend, config=config)
 
