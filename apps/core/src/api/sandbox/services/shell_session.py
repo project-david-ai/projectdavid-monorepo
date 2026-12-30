@@ -499,8 +499,14 @@ class PersistentShellSession:
                         "mime_type": mimetypes.guess_type(fname)[0]
                         or "application/octet-stream",
                     }
-                except Exception:
-                    logger.warning("Sandbox artifact upload failed: %s", fname)
+                except Exception as failure:
+                    # The client is told which file it was, and the log is not (INV-RUN-11).
+                    logger.warning(
+                        "Harvest [%s] room=%s: an upload failed (%s).",
+                        context,
+                        self.room,
+                        type(failure).__name__,
+                    )
                     return None
 
         results = await asyncio.gather(

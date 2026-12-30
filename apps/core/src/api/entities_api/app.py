@@ -30,9 +30,21 @@ from src.api.entities_api.services.credential_service import CredentialService
 from src.api.entities_api.services.openai_compat_service import compat_enabled
 from src.api.entities_api.services.request_activity import RequestActivityMiddleware
 
+
+def log_level() -> int:
+    """The level of the API's log: the operator's ``LOG_LEVEL``, and INFO when it names no level.
+
+    Never below INFO: a debug line, a library's or Core's own, holds requests and their answers,
+    so what is said in a Run (INV-RUN-11).
+    """
+    asked = logging.getLevelName(os.getenv("LOG_LEVEL", "").strip().upper())
+    return max(asked, logging.INFO) if isinstance(asked, int) else logging.INFO
+
+
+# Only the program that starts configures the log. A module that did it at its import would come
+# first, and this call would then change nothing (INV-ARC-12).
 logging.basicConfig(
-    level=os.getenv("LOG_LEVEL", "INFO").upper(),
-    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    level=log_level(), format="%(asctime)s %(levelname)s %(name)s %(message)s"
 )
 logger = logging.getLogger(__name__)
 
