@@ -9,6 +9,7 @@ host watchdog for aggregate memory. ``none`` has no rlimit support.
 from __future__ import annotations
 
 import os
+import threading
 import time
 
 import pytest
@@ -159,6 +160,55 @@ def test_a_program_within_its_memory_is_left_alone(harness, available, runtime):
         ),
     )
     assert outcome.errors == [] and outcome.result() == {"held": 190}
+
+
+def test_what_a_run_holds_decides_when_the_kernel_ends_it(harness, available):
+    """Where the service's container or the host has no memory left, the runs go before the
+    service, and the one that holds the most of its limit goes first (INV-SBX-20)."""
+    from sandbox.services.isolation import watchdog
+
+    available("gvisor")
+    harness.limits(memory_mb=512, wall_seconds=60)
+    service = os.getpid()
+    own = watchdog.first_to_go()
+    seen, ended = [], threading.Event()
+
+    def look():
+        while not ended.wait(0.05):
+            places = []
+            for pid in watchdog.process_tree(service)[1:]:
+                try:
+                    with open(f"/proc/{pid}/oom_score_adj") as place:
+                        places.append(int(place.read()))
+                except (OSError, ValueError):
+                    continue
+            if places and max(places) >= own:
+                seen.append(max(places))
+
+    looking = threading.Thread(target=look)
+    looking.start()
+    try:
+        outcome = harness.run(
+            "gvisor",
+            probe(
+                """
+                import json, time
+                time.sleep(1.5)
+                held = bytearray(384 * 1024 * 1024)
+                for at in range(0, len(held), 4096):
+                    held[at] = 1
+                time.sleep(2)
+                print(json.dumps({"held": len(held) // (1024 * 1024)}))
+                """
+            ),
+        )
+    finally:
+        ended.set()
+        looking.join()
+    assert outcome.errors == [] and outcome.result() == {"held": 384}
+    # It started ahead of the service, and moved up by three quarters of the way to the end.
+    assert seen[0] == own
+    assert max(seen) >= own + 0.75 * (watchdog.FIRST_OF_ALL - own)
 
 
 @pytest.mark.parametrize("runtime", ["firejail", "gvisor"])
