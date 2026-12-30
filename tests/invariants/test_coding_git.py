@@ -36,7 +36,6 @@ import ast
 import asyncio
 import base64
 import datetime
-import gc
 import hashlib
 import http.server
 import importlib
@@ -1415,7 +1414,7 @@ def test_the_pack_reader_finds_every_commit_and_its_parents(pushed):
 def test_the_pack_readers_work_grows_with_the_pack_in_whatever_order_it_comes():
     """A guest writes the pack: a delta may come before its base, and a chain of them backwards.
     Each is applied once, when its base is known, so the order costs nothing."""
-    count = 12_000
+    count = 1_000
     first = commit_bytes(b"%012d" % 0)
     copied = len(first) - 12
     deltas, base = [], first
@@ -1428,23 +1427,27 @@ def test_the_pack_readers_work_grows_with_the_pack_in_whatever_order_it_comes():
     whole = pack_object(pack.COMMIT, first)
 
     def read(*objects):
-        written = written_pack(*objects)
-        spent = []
-        for _ in range(3):  # the quickest of three: one stall of the machine is not the reader's
-            gc.disable()  # nor is a collection of what the whole test run holds
-            try:
-                started = time.thread_time()
-                commits = pack.read_commits(written)
-                spent.append(time.thread_time() - started)
-            finally:
-                gc.enable()
-        return commits, min(spent)
+        """The commits, and how many lines of Python ran for them: a time would differ by machine."""
+        written, lines = written_pack(*objects), 0
+
+        def count_line(_frame, event, _arg):
+            nonlocal lines
+            lines += event == "line"
+            return count_line
+
+        tracer = sys.gettrace()
+        sys.settrace(count_line)
+        try:
+            commits = pack.read_commits(written)
+        finally:
+            sys.settrace(tracer)
+        return commits, lines
 
     in_order, forwards = read(whole, *deltas)
     reversed_, backwards = read(*reversed(deltas), whole)
     assert in_order == reversed_ and len(in_order) == count + 1
     assert pack.object_id(pack.COMMIT, base) in in_order
-    assert backwards < 8 * forwards, (forwards, backwards)
+    assert forwards > count and backwards < 1.5 * forwards, (forwards, backwards)
 
 
 @pytest.mark.invariant("INV-COD-21")
