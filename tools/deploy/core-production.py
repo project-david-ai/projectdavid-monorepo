@@ -33,6 +33,10 @@ IDENTITY_OVERLAYS = ('docker-compose.workload-identity.yml',
 IDENTITY_CONFIG = Path('/etc/projectdavid/workload-identity.json')
 IDENTITY_PREFLIGHT = Path('/usr/local/lib/projectdavid/workload_preflight.py')
 IDENTITY_SOCKETS = '/run/projectdavid/workload-credentials'
+# What the API tells every browser, and for how many seconds it asks for HTTPS where the host's
+# configuration does not say (spec 001, FR-027): as in the API's services/security_headers.py.
+HEADERS = {'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin'}
+HTTPS_ONLY, HTTPS_ONLY_SECONDS = 'Strict-Transport-Security', '300'
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
 REVISION = re.compile(r'^([0-9a-f]+)(?: \(head\))?$', re.M)
@@ -243,6 +247,33 @@ def wait_healthy(expected, seconds=240):
             time.sleep(5)
 
 
+def missing_security_headers(model):
+    """The security headers that the running API leaves out of an answer or says otherwise, by name.
+
+    The answer is the one that the host's port 80 gives, so a proxy in front of the API counts too.
+    A browser reads the first value of a header. With HSTS_MAX_AGE empty, or not a number of
+    seconds, the operator has turned HTTPS only off, and nothing is asked of it."""
+    expected = dict(HEADERS)
+    seconds = (model['services']['api'].get('environment') or {}).get('HSTS_MAX_AGE')
+    seconds = HTTPS_ONLY_SECONDS if seconds is None else str(seconds)
+    if seconds.isascii() and seconds.isdigit():
+        expected[HTTPS_ONLY] = f'max-age={seconds}'
+    answer = run('curl', '-fsS', '--max-time', '10', '-o', '/dev/null', '-D', '-', 'http://127.0.0.1/v1/health')
+    said = {}
+    for line in answer.splitlines():
+        name, colon, value = line.partition(':')
+        if colon:
+            said.setdefault(name.strip().lower(), value.strip())
+    return [name for name, value in expected.items() if said.get(name.lower()) != value]
+
+
+def require_security_headers(model):
+    """A release whose API leaves one out is not done: the deployment fails and is taken back."""
+    missing = missing_security_headers(model)
+    if missing:
+        raise RuntimeError('The API answers without its security headers: ' + ', '.join(missing))
+
+
 def recreate(service):
     timeout = 900 if service == 'ingestion-worker' else 240
     compose('up', '-d', '--no-deps', '--pull', 'never', '--force-recreate', service, timeout=timeout)
@@ -430,6 +461,7 @@ def deploy(version, digests, apply=False):
             attempted.append(s)
             recreate(s)
         wait_healthy(new)
+        require_security_headers(expected_config)
         validate_workload_identity(expected_config)
         if db_revision() != revision:
             raise RuntimeError('Database revision unexpectedly changed')
