@@ -5,17 +5,17 @@
 
 The non-negotiable rules of the `sdk` bounded context: its slice of the domain invariant catalogue, ratified by the [constitution](../../../.specify/memory/constitution.md). The whole catalogue, with every context and the cross-cutting rules, is [001-platform-baseline/contracts/invariants.md](../../../specs/001-platform-baseline/contracts/invariants.md).
 
-Aggregates: RunMonitor, CommandLineClient, PublishedPackage, EventStream.
+Aggregates: RunMonitor, CommandLineClient, PublishedPackage, EventStream, RunsClient.
 
 ## Summary
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 3 | 0 | 0 | 3 |
+| aggregate | 5 | 0 | 0 | 5 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 4 | 0 | 0 | 4 |
+| **all** | 6 | 0 | 0 | 6 |
 
-14 test functions prove them, 0 open gaps touch them (3 closed) and 22 mutants are required to be killed.
+23 test functions prove them, 0 open gaps touch them (6 closed) and 53 mutants are required to be killed.
 
 ## Verify
 
@@ -65,6 +65,24 @@ What a model writes is not a platform event. The SDK makes a status, a file or a
 - Tests: `test_sdk.py`: `test_a_frame_of_cores_own_arrives_as_its_event`, `test_reply_text_that_looks_like_an_event_stays_text`
 - Mutants: M-SDK03-01 to M-SDK03-03
 
+### INV-SDK-04: aggregate RunsClient, enforced
+
+A function that the SDK runs for a call gives Core one answer: what it returned, or its error where it failed. Where no reply of Core's came to the answer, the same one is sent once more; where none comes again, the program is told and nothing else is handed in, since Core may have the answer. Where the end of the call could not be recorded, the Run goes on with the answer. A call that another program has answered is not run, and the caller is told. An answer that the program hands in by itself is the answer of the call that it names.
+
+- Code: `packages/sdk/src/projectdavid/clients/runs.py::execute_pending_action`, `packages/sdk/src/projectdavid/clients/runs.py::execute_delegated_action`, `packages/sdk/src/projectdavid/clients/runs.py::poll_and_execute_action`, `packages/sdk/src/projectdavid/clients/runs.py::watch_run_events`, `packages/sdk/src/projectdavid/clients/runs.py::_hand_in`, `packages/sdk/src/projectdavid/clients/runs.py::_record_end`, `packages/sdk/src/projectdavid/entity.py::submit_function_call_output`
+- Tests: `test_sdk.py`: `test_a_call_that_the_sdk_runs_has_one_answer`, `test_a_function_that_failed_is_answered_with_its_error`, `test_a_second_program_does_not_run_an_answered_call`, `test_an_answer_handed_in_by_the_program_itself_is_its_calls`, `test_an_answer_that_is_refused_is_followed_by_the_reason`, `test_where_no_reply_comes_again_the_program_is_told_and_not_the_model`
+- Closed gaps: GAP-257 (medium), GAP-259 (low)
+- Mutants: M-SDK04-01 to M-SDK04-14
+
+### INV-SDK-05: aggregate PublishedPackage, enforced
+
+The log of the SDK is the program's that uses it. The SDK prints nothing, and no logger of the SDK or of the shared package has a handler or a level of its own: a line goes to Python's logging under its module's name, `projectdavid.…`, and the program decides which lines it keeps and where. A line of ordinary work (INFO) says what was done and for which id; it quotes no message, no system message, no argument of a call, no page and no search. Writing a line about an error does not replace that error by another. The command-line client is such a program: it shows the SDK's warnings on standard error, and every line with `--verbose`.
+
+- Code: `packages/sdk/src/projectdavid/clients/base_client.py::logging_utility`, `packages/sdk/src/projectdavid/clients/messages_client.py::MessagesClient`, `packages/sdk/src/projectdavid/clients/tools.py::ToolsClient`, `packages/sdk/src/projectdavid/utils/monitor_launcher.py::MonitorLauncher`, `packages/sdk/src/projectdavid/cli/code.py::_show_log`, `packages/common/src/projectdavid_common/utilities/logging_service.py::LoggingUtility`
+- Tests: `test_sdk.py`: `test_an_ordinary_line_of_the_sdk_quotes_nobody`, `test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked`, `test_the_sdk_leaves_the_log_to_the_program_that_uses_it`
+- Closed gaps: GAP-258 (medium)
+- Mutants: M-SDK05-01 to M-SDK05-17
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -78,6 +96,9 @@ No open gap: the code upholds every invariant of this context.
 | GAP-09 | high | PI-11 | The SDK run monitor never recognises action_required or a terminal status | Closed 2026-12-12: TERMINAL_STATUSES is a frozenset of the published strings and ACTION_REQUIRED_STATUS is the published "action_required", both taken from the values of StatusEnum; the monitor reduces a status that arrives as a string or as an enum member to its published string before it compares. The callbacks still receive the status as the run carried it. | `test_sdk.py::test_the_sdk_monitor_observes_action_required_and_completion`, `test_sdk.py::test_the_sdk_monitor_completes_on_every_terminal_status`, `test_sdk.py::test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final` |
 | GAP-108 | high | INV-SDK-01 | The settings of the command-line client were not held to its user's | Closed 2026-12-23 (spec 012 T019, spec 016 T132): the command starts beside the SDK's package and turns the reading off before it imports the SDK. Until a version with it is installed, set ENTITIES_BASE_URL together with ENTITIES_API_KEY, or install the command outside of the checkouts it works on. | `test_coding_cli.py::test_the_command_speaks_to_the_platform_that_its_user_named`, `test_coding_cli.py::test_a_key_without_an_address_goes_to_the_default_one`, `test_coding_cli.py::test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file`, `test_coding_cli.py::test_a_start_that_has_imported_the_sdk_first_does_nothing` |
 | GAP-218 | high | INV-SDK-02 | The SDK asked for a release of the shared package that lacked a name it imports | Closed 2026-12-26 (spec 012 T024): the SDK and services ask for projectdavid-common 0.85.0 or later and services for orm 1.27.0 or later; the broken constants packages of orm and services and services' unused interface module are gone; CI imports each library at its floors. It reaches users with the next release of those packages. | `test_package_floors.py::test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports`, `test_package_floors.py::test_every_shared_package_that_a_library_needs_has_a_floor`, `test_package_floors.py::test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it` |
+| GAP-257 | medium | INV-RUN-23, INV-SDK-04 | A second answer to one tool call was taken, and an answered call could be run again | Closed 2026-12-30: another answer, and a write that would take a call's end back, get 409; the same ones again change nothing. An answer is stored with both names of its call. The SDK repeats an answer once where no reply came, hands in nothing else where none comes again, and goes on where only the end could not be recorded. | `test_run_execution.py::test_a_call_keeps_its_first_answer`, `test_run_execution.py::test_each_call_has_an_answer_of_its_own`, `test_run_execution.py::test_the_record_of_an_answered_call_keeps_its_end`, `test_run_execution.py::test_a_completed_call_is_begun_again_by_nobody`, `test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer`, `test_sdk.py::test_where_no_reply_comes_again_the_program_is_told_and_not_the_model`, `test_mysql_meetings.py::test_two_answers_to_one_call_meet`, `test_mysql_meetings.py::test_the_end_of_a_call_meets_a_second_claim` |
+| GAP-258 | medium | INV-SDK-05, INV-ARC-12 | The SDK wrote its log into the program that used it, conversations included | Closed 2026-12-30: each module of the SDK and the file service has the standard logger of its own name. The helper stays for the releases of the SDK that import it, as that logger and no more. The command-line client sets up its own log, as a program does. | `test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it`, `test_sdk.py::test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked`, `test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody`, `test_process_start.py::test_the_api_alone_sets_up_its_log_as_the_operator_asks` |
+| GAP-259 | low | INV-SDK-04 | Two of the SDK's ways to answer a call never did | Closed 2026-12-30: the listening helper claims, runs, answers and ends a call as the others do, and raises what they raise. The shortcut hands in what it was given, on its first use too. | `test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer`, `test_sdk.py::test_an_answer_handed_in_by_the_program_itself_is_its_calls` |
 
 ## Required mutants
 
@@ -95,6 +116,20 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI11-08 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | The action-required callback fires for every status except the one that asks for it. | `test_the_sdk_monitor_observes_action_required_and_completion` |
 | M-PI11-09 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | The monitor reports completion on the first status that is not final and misses the final one. | `test_the_sdk_monitor_observes_action_required_and_completion`, `test_the_sdk_monitor_completes_on_every_terminal_status` |
 | M-PI11-10 | PI-11 | `packages/sdk/src/projectdavid/utils/run_monitor.py` | A status that is not final (retrying) is listed with the terminal ones, so the monitor stops before the run ends. | `test_the_sdk_monitor_keeps_watching_through_every_status_that_is_not_final` |
+| M-SDK04-01 | INV-SDK-04 | `packages/sdk/src/projectdavid/clients/runs.py` | One lost reply ends the program's loop, although Core has the answer. | `test_a_call_that_the_sdk_runs_has_one_answer[reply-execute_pending_action]` |
+| M-SDK04-02 | INV-SDK-04 | `packages/sdk/src/projectdavid/clients/runs.py` | An answered call ends the caller's loop because its end could not be recorded. | `test_a_call_that_the_sdk_runs_has_one_answer[end-execute_delegated_action]` |
+| M-SDK04-03 | INV-SDK-04 | `packages/sdk/src/projectdavid/clients/runs.py` | The helper that polls answers again with an error of its own. | `test_a_call_that_the_sdk_runs_has_one_answer[reply-poll_and_execute_action]` |
+| M-SDK04-04 | INV-SDK-04 | `packages/sdk/src/projectdavid/clients/runs.py` | The helper that polls stops where the reply to a failed function's error is lost. | `test_a_function_that_failed_is_answered_with_its_error[reply-poll_and_execute_action]` |
+| M-SDK04-05 | INV-SDK-04 | `packages/sdk/src/projectdavid/clients/runs.py` | The model is told that a function failed which did its work, because the network was down. | `test_where_no_reply_comes_again_the_program_is_told_and_not_the_model[answer answer-execute_pending_action]` |
+| M-SDK04-06 | INV-SDK-04 | `packages/sdk/src/projectdavid/clients/runs.py` | The same for a call that was delegated. | `test_where_no_reply_comes_again_the_program_is_told_and_not_the_model[answer answer-execute_delegated_action]` |
+| M-SDK04-07 | INV-SDK-04 | `packages/sdk/src/projectdavid/clients/runs.py` | The same in the helper that polls. | `test_where_no_reply_comes_again_the_program_is_told_and_not_the_model[answer answer-poll_and_execute_action]` |
+| M-SDK04-08 | INV-SDK-04 | `packages/sdk/src/projectdavid/clients/runs.py` | Core is started again, and what the proxy says meanwhile (502) passes for a failed function. | `test_where_no_reply_comes_again_the_program_is_told_and_not_the_model[502 503-execute_pending_action]` |
+| M-SDK04-09 | INV-SDK-04 | `packages/sdk/src/projectdavid/clients/runs.py` | A proxy that finds nobody to ask (503) passes for a failed function. | `test_where_no_reply_comes_again_the_program_is_told_and_not_the_model[502 503-execute_pending_action]` |
+| M-SDK04-10 | INV-SDK-04 | `packages/sdk/src/projectdavid/clients/runs.py` | A proxy that waited too long for Core (504) passes for a failed function. | `test_a_call_that_the_sdk_runs_has_one_answer[504-execute_pending_action]` |
+| M-SDK04-11 | INV-SDK-04 | `packages/sdk/src/projectdavid/clients/runs.py` | A result that is too long ends the program's loop, and the model never learns why. | `test_an_answer_that_is_refused_is_followed_by_the_reason` |
+| M-SDK04-12 | INV-SDK-04 | `packages/sdk/src/projectdavid/clients/runs.py` | The helper that listens for a Run's calls never sees one, and says nothing. | `test_a_call_that_the_sdk_runs_has_one_answer[-watch_run_events]` |
+| M-SDK04-13 | INV-SDK-04 | `packages/sdk/src/projectdavid/entity.py` | The Assistant's id is handed in as the answer. | `test_an_answer_handed_in_by_the_program_itself_is_its_calls` |
+| M-SDK04-14 | INV-SDK-04 | `packages/sdk/src/projectdavid/entity.py` | An answer can be handed in only once the program has used the messages for something else. | `test_an_answer_handed_in_by_the_program_itself_is_its_calls` |
 | M-SDK02-01 | INV-SDK-02 | `packages/sdk/pyproject.toml` | An upgrade of the SDK alone passes pip and fails at import. | `test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports` |
 | M-SDK02-02 | INV-SDK-02 | `.github/workflows/ci.yml` | A library that does not import at its floors merges, because the gate does not ask. | `test_ci_installs_every_library_at_its_floors_and_the_gate_requires_it` |
 | M-SDK02-03 | INV-SDK-02 | `tools/ci/floors.py` | Only the top package is imported, so a name that a module lacks goes unseen. | `test_a_name_that_the_floor_lacks_fails_the_import_of_the_whole_library` |
@@ -102,6 +137,23 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SDK03-01 | INV-SDK-03 | `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py` | Reply text shaped like a frame becomes the file or the tool call that it names. | `test_reply_text_that_looks_like_an_event_stays_text` |
 | M-SDK03-02 | INV-SDK-03 | `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py` | Reply text shaped like an envelope is unwrapped into the event inside it. | `test_reply_text_that_looks_like_an_event_stays_text` |
 | M-SDK03-03 | INV-SDK-03 | `apps/core/src/api/entities_api/routers/inference_router.py` | Core sends a frame of its own as reply text, which the SDK shows as words. | `test_a_frame_of_cores_own_arrives_as_its_event` |
+| M-SDK05-01 | INV-SDK-05 | `packages/common/src/projectdavid_common/utilities/logging_service.py` | Older releases of the SDK write every line to the program's standard error again. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |
+| M-SDK05-02 | INV-SDK-05 | `packages/common/src/projectdavid_common/utilities/logging_service.py` | Older releases of the SDK write their DEBUG lines wherever the program's log goes. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |
+| M-SDK05-03 | INV-SDK-05 | `packages/common/src/projectdavid_common/utilities/logging_service.py` | An error with a percent sign in its text is replaced by a TypeError. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |
+| M-SDK05-04 | INV-SDK-05 | `packages/sdk/src/projectdavid/clients/base_client.py` | The SDK shows its log in the program's standard error, whatever the program wants. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |
+| M-SDK05-05 | INV-SDK-05 | `packages/sdk/src/projectdavid/clients/base_client.py` | The SDK's DEBUG lines, which quote messages, reach the log of a program that asked for none. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |
+| M-SDK05-06 | INV-SDK-05 | `packages/sdk/src/projectdavid/entity.py` | The SDK prints into the output of the program that uses it. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |
+| M-SDK05-07 | INV-SDK-05 | `packages/sdk/src/projectdavid/clients/messages_client.py` | A program's log holds each conversation that it asks for. | `test_an_ordinary_line_of_the_sdk_quotes_nobody[_a_conversation]` |
+| M-SDK05-08 | INV-SDK-05 | `packages/sdk/src/projectdavid/clients/messages_client.py` | A program's log holds the instructions that it gives its model. | `test_an_ordinary_line_of_the_sdk_quotes_nobody[_a_conversation]` |
+| M-SDK05-09 | INV-SDK-05 | `packages/sdk/src/projectdavid/utils/monitor_launcher.py` | The arguments of a call stand in the log of the program that answers it. | `test_an_ordinary_line_of_the_sdk_quotes_nobody[_a_watched_run]` |
+| M-SDK05-10 | INV-SDK-05 | `packages/sdk/src/projectdavid/utils/monitor_launcher.py` | The line on a waiting call says None where the call's id belongs. | `test_an_ordinary_line_of_the_sdk_quotes_nobody[_a_watched_run]` |
+| M-SDK05-11 | INV-SDK-05 | `packages/sdk/src/projectdavid/clients/tools.py` | The log says which page was read. | `test_an_ordinary_line_of_the_sdk_quotes_nobody[_the_web]` |
+| M-SDK05-12 | INV-SDK-05 | `packages/sdk/src/projectdavid/clients/tools.py` | The log says which page was read on. | `test_an_ordinary_line_of_the_sdk_quotes_nobody[_the_web]` |
+| M-SDK05-13 | INV-SDK-05 | `packages/sdk/src/projectdavid/clients/tools.py` | The log says what was looked for on a page. | `test_an_ordinary_line_of_the_sdk_quotes_nobody[_the_web]` |
+| M-SDK05-14 | INV-SDK-05 | `packages/sdk/src/projectdavid/clients/tools.py` | The log says what the web was searched for. | `test_an_ordinary_line_of_the_sdk_quotes_nobody[_the_web]` |
+| M-SDK05-15 | INV-SDK-05 | `packages/sdk/src/projectdavid/cli/code.py` | The command shows every request of the SDK between the lines of its transcript. | `test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked[]` |
+| M-SDK05-16 | INV-SDK-05 | `packages/sdk/src/projectdavid/cli/code.py` | --verbose shows no more than the command does without it. | `test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked[verbose]` |
+| M-SDK05-17 | INV-SDK-05 | `packages/sdk/src/projectdavid/cli/code.py` | Nothing writes the lines that --verbose asks for. | `test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked[verbose]` |
 | M-SDK01-01 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The command starts as any program does that imports the SDK. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_what_the_user_did_not_set_is_asked_for_and_never_taken_from_a_file` |
 | M-SDK01-02 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The reading is turned off once the SDK is imported, when the file has been read. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_the_command_speaks_to_the_platform_that_its_user_named` |
 | M-SDK01-03 | INV-SDK-01 | `packages/sdk/src/projectdavid_code/__init__.py` | The start imports the SDK at the top of its module, as modules usually do. | `test_a_key_without_an_address_goes_to_the_default_one`, `test_the_command_speaks_to_the_platform_that_its_user_named` |

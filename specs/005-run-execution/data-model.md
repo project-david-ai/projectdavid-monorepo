@@ -22,8 +22,9 @@ Invariant ids refer to [contracts/invariants.md](contracts/invariants.md).
 | instructions, tools, generation settings, `required_action`, `tool_resources` | execution inputs and outputs | written by admission and the worker. Admission records what the models are asked with (FR-020, INV-RUN-14, `services/run_settings.py`): `temperature` and `top_p` (the request's, else the Assistant's; on a managed model only what its calls send, else null, FR-020), `max_completion_tokens` (the request's cap, else null), `max_prompt_tokens` null, `tool_choice` `auto`, `parallel_tool_calls` true, `response_format` `text`, `truncation_strategy` `auto` and `tool_resources` (the request's, else the Assistant's). Every worker takes the sampling and the cap from the run, and file search searches the stores that the run records |
 
 **Action** (entity inside Run, table `actions`): a tool call (`tool_call_id`, `tool_name`,
-`function_args`, `turn_index`) awaiting its `result`, with `status`, `is_processed` and
-expiry. A delegation in the ledger names the parent action
+`function_args`, `turn_index`) awaiting its `result`, with `status`, expiry, and `is_processed` and
+`processed_at`, which are set when a write of its status completes it (never before GAP-257 was closed on
+2026-12-30, so older calls have neither). A delegation in the ledger names the parent action
 ([006](../006-execution-ledger/data-model.md)).
 
 ## Status machine
@@ -130,8 +131,22 @@ and the run status `action_required`; the call turn of the assistant is a messag
 client stores the result (`POST /v1/messages/tools`) and asks `POST /v1/completions` for the same run.
 An undeclared function gets an error result and no Action. A call of an MCP tool takes the same Action
 and status while Core runs it and stores its result itself. Nothing writes a result for a call whose run
-ends before one came: only the context of a coding run fills the hole (`coding_condensation._whole`)
-(FR-022).
+ends before one came: each later model call of the thread is sent it with fixed words
+(`services/tool_exchanges.py::complete_tool_exchanges`, since 2026-12-26) (FR-022).
+
+A call has one answer (FR-029, INV-RUN-23). `MessageService.submit_tool_output` finds the call that an answer
+names among the calls of the thread's runs: by the Action's id, else the newest with the id that its model
+gave it, since models use these ids again. It stores the first answer with both ids, returns the stored one
+to whoever sends the same words again, and refuses other words with 409. The answer names a call of the
+thread or none; one that names none is stored as it was sent.
+
+| The call | An owner's write of its Action |
+|---|---|
+| not `completed`, without an answer in the thread | any status, as before; so a program that failed gives the call back |
+| answered, its end not recorded yet | `completed` or `failed`, with a result or without; anything else gets 409 |
+| `completed`, or answered and `failed` | the same end again changes nothing, and a result can be added where none is stored; anything else gets 409 |
+
+The write takes the lock of the Action before it looks. The engine's own writes are not held to the table.
 
 ## Deep research (from dev at e0e16e4)
 

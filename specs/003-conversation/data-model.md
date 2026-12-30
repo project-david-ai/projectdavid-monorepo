@@ -30,6 +30,9 @@ against the thread's owner, so messages live inside this boundary.
 - `sender_id` of a message that arrives over HTTP (user message, assistant message, tool output) is
   the authenticated principal, whatever the body names; only the run engine records an assistant
   as the sender of its replies (INV-CNV-07; GAP-03, closed).
+- The answer to a client's tool call is stored once, with the call's Action (`tool_id`) and the id that the
+  model gave the call (`tool_call_id`); another one is refused with 409 (INV-RUN-23 of
+  [005](../005-run-execution/data-model.md)).
 - Lists are ordered by `sequence_no` (INV-CNV-08).
 - `thread_id` has no foreign key; the index `ix_messages_thread_sequence`
   (`thread_id`, `sequence_no`) serves every history statement (INV-CNV-12). A reply and a tool

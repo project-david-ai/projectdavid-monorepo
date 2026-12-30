@@ -322,7 +322,8 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   text: the streaming request never read the refusal's body, so the error's response had none
   (`stream_inference_response`). The second is fixed with T044, which reads a refusal's body
   before it raises; the first is left as it is, and both clients keep the printed logs off
-  standard output (D77, D78).
+  standard output (D77, D78). (Since 2026-12-30 the SDK prints nothing: GAP-258, INV-SDK-05. Both clients
+  still keep what any library prints off standard output.)
   `git grep -n 'print(' -- packages/common/src/projectdavid_common/utilities/logging_service.py`.
 - **E54** (found while checking what a CLI session leaves on the deployment, after T044) The
   workspaces client left its own files in the owner's Files: `upload_directory` uploaded the

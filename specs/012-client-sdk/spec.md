@@ -16,7 +16,9 @@ instructions sent only when given, the training clients and the package's requir
 **Updated**: 2026-12-29: the typed events take a reply's words as words (User Story 3, FR-004).
 
 **Updated**: 2026-12-30, compared with `dev` at 4607329a: what the package gained since 2026-12-28 (shared
-threads, an agent's memory, links that save a file) is under Assumptions.
+threads, an agent's memory, links that save a file) is under Assumptions. The helpers that run an application's
+functions give a call one answer (User Story 4, FR-005). The SDK leaves the log to the program that uses it
+(User Story 5, FR-006).
 
 The `projectdavid` SDK is the main client of the platform. It conforms to the run status language
 that Run execution ([005](../005-run-execution/spec.md)) publishes; its `HttpRunMonitor` polls a
@@ -27,7 +29,9 @@ on 2026-12-12. The package also ships the coding agent's command-line client
 ([016](../016-coding-agent/contracts/clients-and-self-hosting.md), section 5), whose settings are
 its user's alone (INV-SDK-01, proved by `test_coding_cli.py`, since 2026-12-23).
 A developer can also read a run's stream as typed events (`stream_events`, `follow_events`); what
-a model writes in its reply is never one of the other events (INV-SDK-03).
+a model writes in its reply is never one of the other events (INV-SDK-03). The package's helpers run
+the application's function for a call and hand its result in, once (INV-SDK-04). What the package logs goes
+where the application sends its log (INV-SDK-05).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -92,6 +96,59 @@ on an event.
 2. **Given** a frame of Core's own for a tool call, a file or a failed run, **When** it arrives,
    **Then** the application gets that event (INV-SDK-03).
 
+### User Story 4 - My function answers a call once (Priority: P2)
+
+A developer hands the SDK a function (`event.execute(handler)`, `execute_pending_action`,
+`execute_delegated_action`, `watch_run_events` or `poll_and_execute_action`). The SDK claims the call, runs the
+function and hands in what it returned; all but the last record how it ended as well.
+
+**Why this priority**: a network loses replies. A helper that takes a lost reply for a failed function
+tells the model that work failed which was done, and a function may be one that must not run twice.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_sdk.py -k "answer or its_error or
+no_reply"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a function that returned, **When** Core's reply to its answer is lost, **Then** the SDK sends
+   the same answer once more, and the thread holds it once (INV-SDK-04; Core's side is INV-RUN-23 of
+   [005](../005-run-execution/spec.md)).
+2. **Given** an answer that Core has, **When** the write of the call's end fails, **Then** the call counts as
+   handled and the run goes on; the failure is a warning in the application's log (INV-SDK-04).
+3. **Given** a function that raises, **Then** its error is the answer, and the call is recorded as failed
+   (INV-SDK-04).
+4. **Given** a call that another program has answered, **When** an application would run it, **Then** its
+   function is not run and the helper raises Core's 409 (INV-SDK-04).
+5. **Given** a function that returned, **When** no reply comes to the answer the second time either, **Then**
+   the helper raises an error of the network that names the call, and hands in nothing else: the model is not
+   told that work failed which was done (INV-SDK-04).
+6. **Given** a program that runs its function by itself, **When** it hands in the answer through the entity's
+   `submit_function_call_output`, **Then** the thread holds that answer under the call that it names
+   (INV-SDK-04).
+
+### User Story 5 - My program's log is mine (Priority: P2)
+
+A developer builds the SDK into a program: a service that keeps a log, or a tool whose output another
+program reads.
+
+**Why this priority**: until 2026-12-30 the SDK wrote every step to the program's standard error and each error
+to its standard output as well, whole conversations among them, and an error whose text held a percent sign
+reached the program as a `TypeError` (GAP-258).
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_sdk.py -k "leaves_the_log or sdks_warnings
+or quotes_nobody"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a program that sets up no logging, **When** it uses the SDK and a request fails, **Then** its
+   standard output holds nothing of the SDK's, its standard error shows the warnings and errors alone, and the
+   error that it gets is the request's own (INV-SDK-05).
+2. **Given** a program that keeps its log at INFO, **When** it reads a conversation, answers a call, watches a run
+   or searches the web through the SDK, **Then** the lines say what was done and for which id, and none quotes a
+   message, a system message, a call's arguments, a page or a search (INV-SDK-05).
+3. **Given** the command-line client, **When** it runs, **Then** it shows the SDK's warnings, and with `--verbose`
+   every line, on standard error (INV-SDK-05).
+
 ### Edge Cases
 
 - The server's enum member is `pending_action` but its published value is `action_required`; a
@@ -114,6 +171,9 @@ on an event.
   use it as a library: eight of its modules, and one of `projectdavid_common`, do so when they are
   imported. That is unchanged. The command turns it off for its own process before it imports the
   SDK (INV-SDK-01).
+- A release of the SDK up to 1.134 asks `projectdavid_common` for the helper that wrote its log, and installs with
+  the newest release of that package. The helper is still there, as the standard logger and no more, so such an SDK
+  stops printing once `projectdavid_common` is upgraded; its lines still quote conversations at INFO.
 
 ## Requirements *(mandatory)*
 
@@ -132,12 +192,25 @@ on an event.
 - **FR-004** (reply text): The typed events MUST make a status, a file or a tool call only of a
   frame that is one itself. A frame of reply text MUST become a content event that holds the words
   exactly, whatever shape they take. Invariant: INV-SDK-03 (enforced).
+- **FR-005** (one answer to a call): A helper that runs an application's function for a call MUST hand in
+  one answer: what the function returned, or its error where it failed. Where no reply of Core's came to the
+  answer (none at all, or a proxy's 502, 503 or 504), it MUST send the same one once more, never another, and
+  where none comes again it MUST tell the program and hand in nothing else. Where the call's end could not be
+  recorded, it MUST leave the answer as it is and report the call as handled. It MUST NOT run a call that has
+  its answer. Invariant: INV-SDK-04 (enforced; GAP-257 and GAP-259 closed on 2026-12-30, [tasks.md](tasks.md)
+  T027 and T029).
+- **FR-006** (the log): The SDK MUST log through Python's `logging`, under its modules' names, and MUST NOT print
+  or give a logger a handler or a level. A line at INFO MUST NOT quote what people, models or pages say. Logging an
+  error MUST NOT replace it by another. The command-line client MUST show the SDK's warnings, and every line with
+  `--verbose`, on standard error. Invariant: INV-SDK-05 (enforced; GAP-258 closed on 2026-12-30,
+  [tasks.md](tasks.md) T028).
 
 ### Key Entities *(include if feature involves data)*
 
 - **RunMonitor** (`HttpRunMonitor`): run id, polling interval, callbacks for status change,
   action required, completion and error.
 - **EventStream** (`SynchronousInferenceStream`): a run's stream as typed events.
+- **RunsClient**: a run's routes, and the helpers that run an application's function for a call.
 - **CommandLineClient** (`projectdavid-code`): its options, its environment and its own record of
   the model, the Assistants and the threads per deployment.
 
@@ -163,6 +236,12 @@ Full model: [data-model.md](data-model.md).
 - **SC-005**: INV-SDK-03 is proved by 2 test functions (8 cases) that read the events through
   `stream_events`, one of them also framing each event as Core's inference route does; 3 required
   mutants (M-SDK03-01 to -03) are killed.
+- **SC-006**: INV-SDK-04 is proved by 6 test functions (52 cases) that run the helpers against Core's own
+  routes and lose answers and replies on the way; 14 required mutants (M-SDK04-01 to -14) are killed. GAP-259
+  (low) is closed (2026-12-30).
+- **SC-007**: INV-SDK-05 is proved by 3 test functions (7 cases): two start a program of their own and read its
+  output, one keeps the log of a conversation, a call, a watched run and the web's tools; 17 required mutants
+  (M-SDK05-01 to -17) are killed. GAP-258 (medium) is closed (2026-12-30).
 
 ## Assumptions
 

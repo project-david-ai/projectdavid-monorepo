@@ -12,9 +12,11 @@ monitor did not recognise the published statuses until GAP-09 (high) was closed 
 task in `packages/sdk` (2026-12-12), so PI-11 is enforced. The shared method is recorded in
 [001 research](../001-platform-baseline/research.md).
 
-Three aggregate invariants followed: the settings of the command-line client (INV-SDK-01, 2026-12-23), what a
-published package asks for (INV-SDK-02, 2026-12-26) and that a reply's words are never an event (INV-SDK-03,
-2026-12-29). The context has 4 invariants, 14 test functions (39 cases) and 22 required mutants.
+Five aggregate invariants followed: the settings of the command-line client (INV-SDK-01, 2026-12-23), what a
+published package asks for (INV-SDK-02, 2026-12-26), that a reply's words are never an event (INV-SDK-03,
+2026-12-29), that a call has one answer (INV-SDK-04, 2026-12-30, with GAP-257 of
+[005](../005-run-execution/spec.md)) and that the log belongs to the program that uses the package (INV-SDK-05,
+2026-12-30, GAP-258). The context has 6 invariants, 23 test functions (98 cases) and 53 required mutants.
 
 ## Technical Context
 
@@ -44,8 +46,8 @@ strict expected failure
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; the convergence task
 changes `packages/sdk` on the maintainer's request to close every gap (2026-12-12); offline
 
-**Scale/Scope**: 4 aggregates (RunMonitor, CommandLineClient, PublishedPackage, EventStream), 1 process
-and 3 aggregate invariants, 3 gaps (closed)
+**Scale/Scope**: 5 aggregates (RunMonitor, CommandLineClient, PublishedPackage, EventStream, RunsClient), 1
+process and 5 aggregate invariants, 6 gaps (closed; one of them shared with 005, one with 001)
 
 ## Constitution Check
 
@@ -58,10 +60,10 @@ v8.0.0, and v8.3.0 on 2026-12-30.*
 | II Erasure fenced and durable | Not applicable | |
 | III Aggregates own their invariants | Not applicable | |
 | IV Evidence append-only and verifiable | Not applicable | |
-| V Secrets never leave, errors say nothing | Passes | the command sends its user's key to the platform that its user named (INV-SDK-01, GAP-108 closed on 2026-12-23) |
+| V Secrets never leave, errors say nothing | Passes | the command sends its user's key to the platform that its user named (INV-SDK-01, GAP-108 closed on 2026-12-23); the package's ordinary log lines quote no conversation, and it prints nothing (INV-SDK-05, GAP-258 closed on 2026-12-30) |
 | VI Outbound access policy-gated | Not applicable | |
 | VII One published language | Passes | the monitor compares the strings the server publishes, taken from the values of `StatusEnum` (GAP-09 closed) |
-| VIII Invariants are executable | Passes | 4 of 4 invariants proved, 22 required mutants |
+| VIII Invariants are executable | Passes | 6 of 6 invariants proved, 53 required mutants |
 
 The baseline failed principle VII here because it described existing behaviour (the monitor
 compared against tuples instead of the published strings); the failure was GAP-09, closed by task
@@ -94,11 +96,15 @@ packages/sdk/tests/unit/test_run_monitor.py          # 24 unit tests of the moni
 packages/sdk/src/projectdavid_code/__init__.py       # the start of projectdavid-code (INV-SDK-01)
 packages/sdk/tests/unit/test_code_cli.py             # the command as pip installs it, among its other tests
 packages/sdk/src/projectdavid/events.py              # the typed events (INV-SDK-03)
+packages/sdk/src/projectdavid/clients/runs.py        # the helpers that run a function for a call (INV-SDK-04)
 packages/sdk/src/projectdavid/clients/               # one client for each group of Core's routes, memories_client.py the newest
+packages/sdk/src/projectdavid/cli/code.py            # the command, which shows the SDK's log (INV-SDK-05)
 packages/common/src/projectdavid_common/schemas/enums.py   # StatusEnum, the published values
+packages/common/src/projectdavid_common/utilities/logging_service.py   # the logger that older SDK releases import
 tests/invariants/test_sdk.py             # the proofs
 tests/invariants/test_coding_cli.py      # the proofs of INV-SDK-01
 tests/invariants/mutation/kill_list.yaml # M-PI11-01 to M-PI11-10
+tests/invariants/mutation/kill_list_sdk_log.yaml # M-SDK05-01 to M-SDK05-17
 ```
 
 **Structure Decision**: the suite reads production code and never edits it; the context's tests

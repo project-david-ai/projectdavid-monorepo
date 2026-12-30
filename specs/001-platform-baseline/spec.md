@@ -10,7 +10,8 @@
 FR-021 to FR-024, the success criteria and the assumptions about how the platform is deployed.
 2026-12-30, held against `dev` at 4607329: the context table (with workload identity, 019), the rules
 that each requirement names, FR-022, FR-026, FR-028 and FR-029, the key entities and the success
-criteria.
+criteria. The same day the repairs that this comparison had left were made (T213, T229 to T231): FR-008,
+FR-027 and FR-029.
 
 **Input**: User description: "Reverse engineer this brownfield monorepo into a SpecKit scaffold with
 a constitution, a DDD domain model with non-negotiable aggregate and process invariants, each
@@ -37,14 +38,14 @@ mutants:
 | [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-17, PI-02, PI-18 | GAP-223 (on a versioned bucket without a rule for old versions, a file deleted before an erasure keeps them; GAP-05, GAP-10, GAP-50, GAP-77, GAP-78, GAP-83, GAP-150, GAP-154 and GAP-157 to GAP-159 closed) |
 | [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-14 | none (GAP-01 to GAP-03, GAP-11, GAP-12, GAP-78, GAP-89, GAP-151, GAP-153, GAP-155 and GAP-156 closed) |
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-07 | none (GAP-26, GAP-151, GAP-152 and GAP-156 closed) |
-| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-22, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87, GAP-91, GAP-93, GAP-117, GAP-122, GAP-132, GAP-160 to GAP-165, GAP-167 to GAP-169, GAP-238, GAP-240, GAP-243, GAP-244 and GAP-251 closed) |
+| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-23, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87, GAP-91, GAP-93, GAP-117, GAP-122, GAP-132, GAP-160 to GAP-165, GAP-167 to GAP-169, GAP-238, GAP-240, GAP-243, GAP-244, GAP-251 and GAP-257 closed) |
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07, PI-22 | none (GAP-17, GAP-73 to GAP-75, GAP-78 and GAP-166 closed) |
 | [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-31, PI-03, PI-04, PI-09 | none (GAP-52, GAP-54, GAP-70, GAP-78, GAP-88, GAP-90, GAP-109, GAP-112, GAP-114 to GAP-116, GAP-133, GAP-134, GAP-170, GAP-171, GAP-173, GAP-174, GAP-176, GAP-178, GAP-179, GAP-241 and GAP-245 closed) |
 | [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-22, PI-08, PI-10 | none (GAP-06, GAP-07, GAP-14, GAP-180, GAP-182 to GAP-189 and GAP-239 closed) |
 | [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-20, PI-06 | none (GAP-04, GAP-118, GAP-120, GAP-181, GAP-190 to GAP-196, GAP-199, GAP-230 and GAP-256 closed; GAP-60 closed under PI-06 and INV-GWY-06) |
 | [010-training](../010-training/spec.md) | Training | INV-TRN-01 to INV-TRN-11 | none (GAP-45, GAP-210 to GAP-213 and GAP-219 closed) |
 | [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01 to INV-DST-05 | none (GAP-08, GAP-216, GAP-217 and GAP-242 closed) |
-| [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11, INV-SDK-01 to INV-SDK-03 | none (GAP-09, GAP-108 and GAP-218 closed) |
+| [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11, INV-SDK-01 to INV-SDK-05 | none (GAP-09, GAP-108, GAP-218 and GAP-257 to GAP-259 closed) |
 | [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter and computer shell isolation) | INV-SBX-01 to INV-SBX-20, PI-14 | none (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207, GAP-236, GAP-237, GAP-252 and GAP-255 closed) |
 | [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73, GAP-74, GAP-121, GAP-208 and GAP-209 closed) |
 | [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-25 | none (GAP-31 to GAP-35, GAP-37 to GAP-44, GAP-64, GAP-198 and GAP-254 closed; GAP-36 closed under INV-ARC-03) |
@@ -53,7 +54,7 @@ mutants:
 | [018-durable-object-storage](../018-durable-object-storage/spec.md) | Durable object storage (the bytes of uploaded files, held by the backend that each file's record names: local, S3 or Samba) | none of its own: what holds for a file's bytes is catalogued in knowledge, identity and workload identity (INV-KNW-01, INV-KNW-02, INV-KNW-07, INV-KNW-13, INV-KNW-17, INV-KNW-18, INV-IAM-17, INV-WLD-02, INV-WLD-04, INV-WLD-05) | none (GAP-223 is identity's) |
 | [019-workload-identity](../019-workload-identity/spec.md) | Workload identity (which rights on object storage the API and the ingestion worker hold on a cloud host, and who removes the versions of an object) | INV-WLD-01 to INV-WLD-07 | none |
 | [020-agent-memory](../020-agent-memory/spec.md) | Memory across sessions (what an agent keeps about a user for later conversations) | INV-MEM-01 to INV-MEM-05 | none |
-| this spec | Platform architecture | INV-ARC-01 to INV-ARC-13 | none (GAP-15, GAP-16, GAP-18, GAP-36, GAP-63, GAP-214, GAP-215, GAP-248 to GAP-250 and GAP-253 closed) |
+| this spec | Platform architecture | INV-ARC-01 to INV-ARC-13 | none (GAP-15, GAP-16, GAP-18, GAP-36, GAP-63, GAP-214, GAP-215, GAP-248 to GAP-250, GAP-253 and GAP-258 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
 every context it spans. `tests/invariants/invariants.yaml` names each context's spec, and
@@ -275,7 +276,8 @@ The platform CLI validates an offline license signed by Project David.
   neither a reply nor a tool call, nor for a call to the model that failed. A model is asked for its
   calls in the form that is read. One request executes a Run at a time, a setting that a request
   sends is applied or refused, a stream always ends and says how, a stop of the API leaves no Run
-  open, and what a Run says or runs is not in the log. Invariants: INV-RUN-01 to 22, PI-13, PI-17.
+  open, a call of the client's own function keeps the answer that it got first, and what a Run says or
+  runs is not in the log. Invariants: INV-RUN-01 to 23, PI-13, PI-17.
 - **FR-009** (execution ledger): Epochs, actors, events and delegations follow their write-once
   and lineage rules, and reconciliation never treats inactivity as proof. Invariants:
   INV-LED-01 to 07, PI-05, PI-12.
@@ -383,8 +385,10 @@ The platform CLI validates an offline license signed by Project David.
   31536000, each after checking that sign-in, API clients, the SDK and integrations work. A refusal
   that a proxy in front makes itself (its rate limit, a body too large, an upstream that does not
   answer) carries none of these, and the training service sends none: browsers keep the policy from
-  earlier answers.
-  Invariant: INV-ARC-10 ([tasks.md](tasks.md) T212, T225).
+  earlier answers. A deployment MUST read these headers in an answer of the API that it has started,
+  `Strict-Transport-Security` with the operator's number of seconds among them where it is on, and MUST take
+  the release back where one is missing or says otherwise.
+  Invariant: INV-ARC-10 ([tasks.md](tasks.md) T212, T213, T225).
 - **FR-028** (the migration that an image expects): The API image MUST name the one newest migration
   that it expects without a setting, a database or a network, because a release asks the new image for
   it before anything changes. A migration that takes a table's definition from the service that uses
@@ -392,8 +396,9 @@ The platform CLI validates an offline license signed by Project David.
 - **FR-029** (the API's log): The API's log MUST be set up once, by the program that starts, with the
   time, the level and the name of its module on each line, and the operator's `LOG_LEVEL` MUST decide
   its level. No level that an operator can choose shows what a Run says, runs or searches for: a lower
-  one than INFO counts as INFO, as an empty or unknown one does. Invariants: INV-ARC-12, INV-RUN-11,
-  INV-TOL-06 ([tasks.md](tasks.md) T218).
+  one than INFO counts as INFO, as an empty or unknown one does. No logger of Core, of its shared packages
+  or of the SDK MAY have a handler or a level of its own, which would write its lines whatever the operator
+  asked for. Invariants: INV-ARC-12, INV-RUN-11, INV-TOL-06 ([tasks.md](tasks.md) T218, T231).
 - **FR-030** (workload identity): Where a deployment runs on a cloud host and uses workload
   identities, each container MUST get only the rights of its own work, from the host's broker and
   never from the cloud's metadata service, and one service alone MAY remove the versions of an
@@ -430,7 +435,7 @@ The platform CLI validates an offline license signed by Project David.
 - **McpServerRegistration**, the **OutboundOrigin** value object, the pinned **McpConnection**, the
   **ToolInvocationAttempt** of a billed tool and the rules of a **WebRead** (tooling).
 - **TrainingJob, Dataset, FineTunedModel, InferenceDeployment** (training), **License, Runtime**
-  (distribution), **RunMonitor, CommandLineClient, PublishedPackage, EventStream** (SDK).
+  (distribution), **RunMonitor, RunsClient, CommandLineClient, PublishedPackage, EventStream** (SDK).
 - **ExecutionSandbox, SandboxWorkspace, IsolationPolicy** (execution sandbox), **AgentSession,
   ExecutionLease, AgentCheckpoint** (agent harness), **ToolAuthority, RunBookkeeping,
   ExecutionBoundary** (execution authority) and **CodingWorkspace, WorkspaceSession,
@@ -448,12 +453,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (327) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (330) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (3909, 47 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (3963, 48 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (226) is either open, and then encoded as a strict expected
-  failure or documented, or closed (223), and then guarded by its regression tests and at least one
+- **SC-003**: Every registered gap (229) is either open, and then encoded as a strict expected
+  failure or documented, or closed (226), and then guarded by its regression tests and at least one
   required mutant; fixing an encoded open gap is detected automatically. Three are open today: GAP-53
   and GAP-223 (strict expected failures) and GAP-97 (documented, accepted by the maintainer).
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
@@ -580,9 +585,9 @@ Full model: [data-model.md](data-model.md).
   (2026-12-17) from the design of the coding agent ([016 research](../016-coding-agent/research.md),
   E34), closed by its first phase. The gaps since are named with their source in the
   [gap report](gap-report.md): GAP-150 to GAP-237 come from the second convergence of every context
-  (2026-12-26 and 27), GAP-246 to GAP-254 from holding the specs against the code (2026-12-30), and
-  GAP-255 from trying a memory cap on the sandbox's own image and GAP-256 from trying GitHub's own MCP server
-  the same day.
+  (2026-12-26 and 27), GAP-246 to GAP-254, GAP-257 and GAP-259 from holding the specs against the code
+  (2026-12-30), and the same day GAP-255 from trying a memory cap on the sandbox's own image, GAP-256 from
+  trying GitHub's own MCP server and GAP-258 from taking the SDK's old log helper out.
 - Since 2026-12-26 this overview also describes `dev` at e0e16e4, and since 2026-12-30 `dev` at 4607329.
   The platform ships in two
   ways: as a self-hosted stack that the `pdavid` CLI (`packages/platform`) configures and runs from

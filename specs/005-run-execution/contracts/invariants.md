@@ -11,17 +11,17 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 22 | 0 | 0 | 22 |
+| aggregate | 23 | 0 | 0 | 23 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 26 | 1 | 0 | 27 |
+| **all** | 27 | 1 | 0 | 28 |
 
-132 test functions prove them, 1 open gap touches them (26 closed) and 295 mutants are required to be killed.
+142 test functions prove them, 1 open gap touches them (27 closed) and 316 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_agent_harness.py test_coding_agent.py test_coding_condensation.py test_coding_model_calls.py test_coding_reply_ends.py test_inference_accounting.py test_managed_hold.py test_mysql_meetings.py test_mysql_run_claim.py test_process_start.py test_prompt_cache.py test_run_completion.py test_run_execution.py test_run_record_locks.py test_runs.py test_sandbox.py test_tool_history.py test_tooling.py
+python -m pytest test_agent_harness.py test_coding_agent.py test_coding_condensation.py test_coding_model_calls.py test_coding_reply_ends.py test_inference_accounting.py test_managed_hold.py test_mysql_meetings.py test_mysql_run_claim.py test_process_start.py test_prompt_cache.py test_run_completion.py test_run_execution.py test_run_record_locks.py test_runs.py test_sandbox.py test_sdk.py test_tool_history.py test_tooling.py
 python mutation/run_kill_list.py --context runs
 python -m pytest test_registry.py
 ```
@@ -263,6 +263,15 @@ A reply that opens with a brace reaches its reader and its thread as the model w
 - Closed gaps: GAP-244 (medium)
 - Mutants: M-RUN22-01 to M-RUN22-10
 
+### INV-RUN-23: aggregate Run, enforced
+
+A call of the client's own function keeps the answer that its thread got first. The same answer again adds nothing and gets the stored message back; another one gets 409 with fixed words. Of a call that has its answer, or that ended as completed, an owner's write can only say how it ended, once: a claim, another end and another result get that 409 too, and the end said again changes nothing. A call that was given up without an answer can be claimed again. An answer is stored with both names of its call, the Action's and the model's, whichever the client gave, and a call of another thread is no call of this one.
+
+- Code: `apps/core/src/api/entities_api/services/message_service.py::submit_tool_output`, `apps/core/src/api/entities_api/services/message_service.py::_answered_call`, `apps/core/src/api/entities_api/services/actions_service.py::answer_to`, `apps/core/src/api/entities_api/services/actions_service.py::_repeats_the_end`, `apps/core/src/api/entities_api/routers/messages_router.py::submit_tool_response`
+- Tests: `test_mysql_meetings.py`: `test_the_end_of_a_call_meets_a_second_claim`, `test_two_answers_to_one_call_meet`; `test_run_execution.py`: `test_a_call_keeps_its_first_answer`, `test_a_call_of_another_thread_is_no_call_of_this_one`, `test_a_call_that_nobody_answered_is_still_its_clients`, `test_a_completed_call_is_begun_again_by_nobody`, `test_each_call_has_an_answer_of_its_own`, `test_the_record_of_an_answered_call_keeps_its_end`, `test_what_the_engine_writes_is_not_a_clients`; `test_sdk.py`: `test_a_second_program_does_not_run_an_answered_call`
+- Closed gaps: GAP-257 (medium)
+- Mutants: M-RUN23-01 to M-RUN23-21
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -320,6 +329,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-243 | medium | INV-RUN-14 | A Run on a managed model records sampling settings that it never sends | Closed 2026-12-29: the values are sent to the managed models that take them (GPT-OSS and Qwen, from 0 to 1) and stay refused on the ones that set their own (Kimi and Ergo), whose Runs record none. | `test_run_execution.py::test_a_run_on_a_managed_model_records_no_sampling_that_no_call_sends`, `test_inference_accounting.py::test_a_managed_call_carries_the_runs_sampling_where_its_model_takes_it` |
 | GAP-244 | medium | INV-RUN-22 | A reply that was a JSON object was taken for a tool call and lost, and its Run failed | Closed 2026-12-29: both normalisers stop before a brace that opens a reply, and one reader holds the block until its closing brace. An object with a name and arguments stays a call, as does a block with both keys that cannot be read; anything else is the reply. The block goes on before it is whole where the matter is settled: at once where no string begins behind its brace, and after 2,000 characters where it has no `arguments` (the reply) or began as a call does (the call, piece by piece as before). | `test_run_completion.py::test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run`, `test_run_completion.py::test_a_call_written_bare_is_handed_to_the_tool`, `test_run_completion.py::test_a_call_that_was_meant_does_not_pass_for_the_reply`, `test_run_completion.py::test_a_long_answer_in_json_reaches_its_reader_before_it_is_whole`, `test_run_completion.py::test_the_local_models_route_hands_a_brace_back_as_the_reply` |
 | GAP-251 | low | INV-RUN-11 | The sandbox's log named a file whose upload failed | Closed 2026-12-30: the line has the session and the class of the failure. The reader of the stream still learns which file is missing (INV-SBX-13). | `test_sandbox.py::test_a_shell_names_every_file_that_it_does_not_return` |
+| GAP-257 | medium | INV-RUN-23, INV-SDK-04 | A second answer to one tool call was taken, and an answered call could be run again | Closed 2026-12-30: another answer, and a write that would take a call's end back, get 409; the same ones again change nothing. An answer is stored with both names of its call. The SDK repeats an answer once where no reply came, hands in nothing else where none comes again, and goes on where only the end could not be recorded. | `test_run_execution.py::test_a_call_keeps_its_first_answer`, `test_run_execution.py::test_each_call_has_an_answer_of_its_own`, `test_run_execution.py::test_the_record_of_an_answered_call_keeps_its_end`, `test_run_execution.py::test_a_completed_call_is_begun_again_by_nobody`, `test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer`, `test_sdk.py::test_where_no_reply_comes_again_the_program_is_told_and_not_the_model`, `test_mysql_meetings.py::test_two_answers_to_one_call_meet`, `test_mysql_meetings.py::test_the_end_of_a_call_meets_a_second_claim` |
 
 ## Required mutants
 
@@ -436,9 +446,30 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI17-08 | PI-17 | `apps/core/src/api/entities_api/clients/ollama_client.py` | A call keeps its arguments as the string the client sent, which Ollama's chat API refuses (GAP-51). | `test_an_ollama_model_gets_each_call_as_an_object_and_each_result_named`, `test_arguments_that_ollama_cannot_read_are_never_sent` |
 | M-PI17-09 | PI-17 | `apps/core/src/api/entities_api/clients/ollama_client.py` | A result reaches Ollama without the name of the tool whose call it answers (GAP-51). | `test_an_ollama_model_gets_each_call_as_an_object_and_each_result_named` |
 | M-PI17-10 | PI-17 | `apps/core/src/api/entities_api/clients/ollama_client.py` | Arguments that encode no JSON object are sent as `{}`, so the model's history shows a call it did not write (GAP-51). | `test_arguments_that_ollama_cannot_read_are_never_sent` |
+| M-RUN23-01 | INV-RUN-23 | `apps/core/src/api/entities_api/services/message_service.py` | Whoever answers second is told that its answer counts. | `test_a_call_keeps_its_first_answer[record]` |
+| M-RUN23-02 | INV-RUN-23 | `apps/core/src/api/entities_api/services/message_service.py` | The thread keeps both answers to one call. | `test_a_call_keeps_its_first_answer[both]` |
+| M-RUN23-03 | INV-RUN-23 | `apps/core/src/api/entities_api/services/message_service.py` | A client that never saw the reply to its answer is refused when it asks again. | `test_a_call_keeps_its_first_answer[both]` |
+| M-RUN23-04 | INV-RUN-23 | `apps/core/src/api/entities_api/routers/messages_router.py` | An answer said twice stands twice in the history that Runs are sent. | `test_a_call_keeps_its_first_answer[record]` |
+| M-RUN23-05 | INV-RUN-23 | `apps/core/src/api/entities_api/services/message_service.py` | An answer that named its call as the model did is not found again. | `test_a_call_keeps_its_first_answer[call]` |
+| M-RUN23-06 | INV-RUN-23 | `apps/core/src/api/entities_api/services/message_service.py` | Two calls of one reply, answered by their records alone, get each other's answers. | `test_each_call_has_an_answer_of_its_own` |
+| M-RUN23-07 | INV-RUN-23 | `apps/core/src/api/entities_api/services/message_service.py` | An answer that names the call's record alone finds no call. | `test_a_call_keeps_its_first_answer[record]` |
+| M-RUN23-08 | INV-RUN-23 | `apps/core/src/api/entities_api/services/message_service.py` | An answer that names the call as its model did finds no call. | `test_a_call_keeps_its_first_answer[call]` |
+| M-RUN23-09 | INV-RUN-23 | `apps/core/src/api/entities_api/services/message_service.py` | The answer to a new call is refused where the model used a name again. | `test_each_call_has_an_answer_of_its_own` |
+| M-RUN23-10 | INV-RUN-23 | `apps/core/src/api/entities_api/services/message_service.py` | Another customer's call is found, and with the right guess its answer is handed out. | `test_a_call_of_another_thread_is_no_call_of_this_one` |
+| M-RUN23-11 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | The answer to one call passes for the answer to every call of its thread. | `test_each_call_has_an_answer_of_its_own` |
+| M-RUN23-12 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | A second program takes an answered call back and replaces its result. | `test_the_record_of_an_answered_call_keeps_its_end[completed]` |
+| M-RUN23-13 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | The engine cannot say any more how a call of its own went. | `test_what_the_engine_writes_is_not_a_clients` |
+| M-RUN23-14 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | A call is claimed again after its answer, and its function runs twice. | `test_the_record_of_an_answered_call_keeps_its_end[failed]` |
+| M-RUN23-15 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | A program whose result was dropped is told that it was recorded. | `test_the_record_of_an_answered_call_keeps_its_end[completed]` |
+| M-RUN23-16 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | The second result takes the place of the first. | `test_the_record_of_an_answered_call_keeps_its_end[failed]` |
+| M-RUN23-17 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | A completed call is begun again. | `test_a_completed_call_is_begun_again_by_nobody` |
+| M-RUN23-18 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | A call whose client kept the result with the record is begun again. | `test_a_completed_call_is_begun_again_by_nobody` |
+| M-RUN23-19 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | A call whose program gave up can never be answered, and its Run waits for ever. | `test_a_call_that_nobody_answered_is_still_its_clients[failed]` |
+| M-RUN23-20 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | The record of a completed call never says when it was completed. | `test_the_record_of_an_answered_call_keeps_its_end[completed]` |
 | M-PI19-01 | PI-19 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | A coding Run's context goes through the legacy truncation, which leaves out the task first. | `test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges` |
 | M-RUN-45 | INV-RUN-01 | `apps/core/src/api/entities_api/services/erasure_state.py`, `apps/core/src/api/entities_api/services/runs_service.py` | A finished Run goes back to work beside one that is being admitted, so the thread has two active Runs. | `test_two_that_start_work_on_a_thread_meet[admission-return_to_work]` |
 | M-RUN13-10 | INV-RUN-13 | `apps/core/src/api/entities_api/routers/inference_router.py` | Two requests read the Run before either wrote its claim, and both execute it. | `test_two_requests_that_claim_one_run_at_once_get_it_once` |
+| M-RUN23-21 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | A claim that began before the call ended takes the end back. | `test_the_end_of_a_call_meets_a_second_claim` |
 | M-RUN08-01 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Each Run of a chat is told its own second, so none begins like the one before it (GAP-87). | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]`, `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-02 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Every model is told the hour alone, also where no host could serve anything again for it. | `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-03 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Ergo's worker, which has no such flag, goes on telling every Run its own second. | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]` |

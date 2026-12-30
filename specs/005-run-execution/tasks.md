@@ -478,3 +478,14 @@ invariants, 77 test functions and 210 required mutants for this context, and one
   session and the class of the failure; `app.py::log_level` takes nothing lower than INFO (001: INV-ARC-12,
   GAP-248). Proved by `test_a_shell_names_every_file_that_it_does_not_return` in `test_sandbox.py` and by
   `test_process_start.py`; M-RUN11-28 (013 tasks T059) [done 2026-12-30]
+
+## One answer to a call (2026-12-30)
+
+- [X] T099 MEDIUM [US11] GAP-257: Core stored every answer to a call of the client's own function
+  (`services/message_service.py::submit_tool_output`), and a second program could set an answered call back
+  to `processing`, run the function again and replace the result (`services/actions_service.py`). Done when:
+  the first answer stays, whoever comes second is told, and a call that was given up without an answer can
+  still be taken again, per FR-029. Verified: probe, and two programs at the same moment on a MySQL server.
+  [done 2026-12-30: INV-RUN-23; `test_run_execution.py`, `test_mysql_meetings.py`; M-RUN23-01 to M-RUN23-21,
+  the last one on MySQL. The write that completes a call now says when: the state had been compared with a
+  text that it never has. The SDK's half is 012: T027]

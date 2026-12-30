@@ -18,7 +18,7 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-22`, and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-23`, and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
@@ -35,7 +35,8 @@ FR-026). The same pass found behaviour that breaks these requirements or a rule.
 GAP-160 to GAP-169 are catalogued and closed since; the tasks are in [tasks.md](tasks.md), Phase 25.
 
 **Updated 2026-12-30**: what the log may hold of a run (story 10, FR-016) covers the names of a run's files
-and the lines of libraries as well (INV-RUN-11 restated, GAP-251 closed), against `dev` at 4607329a.
+and the lines of libraries as well (INV-RUN-11 restated, GAP-251 closed), against `dev` at 4607329a. A call of
+the client's own function has one answer (story 11, FR-029: INV-RUN-23 is new, GAP-257 closed).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -423,7 +424,8 @@ its side effect twice, and a call that stays without a result spoils the thread.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_execution_authority.py -k
 consumer_or_mcp` (INV-AUT-09 of [015](../015-execution-authority/spec.md): which calls are handed out
-at all) and `cd apps/core && python -m pytest tests/unit/test_tool_call_authority_gate.py`.
+at all), `python -m pytest test_run_execution.py -k "answer or begun_again"` there (INV-RUN-23), and
+`cd apps/core && python -m pytest tests/unit/test_tool_call_authority_gate.py`.
 
 **Acceptance Scenarios**:
 
@@ -435,6 +437,12 @@ at all) and `cd apps/core && python -m pytest tests/unit/test_tool_call_authorit
 3. **Given** a run that waits for a result, **When** its owner cancels it or the purge removes it,
    **Then** the thread's next run is sent the call with fixed words for its result, never a call alone
    (FR-022). Not met at e0e16e4 without the coding tool: T068.
+4. (since 2026-12-30) **Given** a call that has its answer, **When** a second program answers it with
+   other words, claims it or reports another end of it, **Then** it gets 409 with fixed words and nothing
+   changes; **When** the first program sends its answer once more, **Then** it gets the stored message
+   back and the thread holds the answer once (FR-029).
+5. (since 2026-12-30) **Given** a call that a program claimed and gave up without an answer, **When** a
+   program claims it again, **Then** it may, and its answer counts (FR-029).
 
 ### User Story 12 - A research task is handed to workers and their findings are checked (Priority: P2)
 
@@ -471,6 +479,9 @@ invariant of this context covers the story.
 
 ### Edge Cases
 
+- Two programs answer one call at the same moment, or one claims it while the other reports its end:
+  an answer takes the lock of its owner's row and a write of a call's record the lock of the Action, so
+  one is after the other and the later one is refused (`test_mysql_meetings.py`, on a MySQL server).
 - Concurrent admissions on one thread: admission locks the user row, the erasure receipt, then
   the thread before reading active runs, and a status write that makes a run active locks the
   same three before the run. SQLite ignores these locks, so the two meet on a MySQL server, at each
@@ -716,6 +727,15 @@ invariant of this context covers the story.
   MUST reach the client and the thread as written, unless it is a call written bare: an object with a
   name and arguments, or a block with both keys that cannot be read. A long reply without arguments
   MUST be handed on before it is whole (INV-RUN-22; GAP-244, found in local DEV on 2026-12-29).
+- **FR-029** (one answer to a call): A call of the client's own function MUST keep the answer that its
+  thread got first: the same answer again MUST add nothing and get the stored message back, and another
+  one MUST be refused with 409. Of a call that has its answer, or that is `completed`, an owner's write
+  of its Action MUST only be able to say how it ended, once: a claim (`processing`), another end and
+  another result are refused with 409, and the end said again changes nothing. A call that was given up
+  without an answer can be claimed again. An answer MUST be stored with both names of its call, the
+  Action's id and the id that the model gave it, whichever of them the client sent, and a call of another
+  thread is none of this one's. What the engine writes about its own calls is not held to this.
+  Invariant: INV-RUN-23 (GAP-257, closed 2026-12-30).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -731,12 +751,13 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 27 invariants of this context (22 aggregate, 5 process) are proved by at least
-  one test (132 test functions, some of them on a MySQL server); checked by
+- **SC-001**: All 28 invariants of this context (23 aggregate, 5 process) are proved by at least
+  one test (142 test functions, some of them on a MySQL server); checked by
   `test_registry.py`. PI-19 is partial: its proofs for coding runs pass and its proof for ordinary
   runs is the strict expected failure of GAP-53.
-- **SC-002**: All 295 required run mutants are killed; checked by
-  `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45 and M-RUN13-10.
+- **SC-002**: All 316 required run mutants are killed; checked by
+  `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45, M-RUN13-10 and
+  M-RUN23-21.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
   turn with no reply and no tool call completed the run) was found while the rule PI-13 was
@@ -770,7 +791,10 @@ Full model: [data-model.md](data-model.md).
   left every reply that was being written `in_progress`, and its thread refused the next run) was found by an
   independent reading and closed that day with INV-RUN-12, which is new; its regression tests and 5 required
   mutants guard it. GAP-251 (low: the sandbox's log named a file whose upload failed) was found when the
-  specifications were compared with the code, and closed on 2026-12-30 with INV-RUN-11 restated.
+  specifications were compared with the code, and closed on 2026-12-30 with INV-RUN-11 restated. GAP-257
+  (medium: a second answer to one call was taken, and an answered call could be run again) was found by
+  the same comparison and closed that day with INV-RUN-23, which is new; its regression tests and 21
+  required mutants guard it, one of them on a MySQL server.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).

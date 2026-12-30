@@ -1,4 +1,26 @@
 <!--
+Sync Impact Report (8.5.0)
+- Version change: 8.4.0 -> 8.5.0 (MINOR: principles III and V and the workflow section gain a requirement each;
+  nothing is weakened or removed). It takes effect when the pull request that carries it merges.
+- Why: on 2026-12-30 the maintainer asked for the small repairs that holding the specs against the code had left.
+  Two of them were faults that no principle judged: Core took a second answer to one call of a client's own
+  function, and the SDK sent one by itself (GAP-257); and the SDK wrote its log, conversations included, into the
+  program that used it (GAP-258). And a release was called done without a look at the headers that the running API
+  sends (001 T213).
+- Principles modified: III (a call of a client's own function keeps the answer that it got first, and whoever gives
+  another one is told so), V (the SDK leaves its log to the program that uses it, and its ordinary lines quote
+  nobody).
+- Section modified: Development workflow and repository boundaries (a release stands only where the API that it
+  started sends its security headers).
+- Invariants: INV-RUN-23, INV-SDK-04 and INV-SDK-05 are new; INV-ARC-12 is restated.
+- Sections unchanged: the other principles; Domain model and invariant catalogue; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
+  this file).
+- Dependent documents: the specs, plans, data models, contracts and tasks of 005 and 012, the data model of 003, a
+  line each in 009, 016 and 017, and the spec, plan, data model, quickstart, tasks and gap report of 001.
+-->
+
+<!--
 Sync Impact Report (8.4.0)
 - Version change: 8.3.0 -> 8.4.0 (MINOR: principles V and VII gain a requirement each; nothing is weakened or
   removed). It takes effect when the pull request that carries it merges.
@@ -856,12 +878,13 @@ transaction that writes it. Status and its timestamps move together; terminal st
 reused); server-owned fields (ids, owners, clocks, usage, reserved metadata) are never writable by
 clients; every accepted change is persisted, and a change that cannot be persisted is rejected
 rather than acknowledged; a field that a request accepts is applied or refused, never silently
-dropped. Rationale: these rules are what clients, workers and reconcilers rely
+dropped; a call of a client's own function keeps the answer that it got first, and whoever gives another
+one is told so. Rationale: these rules are what clients, workers and reconcilers rely
 on when they act concurrently.
-Invariants: INV-RUN-01 to 07, INV-RUN-10, INV-RUN-14, INV-RUN-15, INV-RUN-18, INV-CNV-06, INV-CNV-08,
+Invariants: INV-RUN-01 to 07, INV-RUN-10, INV-RUN-14, INV-RUN-15, INV-RUN-18, INV-RUN-23, INV-CNV-06, INV-CNV-08,
 INV-CNV-11, INV-CNV-13, INV-AGT-02 to 07, INV-IAM-06, INV-IAM-09, INV-TRN-02, INV-TRN-06, INV-TRN-10,
 INV-TRN-11, INV-LED-01 to 04, INV-LED-07, INV-AUT-03, INV-AUT-14, INV-ARC-13, INV-COD-08, INV-INF-11,
-INV-INF-22, INV-KNW-21, INV-TOL-12, PI-08, PI-13, PI-22.
+INV-INF-22, INV-KNW-21, INV-TOL-12, INV-SDK-04, PI-08, PI-13, PI-22.
 
 ### IV. Evidence is append-only and verifiable
 
@@ -896,7 +919,8 @@ origin. An image that the repository builds accepts no login or key that its ope
 configure. Access that is taken away is recorded in the transaction that takes it away, and whatever
 holds it is told again until it confirms that it dropped it. The keys that protect what is stored can be
 replaced without losing any of it. What a Run says, runs or searches for is in no log line, at any level
-that an operator can choose. Where a deployment gives its services identities of a cloud, a container gets
+that an operator can choose. The SDK leaves its log to the program that uses it: it prints nothing, chooses
+neither the level nor the place of its lines, and quotes nobody in a line of ordinary work. Where a deployment gives its services identities of a cloud, a container gets
 the rights of its own work alone, for a short time and from the host, and no container reaches the
 cloud's metadata service. An owner lets the platform into their own account of a cloud with a role that
 the platform is given for that owner alone, that only reads, for minutes at a time and until they take
@@ -905,7 +929,7 @@ secret is still a leak, and so is a secret that outlives the decision to withdra
 Invariants: INV-IAM-01, INV-IAM-03, INV-IAM-10, INV-IAM-12, INV-INF-04, INV-INF-06, INV-INF-07,
 INV-INF-10, INV-INF-27, INV-INF-29 to 31, INV-KNW-08 to 10, INV-KNW-18, INV-RUN-11, INV-RUN-17,
 INV-TOL-06, INV-TOL-14, INV-TOL-18, INV-TOL-19, INV-ARC-03, INV-ARC-06, INV-ARC-10, INV-ARC-12,
-INV-DST-01 to 03, INV-SDK-01, INV-AUT-07, INV-AUT-18, INV-COD-23, INV-COD-29, INV-COD-30, INV-COD-59,
+INV-DST-01 to 03, INV-SDK-01, INV-SDK-05, INV-AUT-07, INV-AUT-18, INV-COD-23, INV-COD-29, INV-COD-30, INV-COD-59,
 INV-WLD-01 to 04, PI-09, PI-10.
 
 ### VI. Outbound access is policy-gated
@@ -1155,7 +1179,8 @@ INV-SBX-16, INV-SBX-19, INV-SBX-20, INV-COD-06, INV-COD-33, INV-COD-45, INV-GWY-
   (its hosts, its settings, what it exposed) are not recorded in this repository. The checks that find the
   files are those of INV-ARC-05 to INV-ARC-08, INV-SBX-11, INV-SBX-20, INV-GWY-06 and INV-WLD-07.
 - A release learns from the new image which migration it expects before anything changes, so an image names
-  it without a setting, a database or a network (INV-ARC-11). Where a deployment uses workload identities, a
+  it without a setting, a database or a network (INV-ARC-11). A release stands only where the API that it has
+  started sends its security headers (INV-ARC-10). Where a deployment uses workload identities, a
   release stands only when the host's own checks pass (INV-WLD-06).
 - An upgrade of the web framework keeps what Core does for its callers, whatever the new version does by
   itself, and Core's package asks for the versions that its images install (INV-ARC-09).
@@ -1179,4 +1204,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 8.4.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-30
+**Version**: 8.5.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-30

@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 291 | 1 | 0 | 292 |
+| aggregate | 294 | 1 | 0 | 295 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 13 | 0 | 0 | 13 |
-| **all** | 325 | 2 | 0 | 327 |
+| **all** | 328 | 2 | 0 | 330 |
 
-1778 test functions prove them, 227 gaps are registered (3 open, 224 closed) and 3909 mutants are required to be killed.
+1796 test functions prove them, 230 gaps are registered (3 open, 227 closed) and 3963 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -620,6 +620,15 @@ A reply that opens with a brace reaches its reader and its thread as the model w
 - Tests: `test_run_completion.py`: `test_a_call_that_was_meant_does_not_pass_for_the_reply`, `test_a_call_written_bare_is_handed_to_the_tool`, `test_a_long_answer_in_json_reaches_its_reader_before_it_is_whole`, `test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run`, `test_the_local_models_route_hands_a_brace_back_as_the_reply`
 - Closed gaps: GAP-244 (medium)
 - Mutants: M-RUN22-01 to M-RUN22-10
+
+### INV-RUN-23: aggregate Run, enforced
+
+A call of the client's own function keeps the answer that its thread got first. The same answer again adds nothing and gets the stored message back; another one gets 409 with fixed words. Of a call that has its answer, or that ended as completed, an owner's write can only say how it ended, once: a claim, another end and another result get that 409 too, and the end said again changes nothing. A call that was given up without an answer can be claimed again. An answer is stored with both names of its call, the Action's and the model's, whichever the client gave, and a call of another thread is no call of this one.
+
+- Code: `apps/core/src/api/entities_api/services/message_service.py::submit_tool_output`, `apps/core/src/api/entities_api/services/message_service.py::_answered_call`, `apps/core/src/api/entities_api/services/actions_service.py::answer_to`, `apps/core/src/api/entities_api/services/actions_service.py::_repeats_the_end`, `apps/core/src/api/entities_api/routers/messages_router.py::submit_tool_response`
+- Tests: `test_mysql_meetings.py`: `test_the_end_of_a_call_meets_a_second_claim`, `test_two_answers_to_one_call_meet`; `test_run_execution.py`: `test_a_call_keeps_its_first_answer`, `test_a_call_of_another_thread_is_no_call_of_this_one`, `test_a_call_that_nobody_answered_is_still_its_clients`, `test_a_completed_call_is_begun_again_by_nobody`, `test_each_call_has_an_answer_of_its_own`, `test_the_record_of_an_answered_call_keeps_its_end`, `test_what_the_engine_writes_is_not_a_clients`; `test_sdk.py`: `test_a_second_program_does_not_run_an_answered_call`
+- Closed gaps: GAP-257 (medium)
+- Mutants: M-RUN23-01 to M-RUN23-21
 
 ## Execution ledger (`ledger`)
 
@@ -1559,7 +1568,7 @@ A runtime that the platform package brings up on Linux can store files: the shar
 
 Spec: [`012-client-sdk`](../../../specs/012-client-sdk/spec.md).
 
-Aggregates: RunMonitor, CommandLineClient, PublishedPackage, EventStream.
+Aggregates: RunMonitor, CommandLineClient, PublishedPackage, EventStream, RunsClient.
 
 ### PI-11: process across runs, sdk, enforced
 
@@ -1595,6 +1604,24 @@ What a model writes is not a platform event. The SDK makes a status, a file or a
 - Code: `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py::SynchronousInferenceStream`, `apps/core/src/api/entities_api/routers/inference_router.py::_frame_chunk`
 - Tests: `test_sdk.py`: `test_a_frame_of_cores_own_arrives_as_its_event`, `test_reply_text_that_looks_like_an_event_stays_text`
 - Mutants: M-SDK03-01 to M-SDK03-03
+
+### INV-SDK-04: aggregate RunsClient, enforced
+
+A function that the SDK runs for a call gives Core one answer: what it returned, or its error where it failed. Where no reply of Core's came to the answer, the same one is sent once more; where none comes again, the program is told and nothing else is handed in, since Core may have the answer. Where the end of the call could not be recorded, the Run goes on with the answer. A call that another program has answered is not run, and the caller is told. An answer that the program hands in by itself is the answer of the call that it names.
+
+- Code: `packages/sdk/src/projectdavid/clients/runs.py::execute_pending_action`, `packages/sdk/src/projectdavid/clients/runs.py::execute_delegated_action`, `packages/sdk/src/projectdavid/clients/runs.py::poll_and_execute_action`, `packages/sdk/src/projectdavid/clients/runs.py::watch_run_events`, `packages/sdk/src/projectdavid/clients/runs.py::_hand_in`, `packages/sdk/src/projectdavid/clients/runs.py::_record_end`, `packages/sdk/src/projectdavid/entity.py::submit_function_call_output`
+- Tests: `test_sdk.py`: `test_a_call_that_the_sdk_runs_has_one_answer`, `test_a_function_that_failed_is_answered_with_its_error`, `test_a_second_program_does_not_run_an_answered_call`, `test_an_answer_handed_in_by_the_program_itself_is_its_calls`, `test_an_answer_that_is_refused_is_followed_by_the_reason`, `test_where_no_reply_comes_again_the_program_is_told_and_not_the_model`
+- Closed gaps: GAP-257 (medium), GAP-259 (low)
+- Mutants: M-SDK04-01 to M-SDK04-14
+
+### INV-SDK-05: aggregate PublishedPackage, enforced
+
+The log of the SDK is the program's that uses it. The SDK prints nothing, and no logger of the SDK or of the shared package has a handler or a level of its own: a line goes to Python's logging under its module's name, `projectdavid.…`, and the program decides which lines it keeps and where. A line of ordinary work (INFO) says what was done and for which id; it quotes no message, no system message, no argument of a call, no page and no search. Writing a line about an error does not replace that error by another. The command-line client is such a program: it shows the SDK's warnings on standard error, and every line with `--verbose`.
+
+- Code: `packages/sdk/src/projectdavid/clients/base_client.py::logging_utility`, `packages/sdk/src/projectdavid/clients/messages_client.py::MessagesClient`, `packages/sdk/src/projectdavid/clients/tools.py::ToolsClient`, `packages/sdk/src/projectdavid/utils/monitor_launcher.py::MonitorLauncher`, `packages/sdk/src/projectdavid/cli/code.py::_show_log`, `packages/common/src/projectdavid_common/utilities/logging_service.py::LoggingUtility`
+- Tests: `test_sdk.py`: `test_an_ordinary_line_of_the_sdk_quotes_nobody`, `test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked`, `test_the_sdk_leaves_the_log_to_the_program_that_uses_it`
+- Closed gaps: GAP-258 (medium)
+- Mutants: M-SDK05-01 to M-SDK05-17
 
 ## Execution sandbox (Code Interpreter and computer shell isolation) (`sandbox`)
 
@@ -2915,12 +2942,12 @@ The API image names the migration that it expects, one head, without a setting, 
 
 ### INV-ARC-12: architecture, enforced
 
-The API's log is set up once, by the program that starts: no module that it imports configures logging, since the first to do so wins and the program's own set-up then changes nothing. The operator's LOG_LEVEL decides the level, never below INFO (INV-RUN-11), and an empty or unknown one is INFO rather than an API that does not start.
+The API's log is set up once, by the program that starts: no module that it imports configures logging, since the first to do so wins and the program's own set-up then changes nothing, and no logger of Core, of its shared packages or of the SDK has a handler or a level of its own, which would write its lines whatever the operator asked for. The operator's LOG_LEVEL decides the level, never below INFO (INV-RUN-11), and an empty or unknown one is INFO rather than an API that does not start.
 
-- Code: `apps/core/src/api/entities_api/app.py::log_level`
+- Code: `apps/core/src/api/entities_api/app.py::log_level`, `packages/services/src/projectdavid_services/services/file_service.py::logging_utility`
 - Tests: `test_process_start.py`: `test_a_level_that_is_none_or_too_low_is_info`, `test_the_api_alone_sets_up_its_log_as_the_operator_asks`
-- Closed gaps: GAP-248 (low)
-- Mutants: M-ARC12-01 to M-ARC12-04
+- Closed gaps: GAP-248 (low), GAP-258 (medium)
+- Mutants: M-ARC12-01 to M-ARC12-06
 
 ### INV-ARC-13: architecture, enforced
 
@@ -2941,4 +2968,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
-The 224 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 227 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

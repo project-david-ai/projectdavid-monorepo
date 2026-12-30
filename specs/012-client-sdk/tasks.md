@@ -108,3 +108,33 @@ are proposals that are not registered yet.
   (020: T006) and `as_attachment` of a signed link (008: FR-021); no status added, so PI-11 is unchanged; their tests
   are the package's own (`tests/unit/test_threads_client.py`, `tests/unit/test_memories_client.py` and
   `tests/unit/test_files_client_signed_url.py`) [done 2026-12-30]
+
+## Phase 13: One answer to a call (2026-12-30)
+
+- [X] T027 MEDIUM [US4] The helpers that run an application's function (`clients/runs.py`) took a lost reply for a
+  failed function: where Core's reply to the answer, or to the write of the call's end, did not come, they handed in
+  an error as a second answer. They send the same answer once more now, and go on where only the end could not be
+  recorded. Where no reply comes the second time either, they tell the program and hand in nothing else, and what a
+  proxy says when it got no reply of Core's (502, 503, 504) is taken for just that. A call that has its answer is not
+  run (Core refuses the claim, 005: T099). INV-SDK-04, FR-005, GAP-257; `tests/invariants/test_sdk.py`, which runs them
+  against Core's own routes, M-SDK04-01 to -11 [done 2026-12-30]
+
+## Phase 14: The log is the program's (2026-12-30)
+
+- [X] T028 MEDIUM [US5] Take the SDK (25 modules) and the file service off the shared package's `LoggingUtility`, which
+  wrote every line to the standard error of the program that used the SDK and each error to its standard output as
+  well, and which raised a `TypeError` where an error's text held a percent sign. Each module has the standard logger
+  of its own name; the INFO lines that quoted a conversation, a system message, a page or a search no longer do, and
+  the monitor's line on a waiting call names the call instead of `None`; the helper stays for the releases of the SDK
+  that import it, as the standard logger. The command-line client sets up its own log. INV-SDK-05, FR-006, GAP-258
+  (001: T231); `tests/invariants/test_sdk.py`, M-SDK05-01 to -17; the package's README says how to see the log [done
+  2026-12-30]
+
+## Phase 15: Two older ways to answer that never did (2026-12-30)
+
+- [X] T029 LOW [US4] Found while the repairs of T027 were read once more: `RunsClient.watch_run_events` gave its parser
+  the event stream line by line, without the line ends that tell it where an event is over, so it never saw a call and
+  never ran the function; `Entity.submit_function_call_output` failed on its first use and later handed in the
+  Assistant's id as the answer. The first one executes the call that it hears of as `execute_delegated_action` does, in
+  the thread that called it, so that an error reaches the program; the second one names its arguments. INV-SDK-04,
+  GAP-259 (001: T232); `tests/invariants/test_sdk.py`, M-SDK04-12 to -14 [done 2026-12-30]
