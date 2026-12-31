@@ -523,7 +523,8 @@ invariants, 77 test functions and 210 required mutants for this context, and one
   deletion goes with the next pass; the thread that only the run leads to goes before the run is empty; and
   a hold is looked for under the lock of the run's row [done 2026-12-31: `conversation_cleanup.py`,
   `run_metadata_policy.py::reject_deleted_conversation`, `actions_service.py`; `test_evidence_retention.py`,
-  `test_run_record_locks.py`, M-RUN24-25 to M-RUN24-34] (001: T240)
+  `test_run_record_locks.py`, and on MySQL, where the end of a call by its client meets the deletion and the
+  engine's own end of it, `test_mysql_meetings.py`; M-RUN24-25 to M-RUN24-35] (001: T240)
 
 **Checkpoint (2026-12-31)**: INV-RUN-24 is new and GAP-260 is closed. The context's 29 invariants are proved by
-165 test functions, and its 355 mutants are killed; GAP-53 stays open by decision. No table changed.
+166 test functions, and its 356 mutants are killed; GAP-53 stays open by decision. No table changed.

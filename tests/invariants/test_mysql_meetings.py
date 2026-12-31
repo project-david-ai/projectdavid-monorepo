@@ -403,6 +403,20 @@ def test_the_deletion_of_a_thread_meets_the_cancel_of_its_run(scene, meeting):
     meeting(deletion(scene, scene.thread), scene.cancels)
 
 
+@pytest.mark.invariant("INV-RUN-24", "PI-22")
+@pytest.mark.parametrize("other", ["the engine ends it too", "its conversation goes"])
+def test_the_end_of_a_call_by_its_client_meets(scene, meeting, other):
+    """The client looks whether the conversation is still there, and then writes."""
+    scene.opens()
+    action = scene.begins()
+    meeting(
+        lambda: scene.client_answers(action),
+        WRITERS["its conversation is deleted"](scene)
+        if other == "its conversation goes"
+        else lambda: scene.writes("update_action_status", action, "completed"),
+    )
+
+
 # --- what goes on its own ----------------------------------------------------------------------------------
 
 

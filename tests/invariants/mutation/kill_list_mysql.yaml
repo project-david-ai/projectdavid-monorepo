@@ -446,6 +446,16 @@ mutants:
     tests: ["test_mysql_meetings.py::test_the_end_of_a_call_meets_a_second_claim"]
     rationale: "A claim that began before the call ended takes the end back."
 
+  # ---------------------------------------------------------------- INV-RUN-24
+  - id: M-RUN24-35
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "        reject_deleted_conversation(run.with_for_update().one())\n"
+        replace: "        reject_deleted_conversation(run.one())\n"
+    tests: ["test_mysql_meetings.py::test_the_end_of_a_call_by_its_client_meets"]
+    rationale: "What a client answers while its conversation is being deleted stays in the Run."
+
   # ---------------------------------------------------------------- INV-LED-09
   - id: M-LED-74
     invariant: INV-LED-09

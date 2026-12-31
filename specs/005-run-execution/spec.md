@@ -812,7 +812,7 @@ Full model: [data-model.md](data-model.md).
   one test (159 test functions, some of them on a MySQL server); checked by
   `test_registry.py`. PI-19 is partial: its proofs for coding runs pass and its proof for ordinary
   runs is the strict expected failure of GAP-53.
-- **SC-002**: All 355 required run mutants are killed; checked by
+- **SC-002**: All 356 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45, M-RUN13-10 and
   M-RUN23-21.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected

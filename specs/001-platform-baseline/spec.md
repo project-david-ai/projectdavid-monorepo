@@ -493,7 +493,7 @@ Full model: [data-model.md](data-model.md).
 
 - **SC-001**: 100% of catalogued invariants (335) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (4168, 49 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (4169, 49 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
 - **SC-003**: Every registered gap (238) is either open, and then encoded as a strict expected
   failure or documented, or closed (235), and then guarded by its regression tests and at least one

@@ -149,7 +149,9 @@ records and the Runs of deleted conversations) 365 days after they were made. No
 pass after the update deletes all that is older. To see it first, set `DRY_RUN=true` in `.env` for the update: every
 purge then only says in the API's log what it would delete (`docker logs fastapi_cosmic_catalyst | grep DRY_RUN`).
 Keep a Run that you need for longer with a hold ("What goes after a year" in Core's
-`docs/execution-ledger-anchors.md`), then take the line out and start the stack again. What proves that nobody
+`docs/execution-ledger-anchors.md`), then take the line out and start the stack again. If you anchored the whole
+ledger before (`anchor_execution_ledger.py --once --all`), do it once more before you take the line out, or the
+command that checks the ledger reports as missing what went by itself. What proves that nobody
 changed these records is kept in a volume of its own, `ledger_anchors`, which an existing install gets at the next
 `pdavid --mode up`; an API image of an earlier release that you pin leaves it empty and writes these lines to its
 log. Jaeger forgets a trace after three days.

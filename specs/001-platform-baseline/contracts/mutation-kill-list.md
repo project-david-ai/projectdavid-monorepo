@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 4168 mutants. The 2004 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 4169 mutants. The 2004 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1300,6 +1300,7 @@ The list has 4168 mutants. The 2004 of the context `coding` stand in [lists of i
 | M-KNW04-01 | INV-KNW-04 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | A search shows points that no committed upload recorded. | `test_search_shows_published_and_legacy_points_and_no_orphan` |
 | M-KNW19-07 | INV-KNW-19 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | A search shows raw points that are suspended. | `test_each_pause_resumes_on_its_own_and_counts_once` |
 | M-RUN23-21 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | A claim that began before the call ended takes the end back. | `test_the_end_of_a_call_meets_a_second_claim` |
+| M-RUN24-35 | INV-RUN-24 | `apps/core/src/api/entities_api/services/actions_service.py` | What a client answers while its conversation is being deleted stays in the Run. | `test_the_end_of_a_call_by_its_client_meets` |
 | M-LED-74 | INV-LED-09 | `apps/core/src/api/entities_api/services/evidence_retention.py` | The deletion of an account and the purge of its old Runs end each other. | `test_a_deletion_meets_what_goes_on_its_own[expire_evidence]` |
 | M-TOL06-01 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The log holds the words of every web search. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-02 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The HTTP library writes the whole address of each search, with its words, into the log. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |

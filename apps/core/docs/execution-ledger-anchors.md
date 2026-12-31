@@ -99,8 +99,9 @@ the next pass then deletes what is due.
   cannot tell erasure from deletion: read its report next to the erasure receipts.
 - An anchor of version 1 says only when it was published. Where `--once --all` anchored old epochs with
   an earlier release, each of them is reported as `epoch_missing` once its evidence has gone, for a year
-  after that command. Run it once with this release before the first pass deletes them, and the newer
-  anchors count.
+  after that command. To avoid that, set `DRY_RUN=true` in `.env` before the update, because the first pass
+  begins as soon as the API starts. Run `--once --all` again with the new release, whose anchors count, then
+  take the setting out and start the stack again.
 - An epoch that a hold should have kept past its period counts as expired when somebody deletes it
   after all. Compare the open holds with what is there.
 - The product does not protect the anchors; see "Keeping the anchors".

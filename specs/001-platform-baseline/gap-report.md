@@ -128,7 +128,7 @@ and INV-LED-06 restated, GAP-260 to GAP-264 registered and closed; amendment 8.6
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 4168 required mutants is killed by the suite. The
+enforced in code, and each of its 4169 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -4676,7 +4676,7 @@ still answered with parts of it.
   Run's metadata says when it was emptied, and no client writes that (INV-RUN-24).
 - **Proof**: `test_evidence_retention.py` deletes conversations through Core's own route and reads what is left; two test
   functions of `test_mysql_meetings.py` let a deletion meet what works on the same rows on a MySQL server.
-- **Guard**: M-RUN24-01 to M-RUN24-24.
+- **Guard**: M-RUN24-01 to M-RUN24-35.
 
 ### GAP-261: no evidence ever went, and nobody could hold any (medium, closed)
 
