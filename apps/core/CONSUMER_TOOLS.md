@@ -210,48 +210,53 @@ this execution ordering.
 ## Result submission and action status
 
 `ToolCallRequestEvent.execute()` delegates to
-`RunsClient.execute_pending_action()`. On the normal path, the helper performs:
+`RunsClient.execute_pending_action()`, which does this:
 
 ```python
-actions_client.update_action(action_id, status="processing")
-result_content = tool_executor(tool_name, streamed_args)
+actions_client.update_action(action_id, status="processing")  # the claim
 
-if not isinstance(result_content, str):
-    result_content = json.dumps(result_content)
+try:
+    content = tool_executor(tool_name, streamed_args)
+    if not isinstance(content, str):
+        content = json.dumps(content)
+    ended = "completed"
+except Exception as e:
+    content = json.dumps({"error": f"Error for '{tool_name}': {e}"})
+    ended = "failed"
 
-self._hand_in(  # messages_client.submit_tool_output(), once more where no reply came
-    messages_client,
+messages_client.submit_tool_output(
     thread_id=thread_id,
     tool_id=action_id,
     tool_call_id=tool_call_id,
-    content=result_content,
+    content=content,
     role="tool",
     assistant_id=assistant_id,
 )
-self._record_end(actions_client, action_id, StatusEnum.completed.value)
+actions_client.update_action(action_id, status=ended)
 return True
 ```
 
-The exception path attempts to submit a JSON error result, marks the Action
-`failed`, and also returns `True`. Therefore:
+A handler that raises is answered with a JSON error result, and the helper returns
+`True` as well. Therefore:
 
 > `event.executed == True` means the SDK helper reported the action handled,
 > including a submitted error result. It does not mean the tool succeeded.
 
-The flag is set after the submission and the status call return. The broad
-exception handler covers the claim (`processing`), the tool's execution, and the
-submission. If recovery itself raises, the exception propagates and the event is
-not marked executed by that call.
+The flag is set after these steps. If the helper raises, the exception propagates and
+the event is not marked executed by that call. Around the steps it does more:
 
-A reply that gets lost on the way is no failure of the tool. Where no reply came to
-the submission, or a proxy in front of Core answered 502, 503 or 504, the helper sends
-the same result once more, and Core keeps it once. Where none comes again, the helper
-raises an `httpx.TransportError` that names the Action, and submits nothing else: Core
-may have the result, so the tool must not be reported as failed. `execute()` can be
-called again then. Where Core has the result, it refuses the claim, and the tool is not
-run; where it has none, the tool runs again.
-Where the final status could not be recorded, the helper logs a warning and the
-event counts as handled: Core has the result, and the Run goes on with it.
+| What happens | What the helper does |
+| --- | --- |
+| Core refuses the claim, with 409 where the call has its result | Raises. The handler does not run, and nothing is submitted. |
+| Core refuses the result, for example one that is too long | Submits a JSON error result with the reason, so that the model knows and the Run goes on. The Action ends as `failed`. |
+| Core refuses the result with 409, because the call has another one | Raises. The first result counts. |
+| No reply comes to the claim or to the result, or a proxy in front of Core answers 502, 503 or 504 | Sends the same request once more, which changes nothing where Core has it already. Where no reply comes again, raises an `httpx.TransportError` that names the Action and submits nothing else: Core may have the result, so the tool must not be reported as failed. |
+| The final status cannot be recorded | Logs a warning. The event counts as handled: Core has the result, and the Run goes on with it. |
+
+After such an `httpx.TransportError` call `execute()` again. The `RunsClient` has kept a
+result that nobody confirmed and submits it again; the handler does not run a second
+time. A program that was started again in between has no such copy: Core refuses its
+claim where it has the result, and the handler runs once more where it has none.
 
 ### One result for a call
 
@@ -263,6 +268,7 @@ application runs in several copies, or sends a request again:
 | `POST /v1/messages/tools` with the same content | 200 with the stored message; the thread holds it once. |
 | `POST /v1/messages/tools` with other content | 409; the thread keeps the first. |
 | `PUT /v1/actions/{action_id}` with `processing` or another status that is not an end | 409, so the tool is not run a second time. |
+| `GET /v1/actions/pending/{run_id}` and `GET /v1/runs/{run_id}/events` | They do not name the call, even while its Action stands on `pending` because the program recorded no end. |
 | `PUT /v1/actions/{action_id}` with `completed` or `failed`, the first time | 200; the end is recorded. |
 | The same end again, without a result or with the stored one | 200; nothing changes. |
 | Another end, or another result | 409. |
@@ -401,7 +407,7 @@ described here does not invoke them:
 
 | Helper | Mechanism |
 | --- | --- |
-| `poll_and_execute_action()` | Polls the Run for `pending_action` and obtains pending Actions. |
+| `poll_and_execute_action()` | Polls the Run for `pending_action` and executes the first pending Action that no other program has answered. |
 | `watch_run_events()` | Listens to `/v1/runs/{run_id}/events` for `action_required`, and executes the first call that it names as `execute_delegated_action()` does. |
 | `execute_delegated_action()` | Executes intercepted delegated work using the supplied origin identifiers. |
 

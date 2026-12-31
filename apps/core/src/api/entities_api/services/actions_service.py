@@ -417,9 +417,7 @@ class ActionService:
     def get_pending_actions(
         self, run_id=None, *, user_id: Optional[str] = None
     ) -> List[Dict[str, Any]]:
-        """
-        Retrieves pending actions using the Action ORM model directly.
-        """
+        """The calls that wait for their client: open, and without an answer."""
         with SessionLocal() as db:
             if user_id is not None:
                 self._assert_run_owner(db, run_id, user_id)
@@ -439,7 +437,8 @@ class ActionService:
 
             # A coding call is never a client's to run, not even one that waits for its
             # owner's decision (approve mode, INV-COD-27), nor a call outside the session
-            # (INV-COD-50) or an explore call (T081).
+            # (INV-COD-50) or an explore call (T081). A client that hands in an answer and says
+            # no more leaves its call open: it is answered all the same (INV-RUN-23).
             actions = [
                 action
                 for action in query.all()
@@ -447,6 +446,7 @@ class ActionService:
                 if not coding_outside.is_outside_call(action, action.run)
                 if not _is_engine_call(action, action.run)
                 if not coding_explore.is_explore_call(action, action.run)
+                if answer_to(db, action) is None
             ]
 
             # 3. Convert to Dictionary
