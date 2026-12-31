@@ -21,6 +21,7 @@ from src.api.entities_api.clients.vector_storage_bridge import (
 from src.api.entities_api.dependencies import get_api_key, get_db
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import VectorStore, VectorStoreFile
+from src.api.entities_api.services import deletion_journal
 from src.api.entities_api.services.erasure_state import require_mutable_user
 from src.api.entities_api.services.ingestion.association_reconciliation import (
     detach_association,
@@ -404,6 +405,7 @@ def delete_vector_store(
             raise HTTPException(status_code=404, detail="Vector store not found.")
         # Irreversible intent is durable BEFORE any external delete request.
         db.commit()
+        deletion_journal.stands()
         if permanent:
             _storage_call(
                 finish_store_deletion,
@@ -543,6 +545,7 @@ def delete_file(
             # failure to the caller, and let a later retry finish legacy work.
             if raw_ids:
                 db.commit()
+                deletion_journal.stands()
             raise
         try:
             service.delete_vector_store_file_by_path(

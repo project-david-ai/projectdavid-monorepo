@@ -441,8 +441,8 @@ write that loses the engine's keys is T020 of [006](../006-execution-ledger/task
   orders and reads no error, per FR-027. [done 2026-12-27: INV-RUN-21, `test_run_execution.py`, M-RUN-50,
   M-RUN-51]
 
-**Checkpoint (2026-12-26)**: nothing of this phase is built. The catalogue has 17 invariants, 77 test
-functions and 210 required mutants for this context, and one open gap (GAP-53).
+**Checkpoint (2026-12-27)**: the phase is built. When it was written, on 2026-12-26, the catalogue had 17
+invariants, 77 test functions and 210 required mutants for this context, and one open gap (GAP-53).
 
 ## A managed Run's sampling values (2026-12-29)
 
@@ -469,3 +469,62 @@ functions and 210 required mutants for this context, and one open gap (GAP-53).
   until it shows what it is; INV-RUN-22, `test_run_completion.py`, `test_opening_brace_normalizer.py`,
   M-RUN22-01 to M-RUN22-10. Local DEV with a stand-in model: before, 1 of 9 checks passed; with the
   change, 9 of 9. No live model was asked]
+
+## The log, compared with the code again (2026-12-30)
+
+- [X] T098 LOW [US10] GAP-251: the sandbox's log named a file whose upload failed and gave the failure's own
+  words, and nothing said that the API's log has no level below INFO, where libraries write requests and
+  answers. INV-RUN-11 and FR-016 say both now. `apps/core/src/api/sandbox/services/shell_session.py` writes the
+  session and the class of the failure; `app.py::log_level` takes nothing lower than INFO (001: INV-ARC-12,
+  GAP-248). Proved by `test_a_shell_names_every_file_that_it_does_not_return` in `test_sandbox.py` and by
+  `test_process_start.py`; M-RUN11-28 (013 tasks T059) [done 2026-12-30]
+
+## One answer to a call (2026-12-30)
+
+- [X] T099 MEDIUM [US11] GAP-257: Core stored every answer to a call of the client's own function
+  (`services/message_service.py::submit_tool_output`), and a second program could set an answered call back
+  to `processing`, run the function again and replace the result (`services/actions_service.py`). Done when:
+  the first answer stays, whoever comes second is told, and a call that was given up without an answer can
+  still be taken again, per FR-029. Verified: probe, and two programs at the same moment on a MySQL server.
+  [done 2026-12-30: INV-RUN-23; `test_run_execution.py`, `test_mysql_meetings.py`; M-RUN23-01 to M-RUN23-21,
+  the last one on MySQL. The write that completes a call now says when: the state had been compared with a
+  text that it never has. The SDK's half is 012: T027]
+
+## What a run on Kimi is served (2026-12-30)
+
+- [X] T100 MEDIUM [US8] GAP-175: a run's requests to Kimi named a cache point behind the instructions
+  (`orchestration/workers/bedrock/bedrock_kimi.py`), so its host kept those alone and each call paid in full for
+  the whole history. Done when: a call of a run on Kimi, and the next run of a chat, begin with all that the one
+  before was sent and ask the host for nothing less, per FR-013. Verified: 20 calls to both models (016 research O52),
+  which decided 007: T040. [done 2026-12-30: INV-RUN-08 restated; `test_prompt_cache.py`; M-RUN08-21 to M-RUN08-23]
+
+## An answered call does not wait (2026-12-31)
+
+- [X] T121 MEDIUM [US11] A client that handed in its answer and recorded no end left its call among those that wait
+  (`services/actions_service.py::get_pending_actions`). Since T099 Core refuses the claim of such a call, so a program
+  that asked for the waiting calls was given it again and again, was refused each time, and never came to the next call
+  of the run. Done when: a call that has its answer is not handed out, per FR-029. Verified: probe with the SDK's helpers;
+  nothing of it was released. [done 2026-12-31: INV-RUN-23 restated; `test_sdk.py`, over Core's own routes; M-RUN23-22.
+  The SDK's half is 012: T041]
+
+## A deleted conversation leaves its runs (2026-12-31)
+
+- [X] T101 MEDIUM [US13] GAP-260: the deletion of a thread took its messages, its workspace and its git link,
+  and left in its runs the instructions, the metadata and the definitions of the tools, and in their Actions
+  what each tool was asked and what it answered. Done when: all of it goes with the conversation, also from
+  the runs that worked for it, and what a run was stays, per FR-030. Verified: probe over the routes. [done
+  2026-12-31: `services/conversation_cleanup.py`, `threads_service.py::delete_thread`, pass 4 of
+  `purge_orphaned_threads.py`; INV-RUN-24, `test_evidence_retention.py`, M-RUN24-01 to M-RUN24-24]
+- [X] T102 [US13] Take the thread of a worker that a killed engine left with the conversation that it worked
+  for, and before the ledger that alone says whose it is [done 2026-12-31: `left_by_worker`;
+  `test_evidence_retention.py`]
+- [X] T103 MEDIUM [US13] Let nothing come back into an emptied run and nothing be left beside it: a client's
+  write to one is refused, also of a call and of its answer; what the engine or a message brought after the
+  deletion goes with the next pass; the thread that only the run leads to goes before the run is empty; and
+  a hold is looked for under the lock of the run's row [done 2026-12-31: `conversation_cleanup.py`,
+  `run_metadata_policy.py::reject_deleted_conversation`, `actions_service.py`; `test_evidence_retention.py`,
+  `test_run_record_locks.py`, and on MySQL, where the end of a call by its client meets the deletion and the
+  engine's own end of it, `test_mysql_meetings.py`; M-RUN24-25 to M-RUN24-35] (001: T240)
+
+**Checkpoint (2026-12-31)**: INV-RUN-24 is new and GAP-260 is closed. The context's 29 invariants are proved by
+166 test functions, and its 356 mutants are killed; GAP-53 stays open by decision. No table changed.

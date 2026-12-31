@@ -1089,7 +1089,7 @@ def serve(
         credentials=wanted.credentials,
     )
     saved = sys.stdout
-    # Standard output is the protocol's: what the SDK prints goes to standard error with
+    # Standard output is the protocol's: what a library prints goes to standard error with
     # --verbose, and nowhere otherwise.
     sys.stdout = cast(
         TextIO, _ProtocolStdout(stdout, stderr if options.verbose else _Discard())

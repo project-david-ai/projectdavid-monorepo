@@ -127,7 +127,7 @@ def test_a_client_patch_still_stores_the_fields_a_client_may_write(run_session):
         user_id="owner",
         started_at=1_700_000_000,
         last_error="boom",
-        incomplete_details={"reason": "max_turns"},
+        incomplete_details="max_turns",
         meta_data={"k": "v"},
     )
 
@@ -137,6 +137,7 @@ def test_a_client_patch_still_stores_the_fields_a_client_may_write(run_session):
         None,
         "boom",
     )
+    assert run.incomplete_details == "max_turns"
     assert run.meta_data == {"k": "v"}
     assert run_session.commits == 1
 

@@ -300,21 +300,45 @@ def test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent(
         for earlier, later in zip(chat.calls, chat.calls[1:])
     ]
     # The second call of the second Run always does. A Run does where the host may serve it, until
-    # an hour ends; a host without a prompt cache has the clock of each Run to the second, and so
-    # has Kimi, whose worker says the start of its Run in a line of its own
+    # an hour ends; a host without a prompt cache has the clock of each Run to the second
     assert goes_on == (
-        [False, True, False, False]
-        if family in ("qwen", "kimi")
-        else [True, True, True, False]
+        [False, True, False, False] if family == "qwen" else [True, True, True, False]
     )
     # and the clock, the last line of the system message, is all that ever changes: a host can
     # serve the instructions and tools again, and what was said is said again in the same words
     for earlier, later in zip(chat.calls, chat.calls[1:]):
         before, after = (_system(c).rsplit("\n\n", 1) for c in (earlier, later))
         assert before[0] == after[0] and earlier["tools"] == later["tools"]
-        assert before[1].startswith(("Today's date and time: ", "Run started at: "))
+        assert before[1].startswith("Today's date and time: ")
         said = _spoken(earlier)
         assert _spoken(later)[: len(said)] == said
+    # no request asks its host to keep less than the whole of it
+    assert "prompt_cache" not in json.dumps(chat.calls)
+
+
+@pytest.mark.invariant("INV-RUN-08")
+def test_where_only_the_instructions_are_kept_nothing_that_changes_stands_in_them(
+    db, make, managed, monkeypatch
+):
+    """GAP-175: a deployment may ask Kimi's host for the explicit mode, in which it keeps a request
+    up to the point that Core names and no more. The start of the Run stands behind the point."""
+    monkeypatch.setenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", "true")
+    chat = _Chat(db, make, monkeypatch, managed, "kimi")
+    chat.post("Look it up.")
+    chat.run([whole("I look.", model_calls.LS), whole("Done.")], at=MORNING)
+    chat.post("And now?")
+    chat.run([whole("Still done.")], at=MORNING + 600)
+
+    asked, answered, next_run = chat.calls
+    assert _begins_with(answered, asked) and not _begins_with(next_run, answered)
+    for call in chat.calls:
+        assert call["prompt_cache_options"] == {"mode": "explicit", "ttl": "30m"}
+        kept, started = call["messages"][0]["content"]
+        assert kept["prompt_cache_breakpoint"] == {"mode": "explicit"}
+        assert kept == asked["messages"][0]["content"][0]
+        assert call["tools"] == asked["tools"]
+        assert started["text"].startswith("Run started at: 2026-06-01 09:")
+        assert "prompt_cache_breakpoint" not in json.dumps([started, _spoken(call)])
 
 
 @pytest.mark.invariant("INV-RUN-08")
@@ -344,10 +368,6 @@ def test_a_run_that_waited_for_its_client_goes_on_from_its_last_call(
         "user",
         *["assistant", "tool"] * 3,
     ]
-    if family == "kimi":  # Kimi's worker says when the Run started, not what day it is
-        assert _begins_with(next_day, again)
-        assert "Run started at: 2026-06-01" in _system(next_day)
-        return
     assert not _begins_with(next_day, again)
     assert "time: 2026-06-01" in again["messages"][0]["content"]
     assert "time: 2026-06-02" in next_day["messages"][0]["content"]

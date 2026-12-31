@@ -1,7 +1,7 @@
 import os
+import tempfile
 from unittest.mock import MagicMock, patch
 
-import pytest
 
 # ---------------------------------------------------------------------------
 # tests/conftest.py
@@ -23,6 +23,8 @@ os.environ.setdefault("DATABASE_URL", "mysql+pymysql://test:test@localhost/test"
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
 os.environ.setdefault("SECRET_KEY", "test-secret-key")
 os.environ.setdefault("DEFAULT_SECRET_KEY", "test-default-secret-key")
+# Core notes each deletion in the file storage: never in the directory the tests run in.
+os.environ.setdefault("STORAGE_LOCAL_ROOT", tempfile.mkdtemp(prefix="core-tests-"))
 
 # ── Step 2: patch create_engine before any src module is imported ───────────
 _mock_engine = MagicMock(name="MockEngine")

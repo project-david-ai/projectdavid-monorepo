@@ -15,6 +15,13 @@ instructions sent only when given, the training clients and the package's requir
 
 **Updated**: 2026-12-29: the typed events take a reply's words as words (User Story 3, FR-004).
 
+**Updated**: 2026-12-30, compared with `dev` at 4607329a: what the package gained since 2026-12-28 (shared
+threads, an agent's memory, links that save a file) is under Assumptions. The helpers that run an application's
+functions give a call one answer (User Story 4, FR-005). The SDK leaves the log to the program that uses it
+(User Story 5, FR-006).
+
+**Updated**: 2026-12-31: whoever installs the SDK installs no part of the server (User Story 6, FR-007).
+
 The `projectdavid` SDK is the main client of the platform. It conforms to the run status language
 that Run execution ([005](../005-run-execution/spec.md)) publishes; its `HttpRunMonitor` polls a
 run and calls back when the status changes, when a tool call is required and when the run ends.
@@ -24,7 +31,9 @@ on 2026-12-12. The package also ships the coding agent's command-line client
 ([016](../016-coding-agent/contracts/clients-and-self-hosting.md), section 5), whose settings are
 its user's alone (INV-SDK-01, proved by `test_coding_cli.py`, since 2026-12-23).
 A developer can also read a run's stream as typed events (`stream_events`, `follow_events`); what
-a model writes in its reply is never one of the other events (INV-SDK-03).
+a model writes in its reply is never one of the other events (INV-SDK-03). The package's helpers run
+the application's function for a call and hand its result in, once (INV-SDK-04). What the package logs goes
+where the application sends its log (INV-SDK-05).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -89,6 +98,88 @@ on an event.
 2. **Given** a frame of Core's own for a tool call, a file or a failed run, **When** it arrives,
    **Then** the application gets that event (INV-SDK-03).
 
+### User Story 4 - My function answers a call once (Priority: P2)
+
+A developer hands the SDK a function (`event.execute(handler)`, `execute_pending_action`,
+`execute_delegated_action`, `watch_run_events` or `poll_and_execute_action`). The SDK claims the call, runs the
+function and hands in what it returned; all but the last record how it ended as well.
+
+**Why this priority**: a network loses replies. A helper that takes a lost reply for a failed function
+tells the model that work failed which was done, and a function may be one that must not run twice.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_sdk.py -k "answer or its_error or
+confirmed or a_run_that_is_over"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a function that returned, **When** Core's reply to its answer is lost, **Then** the SDK sends
+   the same answer once more, and the thread holds it once (INV-SDK-04; Core's side is INV-RUN-23 of
+   [005](../005-run-execution/spec.md)).
+2. **Given** an answer that Core has, **When** the write of the call's end fails, **Then** the call counts as
+   handled and the run goes on; the failure is a warning in the application's log (INV-SDK-04).
+3. **Given** a function that raises, **Then** its error is the answer, and the call is recorded as failed
+   (INV-SDK-04).
+4. **Given** a call that another program has answered, **When** an application would run it, **Then** its
+   function is not run and the helper raises Core's 409. A helper that looks for calls by itself goes on to the
+   next one of the Run (INV-SDK-04).
+5. **Given** a function that returned, **When** Core does not confirm the answer the second time either, **Then**
+   the helper raises an error of the network that names the call, and hands in nothing else: the model is not
+   told that work failed which was done. Where Core takes no answer now, because the key is no longer valid or too many
+   requests came, the helper raises that. **When** the program tries again, **Then** the same answer is handed in, and
+   the function does not run a second time (INV-SDK-04).
+6. **Given** a program that runs its function by itself, **When** it hands in the answer through the entity's
+   `submit_function_call_output`, **Then** the thread holds that answer under the call that it names
+   (INV-SDK-04).
+7. **Given** a call that Core does not let the program claim, or whose claim it did not confirm, **Then** the function is
+   not run, nothing is handed in for the call, and the program is told. **When** the program tries again after a claim
+   that was not confirmed, **Then** the function runs, unless the Run is over by then (INV-SDK-04).
+
+### User Story 5 - My program's log is mine (Priority: P2)
+
+A developer builds the SDK into a program: a service that keeps a log, or a tool whose output another
+program reads.
+
+**Why this priority**: until 2026-12-30 the SDK wrote every step to the program's standard error and each error
+to its standard output as well, whole conversations among them, and an error whose text held a percent sign
+reached the program as a `TypeError` (GAP-258).
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_sdk.py -k "leaves_the_log or sdks_warnings
+or line_of_the_sdk or line_about"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a program that sets up no logging, **When** it uses the SDK and a request fails, **Then** its
+   standard output holds nothing of the SDK's, its standard error shows the warnings and errors alone, and the
+   error that it gets is the request's own (INV-SDK-05).
+2. **Given** a program that keeps its log at INFO, **When** it reads a conversation, answers a call, watches a run
+   or searches the web through the SDK, **Then** the lines say what was done and for which id, and none quotes a
+   message, a system message, a call's arguments, a page or a search (INV-SDK-05).
+3. **Given** the command-line client, **When** it runs, **Then** it shows the SDK's warnings, and with `--verbose`
+   every line, on standard error (INV-SDK-05).
+4. **Given** a value that does not fit its schema, one that the program hands in or one of Core's reply, **Then** the
+   line about it names its place and what is wrong with it, and does not quote it (INV-SDK-05).
+
+### User Story 6 - I install a client, not a server (Priority: P2)
+
+A developer adds `projectdavid` to an application. What comes with it has to be downloaded, fits beside the
+application's own packages or does not, and is searched for known flaws from then on.
+
+**Why this priority**: until 2026-12-31 the shared package held one function that looks up in the server's database
+whether a user is an administrator. For it an installation of the SDK brought the definitions of the server's tables, a
+database toolkit, its driver and two packages that hash passwords (GAP-265). None of them is of use to an application.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_package_floors.py -k "server or administrators"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** an empty environment, **When** the SDK is installed from the package index, **Then** neither it nor the
+   shared package has asked for the server's tables, database toolkit, driver, password hashing or storage
+   (INV-SDK-06).
+2. **Given** an environment without these packages, **When** any module of the SDK or of the shared package is imported,
+   **Then** it loads; the editor's mode of the command-line client needs its own extra, `acp`, as before (INV-SDK-06).
+3. **Given** a route of Core's API or of its training application that only an administrator may use, **When** another key
+   calls it, **Then** it is refused, by the application's own look at who owns the key (INV-SDK-06).
+
 ### Edge Cases
 
 - The server's enum member is `pending_action` but its published value is `action_required`; a
@@ -111,6 +202,18 @@ on an event.
   use it as a library: eight of its modules, and one of `projectdavid_common`, do so when they are
   imported. That is unchanged. The command turns it off for its own process before it imports the
   SDK (INV-SDK-01).
+- A release of the SDK up to 1.134 asks `projectdavid_common` for the helper that wrote its log, and installs with
+  the newest release of that package. The helper is still there, as the standard logger and no more, so such an SDK
+  stops printing once `projectdavid_common` is upgraded; its lines still quote conversations at INFO.
+- No release of the SDK imports the function that left the shared package on 2026-12-31, so each of them gets the smaller
+  installation with a new `projectdavid_common`. An environment that exists keeps the five packages after an upgrade:
+  pip removes nothing that is no longer asked for.
+- Core up to 1.97 imports that function from the shared package. Its images name the exact release of the shared package
+  that they hold, so they keep it. A Core of that age that somebody installs from its source beside a newer shared package
+  does not start.
+- The image of the sandbox installs the SDK, and the programs that agents run there could import the five packages for that
+  reason alone. The image names SQLAlchemy itself now, which a program that works with data may need. The other four leave
+  it with its next build.
 
 ## Requirements *(mandatory)*
 
@@ -129,12 +232,34 @@ on an event.
 - **FR-004** (reply text): The typed events MUST make a status, a file or a tool call only of a
   frame that is one itself. A frame of reply text MUST become a content event that holds the words
   exactly, whatever shape they take. Invariant: INV-SDK-03 (enforced).
+- **FR-005** (one answer to a call): A helper that runs an application's function for a call MUST hand in
+  one answer: what the function returned, its error where it failed, or the reason where what it returned was
+  refused. Where Core did not confirm a claim or an answer (no reply, or a status of 5xx), it
+  MUST send the same one once more, never another, and where it is not confirmed again it MUST tell the program and hand
+  in nothing else. It MUST keep a call whose claim or answer was not confirmed, or that Core does not take now (401, 429),
+  and go on with it when the program comes back to the call, or looks for calls of that Run, without running a function
+  that has run; where it has not, it MUST NOT run it for a Run that is over. Where the call's end could not be recorded, it
+  MUST leave the answer as it is and report the call as handled. It MUST NOT run or answer a call that it could not
+  claim, as one that has its answer: it MUST tell the program or, where it looks for calls by itself, go on to the
+  next. Invariant: INV-SDK-04 (enforced; GAP-257 and GAP-259 closed on 2026-12-30, [tasks.md](tasks.md) T027, T029,
+  T041 and T043).
+- **FR-006** (the log): The SDK MUST log through Python's `logging`, under its modules' names, and MUST NOT print
+  or give a logger a handler or a level. No line above DEBUG MUST quote what people, models or pages say: one about a
+  value that does not fit, in a request or in a reply, names its place and what was wrong with it. Logging an error MUST
+  NOT replace it by another. The command-line client MUST show the SDK's warnings, and every line with `--verbose`, on
+  standard error. Invariant: INV-SDK-05 (enforced; GAP-258 closed on 2026-12-30, [tasks.md](tasks.md) T028, T042 and
+  T044).
+- **FR-007** (what comes with it): Neither the SDK nor the shared package MUST ask for a part of the server: its tables,
+  its database's toolkit and driver, its hashing of passwords or its storage. Every module of both MUST load without
+  them. A question that only the server can answer, as whether the owner of a key is an administrator, MUST be asked by
+  the server's own code. Invariant: INV-SDK-06 (enforced; GAP-265 closed on 2026-12-31, [tasks.md](tasks.md) T045).
 
 ### Key Entities *(include if feature involves data)*
 
 - **RunMonitor** (`HttpRunMonitor`): run id, polling interval, callbacks for status change,
   action required, completion and error.
 - **EventStream** (`SynchronousInferenceStream`): a run's stream as typed events.
+- **RunsClient**: a run's routes, and the helpers that run an application's function for a call.
 - **CommandLineClient** (`projectdavid-code`): its options, its environment and its own record of
   the model, the Assistants and the threads per deployment.
 
@@ -160,6 +285,17 @@ Full model: [data-model.md](data-model.md).
 - **SC-005**: INV-SDK-03 is proved by 2 test functions (8 cases) that read the events through
   `stream_events`, one of them also framing each event as Core's inference route does; 3 required
   mutants (M-SDK03-01 to -03) are killed.
+- **SC-006**: INV-SDK-04 is proved by 10 test functions (78 cases) that run the helpers against Core's own
+  routes and lose claims, answers and replies on the way; 23 required mutants (M-SDK04-01 to -23) are killed.
+  GAP-259 (low) is closed (2026-12-30).
+- **SC-007**: INV-SDK-05 is proved by 6 test functions (23 cases): two start a program of their own and read its
+  output, one keeps the log of a conversation, a call, a watched run, a new user and the web's tools, two give the SDK
+  requests and replies that do not fit and look for them in the log, and one reads every line of the SDK that can write an
+  error of a kind that is not known; 31 required mutants (M-SDK05-01 to -31) are killed. GAP-258
+  (medium) is closed (2026-12-30).
+- **SC-008**: An installation of the SDK holds 26 packages (31 before) and takes 16 MB of disk (38 MB before), measured in
+  empty environments on 2026-12-31. INV-SDK-06 is proved by 4 test functions (5 cases); 7 required mutants (M-SDK06-01 to
+  -07) are killed. GAP-265 (low) is closed (2026-12-31).
 
 ## Assumptions
 
@@ -301,6 +437,19 @@ Full model: [data-model.md](data-model.md).
   `medium`, `high`, `xhigh` or `max`, `projectdavid_common`'s `ReasoningEffort`); the server
   decides what a model supports. `runs.create_run` sends `instructions` only when the caller gives
   them. No status is added, and PI-11 is unchanged.
+- Shared threads (003 T041, 2026-12-28): `threads.list_threads` and `threads.list_thread_records` list the
+  threads that the user owns, as Core does since then (INV-CNV-14), and `include_shared=True` adds those that
+  others share with the user. The parameter is sent only when it is asked for, so nothing changes against an
+  older Core, whose list held both.
+- An agent's memory ([020](../020-agent-memory/spec.md), 2026-12-28): `threads.create_thread(end_user=...)` names
+  the end user whom a thread serves, in the thread's metadata, and refuses a name that differs from one in
+  `meta_data`. `client.memories` (`MemoriesClient`: `list_memories`, `delete_memory`, `delete_memories`) lets the
+  owner read and delete what agents saved; it writes nothing, and deleting everything has to be asked for by name
+  (`delete_all=True`). The `memory_status` frame arrives as `MemoryStatusEvent` (`state` is `saved`, `deleted` or
+  `off`, with the note or the reason). No status is added, and PI-11 is unchanged; an older SDK skips the frame.
+- Links that save a file (008 FR-021, 2026-12-29): `files.get_signed_url(as_attachment=True)` asks for a link that
+  saves the file whatever its type. The parameter is sent only when it is given, and a Core that does not know it
+  answers a link as before.
 - `client.datasets`, `client.training`, `client.registry`, `client.deployments` and the legacy
   `client.models` call the training application ([010](../010-training/spec.md)); no invariant of
   this context covers them.

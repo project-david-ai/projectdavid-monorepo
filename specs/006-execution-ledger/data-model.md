@@ -34,7 +34,7 @@ refer to [contracts/invariants.md](contracts/invariants.md).
 | `epoch_id`, `actor_id`, `origin_run_id` | where it happened | |
 | `event_type`, `schema_version` | a code, not free text | validated (INV-LED-06) |
 | `details` | allow-listed scalar details | no free text, nesting, over-long or multi-line values (INV-LED-06) |
-| `evidence_class`, `evidence_expires_at` | `structured` 365 days, `tool_output` 30 days, `security` 180 days | retention by class (INV-LED-06) |
+| `evidence_class`, `evidence_expires_at` | `structured` 365 days, `tool_output` 30 days, `security` 180 days | the date from which the class lets it go (INV-LED-06); it goes with its whole ledger (INV-LED-09) |
 | `evidence_ref`, `evidence_sha256` | opaque reference and lower-cased digest | no URLs or signed tokens (INV-LED-06) |
 | `previous_digest`, `record_digest` | the per-epoch chain | each digest covers the event and its predecessor's digest; the hashed text is `event_record_digest` and is pinned by a known answer (INV-LED-05) |
 | `occurred_at_us`, `recorded_at_us`, action and tool call snapshots | clocks and links | |
@@ -45,10 +45,28 @@ refer to [contracts/invariants.md](contracts/invariants.md).
 action belongs to the parent run, the child is a different run, and both share the root and
 the owner (INV-LED-07).
 
-### EvidenceRetentionHold (table `evidence_retention_holds`)
+### EvidenceRetentionHold (root, table `evidence_retention_holds`)
 
 `root_run_id`, `case_reference`, `reason_code`, `authorised_by`, review, expiry and release
-times. A held root run survives purge (PI-12 in [005](../005-run-execution/spec.md)).
+times. While `released_at` is empty the hold is open, whatever its expiry date says, and a held root
+run survives purge (PI-12 in [005](../005-run-execution/spec.md)). `daemons/evidence_holds.py` places,
+lists and releases them; a worker's Run is held with the one that it worked for (INV-LED-09).
+
+## How evidence goes (INV-LED-09)
+
+`evidence_retention.py`, run once an hour by `daemons/purge_expired_evidence.py` (no new table, no
+setting for the period: `EVIDENCE_PERIOD_SECONDS` is the longest of the classes, 365 days):
+
+| What | When | After |
+|---|---|---|
+| what research and killed workers left behind (threads, temporary Assistants) | before the ledger that names them | INV-RUN-19, INV-RUN-24 |
+| the ledger of a root Run: events, delegations, actors, epochs, released holds, in one transaction | no epoch alive, no event recorded and no class's date open since the period began; no open hold | the row above |
+| a Run and its Actions | older than the period, its conversation gone, nothing of the ledger and no open hold naming it (PI-12) | its ledger, and the Runs that worked for it |
+| an audit record (`audit_logs`) | older than the period | nothing |
+| a month's file of anchors (`dir:` sink) | the month is over and older than the period and than the oldest epoch that is left | the ledgers |
+
+Each ledger and each Run is a transaction of its own that takes the owner's row, the Runs' and the
+epochs' in the order of PI-22 and decides once they are its own. One that fails is logged and skipped.
 
 ## Reconciliation (PI-05)
 
@@ -64,21 +82,26 @@ caller selects apply over dry run.
 `execution_ledger_integrity.py` (no new table, nothing is written to the database):
 
 - **Anchor**: `epoch_id`, `event_count`, `head_digest` (the digest of the last event) and
-  `anchored_at`, written as one line `LEDGER_ANCHOR {json}` (version 1, keys sorted). It carries no
-  owner, run, assistant or payload. `anchor_epoch_heads` publishes the head of every epoch whose
+  `anchored_at`, with `last_seen_at`, the epoch's last sign of life by then, written as one line
+  `LEDGER_ANCHOR {json}` (version 2, keys sorted; one of version 1, which has no `last_seen_at`, is
+  read as before). It carries no owner, run, assistant or payload. `anchor_epoch_heads` publishes the head of every epoch whose
   `last_seen_at` is at or after a start time (or of every epoch that holds events), in batches.
 - **Cycle**: `LedgerAnchorer.run_once` reads from the start of the last successful cycle less an
   overlap (default 600 s; the first cycle of a process reaches back 86,400 s). A failed
   publication leaves the window where it was. The daemon runs a cycle every 300 s by default
   (`LEDGER_ANCHOR_INTERVAL_SECONDS`).
-- **Sinks**: `log` (default, the `execution_ledger.anchor` logger of the process) or
-  `file:<path>` (appended, flushed and synced); any other setting stops the daemon.
+- **Sinks**: `dir:<path>` (a file a month: `ledger-anchors-2027-01.log`), `file:<path>` (both
+  appended, flushed and synced) or `log` (the `execution_ledger.anchor` logger of the process); any
+  other setting stops the daemon. Without one the anchors go to `/app/ledger_anchors`, where the
+  platform's compose file mounts a volume, and to the log where nothing is mounted there. The setting is
+  not in that file: an earlier API would stop at a kind of sink that it does not know.
 - **Verifier**: `verify_epoch_chain` recomputes each digest from the stored columns
   (`EVENT_RECORD_FIELDS`) and checks each link, then checks every anchor of the epoch: the event
   at the anchored position must carry the anchored digest, and the epoch must not hold fewer
   events. Problems are `bad_digest`, `bad_link`, `anchor_mismatch`, `anchor_ahead` and
   `epoch_missing`. Without anchors it finds an edited event or one removed from the middle; a
-  chain rewritten consistently, or one that lost its newest events, shows only against an anchor.
+  chain rewritten consistently, or one that lost its newest events, shows only against an anchor. An
+  epoch that is gone and that no anchor saw alive since the period began is `expired`, not a problem.
 
 ## Lineage reads (PI-07)
 

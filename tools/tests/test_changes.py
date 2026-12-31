@@ -23,8 +23,12 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual(result["impacted"], ["platform"])
 
     def test_library_change_reaches_every_consumer(self):
+        result = self.impacted("packages/common/src/projectdavid_common/x.py")
+        self.assertEqual(set(result["impacted"]), {"common", "services", "sdk", "core"})
+
+    def test_a_change_of_the_tables_reaches_no_client(self):
         result = self.impacted("packages/orm/src/projectdavid_orm/x.py")
-        self.assertEqual(set(result["impacted"]), {"orm", "common", "services", "sdk", "core"})
+        self.assertEqual(set(result["impacted"]), {"orm", "services", "core"})
 
     def test_sdk_change_reaches_core_only(self):
         result = self.impacted("packages/sdk/src/projectdavid/x.py")
@@ -49,10 +53,10 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual(self.impacted("packages/orm-extra/x.py")["impacted"], [])
 
     def test_outputs_have_matrices_for_libraries_only(self):
-        outputs = changes.build_outputs(self.registry, self.impacted("packages/orm/x.py"))
+        outputs = changes.build_outputs(self.registry, self.impacted("packages/orm/x.py", "packages/common/x.py"))
         libraries = json.loads(outputs["libraries"])
         self.assertNotIn("core", libraries)
-        self.assertEqual(libraries, ["orm", "common", "sdk", "services"])
+        self.assertEqual(libraries, ["common", "orm", "sdk", "services"])
         lint = json.loads(outputs["lint_matrix"])["include"]
         self.assertEqual([row["package"] for row in lint], libraries)
         test = json.loads(outputs["test_matrix"])["include"]

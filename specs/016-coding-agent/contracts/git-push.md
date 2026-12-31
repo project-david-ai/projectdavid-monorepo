@@ -82,8 +82,10 @@ The link: `{"host": "github.com", "account_id": 123, "login": "...", "linked_at"
 - One link per owner and host; a new link replaces the old one. The link proves who the owner is
   on GitHub and gives the platform nothing to act with: every action uses the app's installation
   token, checked against this account's access (section 6).
-- Deleting the link, or the owner's erasure, makes Core close the git sockets of the owner's
-  sessions at once, which revokes their tokens. The bindings stay, unusable until a new link.
+- Deleting the link, replacing it by a new one, or the owner's erasure makes Core close the git
+  sockets of the owner's sessions at once, which revokes their tokens; a closing that the git proxy
+  did not confirm stays on record and is repeated until it does (INV-COD-59, section 6). The bindings
+  stay, unusable until a link's account can use them.
 
 ### Creating a workspace from a repository
 
@@ -292,10 +294,19 @@ limit; and a secret that the host's push protection finds, where the repository 
   ledger event or log line), never in the admission answer, the sandbox service, the guest, a stream
   frame or an error text.
 - **Revoked** when Core closes the session's socket: when the sandbox service reports the session's
-  closing, when the attempt ends, when the link is deleted, when the owner enters erasure and when
-  the switch is turned off. The proxy also drops a token at its expiry, uses none for more than an
-  hour after it received it, whatever expiry Core gave (research D60), and Core revokes a clone's
-  token as soon as the clone ends.
+  closing, when the attempt ends, when the link is replaced or deleted, when the owner enters erasure
+  and when the switch is turned off. The proxy also drops a token at its expiry, uses none for more
+  than an hour after it received it, whatever expiry Core gave (research D60), and Core revokes a
+  clone's token as soon as the clone ends. The host is asked to revoke a token three times at most;
+  what it did not answer expires on its own within the hour.
+- **A closing that the proxy missed is repeated** (INV-COD-59). A link that is replaced or deleted and an
+  erasure that begins put the closing of the owner's sockets on record in the transaction of the
+  change. Core tells the proxy at once, three times at most, and what the proxy did not confirm is
+  repeated by a program in the API's container, 15 seconds later at first and then after twice as long
+  each time, at most 15 minutes, until it does. While git is on, a proxy whose control socket is
+  missing has confirmed nothing. The erasure deletes nothing of the account before that. The record is
+  the one of the network credentials ([network-credentials.md](network-credentials.md), section 6;
+  [data-model.md](../data-model.md), CredentialRevocation).
 
 ### Bounds (per session; as everywhere in this design, `0` does not mean unlimited)
 
@@ -358,7 +369,7 @@ that is not valid turns git off for every session and the log names the setting,
 
 | Threat | What stops it | What remains |
 |---|---|---|
-| **Theft of the credential** by code in the session | The guest never holds it: the session's socket is its identity. The proxy refuses credentials from the guest. The token lives in the proxy's memory only, narrowed to one repository and its contents, for at most an hour, replaced within 30 minutes and revoked at close; the app's key stays in the API. | A compromise of the git proxy exposes the live tokens of the sessions it serves: each for one repository's contents, for less than an hour. |
+| **Theft of the credential** by code in the session | The guest never holds it: the session's socket is its identity. The proxy refuses credentials from the guest. The token lives in the proxy's memory only, narrowed to one repository and its contents, for at most an hour, replaced within 30 minutes and revoked at close, and a closing that the proxy missed is repeated (section 6); the app's key stays in the API. | A compromise of the git proxy exposes the live tokens of the sessions it serves: each for one repository's contents, for less than an hour. |
 | **Exfiltration of the owner's code to another repository** by injected instructions (a README, a package, a page) | The proxy serves the one repository that the owner bound, and the token is valid for that repository only. The egress proxy still refuses every push and every credential, so a token pasted into a prompt or planted in a file cannot push through it. | Nothing leaves for another repository. What the agent pushes lands on its own branch of the owner's repository, public if the repository is. |
 | **Destroying work** (deleting or rewriting branches, the default branch, tags, releases) | One branch, named by the platform under the operator's prefix; created or fast-forwarded only, proved from the pack and the host's own answer; deletions, tags, other refs, unproved updates, `shallow` lines, push options and signed pushes are refused before anything is forwarded. | The session's own branch holds whatever the agent commits; the owner reviews it before merging it. |
 | **Pushed code runs in the repository's automation** with its secrets (a changed test or build script that a workflow runs on every push) | The token never has the `workflows` permission, so GitHub refuses a push that adds or changes a workflow file (research O25, D55). The session's branch always starts with the operator's prefix, which an owner can leave out of workflows that hold secrets or protect with rulesets. | A workflow that runs on a push to any branch runs the agent's code with the secrets it is given. The owner treats the session's branch like an outside contributor's: such workflows leave out `<prefix>**`, or secrets go only to protected environments (quickstart.md; research R17). |

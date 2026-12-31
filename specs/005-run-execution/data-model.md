@@ -22,8 +22,9 @@ Invariant ids refer to [contracts/invariants.md](contracts/invariants.md).
 | instructions, tools, generation settings, `required_action`, `tool_resources` | execution inputs and outputs | written by admission and the worker. Admission records what the models are asked with (FR-020, INV-RUN-14, `services/run_settings.py`): `temperature` and `top_p` (the request's, else the Assistant's; on a managed model only what its calls send, else null, FR-020), `max_completion_tokens` (the request's cap, else null), `max_prompt_tokens` null, `tool_choice` `auto`, `parallel_tool_calls` true, `response_format` `text`, `truncation_strategy` `auto` and `tool_resources` (the request's, else the Assistant's). Every worker takes the sampling and the cap from the run, and file search searches the stores that the run records |
 
 **Action** (entity inside Run, table `actions`): a tool call (`tool_call_id`, `tool_name`,
-`function_args`, `turn_index`) awaiting its `result`, with `status`, `is_processed` and
-expiry. A delegation in the ledger names the parent action
+`function_args`, `turn_index`) awaiting its `result`, with `status`, expiry, and `is_processed` and
+`processed_at`, which are set when a write of its status completes it (never before GAP-257 was closed on
+2026-12-30, so older calls have neither). A delegation in the ledger names the parent action
 ([006](../006-execution-ledger/data-model.md)).
 
 ## Status machine
@@ -80,6 +81,8 @@ What the code enforces:
 - What is said in a run lives in its thread's messages and in its actions, never in Core's log (INV-RUN-11;
   GAP-122 closed 2026-12-23). A worker writes how many messages it sends, a reader of calls how long the one was
   that it could not read, and the computer's and the interpreter's clients the size of a command and of an output.
+  The sandbox names a file that it could not store to the reader alone, and the API's log has no level below INFO,
+  whatever `LOG_LEVEL` says (GAP-251 closed 2026-12-30).
 - A run that the API was serving when it was asked to stop is `cancelled` (INV-RUN-12; GAP-132 closed 2026-12-23). The
   server gives its open requests four seconds (`--timeout-graceful-shutdown` in `docker/api/supervisord.conf`) and
   cancels the rest; `stop_all`, the application's shutdown handler, waits up to `STOP_SECONDS` more until each has
@@ -128,8 +131,24 @@ and the run status `action_required`; the call turn of the assistant is a messag
 client stores the result (`POST /v1/messages/tools`) and asks `POST /v1/completions` for the same run.
 An undeclared function gets an error result and no Action. A call of an MCP tool takes the same Action
 and status while Core runs it and stores its result itself. Nothing writes a result for a call whose run
-ends before one came: only the context of a coding run fills the hole (`coding_condensation._whole`)
-(FR-022).
+ends before one came: each later model call of the thread is sent it with fixed words
+(`services/tool_exchanges.py::complete_tool_exchanges`, since 2026-12-26) (FR-022).
+
+A call has one answer (FR-029, INV-RUN-23). `MessageService.submit_tool_output` finds the call that an answer
+names among the calls of the thread's runs: by the Action's id, else the newest with the id that its model
+gave it, since models use these ids again. It stores the first answer with both ids, returns the stored one
+to whoever sends the same words again, and refuses other words with 409. The answer names a call of the
+thread or none; one that names none is stored as it was sent.
+
+| The call | An owner's write of its Action |
+|---|---|
+| not `completed`, without an answer in the thread | any status, as before; so a program that failed gives the call back |
+| answered, its end not recorded yet | `completed` or `failed`, with a result or without; anything else gets 409 |
+| `completed`, or answered and `failed` | the same end again changes nothing, and a result can be added where none is stored; anything else gets 409 |
+
+The write takes the lock of the Action before it looks. The engine's own writes are not held to the table. A client
+that hands in its answer and says no more leaves the Action on `pending`; the call is answered all the same, and
+`ActionService.get_pending_actions` does not hand it out again.
 
 ## Deep research (from dev at e0e16e4)
 
@@ -168,6 +187,32 @@ is stored on the run. The buffered form of
 `/v1/completions` answers the frame's words (`content`) and its `code`, with 402 for
 `insufficient_credit` (FR-025).
 
+## A deleted conversation (INV-RUN-24)
+
+`conversation_cleanup.py` empties a run once its thread is gone. `ThreadService.delete_thread` asks for it
+right after it has deleted the thread; pass 4 of `daemons/purge_orphaned_threads.py` finds every other run
+of a thread that is gone, once an hour.
+
+| Of the run | After it |
+|---|---|
+| `id`, owner, `thread_id`, `assistant_id`, `model`, `status`, all clocks, `usage`, `current_turn`, generation settings | as before |
+| `instructions`, `last_error`, `incomplete_details`, `required_action`, `tool_resources` | empty |
+| `tools` | the type of each, nothing else |
+| `meta_data` | the engine's own keys and `conversation_deleted_at`, the time in Unix seconds; every key of the client's is gone |
+| its Actions | `tool_name`, `tool_call_id`, `status` and clocks stay; `function_args`, `result` and `decision_payload` are empty |
+
+Which conversation a run belongs to: that of its own thread, or of the run that it worked for, which the
+engine names in the metadata of a research worker's (`root_run_id`) and an explorer's run. Only where the
+ledger or the explorer's mark confirms that the engine made the run is its thread taken for a worker's and
+deleted. A run is over when it has ended, or when its creation, its start, its claim and its attempts in
+the ledger are all older than a day. Each run is a transaction of its own that decides under the run's row and
+under that of the run it worked for, where an evidence hold is written.
+
+The same pass empties a run again that got something after it (a tool's answer, the next call, the error it ended
+with); `conversation_deleted_at` keeps the first time. It deletes the messages whose thread is gone: one that was
+being saved as its thread went is stored after it, and no foreign key ties the two. A client's write to an emptied
+run answers 409.
+
 ## Purge (PI-12)
 
 The daemon makes three passes, all through `_batch_delete_runs`: runs in the `expired` status,
@@ -179,7 +224,9 @@ of the last two passes (an observation in the
 [gap report](../001-platform-baseline/gap-report.md)). `_batch_delete_runs` deletes a run only
 when none of these exists: an epoch whose `run_id` or `root_run_id` is the run, an execution
 event that originated from it, an evidence retention hold on it as root, or a delegation it
-parents. Each guard is proved on its own, through the `expired` pass; the event guard and the
+parents. A run whose thread is gone goes a year after it was made, by another program and with the same
+guards (`_unreferenced`; FR-014 of [006](../006-execution-ledger/data-model.md)).
+Each guard is proved on its own, through the `expired` pass; the event guard and the
 delegation guard (the second and the fourth) are proved with rows the ledger service never
 writes, because the service keeps them redundant with the epoch guard; the database's
 `RESTRICT` keys would refuse the delete of such a run as a second layer.

@@ -18,7 +18,10 @@ accepted M1, M2 and M3 as built in the review of 2026-12-17. Rechecked on 2026-1
 at e0e16e4: the dispatcher routes three names that the registry and the proof of FR-002 do not
 know, on a condition of the Run (FR-025; [tasks.md](tasks.md), Phase 4). Closed the same day (T048,
 GAP-198). On 2026-12-29 the maintainer had the standalone sandbox token route (M2) removed, and a
-computer shell's file events are taken from the sandbox's frames alone (FR-029; T051, T052).
+computer shell's file events are taken from the sandbox's frames alone (FR-029; T051, T052). The same day
+the two memory tools ([020](../020-agent-memory/spec.md)) joined the names that are routed on a condition of
+the Run (FR-025). On 2026-12-30 a null in the place of a Run's metadata stopped clearing the engine's keys
+(FR-004, GAP-254; T054).
 
 **Input**: The feature request "Agent Execution Security & Authorisation" (a draft deliverable
 that is cross-cutting to the agent harness): establish and verify independent authorisation
@@ -99,7 +102,7 @@ one_set_of_names or consumer_or_mcp or declaration_cannot_be_read or ephemeral_a
    lists the scratchpad, **Then** it is refused and the thread's scratchpad is unchanged (from dev at
    e0e16e4, FR-026).
 8. **Given** a name that is routed only on a condition of the Run (`invoke_skill`, `task_tracker`,
-   `explore`), **When** the condition does not hold, **Then** the name is the Assistant's own function
+   `explore`, `save_memory`, `delete_memory`), **When** the condition does not hold, **Then** the name is the Assistant's own function
    and passes the consumer gate like any other (from dev at e0e16e4, FR-025).
 
 ---
@@ -121,7 +124,8 @@ in another account's name.
 1. **Given** a client that creates a Run, replaces a Run's metadata or patches a Run's fields with
    a body that names an engine-owned key, **When** the request arrives, **Then** it is refused
    (422, naming the key) before anything changes, and the client's own keys are stored as before
-   (INV-AUT-03).
+   (INV-AUT-03). A patch that sends a null, or anything else that is no object, in the place of the
+   metadata is refused too, because it would take the engine's keys away without naming one.
 2. **Given** the engine delegating work, **When** it creates the child Run through its own entry
    point, **Then** the reserved keys are written and read back, and the child is a Run of the
    parent's owner (INV-AUT-03).
@@ -159,7 +163,7 @@ tenant steers (constitution VI); a signer with a published default signs for any
 
 ### User Story 4 - Every route authenticates or is on a closed list, and a foreign id answers like a missing one (Priority: P1)
 
-A caller that has not proved who they are reaches nothing but the eight routes that are open on
+A caller that has not proved who they are reaches nothing but the nine routes that are open on
 purpose, and a tenant that names another tenant's resource learns nothing about it on any route.
 
 **Why this priority**: these are the two properties that every other control stands on, and the
@@ -171,10 +175,11 @@ every_route_authenticates; python -m pytest test_iam.py -k every_route_that_name
 **Acceptance Scenarios**:
 
 1. **Given** the routes of the real application, **When** they are enumerated, **Then** each
-   carries an API-key dependency or is one of the eight open routes (the greeting, the health
+   carries an API-key dependency or is one of the nine open routes (the greeting, the health
    probe, the API description, two documentation pages, the OAuth redirect page, the signed file
-   download and the completions route, which authenticates inside its handler), and each of those
-   is listed with its reason (INV-AUT-08).
+   download, the completions route, which authenticates inside its handler, and since 2026-12-27 the
+   socket on which a browser watches a computer shell, whose ticket is the credential, INV-SBX-18), and
+   each of those is listed with its reason (INV-AUT-08).
 2. **Given** a route that is added without authentication, **When** the suite runs, **Then** it
    fails until its author lists the route with the reason (INV-AUT-08).
 3. **Given** every route that takes a path parameter, **When** a second tenant calls it with the
@@ -433,8 +438,9 @@ webhook_fields or audit or removed_engineer"`.
   unreadable declaration MUST authorise nothing. Invariant: INV-AUT-09.
 - **FR-004** (engine bookkeeping): The keys that the engine keeps its own bookkeeping in MUST be
   refused when a client names them in a Run it creates, in a metadata replacement and in a field
-  patch, and the engine MUST write them only through its own entry points. Invariant: INV-AUT-03
-  (GAP-32 closed).
+  patch, and the engine MUST write them only through its own entry points. No client MUST clear them
+  either: a patch merges an object into a Run's metadata and refuses anything else in its place.
+  Invariant: INV-AUT-03 (GAP-32 and GAP-254 closed).
 - **FR-005** (identity): The user an execution acts for MUST be the owner of the Run, and no code
   MUST read that identity out of a Run's metadata. Invariant: INV-AUT-04 (GAP-32 closed).
 - **FR-006** (destination): A model call MUST be sent only to a registered route or to the
@@ -513,7 +519,8 @@ webhook_fields or audit or removed_engineer"`.
 - **FR-025** (conditional names, from dev at e0e16e4): A name that the dispatcher routes to a platform
   handler only on a condition of the Run (`invoke_skill` and `task_tracker`, where the coding tool
   serves them and the Assistant has no function of that name; `explore`, where the Run's own snapshot
-  declares explorers) MUST be authorised by that condition and by nothing else, MUST otherwise stay the
+  declares explorers; `save_memory` and `delete_memory`, where the Run may write its memory and the
+  Assistant has no function of that name, spec [020](../020-agent-memory/spec.md)) MUST be authorised by that condition and by nothing else, MUST otherwise stay the
   Assistant's own, MUST stand in the registry of the decision with its condition and MUST be read by
   the proof of FR-002 like every other branch (`CONDITIONAL_TOOL_NAMES`; T048).
 - **FR-026** (research workers, from dev at e0e16e4): A research worker MUST NOT write the thread's
@@ -564,8 +571,8 @@ Full model: [data-model.md](data-model.md).
 - **SC-002**: All 130 required mutants of the context are killed, as an unprivileged user as in CI;
   checked by `python mutation/run_kill_list.py --context authority`.
 - **SC-003**: GAP-31 (medium), GAP-32 (high), GAP-33 (critical), GAP-34 to GAP-36 (low), GAP-37
-  (high), GAP-38 to GAP-43 (low) and GAP-44 (medium) are closed with regression tests and required
-  mutants; no gap of the context is open and none is encoded as a strict expected failure.
+  (high), GAP-38 to GAP-43 (low), GAP-44 (medium), and what was found later (GAP-64, low, GAP-198 and GAP-254, medium)
+  are closed with regression tests and required mutants; no gap of the context is open and none is encoded as a strict expected failure.
 - **SC-004**: The engine's own path is the same: every other test of the invariant suite and the
   Core unit tests pass unchanged apart from the tests that named the changed signatures, and a plain
   chat turn runs the same number of SQL statements before and after (measured,

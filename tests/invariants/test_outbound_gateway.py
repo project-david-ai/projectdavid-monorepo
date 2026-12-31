@@ -144,13 +144,11 @@ OUTBOUND_CLIENTS = {
     "services/favicon_resolver.py": "gateway",
     "services/agent_egress_client.py": "gateway",
     "services/web_reader.py": "stack",  # the browser, over CDP
-    "services/searxng_service.py": "stack",
     "services/brave_search.py": "operator",  # Brave's API, where the deployment chose it
-    "services/search_service.py": "stack",
     "orchestration/mixins/web_search_mixin.py": "stack",
-    "platform_tools/handlers/web/web_search_handler.py": "stack",
     "services/sandbox_drain.py": "stack",
     "daemons/reconcile_sandbox_billing.py": "stack",  # the sandbox's list of billed sessions
+    "daemons/replay_deletions.py": "stack",  # Core's own routes, inside the process
     "services/coding_tool.py": "stack",
     "services/coding_workspaces.py": "stack",
     "services/ingestion/query_client.py": "stack",
@@ -168,6 +166,7 @@ OUTBOUND_CLIENTS = {
     "clients/vllm_raw_stream.py": "operator",
     "orchestration/workers/deepseek/deepseek_async_client.py": "operator",
     "services/github_app.py": "operator",
+    "services/aws_account_access.py": "operator",  # AWS's sign-in service (spec 009, FR-022)
 }
 #: What opens an outbound connection, by the module that defines it: HTTP clients and
 #: transports, websocket and browser connections, and the MCP SDK's transports (each opens a
@@ -201,6 +200,10 @@ CLIENT_CONSTRUCTORS = frozenset(
         "websockets.legacy.client.connect",
         "mcp.client.streamable_http.streamable_http_client",
         "mcp.client.sse.sse_client",
+        "boto3.client",
+        "boto3.resource",
+        "boto3.Session",
+        "boto3.session.Session",
     }
 )
 #: Methods that open a connection, whatever object they are called on (Playwright's).
@@ -953,6 +956,7 @@ def test_the_modules_that_open_outbound_clients_are_a_closed_list_and_the_gatewa
         "def open_(url):\n    return streamable_http_client(url)\n",
         "services/plain.py": "import urllib.request\n\n"
         "def get(url):\n    return urllib.request.urlopen(url)\n",
+        "services/cloud.py": "import boto3\n\ndef objects():\n    return boto3.client('s3')\n",
         "services/quiet.py": '"""Mentions httpx.AsyncClient() in a docstring only."""\n'
         "import httpx\n\nERRORS = (httpx.HTTPError,)\n",
     }

@@ -1,16 +1,17 @@
 #! projectdavid/clients/threads_client.py
+import logging
 from typing import Any, Dict, List, Optional
 
 import httpx
 from dotenv import load_dotenv
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from pydantic import ValidationError
 
-from projectdavid.clients.base_client import BaseAPIClient
+from projectdavid.clients.base_client import BaseAPIClient, loggable
 
 load_dotenv()
 validator = ValidationInterface()
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 
 class ThreadsClient(BaseAPIClient):
@@ -21,7 +22,7 @@ class ThreadsClient(BaseAPIClient):
         )
 
     def create_user(self, name: str) -> validator.UserRead:
-        logging_utility.info("Creating user with name: %s", name)
+        logging_utility.info("Creating a user")
         user_data = validator.UserCreate(name=name).model_dump()
         try:
             response = self.client.post("/v1/users", json=user_data)
@@ -29,7 +30,7 @@ class ThreadsClient(BaseAPIClient):
             created_user = response.json()
             return validator.UserRead(**created_user)
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}")
         except httpx.HTTPStatusError as e:
             logging_utility.error("HTTP error occurred while creating user: %s", str(e))
@@ -82,7 +83,9 @@ class ThreadsClient(BaseAPIClient):
             return validator.ThreadRead.model_validate(resp.json())
 
         except ValidationError as ve:
-            logging_utility.error("ThreadCreate validation failed: %s", ve.json())
+            logging_utility.error(
+                "ThreadCreate validation failed: %s", ve.json(include_input=False)
+            )
             raise ValueError(f"Validation error when creating thread: {ve}") from ve
 
         except httpx.HTTPStatusError as he:
@@ -105,7 +108,7 @@ class ThreadsClient(BaseAPIClient):
             thread = response.json()
             return validator.ThreadRead(**thread)
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}")
         except httpx.HTTPStatusError as e:
             logging_utility.error("HTTP error retrieving thread: %s", str(e))
@@ -142,7 +145,7 @@ class ThreadsClient(BaseAPIClient):
             logging_utility.error("HTTP error updating thread: %s", str(e))
             raise
         except Exception as e:
-            logging_utility.error("Unexpected error updating thread: %s", str(e))
+            logging_utility.error("Unexpected error updating thread: %s", loggable(e))
             raise
 
     def update_thread_metadata(
@@ -163,7 +166,7 @@ class ThreadsClient(BaseAPIClient):
             )
             raise
         except Exception as e:
-            logging_utility.error("Error updating thread metadata: %s", str(e))
+            logging_utility.error("Error updating thread metadata: %s", loggable(e))
             raise
 
     def list_threads(
@@ -198,7 +201,7 @@ class ThreadsClient(BaseAPIClient):
                 return []
             raise
         except Exception as e:
-            logging_utility.error("Unexpected error listing threads: %s", str(e))
+            logging_utility.error("Unexpected error listing threads: %s", loggable(e))
             raise
 
     def list_thread_records(
@@ -228,7 +231,7 @@ class ThreadsClient(BaseAPIClient):
         except Exception as e:
             logging_utility.error(
                 "Unexpected error listing thread records: %s",
-                str(e),
+                loggable(e),
             )
             raise
 
@@ -250,5 +253,5 @@ class ThreadsClient(BaseAPIClient):
             logging_utility.error("HTTP error deleting thread: %s", e)
             raise
         except Exception as e:
-            logging_utility.error("Unexpected error deleting thread: %s", e)
+            logging_utility.error("Unexpected error deleting thread: %s", loggable(e))
             raise

@@ -7,7 +7,11 @@
 **Status**: Baseline (reverse-engineered from the existing code; not a new feature). Extended on
 2026-12-26 from `dev` at e0e16e4: the platform tool invocation ledger and its billing hooks, the
 outcomes and limits of a web read, the retrieval budgets of a research tree and the life of an MCP
-registration. Requirements that the code does not yet keep say so and name their task.
+registration. What the code did not keep then is closed since ([tasks.md](tasks.md), Phase 13). Extended on
+2026-12-29 with a second search provider (FR-021), compared with `dev` at 4607329a on 2026-12-30, and extended
+the same day with an owner's own AWS account behind AWS's MCP server (User Story 7, FR-022) and with what a
+server's version of the protocol asks of a call (FR-023), and on 2026-12-31 with what a Run does when a server
+fails (FR-008).
 
 **Input**: The Tool integration bounded context of the platform baseline
 ([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
@@ -17,10 +21,11 @@ Tool integration is the anti-corruption layer between tenants, models and the ne
 the outbound network policy (which addresses and origins the platform may reach), tenants' MCP
 server registrations, and the pinned connections the platform opens to them; Run execution
 ([005](../005-run-execution/spec.md)) drives model-directed web reads through it. Its rules are
-the invariants `INV-TOL-01` to `INV-TOL-16` and the process invariant `PI-06` in
+the invariants `INV-TOL-01` to `INV-TOL-20` and the process invariant `PI-06` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
-`tests/invariants/test_tooling.py`, and INV-TOL-06 and INV-TOL-07 in `test_coding_outside.py`. Where the code
-does not keep a rule, the rule still stands and the shortfall is a registered gap.
+`tests/invariants/test_tooling.py`, INV-TOL-06 and INV-TOL-07 in `test_coding_outside.py`, and INV-TOL-18 and
+INV-TOL-19 in `test_aws_account.py`. Where the code does not keep a rule, the rule still stands and the
+shortfall is a registered gap.
 
 Three parts were added after the baseline without a specification and are described here from the code
 (from dev at e0e16e4): where the operator charges for platform tools, Core admits, records and reports
@@ -98,7 +103,7 @@ outlives its Run holds a connection for nobody and its owner's account as active
 being erased (GAP-120 was medium; closed 2026-12-23).
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_tooling.py -k mcp`, and for the sessions
-`python -m pytest test_coding_outside.py -k "session or goodbye or time_is_up"`.
+`python -m pytest test_coding_outside.py test_tooling.py -k "session or goodbye or time_is_up or fails_its_calls"`.
 
 **Acceptance Scenarios**:
 
@@ -118,8 +123,9 @@ being erased (GAP-120 was medium; closed 2026-12-23).
    (INV-TOL-05).
 5. **Given** a Run that called a tool of an MCP server, **When** the Run has completed, failed or been
    cancelled, or its client went away in the middle of it, **Then** its session with the server has ended,
-   within 30 seconds also where the server does not answer the goodbye, no Run waited for that, and the
-   owner's account can be erased (INV-TOL-07; GAP-120, closed).
+   within 30 seconds also where the server does not answer the goodbye, no Run that ended by itself waited for
+   that, and the owner's account can be erased (INV-TOL-07; GAP-120, closed). A Run that its owner cancels waits
+   for the server's answer, five seconds at most, and so does the look at a server's tools (GAP-271, closed).
 6. **Given** a Run that waits for a tool of its caller's, **When** its answer comes within an hour, **Then** the
    Run goes on in the session that it had; an hour without a call ends the session, and a call that comes
    later opens a new one (INV-TOL-07).
@@ -133,6 +139,13 @@ being erased (GAP-120 was medium; closed 2026-12-23).
    a fixed line (INV-TOL-11).
 9. **Given** a disabled registration with tools on an Assistant, **When** a Run of that Assistant starts,
    **Then** its model is not offered those tools and the Run ends as any other (INV-TOL-12).
+10. **Given** a server that speaks MCP 2026-07-28 or later and whose tool marks an argument, as GitHub's marks the
+    repository's owner, **When** a Run calls the tool, **Then** the call repeats that argument in its header and
+    the server answers it (INV-TOL-20; GAP-256, closed).
+11. **Given** a Run in a session with a server, **When** the server refuses a call, does not answer it in time, goes
+    away in the middle of it or was started again and no longer knows the session, **Then** the model reads what
+    went wrong, the Run goes on, and its next call of that server opens a new session (INV-TOL-07; GAP-270,
+    closed).
 
 ---
 
@@ -230,6 +243,47 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
 
 ---
 
+### User Story 7 - My agents can look into my own AWS account, and only look (Priority: P2)
+
+*2026-12-30, at the maintainer's request.* AWS runs an MCP server. Its documentation tools answer anybody; its
+other tools act in an AWS account, with the rights of whoever signed the request. A tenant who registered that
+server opens their own account to it with a role that they make there. Their agents then read that account
+through the server: what runs in it, how it is set up and what it logs.
+
+**Why this priority**: an agent that writes or repairs what runs on AWS has to see what is there. AWS advises a
+role with an [external ID](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_common-scenarios_third-party.html)
+for a service outside the account, and against keys that last. What can go wrong is serious: another tenant's
+agent that reads the account, or a model that changes something in it.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_aws_account.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a deployment whose operator named the AWS identity that Core runs with, **When** the owner of a
+   registration of `https://aws-mcp.<region>.api.aws/mcp` asks for its `aws-role`, **Then** they get that
+   identity, their external ID and the trust policy that their role needs. Where the operator named none, or
+   AWS says that Core runs as somebody else, they are told that this deployment connects no AWS accounts; where
+   AWS cannot be asked at that moment, they are told that instead (INV-TOL-18).
+2. **Given** a role with that trust policy in the owner's account, **When** they put its ARN there, **Then**
+   Core keeps it, encrypted, once AWS has let Core take it with the owner's external ID and has refused it for
+   two others: a longer one, and one that is made like the owner's. Another tenant's role, a role that asks for no
+   external ID or for a pattern that others fit too, one that does not exist and a name that is not a role's are
+   refused, each with a code and a fixed text (INV-TOL-18).
+3. **Given** a registration with a role, **When** its tools are looked up, attached or called, **Then** every
+   request to the server is signed with a session of the role, which can only read, whatever the role allows
+   (INV-TOL-19).
+4. **Given** an open connection, **When** the owner takes the role back, replaces it or deletes the
+   registration, **Then** the role is gone from the store, and within ten minutes the connection stops using it: it
+   goes on with the role that took its place, or the model reads that the role was taken back (INV-TOL-18,
+   INV-TOL-19).
+5. **Given** a role that was deleted in AWS, or a sign-in service of AWS's that does not answer, **When** the
+   tools are looked up or called, **Then** no request is sent to the server, and the owner or the model reads
+   which of the two it was, without the account or the role. A connection whose session has not ended goes on with
+   it while the sign-in service does not answer, until a minute before its end, and its calls do not wait for
+   that service longer than a second (INV-TOL-19).
+
+---
+
 ### Edge Cases
 
 - DNS rebinding: a name that resolves public at registration and private later is defeated by
@@ -256,13 +310,28 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   of a Run that only waits for its caller would lose what the server keeps for it.
 - Real network traffic, the headless browser and DNS are replaced by stand-ins in the suite.
 - A page's scripts can grow its document far beyond what was fetched. The conversion to text, the search
-  in the cached text and the read of an MCP result run in the one process and event loop that serve every
-  tenant, and are not bounded (from dev at e0e16e4: T024 to T026).
-- An owner who disables a registration that an Assistant uses: the Assistant's Runs fail before they
-  start and stay `queued` until the purge of stuck Runs removes them (from dev at e0e16e4: T027).
+  in the cached text and the read of an MCP result run in the one process that serves every tenant, so each
+  has a bound and none runs on the event loop (INV-TOL-10, INV-TOL-11; GAP-192 to GAP-194 closed).
+- An owner who disables a registration that an Assistant uses: the Assistant's Runs go on without its tools
+  (INV-TOL-12; GAP-195 closed).
+- A deployment that chose Brave Search and whose key was revoked, whose plan is spent or whose counter cannot
+  be reached: the metasearch service answers each search, and the log says why without the words (FR-021).
 - A scroll or a page search outside research has no search-first rule; three scrolls of one address are
   the limit within one call of the engine (the counts are kept in memory).
 - Only `file_search` is metered. The HTTP search route of a vector store is a different path and is not.
+- A role that trusts the deployment without asking for the external ID could be used by every tenant who learns
+  its name. Core finds that out by asking for the role as somebody else first, and does not keep it. A trust
+  policy that its owner loosens later is not looked at again.
+- AWS takes some seconds to know a new role everywhere, so the first `PUT` after it was made can be refused.
+- "Only read" is AWS's own policy `ReadOnlyAccess`, which reads what is stored too, such as the objects in S3.
+  An owner who wants less gives the role a narrower policy: a session never has more than both allow.
+- Who may use an Assistant that is shared with them uses its MCP tools as its owner's (INV-AUT-17), so also the
+  owner's AWS role.
+- A registration of AWS's server without a role is asked as any other server without a token: its documentation
+  tools answer, and the others refuse.
+- Core does not refuse a role of the deployment's own account, since a person who runs the platform for
+  themselves may have only the one. The shipped AWS policy for Core's own identity does
+  ([019](../019-workload-identity/spec.md), FR-004).
 
 ## Requirements *(mandatory)*
 
@@ -290,8 +359,11 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   2026-12-23, when GAP-118 was closed).
 - **FR-008** (sessions with MCP servers): The session that a Run opened with an MCP server MUST end with the Run,
   however the Run ended, and MUST hold up neither the Run nor the erasure of its account. A Run that waits for
-  its caller MUST keep it, for an hour without a call at most. Invariant: INV-TOL-07 (since 2026-12-23, when
-  GAP-120 was closed).
+  its caller MUST keep it, for an hour without a call at most. A connection that breaks, or a session that its
+  server no longer knows, MUST fail the calls that it has and not the Run: the model MUST be told what went wrong,
+  and a call that comes from then on MUST open a new session. Whoever leaves a session MUST NOT wait longer than five
+  seconds for the server's answer to the goodbye. Invariant: INV-TOL-07 (since 2026-12-23, when GAP-120 was
+  closed; what a failing server costs since 2026-12-31, when GAP-270 and GAP-271 were closed).
 - **FR-009** (billing is the operator's and off by default, from dev at e0e16e4): Core MUST meter a
   platform tool only when `PLATFORM_TOOL_BILLING_TRANSPORT_ENABLED=true`. The billing service's URL MUST
   be HTTPS (HTTP only with `PLATFORM_TOOL_BILLING_ALLOW_DEV_HTTP=true`), its secret a file of 64 hex
@@ -368,11 +440,30 @@ tests/unit/test_retrieval_discipline.py tests/unit/test_research_restoration.py`
   calendar month (`BRAVE_SEARCH_MONTHLY_LIMIT`, 1,000 by default): only a request that is sent is
   counted, and one that cannot be counted is not sent. The administrator's route
   `/v1/tools/web/serp` stays the metasearch service's. Invariant: INV-TOL-17.
+- **FR-022** (an owner's AWS account, 2026-12-30): Where the operator named the AWS identity that Core runs with
+  (`MCP_AWS_PRINCIPAL_ARN`, empty by default) and AWS confirmed it, the owner of a registration of AWS's MCP
+  server (`https://aws-mcp.<region>.api.aws/mcp`) MUST be able to see, set and take back a role of their own AWS
+  account for it: `GET`, `PUT` and `DELETE /v1/mcp/servers/{id}/aws-role`. Core MUST keep the role's name,
+  encrypted, and no key of the account; it MUST keep only a role that AWS gives it for the owner's external ID
+  and refuses it for one that only begins like it and for one that is made like it; it MUST take the role with no
+  right but to read, for 15 minutes at a time, and sign every request of the connection with it (AWS Signature
+  Version 4); and without the role it MUST send nothing and say why in one of its own texts. A role that was
+  replaced or taken back MUST count from the next session on, also in a Run that is going on. Asking AWS MUST hold up
+  nothing but the calls that wait for the role, and those for a second at most while their session still works. Every
+  other registration MUST stay as it is. Invariants: INV-TOL-18, INV-TOL-19.
+- **FR-023** (what the protocol asks of a call, 2026-12-30): Core MUST call a tool as the version of MCP asks that
+  the server speaks. From 2026-07-28 on that means the headers `Mcp-Param-*`, which repeat the arguments that the
+  tool's schema marks (`x-mcp-header`); so on such a connection Core MUST read the server's list until it has the
+  tool, once and before its first call. That reading MUST end after 100 pages, at the size that a list may have
+  (`MCP_MAX_TOOL_LIST_BYTES`, counted as it is read) and with the registration's time limit for all pages together. A
+  tool that was not found MUST be called all the same, so that the server answers for it, and a server of an older
+  version MUST NOT be asked for anything before the call. Invariant: INV-TOL-20.
 
 ### Key Entities *(include if feature involves data)*
 
 - **McpServerRegistration** (aggregate root): owner, name, URL, normalised URL and identity key,
-  transport, authentication and credential, timeout, enabled flag.
+  transport, authentication and credential (a token, or the owner's AWS role for AWS's own server), timeout,
+  enabled flag.
 - **OutboundOrigin** (value object): scheme, lower-cased host, port.
 - **McpConnection** (session): one authorised origin and one pinned address, of one Run, with which it ends.
 - **ToolInvocationAttempt** (aggregate, from dev at e0e16e4): one metered call of a platform tool, bound
@@ -387,9 +478,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 18 invariants of this context (17 aggregate, 1 process) are proved by at least one test
-  (49 test functions); checked by `test_registry.py`.
-- **SC-002**: All 87 required tooling mutants are killed; checked by
+- **SC-001**: All 21 invariants of this context (20 aggregate, 1 process) are proved by at least one test
+  (67 test functions); checked by `test_registry.py`.
+- **SC-002**: All 140 required tooling mutants are killed; checked by
   `python mutation/run_kill_list.py --context tooling`.
 - **SC-003**: After remediation, GAP-04 (critical) is closed and detected by its strict expected
   failure turning into an unexpected pass, and the web reader has its own required mutants.
@@ -398,9 +489,12 @@ Full model: [data-model.md](data-model.md).
   `outbound_network_policy` (constitution principle VI).
 - **SC-005** (from dev at e0e16e4): With billing on, the billing matrix, the refusal for want of credit,
   the administrator-only read and the default-off behaviour pass in Core's unit tests, and no attempt
-  stays pending longer than the reconciliation interval (the second part not met: T022, T023).
+  stays pending longer than the reconciliation interval once its Run or Action has ended (the second part met
+  since 2026-12-26: INV-TOL-08, INV-TOL-09).
 - **SC-006**: No single page read, page search or MCP result can hold the event loop of the API for longer
-  than a stated bound (not met: T024 to T026).
+  than a stated bound (met since 2026-12-26: INV-TOL-10, INV-TOL-11).
+- **SC-007** (2026-12-30): An owner who has a role in their AWS account connects it with one request, and no
+  request of theirs changes anything in the account (INV-TOL-19).
 
 ## Assumptions
 

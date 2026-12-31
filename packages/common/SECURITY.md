@@ -25,7 +25,7 @@ Report security issues privately to:
 Please include:
 - A description of the vulnerability
 - Steps to reproduce
-- The version of `projectdavid-orm` you are running
+- The version of `projectdavid_common` you are running
 
 You will receive acknowledgment within 48 hours. Please do not disclose the issue publicly until a patched version has been released.
 

@@ -184,6 +184,42 @@ mutants:
     tests: [test_workload_identity.py::test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about]
     rationale: "The Core host's role is made outside the path its account allows, so the apply fails."
 
+  - id: M-WLD02-12
+    invariant: INV-WLD-02
+    file: apps/core/deploy/workload-identity/terraform/policies/owners-aws-accounts.json
+    edits:
+      - find: "      \"Effect\": \"Deny\",\n"
+        replace: "      \"Effect\": \"Allow\",\n"
+    tests: [test_workload_identity.py::test_each_role_may_do_its_own_work_and_nothing_else]
+    rationale: "The API takes a role of the deployment's own account."
+
+  - id: M-WLD02-13
+    invariant: INV-WLD-02
+    file: apps/core/deploy/workload-identity/terraform/policies/owners-aws-accounts.json
+    edits:
+      - find: "{\"sts:ExternalId\": \"false\"}"
+        replace: "{\"sts:ExternalId\": \"true\"}"
+    tests: [test_workload_identity.py::test_each_role_may_do_its_own_work_and_nothing_else]
+    rationale: "The API asks for roles without an external ID, and for no role with one."
+
+  - id: M-WLD02-14
+    invariant: INV-WLD-02
+    file: apps/core/deploy/workload-identity/terraform/main.tf
+    edits:
+      - find: "  count = var.connect_owner_accounts ? 1 : 0\n"
+        replace: ""
+    tests: [test_workload_identity.py::test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about]
+    rationale: "Every deployment's API may ask for roles of other accounts."
+
+  - id: M-WLD02-15
+    invariant: INV-WLD-02
+    file: apps/core/deploy/workload-identity/terraform/variables.tf
+    edits:
+      - find: "output core_api_role_arn.\"\n  default     = false\n"
+        replace: "output core_api_role_arn.\"\n  default     = true\n"
+    tests: [test_workload_identity.py::test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about]
+    rationale: "The right to ask for roles of other accounts comes with an upgrade, unasked."
+
   # ---------------------------------------------------------------- INV-WLD-03
   - id: M-WLD03-01
     invariant: INV-WLD-03

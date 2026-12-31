@@ -119,14 +119,55 @@ file counts until it is destroyed, 48 hours later by default (`SOFT_DELETE_GRACE
   erasure answers 503 (the storage guide's policy has both). To keep versions, set
   `STORAGE_S3_HARD_DELETE_VERSIONS=false`.
 
-**Sandbox.** The shipped `sandbox` service now has a cap of 8,192 processes (a run uses about 50,
-so about 160 runs at once), half the CPU weight of the other services and is first in line when the
-host runs out of memory, so that runs are stopped before the API and the databases are. `pdavid`
-keeps the `docker-compose.yml` that it wrote in your folder: an existing install gets these only by
-copying the lines of the shipped `sandbox` service into it. To cap its memory and CPU too, set
-`SANDBOX_SERVICE_MEMORY_LIMIT` (for example `8g`) and `SANDBOX_SERVICE_CPUS` in `.env` after
-watching what your runs use (`docker stats sandbox_api`). To undo, remove `cpu_shares`,
-`oom_score_adj`, `pids_limit`, `mem_limit` and `cpus` from the service and run `pdavid --mode up`.
+**Sandbox.** The `sandbox` service has caps for all its runs together: 8,192 processes (a run uses
+about 50, so about 160 runs at once), memory and CPUs. `pdavid` works the last two out at each start,
+half of this machine's memory and three quarters of its CPUs, and prints them; `docker stats
+sandbox_api` shows what your runs use. The service also has half the CPU weight of the others and is
+first in line when the host runs out of memory. At its memory cap the kernel ends runs, those first
+that hold the most of their own limit, and the service goes on. An existing install gets all of this
+at the next `pdavid --mode up`. To change it, set `SANDBOX_SERVICE_MEMORY_LIMIT`,
+`SANDBOX_SERVICE_CPUS` (no more than the machine has) or `SANDBOX_SERVICE_PIDS_LIMIT` in `.env`, `0`
+for no memory or CPU cap; values of your own for `cpu_shares` and `oom_score_adj` in your
+`docker-compose.yml` are kept. A stack that you start with `docker compose` alone has the numbers of
+that file: 8 GB and 2 CPUs, or no cap in one that version 1.63 of the platform package wrote.
+
+**HTTPS only.** A browser that reaches Core over HTTPS is now told to use HTTPS alone for that host
+for the next five minutes (HSTS). Over plain HTTP browsers ignore this, so a stack without HTTPS works
+as before. Where the same host name also serves something else over plain HTTP, set `HSTS_MAX_AGE=`,
+with no value, in `.env`; where everything uses HTTPS, raise it in stages (see `.env.example`).
+
+**AWS accounts.** Users who register AWS's MCP server can open their own AWS account to it, to read, with a role
+that they make there. This is off until you name the AWS role or user that the API runs with in
+`MCP_AWS_PRINCIPAL_ARN` (see `.env.example`, and section 30 of Core's `MCP.md` for what a user does).
+
+**Log.** Every line of the API's log now has its time, its level and the name of the part that wrote
+it. `LOG_LEVEL` in `.env` takes `INFO`, `WARNING`, `ERROR` or `CRITICAL`; it changed nothing before. A
+lower level counts as `INFO`, since below it libraries write the requests and answers that they carry.
+
+**What goes by itself.** Core now deletes the records of what agents did (the execution ledger, audit
+records and the Runs of deleted conversations) 365 days after they were made. Nothing did before, so the first
+pass after the update deletes all that is older. To see it first, set `DRY_RUN=true` in `.env` for the update: every
+purge then only says in the API's log what it would delete (`docker logs fastapi_cosmic_catalyst | grep DRY_RUN`).
+Keep a Run that you need for longer with a hold ("What goes after a year" in Core's
+`docs/execution-ledger-anchors.md`), then take the line out and start the stack again. If you anchored the whole
+ledger before (`anchor_execution_ledger.py --once --all`), do it once more before you take the line out, or the
+command that checks the ledger reports as missing what went by itself. What proves that nobody
+changed these records is kept in a volume of its own, `ledger_anchors`, which an existing install gets at the next
+`pdavid --mode up`; an API image of an earlier release that you pin leaves it empty and writes these lines to its
+log. Jaeger forgets a trace after three days.
+
+**Deleted conversations.** Deleting a thread now also empties its Runs of what was said: instructions, metadata, tool
+definitions, and what each tool was asked and answered. The Runs stay, with their times and counts. Those of threads
+that were deleted before are emptied within the first hour, and a write to such a Run answers 409.
+
+**Restoring a backup.** Each deletion is noted beside the files, and one command repeats them after you restore a
+backup of the database. Read Core's `docs/restoring-a-backup.md` before you need it.
+
+**GPU nodes.** Inference images before 1.93 let one fixed key log in as root over SSH; later ones run
+no SSH server. Upgrade every node: on the head as above, and on each other node with the new package
+and `pdavid worker --join` again. Where others could reach port 22 of such a container (another
+container of the stack, your tailnet or a port that you published), change what it held: the database
+password, `HF_TOKEN` and the Tailscale keys.
 
 **Training.** Let running jobs and dataset preparations finish first. The new release marks a job
 failed when its worker reports nothing for five minutes, and an earlier worker reports nothing.

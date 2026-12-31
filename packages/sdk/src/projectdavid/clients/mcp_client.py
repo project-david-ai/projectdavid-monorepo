@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from copy import deepcopy
 from typing import Any, Optional, overload
 
 import httpx
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from projectdavid_common.schemas.mcp_schemas import McpServerAuth
 from pydantic import BaseModel, ConfigDict
 
-from projectdavid.clients.base_client import BaseAPIClient
+from projectdavid.clients.base_client import BaseAPIClient, loggable
 
 validator = ValidationInterface()
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 
 _MAX_DISCOVERY_PAGES = 100
@@ -227,8 +228,10 @@ class McpClient(BaseAPIClient):
             )
             raise
 
-        except Exception:
-            logging_utility.exception("Unexpected error creating MCP server")
+        except Exception as exc:
+            logging_utility.error(
+                "Unexpected error creating MCP server: %s", loggable(exc)
+            )
             raise
 
     def list_servers(self) -> list[validator.McpServerRegistrationRead]:
@@ -247,8 +250,10 @@ class McpClient(BaseAPIClient):
                 exc.response.text,
             )
             raise
-        except Exception:
-            logging_utility.exception("Unexpected error listing MCP servers")
+        except Exception as exc:
+            logging_utility.error(
+                "Unexpected error listing MCP servers: %s", loggable(exc)
+            )
             raise
 
     def retrieve_server(
@@ -268,10 +273,11 @@ class McpClient(BaseAPIClient):
                 exc.response.text,
             )
             raise
-        except Exception:
-            logging_utility.exception(
-                "Unexpected error retrieving MCP server %s",
+        except Exception as exc:
+            logging_utility.error(
+                "Unexpected error retrieving MCP server %s: %s",
                 server_id,
+                loggable(exc),
             )
             raise
 
@@ -304,10 +310,11 @@ class McpClient(BaseAPIClient):
                 exc.response.text,
             )
             raise
-        except Exception:
-            logging_utility.exception(
-                "Unexpected error updating MCP server %s",
+        except Exception as exc:
+            logging_utility.error(
+                "Unexpected error updating MCP server %s: %s",
                 server_id,
+                loggable(exc),
             )
             raise
 
@@ -358,10 +365,11 @@ class McpClient(BaseAPIClient):
                 exc.response.text,
             )
             raise
-        except Exception:
-            logging_utility.exception(
-                "Unexpected error deleting MCP server %s",
+        except Exception as exc:
+            logging_utility.error(
+                "Unexpected error deleting MCP server %s: %s",
                 server_id,
+                loggable(exc),
             )
             raise
 
@@ -419,10 +427,11 @@ class McpClient(BaseAPIClient):
                 exc.response.text,
             )
             raise
-        except Exception:
-            logging_utility.exception(
-                "Unexpected error discovering MCP tools for server %s",
+        except Exception as exc:
+            logging_utility.error(
+                "Unexpected error discovering MCP tools for server %s: %s",
                 server_id,
+                loggable(exc),
             )
             raise
 
@@ -481,10 +490,11 @@ class McpClient(BaseAPIClient):
                 exc.response.text,
             )
             raise
-        except Exception:
-            logging_utility.exception(
-                "Unexpected error listing MCP tools for assistant %s",
+        except Exception as exc:
+            logging_utility.error(
+                "Unexpected error listing MCP tools for assistant %s: %s",
                 assistant_id,
+                loggable(exc),
             )
             raise
 
@@ -556,10 +566,11 @@ class McpClient(BaseAPIClient):
                 exc.response.text,
             )
             raise
-        except Exception:
-            logging_utility.exception(
-                "Unexpected error attaching MCP tools to assistant %s",
+        except Exception as exc:
+            logging_utility.error(
+                "Unexpected error attaching MCP tools to assistant %s: %s",
                 assistant_id,
+                loggable(exc),
             )
             raise
 
@@ -590,9 +601,10 @@ class McpClient(BaseAPIClient):
                 exc.response.text,
             )
             raise
-        except Exception:
-            logging_utility.exception(
-                "Unexpected error detaching MCP tools from assistant %s",
+        except Exception as exc:
+            logging_utility.error(
+                "Unexpected error detaching MCP tools from assistant %s: %s",
                 assistant_id,
+                loggable(exc),
             )
             raise

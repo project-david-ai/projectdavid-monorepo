@@ -44,6 +44,10 @@ def _lineage(db, *criteria):
     )
 
 
+def _is_temporary(assistant) -> bool:
+    return (assistant.meta_data or {}).get("is_research_ephemeral") == "true"
+
+
 def _needed(db, runs, epochs, before: int) -> bool:
     """Whether a Run of ``runs``, or of the research trees of ``epochs``, has not ended before
     ``before``, or a retention hold names one of those trees."""
@@ -83,8 +87,7 @@ def _assistant_owner(db, assistant_id: str, before: int, dry_run: bool):
     """The owner of the research Assistant ``assistant_id`` where none of its Runs is needed
     and the ledger could close its actors; else None."""
     assistant = db.get(Assistant, assistant_id)
-    marks = (assistant.meta_data or {}) if assistant is not None else {}
-    if marks.get("is_research_ephemeral") != "true":
+    if assistant is None or not _is_temporary(assistant):
         return None
     rows = _lineage(db, ExecutionActor.assistant_id_snapshot == assistant_id)
     runs = [run for _, _, run in rows]
@@ -105,6 +108,21 @@ def _assistant_owner(db, assistant_id: str, before: int, dry_run: bool):
             )
             return None
     return assistant.owner_id
+
+
+def temporary_assistants(db, epoch_ids: list[str]) -> dict[str, str]:
+    """The Assistants that research made for these attempts and that are still there, each with
+    its owner."""
+    made = (
+        db.query(Assistant)
+        .join(ExecutionActor, ExecutionActor.assistant_id_snapshot == Assistant.id)
+        .filter(
+            ExecutionActor.epoch_id.in_(epoch_ids),
+            ExecutionActor.ephemeral.is_(True),
+            ExecutionActor.execution_role.in_(RESEARCH_ROLES),
+        )
+    )
+    return {each.id: each.owner_id for each in made if _is_temporary(each)}
 
 
 def _sweep(ids, owner_of, delete, dry_run: bool) -> int:

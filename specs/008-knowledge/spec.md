@@ -191,7 +191,7 @@ it from them, and a search that was delivered and never settled is not paid for.
 
 Where an operator turns the shadow inventory on, every logical byte that becomes visible,
 invisible or unavailable is recorded as an event. Where an operator enrols an owner into storage
-billing (a development pilot, never on by default), that owner's vector reads and writes need
+billing (off until the operator turns it on), that owner's vector reads and writes need
 funded metering, and account erasure settles the storage account first.
 
 **Why this priority**: it is money and it is off by default.
@@ -250,8 +250,9 @@ with `INVARIANTS_MYSQL_URL` set.
   in the vector database goes when the ingestion worker reclaims it.
 - Records of tool invocations, raw upload receipts, inventory events and storage billing are kept
   after account erasure with the owner's id; they hold ids, sizes and digests, not content. They
-  are the evidence of billed work (Constitution II): the platform sets no period for them and does
-  not replace the id, so they stay as long as the operator keeps them.
+  are the evidence of billed work (Constitution II), not of what an agent did, so the year of
+  INV-LED-09 ([006](../006-execution-ledger/spec.md)) does not end them: the platform sets no period for
+  them and does not replace the id, so they stay as long as the operator keeps them.
 
 ## Requirements *(mandatory)*
 
@@ -372,18 +373,18 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 24 invariants of this context (22 aggregate, 2 process) are proved by at least one test
-  (95 test functions); checked by `test_registry.py`. The file also holds a function that proves
+  (99 test functions); checked by `test_registry.py`. The file also holds a function that proves
   INV-ARC-03 for the file service's error messages, GAP-16 of
   [001](../001-platform-baseline/spec.md).
-- **SC-002**: All 95 required knowledge mutants are killed; checked by
+- **SC-002**: All 103 required knowledge mutants are killed; checked by
   `python mutation/run_kill_list.py --context knowledge`, and with `--mysql`
-  for the 25 that need MySQL (M-KNW04-01, M-KNW06-05, M-KNW06-06 and M-KNW19-01 to M-KNW22-04).
+  for the 27 that need MySQL (M-KNW04-01, M-KNW06-05, M-KNW06-06 and M-KNW19-01 to M-KNW22-06).
 - **SC-003**: The 3 gaps of this context registered before 2026-12-26 (GAP-06 high, GAP-07 and
   GAP-14 medium) are closed: each strict expected failure became a regression test, and a required
   mutant reopens each one.
 - **SC-004**: Each of GAP-180 to GAP-189 has a test that fails on e0e16e4 and passes, and the
   inventory and storage billing requirements (FR-018, FR-019) are proved by tests that run in CI
-  (met 2026-12-27).
+  (met 2026-12-27). GAP-239, which a run of the whole stack found the same day, is closed the same way.
 
 ## Assumptions
 
@@ -407,6 +408,6 @@ Full model: [data-model.md](data-model.md).
   code that writes the link (two unguarded methods of the vector store service that did so by id
   alone were removed) (INV-AUT-06, GAP-34, GAP-43), and file search no longer puts the text of a
   failing store's exception into its output (GAP-36, INV-ARC-03).
-- Storage billing is a development pilot: nothing enrols automatically, only an operator command
-  does, and it must not be turned on in production. The billing service that answers Core's two
-  bridges lives outside this repository.
+- Storage billing is off until an operator turns it on, and nothing enrols automatically: only an
+  operator command does. The billing service that answers Core's bridges lives outside this
+  repository, and the price is its own.

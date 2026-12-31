@@ -733,12 +733,14 @@ def test_an_action_that_a_client_completes_is_recorded_like_one_a_handler_comple
         user_id=bundle.owner.id,
     )
 
-    # the same answer again (a client that retries) changes nothing and is not recorded twice
-    ActionService().update_action_status(
-        action.id,
-        ValidationInterface.ActionUpdate(status="completed", result={"done": 1}),
-        user_id=bundle.owner.id,
-    )
+    # the same end again, from a client that retries or from the platform itself, changes nothing
+    # and is not recorded twice
+    for writer in (bundle.owner.id, None):
+        ActionService().update_action_status(
+            action.id,
+            ValidationInterface.ActionUpdate(status="completed", result={"done": 1}),
+            user_id=writer,
+        )
 
     db.expire_all()
     finished = [

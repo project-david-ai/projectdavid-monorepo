@@ -364,7 +364,8 @@ refused like any credential of the session's own. The kinds are `bearer` (`value
 user name with no password is stored as kind `header` with `header="Authorization"` and `value`
 the word `Basic`, a space and the base64 of the token and a colon. The owner replaces a credential
 by storing it again and removes it with `delete_credential`; the live sessions drop the old value at
-once. The CLI declares the hosts, never a secret: `projectdavid-code --allow-host pkgs.example.org
+once, or, where the proxy is away at that moment, as soon as it answers again (section 6, "Access that
+is taken away"). The CLI declares the hosts, never a secret: `projectdavid-code --allow-host pkgs.example.org
 --credential pkgs.example.org "..."`. The proofs: `cd tests/invariants && python -m pytest
 test_coding_credentials.py`
 ([contracts/network-credentials.md](contracts/network-credentials.md), section 9).
@@ -660,6 +661,28 @@ secret, a placeholder policy and the API's settings, and `pdavid --mode up` appl
 - the session is closed when the held time ends, if not before;
 - when it ends, the billing service charges its time, at most what it held;
 - `docker compose logs api` shows the reconciliation that finishes what was left open.
+
+### Access that is taken away (T253, T254)
+
+Nothing has to be set. When an owner replaces or deletes a network credential or a git link, or an
+account's erasure begins, Core puts on record what the egress proxy or the git proxy has to be told, tells
+it, and a program in the `api` container repeats it until the proxy confirms (INV-COD-59). To see it work,
+stop a proxy, take something away and start the proxy again:
+
+```bash
+docker compose stop coding-egress
+curl -s -X DELETE "$ENTITIES_BASE_URL/v1/coding/network-credentials/pkgs.example.org" \
+  -H "X-API-Key: $ENTITIES_API_KEY" -o /dev/null -w '%{http_code}\n'     # 204, the proxy is away or not
+docker compose logs api | grep 'Coding revocation'                       # pending retry id=crev_... attempts=1
+docker compose start coding-egress
+docker compose logs -f api | grep 'Coding revocation'                    # pass: confirmed=1 retried=0 purged=0
+```
+
+The lines give counts, a record's id and a fixed reason, never an owner, a host or a credential. A proxy that
+stays away keeps a record pending, tried every 15 minutes at the most, and an account whose erasure began
+stays pending with it (409): bring the proxy back, or switch the feature off for the API, after which a proxy
+that is gone counts as told. The proofs: `cd tests/invariants && python -m pytest
+test_coding_revocations.py`.
 
 ## 7. Change the design
 

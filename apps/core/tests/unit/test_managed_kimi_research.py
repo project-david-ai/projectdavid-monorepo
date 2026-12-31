@@ -555,7 +555,7 @@ def case(monkeypatch, sessions):
 
 @pytest.mark.parametrize(
     "switch, explicit",
-    [(None, True), ("true", True), ("false", False)],
+    [(None, False), ("true", True), ("false", False)],
     ids=["unset", "true", "false"],
 )
 def test_playground_kimi_tool_rounds(case, monkeypatch, caplog, switch, explicit):
@@ -592,7 +592,11 @@ def test_playground_kimi_tool_rounds(case, monkeypatch, caplog, switch, explicit
     assert "caller text" not in caplog.text
     assert "synthetic-deployment" not in caplog.text
     assert case.rows(Run)[0].started_at == int(start.timestamp())
-    stamp = "Run started at: 2026-12-31 23:59:58 UTC"
+    stamp = (
+        "Run started at: 2026-12-31 23:59:58 UTC"
+        if explicit
+        else "Today's date and time: 2026-12-31, between 23:00 and 24:00 UTC"
+    )
     first = bodies[0]["messages"]
     assert [msg["role"] for msg in first] == ["system", "user"]
     content = first[0]["content"]
@@ -658,7 +662,7 @@ def test_kimi_new_runs_and_hydrated_parallel_history(case, monkeypatch):
         native.NativeExecutionService, "get_formatted_messages", hydrated
     )
     monkeypatch.setattr(case, "reply", lambda rid, turn: "Done")
-    monkeypatch.delenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", raising=False)
+    monkeypatch.setenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", "true")
     now = datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
     monkeypatch.setattr(
         orchestrator_core, "time", SimpleNamespace(time=lambda: now.timestamp())
@@ -714,7 +718,7 @@ def test_kimi_missing_start_labels_creation_time(case, monkeypatch):
 
     monkeypatch.setattr(native.NativeExecutionService, "retrieve_run", without_start)
     monkeypatch.setattr(case, "reply", lambda rid, turn: "Done")
-    monkeypatch.delenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", raising=False)
+    monkeypatch.setenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", "true")
     response = asyncio.run(case.start(assistant={}))
     assert response.status_code == 200
     (body,) = case.turns[case.root.id]
@@ -727,7 +731,7 @@ def test_kimi_missing_start_labels_creation_time(case, monkeypatch):
 def test_kimi_coding_context(case, monkeypatch):
     monkeypatch.setattr(harness_session, "SessionLocal", case.sessions)
     monkeypatch.setattr(case, "reply", lambda rid, turn: "Done")
-    monkeypatch.delenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", raising=False)
+    monkeypatch.setenv("BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE", "true")
     response = asyncio.run(
         case.start(
             assistant={

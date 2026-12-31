@@ -4,13 +4,13 @@ Every answer carries ``X-Content-Type-Options: nosniff`` and ``Referrer-Policy: 
 unless its route states its own. No framing rule is added: an application may show a file of
 Core's, or a watched computer, in a frame of its own page.
 
-HTTPS only (HTTP Strict Transport Security, RFC 6797) is for a Core that HTTPS fronts.
-``HSTS_MAX_AGE`` is how many seconds a browser that got the header keeps using HTTPS for this
-host. Digits are sent; nothing, or anything else, sends no header; ``0`` tells browsers to forget
-an earlier value. It asks for neither ``preload`` nor ``includeSubDomains``, which bind names that
-Core does not serve. Core cannot see whether a caller reached it over HTTPS (the proxies in front
-of it speak plain HTTP to it), so the operator sets the value only where every caller does. A
-browser ignores the header on a plain HTTP answer.
+HTTPS only (HTTP Strict Transport Security, RFC 6797): a browser that reached Core over HTTPS keeps
+using HTTPS for this host for ``HSTS_MAX_AGE`` seconds, or ``DEFAULT_MAX_AGE`` where the operator
+sets none. Digits are sent; an empty value, or anything else, sends no header; ``0`` tells browsers
+to forget an earlier value. It asks for neither ``preload`` nor ``includeSubDomains``, which bind
+names that Core does not serve. Core cannot see whether a caller reached it over HTTPS (the proxies
+in front of it speak plain HTTP to it) and need not: a browser ignores the header on a plain HTTP
+answer, so a Core without HTTPS works as it did.
 """
 
 from __future__ import annotations
@@ -27,11 +27,14 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 logger = logging.getLogger(__name__)
 
 HSTS = "Strict-Transport-Security"
+#: Five minutes, the usual first step: a host that also serves something over plain HTTP is soon
+#: free again. The operator raises it, or turns it off with an empty value.
+DEFAULT_MAX_AGE = "300"
 #: A route may state its own value of these (a file that is shown sets its own policy).
 DEFAULTS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin"}
 
 
-def hsts_value(max_age: Optional[str]) -> Optional[str]:
+def hsts_value(max_age: str) -> Optional[str]:
     """The header for the configured max-age, or None to send none."""
     if not max_age:
         return None
@@ -72,7 +75,7 @@ def protect(app: FastAPI) -> None:
 
     Call it after the other middlewares are added, so that it is around them.
     """
-    max_age = hsts_value(os.getenv("HSTS_MAX_AGE"))
+    max_age = hsts_value(os.getenv("HSTS_MAX_AGE", DEFAULT_MAX_AGE))
     fixed = {HSTS: max_age} if max_age else {}
 
     async def failed(request: Request, error: Exception) -> PlainTextResponse:

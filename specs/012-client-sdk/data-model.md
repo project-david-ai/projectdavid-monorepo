@@ -25,11 +25,24 @@ Reverse-engineered from `packages/sdk` (`utils/run_monitor.py`) and `packages/co
 | its record | the model last used, the Assistants, the thread of each directory and the diffs, per deployment | in a file of the user's own, without a key ([016](../016-coding-agent/contracts/clients-and-self-hosting.md), section 5) |
 | its start | `projectdavid_code.main`, a package beside the SDK's | turns off the SDK's reading of a `.env` file before it imports the SDK; the command's module in the SDK's own package can't be started |
 
+### RunsClient (the helpers that run an application's function)
+
+| Part | Meaning | Rule |
+|---|---|---|
+| `execute_pending_action`, `execute_delegated_action` | claim the call (`processing`), run the function, hand its result in, record the end | one answer to a call: the result, or the error of a function that failed; a call that is not claimed, as one that has its answer, is neither run nor answered, and Core's 409 is raised (INV-SDK-04) |
+| `poll_and_execute_action` | waits for the run's next pending call, claims it, runs the function, hands its result in | the same, but it passes over a call that another program has answered; it records no end, and answers True only where the function returned |
+| `watch_run_events` | listens to the run's events for its next call, and executes that one as `execute_delegated_action` does | the same; until GAP-259 was closed on 2026-12-30 it never saw a call |
+| `_claim`, `_hand_in` | the claim (`PUT /v1/actions/{id}`) and the answer (`POST /v1/messages/tools`) | sent once more, unchanged, where Core did not confirm it (a transport error, or a status of 5xx); Core keeps an answer once (INV-RUN-23 of [005](../005-run-execution/spec.md)). Where it is not confirmed again the helper raises an `httpx.TransportError` that names the call, and hands in nothing else. Where what the function returned is refused (400, 413 or 422, or by the SDK itself), an error follows that says why; every other refusal is raised |
+| `_unfinished` | the calls that Core did not confirm or did not take for now (401, 429), by their Action's id, each with its answer once the function has run | in the memory of the client alone; the program's next try at the call, or its next look for calls of that Run, goes on with it, and the function does not run again; a call without an answer is dropped once its Run is over |
+| `_record_end` | the Action's `completed` or `failed` | where it fails, the application's log says so and nothing else is handed in: the run goes on with the answer that Core has |
+
 ### PublishedPackage (a library released to the package index)
 
 | Part | Meaning | Rule |
 |---|---|---|
 | its requirements | the floor of each shared package that it needs (`pyproject.toml`, `requirements.txt`) | every name that it imports is in the release that the floor names (INV-SDK-02); `tools/ci/floors.py` installs those releases, or the checkout's package where the floor is newer than the tree, and imports every module |
+| what comes with it | the packages that the SDK and `projectdavid_common` ask for, and what those ask for | nothing of the server: no tables, no database toolkit or driver, no hashing of passwords, no storage; every module of both loads without them (INV-SDK-06) |
+| its log | lines of Python's `logging` under `projectdavid.<module>`; the shared package's `LoggingUtility` is the same for older releases of the SDK | the program that uses the package decides which it keeps and where: no print, no handler, no level; no line above DEBUG quotes anybody, and one about a refused value names its place and its fault (INV-SDK-05). At DEBUG a line may hold a request and its answer |
 
 ### EventStream (`SynchronousInferenceStream`)
 
@@ -54,6 +67,11 @@ same in runs, the ledger, the reconciler and erasure (INV-ARC-02 in
 `reasoning_effort` on an assistant and on a run is one of `none`, `low`, `medium`, `high`, `xhigh`
 or `max` (`projectdavid_common`, `ReasoningEffort`); a client sends it only when its caller gives
 it (from `dev` at e0e16e4).
+
+Three more are sent only when a caller gives them, so that an older Core is asked what it always was (from `dev`
+at 4607329a): `include_shared` of a user's thread list ([003](../003-conversation/spec.md), INV-CNV-14), `end_user`
+in a new thread's metadata ([020](../020-agent-memory/data-model.md)) and `as_attachment` of a signed file link
+([008](../008-knowledge/spec.md), INV-KNW-08).
 
 ## Relationships to other contexts
 

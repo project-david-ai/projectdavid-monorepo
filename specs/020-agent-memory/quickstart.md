@@ -1,5 +1,15 @@
 # Quickstart: Memory across sessions
 
+## The proofs (seconds; no model, no network)
+
+```bash
+cd tests/invariants
+python -m pytest test_memory.py                       # 39 passed
+python mutation/run_kill_list.py --context memory     # 38 mutants
+```
+
+## Using it from the SDK
+
 ```python
 from projectdavid import Entity, MemoryStatusEvent
 

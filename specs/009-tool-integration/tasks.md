@@ -52,7 +52,7 @@ suite itself stays offline).
 - [X] T008 Update the Performance Goals in `plan.md` to the 16 required tooling mutants per plan: performance goals (partial)
 - [X] T009 Narrow the Independent Test of US2 to its own tests (it also selects two US1 web-read tests since GAP-04 closed) per US2 independent test (partial)
 - [X] T010 Record in `plan.md` what T007 changed beyond the named touch-points (Core unit tests `apps/core/tests/unit/test_web_egress.py` and `test_web_reader_egress.py`, the page cache key `web_session:v3:` in `cache/web_cache.py`, the `playwright>=1.48.0` floor in `api_unhashed_reqs.txt`) with the reason for each, per plan: project structure (unrequested)
-- [X] T011 Review the unreferenced Firecrawl crawl clients (`platform_tools/handlers/web/web_search_handler.py`, `services/search_service.py`), which would send model-chosen URLs to a crawler without `outbound_network_policy`, and record them as a side finding in `specs/001-platform-baseline/gap-report.md` per SC-004 (unrequested)
+- [X] T011 Review the unreferenced Firecrawl crawl clients (`platform_tools/handlers/web/web_search_handler.py`, `services/search_service.py`), which would send model-chosen URLs to a crawler without `outbound_network_policy`, and record them as a side finding in `specs/001-platform-baseline/gap-report.md` per SC-004 (unrequested; both were removed on 2026-12-30, 001: T230)
 
 ## Phase 4: Convergence
 
@@ -128,6 +128,91 @@ the whole path was read.
 - [X] T035 MEDIUM [US6] Offer Brave Search beside the metasearch service, per FR-021: a provider
   setting with the metasearch service as the default, the same result shape for text, images and
   videos, the key kept on the server, and a monthly limit counted in Redis past which the metasearch
-  service answers (INV-TOL-17; M-TOL17-01 to 07; `services/brave_search.py`, `BraveSearchClient`)
+  service answers (INV-TOL-17; M-TOL17-01 to 09; `services/brave_search.py`, `BraveSearchClient`)
   [done 2026-12-29: not run against Brave itself, for which the deployment's key and plan are needed;
   what the plan allows to keep of results is to be checked before it is switched on]
+- [X] T036 LOW Bring this spec's documents in line with what Phase 13 and T035 built: the edge cases, criteria and
+  rows of the constitution table that still called closed work open, the provider's settings and its count in the
+  data model, the new files in the plan [done 2026-12-30, against `dev` at 4607329a]
+
+## Phase 15: an owner's own AWS account behind AWS's MCP server (2026-12-30, constitution v8.4.0)
+
+At the maintainer's request (User Story 7, FR-022). What was decided is in [plan.md](plan.md).
+
+- [X] T037 MEDIUM [US7] Keep an owner's AWS role for a registration of AWS's MCP server, and only one that AWS
+  gives Core for that owner alone: the routes `GET`, `PUT` and `DELETE /v1/mcp/servers/{id}/aws-role`, the
+  setting `MCP_AWS_PRINCIPAL_ARN` and AWS's word that Core runs with it, the trust policy that owners are
+  given, the encrypted Credential of the kind `aws_role` (INV-TOL-18). 5 test functions of 11 cases in
+  `test_aws_account.py`; 13 required mutants (M-TOL18-01 to -13) [done 2026-12-30:
+  `services/aws_account_access.py`, `services/mcp_registration_service.py`, `services/credential_service.py`,
+  `routers/mcp_router.py`, `app.py`]
+- [X] T038 MEDIUM [US7] Sign every request of such a connection with a session of the role that can only read,
+  read the role again for each session, send nothing without one, and tell the owner or the model why
+  (INV-TOL-19). The look-up of tools names every reason that the platform has for refusing a response, as
+  attaching did. 3 test functions of 4 cases; 11 required mutants (M-TOL19-01 to -11), one re-anchored
+  (M-GWY04-17) [done 2026-12-30: `services/aws_account_access.py`,
+  `orchestration/mcp_outbound_transport.py`, `orchestration/mcp_tool_executor.py`]
+- [X] T039 LOW [US7] Give an operator what they need to switch it on: the setting in every example environment
+  file (INV-TOL-16 restated; M-TOL16-02), the optional right in the Terraform of
+  [019](../019-workload-identity/spec.md) (T021 there), and the way through it in `apps/core/MCP.md` and the
+  platform's `docs/UPDATING.md` [done 2026-12-30]
+- [ ] T040 MEDIUM [US7] Make one whole call with a real AWS account: a role made as `apps/core/MCP.md` says, the
+  tools looked up, a documentation call, a script that reads, and a script that would change something and is
+  refused. It needs a deployment with an AWS identity and an account to read; until now AWS's real server has
+  only judged the form of the signature.
+
+**Checkpoint (2026-12-30)**: INV-TOL-18 and INV-TOL-19 are enforced. Nothing changes for a deployment that names
+no identity, for other servers and for registrations with a token.
+
+## Phase 16: what the protocol asks of a call (2026-12-30, constitution v8.4.0)
+
+- [X] T041 MEDIUM [US3] Look a tool up on the connection before its first call, per FR-023 (GAP-256, INV-TOL-20):
+  a server that speaks MCP 2026-07-28 refused each call of a tool whose schema marks arguments, GitHub's own among
+  them. `RemoteMcpClient._look_up` reads the list within the bounds of a discovery and the time of one request. 3
+  test functions in `test_tooling.py`, one of them against the SDK's own server, and one in Core's unit tests over
+  HTTP; 6 required mutants (M-TOL20-01 to -06). Tried with GitHub's server v2.4.2, built from its source: an agent
+  read an issue and the log of a CI job [done 2026-12-30: `orchestration/mcp_remote_client.py`,
+  `services/mcp_registration_service.py`]
+
+**Checkpoint (2026-12-30, what the protocol asks of a call)**: INV-TOL-20 is enforced and GAP-256 closed. GitHub's
+hosted server was not tried, which needs a token.
+
+## Phase 17: what a failing server costs (2026-12-31)
+
+An independent reading of Phases 15 and 16, by another model and with a fresh context, before their release.
+
+- [X] T051 HIGH [US3] Let a server that fails end its own calls and not the Run, per FR-008 (GAP-270; INV-TOL-07
+  restated): a connection that broke during a call cancelled the whole Run, and a server that had been started
+  again stayed out of reach for the rest of it. `orchestration/mcp_run_session_manager.py` answers the calls of a
+  session with what ended it, and takes no cancellation for the Run's that is not; a 404 to a session's request ends
+  the session (`orchestration/mcp_outbound_transport.py`, `orchestration/mcp_tool_executor.py`). 2 test functions of 5
+  cases over the MCP SDK's own client, one of them with whole Runs of both kinds; 5 required mutants (M-TOL07-11 to
+  -15). Compared with the released Core, which cancels: a refused connection, a call without an answer in time and a
+  connection cut off in the middle [done 2026-12-31]
+- [X] T052 MEDIUM [US7] Repair what the reading found of an owner's AWS account, per FR-022 (INV-TOL-18 and INV-TOL-19
+  restated; no gap, nothing of it was released): a role that trusts a pattern which every owner's id here fits was
+  kept; a Run that was going on lost its tools when its owner replaced the role; owners read that this deployment
+  connects no accounts while AWS could not be asked; a sign-in service that did not answer failed every call although
+  the session had minutes left, and could hold up other work of the same process; and a role that was taken back during
+  a Run was told by the name of an exception. 2 new test functions in `test_aws_account.py` and 5 extended; 8
+  required mutants (M-TOL18-14 to -16, M-TOL19-12 to -16), 9 re-anchored [done 2026-12-31]
+- [X] T053 LOW [US3] Count the look-up of a tool as it is read, per FR-023 (INV-TOL-20 restated): tools that the MCP SDK
+  drops, because their marks are wrong, did not count, so a list without end was read to the hundredth page. 1 test
+  extended; 1 required mutant (M-TOL20-07), 2 re-anchored [done 2026-12-31]
+
+These repairs were read in the same way before their release, and the next two tasks are what that found.
+
+- [X] T054 MEDIUM [US3] Wait no longer than five seconds for a server's answer to the goodbye, per FR-008 (GAP-271;
+  INV-TOL-07 restated): whoever left a connection waited for that answer five minutes and more. That was a Run which its
+  owner had cancelled and the look at a server's tools, in the released Core too, and since T051 also a call that found its
+  session gone. `orchestration/mcp_outbound_transport.py` gives the request up and does not read what the server says to
+  it; while a session goes, the Run's next call opens another one (`orchestration/mcp_run_session_manager.py`). 1 test
+  function of 3 cases; 3 required mutants (M-TOL07-16 to -18) [done 2026-12-31]
+- [X] T055 LOW [US7] Let no call wait for a slow AWS while its session still works, per FR-022 (INV-TOL-19 restated; no
+  gap, nothing of it was released): from five minutes before the end of a session every request waited for the next one, up
+  to half a minute, and its call failed with its own time limit. A request waits for a second now, AWS is asked once
+  for all of them, and what it answers is used from then on (`services/aws_account_access.py`). 1 test function; 3 required
+  mutants (M-TOL19-17 to -19), 2 re-anchored [done 2026-12-31]
+
+**Checkpoint (2026-12-31)**: INV-TOL-07 and INV-TOL-18 to INV-TOL-20 are restated and enforced; GAP-270 and GAP-271 are
+closed. T040, a whole call with a real AWS account, stays open.

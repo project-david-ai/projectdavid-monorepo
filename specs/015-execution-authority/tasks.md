@@ -134,3 +134,8 @@ section 8.
 
 - [X] T051 HIGH [US7] Remove the standalone sandbox token route (M2) and the admission of a token that names a user and no Run, per FR-013 as restated: nothing in the SDK or the platform called it [done 2026-12-29: INV-AUT-12 restated, M-AUT12-01 to M-AUT12-05]
 - [X] T052 HIGH [US1] Take a computer shell's file events from the sandbox's frames alone, per FR-029: the shell client yields a `SandboxFile`, and the engine signs no link [done 2026-12-29: INV-AUT-25, M-AUT25-01 to M-AUT25-03]
+
+## The specs held against the code (2026-12-30)
+
+- [X] T053 LOW [US1] Follow the code in the documents: the memory tools `save_memory` and `delete_memory` under the gate (FR-025, scenario 8 of the first story), the ninth open route, `/ws/computer`, whose signed ticket is checked where the socket opens, and the counts of routes, tools, tests and mutants (001: T220) [done 2026-12-30]
+- [X] T054 MEDIUM [US2] Keep a client from clearing the engine's keys, per FR-004: a patch of a Run's fields refused a reserved key by its name, but took a null in the place of the whole metadata, which cleared them all, the claim of the request that executes the Run among them (GAP-254, INV-AUT-03 restated). 1 test function in `test_execution_authority.py`; 2 required mutants (M-AUT03-13, M-AUT03-14) [done 2026-12-30: `run_metadata_policy.reject_cleared_metadata`]

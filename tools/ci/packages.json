@@ -29,9 +29,7 @@
       "path": "packages/common",
       "kind": "library",
       "dist": "projectdavid-common",
-      "internal": [
-        "orm"
-      ],
+      "internal": [],
       "python": [
         "3.10",
         "3.11",

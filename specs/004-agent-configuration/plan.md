@@ -7,7 +7,7 @@
 ## Summary
 
 Specify the Agent configuration bounded context as it exists on `dev` and make its rules
-executable: 5 aggregate invariants on Assistant, proved by 10 test functions and guarded by 7
+executable: 7 aggregate invariants on Assistant, proved by 19 test functions and guarded by 17
 required mutants (M-IAM-34 to M-IAM-39 of the identity context guard the
 non-disclosure of assistants). The baseline registered no gap
 for this context; one was registered and closed afterwards (GAP-26, 2026-12-14: the
@@ -34,15 +34,17 @@ which makes 7 invariants.
 **Storage**: MySQL tables `assistants`, `user_assistants` (shares), `assistant_mcp_tools`
 (`projectdavid_orm`); the suite uses one SQLite database per test bound to Core's `SessionLocal`
 
-**Testing**: pytest (`tests/invariants/test_assistants.py`), the required kill list
-(`python mutation/run_kill_list.py --context agent`)
+**Testing**: pytest (`tests/invariants/test_assistants.py`, `test_erasure_content.py` for what an erasure
+leaves of a shared assistant, and `test_mysql_meetings.py` for two creations that meet), the required
+kill list (`python mutation/run_kill_list.py --context agent`, and with `--mysql` for M-AGT03-01 and
+M-AGT03-02)
 
 **Target Platform**: the Core API container
 
 **Project Type**: web service (one bounded context of Core)
 
-**Performance Goals**: the context's tests in a few seconds; its 7 mutants in well under a
-minute on 4 cores
+**Performance Goals**: the context's tests in a few seconds; its 17 mutants in about a minute on 4
+cores (two need a MySQL server)
 
 **Constraints**: no edit under `apps/` or `packages/` for the baseline itself (T008 edited
 `apps/core` with the maintainer's approval); offline
@@ -52,7 +54,7 @@ minute on 4 cores
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v8.0.0, from dev at e0e16e4 (2026-12-26).*
+v8.3.0, from dev at 4607329 (2026-12-30).*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -65,6 +67,7 @@ v8.0.0, from dev at e0e16e4 (2026-12-26).*
 | VII One published language | Passes | managed models are published by their public ids; fields that nothing keeps are refused (INV-AGT-07, GAP-156 closed) |
 | VIII Invariants are executable | Passes | 7 of 7 catalogued invariants proved, 17 required mutants |
 | IX to XI | Not applicable | the declaration of tools that 015 decides on is stored here and judged there |
+| XII What a caller sizes is bounded | Passes | an Assistant names at most the vector stores that one search may take (INV-KNW-11, in [008](../008-knowledge/spec.md)); its texts have the lengths of their columns, and the database refuses a longer one |
 
 ## Project Structure
 

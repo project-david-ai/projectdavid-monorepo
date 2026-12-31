@@ -1066,8 +1066,8 @@ mutants:
     invariant: PI-22
     file: apps/core/src/api/entities_api/services/actions_service.py
     edits:
-      - find: "            harness_hooks.lock_action(db, action)\n            previous_status = action.status\n"
-        replace: "            previous_status = action.status\n            harness_hooks.lock_action(db, action)\n"
+      - find: "            harness_hooks.lock_action(db, action)\n            if user_id is not None and _repeats_the_end(db, action, action_update):\n                return self._updated(action)\n            previous_status = action.status\n"
+        replace: "            previous_status = action.status\n            harness_hooks.lock_action(db, action)\n            if user_id is not None and _repeats_the_end(db, action, action_update):\n                return self._updated(action)\n"
     tests: [test_run_record_locks.py::test_one_answer_from_two_callers_is_recorded_once]
     rationale: The status that an answer replaces is noted before the wait, so one answer from two callers is recorded twice.
 

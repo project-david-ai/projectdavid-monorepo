@@ -10,6 +10,7 @@ from projectdavid_services.storage.local_backend import LocalStorageBackend
 from sqlalchemy.engine import create_engine
 from sqlalchemy.orm import Session
 
+from src.api.entities_api.cli import migrate_storage
 from src.api.entities_api.cli.migrate_storage import (
     migrate_rows,
     rollback_from_manifest,
@@ -129,3 +130,25 @@ def test_execute_copies_verifies_updates_db_and_preserves_source(env):
     assert rb["reverted"] == 1
     assert rb["target_only_rows"] == 1
     assert db.query(FileStorage).filter_by(file_id="f1").one().storage_system == "samba"
+
+
+def test_the_program_reads_the_source_root_it_is_given(env, monkeypatch, capsys):
+    """The files of an earlier root are found there, not under the root in use now."""
+    from src.api.entities_api.db import database
+
+    db, _, _, tmp_path = env
+    db.query(FileStorage).one().storage_system = "local"
+    db.commit()
+    monkeypatch.setenv("STORAGE_BACKEND", "local")
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(tmp_path / "in-use-now"))
+    monkeypatch.setattr(database, "SessionLocal", lambda: db)
+    monkeypatch.setattr(db, "close", lambda: None)
+    program = ["--source-backend", "local", "--target-backend", "samba", "--dry-run"]
+
+    def missing(*more):
+        code = migrate_storage.main([*program, *more])
+        return code, json.loads(capsys.readouterr().out)["missing_source"]
+
+    assert missing("--source-local-root", str(tmp_path / "src")) == (0, 0)
+    (tmp_path / "in-use-now").mkdir()
+    assert missing() == (1, 1)

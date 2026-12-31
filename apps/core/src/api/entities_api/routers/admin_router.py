@@ -1,4 +1,6 @@
 import logging
+from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from projectdavid_common import ValidationInterface
@@ -15,6 +17,7 @@ from src.api.entities_api.dependencies import get_api_key, get_db
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import Assistant
 from src.api.entities_api.models.models import User as UserModel
+from src.api.entities_api.services import account_access
 from src.api.entities_api.services.admin_provisioning_service import (
     AdminProvisioningService,
 )
@@ -289,3 +292,73 @@ def inspect_protected_resources(
         assistant_state=assistant_state,
         other_protected_assistants=other_assistants,
     )
+
+
+def _administrator(
+    db: Session = Depends(get_db, scope="function"),
+    auth_key: ApiKeyModel = Depends(get_api_key),
+) -> str:
+    requester = db.get(UserModel, auth_key.user_id)
+    if requester is None or not requester.is_admin:
+        raise HTTPException(403, "Admin privileges required.")
+    return requester.id
+
+
+class AccountAccess(BaseModel):
+    user_id: str
+    account: Literal["present", "administrator", "deleting", "deleted", "unknown"]
+    keys: list[str]
+    last_used_at: datetime | None
+
+
+class AccessClosed(BaseModel):
+    user_id: str
+    keys: list[str]
+    runs_cancelled: int
+
+
+class AccessKeys(BaseModel):
+    keys: list[str] = Field(max_length=1000)
+
+
+class AccessOpened(AccessKeys):
+    user_id: str
+
+
+@admin_router.get("/users/{target_user_id}/access", response_model=AccountAccess)
+def look_at_access(target_user_id: str, _admin: str = Depends(_administrator)):
+    """Whether the account exists, which keys of its owner work and when one was last used."""
+    return account_access.look(target_user_id)
+
+
+@admin_router.post("/users/{target_user_id}/access/close", response_model=AccessClosed)
+def close_access(target_user_id: str, admin: str = Depends(_administrator)):
+    """Suspend an account: the keys of its owner stop working and its unfinished Runs are
+    cancelled. Nothing is deleted. Keep the answered prefixes: opening the account takes them.
+    A signed download link that was made before works until it ends, 24 hours at most.
+    """
+    closed = account_access.suspend(target_user_id)
+    logger.info(
+        "Admin %s closed the access of user %s (%d keys, %d Runs)",
+        admin,
+        target_user_id,
+        len(closed["keys"]),
+        closed["runs_cancelled"],
+    )
+    return closed
+
+
+@admin_router.post("/users/{target_user_id}/access/open", response_model=AccessOpened)
+def open_access(
+    target_user_id: str, body: AccessKeys, admin: str = Depends(_administrator)
+):
+    """End a suspension: the keys that closing had turned off work again, and no other. One that
+    was revoked or that expired meanwhile stays off."""
+    opened = account_access.reopen(target_user_id, body.keys)
+    logger.info(
+        "Admin %s opened the access of user %s (%d keys)",
+        admin,
+        target_user_id,
+        len(opened["keys"]),
+    )
+    return opened

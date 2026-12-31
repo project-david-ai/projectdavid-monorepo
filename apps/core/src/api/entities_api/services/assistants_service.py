@@ -32,6 +32,7 @@ from src.api.entities_api.services.file_search_limits import refuse_too_many_sto
 from src.api.entities_api.services.mcp_tool_config import (
     merge_user_tools_preserving_managed,
 )
+from src.api.entities_api.services.storable_values import refuse_unstorable
 from src.api.entities_api.utilities.cache_utils import get_sync_invalidator
 
 # src/api/entities_api/services/assistants_service.py
@@ -77,6 +78,20 @@ READ_WITH = {
 #: Fields of the schemas of older releases of projectdavid-common that no assistant keeps and
 #: that nothing sends to: refused, never accepted and dropped (INV-AGT-07).
 UNKEPT_FIELDS = ("webhook_url", "webhook_secret")
+#: What a caller sends that an assistant's row keeps in a column with a limit (INV-ARC-13).
+LIMITED_FIELDS = (
+    "id",
+    "name",
+    "description",
+    "model",
+    "instructions",
+    "response_format",
+    "max_tokens",
+    "max_turns",
+    "tools",
+    "tool_resources",
+    "meta_data",
+)
 
 
 def _refuse_unkept(values: dict) -> None:
@@ -404,6 +419,7 @@ class AssistantService:
         user_id: str,
     ) -> validator.AssistantRead:
         _refuse_unkept({k: getattr(assistant, k, None) for k in UNKEPT_FIELDS})
+        refuse_unstorable(Assistant, {k: getattr(assistant, k) for k in LIMITED_FIELDS})
         with SessionLocal() as db:
             fence_write(db, user_id)
             assistant_id = (
@@ -514,6 +530,7 @@ class AssistantService:
                 status_code=422,
                 detail="A model is required",
             )
+        refuse_unstorable(Assistant, {"model": model.strip()})
 
         assistant_id = playground_assistant_id(user_id)
 
@@ -700,6 +717,9 @@ class AssistantService:
                     ),
                 )
 
+            refuse_unstorable(
+                Assistant, {key: data[key] for key in LIMITED_FIELDS if key in data}
+            )
             refuse_too_many_stores(data.get("tool_resources"))
             for key, val in data.items():
                 if key not in self.RELATIONSHIP_FIELDS and key != "tools":

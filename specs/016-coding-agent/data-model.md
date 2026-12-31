@@ -184,8 +184,10 @@ GitHub Enterprise Server (tasks T072, research D81).
 | linked at | when it was made |
 
 One link per owner and host; a new link replaces the old one. It holds no token: the user token of
-the sign-in is revoked as soon as the account is read. Deleting it, or the owner's erasure, makes
-Core close the git sockets of the owner's sessions, which revokes their tokens. Rules: INV-COD-22.
+the sign-in is revoked as soon as the account is read. Replacing or deleting it, or the owner's
+erasure, makes Core close the git sockets of the owner's sessions, which revokes their tokens, and a
+CredentialRevocation keeps that closing on record until the git proxy confirms it. Rules: INV-COD-22,
+INV-COD-59.
 A link and a workspace's binding count only while their host is the deployment's: after the
 operator changes the host, the earlier ones stay unused, and the owner's delete removes their links
 on every host (INV-COD-26).
@@ -278,8 +280,32 @@ At most `CODING_EGRESS_CREDENTIALS` of the kind `network` for an owner (0 switch
 off); a replacement is not counted again. A credential is read only by Core, for the hosts that a
 Run's snapshot names, and handed only to the egress proxy, which keeps it in memory for the
 session's life; the sandbox service, the guest and the model never hold it. Replacing or deleting
-it, or erasing the owner, makes the proxy forget it at once, and the erasure's later step deletes
-the rows. Rules: INV-COD-29; the proxy's side is INV-COD-30.
+it, or erasing the owner, makes the proxy forget it at once, a CredentialRevocation keeps that on
+record until the proxy confirms it, and the erasure's later step deletes the rows. Rules: INV-COD-29;
+the proxy's side is INV-COD-30.
+
+### CredentialRevocation (T253)
+
+What a proxy still has to be told of access that its owner took away: the egress proxy that it drops a
+network credential, or the git proxy that it closes an owner's sockets, which revokes their tokens.
+Core writes it in the transaction of the change itself, so there is no change without it.
+
+| Field | Meaning |
+|---|---|
+| id | `crev_` and 32 hexadecimal digits; the only name that a log line gives it |
+| kind | `egress_credential` (one host of the owner), `egress_owner` (every host, at an erasure) or `git_owner` (every git socket of the owner) |
+| owner hash | the SHA-256 of the owner's id, the name under which the proxies know an owner; never the id |
+| host | the host of an `egress_credential`; empty for the other two |
+| state | `pending`, then `confirmed`; it never goes back |
+| attempts, last error | how often the proxy was asked, and the reason that the last try gave: `proxy_missing` (no control socket while the feature is on), `proxy_unreachable`, `proxy_refused` or `unexpected_error` |
+| times | created, updated, when it is due next, and when it was confirmed |
+
+It is asked for at once, three times at most, and then by the program
+`daemons/reconcile_coding_revocations.py`, which the API's container runs beside the API: a pass every
+15 seconds, at most a hundred due records in each, the next try after 15 seconds and then after twice as
+long each time, at most 15 minutes. A confirmed record is deleted a day later, and an account's records
+with its erasure, which waits until none of them is pending. A pending record is never deleted. It holds
+no credential, no token and no header. Rules: INV-COD-59.
 
 ## Value objects
 
@@ -355,7 +381,7 @@ the rows. Rules: INV-COD-29; the proxy's side is INV-COD-30.
   to one host: the host, the header's lower-case name and its whole value (`Bearer ...`, `Basic ...`
   or the owner's), built by Core from a stored credential and checked again by the proxy. It lives
   in the proxy's memory for the session's life, shows in no representation, log line or error, and
-  is forgotten when its owner replaces, deletes or erases it.
+  is forgotten when its owner replaces, deletes or erases it (INV-COD-59).
 - **CachedAnswer** (T083): one answer to an anonymous download that the egress proxy keeps in memory
   for one owner's sessions: the owner's hash, the host, the request target and the request's
   `Accept` and `Accept-Encoding` (its key); the headers of the host's answer that are kept (type,
@@ -552,6 +578,15 @@ release with the tables (1.26.0 since 2026-12-22, T073):
 No column holds a token or a secret. A read of either answers another owner like a missing row
 (principle I).
 
+## Table of withdrawn access (T253)
+
+`coding_credential_revocations` (migration `c4f8a2d19e05`, table metadata in
+`services/coding_revocations.py`, so that it needs no release of the ORM package) holds one row for each
+CredentialRevocation: key `id`, with one index for the rows that are due (`status`,
+`next_attempt_at_us`, `id`) and one for an owner's (`owner_hash`, `status`). Check constraints keep the
+kind, the status and the count of attempts to what the aggregate allows. It has no foreign key to the
+account, because it holds only the hash; the erasure deletes the rows itself, in its own transaction.
+
 ## Table of sandbox time billing (T242)
 
 `sandbox_billing_sessions` (migration `f7b2c4d9e1a3`, table metadata in
@@ -583,7 +618,7 @@ billed time. The downgrade refuses to drop rows, which are evidence of charges.
 | Context | Relationship |
 |---|---|
 | the operator's billing service | where sandbox billing is on (T242): Core holds each session's time before it starts and asks for its settlement or release after, and the service reads Core's record of the session as its evidence; Core states no price and holds no balance |
-| identity (002) | the key check (and, on the route, the bearer); the erasure fence at every admission; in phase 2c erasure deletes the owner's git link and revokes their sessions' tokens; since T079 it removes the owner's waiting steering messages, and since T080 the buffers of the owner's coding Runs that keep running, whose tasks hold the owner as active until they end; since T047 its quarantine tells the egress proxy to forget the owner's network credentials and its later step deletes them with the owner's other credentials; since T083 the same forget drops the owner's kept downloads |
+| identity (002) | the key check (and, on the route, the bearer); the erasure fence at every admission; in phase 2c erasure deletes the owner's git link and revokes their sessions' tokens; since T079 it removes the owner's waiting steering messages, and since T080 the buffers of the owner's coding Runs that keep running, whose tasks hold the owner as active until they end; since T047 its quarantine tells the egress proxy to forget the owner's network credentials and its later step deletes them with the owner's other credentials, since 2026-12-29 only once both proxies have confirmed what was taken away (INV-COD-59); since T083 the same forget drops the owner's kept downloads |
 | conversation (003) | a workspace belongs to a thread; a summary is a message of it; the metadata key `condensation` is reserved for the engine; a workspace's repository binding is deleted with its thread (phase 2c); the owner's messages that a coding Run took in are `user` messages of its thread with the Run's id (T079) |
 | agent (004) | the Assistant declares `coding` with its mode (`plan`, `build` or, since T045, `approve`) and must be in Agent Mode; since T047 it may name the hosts whose requests carry the owner's credential (`credentials`) |
 | runs (005) | the Run's snapshot decides; every coding call is an Action, which only the engine writes and which no client's tool runner is given (T045); the steering route of a coding Run (T079); a coding Run that keeps running when its stream closes and the route that follows its stream (T080, PI-21); an explorer is a Run of the same owner bound by engine-owned metadata, and an explore call is the engine's alone to write (T081); PG-01 lives here as the open GAP-53 (PI-19) |

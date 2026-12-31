@@ -5,6 +5,19 @@
 
 * **files:** default uploads to permanent retention ([a3ec5f1](https://github.com/project-david-ai/projectdavid-services/commit/a3ec5f1180eb7a2c8904bd108e02ee6ac8c04f62))
 
+## [1.7.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/services-v1.6.1...services-v1.7.0) (2026-12-31)
+
+
+### Features
+
+* **core:** an AWS account for agents, one answer per tool call, safer defaults, and specs that match the code ([2a9b956](https://github.com/project-david-ai/projectdavid-monorepo/commit/2a9b956448e73f28126d19c93156f665431de203))
+
+
+### Documentation
+
+* hold the repairs of how data is kept and deleted to rules ([18fcfdb](https://github.com/project-david-ai/projectdavid-monorepo/commit/18fcfdbc04cf2c0e6eb22d1ea8a8484bcea5124a))
+* say that the hosted service needs no commercial licence ([f81ff8a](https://github.com/project-david-ai/projectdavid-monorepo/commit/f81ff8a945f984ec7fa13fe2d966e0a4b3f560f0))
+
 ## [1.6.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/services-v1.6.0...services-v1.6.1) (2026-12-30)
 
 

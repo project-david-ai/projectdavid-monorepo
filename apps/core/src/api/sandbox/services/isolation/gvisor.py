@@ -55,6 +55,7 @@ from .policy import (
     ResourceLimits,
     address_space_bytes,
 )
+from .watchdog import first_to_go
 from .workspace import remove_tree
 
 PLATFORMS = ("systrap", "ptrace", "kvm")
@@ -746,6 +747,8 @@ class GVisorRuntime(SandboxRuntime):
         os.makedirs(bundle, mode=0o700)
         try:
             spec = build()
+            # For the host's processes that hold the guest: they go before the service does.
+            spec["process"]["oomScoreAdj"] = first_to_go()
             config = os.path.join(bundle, "config.json")
             descriptor = os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(descriptor, "w") as handle:

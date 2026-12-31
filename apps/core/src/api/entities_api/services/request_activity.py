@@ -126,6 +126,12 @@ def track_authenticated_request(user_id: str) -> bool:
     return True
 
 
+def authenticated_users() -> tuple[str, ...]:
+    """Whose keys the current request has presented: one, or none before its key is checked."""
+    activity = _current_request.get()
+    return tuple(sorted(activity.users)) if activity is not None else ()
+
+
 async def run_tracked_sync(func: Callable[..., _T], /, *args, **kwargs) -> _T:
     """Offload synchronous work without losing its activity on cancellation.
 

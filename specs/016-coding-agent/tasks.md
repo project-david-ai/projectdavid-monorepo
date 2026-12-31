@@ -23,7 +23,7 @@ catalogues each rule. The follow-ups at the end are the maintainer's decisions M
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency)
-- **[Story]**: the user story in spec.md (US1 to US13)
+- **[Story]**: the user story in spec.md (US1 to US14)
 
 ## Phase 0: Design (this change, done)
 
@@ -732,3 +732,21 @@ constitution gains requirements in principles IV and IX (8.2.0).
   `daemons/reconcile_sandbox_billing.py` for the session that no pass can close, only after its held
   time (FR-117, INV-COD-58).
 - [X] T252 [US14] A session whose teardown fails still reports its time (FR-116, INV-COD-57).
+
+## Phase 41: Convergence (access that is taken away, 2026-12-30)
+
+Found by comparing the specs with `dev` at 4607329a. The record of what a proxy still has to be told was
+built on 2026-12-29 outside Spec Kit; this phase writes it down (FR-119, INV-COD-59; contracts
+network-credentials.md and git-push.md, section 6 of each) and completes it.
+
+- [X] T253 [US8] [US12] Access that an owner takes away is on record until the proxy that holds it confirms
+  that it is gone: a network credential that is replaced or deleted, a git link that is deleted, and the
+  account's erasure, which waits for it. `services/coding_revocations.py`, the migration `c4f8a2d19e05`
+  and the supervisor program `daemons/reconcile_coding_revocations.py`; 6 test functions in
+  `tests/invariants/test_coding_revocations.py` (GAP-246; INV-COD-59, INV-COD-23 and INV-COD-29 restated).
+  [built 2026-12-29; its rule, the tests of the pauses, of the missing socket and of the program, and the
+  required mutants M-COD59-01 to -16 added 2026-12-30]
+- [X] T254 [US8] [US12] What the record had left out: a link that a new one replaces is recorded as well, so
+  that a git proxy that was away closes the sessions of the old account later (GAP-246); a record is deleted a
+  day after its confirmation, and an erased account's with the erasure (GAP-247). M-COD59-17 to -20, and
+  M-COD23-10, M-COD23-15 and M-COD26-32 follow the code. [done 2026-12-30]

@@ -1,5 +1,5 @@
-"""What holds a long coding Run to its task (spec 016): the one reading of its change before the
-tests run (INV-COD-55), the size that its context is kept to, what a summary keeps (INV-COD-12,
+"""What holds a long coding Run to its task (spec 016): the one reading of its change before
+it ends (INV-COD-55), the size that its context is kept to, what a summary keeps (INV-COD-12,
 INV-COD-13), and what its terminal and its instructions no longer lose it time over.
 
 The sandbox says the change and which new files look like leftovers (played on projects of their

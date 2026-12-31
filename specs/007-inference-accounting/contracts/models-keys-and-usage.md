@@ -39,7 +39,7 @@ The Run route (`stateless: false`) and the stateless mode (`stateless: true`) re
 `none`, `low`, `medium`, `high`, `xhigh`, `max`. Today Kimi K3.1 and K3 take it, by default `low`. An
 effort asked for a model that takes none is refused with 422. The first of the request's, the Run's and
 the Assistant's effort is sent (FR-025). What the compatible routes accept is in
-[016](../../016-coding-agent/spec.md) and tasks T030 and T035.
+[016](../../016-coding-agent/spec.md).
 
 ## 4. Provider keys (`/v1/provider-keys`)
 
@@ -53,7 +53,8 @@ the Assistant's effort is sent (FR-025). What the compatible routes accept is in
 
 A key is `id`, `owner_id`, `provider`, `name`, `created_at`, `revoked_at`: never the secret, its
 fingerprint or the credential's id (INV-INF-07). The secret is never replaced; an owner revokes and
-registers anew.
+registers anew. When the operator replaces the keys that protect the stored secrets, an owner notices nothing:
+each key keeps its id and works, and the same secret registered again is still answered 200 (INV-INF-31).
 
 ## 5. Usage (`/v1/usage`)
 

@@ -206,7 +206,9 @@ sessions first (`erasure`, research D41). The Code Interpreter's sweeps of its o
 run beside live sessions, whose sandboxes mount only coding workspaces, and still wait for any
 other process (research D73, tasks T053). In phase 2c Core also closes a session's git socket, which
 revokes its token, when the attempt ends and when the sandbox service reports the session's closing,
-whatever its reason; the token's hour bounds a socket whose closing was never reported.
+whatever its reason; the token's hour bounds a socket whose closing was never reported. Where the
+owner's access itself ends (the link replaced or deleted, the erasure), the closing is on record until
+the git proxy confirms it (INV-COD-59; [git-push.md](git-push.md), section 6).
 
 ## 4. Admission of every call
 
@@ -329,7 +331,8 @@ the proxy outlives the erasure's wait. In phase 2c a workspace's repository bind
 the workspace, in each of these ways; the owner's erasure also deletes the owner's link, and closing
 a session closes its git socket and revokes its token, so no request of the git proxy outlives the
 erasure's wait either (a push cut in the middle may or may not have reached the host, whose branch
-tells which).
+tells which). The erasure deletes nothing before both proxies have confirmed that they dropped the
+owner's credentials and closed the owner's git sockets (INV-COD-59).
 
 Each of these holds while the coding tool is switched off (section 5), and while the list of
 environments or the run directory of a proxy is not valid. A limit that is not valid (section 6)

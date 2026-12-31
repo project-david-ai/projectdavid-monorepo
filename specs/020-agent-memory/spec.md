@@ -4,6 +4,8 @@
 
 **Created**: 2026-12-29
 
+**Updated**: 2026-12-30: read against the code on `dev` at 4607329; nothing below had to change.
+
 **Status**: Implemented in Core and the SDK. Off by default: an Assistant opts in, and a Run has
 memory only where its Thread names whom it serves.
 
@@ -120,6 +122,8 @@ that names an end user still has that user's memory.
   the API key is the tenant, and it can already read every Thread of its account.
 - Notes are few and short, so all of a user's notes go into the context. Search over a larger memory
   is not built.
+- The suite's model is scripted: it proves what the platform does with a save or a deletion, not what a
+  real model chooses to save.
 
 ## Out of scope
 

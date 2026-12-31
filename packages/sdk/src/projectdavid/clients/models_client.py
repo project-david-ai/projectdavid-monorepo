@@ -1,12 +1,13 @@
+import logging
 import os
 import warnings
 from typing import Any, Dict, Optional
 
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 
 from projectdavid.clients.base_client import BaseAPIClient
 
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 validator = ValidationInterface()
 
 _DEPRECATION_NOTE = (

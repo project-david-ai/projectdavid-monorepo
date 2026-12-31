@@ -26,13 +26,27 @@ from src.api.entities_api.services import (
     security_headers,
 )
 from src.api.entities_api.services.anthropic_messages_service import anthropic_enabled
+from src.api.entities_api.services.aws_account_access import AwsAccessRefused
 from src.api.entities_api.services.credential_service import CredentialService
+from src.api.entities_api.services.deletion_journal import DeletionJournalMiddleware
 from src.api.entities_api.services.openai_compat_service import compat_enabled
 from src.api.entities_api.services.request_activity import RequestActivityMiddleware
 
+
+def log_level() -> int:
+    """The level of the API's log: the operator's ``LOG_LEVEL``, and INFO when it names no level.
+
+    Never below INFO: a debug line, a library's or Core's own, holds requests and their answers,
+    so what is said in a Run (INV-RUN-11).
+    """
+    asked = logging.getLevelName(os.getenv("LOG_LEVEL", "").strip().upper())
+    return max(asked, logging.INFO) if isinstance(asked, int) else logging.INFO
+
+
+# Only the program that starts configures the log. A module that did it at its import would come
+# first, and this call would then change nothing (INV-ARC-12).
 logging.basicConfig(
-    level=os.getenv("LOG_LEVEL", "INFO").upper(),
-    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    level=log_level(), format="%(asctime)s %(levelname)s %(name)s %(message)s"
 )
 logger = logging.getLogger(__name__)
 
@@ -49,6 +63,17 @@ async def _invalid_request(
     named = ("type", "loc", "msg")
     errors = [{key: error[key] for key in named} for error in refused.errors()]
     return JSONResponse(status_code=422, content={"detail": errors})
+
+
+async def _refused_aws_role(
+    request: Request, refused: AwsAccessRefused
+) -> JSONResponse:
+    """Why an owner's AWS role is not kept: a fixed text, and a code that a client can act on."""
+    status = {"off": 409, "not_aws": 409, "gone": 409, "unavailable": 503}
+    return JSONResponse(
+        status_code=status.get(refused.code, 422),
+        content={"detail": str(refused), "code": refused.code},
+    )
 
 
 def create_app(init_db: bool = True) -> FastAPI:
@@ -85,10 +110,12 @@ def create_app(init_db: bool = True) -> FastAPI:
         allow_headers=["*"],
     )
 
+    app.add_middleware(DeletionJournalMiddleware)
     app.add_middleware(RequestActivityMiddleware)
     # After the other middlewares, so that their own answers carry the header too.
     security_headers.protect(app)
     app.add_exception_handler(RequestValidationError, _invalid_request)
+    app.add_exception_handler(AwsAccessRefused, _refused_aws_role)
 
     # Spec 017: with AGENT_EGRESS_UNSAFE_DIRECT, Core says at start that the connections that a
     # tenant or a model directs leave without the agent egress plane.

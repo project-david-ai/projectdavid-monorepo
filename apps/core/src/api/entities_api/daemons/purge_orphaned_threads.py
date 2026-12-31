@@ -3,8 +3,8 @@
 """
 purge_orphaned_threads.py
 ─────────────────────────
-GDPR / housekeeping daemon — two complementary thread cleanup passes, and one over
-what ended deep research left behind.
+GDPR / housekeeping daemon — two complementary thread cleanup passes, one over what ended
+deep research left behind, and one over the Runs of the threads that are gone.
 
 Pass 1 — Orphaned threads  (GDPR)
   Threads without an owner: owner_id IS NULL, such as those that an erasure kept for
@@ -26,6 +26,14 @@ Pass 3 — Research leftovers  (spec 005 FR-023)
   The threads of deep research workers and the temporary research Assistants whose Runs all
   ended RESEARCH_LEFTOVER_RETENTION_HOURS ago (default: 24) and that no evidence retention
   hold needs. Their Runs, Actions and execution ledger stay (services/research_cleanup.py).
+
+Pass 4 — Runs of deleted conversations  (spec 005 FR-030)
+  A Run whose conversation is gone loses what the conversation put into it: its instructions,
+  its metadata, the definitions of its tools, and what its Actions were asked and answered. The
+  deletion of a thread asks for this at once; this pass finds the Runs that were still at work
+  then, those of threads that went another way, and those of the time before this pass existed.
+  The record that the Run took place stays. A message that was being saved as its thread went is
+  stored after it, and goes here too (services/conversation_cleanup.py).
 
 Key schema facts (from models.py)
 ──────────────────────────────────
@@ -364,6 +372,27 @@ def purge_research_leftovers() -> tuple[int, int]:
     return threads, assistants
 
 
+# ── Pass 4: Runs of deleted conversations ────────────────────────────────────
+
+
+def purge_deleted_conversations() -> tuple[int, int]:
+    """What conversations that are gone left in the records of their Runs, and as messages."""
+    from src.api.entities_api.services.conversation_cleanup import (
+        forget_deleted_conversations,
+        remove_stray_messages,
+    )
+
+    emptied = forget_deleted_conversations(batch=BATCH_SIZE, dry_run=DRY_RUN)
+    messages = remove_stray_messages(batch=BATCH_SIZE, dry_run=DRY_RUN)
+    log.info(
+        "[deleted]%s Runs of deleted conversations: %d  messages without a thread: %d",
+        "[DRY_RUN] would empty and delete." if DRY_RUN else "",
+        emptied,
+        messages,
+    )
+    return emptied, messages
+
+
 # ── Combined cycle ────────────────────────────────────────────────────────────
 
 
@@ -379,6 +408,9 @@ def run_cycle() -> None:
 
         log.info("── Pass 3: research leftovers ────────────────────────────")
         purge_research_leftovers()
+
+        log.info("── Pass 4: runs of deleted conversations ─────────────────")
+        purge_deleted_conversations()
 
         log.info(
             "Cycle summary — orphaned: %d threads / %d messages  |  abandoned: %d threads",

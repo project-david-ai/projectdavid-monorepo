@@ -202,6 +202,36 @@ mutants:
       - "test_prompt_cache.py::test_a_long_history_is_the_threads_end_and_begins_at_the_same_message_for_a_while[the route]"
     rationale: "The messages that a client posts push the oldest ones out one by one."
 
+  - id: M-RUN08-21
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py
+    edits:
+      - find: "os.getenv(\"BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE\", \"\")"
+        replace: "os.getenv(\"BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE\", \"true\")"
+    tests:
+      - "test_prompt_cache.py::test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[kimi]"
+    rationale: "Kimi's host is asked to keep the instructions alone, so each call of a Run pays in full for all that was said and done before it (GAP-175)."
+
+  - id: M-RUN08-22
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py
+    edits:
+      - find: "            clock = super()._runtime_timestamp()\n"
+        replace: "            clock = f\"Run started at: {run.started_at}\"\n"
+    tests:
+      - "test_prompt_cache.py::test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[kimi]"
+    rationale: "Each message of a Kimi chat begins like none before it, and its host stores the whole chat again."
+
+  - id: M-RUN08-23
+    invariant: INV-RUN-08
+    file: apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py
+    edits:
+      - find: "                \"text\": content,\n                \"prompt_cache_breakpoint\": {\"mode\": \"explicit\"},\n"
+        replace: "                \"text\": f\"{content}\\n\\n{timestamp}\",\n                \"prompt_cache_breakpoint\": {\"mode\": \"explicit\"},\n"
+    tests:
+      - test_prompt_cache.py::test_where_only_the_instructions_are_kept_nothing_that_changes_stands_in_them
+    rationale: "Where a deployment has the instructions alone kept, the start of each Run changes them, and they are stored again for every message."
+
   # ---------------------------------------------------------------- INV-CNV-10: the history that Redis holds is the thread's
   - id: M-CNV10-01
     invariant: INV-CNV-10

@@ -102,7 +102,7 @@ settlement or release (INV-TOL-09 of [009](../009-tool-integration/spec.md)).
 | `pd_raw_receipts` | one receipt per keyed raw upload, for the replay of its `Idempotency-Key` |
 | `pd_vector_erasure_cutoffs` | the billing cut-off of an erasure, keyed by the subject hash |
 
-### Storage billing (development pilot; FR-019)
+### Storage billing (off by default; FR-019)
 
 `pd_storage_billing_owners`, one row per enrolled owner: `phase` (`enrolling`, `open`,
 `closed`, `renewing`, `activating`, `rejecting`, `terminated`), the time it is funded until,

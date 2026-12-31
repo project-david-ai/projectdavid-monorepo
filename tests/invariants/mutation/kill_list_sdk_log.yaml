@@ -1,0 +1,283 @@
+# Required mutation kill list: the log of the SDK is the program's that uses it (spec 012, INV-SDK-05).
+# Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-SDK-05
+  - id: M-SDK05-01
+    invariant: INV-SDK-05
+    file: packages/common/src/projectdavid_common/utilities/logging_service.py
+    edits:
+      - find: "        super().__init__(logging.getLogger(__name__), {})\n"
+        replace: "        super().__init__(logging.getLogger(__name__), {})\n        self.logger.addHandler(logging.StreamHandler())\n"
+    tests: ["test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it"]
+    rationale: "Older releases of the SDK write every line to the program's standard error again."
+
+  - id: M-SDK05-02
+    invariant: INV-SDK-05
+    file: packages/common/src/projectdavid_common/utilities/logging_service.py
+    edits:
+      - find: "        super().__init__(logging.getLogger(__name__), {})\n"
+        replace: "        super().__init__(logging.getLogger(__name__), {})\n        self.logger.setLevel(logging.DEBUG)\n"
+    tests: ["test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it"]
+    rationale: "Older releases of the SDK write their DEBUG lines wherever the program's log goes."
+
+  - id: M-SDK05-03
+    invariant: INV-SDK-05
+    file: packages/common/src/projectdavid_common/utilities/logging_service.py
+    edits:
+      - find: "        super().__init__(logging.getLogger(__name__), {})\n"
+        replace: "        super().__init__(logging.getLogger(__name__), {})\n\n    def error(self, message, *args, **kwargs):\n        super().error(message % args, **kwargs)\n"
+    tests: ["test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it"]
+    rationale: "An error with a percent sign in its text is replaced by a TypeError."
+
+  - id: M-SDK05-04
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/base_client.py
+    edits:
+      - find: "logging_utility = logging.getLogger(__name__)\n"
+        replace: "logging_utility = logging.getLogger(__name__)\nlogging_utility.addHandler(logging.StreamHandler())\n"
+    tests: ["test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it"]
+    rationale: "The SDK shows its log in the program's standard error, whatever the program wants."
+
+  - id: M-SDK05-05
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/base_client.py
+    edits:
+      - find: "logging_utility = logging.getLogger(__name__)\n"
+        replace: "logging_utility = logging.getLogger(__name__)\nlogging_utility.setLevel(logging.DEBUG)\n"
+    tests: ["test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it"]
+    rationale: "The SDK's DEBUG lines, which quote messages, reach the log of a program that asked for none."
+
+  - id: M-SDK05-06
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/entity.py
+    edits:
+      - find: "logging_utility.info(\"Entity initialized with base_url: %s\", self.base_url)"
+        replace: "print(\"Entity initialized with base_url:\", self.base_url)"
+    tests: ["test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it"]
+    rationale: "The SDK prints into the output of the program that uses it."
+
+  - id: M-SDK05-07
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/messages_client.py
+    edits:
+      - find: "            logging_utility.debug(\n                \"Formatted messages after insertion"
+        replace: "            logging_utility.info(\n                \"Formatted messages after insertion"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_a_conversation]"]
+    rationale: "A program's log holds each conversation that it asks for."
+
+  - id: M-SDK05-08
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/messages_client.py
+    edits:
+      - find: "                logging_utility.debug(\"Inserted new system message: %s\", system_message)\n"
+        replace: "                logging_utility.info(\"Inserted new system message: %s\", system_message)\n"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_a_conversation]"]
+    rationale: "A program's log holds the instructions that it gives its model."
+
+  - id: M-SDK05-09
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/utils/monitor_launcher.py
+    edits:
+      - find: "logging_utility.info(f\"[ACTION] ID: {action_id}, Tool: {tool_name}\")"
+        replace: "logging_utility.info(f\"[ACTION] ID: {action_id}, Tool: {tool_name} {action}\")"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_a_watched_run]"]
+    rationale: "The arguments of a call stand in the log of the program that answers it."
+
+  - id: M-SDK05-10
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/utils/monitor_launcher.py
+    edits:
+      - find: "action.get(\"action_id\")"
+        replace: "action.get(\"id\")"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_a_watched_run]"]
+    rationale: "The line on a waiting call says None where the call's id belongs."
+
+  - id: M-SDK05-11
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/tools.py
+    edits:
+      - find: "LOG.info(\"Tools: Reading a page (refresh=%s)\", force_refresh)"
+        replace: "LOG.info(\"Tools: Reading %s (refresh=%s)\", url, force_refresh)"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_the_web]"]
+    rationale: "The log says which page was read."
+
+  - id: M-SDK05-12
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/tools.py
+    edits:
+      - find: "LOG.info(\"Tools: Scrolling a page to part %d\", page)"
+        replace: "LOG.info(\"Tools: Scrolling %s to part %d\", url, page)"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_the_web]"]
+    rationale: "The log says which page was read on."
+
+  - id: M-SDK05-13
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/tools.py
+    edits:
+      - find: "LOG.info(\"Tools: Searching a page\")"
+        replace: "LOG.info(\"Tools: Searching a page for %s\", query)"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_the_web]"]
+    rationale: "The log says what was looked for on a page."
+
+  - id: M-SDK05-14
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/tools.py
+    edits:
+      - find: "LOG.info(\"Tools: SERP search count=%d engines=%s\", count, engines or \"default\")"
+        replace: "LOG.info(\"Tools: SERP search %s count=%d\", query, count)"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_the_web]"]
+    rationale: "The log says what the web was searched for."
+
+  - id: M-SDK05-15
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "setLevel(logging.DEBUG if verbose else logging.WARNING)"
+        replace: "setLevel(logging.DEBUG)"
+    tests: ["test_sdk.py::test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked[]"]
+    rationale: "The command shows every request of the SDK between the lines of its transcript."
+
+  - id: M-SDK05-16
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "setLevel(logging.DEBUG if verbose else logging.WARNING)"
+        replace: "setLevel(logging.WARNING)"
+    tests: ["test_sdk.py::test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked[verbose]"]
+    rationale: "--verbose shows no more than the command does without it."
+
+  - id: M-SDK05-17
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    logging.basicConfig(format=\"%(asctime)s - %(levelname)s - %(name)s - %(message)s\")\n"
+        replace: ""
+    tests: ["test_sdk.py::test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked[verbose]"]
+    rationale: "Nothing writes the lines that --verbose asks for."
+
+  - id: M-SDK05-18
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/messages_client.py
+    edits:
+      - find: "it has only {sorted(msg)}"
+        replace: "it is {msg}"
+    tests: ["test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value[a message without its call]"]
+    rationale: "A tool's answer without its call stands in the log, word for word."
+
+  - id: M-SDK05-19
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py
+    edits:
+      - find: "                        \"[SDK] The arguments of call %s are no JSON\",\n                        chunk.get(\"action_id\"),\n"
+        replace: "                        \"[SDK] The arguments of call %s are no JSON\",\n                        chunk,\n"
+    tests: ["test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value[arguments that are no JSON]"]
+    rationale: "What a model wrote as the arguments of a call stands in the log."
+
+  - id: M-SDK05-20
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/messages_client.py
+    edits:
+      - find: "            return ent_validator.MessageRead(**created_message)\n\n        except ValidationError as e:\n            logging_utility.error(\"Validation error: %s\", e.json(include_input=False))\n"
+        replace: "            return ent_validator.MessageRead(**created_message)\n\n        except ValidationError as e:\n            logging_utility.error(\"Validation error: %s\", e.json())\n"
+    tests: ["test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value[a message with a wrong part]"]
+    rationale: "The part of a message that the SDK refuses stands in the log."
+
+  - id: M-SDK05-21
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/actions_client.py
+    edits:
+      - find: "                \"[UpdateAction] Not an update of action %s: %s\",\n                action_id,\n                e.json(include_input=False),\n"
+        replace: "                \"[UpdateAction] Not an update of action %s: %s\",\n                action_id,\n                e.json(),\n"
+    tests: ["test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value[a result that is text]"]
+    rationale: "The result of a function stands in the log because it is no dictionary."
+
+  - id: M-SDK05-22
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/actions_client.py
+    edits:
+      - find: "                \"[CreateAction] Not an action of run %s: %s\",\n                run_id,\n                e.json(include_input=False),\n"
+        replace: "                \"[CreateAction] Not an action of run %s: %s\",\n                run_id,\n                e.json(),\n"
+    tests: ["test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value[arguments that are text]"]
+    rationale: "The arguments of a call stand in the log because they are no dictionary."
+
+  - id: M-SDK05-23
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/tools.py
+    edits:
+      - find: "                \"HTTP %d with %d characters that are no JSON\",\n                response.status_code,\n                len(response.text),\n"
+        replace: "                \"HTTP %d with characters that are no JSON: %s\",\n                response.status_code,\n                response.text,\n"
+    tests: ["test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value[a page in place of JSON]"]
+    rationale: "A page that comes in place of a reply stands in the log."
+
+  - id: M-SDK05-24
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/base_client.py
+    edits:
+      - find: "return one.json(include_input=False, include_url=False)"
+        replace: "return one.json(include_url=False)"
+    tests: ["test_sdk.py::test_a_line_about_a_reply_that_does_not_fit_does_not_quote_it[a call]"]
+    rationale: "The result of a function stands in the log where Core's reply does not fit."
+
+  - id: M-SDK05-25
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/base_client.py
+    edits:
+      - find: "one = one and (one.__cause__ or one.__context__)"
+        replace: "one = one and one.__cause__"
+    tests: ["test_sdk.py::test_a_line_about_a_reply_that_does_not_fit_does_not_quote_it[a picture]"]
+    rationale: "An error that one of the SDK's clients wrapped quotes the reply again."
+
+  - id: M-SDK05-26
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/base_client.py
+    edits:
+      - find: "for _ in range(5):"
+        replace: "for _ in range(2):"
+    tests: ["test_sdk.py::test_a_line_about_a_reply_that_does_not_fit_does_not_quote_it[a picture]"]
+    rationale: "An error that the SDK wrapped twice quotes the reply again."
+
+  - id: M-SDK05-27
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "f\"Run monitoring error: {loggable(e)}\""
+        replace: "f\"Run monitoring error: {e}\""
+    tests: ["test_sdk.py::test_a_line_about_a_reply_that_does_not_fit_does_not_quote_it[a watched Run]"]
+    rationale: "The instructions of a Run stand in the log of the program that watches it."
+
+  - id: M-SDK05-28
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/files_client.py
+    edits:
+      - find: "                    \"Server response did not confirm deletion for file ID %s\",\n                    file_id,\n"
+        replace: "                    \"Server response did not confirm deletion for file ID %s: %s\",\n                    file_id,\n                    deletion_result,\n"
+    tests: ["test_sdk.py::test_a_line_about_a_reply_that_does_not_fit_does_not_quote_it[a deleted file]"]
+    rationale: "Whatever Core says of a file that it kept stands in the log."
+
+  - id: M-SDK05-29
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/training_client.py
+    edits:
+      - find: "                        \"on_poll callback raised %s: %s\",\n                        type(cb_err).__name__,\n                        loggable(cb_err),\n"
+        replace: "                        \"on_poll callback raised %s: %s\",\n                        type(cb_err).__name__,\n                        cb_err,\n"
+    tests: ["test_sdk.py::test_no_line_of_the_sdk_writes_an_unknown_error_as_it_is"]
+    rationale: "The next line of its kind quotes a value, in a place that no other proof reaches."
+
+  - id: M-SDK05-30
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/mcp_client.py
+    edits:
+      - find: "            logging_utility.error(\n                \"Unexpected error listing MCP servers: %s\", loggable(exc)\n            )\n"
+        replace: "            logging_utility.exception(\"Unexpected error listing MCP servers\")\n"
+    tests: ["test_sdk.py::test_no_line_of_the_sdk_writes_an_unknown_error_as_it_is"]
+    rationale: "Where an error comes from is written with it, and ends with the value that it quotes."
+
+  - id: M-SDK05-31
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/threads_client.py
+    edits:
+      - find: "logging_utility.info(\"Creating a user\")"
+        replace: "logging_utility.info(\"Creating user with name: %s\", name)"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_a_new_user]"]
+    rationale: "The name of each new user stands in the log."

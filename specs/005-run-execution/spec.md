@@ -18,13 +18,14 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-22`, and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-24`, and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
 `tests/invariants/test_run_completion.py`, for INV-RUN-10, INV-RUN-11 and PI-13 on every worker
 `tests/invariants/test_coding_reply_ends.py`, for INV-RUN-12
-`tests/invariants/test_coding_agent.py`, for PI-17 `tests/invariants/test_tool_history.py` and for PI-19
+`tests/invariants/test_coding_agent.py`, for INV-RUN-24 `tests/invariants/test_evidence_retention.py`,
+for PI-17 `tests/invariants/test_tool_history.py` and for PI-19
 `tests/invariants/test_coding_condensation.py`, where the open gap `GAP-53` is a strict expected
 failure.
 
@@ -33,6 +34,15 @@ at e0e16e4 (the model of a queued run, a run's own settings, a client's tool cal
 failure codes and the buffered reply, the event stream and the lists: stories 11 and 12, FR-018 to
 FR-026). The same pass found behaviour that breaks these requirements or a rule. The proposed
 GAP-160 to GAP-169 are catalogued and closed since; the tasks are in [tasks.md](tasks.md), Phase 25.
+
+**Updated 2026-12-30**: what the log may hold of a run (story 10, FR-016) covers the names of a run's files
+and the lines of libraries as well (INV-RUN-11 restated, GAP-251 closed), against `dev` at 4607329a. A call of
+the client's own function has one answer (story 11, FR-029: INV-RUN-23 is new, GAP-257 closed), and a run on
+Kimi is served what its earlier calls were sent (story 8, FR-013: INV-RUN-08 restated, GAP-175 closed).
+
+**Updated 2026-12-31**: a deleted conversation is gone from the records of its runs too (story 13, FR-030:
+INV-RUN-24 is new, GAP-260 closed), and a run goes a year after it was made (FR-014 of
+[006](../006-execution-ledger/spec.md)).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -400,6 +410,13 @@ conversation, and long after its owner has deleted it.
    calls it (INV-RUN-11).
 4. **Given** a model's server that refuses a request and quotes it, **Then** the log holds the status and the
    beginning of its answer, without the key, and no more (INV-RUN-11; T064).
+5. **Given** a file of a run that could not be stored, **Then** the log says that an upload failed, in which
+   session and what kind of failure it was, and neither what the file is called nor the failure's own words;
+   the reader of the run is told which file is missing (INV-RUN-11; INV-SBX-15 of
+   [013](../013-execution-sandbox/spec.md); GAP-251 closed 2026-12-30).
+6. **Given** an operator who asks for more than the API's usual log (`LOG_LEVEL=DEBUG`), **Then** the level stays
+   at INFO, since below it the libraries that carry requests write what they send and receive (INV-RUN-11;
+   INV-ARC-12 of [001](../001-platform-baseline/spec.md)).
 
 ### User Story 11 - A call of the client's own tool is handed back (Priority: P2)
 
@@ -413,7 +430,8 @@ its side effect twice, and a call that stays without a result spoils the thread.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_execution_authority.py -k
 consumer_or_mcp` (INV-AUT-09 of [015](../015-execution-authority/spec.md): which calls are handed out
-at all) and `cd apps/core && python -m pytest tests/unit/test_tool_call_authority_gate.py`.
+at all), `python -m pytest test_run_execution.py -k "answer or begun_again"` there (INV-RUN-23), and
+`cd apps/core && python -m pytest tests/unit/test_tool_call_authority_gate.py`.
 
 **Acceptance Scenarios**:
 
@@ -425,6 +443,12 @@ at all) and `cd apps/core && python -m pytest tests/unit/test_tool_call_authorit
 3. **Given** a run that waits for a result, **When** its owner cancels it or the purge removes it,
    **Then** the thread's next run is sent the call with fixed words for its result, never a call alone
    (FR-022). Not met at e0e16e4 without the coding tool: T068.
+4. (since 2026-12-30) **Given** a call that has its answer, **When** a second program answers it with
+   other words, claims it or reports another end of it, **Then** it gets 409 with fixed words and nothing
+   changes; **When** the first program sends its answer once more, **Then** it gets the stored message
+   back and the thread holds the answer once (FR-029).
+5. (since 2026-12-30) **Given** a call that a program claimed and gave up without an answer, **When** a
+   program claims it again, **Then** it may, and its answer counts (FR-029).
 
 ### User Story 12 - A research task is handed to workers and their findings are checked (Priority: P2)
 
@@ -459,8 +483,43 @@ invariant of this context covers the story.
    the delegate call still gets a result and the supervisor goes on to its report (FR-022, FR-024), also
    when the client reads slowly (INV-RUN-15). Met since 2026-12-27.
 
+### User Story 13 - A deleted conversation is gone from the records of its runs (Priority: P1)
+
+An owner deletes a conversation and expects that what was said in it is gone. A run holds more of it
+than its messages do: the instructions and metadata it was given, the definitions of its tools, and what
+each call was asked and answered. These go with the conversation. What stays is that a run took place,
+which billing and the ledger point at.
+
+**Why this priority**: whoever deletes a conversation wants it gone, and tool results often hold the most
+private part of it.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_evidence_retention.py -k
+"conversation or killed_worker or still_at_work or last_sign or emptied"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a thread with runs that have ended, among them a research worker's or an explorer's, **When**
+   the owner deletes the thread, **Then** these runs have no instructions, metadata, tool definitions or
+   error left and their Actions neither arguments nor results, and each keeps its ids, model, status,
+   times, counts and the names of its tools (FR-030, INV-RUN-24).
+2. **Given** a run that is still at work, **When** its thread is deleted, **Then** the hourly pass empties
+   it once it has ended, or a day after its last sign of life where it never told its end (FR-030).
+3. **Given** a worker whose engine was killed, **When** the conversation it worked for is deleted,
+   **Then** the worker's thread goes too; **When** the conversation is still there, **Then** the worker's
+   run keeps what it holds (FR-030).
+4. **Given** an open evidence hold on a run, **When** its thread is deleted, **Then** the run keeps all of
+   it until the hold is released (FR-030; FR-015 of [006](../006-execution-ledger/spec.md)).
+5. **Given** a client that writes the mark of an emptied run into a run's metadata, **Then** 422, and a
+   run that names another owner's run in its metadata decides nothing about that run (FR-030).
+6. **Given** a tool that was still at work as the conversation went, or a message that was being saved,
+   **When** it is written, **Then** the next pass takes it out again; **When** a client writes to such a
+   run, **Then** 409 (FR-030).
+
 ### Edge Cases
 
+- Two programs answer one call at the same moment, or one claims it while the other reports its end:
+  an answer takes the lock of its owner's row and a write of a call's record the lock of the Action, so
+  one is after the other and the later one is refused (`test_mysql_meetings.py`, on a MySQL server).
 - Concurrent admissions on one thread: admission locks the user row, the erasure receipt, then
   the thread before reading active runs, and a status write that makes a run active locks the
   same three before the run. SQLite ignores these locks, so the two meet on a MySQL server, at each
@@ -520,7 +579,8 @@ invariant of this context covers the story.
   (Llama on Together and Hyperbolic, every Ollama model, ServiceNow's). Every rule here holds for them.
 - The temporary supervisor Assistant of a research run is removed when the run has ended, a worker's
   Assistant when the worker's run has; the worker's thread, and an Assistant that a run which ended
-  away from its engine left, are removed by the thread purge 24 hours later (FR-023, INV-RUN-19). All of
+  away from its engine left, are removed by the thread purge 24 hours later (FR-023, INV-RUN-19), or when
+  the conversation is deleted, whichever is first (FR-030). All of
   them belong to the run's owner, so the erasure of the account takes them
   ([002](../002-identity-access/spec.md); the erasure path was not examined for this pass).
 
@@ -590,7 +650,8 @@ invariant of this context covers the story.
   [007](../007-inference-accounting/spec.md)) that time MUST name the hour alone, so that the next run of
   a chat goes on from this one, and a history that no longer fits MUST be cut by whole quarters of its
   budget, without leaving out what a cut to fit would have kept of the newest request and the newest tool
-  exchange. Invariant: INV-RUN-08.
+  exchange. What a request asks of such a host's cache MUST NOT leave the history out: it names no cache
+  point, unless a deployment asks for one on Kimi (GAP-175, closed 2026-12-30). Invariant: INV-RUN-08.
 - **FR-014** (calls are asked for in the form that is read): A worker that takes its model's calls as data
   alone MUST NOT tell the model to write a call, a plan or a decision record as text, whatever the role of
   the run and the settings of its Assistant, nor ask for one so when it asks again. A worker that reads
@@ -608,9 +669,10 @@ invariant of this context covers the story.
   INV-RUN-10.
 - **FR-016** (what is said in a run is not in the log): No line of Core's log may hold what a run's model is
   sent or what it says, thinks, decides or calls, also where Core cannot read that, nor the commands and the code
-  that its tools run, what those print, or the ticket of their room, on whichever worker and whether the run is a
-  chat or a coding task. A line MUST name the run where it speaks of one, and MAY name the model, the tool, sizes
-  and what failed. The beginning of what a model's server says of its own failure MAY be written, without known
+  that its tools run, what those print, what their files are called, or the ticket of their room, on whichever
+  worker and whether the run is a chat or a coding task. No setting of an operator's may let through the lines
+  that a library writes below INFO, which hold requests and answers. A line MUST name the run where it speaks of
+  one, and MAY name the model, the tool, a file's id, sizes and what failed. The beginning of what a model's server says of its own failure MAY be written, without known
   secrets and without the key of the call; an error that Core raises MUST NOT carry it. Invariant: INV-RUN-11.
 - **FR-017** (a stop in order leaves no run behind): When the API is asked to stop, every run whose reply is still being
   written MUST end before the process does, as after its owner's cancel, whether its client watches it or not. The
@@ -672,7 +734,8 @@ invariant of this context covers the story.
   worker's thread or of a temporary Assistant have ended, the thread purge removes it (24 hours later
   by default, `RESEARCH_LEFTOVER_RETENTION_HOURS`), unless an evidence retention hold names the tree
   or the owner used the thread; the runs, their actions and the ledger stay (INV-RUN-19, since
-  2026-12-27).
+  2026-12-27) until the conversation is deleted (FR-030) or their period is over (FR-014 of
+  [006](../006-execution-ledger/spec.md)).
 - **FR-024** (research reports, from dev at e0e16e4): A research role MUST end with one synthesis call
   without tools when its tool phase closes (a budget of 009 FR-020, or 8 research turns of a supervisor,
   12 of a worker) and MUST complete only with a report that cites pages read successfully (the
@@ -705,6 +768,31 @@ invariant of this context covers the story.
   MUST reach the client and the thread as written, unless it is a call written bare: an object with a
   name and arguments, or a block with both keys that cannot be read. A long reply without arguments
   MUST be handed on before it is whole (INV-RUN-22; GAP-244, found in local DEV on 2026-12-29).
+- **FR-029** (one answer to a call): A call of the client's own function MUST keep the answer that its
+  thread got first: the same answer again MUST add nothing and get the stored message back, and another
+  one MUST be refused with 409. Of a call that has its answer, or that is `completed`, an owner's write
+  of its Action MUST only be able to say how it ended, once: a claim (`processing`), another end and
+  another result are refused with 409, and the end said again changes nothing. A call that was given up
+  without an answer can be claimed again. An answer MUST be stored with both names of its call, the
+  Action's id and the id that the model gave it, whichever of them the client sent, and a call of another
+  thread is none of this one's. A call that has its answer MUST NOT be among those that Core says wait for
+  their client (`GET /v1/actions/pending/{run_id}`, the Run's events), whatever its Action says. What the
+  engine writes about its own calls is not held to this.
+  Invariant: INV-RUN-23 (GAP-257, closed 2026-12-30).
+- **FR-030** (a deleted conversation leaves nothing in its runs): When a thread is gone, every run of it, and
+  every run that the engine started for one of them, MUST lose its instructions, metadata, tool
+  definitions, tool resources, pending calls and errors, and its Actions their arguments, results and
+  decision texts. The ids, model, status, times, counts and the names of the tools MUST stay, with the time
+  at which the run was emptied, which its owner reads in the run's metadata and no client writes. It MUST
+  happen when the owner deletes the thread, for each run that has ended; a run still at work, and one whose
+  thread went another way, MUST be emptied by a pass that looks every hour, at the latest a day after the
+  run's last sign of life. A thread that only a killed engine left MUST go with it, and before the run is
+  empty, since nothing leads to it afterwards. What the engine still writes into an emptied run, and a
+  message that is stored after its thread went, MUST go with the next pass; a client's write to such a run,
+  its fields, its metadata, a call or the answer to one, MUST be refused (409). An open evidence hold MUST
+  keep all of it, and MUST be looked for while nobody can place one; one that is placed once the deletion
+  has begun comes too late. A run that cannot be emptied now MUST stop neither the deletion nor the other runs.
+  Invariant: INV-RUN-24 (GAP-260, closed 2026-12-31).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -720,12 +808,13 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 26 invariants of this context (21 aggregate, 5 process) are proved by at least
-  one test (121 test functions, some of them on a MySQL server); checked by
+- **SC-001**: All 29 invariants of this context (24 aggregate, 5 process) are proved by at least
+  one test (159 test functions, some of them on a MySQL server); checked by
   `test_registry.py`. PI-19 is partial: its proofs for coding runs pass and its proof for ordinary
   runs is the strict expected failure of GAP-53.
-- **SC-002**: All 274 required run mutants are killed; checked by
-  `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45 and M-RUN13-10.
+- **SC-002**: All 356 required run mutants are killed; checked by
+  `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45, M-RUN13-10 and
+  M-RUN23-21.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
   turn with no reply and no tool call completed the run) was found while the rule PI-13 was
@@ -758,7 +847,17 @@ Full model: [data-model.md](data-model.md).
   INV-RUN-11, which is new; its regression tests and 27 required mutants guard it. GAP-132 (high: a stop of Core
   left every reply that was being written `in_progress`, and its thread refused the next run) was found by an
   independent reading and closed that day with INV-RUN-12, which is new; its regression tests and 5 required
-  mutants guard it.
+  mutants guard it. GAP-251 (low: the sandbox's log named a file whose upload failed) was found when the
+  specifications were compared with the code, and closed on 2026-12-30 with INV-RUN-11 restated. GAP-257
+  (medium: a second answer to one call was taken, and an answered call could be run again) was found by
+  the same comparison and closed that day with INV-RUN-23, which is new; its regression tests and 22
+  required mutants guard it, one of them on a MySQL server. GAP-175 (medium: each call of a run on Kimi paid
+  in full for all that was said before it, because its requests had the host keep the instructions alone) was
+  read on 2026-12-26 and closed on 2026-12-30, when calls to both Kimi models had shown it, with INV-RUN-08
+  restated; its regression tests and 3 required mutants guard it. GAP-260 (medium: a deleted conversation
+  left its instructions, its tools' arguments and what they answered in its runs) was found when the
+  code was read for what a deletion reaches, and closed on 2026-12-31 with INV-RUN-24, which is
+  new; its regression tests and 24 required mutants guard it.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).

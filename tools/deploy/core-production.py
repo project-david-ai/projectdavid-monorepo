@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path('/home/ubuntu/projectdavid-runtime')
 STATE = Path('/var/lib/projectdavid-core-deploy')
@@ -33,6 +33,48 @@ IDENTITY_OVERLAYS = ('docker-compose.workload-identity.yml',
 IDENTITY_CONFIG = Path('/etc/projectdavid/workload-identity.json')
 IDENTITY_PREFLIGHT = Path('/usr/local/lib/projectdavid/workload_preflight.py')
 IDENTITY_SOCKETS = '/run/projectdavid/workload-credentials'
+# What the API tells every browser, and for how many seconds it asks for HTTPS where the host's
+# configuration does not say (spec 001, FR-027): as in the API's services/security_headers.py.
+HEADERS = {'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin'}
+HTTPS_ONLY, HTTPS_ONLY_SECONDS = 'Strict-Transport-Security', '300'
+# This host keeps a log for at most 30 days (spec 001, FR-033). Docker limits the log of a container
+# by its size alone, the journal keeps what the disk has room for, and the system's own rotation
+# keeps up to five weeks. Each path with its mode and its text. What the host notes of itself (its
+# packages, who signed in to it) is not a log of the service and stays with the system's rotation.
+CONTAINER_LOGS = '/var/lib/docker/containers'
+CONTAINER_LOG = PurePosixPath(CONTAINER_LOGS, 'id', 'id-json.log')
+# How the name of a file ends that logrotate passes over in its directory (its "taboo" endings).
+NOT_READ = re.compile(r'(,v|~|\.(bak|cfsaved|disabled|new|old|orig|swp|(dpkg|rhn-cfg-tmp|ucf)-[^.]*'
+                      r'|(pac|rpm)(new|orig|save)))$')
+SYSTEM_LOGS = ' -o '.join(f"-name '{name}.*'" for name in (
+    'syslog', 'messages', 'debug', 'auth.log', 'cron.log', 'daemon.log', 'kern.log', 'mail.log',
+    'ufw.log', 'user.log'))
+LOG_LIMITS = {
+    'etc/logrotate.d/projectdavid-containers': (0o644, f'''# Written by the Core deployment.
+{CONTAINER_LOGS}/*/*-json.log {{
+    weekly
+    rotate 3
+    maxage 30
+    dateext
+    copytruncate
+    compress
+    missingok
+}}
+'''),
+    'etc/systemd/journald.conf.d/projectdavid.conf': (0o644, '''# Written by the Core deployment.
+[Journal]
+MaxRetentionSec=30day
+MaxFileSec=1day
+'''),
+    # A rotated file covers a week: once its last line is 23 days old, its first one is 30. Docker
+    # keeps a second file of a container (max-file) until the first is full once more.
+    'etc/cron.daily/projectdavid-logs': (0o755, f'''#!/bin/sh
+# Written by the Core deployment.
+find /var/log -maxdepth 1 -type f -mtime +22 \\
+    \\( {SYSTEM_LOGS} \\) -delete
+find {CONTAINER_LOGS} -mindepth 2 -maxdepth 2 -type f -mtime +22 -name '*-json.log.*' -delete
+'''),
+}
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
 REVISION = re.compile(r'^([0-9a-f]+)(?: \(head\))?$', re.M)
@@ -243,6 +285,33 @@ def wait_healthy(expected, seconds=240):
             time.sleep(5)
 
 
+def missing_security_headers(model):
+    """The security headers that the running API leaves out of an answer or says otherwise, by name.
+
+    The answer is the one that the host's port 80 gives, so a proxy in front of the API counts too.
+    A browser reads the first value of a header. With HSTS_MAX_AGE empty, or not a number of
+    seconds, the operator has turned HTTPS only off, and nothing is asked of it."""
+    expected = dict(HEADERS)
+    seconds = (model['services']['api'].get('environment') or {}).get('HSTS_MAX_AGE')
+    seconds = HTTPS_ONLY_SECONDS if seconds is None else str(seconds)
+    if seconds.isascii() and seconds.isdigit():
+        expected[HTTPS_ONLY] = f'max-age={seconds}'
+    answer = run('curl', '-fsS', '--max-time', '10', '-o', '/dev/null', '-D', '-', 'http://127.0.0.1/v1/health')
+    said = {}
+    for line in answer.splitlines():
+        name, colon, value = line.partition(':')
+        if colon:
+            said.setdefault(name.strip().lower(), value.strip())
+    return [name for name, value in expected.items() if said.get(name.lower()) != value]
+
+
+def require_security_headers(model):
+    """A release whose API leaves one out is not done: the deployment fails and is taken back."""
+    missing = missing_security_headers(model)
+    if missing:
+        raise RuntimeError('The API answers without its security headers: ' + ', '.join(missing))
+
+
 def recreate(service):
     timeout = 900 if service == 'ingestion-worker' else 240
     compose('up', '-d', '--no-deps', '--pull', 'never', '--force-recreate', service, timeout=timeout)
@@ -368,6 +437,61 @@ def prune_superseded_images(keep, refs_in_use):
         print(f'Superseded images were not removed: {error}', flush=True)
 
 
+def put_limit(path, mode, text):
+    """Put one limit in place and let its program take it. Whether it was new."""
+    if path.is_file() and path.read_text() == text and stat.S_IMODE(path.stat().st_mode) == mode:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(mode)
+    try:
+        if 'logrotate.d' in path.parts:
+            run('logrotate', '--debug', str(path))
+        elif 'journald.conf.d' in path.parts:
+            run('systemctl', 'restart', 'systemd-journald')
+    except Exception:
+        # One bad file spoils every rotation of the host, and what is not there is tried again.
+        path.unlink()
+        raise
+    return True
+
+
+def names_the_containers(rules):
+    """Whether these rules for logrotate name a log of a container, by its path or by a pattern."""
+    lines = (line for line in rules.splitlines() if not line.lstrip().startswith('#'))
+    words = (word.strip('"\'{') for line in lines for word in line.split())
+    return any(word.startswith('/') and CONTAINER_LOG.match(word) for word in words)
+
+
+def require_one_rotation(etc):
+    """Of two rules for the same logs logrotate takes the first alone, which may keep them longer."""
+    for path in [etc / 'logrotate.conf', *sorted((etc / 'logrotate.d').glob('*'))]:
+        if (path.name != 'projectdavid-containers' and not NOT_READ.search(path.name)
+                and path.is_file() and names_the_containers(path.read_text(errors='replace'))):
+            raise RuntimeError(f'{path} has a rule for the logs of the containers too; remove it')
+
+
+def limit_logs(root=Path('/')):
+    """Put the limits of this host's logs in place, for a release that is live. A limit that is
+    there already is left alone, each is tried by itself, and what goes wrong here is said and
+    never fails a deployment: the next one tries it again."""
+    written, failed = [], []
+    for name, (mode, text) in LOG_LIMITS.items():
+        try:
+            if put_limit(root / name, mode, text):
+                written.append(name)
+        except Exception as error:
+            failed.append(f'{name} ({error})')
+    try:
+        require_one_rotation(root / 'etc')
+    except Exception as error:
+        failed.append(str(error))
+    if written or not failed:
+        print(f'Limits of the logs: {", ".join(written) or "in place"}', flush=True)
+    if failed:
+        print(f'The limits of the logs are not all in place: {"; ".join(failed)}', flush=True)
+
+
 def deploy(version, digests, apply=False):
     target = refs(version, digests)
     base = ROOT / 'docker-compose.yml'
@@ -430,6 +554,7 @@ def deploy(version, digests, apply=False):
             attempted.append(s)
             recreate(s)
         wait_healthy(new)
+        require_security_headers(expected_config)
         validate_workload_identity(expected_config)
         if db_revision() != revision:
             raise RuntimeError('Database revision unexpectedly changed')
@@ -452,6 +577,7 @@ def deploy(version, digests, apply=False):
         print('Previous configuration restored; deployment remains failed', flush=True)
         raise
     print(f'Core {version} deployed; readiness passed', flush=True)
+    limit_logs()
     # Only after a deployment that replaced an image: one that repeats the running release would
     # take the release before it, which a rollback still needs.
     if changed:

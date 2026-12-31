@@ -1,11 +1,11 @@
 # src/projectdavid/clients/runs.py
 import json
-import threading
+import logging
 import time
+from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Literal, Optional, Union
 
 import httpx
-import requests
 from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_common.validation import (
     ReasoningEffort,
@@ -15,7 +15,7 @@ from projectdavid_common.validation import (
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sseclient import SSEClient
 
-from projectdavid.clients.base_client import BaseAPIClient
+from projectdavid.clients.base_client import BaseAPIClient, loggable
 
 # ---------------------------------------------------------------------------
 # Pydantic read projections of the owner-scoped execution ledger.
@@ -115,8 +115,62 @@ class ExecutionEventPage(_LedgerReadModel):
 
 
 ent_validator = ValidationInterface()
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 LOG = logging_utility
+
+
+class _NotConfirmed(httpx.TransportError):
+    """Core did not confirm a request about a call, twice. It may have taken it: the program is
+    told, and nothing else is handed in for the call."""
+
+
+@dataclass
+class _Call:
+    """A call of a function of the application, and its answer once the function has run.
+    ``names`` are what an answer names the call by, and ``run_id`` its Run where the program did.
+    """
+
+    run_id: Optional[str]
+    tool_name: Any
+    arguments: Any
+    names: Dict[str, Any]
+    answer: Optional[str] = None
+    #: How the call ends with its answer.
+    status: Optional[str] = None
+
+
+def _http_error(error: Exception) -> Optional[httpx.HTTPError]:
+    """What went wrong between the SDK and Core, where *error* of one of its clients says so."""
+    for one in (error, error.__cause__):
+        if isinstance(one, httpx.HTTPError):
+            return one
+    return None
+
+
+def _status_of(error: Exception) -> int:
+    """The HTTP status that *error* stands for; 0 where there was none."""
+    found = _http_error(error)
+    return found.response.status_code if isinstance(found, httpx.HTTPStatusError) else 0
+
+
+#: How a Run ends.
+_OVER = (
+    StatusEnum.completed.value,
+    StatusEnum.failed.value,
+    StatusEnum.cancelled.value,
+    StatusEnum.expired.value,
+)
+
+
+def _state_of(run: Any) -> str:
+    return str(getattr(run.status, "value", run.status))
+
+
+def _not_confirmed(error: Exception) -> bool:
+    """Whether Core may have taken a request that ended so: it failed, or gave no reply."""
+    return isinstance(_http_error(error), httpx.TransportError) or (
+        _status_of(error) >= 500
+    )
 
 
 class AgentRunProgress(_LedgerReadModel):
@@ -170,6 +224,8 @@ class RunsClient(BaseAPIClient):
             read_timeout=read_timeout,
             write_timeout=write_timeout,
         )
+        #: The calls that the program's next try goes on with, by their Action.
+        self._unfinished: Dict[str, _Call] = {}
         logging_utility.info("RunsClient ready at: %s", self.base_url)
 
     def create_run(
@@ -249,7 +305,7 @@ class RunsClient(BaseAPIClient):
             )
             return run_out
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}") from e
         except httpx.HTTPStatusError:
             logging_utility.error("HTTP error during run creation")
@@ -403,101 +459,194 @@ class RunsClient(BaseAPIClient):
             raise TypeError("tool_executor must be a callable function.")
 
         start_time = time.time()
-        action_handled_successfully = False
 
         logging_utility.info(f"[SDK Helper] Monitoring run {run_id} for actions...")
 
-        terminal_run_states = {
-            StatusEnum.completed.value,
-            StatusEnum.failed.value,
-            StatusEnum.cancelled.value,
-            StatusEnum.expired.value,
-        }
-
-        target_run_state = StatusEnum.pending_action.value
-
         while (time.time() - start_time) < timeout:
-            action_to_handle: Optional[Dict[str, Any]] = None
+            calls: List[_Call] = []
 
             try:
-                current_run = self.retrieve_run(run_id)
-                status_str = (
-                    current_run.status.value
-                    if hasattr(current_run.status, "value")
-                    else str(current_run.status)
-                )
+                left = self._left_over(run_id)
+                state = "" if left else _state_of(self.retrieve_run(run_id))
 
-                if status_str in terminal_run_states:
+                if state in _OVER:
                     return False
 
-                if status_str == target_run_state:
-                    pending_actions = actions_client.get_pending_actions(run_id=run_id)
-
-                    if pending_actions:
-                        action_to_handle = pending_actions[0]
+                if left:
+                    calls = [left]
+                elif state == StatusEnum.pending_action.value:
+                    calls = [
+                        self._named(action, run_id, thread_id, assistant_id)
+                        for action in actions_client.get_pending_actions(run_id=run_id)
+                    ]
 
             except Exception as e:
-                logging_utility.error(f"[SDK Helper] Error polling run status: {e}")
+                logging_utility.error(
+                    "[SDK Helper] Error polling run status: %s", loggable(e)
+                )
                 return False
 
-            if action_to_handle:
-                action_id = action_to_handle.get("action_id")
-                tool_name = action_to_handle.get("tool_name")
-                tool_call_id = action_to_handle.get("tool_call_id")
-                arguments = action_to_handle.get("function_arguments")
-
-                if not isinstance(tool_name, str):
+            for call in calls:
+                if not isinstance(call.tool_name, str):
                     logging_utility.error(
                         "[SDK Helper] action missing valid tool_name: %r",
-                        tool_name,
+                        call.tool_name,
                     )
-                    break
-
-                if not isinstance(arguments, dict):
-                    arguments = {}
+                    return False
 
                 try:
-                    actions_client.update_action(
-                        action_id,
-                        status=StatusEnum.processing.value,
+                    ended = self._handle(
+                        call, tool_executor, actions_client, messages_client
                     )
-
-                    result_content = tool_executor(
-                        tool_name,
-                        arguments,
-                    )
-
-                    if not isinstance(result_content, str):
-                        result_content = json.dumps(result_content)
-
-                    messages_client.submit_tool_output(
-                        thread_id=thread_id,
-                        tool_id=action_id,
-                        tool_call_id=tool_call_id,
-                        content=result_content,
-                        role="tool",
-                        assistant_id=assistant_id,
-                    )
-
-                    action_handled_successfully = True
-                    break
-
-                except Exception as tool_exc:
-                    error_payload = json.dumps({"error": str(tool_exc)})
-
-                    messages_client.submit_tool_output(
-                        thread_id=thread_id,
-                        tool_id=action_id,
-                        tool_call_id=tool_call_id,
-                        content=error_payload,
-                        role="tool",
-                        assistant_id=assistant_id,
-                    )
-                    break
+                    return ended == StatusEnum.completed.value
+                except ValueError as e:
+                    if _status_of(e) != 409:
+                        raise
+                    # Another program has answered this call.
 
             time.sleep(interval)
 
-        return action_handled_successfully
+        return False
+
+    @staticmethod
+    def _named(
+        action: Dict[str, Any], run_id: str, thread_id: str, assistant_id: str
+    ) -> _Call:
+        """A call as Core names it to the programs that wait for one."""
+        names = dict(
+            thread_id=thread_id,
+            tool_id=action["action_id"],
+            tool_call_id=action.get("tool_call_id"),
+            assistant_id=assistant_id,
+        )
+        return _Call(
+            run_id, action.get("tool_name"), action.get("function_arguments"), names
+        )
+
+    @staticmethod
+    def _ask(send: Callable[[], Any], what: str) -> None:
+        """Send a request about a call, and the same one again where Core did not confirm it:
+        it may have arrived, and Core takes it twice."""
+        for again in (True, False):
+            try:
+                send()
+                return
+            except Exception as e:
+                if not _not_confirmed(e):
+                    raise
+                if not again:
+                    raise _NotConfirmed(f"Core did not confirm {what}: {e}") from e
+
+    def _claim(self, actions_client: Any, action_id: str) -> None:
+        """Say that the program runs a call. Core refuses that of a call that has its answer,
+        which is then neither run nor answered."""
+        self._ask(
+            lambda: actions_client.update_action(
+                action_id, status=StatusEnum.processing.value
+            ),
+            f"the claim of call {action_id}",
+        )
+
+    @staticmethod
+    def _run(tool_executor: Callable[[str, Dict[str, Any]], str], call: _Call) -> None:
+        """Run the application's function: the answer is what it returned, or its error."""
+        arguments = call.arguments if isinstance(call.arguments, dict) else {}
+        try:
+            answer = tool_executor(call.tool_name, arguments)
+            if not isinstance(answer, str):
+                answer = json.dumps(answer)
+            call.answer, call.status = answer, StatusEnum.completed.value
+        except Exception as e:
+            call.answer = json.dumps({"error": f"Error for '{call.tool_name}': {e}"})
+            call.status = StatusEnum.failed.value
+
+    def _hand_in(self, messages_client: Any, call: _Call) -> None:
+        """Hand in the answer to a call."""
+        try:
+            self._ask(
+                lambda: messages_client.submit_tool_output(
+                    content=call.answer, role="tool", **call.names
+                ),
+                f"the answer to call {call.names['tool_id']}",
+            )
+        except Exception as e:
+            # The SDK or Core refuses what the function returned, or it says nothing about that.
+            refused = _http_error(e) is None or _status_of(e) in (400, 413, 422)
+            if call.status == StatusEnum.failed.value or not refused:
+                raise
+            # The model learns why it does not read the result.
+            call.answer = json.dumps({"error": f"The result was refused: {e}"})
+            call.status = StatusEnum.failed.value
+            self._hand_in(messages_client, call)
+
+    def _handle(
+        self,
+        call: _Call,
+        tool_executor: Callable[[str, Dict[str, Any]], str],
+        actions_client: Any,
+        messages_client: Any,
+    ) -> Optional[str]:
+        """Claim a call, run the application's function for it and hand in the answer. Says how
+        the call ended.
+
+        Where Core did not confirm the claim or the answer, or does not take it now (a key that
+        is no longer valid, too many requests), the call is kept: the program's next try goes on
+        from there, and a function that has run does not run again."""
+        action_id = call.names["tool_id"]
+        self._unfinished.pop(action_id, None)
+        try:
+            if call.answer is None:
+                self._claim(actions_client, action_id)
+                self._run(tool_executor, call)
+            self._hand_in(messages_client, call)
+        except Exception as e:
+            if _not_confirmed(e) or _status_of(e) in (401, 429):
+                self._unfinished[action_id] = call
+            raise
+        return call.status
+
+    def _left_over(self, run_id: str) -> Optional[_Call]:
+        """A call of the Run that an earlier try did not bring to its end. Where the function has
+        not run yet, it no longer does once the Run is over."""
+        for action_id, call in list(self._unfinished.items()):
+            if call.run_id != run_id:
+                continue
+            if call.answer is None and _state_of(self.retrieve_run(run_id)) in _OVER:
+                self._unfinished.pop(action_id, None)
+                continue
+            return call
+        return None
+
+    def _execute(
+        self,
+        call: _Call,
+        tool_executor: Callable[[str, Dict[str, Any]], str],
+        actions_client: Any,
+        messages_client: Any,
+    ) -> bool:
+        """Bring a call to its end, and record how it ended."""
+        action_id = call.names["tool_id"]
+        call = self._unfinished.get(action_id, call)
+        ended = self._handle(call, tool_executor, actions_client, messages_client)
+        self._record_end(actions_client, action_id, ended)
+        return True
+
+    @staticmethod
+    def _record_end(actions_client: Any, action_id: str, status: Optional[str]) -> None:
+        """Record how a call ended whose answer Core has.
+
+        The Run goes on with that answer. So a failure here is no failure of the call: an error
+        would be a second answer, and Core refuses one.
+        """
+        try:
+            actions_client.update_action(action_id, status=status)
+        except Exception as e:
+            logging_utility.warning(
+                "[SDK Helper] Call %s is answered, but not recorded as %s: %s",
+                action_id,
+                status,
+                loggable(e),
+            )
 
     def execute_pending_action(
         self,
@@ -512,52 +661,23 @@ class RunsClient(BaseAPIClient):
         tool_name: str,
         tool_call_id: Optional[str] = None,
     ) -> bool:
-        try:
-            actions_client.update_action(
-                action_id,
-                status="processing",
-            )
+        """Run the application's function for a call of the model and hand in its answer.
 
-            result_content = tool_executor(
-                tool_name,
-                streamed_args,
-            )
-
-            if not isinstance(result_content, str):
-                result_content = json.dumps(result_content)
-
-            messages_client.submit_tool_output(
-                thread_id=thread_id,
-                tool_id=action_id,
-                tool_call_id=tool_call_id,
-                content=result_content,
-                role="tool",
-                assistant_id=assistant_id,
-            )
-
-            actions_client.update_action(
-                action_id,
-                status=StatusEnum.completed.value,
-            )
-            return True
-
-        except Exception as e:
-            instructional_hint = f"Error for '{tool_name}': {str(e)}"
-
-            messages_client.submit_tool_output(
-                thread_id=thread_id,
-                tool_id=action_id,
-                tool_call_id=tool_call_id,
-                content=json.dumps({"error": instructional_hint}),
-                role="tool",
-                assistant_id=assistant_id,
-            )
-
-            actions_client.update_action(
-                action_id,
-                status=StatusEnum.failed.value,
-            )
-            return True
+        True once Core has the answer, an error of the function included. Where Core does not
+        confirm it this raises ``httpx.TransportError`` and can be called again: the function
+        runs once."""
+        names = dict(
+            thread_id=thread_id,
+            tool_id=action_id,
+            tool_call_id=tool_call_id,
+            assistant_id=assistant_id,
+        )
+        return self._execute(
+            _Call(run_id, tool_name, streamed_args, names),
+            tool_executor,
+            actions_client,
+            messages_client,
+        )
 
     def execute_delegated_action(
         self,
@@ -571,50 +691,19 @@ class RunsClient(BaseAPIClient):
         messages_client: Any,
         tool_call_id: Optional[str] = None,
     ) -> bool:
-        try:
-            actions_client.update_action(
-                action_id,
-                status="processing",
-            )
-
-            result_content = tool_executor(
-                tool_name,
-                args,
-            )
-
-            if not isinstance(result_content, str):
-                result_content = json.dumps(result_content)
-
-            messages_client.submit_tool_output(
-                thread_id=thread_id,
-                tool_id=action_id,
-                tool_call_id=tool_call_id,
-                content=result_content,
-                role="tool",
-                assistant_id=assistant_id,
-            )
-
-            actions_client.update_action(
-                action_id,
-                status=StatusEnum.completed.value,
-            )
-            return True
-
-        except Exception as e:
-            messages_client.submit_tool_output(
-                thread_id=thread_id,
-                tool_id=action_id,
-                tool_call_id=tool_call_id,
-                content=json.dumps({"error": str(e)}),
-                role="tool",
-                assistant_id=assistant_id,
-            )
-
-            actions_client.update_action(
-                action_id,
-                status=StatusEnum.failed.value,
-            )
-            return True
+        """As ``execute_pending_action``, also for the call of an agent that works for another."""
+        names = dict(
+            thread_id=thread_id,
+            tool_id=action_id,
+            tool_call_id=tool_call_id,
+            assistant_id=assistant_id,
+        )
+        return self._execute(
+            _Call(None, tool_name, args, names),
+            tool_executor,
+            actions_client,
+            messages_client,
+        )
 
     def watch_run_events(
         self,
@@ -625,47 +714,22 @@ class RunsClient(BaseAPIClient):
         assistant_id: str,
         thread_id: str,
     ) -> None:
-        url = f"{self.base_url}/v1/runs/{run_id}/events"
-        headers = self.client.headers
-
-        def _listen_and_handle():
-            resp = requests.get(
-                url,
-                headers=headers,
-                stream=True,
-                timeout=(10, 60),
-            )
-
-            resp.raise_for_status()
-            client = SSEClient(resp.iter_lines())
-
-            for event in client.events():
-                if event.event == "action_required":
-                    action = json.loads(event.data)
-
-                    result = tool_executor(
-                        action.get("tool_name"),
-                        action.get("function_arguments", {}),
-                    )
-
-                    if not isinstance(result, str):
-                        result = json.dumps(result)
-
-                    messages_client.submit_tool_output(
-                        thread_id=thread_id,
-                        tool_id=action.get("action_id"),
-                        content=result,
-                        role="tool",
-                        assistant_id=assistant_id,
-                    )
-                    break
-
-        t = threading.Thread(
-            target=_listen_and_handle,
-            daemon=True,
-        )
-        t.start()
-        t.join()
+        """Wait until the Run calls a function of the application, and answer that call."""
+        call = self._left_over(run_id)
+        if call is None:
+            with self.client.stream(
+                "GET",
+                f"/v1/runs/{run_id}/events",
+                timeout=httpx.Timeout(60, connect=10),
+            ) as response:
+                response.raise_for_status()
+                for event in SSEClient(response.iter_bytes()).events():
+                    if event.event == "action_required":
+                        action = json.loads(event.data)
+                        call = self._named(action, run_id, thread_id, assistant_id)
+                        break
+        if call is not None:
+            self._execute(call, tool_executor, actions_client, messages_client)
 
     def list_runs(
         self,

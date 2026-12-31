@@ -257,9 +257,10 @@ class CredentialService:
                     "a credential reference"
                 )
 
+            # A bearer token, or the AWS role of a registration that has no token.
             authenticated_registration = (
                 db.query(McpServerRegistration.id)
-                .filter(McpServerRegistration.auth_type != "none")
+                .filter(McpServerRegistration.credential_id.is_not(None))
                 .first()
             )
 

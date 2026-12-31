@@ -817,8 +817,8 @@ mutants:
     invariant: INV-CNV-07
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "                sender_id=user_id,\n                thread_id=message.thread_id,\n                tool_id=message.tool_id,\n"
-        replace: "                thread_id=message.thread_id,\n                tool_id=message.tool_id,\n"
+      - find: "                sender_id=user_id,\n                thread_id=message.thread_id,\n                # Both names of the call"
+        replace: "                thread_id=message.thread_id,\n                # Both names of the call"
     tests: [test_conversation.py::test_a_tool_output_is_attributed_to_the_authenticated_principal]
     rationale: A tool output submitted over HTTP is stored without an author, so no caller answers for it and erasure cannot find it by sender.
 
@@ -2202,7 +2202,7 @@ mutants:
     invariant: INV-LED-05
     file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
     edits:
-      - find: "    raise ValueError(f\"unknown ledger anchor sink {spec!r}: use 'log' or 'file:<path>'\")"
+      - find: "    raise ValueError(\n        f\"unknown ledger anchor sink {spec!r}: use 'log', 'file:<path>' or 'dir:<path>'\"\n    )"
         replace: "    return LogAnchorSink()"
     tests: [test_execution_ledger.py::test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused]
     rationale: A mistyped sink silently falls back to the log.
@@ -2211,8 +2211,8 @@ mutants:
     invariant: INV-LED-05
     file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
     edits:
-      - find: "    if not isinstance(data, dict) or set(data) != _ANCHOR_KEYS:"
-        replace: "    if not isinstance(data, dict):"
+      - find: "    if set(data) != _ANCHOR_KEYS[data[\"v\"]]:"
+        replace: "    if False:"
     tests: [test_execution_ledger.py::test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused]
     rationale: An anchor with missing or extra fields is read as if it were whole.
 
@@ -4106,8 +4106,8 @@ mutants:
     invariant: INV-SBX-06
     file: apps/core/src/api/sandbox/services/isolation/watchdog.py
     edits:
-      - find: "        used = tree_charged_bytes(self.pid, self.proc_root)\n"
-        replace: "        used = tree_resident_bytes(self.pid, self.proc_root)\n"
+      - find: "        used = charged_together(pids, self.proc_root)\n"
+        replace: "        used = sum(resident_bytes(pid, self.proc_root) for pid in pids)\n"
     tests: [test_sandbox.py::test_memory_shared_between_the_processes_of_one_sandbox_is_charged_once]
     rationale: Memory is summed by resident size, so the processes of one sandbox are charged several times for the same pages and a sandbox within its limit is killed.
 
@@ -4689,10 +4689,10 @@ mutants:
 
   - id: M-SBX11-10
     invariant: INV-SBX-11
-    file: apps/core/docker/api/compose.agent-summaries.yml
+    file: packages/platform/projectdavid_platform/docker-compose.ollama.yml
     edits:
-      - find: "services:\n  api:\n"
-        replace: "services:\n  sandbox:\n    env_file: .env\n  api:\n"
+      - find: "services:\n  ollama:\n"
+        replace: "services:\n  sandbox:\n    env_file: .env\n  ollama:\n"
     tests: [test_sandbox.py::test_every_compose_file_of_the_repository_is_checked_or_leaves_the_sandbox_alone]
     rationale: A compose file that no check reads hands the sandbox the whole .env again when it is loaded after the platform's.
 
@@ -4918,7 +4918,7 @@ mutants:
       - find: "        current == recorder.status_text(previous)\n        or current not in v.TERMINAL_ACTION_STATUSES\n"
         replace: "        current not in v.TERMINAL_ACTION_STATUSES\n"
     tests: [test_agent_harness.py::test_an_action_that_a_client_completes_is_recorded_like_one_a_handler_completes]
-    rationale: A client that sends the same answer twice has the end of the Action recorded twice.
+    rationale: A second write of the same end, as after a lost answer, is recorded as another end.
 
   - id: M-HRN03-03
     invariant: INV-HRN-03
@@ -5916,8 +5916,8 @@ mutants:
     invariant: INV-AUT-03
     file: apps/core/src/api/entities_api/services/runs_service.py
     edits:
-      - find: "        if user_id is not None:\n            reject_engine_owned_metadata(new_metadata)\n"
-        replace: "        pass\n"
+      - find: "            reject_engine_owned_metadata(new_metadata)\n"
+        replace: ""
     tests: [test_execution_authority.py::test_a_client_cannot_write_the_engines_bookkeeping_into_a_run]
     rationale: Replacing a Run's metadata does not check it.
 
@@ -6350,8 +6350,8 @@ mutants:
     invariant: INV-AUT-14
     file: apps/core/src/api/entities_api/services/runs_service.py
     edits:
-      - find: "        if user_id is not None:\n            reject_engine_owned_metadata(safe.get(\"meta_data\"))\n            reject_engine_owned_fields(safe)\n"
-        replace: "        if user_id is not None:\n            reject_engine_owned_metadata(safe.get(\"meta_data\"))\n        reject_engine_owned_fields(safe)\n"
+      - find: "            reject_engine_owned_fields(safe)\n            reject_cleared_metadata(safe)\n            refuse_unstorable(Run, safe)\n"
+        replace: "            reject_cleared_metadata(safe)\n            refuse_unstorable(Run, safe)\n        reject_engine_owned_fields(safe)\n"
     tests: [test_execution_authority_boundaries.py::test_a_client_cannot_write_the_turn_counter_but_the_engine_can]
     rationale: The check of the counter no longer waits for a caller, so the engine is refused its own counter and a Run's turns stop being counted.
 
@@ -6377,8 +6377,8 @@ mutants:
     invariant: INV-AUT-15
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "            self._assert_may_name_assistant(\n                db, message.assistant_id, user_id, is_protected_key\n            )\n            self._reject_reserved_metadata(message)\n            db_message = Message(\n"
-        replace: "            self._reject_reserved_metadata(message)\n            db_message = Message(\n"
+      - find: "            self._assert_may_name_assistant(\n                db, message.assistant_id, user_id, is_protected_key\n            )\n            self._reject_reserved_metadata(message)\n            call = self._answered_call(db, message)\n"
+        replace: "            self._reject_reserved_metadata(message)\n            call = self._answered_call(db, message)\n"
     tests: [test_execution_authority_boundaries.py::test_a_message_names_only_an_assistant_its_writer_may_use]
     rationale: Answering with a tool output stops checking the Assistant the message names.
 

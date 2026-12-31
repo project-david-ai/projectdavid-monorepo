@@ -1,17 +1,18 @@
+import logging
 import mimetypes
 import os
 from typing import Any, BinaryIO, Dict, Optional
 
 import httpx
 from dotenv import load_dotenv
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from pydantic import ValidationError
 
-from projectdavid.clients.base_client import BaseAPIClient
+from projectdavid.clients.base_client import BaseAPIClient, loggable
 
 ent_validator = ValidationInterface()
 load_dotenv()
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 
 class FileClient(BaseAPIClient):
@@ -96,7 +97,9 @@ class FileClient(BaseAPIClient):
                 return validated_response
 
         except ValidationError as e:
-            logging_utility.error("Response validation error: %s", e.json())
+            logging_utility.error(
+                "Response validation error: %s", e.json(include_input=False)
+            )
             # Adapt error message if needed
             raise ValueError(f"Response validation error: {e}")
         except httpx.HTTPStatusError as e:
@@ -170,7 +173,9 @@ class FileClient(BaseAPIClient):
             return validated_response
 
         except ValidationError as e:
-            logging_utility.error("Response validation error: %s", e.json())
+            logging_utility.error(
+                "Response validation error: %s", e.json(include_input=False)
+            )
             raise ValueError(f"Response validation error: {e}")
         except httpx.HTTPStatusError as e:
             logging_utility.error(
@@ -213,7 +218,9 @@ class FileClient(BaseAPIClient):
             return validated_response
 
         except ValidationError as e:
-            logging_utility.error("Response validation error: %s", e.json())
+            logging_utility.error(
+                "Response validation error: %s", e.json(include_input=False)
+            )
             raise ValueError(f"Response validation error: {e}")
         except httpx.HTTPStatusError as e:
             # Handle 404 specifically
@@ -262,9 +269,8 @@ class FileClient(BaseAPIClient):
                 )
             else:
                 logging_utility.warning(
-                    "Server response did not confirm deletion for file ID %s: %s",
+                    "Server response did not confirm deletion for file ID %s",
                     file_id,
-                    deletion_result,
                 )
             return deleted  # Return the boolean status from the response
 
@@ -287,8 +293,7 @@ class FileClient(BaseAPIClient):
             logging_utility.error(
                 "An unexpected error occurred while deleting file '%s': %s",
                 file_id,
-                str(e),
-                exc_info=True,
+                loggable(e),
             )
             raise
 
@@ -316,9 +321,8 @@ class FileClient(BaseAPIClient):
                 )
             else:
                 logging_utility.warning(
-                    "Server did not confirm soft-deletion for file ID %s: %s",
+                    "Server did not confirm soft-deletion for file ID %s",
                     file_id,
-                    result,
                 )
             return deleted
 
@@ -339,8 +343,7 @@ class FileClient(BaseAPIClient):
             logging_utility.error(
                 "Unexpected error soft-deleting file '%s': %s",
                 file_id,
-                str(e),
-                exc_info=True,
+                loggable(e),
             )
             raise
 
@@ -408,8 +411,7 @@ class FileClient(BaseAPIClient):
             logging_utility.error(
                 "An unexpected error occurred getting signed URL for '%s': %s",
                 file_id,
-                str(e),
-                exc_info=True,
+                loggable(e),
             )
             return None  # Or raise
 
@@ -459,7 +461,6 @@ class FileClient(BaseAPIClient):
             logging_utility.error(
                 "An unexpected error occurred getting Base64 for '%s': %s",
                 file_id,
-                str(e),
-                exc_info=True,
+                loggable(e),
             )
             return None

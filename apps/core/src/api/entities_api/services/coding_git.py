@@ -487,14 +487,17 @@ def binding_of(db: Any, thread_id: str, owner_id: str, host: Optional[str]) -> A
     return binding
 
 
-def delete_binding(db: Any, thread_id: str) -> None:
-    """In the caller's transaction: the binding goes with its workspace and its thread."""
-    if tables_present():
-        db.execute(
-            sql_delete(CodingWorkspaceRepository).where(
-                CodingWorkspaceRepository.thread_id == thread_id
-            )
-        )
+def delete_binding(db: Any, thread_id: str, owner_id: Optional[str] = None) -> bool:
+    """In the caller's transaction: the binding goes with its workspace and its thread. With an
+    owner only theirs does. Whether there was one."""
+    if not tables_present():
+        return False
+    named = [CodingWorkspaceRepository.thread_id == thread_id]
+    if owner_id is not None:
+        named.append(CodingWorkspaceRepository.owner_id == owner_id)
+    return bool(
+        db.execute(sql_delete(CodingWorkspaceRepository).where(*named)).rowcount
+    )
 
 
 def delete_owner_facts(db: Any, owner_id: str) -> None:
@@ -1050,10 +1053,11 @@ def complete_link(
         linked_at=int(time.time()),
     )
     db.add(link)
+    revocation_id = _record_close(db, owner_id) if replaced else None
     db.commit()
     if replaced:
         # Sessions were checked against the old account: their tokens go now.
-        close_owner(owner_id, config)
+        _close_recorded(owner_id, revocation_id, config)
     return link_answer(link)
 
 
@@ -1064,29 +1068,50 @@ def read_link(db: Any, owner_id: str) -> dict[str, Any]:
     return link_answer(link)
 
 
+def _record_close(db: Any, owner_id: str) -> str:
+    """Stage the closing of the owner's git sockets in the caller's transaction: the change that
+    ends their sessions' access is not committed without the record that repeats the closing.
+    """
+    from src.api.entities_api.services import coding_revocations
+
+    return coding_revocations.enqueue(
+        db, kind=coding_revocations.KIND_GIT_OWNER, owner_id=owner_id
+    )
+
+
+def _close_recorded(
+    owner_id: str, revocation_id: Optional[str], config: Optional[GitConfig] = None
+) -> None:
+    """Close the owner's git sockets now. A closing that the proxy did not confirm stays on
+    record, and ``daemons/reconcile_coding_revocations.py`` repeats it until the proxy does.
+    """
+    from src.api.entities_api.db.database import SessionLocal
+    from src.api.entities_api.services import coding_revocations
+
+    ok, err = close_owner_result(
+        owner_hash(owner_id), config=config, require_proxy_when_enabled=True
+    )
+    if revocation_id is None:
+        return
+    if ok:
+        coding_revocations.mark_confirmed(SessionLocal, revocation_id)
+    else:
+        coding_revocations.record_failure(
+            SessionLocal, revocation_id, error_code=err or "proxy_unreachable"
+        )
+
+
 def delete_link(db: Any, owner_id: str) -> None:
     """The owner's link goes, with any link of theirs to an earlier git host of the
     deployment, and the git sockets of their sessions close at once, which revokes their
     tokens. The bindings stay, unusable until a new link. Deleting a link that does not exist
     changes nothing and is not an error."""
-    from src.api.entities_api.db.database import SessionLocal
-    from src.api.entities_api.services import coding_revocations
-
     revocation_id: Optional[str] = None
     if tables_present():
         db.execute(sql_delete(CodingGitLink).where(CodingGitLink.owner_id == owner_id))
-        revocation_id = coding_revocations.enqueue(
-            db, kind=coding_revocations.KIND_GIT_OWNER, owner_id=owner_id
-        )
+        revocation_id = _record_close(db, owner_id)
         db.commit()
-    ok, err = close_owner_result(owner_hash(owner_id), require_proxy_when_enabled=True)
-    if revocation_id is not None:
-        if ok:
-            coding_revocations.mark_confirmed(SessionLocal, revocation_id)
-        else:
-            coding_revocations.record_failure(
-                SessionLocal, revocation_id, error_code=err or "proxy_unreachable"
-            )
+    _close_recorded(owner_id, revocation_id)
 
 
 # -- a workspace from a repository (section 2) ----------------------------------------------------

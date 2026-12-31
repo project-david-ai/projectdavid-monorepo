@@ -35,7 +35,7 @@ before and after their write (INV-IAM-04). Provisioning reads the receipt itself
 | `prefix` | 8-character lookup prefix | lookup only; never proof of possession; a key begins `ea_`, a read-only one `ro_` |
 | `hashed_key` | bcrypt hash of the full secret | the only stored form of the secret (INV-IAM-01) |
 | `user_id` | owner | resolved by authentication (INV-IAM-02) |
-| `is_active`, `expires_at` | revocation and expiry | admission requires active and unexpired (INV-IAM-02); `expires_at` is now plus the lifetime in days that the request names (from 1 to 36500, else 422), or empty for a key that never expires |
+| `is_active`, `expires_at` | revocation and expiry | admission requires active and unexpired (INV-IAM-02); `expires_at` is now plus the lifetime in days that the request names (from 1 to 36500, else 422), or empty for a key that never expires. Revoking sets both: a key that is off and has not expired waits for the access of its account to be opened (INV-IAM-18) |
 | `is_protected` | platform service key | outside self-service management (INV-IAM-03); set only by the administrator route |
 | `key_name` (at most 100 characters), `created_at` | descriptive | |
 | `last_used_at` | published by the key routes | the last admitted request, written by the admission at most every five minutes, in a transaction of its own (T029); a refused request and a failed write leave it; revoking keeps it |
@@ -56,6 +56,13 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
 | `POST /v1/admin/users/{id}/keys` | administrator | an ordinary key for that user (name and lifetime; never read-only) |
 | `PUT /v1/admin/users/{id}/keys/{prefix}/protection` | administrator | protects an active key |
 | `GET /v1/admin/users/{id}/protected-resources` | administrator | state of a named key and of the Playground assistant |
+| `GET /v1/admin/users/{id}/access` | administrator | whether the account is `present`, an `administrator`'s, `deleting`, `deleted` or `unknown`, the prefixes of its owner's keys that work, and when one was last used |
+| `POST /v1/admin/users/{id}/access/close` | administrator, not for an administrator's account | turns off the keys that the owner holds and cancels the Runs that have not ended; answers the prefixes and how many Runs (INV-IAM-18) |
+| `POST /v1/admin/users/{id}/access/open` | administrator, not for an administrator's account | turns on the named keys, those that the owner holds alone (`keys`: prefixes, at most 1000) |
+
+Closing and opening take the row of the account like the issue of a key and an erasure, so none of them
+passes another. An erasure of a closed account works as of any other. A thread, a file or a price of the
+account does not know that its access is closed, and a signed link to a file, which is no key, lasts its 24 hours.
 
 ### AccountErasure (root, the receipt)
 
@@ -68,8 +75,10 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
 ## Erasure process (PI-02)
 
 1. **Quarantine** (`begin_erasure`, one idempotent transaction): lock the user row, lock the
-   receipt, write `pending`, deactivate every API key including protected ones. Nothing is
-   deleted. After the commit, the account's queued training jobs are cancelled, running ones asked to
+   receipt, write `pending`, deactivate every API key including protected ones, and record that the
+   egress proxy and the git proxy of the coding agent have to drop what they hold of the account
+   (`coding_credential_revocations`, INV-COD-59). Nothing is
+   deleted. After the commit, both proxies are told at once, the account's queued training jobs are cancelled, running ones asked to
    stop and the deployments of its fine-tuned models taken down (010 FR-010, INV-TRN-07).
 2. **Fence**: from the commit on, authentication (INV-IAM-02), run admission (PI-01, in
    [005](../005-run-execution/spec.md)), ledger admission (INV-LED-08, in
@@ -79,7 +88,8 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
    managed call that runs on after its caller left counts until it has recorded its end and its
    request to settle has returned), runs are not terminal, ingestion has not drained, an inference
    attempt of the account is reserved or streaming in any process (PI-18), a training job or
-   preparation of the account is still working (INV-TRN-07), or sandboxes remain; otherwise delete
+   preparation of the account is still working (INV-TRN-07), sandboxes remain, or one of the two proxies
+   has not confirmed that it dropped the account's access (INV-COD-59); otherwise delete
    the account's resources and mark the receipt `complete`. A refused attempt keeps the receipt
    `pending` for a retry.
 4. **The end of admitted work** goes on while the receipt is pending: an ingestion worker
@@ -92,11 +102,11 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
 
 | | |
 |---|---|
-| Removed | the account's Runs, Actions and ledger records; messages by thread (of the threads below), by sender and by Run, and the tool outputs of its Runs that name their Action instead; scratchpads; git link and workspace bindings; datasets, training jobs, fine-tuned models, their deployments and adapter directories (INV-TRN-07); threads that no other account takes part in, wrote in or ran on; the account's assistants, shared or not (soft-deleted ones included); credentials; keys; the user row. A thread or assistant without an owner whose only participant or user is the account goes with it |
+| Removed | the account's Runs, Actions and ledger records; messages by thread (of the threads below), by sender and by Run, and the tool outputs of its Runs that name their Action instead; scratchpads; what the account's agents remember about themselves and their end users ([020](../020-agent-memory/spec.md)); git link and workspace bindings; the coding agent's network credentials and the records of access that was taken away (INV-COD-59); datasets, training jobs, fine-tuned models, their deployments and adapter directories (INV-TRN-07); threads that no other account takes part in, wrote in or ran on; the account's assistants, shared or not (soft-deleted ones included); credentials; keys; the user row. A thread or assistant without an owner whose only participant or user is the account goes with it |
 | Removed from Redis | the cached configurations of the removed assistants, the histories of affected threads (fenced for five minutes, so that a load under way keeps nothing, INV-CNV-10), scratchpad keys, inventory, coding steering and frame keys; a Redis that cannot be reached answers 503 |
 | Minimised | audit rows of the account and of the removed ids lose user, entity, address and details |
 | Kept | a thread that another account takes part in, wrote in or ran on: without an owner, without the erased account's messages, metadata and tool resources, with the time of the erasure in `meta_data.erasure_orphaned_at`, and with the other accounts' messages, Runs and participants; a Run of another account on a removed assistant, without its tool declarations and resources (INV-IAM-13, INV-IAM-16) |
-| Refused (409, stays pending) | requests still counted; a Run of the account not ended; ingestion not drained; a model call not ended; sandboxes left; a training job or preparation still working, or training files that cannot be reached; an execution actor not retired; a delegation across accounts; a retention hold not released |
+| Refused (409, stays pending) | requests still counted; a Run of the account not ended; ingestion not drained; a model call not ended; sandboxes left; a proxy that has not confirmed that it dropped the account's access; a training job or preparation still working, or training files that cannot be reached; an execution actor not retired; a delegation across accounts; a retention hold not released |
 
 A thread that is kept has no owner: nobody changes, deletes or runs on it (INV-CNV-01). The thread
 purge (`daemons/purge_orphaned_threads.py`) deletes it, with its messages,

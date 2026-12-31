@@ -40,7 +40,7 @@ contexts:
     spec: specs/005-run-execution
   ledger:
     name: Execution ledger
-    aggregates: [ExecutionEpoch, ExecutionActor, ExecutionEvent, RunDelegation]
+    aggregates: [ExecutionEpoch, ExecutionActor, ExecutionEvent, RunDelegation, EvidenceRetentionHold]
     spec: specs/006-execution-ledger
   accounting:
     name: Inference accounting and credentials
@@ -64,7 +64,7 @@ contexts:
     spec: specs/011-distribution-licensing
   sdk:
     name: Client SDK (published language consumer)
-    aggregates: [RunMonitor, CommandLineClient, PublishedPackage, EventStream]
+    aggregates: [RunMonitor, CommandLineClient, PublishedPackage, EventStream, RunsClient]
     spec: specs/012-client-sdk
   sandbox:
     name: Execution sandbox (Code Interpreter and computer shell isolation)
@@ -80,7 +80,7 @@ contexts:
     spec: specs/015-execution-authority
   coding:
     name: Coding agent (workspaces and sessions)
-    aggregates: [CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLink, NetworkCredential, BilledSession]
+    aggregates: [CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLink, NetworkCredential, CredentialRevocation, BilledSession]
     spec: specs/016-coding-agent
   gateway:
     name: Outbound gateway (the agent egress plane, and where the browser and SearxNG sit)
@@ -310,6 +310,27 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/admin_provisioning_service.py::ensure_user_api_key
+  - id: INV-IAM-18
+    kind: aggregate
+    context: identity
+    aggregate: User
+    rule: >-
+      An administrator, and nobody else, closes the access of an account: every key that its owner
+      holds stops working and its Runs that have not ended are cancelled, while nothing that it
+      owns changes and the protected key of its Portal, which reads what the account still owes,
+      goes on. The answer names the keys, and opening the account makes exactly those that the
+      administrator names among its owner's work again, but none that was revoked or replaced or
+      that expired meanwhile. The account of an administrator is not closed, and one that is being
+      deleted is neither closed nor opened.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/account_access.py::suspend
+      - apps/core/src/api/entities_api/services/account_access.py::reopen
+      - apps/core/src/api/entities_api/services/account_access.py::look
+      - apps/core/src/api/entities_api/services/account_erasure.py::cancel_runs
+      - apps/core/src/api/entities_api/services/api_key_service.py::revoke_key
+      - apps/core/src/api/entities_api/services/admin_provisioning_service.py::ensure_user_api_key
+      - apps/core/src/api/entities_api/routers/admin_router.py::_administrator
   - id: INV-IAM-16
     kind: aggregate
     context: identity
@@ -725,14 +746,18 @@ invariants:
       start stays where it is until a quarter has been added again; such a cut leaves out nothing
       of the newest request or the newest tool exchange that a cut to fit would have kept, and
       begins with no result whose call is gone. On every other host the clock names the second and
-      the history is cut to fit, as before. Kimi's worker says in a line of its own at which second
-      its Run began, so a Kimi chat's next Run goes on from the instructions and tools.
+      the history is cut to fit, as before. No request names a point up to which such a host is to
+      keep it, because the host then charges what stands behind the point in full at every call. A
+      deployment can ask for that on Kimi (BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE): then its instructions
+      and tools alone are kept, and the second at which the Run began stands behind them.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_today
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_host_reuses_prompts
       - apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py::_set_up_context_window
+      - apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py::_managed_request_options
+      - apps/core/src/api/entities_api/orchestration/workers/bedrock/bedrock_kimi.py::_apply_managed_prompt_cache
       - apps/core/src/api/entities_api/utilities/conversation_truncator.py::_cut_in_steps
       - apps/core/src/api/entities_api/cache/message_cache.py::_kept
   - id: INV-RUN-09
@@ -802,7 +827,8 @@ invariants:
       Core's log does not hold what is said in a Run, a chat or a coding task, on any worker of the
       engine: not what the Run's model is sent, not what it says, thinks, decides or calls, also where
       Core cannot read that, nor what its commands and its code are and print or what their files are
-      called, nor the ticket that opens their room. A line names the Run, the model, the tool, a file's
+      called, nor the ticket that opens their room. No setting lets the lines through that a library
+      writes below INFO, which hold requests and answers. A line names the Run, the model, the tool, a file's
       id, sizes and what kind of failure there was. Of what a model's server says of its own failure one
       line holds the beginning, at most 300 characters, without known secrets and without the key that
       Core called it with. It goes nowhere else (INV-RUN-10), and no error that Core raises carries it.
@@ -820,6 +846,8 @@ invariants:
       - apps/core/src/api/entities_api/orchestration/mixins/shell_execution_mixin.py::ShellExecutionMixin
       - apps/core/src/api/entities_api/platform_tools/handlers/code_interpreter/code_execution_client.py::CodeExecutionClient
       - apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py::ShellClient
+      - apps/core/src/api/entities_api/app.py::log_level
+      - apps/core/src/api/sandbox/services/shell_session.py
   - id: INV-RUN-12
     kind: aggregate
     context: runs
@@ -889,6 +917,7 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/daemons/purge_expired_runs.py::_batch_delete_runs
+      - apps/core/src/api/entities_api/services/evidence_retention.py::_unreferenced
   - id: PI-13
     kind: process
     context: runs
@@ -1061,7 +1090,8 @@ invariants:
       their research trees has ended some time ago, also where the Run ended away from its engine,
       and unless an evidence retention hold names the tree or the owner used the thread. A
       temporary actor is retired in the ledger before its Assistant goes. The Runs, their Actions
-      and the ledger stay.
+      and the ledger stay: what the Runs hold goes with the conversation (INV-RUN-24), and the
+      ledger after a year (INV-LED-09).
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/research_cleanup.py::remove_research_leftovers
@@ -1110,6 +1140,56 @@ invariants:
       - apps/core/src/api/entities_api/clients/delta_normalizer.py::DeltaNormalizer
       - apps/core/src/api/entities_api/clients/delta_normalizer.py::_OpeningBlock
       - apps/core/src/api/entities_api/clients/delta_normalizer.py::_reads_as_call
+  - id: INV-RUN-23
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A call of the client's own function keeps the answer that its thread got first. The same
+      answer again adds nothing and gets the stored message back; another one gets 409 with fixed
+      words. Of a call that has its answer, or that ended as completed, an owner's write can only
+      say how it ended, once: a claim, another end and another result get that 409 too, and the end
+      said again changes nothing. A call that was given up without an answer can be claimed again.
+      An answer is stored with both names of its call, the Action's and the model's, whichever the
+      client gave, and a call of another thread is no call of this one. A call that has its answer is
+      not among those that Core says are waiting.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/actions_service.py::get_pending_actions
+      - apps/core/src/api/entities_api/services/message_service.py::submit_tool_output
+      - apps/core/src/api/entities_api/services/message_service.py::_answered_call
+      - apps/core/src/api/entities_api/services/actions_service.py::answer_to
+      - apps/core/src/api/entities_api/services/actions_service.py::_repeats_the_end
+      - apps/core/src/api/entities_api/routers/messages_router.py::submit_tool_response
+  - id: INV-RUN-24
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A deleted conversation leaves nothing of itself in the records of its Runs. When its owner
+      deletes a thread, the Runs of it and those of the research workers and explorers that worked
+      for them lose their instructions, metadata, tool definitions and errors, and their Actions
+      what each tool was asked and what it answered. What stays is that the Run took place: ids,
+      model, status, times, counts and the names of the tools that were called. A Run that is still
+      at work is emptied once it has ended, or a day after its last sign of life, by an hourly pass
+      that finds the Runs of every conversation that is gone, however it went. The thread of a
+      worker or an explorer that a killed engine left behind goes too. What the engine still writes
+      afterwards, a tool's answer, an error or a message that was being saved, goes with the next
+      pass, and a client writes nothing more into such a Run, no call and no answer either. The Runs
+      of workers and explorers keep what they hold while the conversation that they worked for is
+      there, and an open evidence hold keeps all of it. The Run's metadata says when it was emptied, and no client writes that.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/conversation_cleanup.py::forget_conversation
+      - apps/core/src/api/entities_api/services/conversation_cleanup.py::forget_deleted_conversations
+      - apps/core/src/api/entities_api/services/conversation_cleanup.py::_forget
+      - apps/core/src/api/entities_api/services/conversation_cleanup.py::_empty
+      - apps/core/src/api/entities_api/services/conversation_cleanup.py::remove_stray_messages
+      - apps/core/src/api/entities_api/services/threads_service.py::delete_thread
+      - apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata
+      - apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_deleted_conversation
+      - apps/core/src/api/entities_api/services/actions_service.py::_refuse_after_its_conversation
+      - apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_deleted_conversations
   - id: INV-LED-01
     kind: aggregate
     context: ledger
@@ -1151,8 +1231,10 @@ invariants:
     rule: >-
       Events of an epoch form a hash chain: each record digest covers the event and its
       predecessor's digest, so any alteration is detectable against a trusted anchor. The
-      product publishes the head of every active chain outside the database and ships a
-      verifier that recomputes a chain and compares it with the anchors it collected.
+      product publishes the head of every active chain outside the database, with the time at which
+      its epoch was last alive, in a stack that the repository ships into a volume that outlives the
+      container, and ships a verifier that recomputes a chain and compares it with the anchors it
+      collected.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event
@@ -1162,13 +1244,16 @@ invariants:
       - apps/core/src/api/entities_api/daemons/anchor_execution_ledger.py
       - apps/core/src/api/entities_api/daemons/verify_execution_ledger.py
       - apps/core/docker/api/supervisord.conf
+      - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/runtime_reconcile.py::reconcile_compose
   - id: INV-LED-06
     kind: aggregate
     context: ledger
     aggregate: ExecutionEvent
     rule: >-
       Events carry only allow-listed scalar details and opaque evidence references (no URLs or
-      signed tokens), normalised and retained by evidence class.
+      signed tokens), normalised, and the date from which their evidence class lets them go
+      (INV-LED-09).
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event
@@ -1190,6 +1275,36 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/execution_ledger_service.py::_require_admissible_owner
+  - id: INV-LED-09
+    kind: aggregate
+    context: ledger
+    aggregate: EvidenceRetentionHold
+    rule: >-
+      Evidence goes a year after it was made, unless somebody holds it. The ledger of a root Run
+      goes as a whole with that of everything it delegated, once nothing in it is younger than the
+      period, and after the threads and the Assistants that only it can find. A Run whose
+      conversation is gone goes with its Actions once the ledger has let go of it, a worker's before
+      the one that it worked for; an audit record goes by its own date; the anchors kept a file a
+      month go after the ledgers that they could still prove. Age decides, never a status: a Run
+      that never told its end stays with its conversation as any other does, and one that cannot go
+      stops no other. An open hold on a Run keeps all of that for the Run and everything it
+      delegated, until a person releases it. The verifier counts an epoch that is gone as expired
+      only where its anchors last saw it alive longer ago than the period. An anchor of an earlier
+      release, which holds only when it was published, counts for what no newer one covers.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/evidence_retention.py::expire_evidence
+      - apps/core/src/api/entities_api/services/evidence_retention.py::_expire_ledger
+      - apps/core/src/api/entities_api/services/evidence_retention.py::_expire_run
+      - apps/core/src/api/entities_api/services/evidence_retention.py::_expire_anchors
+      - apps/core/src/api/entities_api/services/conversation_cleanup.py::is_held
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::release_retention_hold
+      - apps/core/src/api/entities_api/services/execution_ledger_integrity.py::verify_epoch_chain
+      - apps/core/src/api/entities_api/daemons/purge_expired_evidence.py
+      - apps/core/src/api/entities_api/daemons/purge_expired_runs.py::_batch_delete_runs
+      - apps/core/src/api/entities_api/services/research_cleanup.py::temporary_assistants
+      - apps/core/src/api/entities_api/daemons/evidence_holds.py
+      - apps/core/docker/api/supervisord.conf
   - id: PI-05
     kind: process
     context: ledger
@@ -1797,6 +1912,24 @@ invariants:
     code:
       - packages/platform/projectdavid_platform/billing_provisioning.py::provision_local_billing
       - packages/platform/projectdavid_platform/billing_provisioning.py::_build_core_billing_overlay
+  - id: INV-INF-31
+    kind: aggregate
+    context: accounting
+    aggregate: Credential
+    rule: >-
+      The operator can replace the key that encrypts stored credentials and the key that
+      fingerprints provider keys, and nothing stored is lost. A retired key reads and recognises:
+      a credential under it is still resolved, and a provider key stored under it still counts as
+      the same key. Every new write uses the active key alone. The command that moves the rows
+      changes nothing unless it is told to, leaves a row that it cannot read, or whose new
+      fingerprint is taken, as it was and names its id, and says that a retired key can go only
+      when no row needs it. A setting that holds no valid key stops every use before a row is
+      touched, and no key, secret or fingerprint reaches the command's output or a log.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/credential_service.py::CredentialService
+      - apps/core/src/api/entities_api/services/provider_key_service.py::ProviderKeyService
+      - apps/core/src/api/entities_api/cli/rotate_credential_keys.py::rotate_keys
   # ------------------------------------------------------------------ knowledge
   - id: INV-KNW-01
     kind: aggregate
@@ -2195,11 +2328,19 @@ invariants:
       The session that a Run opened with an MCP server ends with the Run, whether the Run completed,
       failed or was cancelled, also when its client went away. A Run that waits for its caller keeps the
       session, until it has had no call for an hour; a call that comes later opens a new one. The end of a
-      session takes 30 seconds at most and holds up no Run. Once a session has ended nothing of it is
-      kept, and its account no longer counts as active for it, so that it can be erased.
+      session takes 30 seconds at most and holds up no Run that ends by itself. The server has five of
+      them to answer the goodbye: a Run that is cancelled, a look at the server's tools and a call that
+      finds the session gone wait no longer for it. A connection that breaks, or a session that
+      the server no longer knows, fails the calls that it has and not the Run: the model is told what
+      went wrong, and a call that comes from then on opens a new session. Once a session has ended
+      nothing of it is kept, and its account no longer counts as active for it, so that it can be erased.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::McpRunSessionManager
+      - apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::_on_done
+      - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::execute_connected
+      - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpSessionEnded
+      - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::handle_async_request
       - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_end_mcp_run_sessions
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
   - id: INV-TOL-08
@@ -2329,9 +2470,9 @@ invariants:
     context: tooling
     aggregate: WebRead
     rule: >-
-      Every setting that turns on charging for platform tools, names the contact for sec.gov or
-      bounds the wait for a web search is listed, with its default and meaning, in each example
-      environment file that the repository ships.
+      Every setting that turns on charging for platform tools, names the contact for sec.gov,
+      bounds the wait for a web search or opens owners' AWS accounts is listed, with its default
+      and meaning, in each example environment file that the repository ships.
     status: enforced
     code:
       - apps/core/.env.example
@@ -2350,6 +2491,65 @@ invariants:
     code:
       - apps/core/src/api/entities_api/services/brave_search.py
       - apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py::web_search_client
+  - id: INV-TOL-18
+    kind: aggregate
+    context: tooling
+    aggregate: McpServerRegistration
+    rule: >-
+      A registration takes an AWS role only from its owner, only where it names AWS's own MCP
+      server and has no token, and only a role that is kept for that owner: AWS lets Core take it
+      with the owner's id as the external ID, and refuses an external ID that only begins like it
+      and one that is made like it, as every other owner's is. An owner is asked to trust the
+      identity that the operator named, once AWS has confirmed that Core runs with it, and no other;
+      without one no role is kept or used. While AWS cannot be asked who Core is, owners are told
+      that, and not that this deployment connects no account. The role is stored
+      encrypted, and Core does not start without the key that opens it; it is gone when it is
+      replaced or taken back, and with the registration.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/aws_account_access.py::check
+      - apps/core/src/api/entities_api/services/aws_account_access.py::principal
+      - apps/core/src/api/entities_api/services/aws_account_access.py::trust_policy
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::set_aws_role
+      - apps/core/src/api/entities_api/services/credential_service.py::validate_runtime_configuration
+      - apps/core/src/api/entities_api/routers/mcp_router.py::set_mcp_server_aws_role
+  - id: INV-TOL-19
+    kind: aggregate
+    context: tooling
+    aggregate: McpConnection
+    rule: >-
+      Every request to AWS's MCP server for a registration with an AWS role is signed with a
+      session of that role, which can only read, whatever the role allows, and lasts a quarter of
+      an hour. A connection that needs the next one reads the role again, so what its owner replaced
+      or took back ends with the session. AWS is asked for the next one once for all the requests that
+      need it. Where it cannot be asked, or does not answer within a second, the last session is used
+      until a minute before its end. Where AWS gives no session, no request is sent, and the model or
+      the owner is told one of the platform's fixed reasons; neither it nor the log names the
+      account or the role.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/aws_account_access.py::take
+      - apps/core/src/api/entities_api/services/aws_account_access.py::RoleSigner
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_remote_client_context
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::discover_tools
+      - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::McpToolExecutor
+  - id: INV-TOL-20
+    kind: aggregate
+    context: tooling
+    aggregate: McpConnection
+    rule: >-
+      A tool of an MCP server is called as the server's version of the protocol asks. On a
+      connection that speaks MCP 2026-07-28 or later the platform reads the server's list until it
+      has the tool, once and before the first call of it, and a call repeats in its headers the
+      arguments that the tool's schema marks. That reading ends at a hundred pages, at the size
+      that a list may have, which counts what is read and not what is kept of it, and with the time
+      of one request; a tool that it did not find is
+      called all the same, and the server answers for it. An older server is asked for nothing
+      before the call.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::_look_up
+      - apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::call_tool
   # ------------------------------------------------------------------ training
   - id: INV-TRN-01
     kind: aggregate
@@ -2639,6 +2839,78 @@ invariants:
     code:
       - packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py::SynchronousInferenceStream
       - apps/core/src/api/entities_api/routers/inference_router.py::_frame_chunk
+  - id: INV-SDK-04
+    kind: aggregate
+    context: sdk
+    aggregate: RunsClient
+    rule: >-
+      A function that the SDK runs for a call gives Core one answer: what it returned, its error where
+      it failed, or the reason where what it returned was refused. Where Core does not confirm a claim or
+      an answer, because no reply came or something failed on the way (a status of 5xx), the same one is
+      sent once more; where it is not confirmed again, the program is told and nothing else is handed in,
+      since Core may have it. The call is kept then, as it is where Core takes nothing now (the key counts
+      no longer, or too many requests came). The program's next try goes on with it: a function that has
+      run does not run again, and one that has not does not run once the Run is over. Where the end of
+      the call could not be recorded, the Run goes on with the answer. A call that is not claimed,
+      because another program has answered it for one, is neither run nor answered: the caller is told,
+      and a helper that looks for calls by itself goes on to the next. An answer that the program hands
+      in by itself is the answer of the call that it names.
+    status: enforced
+    code:
+      - packages/sdk/src/projectdavid/clients/runs.py::execute_pending_action
+      - packages/sdk/src/projectdavid/clients/runs.py::execute_delegated_action
+      - packages/sdk/src/projectdavid/clients/runs.py::poll_and_execute_action
+      - packages/sdk/src/projectdavid/clients/runs.py::watch_run_events
+      - packages/sdk/src/projectdavid/clients/runs.py::_claim
+      - packages/sdk/src/projectdavid/clients/runs.py::_hand_in
+      - packages/sdk/src/projectdavid/clients/runs.py::_handle
+      - packages/sdk/src/projectdavid/clients/runs.py::_left_over
+      - packages/sdk/src/projectdavid/clients/runs.py::_record_end
+      - packages/sdk/src/projectdavid/entity.py::submit_function_call_output
+  - id: INV-SDK-05
+    kind: aggregate
+    context: sdk
+    aggregate: PublishedPackage
+    rule: >-
+      The log of the SDK is the program's that uses it. The SDK prints nothing, and no logger of the
+      SDK or of the shared package has a handler or a level of its own: a line goes to Python's
+      logging under its module's name, `projectdavid.…`, and the program decides which lines it keeps
+      and where. A line of ordinary work (INFO) says what was done and for which id. No line above
+      DEBUG quotes a message, a system message, an argument or a result of a call, a page or a search:
+      one about a value that does not fit, the program's own or one of a reply, says where it stood and
+      what was wrong with it. An error whose kind is not known is written in no other way. Writing a
+      line about an error does not replace that error by another. The command-line client is such a
+      program: it
+      shows the SDK's warnings on standard error, and every line with `--verbose`.
+    status: enforced
+    code:
+      - packages/sdk/src/projectdavid/clients/base_client.py::logging_utility
+      - packages/sdk/src/projectdavid/clients/base_client.py::loggable
+      - packages/sdk/src/projectdavid/clients/messages_client.py::MessagesClient
+      - packages/sdk/src/projectdavid/clients/actions_client.py::ActionsClient
+      - packages/sdk/src/projectdavid/clients/tools.py::ToolsClient
+      - packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py::_map_chunk_to_event
+      - packages/sdk/src/projectdavid/utils/monitor_launcher.py::MonitorLauncher
+      - packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor
+      - packages/sdk/src/projectdavid/cli/code.py::_show_log
+      - packages/common/src/projectdavid_common/utilities/logging_service.py::LoggingUtility
+  - id: INV-SDK-06
+    kind: aggregate
+    context: sdk
+    aggregate: PublishedPackage
+    rule: >-
+      What an application installs with the SDK is what the SDK works with. Neither the SDK nor the
+      shared package asks for a part of the server: its tables, the toolkit and the driver of its
+      database, its hashing of passwords or its storage; and every module of the two loads where none
+      of these is installed. What only the server needs stands in the server: each of its two
+      applications says by its own code whether the owner of a key is an administrator.
+    status: enforced
+    code:
+      - packages/sdk/pyproject.toml
+      - packages/common/pyproject.toml
+      - apps/core/src/api/entities_api/utilities/check_admin_status.py::_is_admin
+      - apps/core/src/api/entities_api/routers/tools_router.py::verify_admin_privileges
+      - apps/core/src/api/training/utilities/check_admin_status.py::_is_admin
   # ------------------------------------------------------------------ sandbox
   - id: INV-SBX-01
     kind: aggregate
@@ -2781,6 +3053,8 @@ invariants:
       reported and never swallowed or raised into the request, and what it leaves is found again
       by the sweepers. The end of an execution, the idle sweepers and the account erasure drain
       use the same removal, and erasure is refused while any workspace of the account is left.
+      A computer shell's directory that a crash or a restart left goes the same way, once it is
+      ten minutes old, twice the time after which a shell that nobody uses ends.
       The idle sweepers remove nothing while any process but the service's own runs beside them,
       except the processes of live coding sessions, whose sandboxes mount only coding workspaces
       (spec 016, T053).
@@ -2791,6 +3065,7 @@ invariants:
       - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_idle_workspaces
       - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_leftover_executions
       - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_beside_coding_sessions
+      - apps/core/src/api/sandbox/services/run_workspaces.py::sweep_shell_workspaces
       - apps/core/src/api/sandbox/services/account_drain.py::drain_account
       - apps/core/src/api/sandbox/services/code_execution_service.py::StreamingCodeExecutionHandler
   - id: INV-SBX-08
@@ -3026,14 +3301,22 @@ invariants:
     aggregate: IsolationPolicy
     rule: >-
       What the sandbox service takes of the host for its runs together is bounded, whatever their
-      own limits: every shipped compose file gives it a cap on processes, half the CPU weight of
-      another service and the first place before the kernel's out-of-memory killer, and takes a
-      hard memory and CPU cap from the deployment's .env, off until one is set.
+      own limits: every shipped compose file gives it a cap on processes, on memory and on CPUs,
+      half the CPU weight of another service and the first place before the kernel's out-of-memory
+      killer. Where the deployment's .env sets no memory or CPU cap, the platform's start works it
+      out from the machine; what the operator sets stays. Where memory runs out, at the cap or on
+      the host, runs end and not the service, the one that holds the most of its limit first, and a
+      service that ended is started again however often it ends.
     status: enforced
     code:
       - packages/platform/projectdavid_platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/start_orchestration.py::Orchestrator
       - apps/core/docker-compose.dev.example.yml
       - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+      - apps/core/src/api/sandbox/services/isolation/gvisor.py::GVisorRuntime
+      - apps/core/src/api/sandbox/services/isolation/watchdog.py::first_to_go
+      - apps/core/src/api/sandbox/services/isolation/watchdog.py::put_in_order
+      - apps/core/docker/sandbox/supervisord.conf
   - id: PI-14
     kind: process
     context: sandbox
@@ -3341,13 +3624,15 @@ invariants:
       The engine's bookkeeping in a Run's metadata belongs to the engine. The keys it keeps its own
       facts in (the owner a delegation acts for, the scratchpad shared with the parent, the place in
       a delegation tree, the delegated model, the Run and the call that an explorer of a coding
-      Run reads for) cannot be written by a client: creating a Run,
+      Run reads for, when its conversation was deleted) cannot be written by a client: creating a Run,
       replacing its metadata and patching its fields each refuse a Run that names one (422, naming
-      the key) and change nothing. The engine writes them through its own entry points, and a
-      client's own metadata is untouched.
+      the key) and change nothing. Nor can a client clear them: a patch merges an object into the
+      metadata and refuses anything else in its place, a null too. The engine writes them through
+      its own entry points, and a client's own metadata is untouched.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata
+      - apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_cleared_metadata
       - apps/core/src/api/entities_api/services/runs_service.py::RunService
       - apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService
       - apps/core/src/api/entities_api/routers/runs_router.py::create_run
@@ -4360,10 +4645,10 @@ invariants:
       handed only to the git proxy, which uses it for an hour at most; it is never stored or
       logged, is replaced after a new check once it is `CODING_GIT_TOKEN_REFRESH_SECONDS` old (kept
       until it expires while the host cannot be reached), and is revoked when its session closes,
-      its link is deleted, its owner enters erasure or the switch is turned off. The operator's
-      git host is reached at its own addresses only (INV-COD-26), with no redirect out of its REST
-      API and no proxy setting; the app's private key and client secret are read only by Core's
-      API, from files.
+      its link is replaced or deleted, its owner enters erasure (INV-COD-59) or the switch is
+      turned off. The operator's git host is reached at its own addresses only (INV-COD-26), with
+      no redirect out of its REST API and no proxy setting; the app's private key and client
+      secret are read only by Core's API, from files.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/github_app.py::GitHubApp
@@ -4600,9 +4885,9 @@ invariants:
       missing one tells. A credential that is replaced or deleted, and every credential of an
       owner whose erasure begins, is dropped at once from the proxy's sessions that hold it, and
       the erasure deletes the rows. A removal that the proxy does not answer is tried three times,
-      with a pause between them, and then said in one fixed log line (the sessions that hold the
-      credential keep it until they close); it never fails the owner's own call. A Run's snapshot
-      names the hosts whose requests carry the
+      with a pause between them, then said in one fixed log line and repeated from its record
+      (INV-COD-59); it never fails the owner's own call. A Run's snapshot names the hosts whose
+      requests carry the
       owner's credential (`credentials`: at most 8 exact names, only with the allow-list level and
       the operator's setting on, each on the session's own list and not denied, and carried by the
       snapshot only when the Run names any); Core's admission, after its transaction, reads the
@@ -5655,6 +5940,35 @@ invariants:
       - apps/core/src/api/entities_api/daemons/reconcile_sandbox_billing.py
       - apps/core/src/api/sandbox/services/coding/billing.py::SessionTime
       - apps/core/src/api/sandbox/routers/coding.py::billed_sessions
+  - id: INV-COD-59
+    kind: aggregate
+    context: coding
+    aggregate: CredentialRevocation
+    rule: >-
+      Access that is taken away reaches the proxy that holds it, also when that proxy is away. The
+      replacement or deletion of a network credential and of a git link, and the beginning of an
+      account's erasure, record the withdrawal in the transaction of the change, and the proxy is
+      told at once. A withdrawal that it did not confirm is repeated from its record, after 15
+      seconds and then after twice as long each time, at most 15 minutes, until it does, also after a
+      restart; a proxy whose socket is missing confirms nothing while its feature is on. An erasure
+      deletes nothing of the account before its withdrawals are confirmed. A record names the kind, a
+      hash of the owner, the host where one is meant, times and a fixed reason, never an owner's id,
+      a credential or a token. It is deleted a day after its confirmation, and an erased account's
+      with the erasure.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_revocations.py::enqueue
+      - apps/core/src/api/entities_api/services/coding_revocations.py::process_due
+      - apps/core/src/api/entities_api/services/coding_revocations.py::drain_owner
+      - apps/core/src/api/entities_api/services/coding_revocations.py::purge_confirmed
+      - apps/core/src/api/entities_api/services/coding_revocations.py::erase_owner
+      - apps/core/src/api/entities_api/services/coding_credentials.py::put
+      - apps/core/src/api/entities_api/services/coding_credentials.py::delete
+      - apps/core/src/api/entities_api/services/coding_git.py::complete_link
+      - apps/core/src/api/entities_api/services/coding_git.py::delete_link
+      - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+      - apps/core/src/api/entities_api/daemons/reconcile_coding_revocations.py::run_once
   - id: INV-GWY-01
     kind: aggregate
     context: gateway
@@ -5844,12 +6158,14 @@ invariants:
     rule: >-
       Each identity may do its own work and nothing else: the API reads, writes and deletes
       (leaving a delete marker) the objects under the deployment's prefix and lists that prefix,
-      and may neither read nor remove a version; the ingestion worker reads current objects
-      only; the purge service lists and removes versions under the prefix and reads and writes
-      nothing; the Core host's own role may only assume these three (and, in the interim mode
-      alone, holds their rights as well); during a cutover alone the role the host had before may
-      assume them too, and only from that instance; the other hosts' roles manage them and reach
-      no data; and no role reaches a backup bucket, whatever else is attached to it.
+      and may neither read nor remove a version (and, only where the deployment lets owners
+      connect their own AWS accounts, asks for a role of another account, with an external ID);
+      the ingestion worker reads current objects only; the purge service lists and removes
+      versions under the prefix and reads and writes nothing; the Core host's own role may only
+      assume these three (and, in the interim mode alone, holds their rights as well); during a
+      cutover alone the role the host had before may assume them too, and only from that
+      instance; the other hosts' roles manage them and reach no data; and no role reaches a
+      backup bucket, whatever else is attached to it.
     status: enforced
     code:
       - apps/core/deploy/workload-identity/terraform/main.tf
@@ -6146,23 +6462,123 @@ invariants:
       The web framework keeps what Core does for its callers, whatever its version: a dependency
       with ``yield`` (the request's database session) ends when the route returns, before the
       answer is sent, so a stream holds no session and no connection of its own request; and a
-      JSON body sent without a Content-Type is read.
+      JSON body sent without a Content-Type is read. Core's package asks for versions that its
+      API image installs, so whoever installs it to work on it gets what production runs.
     status: enforced
     code:
       - apps/core/src/api/entities_api/app.py::create_app
       - apps/core/src/api/entities_api/dependencies.py::get_api_key
       - apps/core/src/api/training/app.py::create_app
       - apps/core/src/api/sandbox/main.py::create_app
+      - apps/core/pyproject.toml
   - id: INV-ARC-10
     kind: architecture
     context: platform
     rule: >-
       Every answer of the Core API, a redirect, a refusal, a preflight and an unhandled failure
       among them, carries X-Content-Type-Options nosniff and Referrer-Policy same-origin unless its
-      route states its own. Where the operator sets HSTS_MAX_AGE, it also carries
-      Strict-Transport-Security with that max-age; unset, empty or anything but digits, none does,
-      and it never asks for preload or includeSubDomains.
+      route states its own, and Strict-Transport-Security with the max-age that the operator sets in
+      HSTS_MAX_AGE, or five minutes where nobody sets one. With an empty value, or anything but
+      digits, none carries it, and it never asks for preload or includeSubDomains.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/security_headers.py::protect
       - apps/core/src/api/entities_api/app.py::create_app
+  - id: INV-ARC-11
+    kind: architecture
+    context: platform
+    rule: >-
+      The API image names the migration that it expects, one head, without a setting, a database or
+      a network, because a release asks the new image for it before anything changes. A migration
+      that takes its table from the service that uses it opens no database by importing it.
+    status: enforced
+    code:
+      - apps/core/alembic.ini
+      - apps/core/src/api/entities_api/services/coding_revocations.py
+      - apps/core/src/api/entities_api/services/agent_memory.py
+  - id: INV-ARC-12
+    kind: architecture
+    context: platform
+    rule: >-
+      The API's log is set up once, by the program that starts: no module that it imports configures
+      logging, since the first to do so wins and the program's own set-up then changes nothing, and
+      no logger of Core, of its shared packages or of the SDK has a handler or a level of its own,
+      which would write its lines whatever the operator asked for.
+      The operator's LOG_LEVEL decides the level, never below INFO (INV-RUN-11), and an empty or
+      unknown one is INFO rather than an API that does not start.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/app.py::log_level
+      - packages/services/src/projectdavid_services/services/file_service.py::logging_utility
+  - id: INV-ARC-13
+    kind: architecture
+    context: platform
+    rule: >-
+      What a client sends for an Assistant, a Run, a message, an Action or an upload is stored as
+      it came, or refused with 422 before anything is written, in fixed words that name the field
+      and what it may hold: a text longer than its column, half of a surrogate pair, a number out
+      of its column's range, a value that JSON has no form for. The limits are those of the
+      database that the migrations build.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/storable_values.py::refuse_unstorable
+      - apps/core/src/api/entities_api/services/assistants_service.py::LIMITED_FIELDS
+      - apps/core/src/api/entities_api/services/runs_service.py::RunService
+      - apps/core/src/api/entities_api/services/message_service.py::MessageService
+      - apps/core/src/api/entities_api/services/actions_service.py::ActionService
+      - apps/core/src/api/entities_api/services/coding_steering.py::send
+      - apps/core/src/api/entities_api/routers/files_router.py::upload_file_endpoint
+  - id: INV-ARC-14
+    kind: architecture
+    context: platform
+    rule: >-
+      What was deleted stays deleted when a backup of the database is restored. Each deletion
+      through the API that a restore would undo, each note that an agent deletes for its user and
+      each account erasure is noted in the file storage before it is answered, also where the answer
+      is an error although the deletion stands: the time, a hash of the account that asked and of
+      the one that the path names, and the request's method, path, query and body, never an
+      account's id and never the content. What stands outside the database stays deleted by itself
+      and is never deleted again, since that would take what was made since: of a deleted workspace
+      only the repository that it was cloned from is forgotten once more. One command
+      repeats what was deleted since the moment at which the backup was begun: the erased accounts
+      first, then every other deletion once, as the account that asked for it and through the same
+      route, or as the owner whom the path names where the backup does not know who asked or their
+      rights. It says what still waits, which entry it cannot read and what it cannot know. An entry
+      goes after 35 days, or after the longer time that the operator keeps backups. A storage that
+      fails refuses no deletion: the missing entry is logged as an error.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/deletion_journal.py::DeletionJournalMiddleware
+      - apps/core/src/api/entities_api/services/deletion_journal.py::note
+      - apps/core/src/api/entities_api/services/deletion_journal.py::stands
+      - apps/core/src/api/entities_api/services/deletion_journal.py::forget_old
+      - apps/core/src/api/entities_api/daemons/replay_deletions.py::main
+      - apps/core/src/api/entities_api/daemons/replay_deletions.py::_ask
+      - apps/core/src/api/entities_api/daemons/replay_deletions.py::_forget_repository
+      - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+      - apps/core/src/api/entities_api/services/agent_memory.py::delete_note
+      - apps/core/src/api/entities_api/daemons/purge_expired_evidence.py::run_cycle
+  - id: INV-ARC-15
+    kind: architecture
+    context: platform
+    rule: >-
+      A log lasts 30 days and a trace three. A host that the release workflow deploys to keeps no
+      line for longer: what a container writes is rotated every week and goes with the third file
+      after it, the journal keeps 30 days, and a rotated file of the system, or the second one that
+      Docker keeps of a container, goes once its first line could be that old. What the host notes
+      of itself, its packages and who signed in to it, stays with the system's own rotation. The
+      deployment sets these limits after each release that is live, each by itself: it leaves alone
+      one that is there and takes back one that its program did not take, so that the next release
+      tries it again. It says that, and any other rule that logrotate reads for the same logs, and
+      neither fails the release. The tracing service of every stack that the repository ships forgets a
+      trace after three days.
+    status: enforced
+    code:
+      - tools/deploy/core-production.py::limit_logs
+      - tools/deploy/core-production.py::put_limit
+      - tools/deploy/core-production.py::require_one_rotation
+      - tools/deploy/core-production.py::names_the_containers
+      - tools/deploy/core-production.py::deploy
+      - packages/platform/docker-compose.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py

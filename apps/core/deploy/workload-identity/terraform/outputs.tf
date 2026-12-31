@@ -1,5 +1,5 @@
 output "core_api_role_arn" {
-  description = "workloads.core-api.role_arn of the broker's configuration."
+  description = "workloads.core-api.role_arn of the broker's configuration, and MCP_AWS_PRINCIPAL_ARN."
   value       = aws_iam_role.workload["core_api"].arn
 }
 

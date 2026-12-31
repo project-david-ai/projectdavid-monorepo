@@ -1,10 +1,13 @@
 """Offline deployment contract tests; no Docker daemon or AWS account required."""
+import ast
 import importlib.util
 import json
+import os
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -33,6 +36,10 @@ BASE += '  inference-worker:\n    image: thanosprime/projectdavid-core-inference
 # The services that run the API's image with an entry point of their own (spec 017).
 COMPANIONS = ('agent-egress', 'searxng-relay')
 WITH_PLANE = BASE + ''.join(f'  {s}:\n    image: {host.REPO}api:1.72.0\n' for s in COMPANIONS)
+# What the API answers through the host's port 80, as curl prints the head of an answer.
+HTTPS_ONLY = 'strict-transport-security: max-age=300'
+HEAD = ('HTTP/1.1 200 OK\r\nserver: nginx\r\ncontent-type: application/json\r\n'
+        f'x-content-type-options: nosniff\r\nreferrer-policy: same-origin\r\n{HTTPS_ONLY}')
 
 
 def sandbox_model():
@@ -47,6 +54,13 @@ def sandbox_model():
 
 
 class DeploymentTests(unittest.TestCase):
+    def setUp(self):
+        # What a deployment writes into the host's /etc never reaches the machine of these tests.
+        self.limit_logs = host.limit_logs
+        limits = patch.object(host, 'limit_logs')
+        self.limits = limits.start()
+        self.addCleanup(limits.stop)
+
     def test_unified_production_compose_assembly(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(host, 'ROOT', Path(directory)), patch.object(host, 'run') as run:
@@ -299,6 +313,7 @@ class DeploymentTests(unittest.TestCase):
 
     def test_success_and_rollback_only_changed_services(self):
         for fail in (False, True):
+            self.limits.reset_mock()
             with self.subTest(fail=fail), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 base = root / 'docker-compose.yml'
@@ -326,7 +341,8 @@ class DeploymentTests(unittest.TestCase):
                       patch.object(host, 'container', return_value='cid'), patch.object(host, 'healthy'),
                       patch.object(host, 'db_revision', return_value='f2b7c91e4a63'),
                       patch.object(host.shutil, 'disk_usage', return_value=type('Disk', (), {'free': 20 * 1024**3})()),
-                      patch.object(host, 'run', side_effect=['', '', '', '', 'hash', '', '', '', '', 'hash', 'f2b7c91e4a63 (head)']),
+                      patch.object(host, 'run', side_effect=['', '', '', '', 'hash', '', '', '', '', 'hash',
+                                                             'f2b7c91e4a63 (head)', HEAD]),
                       patch.object(host, 'recreate', side_effect=fake_recreate),
                       patch.object(host, 'atomic_write', side_effect=lambda path, data: path.write_bytes(data)),
                       patch.object(host, 'wait_healthy', side_effect=[RuntimeError('readiness'), None] if fail else None),
@@ -337,8 +353,10 @@ class DeploymentTests(unittest.TestCase):
                         self.assertEqual(base.read_text(), BASE)
                         self.assertEqual(calls, ['sandbox', 'api', 'ingestion-worker', 'sandbox', 'api', 'ingestion-worker'])
                         prune.assert_not_called()
+                        self.limits.assert_not_called()
                     else:
                         host.deploy('1.74.1', DIGESTS, apply=True)
+                        self.limits.assert_called_once_with()
                         self.assertEqual(base.read_text(), host.replace_images(BASE, host.refs('1.74.1', DIGESTS)))
                         self.assertEqual(calls, ['sandbox', 'api', 'ingestion-worker'])
                         keep, named = prune.call_args.args
@@ -364,7 +382,7 @@ class DeploymentTests(unittest.TestCase):
                   patch.object(host, 'db_revision', return_value='f2b7c91e4a63'),
                   patch.object(host.shutil, 'disk_usage', return_value=type('Disk', (), {'free': 20 * 1024**3})()),
                   patch.object(host, 'run', side_effect=['', '', '', '', 'hash', '', '', '', '', 'hash',
-                                                         'f2b7c91e4a63 (head)']),
+                                                         'f2b7c91e4a63 (head)', HEAD]),
                   patch.object(host, 'recreate') as recreate,
                   patch.object(host, 'atomic_write'), patch.object(host, 'wait_healthy'),
                   patch.object(host, 'prune_superseded_images') as prune):
@@ -433,6 +451,99 @@ class DeploymentTests(unittest.TestCase):
               patch('builtins.print') as printed):
             host.prune_superseded_images(set(), [])
         self.assertIn('Superseded images were not removed', printed.call_args.args[0])
+
+    def test_the_host_keeps_its_logs_for_thirty_days(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(host, 'run') as run:
+            root = Path(directory)
+            with patch('builtins.print') as said:
+                self.limit_logs(root)
+                self.assertEqual([call.args for call in run.call_args_list], [
+                    ('logrotate', '--debug', str(root / 'etc/logrotate.d/projectdavid-containers')),
+                    ('systemctl', 'restart', 'systemd-journald')])
+                run.reset_mock()
+                self.limit_logs(root)
+            run.assert_not_called()  # nothing is restarted for what is there already
+            self.assertEqual(said.call_args.args, ('Limits of the logs: in place',))
+            rotation = (root / 'etc/logrotate.d/projectdavid-containers').read_text()
+            # The file being written and three before it, a week each.
+            for line in ('weekly', 'rotate 3', 'copytruncate', 'dateext'):
+                self.assertIn(f'    {line}\n', rotation)
+            journal = (root / 'etc/systemd/journald.conf.d/projectdavid.conf').read_text()
+            self.assertIn('MaxRetentionSec=30day\nMaxFileSec=1day\n', journal)
+
+            # The daily script itself, on logs of this test.
+            daily = root / 'etc/cron.daily/projectdavid-logs'
+            self.assertEqual(stat.S_IMODE(daily.stat().st_mode), 0o755)
+            logs = root / 'log'
+            logs.mkdir()
+            now = time.time()
+            ages = {'syslog': 40, 'syslog.1': 22, 'syslog.2.gz': 24, 'auth.log.3.gz': 30, 'ufw.log.4.gz': 30,
+                    'dpkg.log.4.gz': 90, 'c0/c0-json.log': 40, 'c0/c0-json.log.1': 24, 'c0/config.v2.json': 40,
+                    'c1/c1-json.log.1': 22}
+            for name, days in ages.items():
+                (logs / name).parent.mkdir(exist_ok=True)
+                (logs / name).write_text('a line')
+                os.utime(logs / name, (now - days * 86400 - 60,) * 2)
+            script = daily.read_text()
+            for place in ('/var/log', host.CONTAINER_LOGS):
+                self.assertIn(f'find {place} ', script)
+                script = script.replace(place, str(logs))
+            subprocess.run(['sh', '-c', script], check=True)
+            left = {str(path.relative_to(logs)) for path in logs.rglob('*') if path.is_file()}
+            # What is still written, whatever its date says, and what the host notes of itself.
+            self.assertEqual(ages.keys() - left,
+                             {'syslog.2.gz', 'auth.log.3.gz', 'ufw.log.4.gz', 'c0/c0-json.log.1'})
+
+    def test_a_limit_that_cannot_be_put_in_place_is_said_and_tried_again(self):
+        rotation, journal = 'etc/logrotate.d/projectdavid-containers', 'etc/systemd/journald.conf.d/projectdavid.conf'
+        for refusal in (RuntimeError('logrotate --debug failed'), FileNotFoundError('logrotate')):
+            with tempfile.TemporaryDirectory() as directory, patch('builtins.print') as said:
+                root = Path(directory)
+                with patch.object(host, 'run', side_effect=refusal):
+                    self.limit_logs(root)
+                # Each is tried by itself, and one that its program did not take is not left there.
+                self.assertFalse((root / rotation).exists() or (root / journal).exists())
+                self.assertTrue((root / 'etc/cron.daily/projectdavid-logs').is_file())
+                self.assertEqual(said.call_args.args[0], 'The limits of the logs are not all in place: '
+                                 f'{rotation} ({refusal}); {journal} ({refusal})')
+                with patch.object(host, 'run') as run:
+                    self.limit_logs(root)
+                self.assertEqual([call.args[0] for call in run.call_args_list], ['logrotate', 'systemctl'])
+                self.assertEqual(said.call_args.args[0], f'Limits of the logs: {rotation}, {journal}')
+
+    def test_another_rule_for_the_logs_of_the_containers_is_said_at_every_deployment(self):
+        for place in ('etc/logrotate.conf', 'etc/logrotate.d/docker'):
+            with tempfile.TemporaryDirectory() as directory, patch.object(host, 'run'), \
+                 patch('builtins.print') as said:
+                other = Path(directory) / place
+                other.parent.mkdir(parents=True)
+                other.write_text('/var/lib/docker/containers/*/*.log {\n    rotate 52\n}\n')
+                for _ in range(2):  # the limits themselves are in place the second time
+                    self.limit_logs(Path(directory))
+                    self.assertIn(f'{other} has a rule for the logs of the containers too', said.call_args.args[0])
+                other.unlink()
+                self.limit_logs(Path(directory))
+                self.assertEqual(said.call_args.args, ('Limits of the logs: in place',))
+
+    def test_only_a_rule_that_logrotate_reads_and_that_names_these_logs_counts(self):
+        logs = '/var/lib/docker/containers'
+        rules = {
+            'docker': (f'"{logs}/*/*-json.log" {{\n    daily\n}}', True),
+            'wide': ('/var/log/app.log /var/lib/docker/*/*/*.log{\n}', True),
+            'app.log': (f'{logs}/*/*.log {{\n}}', True),
+            'app': (f'  # {logs}/*/*.log is left to others\n/var/log/app.log {{\n}}', False),
+            'volumes': ('/var/lib/docker/volumes/*/_data/*.log {\n}', False),
+            **{f'docker{ending}': (f'{logs}/*/*.log {{\n}}', False)
+               for ending in ('.disabled', '.dpkg-old', '.dpkg-dist', '.rpmsave', '.ucf-new', '.bak', '~')},
+        }
+        for name, (text, counts) in rules.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory, \
+                 patch.object(host, 'run'), patch('builtins.print') as said:
+                other = Path(directory) / 'etc/logrotate.d' / name
+                other.parent.mkdir(parents=True)
+                other.write_text(text + '\n')
+                self.limit_logs(Path(directory))
+                self.assertEqual(counts, 'has a rule for the logs of the containers too' in str(said.call_args_list))
 
     def test_a_refusal_for_lack_of_space_says_what_holds_it(self):
         disk = type('Disk', (), {'free': 3 * 1024**3})()
@@ -509,7 +620,7 @@ class DeploymentTests(unittest.TestCase):
                   patch.object(host, 'db_revision', return_value='f2b7c91e4a63'),
                   patch.object(host.shutil, 'disk_usage', return_value=type('Disk', (), {'free': 20 * 1024**3})()),
                   patch.object(host, 'run', side_effect=['', '', '', '', '', '', 'hash', '', '', '', '', 'hash',
-                                                         'f2b7c91e4a63 (head)']),
+                                                         'f2b7c91e4a63 (head)', HEAD]),
                   patch.object(host, 'recreate', side_effect=calls.append),
                   patch.object(host, 'atomic_write', side_effect=lambda path, data: path.write_bytes(data)),
                   patch.object(host, 'wait_healthy') as wait,
@@ -523,40 +634,77 @@ class DeploymentTests(unittest.TestCase):
                               'ingestion-worker': 'new-ingestion-worker',
                               'agent-egress': 'new-api', 'searxng-relay': 'new-api'})
 
-    def test_identity_failure_after_recreation_restores_the_previous_pins(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            base = root / 'docker-compose.yml'
-            base.write_bytes(BASE.encode())
-            targets = host.refs('1.74.1', DIGESTS)
-            before = {'services': {s: {'image': f'{host.REPO}{s}:1.72.0'} for s in host.SERVICES}}
-            after = {'services': {s: {'image': ref} for s, ref in targets.items()}}
-            old = {s: f'old-{s}' for s in host.SERVICES}
-            ids = {**{f'{host.REPO}{s}:1.72.0': f'old-{s}' for s in host.SERVICES},
-                   **{ref: f'new-{s}' for s, ref in targets.items()}}
-            recreated = []
-            with (patch.object(host, 'ROOT', root), patch.object(host, 'STATE', root),
-                  patch.object(host, 'config', side_effect=lambda: before if base.read_text() == BASE else after),
-                  patch.object(host, 'report_sandbox_boundary'),
-                  patch.object(host, 'validate_platform_storage'),
-                  patch.object(host, 'validate_workload_identity',
-                               side_effect=[None, RuntimeError('Workload identity preflight failed')]),
-                  patch.object(host, 'live_id', side_effect=old.__getitem__),
-                  patch.object(host, 'image_id', side_effect=ids.__getitem__),
-                  patch.object(host, 'container', return_value='cid'), patch.object(host, 'healthy'),
-                  patch.object(host, 'db_revision', return_value='f2b7c91e4a63'),
-                  patch.object(host.shutil, 'disk_usage', return_value=type('Disk', (), {'free': 20 * 1024**3})()),
-                  # A drift check for each service, the old hash, four pulls, the new hash and head.
-                  patch.object(host, 'run', side_effect=['', '', '', '', 'hash', '', '', '', '', 'hash',
-                                                         'f2b7c91e4a63 (head)']),
-                  patch.object(host, 'recreate', side_effect=recreated.append),
-                  patch.object(host, 'atomic_write', side_effect=lambda path, data: path.write_bytes(data)),
-                  patch.object(host, 'wait_healthy'), patch('builtins.print')):
-                with self.assertRaisesRegex(RuntimeError, 'preflight failed'):
-                    host.deploy('1.74.1', DIGESTS, apply=True)
-            self.assertEqual(base.read_text(), BASE)
-            # Every service that was recreated is recreated once more from the previous pins.
-            self.assertEqual(recreated, list(host.SERVICES) * 2)
+    def test_a_failure_after_recreation_restores_the_previous_pins(self):
+        targets = host.refs('1.74.1', DIGESTS)
+        before = {'services': {s: {'image': f'{host.REPO}{s}:1.72.0'} for s in host.SERVICES}}
+        after = {'services': {s: {'image': ref} for s, ref in targets.items()}}
+        old = {s: f'old-{s}' for s in host.SERVICES}
+        ids = {**{f'{host.REPO}{s}:1.72.0': f'old-{s}' for s in host.SERVICES},
+               **{ref: f'new-{s}' for s, ref in targets.items()}}
+        failed = RuntimeError('Workload identity preflight failed')
+        for reason, head, identity in (('preflight failed', HEAD, [None, failed]),
+                                       ('without its security headers: Strict-Transport-Security$',
+                                        HEAD.replace(HTTPS_ONLY, ''), [None, None])):
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                base = root / 'docker-compose.yml'
+                base.write_bytes(BASE.encode())
+                recreated = []
+                with (patch.multiple(host, ROOT=root, STATE=root, container=lambda s: 'cid', healthy=lambda ids: None,
+                                     config=lambda: before if base.read_text() == BASE else after,
+                                     db_revision=lambda: 'f2b7c91e4a63', live_id=old.__getitem__,
+                                     image_id=ids.__getitem__, recreate=recreated.append,
+                                     atomic_write=lambda path, data: path.write_bytes(data),
+                                     report_sandbox_boundary=lambda model: None,
+                                     validate_platform_storage=lambda model: None),
+                      patch.object(host, 'validate_workload_identity', side_effect=identity),
+                      patch.object(host.shutil, 'disk_usage', return_value=type('Disk', (), {'free': 20 * 1024**3})()),
+                      # A drift check for each service, the old hash, four pulls, the new hash and head,
+                      # and what the new API answers.
+                      patch.object(host, 'run', side_effect=['', '', '', '', 'hash', '', '', '', '', 'hash',
+                                                             'f2b7c91e4a63 (head)', head]),
+                      patch.object(host, 'wait_healthy') as wait,
+                      patch.object(host, 'prune_superseded_images') as prune, patch('builtins.print')):
+                    with self.assertRaisesRegex(RuntimeError, reason):
+                        host.deploy('1.74.1', DIGESTS, apply=True)
+                self.assertEqual(base.read_text(), BASE)
+                # Every service that was recreated is recreated once more from the previous pins.
+                self.assertEqual(recreated, list(host.SERVICES) * 2)
+                self.assertEqual(wait.call_args.args[0], old)
+                prune.assert_not_called()
+
+    def test_the_security_headers_that_the_running_api_lacks(self):
+        """HTTPS only is asked for five minutes, or for as long as the host's configuration says."""
+        https = 'Strict-Transport-Security'
+        without = HEAD.replace(HTTPS_ONLY, '')
+        for environment, head, missing in (
+                (None, HEAD, []), ({}, HEAD, []), ({'HSTS_MAX_AGE': None}, HEAD, []),
+                ({}, without, [https]),
+                ({'HSTS_MAX_AGE': '86400'}, HEAD.replace('=300', '=86400'), []),
+                ({'HSTS_MAX_AGE': '86400'}, HEAD, [https]),
+                ({'HSTS_MAX_AGE': ''}, without, []), ({'HSTS_MAX_AGE': '1y'}, without, []),
+                # A browser reads the first value of a header: a proxy's own stands behind it.
+                ({}, HEAD + '\r\nStrict-Transport-Security: max-age=0', []),
+                ({}, HEAD.replace('nosniff', 'sniff').replace('same-origin', 'unsafe-url'),
+                 ['X-Content-Type-Options', 'Referrer-Policy']),
+                ({}, 'HTTP/1.1 200 OK\r\nserver: nginx',
+                 ['X-Content-Type-Options', 'Referrer-Policy', https])):
+            with self.subTest(environment=environment, head=head), \
+                    patch.object(host, 'run', return_value=head) as run:
+                model = {'services': {'api': {'environment': environment}}}
+                self.assertEqual(host.missing_security_headers(model), missing)
+                # The address of the health check, through the host's port 80 like every request.
+                self.assertEqual((run.call_args.args[0], run.call_args.args[-1]),
+                                 ('curl', 'http://127.0.0.1/v1/health'))
+
+    def test_the_deployment_asks_for_the_headers_that_the_api_sends(self):
+        source = ROOT / 'apps/core/src/api/entities_api/services/security_headers.py'
+        said = {statement.targets[0].id: ast.literal_eval(statement.value)
+                for statement in ast.parse(source.read_text()).body
+                if isinstance(statement, ast.Assign)
+                and statement.targets[0].id in ('HSTS', 'DEFAULT_MAX_AGE', 'DEFAULTS')}
+        self.assertEqual(said, {'HSTS': host.HTTPS_ONLY, 'DEFAULT_MAX_AGE': host.HTTPS_ONLY_SECONDS,
+                                'DEFAULTS': host.HEADERS})
 
     def test_readiness_checks_the_plane_socket_only_where_the_plane_runs(self):
         commands = []

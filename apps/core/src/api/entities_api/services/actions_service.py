@@ -15,9 +15,13 @@ from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.harness import hooks as harness_hooks
 from src.api.entities_api.harness import vocabulary as harness_vocabulary
 from src.api.entities_api.harness.errors import HarnessError
-from src.api.entities_api.models.models import Action, Run
+from src.api.entities_api.models.models import Action, Message, Run
 from src.api.entities_api.services import coding_explore, coding_outside
 from src.api.entities_api.services.run_claim import ENDED_STATUSES
+from src.api.entities_api.services.run_metadata_policy import (
+    reject_deleted_conversation,
+)
+from src.api.entities_api.services.storable_values import refuse_unstorable
 from src.api.entities_api.utilities.conversion_utils import datetime_to_iso
 from src.api.entities_api.utilities.safe_errors import internal_error
 
@@ -33,6 +37,8 @@ TEXT_CODING_CALL = (
 )
 # A call of a tool of an MCP server is Core's to run (spec 005 FR-021).
 TEXT_CORE_RUNS_IT = "Core runs this tool call; its result comes from Core."
+# A call keeps its first answer (INV-RUN-23): the program that comes second is told so.
+TEXT_ANSWERED = "This tool call already has an answer; the first one counts."
 
 
 def core_runs(db, action: Action) -> bool:
@@ -63,6 +69,44 @@ def _is_engine_call(action: Action, run: Any) -> bool:
     )
 
 
+def answer_to(db, action: Action) -> Optional[Message]:
+    """The answer to a call that the thread of its Run holds."""
+    return (
+        db.query(Message)
+        .join(Run, Run.thread_id == Message.thread_id)
+        .filter(
+            Run.id == action.run_id,
+            Message.role == "tool",
+            Message.tool_id == action.id,
+        )
+        .order_by(Message.sequence_no)
+        .first()
+    )
+
+
+def _repeats_the_end(db, action: Action, update: Any) -> bool:
+    """Whether an owner's write says again how a call ended, so that nothing has to change.
+
+    A write that would take the end back is refused with 409: another state or another result of
+    a call that ended, and a claim of one that has its answer (INV-RUN-23). A call that was given
+    up before it had an answer can be claimed again.
+    """
+    db.refresh(action, with_for_update=True)
+    now, asked = action.status, update.status.value
+    if now != "completed" and answer_to(db, action) is None:
+        return False
+    if now in ("completed", "failed"):
+        kept, brought = action.result, update.result
+        if asked == now and (brought is None or brought == kept):
+            return True
+        refused = asked != now or kept is not None
+    else:
+        refused = asked not in ("completed", "failed")
+    if refused:
+        raise HTTPException(status_code=409, detail=TEXT_ANSWERED)
+    return False
+
+
 class ActionService:
     def __init__(self):
         logger.info("ActionService initialized.")
@@ -72,6 +116,14 @@ class ActionService:
         run = db.query(Run).filter(Run.id == run_id, Run.user_id == user_id).first()
         if run is None:
             raise HTTPException(status_code=404, detail="Run not found")
+
+    @staticmethod
+    def _refuse_after_its_conversation(db, run_id: str) -> None:
+        """A client puts nothing more into a Run whose conversation was deleted (INV-RUN-24). The
+        Run's row stays locked, as when it is emptied, so nothing comes in while that goes on.
+        """
+        run = db.query(Run).filter(Run.id == run_id).populate_existing()
+        reject_deleted_conversation(run.with_for_update().one())
 
     @staticmethod
     def _refuse_an_owners_coding_call(action: Action, user_id: Optional[str]) -> None:
@@ -214,6 +266,10 @@ class ActionService:
             read_committed(db)
             if user_id is not None:
                 self._assert_run_owner(db, action_data.run_id, user_id)
+                self._refuse_after_its_conversation(db, action_data.run_id)
+                kept = ("tool_name", "tool_call_id", "status", "turn_index")
+                kept += ("function_args", "decision")
+                refuse_unstorable(Action, {k: getattr(action_data, k) for k in kept})
             try:
                 # [FIX 1] Move Logic Inside Try Block
                 # If this fails (e.g. AttributeError), it will now be caught by the generic Exception handler below
@@ -301,18 +357,24 @@ class ActionService:
         user_id: Optional[str] = None,
         harness_epoch_id: Optional[str] = None,
     ) -> validator.ActionRead:
+        if user_id is not None:
+            refuse_unstorable(Action, {"result": action_update.result})
         with SessionLocal() as db:
             read_committed(db)
             action = self._get_action_or_404(db, action_id, user_id)
             self._refuse_an_owners_coding_call(action, user_id)
             self._refuse_a_write_of_what_core_runs(db, action, user_id)
+            if user_id is not None:
+                self._refuse_after_its_conversation(db, action.run_id)
 
             harness_hooks.lock_action(db, action)
+            if user_id is not None and _repeats_the_end(db, action, action_update):
+                return self._updated(action)
             previous_status = action.status
             action.status = action_update.status
             action.result = action_update.result
 
-            if str(action_update.status) == "completed":
+            if action_update.status == "completed":
                 action.is_processed = True
                 action.processed_at = datetime.now()
 
@@ -323,16 +385,19 @@ class ActionService:
             )
             db.commit()
             db.refresh(action)
+            return self._updated(action)
 
-            return validator.ActionRead(
-                id=action.id,
-                run_id=action.run_id,
-                tool_call_id=action.tool_call_id,
-                tool_name=action.tool_name,  # COMPATIBILITY FIX
-                status=action.status,
-                result=action.result,
-                processed_at=datetime_to_iso(action.processed_at),
-            )
+    @staticmethod
+    def _updated(action: Action) -> validator.ActionRead:
+        return validator.ActionRead(
+            id=action.id,
+            run_id=action.run_id,
+            tool_call_id=action.tool_call_id,
+            tool_name=action.tool_name,  # COMPATIBILITY FIX
+            status=action.status,
+            result=action.result,
+            processed_at=datetime_to_iso(action.processed_at),
+        )
 
     def get_actions_by_status(
         self,
@@ -366,9 +431,7 @@ class ActionService:
     def get_pending_actions(
         self, run_id=None, *, user_id: Optional[str] = None
     ) -> List[Dict[str, Any]]:
-        """
-        Retrieves pending actions using the Action ORM model directly.
-        """
+        """The calls that wait for their client: open, and without an answer."""
         with SessionLocal() as db:
             if user_id is not None:
                 self._assert_run_owner(db, run_id, user_id)
@@ -388,7 +451,8 @@ class ActionService:
 
             # A coding call is never a client's to run, not even one that waits for its
             # owner's decision (approve mode, INV-COD-27), nor a call outside the session
-            # (INV-COD-50) or an explore call (T081).
+            # (INV-COD-50) or an explore call (T081). A client that hands in an answer and says
+            # no more leaves its call open: it is answered all the same (INV-RUN-23).
             actions = [
                 action
                 for action in query.all()
@@ -396,6 +460,7 @@ class ActionService:
                 if not coding_outside.is_outside_call(action, action.run)
                 if not _is_engine_call(action, action.run)
                 if not coding_explore.is_explore_call(action, action.run)
+                if answer_to(db, action) is None
             ]
 
             # 3. Convert to Dictionary

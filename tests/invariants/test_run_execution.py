@@ -21,6 +21,7 @@ import json
 import threading
 import time
 from contextlib import aclosing
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -1394,6 +1395,228 @@ def test_a_call_of_an_mcp_server_is_not_the_clients_to_answer_while_core_runs_it
         validator.ActionUpdate(status="completed"),
         user_id=owner.id,
     )
+
+
+# --- INV-RUN-23: a client's call keeps its first answer -------------------------------------------
+
+ANSWERED = "This tool call already has an answer; the first one counts."
+
+
+class _Client:
+    """Programs of one customer that answer the calls of a Run over HTTP."""
+
+    def __init__(self, make):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from src.api.entities_api.dependencies import get_api_key, get_redis
+        from src.api.entities_api.routers import api_router
+
+        self.make, self.owner = make, make.user()
+        self.thread, self.assistant = make.thread(self.owner), make.assistant(
+            self.owner
+        )
+        self.cached: list = []
+        app = FastAPI()
+        app.include_router(api_router, prefix="/v1")
+        app.dependency_overrides[get_api_key] = lambda: SimpleNamespace(
+            user_id=self.owner.id, is_protected=False
+        )
+        app.dependency_overrides[get_redis] = lambda: self
+        self.http = TestClient(app)
+
+    async def rpushx(self, key, payload):
+        """The thread's list in Redis, which holds something."""
+        self.cached.append(json.loads(payload)["content"])
+        return len(self.cached)
+
+    def call(self, call_id="call_1", **row):
+        """A call of the customer's own function that a Run waits for; its Action."""
+        run = self.make.run(
+            self.owner, self.thread, self.assistant, status="action_required"
+        )
+        action = self.make.action(run)
+        action.tool_call_id, action.tool_name = call_id, "lookup"
+        action.status, action.function_args = "pending", {"city": "Accra"}
+        for name, value in row.items():
+            setattr(action, name, value)
+        self.make.db.commit()
+        return action
+
+    def answers(self, content, **named):
+        return self.http.post(
+            "/v1/messages/tools",
+            json={
+                "thread_id": self.thread.id,
+                "assistant_id": self.assistant.id,
+                "role": "tool",
+                "content": content,
+                **named,
+            },
+        )
+
+    def writes(self, action, status, result=None):
+        return self.http.put(
+            f"/v1/actions/{action.id}", json={"status": status, "result": result}
+        )
+
+    def record(self, action):
+        """What Core keeps of the call: its state and its result."""
+        kept = self.http.get(f"/v1/actions/{action.id}").json()
+        return kept["status"], kept["result"]
+
+    def stored(self, db):
+        db.expire_all()
+        return (
+            db.query(Message)
+            .filter(Message.thread_id == self.thread.id, Message.role == "tool")
+            .order_by(Message.sequence_no)
+            .all()
+        )
+
+
+@pytest.mark.invariant("INV-RUN-23")
+@pytest.mark.parametrize("named", ["record", "call", "both"])
+def test_a_call_keeps_its_first_answer(db, make, named):
+    """Two answers to one call stood in the thread, and whoever came second was told that its
+    answer counts."""
+    client = _Client(make)
+    action = client.call()
+    names = {"tool_id": action.id, "tool_call_id": "call_1"}
+    if named != "both":
+        names.pop("tool_call_id" if named == "record" else "tool_id")
+
+    first = client.answers("sunny", **names)
+    assert first.status_code == 200, first.text
+    second = client.answers("rainy", **names)
+    assert (second.status_code, second.json()["detail"]) == (409, ANSWERED)
+    # The same one again, as when the reply to the first request was lost, adds nothing.
+    again = client.answers("sunny", **names)
+    assert (again.status_code, again.json()["id"]) == (200, first.json()["id"])
+    (kept,) = client.stored(db)
+    assert (kept.content, client.cached) == ("sunny", ["sunny"])
+    # However the client named the call, its answer carries both of the names.
+    assert (kept.tool_id, kept.tool_call_id) == (action.id, "call_1")
+    assert client.answers("rainy", tool_id=action.id).status_code == 409
+    assert client.answers("rainy", tool_call_id="call_1").status_code == 409
+
+
+@pytest.mark.invariant("INV-RUN-23")
+def test_each_call_has_an_answer_of_its_own(db, make):
+    """Models name the calls of every reply alike, and a client need not know those names."""
+    client = _Client(make)
+    earlier = client.call("call_0", triggered_at=datetime(2026, 12, 30, 9, 0, 0))
+    assert client.answers("one", tool_call_id="call_0").status_code == 200
+    later = client.call("call_0", triggered_at=datetime(2026, 12, 30, 9, 0, 1))
+    assert client.answers("two", tool_call_id="call_0").status_code == 200
+    assert client.answers("one", tool_id=earlier.id).status_code == 200
+    assert [(m.tool_id, m.content) for m in client.stored(db)] == [
+        (earlier.id, "one"),
+        (later.id, "two"),
+    ]
+
+    # Two calls of one reply, the second answered first, each by its record alone.
+    a, b = client.call("call_a"), client.call("call_b")
+    assert client.answers("B", tool_id=b.id).status_code == 200
+    assert client.answers("A", tool_id=a.id).status_code == 200
+    late = client.stored(db)[2:]
+    said = [_result(message.tool_call_id, message.content) for message in late]
+    assert complete_tool_exchanges([_call("call_a", "call_b"), *said])[1:] == [
+        _result("call_a", "A"),
+        _result("call_b", "B"),
+    ]
+
+    # An output that answers no call of a Run is kept as it comes, twice if it comes twice.
+    for _ in range(2):
+        assert client.answers("noted", tool_call_id="call_other").status_code == 200
+    assert [m.content for m in client.stored(db)[4:]] == ["noted", "noted"]
+
+
+@pytest.mark.invariant("INV-RUN-23")
+def test_a_call_of_another_thread_is_no_call_of_this_one(db, make):
+    """Nor is it told apart from one that does not exist, whoever's it is."""
+    victim, client = _Client(make), _Client(make)
+    theirs = victim.call()
+    assert victim.answers("secret", tool_id=theirs.id).status_code == 200
+    for named in ({"tool_id": theirs.id}, {"tool_call_id": "call_1"}):
+        for content in ("secret", "guess"):
+            answered = client.answers(content, **named)
+            assert answered.status_code == 200, answered.text
+            assert answered.json()["thread_id"] == client.thread.id
+    assert [m.content for m in victim.stored(db)] == ["secret"]
+    assert len(client.stored(db)) == 4
+
+
+@pytest.mark.invariant("INV-RUN-23")
+@pytest.mark.parametrize("end", ["completed", "failed"])
+def test_the_record_of_an_answered_call_keeps_its_end(db, make, end):
+    """The second program marked the call as its own again, and its result took the place of the
+    first one's."""
+    client = _Client(make)
+    action = client.call()
+    assert client.writes(action, "processing").status_code == 200
+    assert client.answers("sunny", tool_id=action.id).status_code == 200
+    # Answered, so nobody begins it again, before its client has said how it ended.
+    for claim in ("processing", "pending"):
+        refused = client.writes(action, claim)
+        assert (refused.status_code, refused.json()["detail"]) == (409, ANSWERED)
+    ended = client.writes(action, end, {"degrees": 21})
+    assert (ended.status_code, ended.json()["status"]) == (200, end)
+    assert (ended.json()["processed_at"] is not None) is (end == "completed")
+
+    other = "failed" if end == "completed" else "completed"
+    for status, result in (
+        ("processing", None),
+        (other, None),
+        (other, {"degrees": 21}),
+        (end, {"degrees": 4}),
+    ):
+        assert client.writes(action, status, result).status_code == 409, (
+            status,
+            result,
+        )
+    for result in (None, {"degrees": 21}):  # said again: nothing changes
+        again = client.writes(action, end, result)
+        assert (again.status_code, again.json()) == (200, ended.json())
+    assert client.record(action) == (end, {"degrees": 21})
+
+
+@pytest.mark.invariant("INV-RUN-23")
+def test_a_completed_call_is_begun_again_by_nobody(db, make):
+    """Also where its client kept the result with the record and handed in no message."""
+    client = _Client(make)
+    action = client.call()
+    assert client.writes(action, "completed").status_code == 200
+    assert client.writes(action, "processing").status_code == 409
+    # The result may follow; it takes no other's place.
+    assert client.writes(action, "completed", {"degrees": 21}).status_code == 200
+    assert client.writes(action, "completed", {"degrees": 4}).status_code == 409
+    assert client.record(action) == ("completed", {"degrees": 21})
+
+
+@pytest.mark.invariant("INV-RUN-23")
+@pytest.mark.parametrize("given_up", ["failed", "expired", "cancelled"])
+def test_a_call_that_nobody_answered_is_still_its_clients(db, make, given_up):
+    client = _Client(make)
+    action = client.call()
+    assert client.writes(action, given_up, {"error": "lost"}).status_code == 200
+    assert client.writes(action, "processing").status_code == 200
+    assert client.answers("sunny", tool_id=action.id).status_code == 200
+    assert client.writes(action, "completed").status_code == 200
+    assert client.record(action) == ("completed", None)
+
+
+@pytest.mark.invariant("INV-RUN-23")
+def test_what_the_engine_writes_is_not_a_clients(db, make):
+    """The engine records its own calls, and says how one of them went as often as it has to."""
+    from src.api.entities_api.services.actions_service import ActionService
+
+    client = _Client(make)
+    action = client.call()
+    for status in ("completed", "failed"):
+        ActionService().update_action_status(
+            action.id, validator.ActionUpdate(status=status)
+        )
+        assert client.record(action)[0] == status
 
 
 @pytest.mark.invariant("INV-RUN-06")

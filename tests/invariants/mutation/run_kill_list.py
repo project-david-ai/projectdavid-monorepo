@@ -58,8 +58,8 @@ CATALOGUE = SUITE_DIR / "invariants.yaml"
 # The production trees the suite imports (see SOURCE_DIRS in ../conftest.py), copied as-is.
 CODE_TREES = (
     "apps/core/src",
-    # the data steps of an upgrade (INV-RUN-14)
-    "apps/core/migrations/versions",
+    # the data steps of an upgrade (INV-RUN-14), with what they use (INV-ARC-11)
+    "apps/core/migrations",
     "packages/orm/src",
     "packages/common/src",
     "packages/services/src",
@@ -86,13 +86,18 @@ CODE_FILES = (
     ".github/workflows/ci.yml",
     ".github/workflows/release.yml",
     ".github/workflows/sandbox-isolation.yml",
+    # an image names its migration head from this file and the migrations alone (INV-ARC-11)
+    "apps/core/alembic.ini",
     "apps/core/api_reqs_hashed.txt",
     "apps/core/api_unhashed_reqs.txt",
+    "apps/core/pyproject.toml",
     "apps/core/training_reqs_hashed.txt",
     "tools/ci/deps.py",
     "tools/ci/floors.py",
     "tools/ci/packages.json",
     "tools/ci/registry.py",
+    # what a deployment leaves on its host: how long its logs last (INV-ARC-15)
+    "tools/deploy/core-production.py",
     "packages/common/pyproject.toml",
     "packages/orm/pyproject.toml",
     # the other copy of the platform stack: its ingestion worker reads the uploads (INV-KNW-18)

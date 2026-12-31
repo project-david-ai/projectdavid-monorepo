@@ -22,7 +22,6 @@ such route: what it cannot name, it cannot reach.
 | file storage | the S3 endpoint and region, or `SMBCLIENT_SERVER` | the internet, or the stack |
 | git host | the git settings | the internet |
 | pages, searches, MCP servers, icons | chosen by a Run | already through the agent egress plane |
-| tokenizer files | `utilities/count_tokens.py` loads by name and may download | Hugging Face |
 
 ## The change
 
@@ -40,8 +39,10 @@ such route: what it cannot name, it cannot reach.
    be ignored. Each outbound client takes the plane's transport, as the web and MCP clients take
    the agent egress plane's, and a test fails on a new client that is built without one. The S3
    client is configured with the plane; Samba stays on a network of the stack.
-4. **No download at run time.** Tokenizer files are part of the image or of a volume filled before
-   the start, and the API loads them with `local_files_only=True`.
+4. **No download at run time.** Already so: the one place that loads tokenizer files
+   (`utilities/conversation_truncator.py`) takes local files only and estimates without them. The
+   module that could have downloaded them, `utilities/count_tokens.py`, had no user and was removed
+   on 2026-12-30 (001: T230).
 
 ## How it would be proved
 

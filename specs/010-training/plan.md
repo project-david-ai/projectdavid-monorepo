@@ -47,7 +47,7 @@ the required kill list (`python mutation/run_kill_list.py --context training`)
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v8.0.0.*
+v8.0.0, and v8.3.0 on 2026-12-30.*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -55,7 +55,7 @@ v8.0.0.*
 | II Erasure fenced and durable | Passes | erasure stops the account's training, waits for it and removes its rows and adapters (INV-TRN-07) |
 | III Aggregates own their invariants, final states stay final | Passes | status changes are conditional (INV-TRN-02), every job and preparation ends (INV-TRN-06), one deployment at a time (INV-TRN-10) |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
-| V Secrets never leave, errors say nothing | Passes | unexpected failures and the disk preflight answer fixed words (INV-ARC-03) |
+| V Secrets never leave, errors say nothing | Passes | unexpected failures and the disk preflight answer fixed words (INV-ARC-03); no shipped configuration hands `LOG_LEVEL` to the training application or its worker, so both log at INFO |
 | VI Outbound access policy-gated | Not applicable | no tenant-chosen outbound access |
 | VII One published language | Passes | no finding in this pass |
 | VIII Invariants are executable | Passes | 11 of 11 invariants proved, 65 of 65 mutants killed |

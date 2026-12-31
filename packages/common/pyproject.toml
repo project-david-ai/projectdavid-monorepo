@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "projectdavid_common"
-version = "0.86.1"
+version = "0.87.0"
 description = "Common shared custom packages"
 readme = "README.md"
 authors = [
@@ -25,8 +25,6 @@ dependencies = [
   "typing_extensions",
   "httpx",
   "python-dotenv",
-  "sqlalchemy>=2.0",
-  "projectdavid-orm>=1.10.0",
 ]
 
 

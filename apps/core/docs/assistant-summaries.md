@@ -38,49 +38,12 @@ detail shows instructions, execution settings, and tool type/name, excluding raw
 schemas and metadata. Configuration is separate from run activity; no run history is
 inferred. The web UI has a bookmarkable `/agents/{assistant_id}` route.
 
-## Activate on the existing Windows Docker Desktop runtime
+## Where it runs
 
-The narrow overlay is for the installed Core 1.61 image at Alembic revision
-`869efe5119ee`; it layers the assistant modules and one additive migration over the
-existing image. It does not rebuild the other Core components. From PowerShell:
-
-```powershell
-$projects = 'C:\Users\franc\PycharmProjects'
-$core = Join-Path $projects 'projectdavid-core'
-$runtime = Join-Path $projects 'reference-projectdavid-platform'
-$frontend = Join-Path $projects 'projectdavid-portal-frontend'
-
-docker --context desktop-linux build -t projectdavid-core-api:1.61-agent-summaries-local -f "$core\docker\api\Dockerfile.agent-summaries" "$core"
-docker --context desktop-linux compose -f "$runtime\docker-compose.yml" -f "$core\docker\api\compose.agent-summaries.yml" up -d --no-deps --pull never api
-docker --context desktop-linux exec fastapi_cosmic_catalyst alembic current
-```
-
-Expect `eaf2f16ac073 (head)` after startup. Core's entrypoint applies migrations. On
-large databases, schedule the index build after reviewing DDL duration and locking.
-If the proxy still holds the previous API container IP, reload its existing config
-with `docker --context desktop-linux exec nginx_proxy nginx -s reload`; this was not
-needed in this activation. Keep the override in future Core Compose invocations to
-retain the local API image. Do not run `down -v` or modify database credentials.
-
-If the portal dev containers already run, Uvicorn and Vite reload the mounted source;
-refresh [the Agents page](http://localhost:5173/agents). If necessary, restart only
-the portal backend. If the dev stack is stopped, start it normally:
-
-```powershell
-Set-Location $frontend
-docker --context desktop-linux compose -f docker-compose.dev.yml up -d --build
-```
-
-For an already-running production preview, rebuild only the two portal services:
-
-```powershell
-Set-Location $frontend
-docker --context desktop-linux compose -f docker-compose.prod.yml up -d --build backend frontend
-```
-
-Keep the existing secrets, SQLite volume and port settings. No new portal migration
-or dependency is required for Agents. Do not run dev and production concurrently
-under the same Compose project. Production Agents URL: http://127.0.0.1:8081/agents.
+The API images hold these routes since Core 1.61.2. The container applies the migration that adds
+their indexes (`eaf2f16ac073`) when it starts; on a large database, look at how long the statement
+takes and what it locks before you upgrade past it. The overlay that once added the routes to an
+installed Core 1.61 image is gone.
 
 ## Checks run on Windows Docker Desktop, 10 November 2026
 
@@ -113,6 +76,6 @@ identifiable test users). Then run `python -m scripts.integration_agents` there.
 test only revokes the exported keys it created. The Core explain utility is read-only:
 
 ```powershell
-docker --context desktop-linux cp "$core\scripts\explain_assistant_summaries.py" fastapi_cosmic_catalyst:/tmp/explain_assistant_summaries.py
+docker --context desktop-linux cp apps\core\scripts\explain_assistant_summaries.py fastapi_cosmic_catalyst:/tmp/explain_assistant_summaries.py
 docker --context desktop-linux exec -e PYTHONPATH=/app:/app/src/api fastapi_cosmic_catalyst python /tmp/explain_assistant_summaries.py --user-id <test-core-user-id>
 ```

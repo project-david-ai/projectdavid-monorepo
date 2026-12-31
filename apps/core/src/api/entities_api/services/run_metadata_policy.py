@@ -25,10 +25,14 @@ from fastapi import HTTPException
 # the engine as its own bookkeeping. Never a client field.
 #: Who executes the Run now and when it was last seen (``services/run_claim.py``, INV-RUN-13).
 EXECUTION_CLAIM_KEY = "execution_claim"
+#: When the Run lost what its conversation had put into it, in Unix seconds
+#: (``services/conversation_cleanup.py``, INV-RUN-24). Its owner reads it there.
+CONVERSATION_DELETED_KEY = "conversation_deleted_at"
 
 ENGINE_OWNED_RUN_METADATA: frozenset[str] = frozenset(
     {
         EXECUTION_CLAIM_KEY,
+        CONVERSATION_DELETED_KEY,
         "batfish_owner_user_id",
         "scratch_pad_thread",
         "root_run_id",
@@ -57,6 +61,26 @@ def reject_engine_owned_fields(fields: Any) -> None:
         raise HTTPException(
             status_code=422,
             detail="Run field set by the engine: " + ", ".join(named),
+        )
+
+
+def reject_cleared_metadata(fields: Any) -> None:
+    """Refuse a client write that puts something else in the place of the whole object.
+
+    A client's metadata is merged into what the Run has. A null instead of an object would take the
+    engine's keys away without naming one, the claim of the request that executes the Run among
+    them (INV-AUT-03, INV-RUN-13, GAP-254)."""
+    if "meta_data" in fields and not isinstance(fields["meta_data"], dict):
+        raise HTTPException(status_code=422, detail="meta_data must be an object.")
+
+
+def reject_deleted_conversation(run: Any) -> None:
+    """Refuse a client write to a Run that lost what its conversation had put into it: what the
+    write would bring belongs to a conversation that its owner deleted (INV-RUN-24)."""
+    meta = run.meta_data if isinstance(run.meta_data, dict) else {}
+    if CONVERSATION_DELETED_KEY in meta:
+        raise HTTPException(
+            status_code=409, detail="The conversation of this Run was deleted."
         )
 
 
