@@ -1,7 +1,9 @@
 # Required mutation kill list: what is kept of a Run and for how long. The evidence of Runs and accounts
 # goes a year after it was made unless somebody holds it (spec 006, INV-LED-09), and what a conversation
-# put into the records of its Runs goes with the conversation (spec 005, INV-RUN-24). What only a MySQL
-# server shows of it is in kill_list_mysql.yaml. Same schema as kill_list.yaml, whose header describes it.
+# put into the records of its Runs goes with the conversation (spec 005, INV-RUN-24). What was deleted stays
+# deleted when a backup is restored (spec 001, INV-ARC-14), and an administrator closes and opens an account
+# without touching what it owns (spec 002, INV-IAM-18). What only a MySQL server shows of the first is in
+# kill_list_mysql.yaml. Same schema as kill_list.yaml, whose header describes it.
 version: 1
 mutants:
   # ---------------------------------------------------------------- INV-LED-09
@@ -816,3 +818,146 @@ mutants:
     tests:
       - "test_deletion_journal.py::test_the_journal_works_on_every_file_storage"
     rationale: "On the older share the journal can be written and never read."
+
+  # ---------------------------------------------------------------- INV-IAM-18
+  - id: M-IAM-95
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/services/account_access.py
+    edits:
+      - find: "    return ApiKey.user_id == user_id, ApiKey.is_protected.is_(False)\n"
+        replace: "    return (ApiKey.user_id == user_id,)\n"
+    tests:
+      - "test_iam.py::test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back"
+    rationale: "The Portal's own key is turned off as well, so it cannot read what a suspended account owes and its credit stays on hold."
+
+  - id: M-IAM-96
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/services/account_access.py
+    edits:
+      - find: "            .where(*_held_by(user_id), ApiKey.is_active.is_(True))\n"
+        replace: "            .where(*_held_by(user_id))\n"
+    tests:
+      - "test_iam.py::test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back"
+    rationale: "A key that its owner had revoked is named among those that closing turned off, and works again once the account is opened."
+
+  - id: M-IAM-97
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/services/account_access.py
+    edits:
+      - find: "        _turn(db, user_id, keys, on=False)\n"
+        replace: ""
+    tests:
+      - "test_iam.py::test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back"
+    rationale: "The account is called closed and every key of it still works."
+
+  - id: M-IAM-98
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/services/account_access.py
+    edits:
+      - find: "len(cancel_runs(user_id))"
+        replace: "0"
+    tests:
+      - "test_iam.py::test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back"
+    rationale: "What a suspended account had started goes on working and spending."
+
+  - id: M-IAM-99
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/services/account_access.py
+    edits:
+      - find: "    return ApiKey.user_id == user_id, ApiKey.is_protected.is_(False)\n"
+        replace: "    return (ApiKey.is_protected.is_(False),)\n"
+    tests:
+      - "test_iam.py::test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back"
+    rationale: "Closing one account turns off the keys of all others, and opening it turns on those that somebody else had revoked."
+
+  - id: M-IAM-100
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/services/account_access.py
+    edits:
+      - find: "        .where(*_held_by(user_id), ApiKey.prefix.in_(keys))\n"
+        replace: "        .where(*_held_by(user_id))\n"
+    tests:
+      - "test_iam.py::test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back"
+    rationale: "Opening an account turns on the keys that its owner had revoked."
+
+  - id: M-IAM-101
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/services/account_access.py
+    edits:
+      - find: "            \"keys\": [key for key in _working(db, user_id) if key in keys],\n"
+        replace: "            \"keys\": keys,\n"
+    tests:
+      - "test_iam.py::test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back"
+    rationale: "The answer names a key of another account as opened."
+
+  - id: M-IAM-102
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/services/account_access.py
+    edits:
+      - find: "    if require_mutable_user(db, user_id).is_admin:\n"
+        replace: "    if require_mutable_user(db, user_id) is None:\n"
+    tests:
+      - "test_iam.py::test_only_an_administrator_closes_and_opens_and_never_an_administrators_account"
+    rationale: "Closing an administrator's account turns off the key that the platform's own services work with."
+
+  - id: M-IAM-103
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/services/account_access.py
+    edits:
+      - find: "    if require_mutable_user(db, user_id).is_admin:\n"
+        replace: "    if db.get(User, user_id) is not None and db.get(User, user_id).is_admin:\n"
+    tests:
+      - "test_iam.py::test_an_account_that_is_deleted_or_unknown_is_told_from_one_that_exists"
+    rationale: "Opening an account gives back the keys of one that is being deleted."
+
+  - id: M-IAM-104
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/services/account_access.py
+    edits:
+      - find: "            \"account\": _ERASURES.get(erasure_state(db, user_id))\n            or "
+        replace: "            \"account\": "
+    tests:
+      - "test_iam.py::test_an_account_that_is_deleted_or_unknown_is_told_from_one_that_exists"
+    rationale: "An account that was deleted looks like one that Core never had, so a restored Portal keeps it."
+
+  - id: M-IAM-105
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/services/account_access.py
+    edits:
+      - find: "(\"unknown\" if user is None else account)"
+        replace: "account"
+    tests:
+      - "test_iam.py::test_an_account_that_is_deleted_or_unknown_is_told_from_one_that_exists"
+    rationale: "An account that Core does not have is told to be there."
+
+  - id: M-IAM-106
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/services/account_access.py
+    edits:
+      - find: "select(func.max(ApiKey.last_used_at))"
+        replace: "select(func.min(ApiKey.created_at))"
+    tests:
+      - "test_iam.py::test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back"
+      - "test_iam.py::test_an_account_that_is_deleted_or_unknown_is_told_from_one_that_exists"
+    rationale: "The review of unused accounts reads when an account was made, not when it was last used."
+
+  - id: M-IAM-107
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/routers/admin_router.py
+    edits:
+      - find: "    if requester is None or not requester.is_admin:\n        raise HTTPException(403, \"Admin privileges required.\")\n    return requester.id\n"
+        replace: "    return requester.id\n"
+    tests:
+      - "test_iam.py::test_only_an_administrator_closes_and_opens_and_never_an_administrators_account"
+    rationale: "Any customer can close the account of another."
+
+  - id: M-IAM-108
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "            unfinished = [run.id for run in runs if wanted(run)]\n"
+        replace: "            unfinished = [run.id for run in runs if not wanted(run)]\n"
+    tests:
+      - "test_iam.py::test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back"
+      - "test_coding_capabilities.py::test_an_accounts_quarantine_cancels_its_coding_runs_that_have_not_ended"
+    rationale: "The Runs that were to stop go on, and the others are cancelled."

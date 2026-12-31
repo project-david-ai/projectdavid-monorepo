@@ -1269,3 +1269,183 @@ def test_nothing_stays_that_is_written_to_a_scratchpad_of_an_account_under_erasu
 
     assert http_status(asyncio.run, note) == 409
     assert cache.kept == []
+
+
+# --- INV-IAM-18: an administrator closes and opens the access of an account --------------------
+
+
+def _administration(db, make, *, is_admin=True):
+    """The administration routes as a client of this caller sees them."""
+    from fastapi.testclient import TestClient
+
+    caller = make.user(is_admin=is_admin)
+    app = _core()
+    app.dependency_overrides[get_api_key] = lambda: principal(caller.id)
+
+    def ask(method, user_id, path="", **kwargs):
+        with TestClient(app) as client:
+            reply = client.request(
+                method, f"/v1/admin/users/{user_id}/access{path}", **kwargs
+            )
+        db.expire_all()
+        return reply
+
+    ask.caller = caller
+    return ask
+
+
+@pytest.fixture
+def administration(db, make):
+    yield lambda **kwargs: _administration(db, make, **kwargs)
+    _core().dependency_overrides.pop(get_api_key, None)
+
+
+def _keys(db, user, *, protect=False):
+    service = ApiKeyService(db)
+    plain, key = service.create_key(user.id)
+    if protect:
+        service.protect_existing_key(user.id, key.prefix)
+    return plain, key.prefix
+
+
+def _working_keys(db, user):
+    return set(
+        db.scalars(
+            select(ApiKey.prefix).where(ApiKey.user_id == user.id, ApiKey.is_active)
+        )
+    )
+
+
+@pytest.mark.invariant("INV-IAM-18")
+def test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back(
+    db, make, administration
+):
+    user, other = make.user(), make.user()
+    plain, ordinary = _keys(db, user)
+    second_plain, second = _keys(db, user)
+    portal_plain, portal = _keys(db, user, protect=True)
+    _, revoked = _keys(db, user)
+    assert ApiKeyService(db).revoke_key(user.id, revoked) is True
+    other_plain, foreign = _keys(db, other)
+    thread, assistant = make.thread(user), make.assistant(user)
+    chat = make.run(user, thread, assistant, status="in_progress")
+    waiting = make.run(user, thread, assistant, status="queued")
+    ended = make.run(user, thread, assistant, status="completed")
+    theirs = make.run(
+        other, make.thread(other), make.assistant(other), status="in_progress"
+    )
+    ask = administration()
+
+    seen = ask("GET", user.id).json()
+    assert (seen["user_id"], seen["account"], seen["last_used_at"]) == (
+        user.id,
+        "present",
+        None,
+    )
+    assert seen["keys"] == [ordinary, second]
+
+    closed = ask("POST", user.id, "/close")
+    assert closed.status_code == 200
+    assert closed.json() == {
+        "user_id": user.id,
+        "keys": [ordinary, second],
+        "runs_cancelled": 2,
+    }
+    # The next request with one of its owner's keys is refused, and what it was doing has stopped.
+    # The Portal's own key still reads what the account owes.
+    assert _working_keys(db, user) == {portal}
+    assert http_status(_authenticate, db, plain) == 401
+    assert http_status(_authenticate, db, second_plain) == 401
+    assert _authenticate(db, portal_plain).user_id == user.id
+    assert [str(run.status.value) for run in (chat, waiting, ended, theirs)] == [
+        "cancelled",
+        "cancelled",
+        "completed",
+        "in_progress",
+    ]
+    assert _authenticate(db, other_plain).user_id == other.id
+    # Nothing of the account is gone.
+    assert db.get(Thread, thread.id) and db.get(Assistant, assistant.id)
+    assert ask("GET", user.id).json()["keys"] == []
+
+    # Asking again turns off nothing more, and ends what has started meanwhile.
+    late = make.run(user, thread, assistant, status="queued")
+    again = ask("POST", user.id, "/close").json()
+    assert (again["keys"], again["runs_cancelled"]) == ([], 1)
+    assert late.status.value == "cancelled"
+
+    # Opening gives back the named keys alone: not the one that its owner had revoked, and not
+    # one of somebody else.
+    ApiKeyService(db).revoke_key(other.id, foreign)
+    opened = ask("POST", user.id, "/open", json={"keys": [ordinary, foreign]})
+    assert opened.status_code == 200
+    assert opened.json() == {"user_id": user.id, "keys": [ordinary]}
+    assert _working_keys(db, user) == {ordinary, portal}
+    assert _working_keys(db, other) == set()
+    assert _authenticate(db, plain).user_id == user.id
+
+
+@pytest.mark.invariant("INV-IAM-18")
+def test_only_an_administrator_closes_and_opens_and_never_an_administrators_account(
+    db, make, administration
+):
+    user = make.user()
+    _, prefix = _keys(db, user)
+    for caller in (administration(is_admin=False), administration(is_admin=False)):
+        for target in (user.id, caller.caller.id, "user_missing"):
+            assert caller("GET", target).status_code == 403
+            assert caller("POST", target, "/close").status_code == 403
+            assert (
+                caller("POST", target, "/open", json={"keys": []}).status_code == 403
+            )
+    assert _working_keys(db, user) == {prefix}
+
+    ask = administration()
+    root = make.user(is_admin=True)
+    _, service_key = _keys(db, root)
+    for target in (root, ask.caller):
+        assert ask("GET", target.id).json()["account"] == "administrator"
+        assert ask("POST", target.id, "/close").status_code == 409
+        assert ask("POST", target.id, "/open", json={"keys": []}).status_code == 409
+    assert _working_keys(db, root) == {service_key}
+
+
+@pytest.mark.invariant("INV-IAM-18")
+def test_an_account_that_is_deleted_or_unknown_is_told_from_one_that_exists(
+    db, make, administration
+):
+    from src.api.entities_api.services.account_erasure import begin_erasure
+
+    ask = administration()
+    user = make.user()
+    _, prefix = _keys(db, user)
+    key = db.scalars(select(ApiKey).where(ApiKey.prefix == prefix)).one()
+    key.last_used_at = datetime(2026, 3, 1, 12, 0)
+    db.commit()
+    _, _ = _keys(db, user)
+    assert ask("GET", user.id).json()["last_used_at"] == "2026-03-01T12:00:00"
+
+    # A suspended account can still be deleted, and a deletion is never undone by opening it.
+    keys = ask("POST", user.id, "/close").json()["keys"]
+    assert begin_erasure(user.id) == "pending"
+    assert ask("GET", user.id).json()["account"] == "deleting"
+    assert ask("POST", user.id, "/open", json={"keys": keys}).status_code == 409
+    assert ask("POST", user.id, "/close").status_code == 409
+    assert _working_keys(db, user) == set()
+
+    gone = make.user()
+    make.receipt(gone, "complete")
+    db.delete(gone)
+    db.commit()
+    gone_id = gone.id
+    assert ask("GET", gone_id).json()["account"] == "deleted"
+    unknown = ask("GET", "user_nobody").json()
+    assert (unknown["account"], unknown["keys"], unknown["last_used_at"]) == (
+        "unknown",
+        [],
+        None,
+    )
+    assert ask("POST", "user_nobody", "/close").status_code == 404
+    assert (
+        ask("POST", "user_nobody", "/open", json={"keys": [prefix]}).status_code == 404
+    )

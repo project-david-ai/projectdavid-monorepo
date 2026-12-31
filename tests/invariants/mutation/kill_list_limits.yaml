@@ -537,8 +537,8 @@ mutants:
     invariant: INV-COD-34
     file: apps/core/src/api/entities_api/services/account_erasure.py
     edits:
-      - find: "                run.id for run in runs if coding_tool.run_declaration(run) is not None\n"
-        replace: "                run.id for run in runs\n"
+      - find: "        user_id, lambda run: coding_tool.run_declaration(run) is not None\n"
+        replace: "        user_id\n"
     tests:
       - test_coding_capabilities.py::test_an_accounts_quarantine_cancels_its_coding_runs_that_have_not_ended
     rationale: "The quarantine cancels every Run of the account, not only the coding ones that keep it waiting."
@@ -557,7 +557,7 @@ mutants:
     invariant: INV-COD-34
     file: apps/core/src/api/entities_api/services/account_erasure.py
     edits:
-      - find: "        except Exception:\n            log.warning(\"A coding Run of an account under erasure was not cancelled.\")\n            continue\n"
+      - find: "        except Exception:\n            log.warning(\"An unfinished Run of an account was not cancelled.\")\n            continue\n"
         replace: ""
     tests:
       - test_coding_capabilities.py::test_a_coding_run_that_cannot_be_cancelled_does_not_stop_the_quarantine_or_the_others
@@ -567,8 +567,8 @@ mutants:
     invariant: INV-COD-34
     file: apps/core/src/api/entities_api/services/account_erasure.py
     edits:
-      - find: "        except Exception:\n            log.warning(\"A coding Run of an account under erasure was not cancelled.\")\n"
-        replace: "        except Exception as exc:\n            log.warning(\"A coding Run of an account under erasure was not cancelled: %s\", exc)\n"
+      - find: "        except Exception:\n            log.warning(\"An unfinished Run of an account was not cancelled.\")\n"
+        replace: "        except Exception as exc:\n            log.warning(\"An unfinished Run of an account was not cancelled: %s\", exc)\n"
     tests:
       - test_coding_capabilities.py::test_a_coding_run_that_cannot_be_cancelled_does_not_stop_the_quarantine_or_the_others
     rationale: "The text of the failure, which can name a host or a table, reaches the log."
@@ -598,7 +598,7 @@ mutants:
     invariant: INV-COD-34
     file: apps/core/src/api/entities_api/services/account_erasure.py
     edits:
-      - find: "    except Exception:\n        log.warning(\"The coding Runs of an account under erasure could not be listed.\")\n        return []\n"
+      - find: "    except Exception:\n        log.warning(\"The unfinished Runs of an account could not be listed.\")\n        return []\n"
         replace: "    except Exception:\n        raise\n"
     tests:
       - test_coding_capabilities.py::test_a_failure_to_list_the_coding_runs_does_not_stop_the_quarantine

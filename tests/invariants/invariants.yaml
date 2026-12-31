@@ -310,6 +310,24 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/admin_provisioning_service.py::ensure_user_api_key
+  - id: INV-IAM-18
+    kind: aggregate
+    context: identity
+    aggregate: User
+    rule: >-
+      An administrator, and nobody else, closes the access of an account: every key that its owner
+      holds stops working and its Runs that have not ended are cancelled, while nothing that it
+      owns changes and the protected key of its Portal, which reads what the account still owes,
+      goes on. The answer names the keys, and opening the account makes exactly those that the
+      administrator names among its owner's work again. The account of an administrator is not
+      closed, and one that is being deleted is neither closed nor opened.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/account_access.py::suspend
+      - apps/core/src/api/entities_api/services/account_access.py::reopen
+      - apps/core/src/api/entities_api/services/account_access.py::look
+      - apps/core/src/api/entities_api/services/account_erasure.py::cancel_runs
+      - apps/core/src/api/entities_api/routers/admin_router.py::_administrator
   - id: INV-IAM-16
     kind: aggregate
     context: identity

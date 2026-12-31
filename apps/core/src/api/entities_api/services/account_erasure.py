@@ -99,14 +99,26 @@ def cancel_coding_runs(user_id: str) -> list[str]:
 
     A coding Run keeps running when its stream closes and may work for hours, and erasure waits
     for every Run of the account to end: the quarantine asks the Runs that declare the coding tool
-    to stop, through the Run service, as the owner's own cancel does. That ends each Run's
-    ledger attempt in the transaction of its cancel and closes its sessions once it commits
-    (PI-16). Nothing is deleted here, and a status is no proof that a worker stopped: erasure
-    still waits for the Runs' attempts to record their end and for the sandbox's drain. A Run
-    that has ended meanwhile, or that cannot be cancelled now, is left for the next attempt, and
-    so are all of them when they cannot be listed: the quarantine has committed and goes on.
+    to stop. The quarantine has committed and goes on whatever comes of it: a Run that is left is
+    for the next attempt.
     """
     from . import coding_tool
+
+    return cancel_runs(
+        user_id, lambda run: coding_tool.run_declaration(run) is not None
+    )
+
+
+def cancel_runs(user_id: str, wanted=lambda run: True) -> list[str]:
+    """Cancel the account's Runs that have not ended and that ``wanted`` names; returns their ids.
+
+    Through the Run service, as the owner's own cancel does. That ends each Run's ledger attempt
+    in the transaction of its cancel and closes its sessions once it commits (PI-16). Nothing is
+    deleted here, and a status is no proof that a worker stopped: erasure still waits for the
+    Runs' attempts to record their end and for the sandbox's drain. A Run that has ended
+    meanwhile, or that cannot be cancelled now, is left as it is, and so are all of them when
+    they cannot be listed.
+    """
     from .runs_service import TERMINAL_RUN_STATUSES, RunService
 
     try:
@@ -116,21 +128,19 @@ def cancel_coding_runs(user_id: str) -> list[str]:
                     Run.user_id == user_id, Run.status.notin_(TERMINAL_RUN_STATUSES)
                 )
             )
-            wanted = [
-                run.id for run in runs if coding_tool.run_declaration(run) is not None
-            ]
+            unfinished = [run.id for run in runs if wanted(run)]
     except Exception:
-        log.warning("The coding Runs of an account under erasure could not be listed.")
+        log.warning("The unfinished Runs of an account could not be listed.")
         return []
     service = RunService()
     cancelled = []
-    for run_id in wanted:
+    for run_id in unfinished:
         try:
             service.cancel_run(run_id, user_id=user_id)
         except HTTPException:
             continue  # ended meanwhile
         except Exception:
-            log.warning("A coding Run of an account under erasure was not cancelled.")
+            log.warning("An unfinished Run of an account was not cancelled.")
             continue
         cancelled.append(run_id)
     return cancelled
