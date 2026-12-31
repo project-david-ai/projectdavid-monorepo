@@ -11,6 +11,7 @@ import os
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 
 import httpx2
 
@@ -28,6 +29,9 @@ from src.api.entities_api.services.outbound_network_policy import (
 DEFAULT_MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 DEFAULT_MAX_TOOL_LIST_BYTES = 4 * 1024 * 1024
 TOO_LARGE = "The MCP server sent more than the platform accepts"
+SESSION_ENDED = (
+    "The MCP server no longer knows the session, and the next call opens a new one"
+)
 
 
 def _limit(name: str, default: int) -> int:
@@ -47,6 +51,10 @@ class McpResponseRefused(httpx2.StreamError):
     """A response that the platform does not read to its end."""
 
 
+class McpSessionEnded(RuntimeError):
+    """The server no longer knows the session of a connection, which is of no more use."""
+
+
 # The request and the reading of its response run in the context of the call that asked for them,
 # not in its frames: this is how the call learns why it got nothing.
 _REFUSED: ContextVar[list | None] = ContextVar("mcp_refused_responses", default=None)
@@ -61,6 +69,27 @@ def refused_responses() -> Iterator[list]:
         yield reasons
     finally:
         _REFUSED.reset(token)
+
+
+@dataclass
+class Reading:
+    """How many bytes a server has sent in answer to some calls."""
+
+    size: int = 0
+
+
+_READING: ContextVar[Reading | None] = ContextVar("mcp_reading", default=None)
+
+
+@contextmanager
+def reading() -> Iterator[Reading]:
+    """What the calls made inside read, also of what the MCP SDK then drops."""
+    counted = Reading()
+    token = _READING.set(counted)
+    try:
+        yield counted
+    finally:
+        _READING.reset(token)
 
 
 def note(reason: str) -> None:
@@ -80,8 +109,10 @@ class _BoundedStream(httpx2.AsyncByteStream):
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
         read = 0
+        counted = _READING.get() or Reading()
         async for chunk in self._stream:
             read += len(chunk)
+            counted.size += len(chunk)
             if read > self._limit:
                 note(self._refusal)
                 raise McpResponseRefused(self._refusal)
@@ -145,6 +176,12 @@ class McpOutboundTransport(httpx2.AsyncHTTPTransport):
         except OutboundBoundReached:
             note(BOUND_TEXT)
             raise
+        if (
+            response.status_code == 404
+            and request.method == "POST"
+            and "mcp-session-id" in request.headers
+        ):
+            note(SESSION_ENDED)
         encoding = response.headers.get("content-encoding", "").strip().lower()
         if encoding in ("", "identity"):
             response.stream = _BoundedStream(response.stream, self._max_response_bytes)

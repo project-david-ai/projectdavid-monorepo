@@ -24,7 +24,7 @@ from mcp.types import (
 from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 from typing_extensions import Self
 
-from .mcp_outbound_transport import max_tool_list_bytes
+from .mcp_outbound_transport import max_tool_list_bytes, reading
 
 if TYPE_CHECKING:
     from httpx2 import AsyncClient
@@ -170,20 +170,19 @@ class RemoteMcpClient:
 
         From MCP 2026-07-28 on, a call repeats in headers the arguments that the tool's schema
         marks, and a server refuses a call without them. The SDK takes the marks from a listing
-        on the same connection. All pages together get the time of one request.
+        on the same connection. All pages together get the time of one request, and what is read
+        counts, because the SDK drops a tool whose marks are wrong.
         """
         cursor = None
-        room = max_tool_list_bytes()
-        async with asyncio.timeout(self._read_timeout_seconds):
-            for _ in range(MAX_TOOL_PAGES):
-                page = await self.list_tools(cursor=cursor)
-                room -= sum(
-                    len(tool.model_dump_json(by_alias=True).encode())
-                    for tool in page.tools
-                )
-                cursor = page.next_cursor
-                if name in self._looked_up or cursor is None or room < 0:
-                    break
+        with reading() as read:
+            async with asyncio.timeout(self._read_timeout_seconds):
+                for _ in range(MAX_TOOL_PAGES):
+                    page = await self.list_tools(cursor=cursor)
+                    cursor = page.next_cursor
+                    if name in self._looked_up or cursor is None:
+                        break
+                    if read.size > max_tool_list_bytes():
+                        break
         # Whether there is a tool of this name is the server's to say, when it is called.
         self._looked_up.add(name)
 

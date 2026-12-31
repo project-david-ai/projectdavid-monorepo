@@ -27,7 +27,7 @@ from src.api.entities_api.utilities.content_free_log import (
     name_origins,
 )
 
-from .mcp_outbound_transport import refused_responses
+from .mcp_outbound_transport import SESSION_ENDED, McpSessionEnded, refused_responses
 from .mcp_remote_client import RemoteMcpClient
 from .mcp_tool_discovery import McpDiscoveredTool
 from .tool_abi import ToolCallEnvelope, ToolResultEnvelope
@@ -170,8 +170,8 @@ class McpToolExecutor:
 
     @staticmethod
     def _own_refusal(exc: BaseException) -> str | None:
-        """What the platform itself refused behind *exc*, in its causes or its group: a bound
-        of the egress plane, or the owner's AWS role."""
+        """What the platform itself says of *exc*, in its causes or its group: a bound of the
+        egress plane, the owner's AWS role, or the end of a session."""
         seen: set[int] = set()
         stack = [exc]
         while stack:
@@ -181,7 +181,7 @@ class McpToolExecutor:
             seen.add(id(current))
             if isinstance(current, OutboundBoundReached):
                 return BOUND_TEXT
-            if isinstance(current, AwsAccessRefused):
+            if isinstance(current, (AwsAccessRefused, McpSessionEnded)):
                 return str(current)
             stack += [current.__cause__, current.__context__]
             stack += list(getattr(current, "exceptions", ()))
@@ -203,6 +203,9 @@ class McpToolExecutor:
         if reason is not None:
             return self.refused_result(reason)
 
+        # The MCP SDK's tasks hand on what broke a connection in a group, whose name says nothing.
+        while isinstance(exc, ExceptionGroup) and len(exc.exceptions) == 1:
+            exc = exc.exceptions[0]
         logged = not is_content_free()
         LOG.error(
             "MCP tool '%s' failed: %s",
@@ -236,7 +239,8 @@ class McpToolExecutor:
         *,
         progress_callback: Any | None = None,
     ) -> ToolResultEnvelope:
-        """Execute through an already-active Project David-owned MCP session."""
+        """Execute through an already-active Project David-owned MCP session. A failure is a
+        result, but for the end of the session, which its owner has to know."""
 
         if call.name != self.provider_name:
             raise ValueError(
@@ -251,6 +255,8 @@ class McpToolExecutor:
                     progress_callback=progress_callback,
                 )
             except Exception as exc:  # noqa: BLE001
+                if SESSION_ENDED in refused:
+                    raise McpSessionEnded(SESSION_ENDED) from exc
                 if refused:
                     return self.refused_result(refused[0])
                 return self.failure_result(exc)
