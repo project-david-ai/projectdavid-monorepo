@@ -10,12 +10,15 @@ every writer. ``test_run_record_locks.py`` reads off the locks that they ask for
 from __future__ import annotations
 
 import asyncio
+import io
 import json
+import time
 import uuid
 
 from projectdavid_common import ValidationInterface as schemas
-from projectdavid_orm import Action, Run
+from projectdavid_orm import Action, Run, Thread
 from projectdavid_orm.projectdavid_orm.execution_ledger import (
+    EvidenceRetentionHold,
     ExecutionActor,
     ExecutionEvent,
     RunExecutionEpoch,
@@ -25,12 +28,16 @@ from sqlalchemy import select
 from src.api.entities_api.clients.inference_usage_persistence import (
     DurableInferenceAccounting,
 )
-from src.api.entities_api.daemons import agent_run_recovery
+from src.api.entities_api.daemons import agent_run_recovery, evidence_holds
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.harness.session import Unresolved, open_session
 from src.api.entities_api.services import coding_approval
 from src.api.entities_api.services.actions_service import ActionService
+from src.api.entities_api.services.conversation_cleanup import (
+    forget_deleted_conversations,
+)
+from src.api.entities_api.services.evidence_retention import expire_evidence
 from src.api.entities_api.services.execution_lifecycle_reconciler import (
     ExecutionLifecycleReconciler,
 )
@@ -242,7 +249,8 @@ class Scene:
         return lambda: self.writes("link_research_delegation", **link)
 
     def works_in_a_tree(self):
-        self.delegates()()
+        if self.worker is None:
+            self.delegates()()
         return self
 
     # --- what is left behind
@@ -372,6 +380,43 @@ def _research_step(s):
     )
 
 
+def _forgets(s):
+    """The conversation is gone, and nothing was heard of the Run since: the hourly pass."""
+    if s.worker is None:
+        s.begins()
+    s.db.delete(s.db.get(Thread, s.thread))
+    s.db.commit()
+    now = int(time.time()) + 3 * 86_400
+    return lambda: forget_deleted_conversations(now=now)
+
+
+def _expires(s):
+    """A year has passed over a research tree."""
+    s.works_in_a_tree()
+    now = int(time.time()) + 366 * 86_400
+    return lambda: expire_evidence(now=now)
+
+
+def _holds(s, *arguments):
+    """An operator places or releases a hold on the evidence of the Run; what was answered."""
+    out = io.StringIO()
+    status = evidence_holds.main([str(each) for each in arguments], out=out)
+    return status, out.getvalue().split(" hold=")[0]
+
+
+def _is_held(s):
+    s.works_in_a_tree()
+    words = ("--case", "case-1", "--reason", "investigation", "--by", "admin_1")
+    return lambda: _holds(s, "place", s.worker, *words)
+
+
+def _is_released(s):
+    _is_held(s)()
+    hold = s.db.scalars(select(EvidenceRetentionHold.id)).one()
+    s.db.rollback()
+    return lambda: _holds(s, "release", hold)
+
+
 #: Everyone who writes to a Run's record, or checks its attempt before writing elsewhere: what is
 #: there before, and then the write itself.
 WRITERS = {
@@ -434,4 +479,8 @@ WRITERS = {
         lambda tree: lambda: tree.writes("cancel_execution_tree", tree.run)
     )(s.works_in_a_tree()),
     "the ledger's repair": _reconciles,
+    "its conversation is deleted": _forgets,
+    "its evidence expires": _expires,
+    "its evidence is held": _is_held,
+    "a hold is released": _is_released,
 }

@@ -25,10 +25,14 @@ from fastapi import HTTPException
 # the engine as its own bookkeeping. Never a client field.
 #: Who executes the Run now and when it was last seen (``services/run_claim.py``, INV-RUN-13).
 EXECUTION_CLAIM_KEY = "execution_claim"
+#: When the Run lost what its conversation had put into it, in Unix seconds
+#: (``services/conversation_cleanup.py``, INV-RUN-24). Its owner reads it there.
+CONVERSATION_DELETED_KEY = "conversation_deleted_at"
 
 ENGINE_OWNED_RUN_METADATA: frozenset[str] = frozenset(
     {
         EXECUTION_CLAIM_KEY,
+        CONVERSATION_DELETED_KEY,
         "batfish_owner_user_id",
         "scratch_pad_thread",
         "root_run_id",

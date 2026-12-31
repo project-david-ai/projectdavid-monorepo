@@ -29,7 +29,11 @@ from src.api.entities_api.services.admin_provisioning_service import (
 )
 from src.api.entities_api.services.api_key_service import ApiKeyService
 from src.api.entities_api.services.assistants_service import AssistantService
+from src.api.entities_api.services.conversation_cleanup import (
+    forget_deleted_conversations,
+)
 from src.api.entities_api.services.credential_service import CredentialService
+from src.api.entities_api.services.evidence_retention import expire_evidence
 from src.api.entities_api.services.inference_usage_service import (
     AttemptOutcome,
     AttemptReservation,
@@ -399,6 +403,20 @@ def test_the_deletion_of_a_thread_meets_the_cancel_of_its_run(scene, meeting):
     meeting(deletion(scene, scene.thread), scene.cancels)
 
 
+# --- what goes on its own ----------------------------------------------------------------------------------
+
+
+@pytest.mark.invariant("INV-LED-09", "PI-22")
+@pytest.mark.parametrize("hold", ["its evidence is held", "a hold is released"])
+@pytest.mark.parametrize(
+    "purge", ["its evidence expires", "its conversation is deleted"]
+)
+def test_what_a_hold_keeps_does_not_go_under_it(scene, meeting, purge, hold):
+    scene.opens()
+    meets = WRITERS[hold](scene)
+    meeting(WRITERS[purge](scene), meets)
+
+
 # --- accounts, their keys and their deletion ---------------------------------------------------------------
 
 
@@ -485,6 +503,19 @@ def test_two_deletions_meet(scene, meeting, erase, same):
     scene.cancels()
     one = erasure(erase, scene.owner)
     meeting(one, one if same else erasure(erase, scene.admin), alike=True)
+
+
+@pytest.mark.invariant("PI-02", "INV-LED-09", "INV-RUN-24")
+@pytest.mark.parametrize("purge", [expire_evidence, forget_deleted_conversations])
+def test_a_deletion_meets_what_goes_on_its_own(scene, meeting, erase, purge):
+    """A year after a Run whose conversation is gone, its owner's account goes too."""
+    scene.opens()
+    scene.begins()
+    scene.cancels()
+    scene.db.delete(scene.db.get(Thread, scene.thread))
+    scene.db.commit()
+    now = int(time.time()) + 366 * 86_400
+    meeting(erasure(erase, scene.owner), lambda: purge(now=now))
 
 
 # --- assistants: an id and a share that two ask for -----------------------------------------------------

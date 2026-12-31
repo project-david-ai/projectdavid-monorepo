@@ -301,6 +301,8 @@ VOLATILE = re.compile(
     r"(_at|_us|digest|_hash|_sha256|_key|_payload)$|^(prefix|fingerprint)$"
 )
 CHECKPOINT = re.compile(r'("checkpoint_id": "\d+\.\d+\.)(\d+)')
+#: A moment that Core writes into a JSON column.
+MOMENT = re.compile(r'("conversation_deleted_at": )\d+')
 #: What else names a row: the next event of a chain holds this one's digest.
 ALSO_NAMES = ("record_digest",)
 
@@ -357,7 +359,7 @@ def contents(rows: dict, keys: dict, before: dict) -> tuple:
                 continue
             told = value
             if isinstance(value, str):
-                told = CHECKPOINT.sub(reaches, value)
+                told = MOMENT.sub(r"\1set", CHECKPOINT.sub(reaches, value))
                 told = written.sub(lambda found: f"<{name[new[found[0]]]}>", told)
             if told == value and (
                 VOLATILE.search(column) or isinstance(value, datetime.date)

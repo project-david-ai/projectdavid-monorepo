@@ -27,8 +27,10 @@ What an anchor covers
 Environment variables  (same .env the API uses)
 ────────────────────────────────────────────────
   DATABASE_URL                    — resolved automatically via database.py
-  LEDGER_ANCHOR_SINK              — "log" (default: the output of this process) or
-                                    "file:<path>" (appended and synced to disk)
+  LEDGER_ANCHOR_SINK              — "log" (default: the output of this process),
+                                    "file:<path>" (appended and synced to disk) or
+                                    "dir:<path>" (one file a month, each kept until all of
+                                    it is older than the evidence)
   LEDGER_ANCHOR_INTERVAL_SECONDS  — seconds between cycles                    (default: 300)
   LEDGER_ANCHOR_OVERLAP_SECONDS   — epochs active this long before the previous cycle
                                     began are published again                 (default: 600)

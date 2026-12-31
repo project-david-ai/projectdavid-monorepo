@@ -896,6 +896,7 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/daemons/purge_expired_runs.py::_batch_delete_runs
+      - apps/core/src/api/entities_api/services/evidence_retention.py::_unreferenced
   - id: PI-13
     kind: process
     context: runs
@@ -1068,7 +1069,7 @@ invariants:
       their research trees has ended some time ago, also where the Run ended away from its engine,
       and unless an evidence retention hold names the tree or the owner used the thread. A
       temporary actor is retired in the ledger before its Assistant goes. The Runs, their Actions
-      and the ledger stay.
+      and the ledger stay: what the Runs hold goes with the conversation (INV-RUN-24).
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/research_cleanup.py::remove_research_leftovers
@@ -1138,6 +1139,30 @@ invariants:
       - apps/core/src/api/entities_api/services/actions_service.py::answer_to
       - apps/core/src/api/entities_api/services/actions_service.py::_repeats_the_end
       - apps/core/src/api/entities_api/routers/messages_router.py::submit_tool_response
+  - id: INV-RUN-24
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A deleted conversation leaves nothing of itself in the records of its Runs. When its owner
+      deletes a thread, the Runs of it and those of the research workers and explorers that worked
+      for them lose their instructions, metadata, tool definitions and errors, and their Actions
+      what each tool was asked and what it answered. What stays is that the Run took place: ids,
+      model, status, times, counts and the names of the tools that were called. A Run that is still
+      at work is emptied once it has ended, or a day after its last sign of life, by an hourly pass
+      that finds the Runs of every conversation that is gone, however it went. The thread of an
+      explorer that a killed engine left behind goes too. A worker's Run keeps what it holds while the
+      conversation that it worked for is there, and an open evidence hold keeps all of it. The Run's
+      metadata says when it was emptied, and no client writes that.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/conversation_cleanup.py::forget_conversation
+      - apps/core/src/api/entities_api/services/conversation_cleanup.py::forget_deleted_conversations
+      - apps/core/src/api/entities_api/services/conversation_cleanup.py::_forget
+      - apps/core/src/api/entities_api/services/conversation_cleanup.py::_empty
+      - apps/core/src/api/entities_api/services/threads_service.py::delete_thread
+      - apps/core/src/api/entities_api/services/run_metadata_policy.py::ENGINE_OWNED_RUN_METADATA
+      - apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_deleted_conversations
   - id: INV-LED-01
     kind: aggregate
     context: ledger
@@ -1218,6 +1243,31 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/execution_ledger_service.py::_require_admissible_owner
+  - id: INV-LED-09
+    kind: aggregate
+    context: ledger
+    aggregate: EvidenceRetentionHold
+    rule: >-
+      Evidence goes a year after it was made, unless somebody holds it. The ledger of a root Run
+      goes as a whole with that of everything it delegated, once nothing in it is younger than the
+      period; a Run whose conversation is gone goes with its Actions once the ledger has let go of
+      it; an audit record goes by its own date; the anchors kept a file a month go after the ledgers
+      that they could still prove. Age decides, never a status, and one that cannot go stops no
+      other. An open hold on a Run keeps all of that for the Run and everything it delegated, until
+      a person releases it. The verifier counts an epoch that is gone as expired only where its last
+      anchor is older than the period.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/evidence_retention.py::expire_evidence
+      - apps/core/src/api/entities_api/services/evidence_retention.py::_expire_ledger
+      - apps/core/src/api/entities_api/services/evidence_retention.py::_expire_run
+      - apps/core/src/api/entities_api/services/evidence_retention.py::_expire_anchors
+      - apps/core/src/api/entities_api/services/conversation_cleanup.py::is_held
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::release_retention_hold
+      - apps/core/src/api/entities_api/services/execution_ledger_integrity.py::verify_epoch_chain
+      - apps/core/src/api/entities_api/daemons/purge_expired_evidence.py
+      - apps/core/src/api/entities_api/daemons/evidence_holds.py
+      - apps/core/docker/api/supervisord.conf
   - id: PI-05
     kind: process
     context: ledger

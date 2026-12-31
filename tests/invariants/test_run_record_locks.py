@@ -40,6 +40,7 @@ ORDER = ("users", "threads", "runs", "run_execution_epochs")
 UNDER = {
     "account_erasures": "users",
     "actions": "runs",
+    "evidence_retention_holds": "runs",
     "files": "runs",
     "generated_artifacts": "runs",
     "inference_usage_attempts": "runs",
@@ -56,6 +57,7 @@ RECORD = {
     "execution_events",
     "run_delegations",
     "inference_usage_attempts",
+    "evidence_retention_holds",
 }
 
 

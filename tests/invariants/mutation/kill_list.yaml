@@ -2202,7 +2202,7 @@ mutants:
     invariant: INV-LED-05
     file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
     edits:
-      - find: "    raise ValueError(f\"unknown ledger anchor sink {spec!r}: use 'log' or 'file:<path>'\")"
+      - find: "    raise ValueError(\n        f\"unknown ledger anchor sink {spec!r}: use 'log', 'file:<path>' or 'dir:<path>'\"\n    )"
         replace: "    return LogAnchorSink()"
     tests: [test_execution_ledger.py::test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused]
     rationale: A mistyped sink silently falls back to the log.

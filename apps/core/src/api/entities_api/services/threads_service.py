@@ -11,7 +11,11 @@ from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import Message, Scratchpad, Thread, User
-from src.api.entities_api.services import coding_git, coding_workspaces
+from src.api.entities_api.services import (
+    coding_git,
+    coding_workspaces,
+    conversation_cleanup,
+)
 from src.api.entities_api.services.erasure_state import fence_write, refuse_erasing
 from src.api.entities_api.utilities.cache_utils import (
     get_sync_message_cache,
@@ -167,6 +171,17 @@ class ThreadService:
                 # The thread's coding workspace goes with it, without waiting; one that a
                 # session still works on is removed by its retention (spec 016).
                 coding_workspaces.delete_after_thread(owner_id, thread_id)
+
+                # What the conversation left in the records of its Runs goes now; what cannot
+                # go yet, the thread purge takes within the hour (INV-RUN-24).
+                try:
+                    conversation_cleanup.forget_conversation(thread_id, owner_id)
+                except Exception as e:
+                    logger.error(
+                        "The Runs of deleted thread %s keep their content for now: %s",
+                        thread_id,
+                        type(e).__name__,
+                    )
 
                 # 2. Cache Invalidation
                 try:

@@ -9,6 +9,7 @@ import io
 import json
 import logging
 import time
+from datetime import datetime, timezone
 
 import pytest
 from projectdavid_orm.projectdavid_orm.execution_ledger import (
@@ -19,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from src.api.entities_api.services import execution_ledger_integrity as integrity
 from src.api.entities_api.services.execution_ledger_integrity import (
     AnchorFormatError,
+    DirectoryAnchorSink,
     FileAnchorSink,
     LedgerAnchor,
     LedgerAnchorer,
@@ -726,9 +728,42 @@ def test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused
     assert isinstance(build_anchor_sink(None), LogAnchorSink)
     assert isinstance(build_anchor_sink("log"), LogAnchorSink)
     assert isinstance(build_anchor_sink(f"file:{path}"), FileAnchorSink)
-    for spec in ("file:", "file:  ", "s3://bucket/anchors", "LOG", "syslog"):
+    assert isinstance(build_anchor_sink(f"dir:{tmp_path}"), DirectoryAnchorSink)
+    for spec in ("file:", "file:  ", "dir:", "dir: ", "s3://bucket/a", "LOG", "syslog"):
         with pytest.raises(ValueError):
             build_anchor_sink(spec)
+
+
+@pytest.mark.invariant("INV-LED-05", "INV-LED-09")
+def test_a_directory_keeps_a_file_a_month_and_drops_whole_months(tmp_path):
+    def at(day):
+        return datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp()
+
+    now = [at("2026-12-31T23:59:59")]
+    keep = tmp_path / "not made yet" / "anchors"
+    sink = DirectoryAnchorSink(str(keep), clock=lambda: now[0])
+    anchors = [LedgerAnchor(f"epoch_{n}", n, "ab" * 32, 10) for n in range(1, 5)]
+    for anchor, moment in zip(
+        anchors, ("2026-12-01", "2026-12-31T23:59:59", "2027-01-01", "2027-02-28")
+    ):
+        now[0] = at(moment)
+        sink.publish([anchor])
+    (keep / "ledger-anchors.log").write_text("an operator's own")
+
+    held = {path.name: read_anchors(path.open()) for path in sink.files()}
+    assert held == {
+        "ledger-anchors-2026-12.log": anchors[:2],
+        "ledger-anchors-2027-01.log": anchors[2:3],
+        "ledger-anchors-2027-02.log": anchors[3:],
+    }
+
+    # A month goes once all of it lies before the moment, and never in part.
+    assert sink.drop_before(int(at("2026-12-31T23:59:59"))) == 0
+    assert sink.drop_before(int(at("2027-01-31T23:59:59")), dry_run=True) == 1
+    assert len(sink.files()) == 3
+    assert sink.drop_before(int(at("2027-02-01"))) == 2
+    left = sorted(path.name for path in keep.iterdir())
+    assert left == ["ledger-anchors-2027-02.log", "ledger-anchors.log"]
 
 
 @pytest.mark.invariant("INV-LED-05")
@@ -776,17 +811,30 @@ def test_the_verify_command_reports_what_it_finds_and_exits_accordingly(
     status, text = run_command("--epoch", other.id)  # naming another epoch skips it
     assert status == 0 and "EPOCHS CHECKED: 1" in text
 
-    # An anchor of an epoch that is no longer in the database is a finding too.
-    ghost = LedgerAnchor("epoch_gone", 1, "ef" * 32, 1)
-    with_ghost = tmp_path / "ghost.log"
-    with_ghost.write_text(ghost.to_line() + "\n", encoding="utf-8")
-    status, text = run_command("--anchors", str(with_ghost), "--epoch", "epoch_gone")
+    # An anchor of an epoch that is no longer in the database is a finding too, until the period
+    # after which evidence is deleted has passed since its last one (INV-LED-09).
+    now = int(time.time())
+    kept = tmp_path / "anchors"
+    old = LedgerAnchor("epoch_gone", 1, "ef" * 32, now - 366 * 86_400)
+    young = LedgerAnchor("epoch_gone", 2, "ef" * 32, now - 364 * 86_400)
+    named = ("--anchors", str(kept), "--epoch", "epoch_gone")
+    DirectoryAnchorSink(str(kept), clock=lambda: old.anchored_at).publish([old])
+    status, text = run_command(*named)
+    assert status == 0 and "EPOCHS EXPIRED: 1" in text and "LEDGER CHAINS OK" in text
+    DirectoryAnchorSink(str(kept)).publish([young])
+    status, text = run_command(*named)
     assert status == 1 and "PROBLEM epoch=epoch_gone kind=epoch_missing event=-" in text
+    assert "ANCHORS CHECKED: 2" in text and "EPOCHS EXPIRED: 0" in text
+    # Without an anchor nothing says how old it was.
+    status, text = run_command("--epoch", "epoch_gone")
+    assert status == 1 and "kind=epoch_missing" in text and "EPOCHS EXPIRED: 0" in text
 
     # A damaged anchor or an unreadable file is not "no anchors": nothing is verified.
     damaged = tmp_path / "damaged.log"
     damaged.write_text('LEDGER_ANCHOR {"v":1}\n', encoding="utf-8")
-    for unreadable in (damaged, tmp_path / "absent.log"):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    for unreadable in (damaged, tmp_path / "absent.log", empty):
         status, text = run_command("--anchors", str(unreadable))
         assert status == 2 and text.startswith("ERROR") and "CHECKED" not in text
 

@@ -445,3 +445,13 @@ mutants:
         replace: "    now, asked"
     tests: ["test_mysql_meetings.py::test_the_end_of_a_call_meets_a_second_claim"]
     rationale: "A claim that began before the call ended takes the end back."
+
+  # ---------------------------------------------------------------- INV-LED-09
+  - id: M-LED-74
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "        if owner is not None:\n            lock_user(db, owner)\n"
+        replace: ""
+    tests: ["test_mysql_meetings.py::test_a_deletion_meets_what_goes_on_its_own[expire_evidence]"]
+    rationale: "The deletion of an account and the purge of its old Runs end each other."

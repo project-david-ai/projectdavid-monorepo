@@ -80,8 +80,8 @@ mutants:
     invariant: INV-RUN-13
     file: apps/core/src/api/entities_api/services/run_metadata_policy.py
     edits:
-      - find: "        EXECUTION_CLAIM_KEY,\n        \"batfish_owner_user_id\",\n"
-        replace: "        \"batfish_owner_user_id\",\n"
+      - find: "        EXECUTION_CLAIM_KEY,\n        CONVERSATION_DELETED_KEY,\n"
+        replace: "        CONVERSATION_DELETED_KEY,\n"
     tests: [test_run_execution.py::test_the_claim_is_the_engines_alone]
     rationale: A client writes the claim, and so takes it from the request that executes the Run.
 

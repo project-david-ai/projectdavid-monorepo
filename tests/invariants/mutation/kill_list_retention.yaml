@@ -1,0 +1,587 @@
+# Required mutation kill list: what is kept of a Run and for how long. The evidence of Runs and accounts
+# goes a year after it was made unless somebody holds it (spec 006, INV-LED-09), and what a conversation
+# put into the records of its Runs goes with the conversation (spec 005, INV-RUN-24). What only a MySQL
+# server shows of it is in kill_list_mysql.yaml. Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-LED-09
+  - id: M-LED-37
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "    if any(at >= before for at in times):\n        return None\n"
+        replace: ""
+      - find: "                and_(*(func.max(func.coalesce(at, 0)) < before for at in _EPOCH_TIMES))\n"
+        replace: "                func.max(func.coalesce(RunExecutionEpoch.created_at, 0)) < before\n"
+    tests:
+      - "test_evidence_retention.py::test_what_one_part_of_a_ledger_still_needs_keeps_all_of_it[an epoch that was seen later]"
+    rationale: "A Run that worked on for days loses its evidence a year after it began, not after it ended."
+
+  - id: M-LED-38
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "            ExecutionEvent.recorded_at_us >= before * 1_000_000,\n"
+        replace: ""
+      - find: "    if any(at >= before for at in times):\n        return None\n"
+        replace: ""
+    tests:
+      - "test_evidence_retention.py::test_what_one_part_of_a_ledger_still_needs_keeps_all_of_it[a younger event of the worker]"
+    rationale: "An event of the last months goes with the old ones of its tree."
+
+  - id: M-LED-39
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "            ExecutionEvent.evidence_expires_at > now,\n"
+        replace: ""
+    tests:
+      - "test_evidence_retention.py::test_what_one_part_of_a_ledger_still_needs_keeps_all_of_it[an event that is kept for longer]"
+    rationale: "What an event's own class still keeps goes with the rest."
+
+  - id: M-LED-40
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "    if is_held(db, db.get(Run, root_run_id), *run_ids):\n        return None\n"
+        replace: ""
+    tests:
+      - "test_evidence_retention.py::test_what_one_part_of_a_ledger_still_needs_keeps_all_of_it[a hold on the root]"
+    rationale: "The evidence of an investigation goes while it runs."
+
+  - id: M-LED-41
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "    if is_held(db, db.get(Run, root_run_id), *run_ids):\n"
+        replace: "    if is_held(db, db.get(Run, root_run_id)):\n"
+    tests:
+      - "test_evidence_retention.py::test_what_one_part_of_a_ledger_still_needs_keeps_all_of_it[a hold on the worker]"
+    rationale: "A hold on a delegated Run keeps nothing of the tree that it stands in."
+
+  - id: M-LED-42
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "        EvidenceRetentionHold.released_at.is_(None),\n    )\n    return db.execute"
+        replace: "        EvidenceRetentionHold.released_at.is_(None),\n        or_(\n            EvidenceRetentionHold.expires_at.is_(None),\n            EvidenceRetentionHold.expires_at > int(time.time()),\n        ),\n    )\n    return db.execute"
+    tests:
+      - "test_evidence_retention.py::test_what_one_part_of_a_ledger_still_needs_keeps_all_of_it[a hold past its own end]"
+    rationale: "A hold ends by itself, although nobody decided that the case is closed."
+
+  - id: M-LED-43
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "        EvidenceRetentionHold.released_at.is_(None),\n    )\n    return db.execute"
+        replace: "    )\n    return db.execute"
+    tests: ["test_evidence_retention.py::test_a_ledger_goes_after_its_hold_is_released"]
+    rationale: "What was held once is kept for good."
+
+  - id: M-LED-44
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "                logger.error(\"The ledger of Run %s is kept: %s\", root, exc)\n                continue\n"
+        replace: "                raise\n"
+    tests: ["test_evidence_retention.py::test_a_ledger_that_cannot_go_stops_no_other"]
+    rationale: "One row that cannot go keeps every ledger behind it for good."
+
+  - id: M-LED-45
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "        after = roots[-1]\n"
+        replace: "        after = \"\" if len(roots) == batch and roots[-1] != after else roots[-1]\n        if any(is_open(root) for root in roots):\n            return ledgers, events\n"
+      - find: "def _expire_ledgers("
+        replace: "def is_open(root):\n    with SessionLocal() as db:\n        return is_held(db, db.get(Run, root))\n\n\ndef _expire_ledgers("
+    tests: ["test_evidence_retention.py::test_every_batch_of_old_ledgers_is_looked_at"]
+    rationale: "A batch in which something is held ends the pass."
+
+  - id: M-LED-46
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "        if dry_run:\n            return events\n"
+        replace: ""
+    tests: ["test_evidence_retention.py::test_a_ledger_goes_as_a_whole_once_all_of_it_is_older_than_a_year"]
+    rationale: "The operator's trial run deletes."
+
+  - id: M-LED-47
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "EVIDENCE_PERIOD_SECONDS = max(ExecutionLedgerService.RETENTION_DAYS.values()) * 86_400\n"
+        replace: "EVIDENCE_PERIOD_SECONDS = min(ExecutionLedgerService.RETENTION_DAYS.values()) * 86_400\n"
+    tests: ["test_evidence_retention.py::test_a_ledger_goes_as_a_whole_once_all_of_it_is_older_than_a_year"]
+    rationale: "Evidence goes after a month."
+
+  - id: M-LED-48
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "        if conversation_exists(db, run) or is_held(db, run):\n"
+        replace: "        if is_held(db, run):\n"
+    tests: ["test_evidence_retention.py::test_a_run_goes_a_year_after_it_once_its_conversation_is_gone"]
+    rationale: "The Run of a research worker goes from a conversation that its owner still has."
+
+  - id: M-LED-49
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "                        ~exists().where(Thread.id == Run.thread_id),\n"
+        replace: ""
+      - find: "        if conversation_exists(db, run) or is_held(db, run):\n"
+        replace: "        if is_held(db, run):\n"
+    tests: ["test_evidence_retention.py::test_a_ledger_goes_as_a_whole_once_all_of_it_is_older_than_a_year"]
+    rationale: "A conversation that its owner still has loses its Runs after a year."
+
+  - id: M-LED-50
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "        if conversation_exists(db, run) or is_held(db, run):\n"
+        replace: "        if conversation_exists(db, run):\n"
+    tests:
+      - "test_evidence_retention.py::test_a_hold_keeps_a_run_whose_conversation_and_ledger_are_gone[the run it worked for]"
+    rationale: "The Run of a worker goes while the Run that it worked for is held."
+
+  - id: M-LED-51
+    invariant: PI-12
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "        ~exists().where(\n            EvidenceRetentionHold.root_run_id == run_id,\n            EvidenceRetentionHold.released_at.is_(None),\n        ),\n"
+        replace: ""
+      - find: "        if conversation_exists(db, run) or is_held(db, run):\n"
+        replace: "        if conversation_exists(db, run):\n"
+    tests:
+      - "test_evidence_retention.py::test_a_hold_keeps_a_run_whose_conversation_and_ledger_are_gone[the run itself]"
+    rationale: "A Run goes under the hold that names it."
+
+  - id: M-LED-52
+    invariant: PI-12
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "        ~exists().where(\n            or_(\n                RunExecutionEpoch.run_id == run_id,\n                RunExecutionEpoch.root_run_id == run_id,\n            )\n        ),\n        ~exists().where(ExecutionEvent.origin_run_id == run_id),\n"
+        replace: ""
+    tests: ["test_evidence_retention.py::test_a_run_whose_ledger_is_kept_is_kept_with_it"]
+    rationale: "The purge asks the database to delete a Run that evidence still names."
+
+  - id: M-LED-53
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "                        *(func.coalesce(at, 0) < before for at in _RUN_TIMES),\n"
+        replace: "                        func.coalesce(Run.created_at, 0) < before,\n"
+      - find: "        if run is None or any(\n            (getattr(run, at.key) or 0) >= before for at in _RUN_TIMES\n        ):\n"
+        replace: "        if run is None:\n"
+    tests: ["test_evidence_retention.py::test_a_run_goes_a_year_after_it_once_its_conversation_is_gone"]
+    rationale: "A Run goes a year after it was asked for, however long it worked."
+
+  - id: M-LED-54
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "    old = select(AuditLog.id).where(AuditLog.timestamp < moment)\n"
+        replace: "    old = select(AuditLog.id).where(AuditLog.timestamp <= moment)\n"
+    tests: ["test_evidence_retention.py::test_audit_records_go_by_their_own_date"]
+    rationale: "An audit record goes before its period is over."
+
+  - id: M-LED-55
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "        audit_records=_expire_audit_records(before, batch, dry_run),\n"
+        replace: "        audit_records=0,\n"
+    tests: ["test_evidence_retention.py::test_audit_records_go_by_their_own_date"]
+    rationale: "Audit records are kept for good."
+
+  - id: M-LED-56
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "    moment = before if oldest is None else min(before, oldest)\n"
+        replace: "    moment = before\n"
+    tests: ["test_evidence_retention.py::test_the_anchors_go_after_the_ledgers_that_they_prove"]
+    rationale: "A ledger that is held for longer loses what proves that nobody changed it."
+
+  - id: M-LED-57
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "    moment = before if oldest is None else min(before, oldest)\n"
+        replace: "    moment = 2**40 if oldest is None else min(before, oldest)\n"
+    tests: ["test_evidence_retention.py::test_the_anchors_go_after_the_ledgers_that_they_prove"]
+    rationale: "Where somebody deleted every ledger, what says so goes with the next pass."
+
+  - id: M-LED-58
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        old = [path for path, end in self.files().items() if end.timestamp() <= moment]\n"
+        replace: "        old = [path for path, end in self.files().items() if end.timestamp() <= moment + 31 * 86_400]\n"
+    tests: ["test_execution_ledger.py::test_a_directory_keeps_a_file_a_month_and_drops_whole_months"]
+    rationale: "A month's file goes while some of its anchors are still needed."
+
+  - id: M-LED-59
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "            except ValueError:\n                continue  # not one of ours\n"
+        replace: "            except ValueError:\n                month = datetime(1970, 1, 1)\n"
+    tests: ["test_execution_ledger.py::test_a_directory_keeps_a_file_a_month_and_drops_whole_months"]
+    rationale: "An operator's own file in the directory goes too."
+
+  - id: M-LED-60
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        expired = bool(mine) and all(\n"
+        replace: "        expired = bool(mine) and any(\n"
+    tests: ["test_execution_ledger.py::test_the_verify_command_reports_what_it_finds_and_exits_accordingly"]
+    rationale: "An epoch that somebody deleted counts as expired because it began long ago."
+
+  - id: M-LED-61
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        expired = bool(mine) and all(\n"
+        replace: "        expired = all(\n"
+    tests: ["test_execution_ledger.py::test_the_verify_command_reports_what_it_finds_and_exits_accordingly"]
+    rationale: "An epoch that is not there and that nobody anchored counts as expired."
+
+  - id: M-LED-62
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/daemons/verify_execution_ledger.py
+    edits:
+      - find: "    if not files:\n        raise UnreadableAnchors(f\"no anchor file in the directory {path}\")\n"
+        replace: ""
+    tests: ["test_execution_ledger.py::test_the_verify_command_reports_what_it_finds_and_exits_accordingly"]
+    rationale: "A directory without an anchor is verified against nothing and reported as fine."
+
+  - id: M-LED-63
+    invariant: INV-LED-09
+    file: apps/core/docker/api/supervisord.conf
+    edits:
+      - find: "command=python /app/src/api/entities_api/daemons/purge_expired_evidence.py\ndirectory=/app\nautostart=true\n"
+        replace: "command=python /app/src/api/entities_api/daemons/purge_expired_evidence.py\ndirectory=/app\nautostart=false\n"
+    tests: ["test_evidence_retention.py::test_the_evidence_purge_starts_with_the_api_and_outlives_a_failed_pass"]
+    rationale: "Nothing deletes the evidence unless an operator starts the program."
+
+  - id: M-LED-64
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/daemons/purge_expired_evidence.py
+    edits:
+      - find: "        except Exception as exc:\n            log.error(\"The evidence purge failed: %s\", exc, exc_info=True)\n"
+        replace: "        except ZeroDivisionError as exc:\n            log.error(\"The evidence purge failed: %s\", exc, exc_info=True)\n"
+    tests: ["test_evidence_retention.py::test_the_evidence_purge_starts_with_the_api_and_outlives_a_failed_pass"]
+    rationale: "One failed pass ends the program."
+
+  - id: M-LED-65
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/daemons/purge_expired_evidence.py
+    edits:
+      - find: "    gone = expire_evidence(batch=BATCH_SIZE, dry_run=DRY_RUN, sink=_sink())\n"
+        replace: "    gone = expire_evidence(batch=BATCH_SIZE, dry_run=DRY_RUN)\n"
+    tests: ["test_evidence_retention.py::test_the_evidence_purge_starts_with_the_api_and_outlives_a_failed_pass"]
+    rationale: "The files of anchors are kept for good."
+
+  - id: M-LED-66
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/daemons/evidence_holds.py
+    edits:
+      - find: "                    root_run_id=_held_with(db, args.run_id),\n"
+        replace: "                    root_run_id=args.run_id,\n"
+    tests: ["test_evidence_retention.py::test_an_operator_holds_a_run_and_lets_it_go"]
+    rationale: "A hold on the Run of a worker leaves the Run that it worked for to go."
+
+  - id: M-LED-67
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "        if hold.released_at is not None:\n            raise LedgerConflict(\"The evidence hold has already been released\")\n"
+        replace: ""
+    tests: ["test_evidence_retention.py::test_an_operator_holds_a_run_and_lets_it_go"]
+    rationale: "A release that was given twice moves the day on which the first one was given."
+
+  - id: M-LED-68
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/execution_ledger_service.py
+    edits:
+      - find: "        self._require_run(db, hold.root_run_id, lock=True)\n        db.execute(of_hold"
+        replace: "        db.execute(of_hold"
+    tests:
+      - "test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order[a hold is released]"
+    rationale: "A release and the purge wait for each other's rows."
+
+  - id: M-LED-69
+    invariant: PI-22
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "    for run_id in run_ids:\n        db.execute(select(Run.id)"
+        replace: "    for run_id in reversed(run_ids):\n        db.execute(select(Run.id)"
+    tests:
+      - "test_run_record_locks.py::test_every_writer_of_a_run_takes_its_rows_in_the_same_order[its evidence expires]"
+    rationale: "The purge takes a root's row before those of its workers, which take them the other way round."
+
+  - id: M-LED-70
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "        if not left:\n"
+        replace: "        if True:\n"
+    tests: ["test_evidence_retention.py::test_the_thread_of_a_killed_worker_goes_before_the_ledger_that_names_it"]
+    rationale: "The thread of a killed worker stays for good once nothing says whose it was."
+
+  - id: M-LED-71
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "        remove_research_leftovers(before=before)\n"
+        replace: "        pass\n"
+    tests: ["test_evidence_retention.py::test_what_a_hold_kept_of_research_goes_before_the_ledger_too"]
+    rationale: "The temporary Assistants of research that was held stay for good."
+
+  - id: M-LED-72
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "        if db.execute(workers_of(run.user_id, [run_id]).limit(1)).first():\n            return False\n"
+        replace: ""
+    tests: ["test_evidence_retention.py::test_a_run_goes_a_year_after_it_once_its_conversation_is_gone"]
+    rationale: "A worker's Run outlives the only record that says whose conversation it belonged to."
+
+  - id: M-LED-73
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/evidence_retention.py
+    edits:
+      - find: "    while found and not dry_run:\n"
+        replace: "    while False:\n"
+    tests: ["test_evidence_retention.py::test_a_run_goes_a_year_after_it_once_its_conversation_is_gone"]
+    rationale: "The pass leaves the Run whose worker has just gone."
+
+  # ---------------------------------------------------------------- INV-RUN-24
+  - id: M-RUN24-01
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                    conversation_cleanup.forget_conversation(thread_id, owner_id)\n"
+        replace: "                    pass\n"
+    tests: ["test_evidence_retention.py::test_a_deleted_conversation_leaves_its_runs_without_its_content"]
+    rationale: "What the owner deleted is still in the records of its Runs when the answer comes."
+
+  - id: M-RUN24-02
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "        .values(function_args=null(), result=null(), decision_payload=null())\n"
+        replace: "        .values(function_args=null(), result=null())\n"
+    tests: ["test_evidence_retention.py::test_a_deleted_conversation_leaves_its_runs_without_its_content"]
+    rationale: "The model's reasons for its calls stay, and they quote the conversation."
+
+  - id: M-RUN24-03
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "        {\"type\": tool[\"type\"]}\n"
+        replace: "        tool\n"
+    tests: ["test_evidence_retention.py::test_a_deleted_conversation_leaves_its_runs_without_its_content"]
+    rationale: "The owner's own function definitions stay."
+
+  - id: M-RUN24-04
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "        **{key: meta[key] for key in ENGINE_OWNED_RUN_METADATA if key in meta},\n"
+        replace: "        **meta,\n"
+    tests: ["test_evidence_retention.py::test_a_deleted_conversation_leaves_its_runs_without_its_content"]
+    rationale: "What the owner wrote into the Run's metadata stays."
+
+  - id: M-RUN24-05
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "    run.last_error = None\n"
+        replace: ""
+    tests: ["test_evidence_retention.py::test_a_deleted_conversation_leaves_its_runs_without_its_content"]
+    rationale: "A provider's error, which may quote the message that it refused, stays."
+
+  - id: M-RUN24-06
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "    run.instructions = None\n"
+        replace: ""
+    tests: ["test_evidence_retention.py::test_a_deleted_conversation_leaves_its_runs_without_its_content"]
+    rationale: "The instructions of the conversation stay."
+
+  - id: M-RUN24-07
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "    return sum(_forget(run_id, now) for run_id in dict.fromkeys([*own, *workers]))\n"
+        replace: "    return sum(_forget(run_id, now) for run_id in own)\n"
+    tests: ["test_evidence_retention.py::test_a_deleted_conversation_leaves_its_runs_without_its_content"]
+    rationale: "What a research worker searched and found for the conversation stays."
+
+  - id: M-RUN24-08
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "    return _thread_exists(db, first_run(db, run).thread_id)\n"
+        replace: "    return _thread_exists(db, run.thread_id)\n"
+    tests: ["test_evidence_retention.py::test_a_workers_run_keeps_its_content_while_the_conversation_is_there"]
+    rationale: "What a worker did is taken from a conversation that its owner still has."
+
+  - id: M-RUN24-09
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "        if found is None or found.user_id != run.user_id:\n"
+        replace: "        if found is None:\n"
+    tests: ["test_evidence_retention.py::test_the_mark_of_another_owners_run_decides_nothing"]
+    rationale: "Whether a conversation is gone is read off another owner's."
+
+  - id: M-RUN24-10
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "        if run is None or not _is_over(db, run, now) or conversation_exists(db, run):\n"
+        replace: "        if run is None or conversation_exists(db, run):\n"
+    tests: ["test_evidence_retention.py::test_the_hourly_pass_empties_what_was_still_at_work"]
+    rationale: "A Run is emptied under the engine that works on it, which writes its last words after that."
+
+  - id: M-RUN24-11
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "        db.scalar(attempts),\n"
+        replace: ""
+    tests:
+      - "test_evidence_retention.py::test_a_run_that_never_told_its_end_is_emptied_a_day_after_its_last_sign[attempt]"
+    rationale: "An agent that works for more than a day loses its Run while it works."
+
+  - id: M-RUN24-12
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "        claim.get(\"seen_at\") if isinstance(claim, dict) else None,\n"
+        replace: ""
+    tests:
+      - "test_evidence_retention.py::test_a_run_that_never_told_its_end_is_emptied_a_day_after_its_last_sign[claim]"
+    rationale: "A Run that an engine still renews counts as silent."
+
+  - id: M-RUN24-13
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "    return max(at or 0 for at in signs) < now - SILENT_SECONDS\n"
+        replace: "    return False\n"
+    tests:
+      - "test_evidence_retention.py::test_a_run_that_never_told_its_end_is_emptied_a_day_after_its_last_sign[created_at]"
+    rationale: "A Run whose engine was killed keeps what it holds for good."
+
+  - id: M-RUN24-14
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "        if is_held(db, run):\n            return False\n"
+        replace: ""
+    tests: ["test_evidence_retention.py::test_a_hold_keeps_what_a_deleted_conversation_left"]
+    rationale: "An owner under investigation deletes the conversation and what the Runs hold of it."
+
+  - id: M-RUN24-15
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "            except Exception as exc:  # one of them never stops the others\n"
+        replace: "            except ZeroDivisionError as exc:\n"
+    tests: ["test_evidence_retention.py::test_a_run_that_cannot_be_emptied_now_stops_nothing"]
+    rationale: "One Run that cannot be emptied keeps the content of all behind it."
+
+  - id: M-RUN24-16
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/threads_service.py
+    edits:
+      - find: "                    conversation_cleanup.forget_conversation(thread_id, owner_id)\n                except Exception as e:\n"
+        replace: "                    conversation_cleanup.forget_conversation(thread_id, owner_id)\n                except ZeroDivisionError as e:\n"
+    tests: ["test_evidence_retention.py::test_a_run_that_cannot_be_emptied_now_stops_nothing"]
+    rationale: "The owner is told that the deletion failed after the conversation is gone."
+
+  - id: M-RUN24-17
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py
+    edits:
+      - find: "    purge_deleted_conversations()\n"
+        replace: ""
+    tests: ["test_evidence_retention.py::test_the_hourly_pass_empties_what_was_still_at_work"]
+    rationale: "A Run that was at work when its conversation went keeps what it holds for good."
+
+  - id: M-RUN24-18
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "                            *(named.is_not(None) for named in _NAMED),\n"
+        replace: ""
+    tests: ["test_evidence_retention.py::test_a_run_that_cannot_be_emptied_now_stops_nothing"]
+    rationale: "The Run of a worker whose own thread was left behind is never looked at."
+
+  - id: M-RUN24-19
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "        ThreadService().delete_thread(left, owner_id)\n"
+        replace: "        pass\n"
+      - find: "        from src.api.entities_api.services.threads_service import ThreadService\n"
+        replace: ""
+    tests:
+      - "test_evidence_retention.py::test_the_thread_that_a_killed_worker_left_goes_with_the_conversation[an explorer-True]"
+    rationale: "The questions and reports of a killed explorer outlive the conversation that asked."
+
+  - id: M-RUN24-20
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "    return run.thread_id if all(_made_by_engine(db, each) for each in runs) else None\n"
+        replace: "    return run.thread_id\n"
+    tests:
+      - "test_evidence_retention.py::test_the_thread_that_a_killed_worker_left_goes_with_the_conversation[the owner went on-False]"
+    rationale: "A thread that the owner went on with goes with another conversation."
+
+  - id: M-RUN24-21
+    invariant: INV-AUT-03
+    file: apps/core/src/api/entities_api/services/run_metadata_policy.py
+    edits:
+      - find: "        EXECUTION_CLAIM_KEY,\n        CONVERSATION_DELETED_KEY,\n"
+        replace: "        EXECUTION_CLAIM_KEY,\n"
+    tests: ["test_evidence_retention.py::test_no_client_says_that_its_conversation_is_gone"]
+    rationale: "A client marks a Run as emptied, and the pass leaves what it holds."
+
+  - id: M-RUN24-22
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "        if dry_run:\n            return True\n"
+        replace: ""
+    tests: ["test_evidence_retention.py::test_the_hourly_pass_empties_what_was_still_at_work"]
+    rationale: "The operator's trial run empties the Runs."
+
+  - id: M-RUN24-23
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "    return db.scalar(select(delegated))\n"
+        replace: "    return _worked_for(run) is not None\n"
+    tests:
+      - "test_evidence_retention.py::test_the_thread_that_a_killed_worker_left_goes_with_the_conversation[a mark of a client's-False]"
+    rationale: "A mark that its client wrote takes one conversation of an owner with another."
+
+  - id: M-RUN24-24
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/conversation_cleanup.py
+    edits:
+      - find: "    return db.scalar(select(delegated))\n"
+        replace: "    return False\n"
+    tests:
+      - "test_evidence_retention.py::test_the_thread_that_a_killed_worker_left_goes_with_the_conversation[a research worker-True]"
+    rationale: "What a killed research worker found outlives the conversation that asked."

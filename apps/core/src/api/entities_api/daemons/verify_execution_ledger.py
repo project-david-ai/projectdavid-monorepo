@@ -16,7 +16,8 @@ What it does
      anchored. This finds a chain that was rewritten consistently and one that lost its
      newest events, which step 1 cannot see. An anchored epoch that is gone from the
      database is reported as well (an erased account removes its epochs, so compare the
-     report with the erasure receipts before calling it tampering).
+     report with the erasure receipts before calling it tampering), unless its last anchor is
+     older than the period after which evidence is deleted: it is counted as expired.
 
   Nothing is written to the database.
 
@@ -26,7 +27,8 @@ Usage
   python -m src.api.entities_api.daemons.verify_execution_ledger
 
   # Chains against collected anchors (lines containing LEDGER_ANCHOR; other lines are
-  # skipped, so the raw output of the anchor daemon or a log export works; - is stdin)
+  # skipped, so the raw output of the anchor daemon or a log export works; - is stdin, and
+  # the directory of LEDGER_ANCHOR_SINK=dir:<path> stands for the files in it)
   python -m src.api.entities_api.daemons.verify_execution_ledger --anchors anchors.log
 
   # One epoch
@@ -39,6 +41,7 @@ file could not be read.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from typing import Callable, List, Optional, Sequence, TextIO
 
@@ -46,6 +49,7 @@ from sqlalchemy.orm import Session
 
 from src.api.entities_api.services.execution_ledger_integrity import (
     AnchorFormatError,
+    DirectoryAnchorSink,
     LedgerAnchor,
     read_anchors,
     verify_ledger,
@@ -56,9 +60,18 @@ class UnreadableAnchors(Exception):
     """An anchor file cannot be opened or holds a damaged anchor."""
 
 
+def _files_of(path: str) -> List[str]:
+    if not os.path.isdir(path):
+        return [path]
+    files = [str(each) for each in DirectoryAnchorSink(path).files()]
+    if not files:
+        raise UnreadableAnchors(f"no anchor file in the directory {path}")
+    return files
+
+
 def _load_anchors(paths: Sequence[str]) -> List[LedgerAnchor]:
     anchors: List[LedgerAnchor] = []
-    for path in paths:
+    for path in [file for each in paths for file in _files_of(each)]:
         try:
             if path == "-":
                 anchors.extend(read_anchors(sys.stdin))
@@ -88,7 +101,8 @@ def main(
         action="append",
         default=[],
         metavar="FILE",
-        help="a file holding LEDGER_ANCHOR lines ('-' reads stdin); repeat for several",
+        help="a file holding LEDGER_ANCHOR lines, or the directory of the anchor files "
+        "('-' reads stdin); repeat for several",
     )
     parser.add_argument(
         "--epoch",
@@ -120,6 +134,7 @@ def main(
     print(f"EPOCHS CHECKED: {result.epochs}", file=out)
     print(f"EVENTS CHECKED: {result.events}", file=out)
     print(f"ANCHORS CHECKED: {result.anchors}", file=out)
+    print(f"EPOCHS EXPIRED: {result.expired}", file=out)
     for report in result.failed:
         for problem in report.problems:
             event = "-" if problem.event_id is None else problem.event_id
