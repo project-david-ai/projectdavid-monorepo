@@ -15,7 +15,7 @@ Aggregates: Run.
 | process | 4 | 1 | 0 | 5 |
 | **all** | 27 | 1 | 0 | 28 |
 
-143 test functions prove them, 1 open gap touches them (28 closed) and 319 mutants are required to be killed.
+144 test functions prove them, 1 open gap touches them (28 closed) and 320 mutants are required to be killed.
 
 ## Verify
 
@@ -265,12 +265,12 @@ A reply that opens with a brace reaches its reader and its thread as the model w
 
 ### INV-RUN-23: aggregate Run, enforced
 
-A call of the client's own function keeps the answer that its thread got first. The same answer again adds nothing and gets the stored message back; another one gets 409 with fixed words. Of a call that has its answer, or that ended as completed, an owner's write can only say how it ended, once: a claim, another end and another result get that 409 too, and the end said again changes nothing. A call that was given up without an answer can be claimed again. An answer is stored with both names of its call, the Action's and the model's, whichever the client gave, and a call of another thread is no call of this one.
+A call of the client's own function keeps the answer that its thread got first. The same answer again adds nothing and gets the stored message back; another one gets 409 with fixed words. Of a call that has its answer, or that ended as completed, an owner's write can only say how it ended, once: a claim, another end and another result get that 409 too, and the end said again changes nothing. A call that was given up without an answer can be claimed again. An answer is stored with both names of its call, the Action's and the model's, whichever the client gave, and a call of another thread is no call of this one. A call that has its answer is not among those that Core says are waiting.
 
-- Code: `apps/core/src/api/entities_api/services/message_service.py::submit_tool_output`, `apps/core/src/api/entities_api/services/message_service.py::_answered_call`, `apps/core/src/api/entities_api/services/actions_service.py::answer_to`, `apps/core/src/api/entities_api/services/actions_service.py::_repeats_the_end`, `apps/core/src/api/entities_api/routers/messages_router.py::submit_tool_response`
-- Tests: `test_mysql_meetings.py`: `test_the_end_of_a_call_meets_a_second_claim`, `test_two_answers_to_one_call_meet`; `test_run_execution.py`: `test_a_call_keeps_its_first_answer`, `test_a_call_of_another_thread_is_no_call_of_this_one`, `test_a_call_that_nobody_answered_is_still_its_clients`, `test_a_completed_call_is_begun_again_by_nobody`, `test_each_call_has_an_answer_of_its_own`, `test_the_record_of_an_answered_call_keeps_its_end`, `test_what_the_engine_writes_is_not_a_clients`; `test_sdk.py`: `test_a_second_program_does_not_run_an_answered_call`
+- Code: `apps/core/src/api/entities_api/services/actions_service.py::get_pending_actions`, `apps/core/src/api/entities_api/services/message_service.py::submit_tool_output`, `apps/core/src/api/entities_api/services/message_service.py::_answered_call`, `apps/core/src/api/entities_api/services/actions_service.py::answer_to`, `apps/core/src/api/entities_api/services/actions_service.py::_repeats_the_end`, `apps/core/src/api/entities_api/routers/messages_router.py::submit_tool_response`
+- Tests: `test_mysql_meetings.py`: `test_the_end_of_a_call_meets_a_second_claim`, `test_two_answers_to_one_call_meet`; `test_run_execution.py`: `test_a_call_keeps_its_first_answer`, `test_a_call_of_another_thread_is_no_call_of_this_one`, `test_a_call_that_nobody_answered_is_still_its_clients`, `test_a_completed_call_is_begun_again_by_nobody`, `test_each_call_has_an_answer_of_its_own`, `test_the_record_of_an_answered_call_keeps_its_end`, `test_what_the_engine_writes_is_not_a_clients`; `test_sdk.py`: `test_a_second_program_does_not_run_an_answered_call`, `test_an_answered_call_does_not_stand_before_the_next`
 - Closed gaps: GAP-257 (medium)
-- Mutants: M-RUN23-01 to M-RUN23-21
+- Mutants: M-RUN23-01 to M-RUN23-22
 
 ## Process invariants owned by other contexts
 
@@ -467,6 +467,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-RUN23-18 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | A call whose client kept the result with the record is begun again. | `test_a_completed_call_is_begun_again_by_nobody` |
 | M-RUN23-19 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | A call whose program gave up can never be answered, and its Run waits for ever. | `test_a_call_that_nobody_answered_is_still_its_clients[failed]` |
 | M-RUN23-20 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | The record of a completed call never says when it was completed. | `test_the_record_of_an_answered_call_keeps_its_end[completed]` |
+| M-RUN23-22 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | A call that is answered is handed out again and again, and the next one of the Run never. | `test_an_answered_call_does_not_stand_before_the_next[watch_run_events-before]` |
 | M-PI19-01 | PI-19 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | A coding Run's context goes through the legacy truncation, which leaves out the task first. | `test_every_context_of_two_coding_runs_keeps_the_task_the_request_and_whole_exchanges` |
 | M-RUN-45 | INV-RUN-01 | `apps/core/src/api/entities_api/services/erasure_state.py`, `apps/core/src/api/entities_api/services/runs_service.py` | A finished Run goes back to work beside one that is being admitted, so the thread has two active Runs. | `test_two_that_start_work_on_a_thread_meet[admission-return_to_work]` |
 | M-RUN13-10 | INV-RUN-13 | `apps/core/src/api/entities_api/routers/inference_router.py` | Two requests read the Run before either wrote its claim, and both execute it. | `test_two_requests_that_claim_one_run_at_once_get_it_once` |

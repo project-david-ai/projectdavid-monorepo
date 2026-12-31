@@ -497,3 +497,12 @@ invariants, 77 test functions and 210 required mutants for this context, and one
   the whole history. Done when: a call of a run on Kimi, and the next run of a chat, begin with all that the one
   before was sent and ask the host for nothing less, per FR-013. Verified: 20 calls to both models (016 research O52),
   which decided 007: T040. [done 2026-12-30: INV-RUN-08 restated; `test_prompt_cache.py`; M-RUN08-21 to M-RUN08-23]
+
+## An answered call does not wait (2026-12-31)
+
+- [X] T121 MEDIUM [US11] A client that handed in its answer and recorded no end left its call among those that wait
+  (`services/actions_service.py::get_pending_actions`). Since T099 Core refuses the claim of such a call, so a program
+  that asked for the waiting calls was given it again and again, was refused each time, and never came to the next call
+  of the run. Done when: a call that has its answer is not handed out, per FR-029. Verified: probe with the SDK's helpers;
+  nothing of it was released. [done 2026-12-31: INV-RUN-23 restated; `test_sdk.py`, over Core's own routes; M-RUN23-22.
+  The SDK's half is 012: T041]

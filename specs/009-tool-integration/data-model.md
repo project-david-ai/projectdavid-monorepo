@@ -68,14 +68,17 @@ narrower one). `PUT` takes `role_arn`. A refusal carries one of these codes and 
 | `off` | 409 | the operator named no identity, or not the one that Core runs with |
 | `not_a_role` | 422 | not the ARN of a role |
 | `refused` | 422 | AWS did not give the role: it is gone, or does not trust this deployment with this external ID |
-| `open` | 422 | AWS gave the role for another external ID too |
+| `open` | 422 | AWS gave the role for another external ID too: one that only begins like the owner's, or one that is made like it |
+| `gone` | 409 | the role was taken back in between, or its stored name cannot be read |
 | `unavailable` | 503 | AWS's sign-in service did not answer, or answered something else |
 
 A `RoleSession` is what a connection holds of it: the temporary credentials that AWS gave (`AssumeRole`, 900
 seconds, the external ID, and `ReadOnlyAccess` as the session's own policy) and when they end. It lives in the
 memory of that connection alone, is replaced five minutes before its end after the role was read from the store
 again, and signs each request: the host, the content type, the time, the token and the body, for the service
-`aws-mcp` in the region that the address names.
+`aws-mcp` in the region that the address names. A role that is replaced takes the place of the former in the same
+Credential, so an open connection finds it there. Where AWS does not answer, the session is used until a minute before
+its end. AWS is asked on four threads of their own, so a slow answer holds up connections with a role and nothing else.
 
 ## ToolInvocationAttempt (table `tool_invocation_attempts`, from dev at e0e16e4)
 
@@ -133,7 +136,9 @@ the Run (INV-TOL-07):
 |---|---|
 | the Run has ended: completed, failed, cancelled, expired | the engine ends it in the last step of its work, also when the client has gone |
 | the engine stops and the Run waits for its caller | it stays |
-| it cannot be opened, or a call is cancelled in the middle | it ends at once; a later call opens a new one |
+| it cannot be opened, or the connection breaks | it ends at once, and its calls are answered with what broke it; a later call opens a new one |
+| the server answers 404 to the session (MCP: it no longer knows it) | the same |
+| the Run is cancelled during a call | it ends at once, and its calls with it |
 | the server answers a call with a failure | it stays |
 | no call came for an hour (`IDLE_SECONDS`) | it ends by itself; a call that is queued at that moment is served first |
 | the server does not answer the goodbye | it is cut off after 30 seconds (`GOODBYE_SECONDS`); the Run does not wait for that |

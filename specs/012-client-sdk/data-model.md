@@ -29,10 +29,11 @@ Reverse-engineered from `packages/sdk` (`utils/run_monitor.py`) and `packages/co
 
 | Part | Meaning | Rule |
 |---|---|---|
-| `execute_pending_action`, `execute_delegated_action` | claim the call (`processing`), run the function, hand its result in, record the end | one answer to a call: the result, or the error of a function that failed; a call that has its answer is not run, and Core's 409 is raised (INV-SDK-04) |
-| `poll_and_execute_action` | waits for the run's next pending call, claims it, runs the function, hands its result in | the same; it records no end, and answers True only where the function returned |
+| `execute_pending_action`, `execute_delegated_action` | claim the call (`processing`), run the function, hand its result in, record the end | one answer to a call: the result, or the error of a function that failed; a call that is not claimed, as one that has its answer, is neither run nor answered, and Core's 409 is raised (INV-SDK-04) |
+| `poll_and_execute_action` | waits for the run's next pending call, claims it, runs the function, hands its result in | the same, but it passes over a call that another program has answered; it records no end, and answers True only where the function returned |
 | `watch_run_events` | listens to the run's events for its next call, and executes that one as `execute_delegated_action` does | the same; until GAP-259 was closed on 2026-12-30 it never saw a call |
-| `_hand_in` | the answer (`POST /v1/messages/tools`) | sent once more, unchanged, where no reply of Core's came (a transport error, or a proxy's 502, 503 or 504); Core keeps it once (INV-RUN-23 of [005](../005-run-execution/spec.md)). Where none comes again the helper raises an `httpx.TransportError` that names the call, and hands in nothing else |
+| `_claim`, `_hand_in` | the claim (`PUT /v1/actions/{id}`) and the answer (`POST /v1/messages/tools`) | sent once more, unchanged, where no reply of Core's came (a transport error, or a proxy's 502, 503 or 504); Core keeps an answer once (INV-RUN-23 of [005](../005-run-execution/spec.md)). Where none comes again the helper raises an `httpx.TransportError` that names the call, and hands in nothing else. An answer that Core refuses for another reason than that it has one is followed by an error that says why |
+| `_unconfirmed` | the answers that were sent twice without a reply, by their Action's id | in the memory of the client alone; the program's next try at the call, or its next look for calls of that Run, hands the same answer in and does not run the function; an answer goes from it when it is handed in |
 | `_record_end` | the Action's `completed` or `failed` | where it fails, the application's log says so and nothing else is handed in: the run goes on with the answer that Core has |
 
 ### PublishedPackage (a library released to the package index)
@@ -40,7 +41,7 @@ Reverse-engineered from `packages/sdk` (`utils/run_monitor.py`) and `packages/co
 | Part | Meaning | Rule |
 |---|---|---|
 | its requirements | the floor of each shared package that it needs (`pyproject.toml`, `requirements.txt`) | every name that it imports is in the release that the floor names (INV-SDK-02); `tools/ci/floors.py` installs those releases, or the checkout's package where the floor is newer than the tree, and imports every module |
-| its log | lines of Python's `logging` under `projectdavid.<module>`; the shared package's `LoggingUtility` is the same for older releases of the SDK | the program that uses the package decides which it keeps and where: no print, no handler, no level; an INFO line quotes nobody (INV-SDK-05). At DEBUG a line may hold a request and its answer |
+| its log | lines of Python's `logging` under `projectdavid.<module>`; the shared package's `LoggingUtility` is the same for older releases of the SDK | the program that uses the package decides which it keeps and where: no print, no handler, no level; no line above DEBUG quotes anybody, and one about a refused value names its place and its fault (INV-SDK-05). At DEBUG a line may hold a request and its answer |
 
 ### EventStream (`SynchronousInferenceStream`)
 

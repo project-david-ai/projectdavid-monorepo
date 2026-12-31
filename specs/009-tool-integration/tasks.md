@@ -176,3 +176,29 @@ no identity, for other servers and for registrations with a token.
 
 **Checkpoint (2026-12-30, what the protocol asks of a call)**: INV-TOL-20 is enforced and GAP-256 closed. GitHub's
 hosted server was not tried, which needs a token.
+
+## Phase 17: what a failing server costs (2026-12-31)
+
+An independent reading of Phases 15 and 16, by another model and with a fresh context, before their release.
+
+- [X] T051 HIGH [US3] Let a server that fails end its own calls and not the Run, per FR-008 (GAP-270; INV-TOL-07
+  restated): a connection that broke during a call cancelled the whole Run, and a server that had been started
+  again stayed out of reach for the rest of it. `orchestration/mcp_run_session_manager.py` answers the calls of a
+  session with what ended it, and takes no cancellation for the Run's that is not; a 404 to a session's request ends
+  the session (`orchestration/mcp_outbound_transport.py`, `orchestration/mcp_tool_executor.py`). 2 test functions of 5
+  cases over the MCP SDK's own client, one of them with whole Runs of both kinds; 5 required mutants (M-TOL07-11 to
+  -15). Compared with the released Core, which cancels: a refused connection, a call without an answer in time and a
+  connection cut off in the middle [done 2026-12-31]
+- [X] T052 MEDIUM [US7] Repair what the reading found of an owner's AWS account, per FR-022 (INV-TOL-18 and INV-TOL-19
+  restated; no gap, nothing of it was released): a role that trusts a pattern which every owner's id here fits was
+  kept; a Run that was going on lost its tools when its owner replaced the role; owners read that this deployment
+  connects no accounts while AWS could not be asked; a sign-in service that did not answer failed every call although
+  the session had minutes left, and could hold up other work of the same process; and a role that was taken back during
+  a Run was told by the name of an exception. 2 new test functions in `test_aws_account.py` and 5 extended; 8
+  required mutants (M-TOL18-14 to -16, M-TOL19-12 to -16), 9 re-anchored [done 2026-12-31]
+- [X] T053 LOW [US3] Count the look-up of a tool as it is read, per FR-023 (INV-TOL-20 restated): tools that the MCP SDK
+  drops, because their marks are wrong, did not count, so a list without end was read to the hundredth page. 1 test
+  extended; 1 required mutant (M-TOL20-07), 2 re-anchored [done 2026-12-31]
+
+**Checkpoint (2026-12-31)**: INV-TOL-07 and INV-TOL-18 to INV-TOL-20 are restated and enforced; GAP-270 is closed. T040,
+a whole call with a real AWS account, stays open.

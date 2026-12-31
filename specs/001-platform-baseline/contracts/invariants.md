@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 13 | 0 | 0 | 13 |
 | **all** | 328 | 2 | 0 | 330 |
 
-1797 test functions prove them, 231 gaps are registered (3 open, 228 closed) and 3966 mutants are required to be killed.
+1804 test functions prove them, 232 gaps are registered (3 open, 229 closed) and 3991 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -623,12 +623,12 @@ A reply that opens with a brace reaches its reader and its thread as the model w
 
 ### INV-RUN-23: aggregate Run, enforced
 
-A call of the client's own function keeps the answer that its thread got first. The same answer again adds nothing and gets the stored message back; another one gets 409 with fixed words. Of a call that has its answer, or that ended as completed, an owner's write can only say how it ended, once: a claim, another end and another result get that 409 too, and the end said again changes nothing. A call that was given up without an answer can be claimed again. An answer is stored with both names of its call, the Action's and the model's, whichever the client gave, and a call of another thread is no call of this one.
+A call of the client's own function keeps the answer that its thread got first. The same answer again adds nothing and gets the stored message back; another one gets 409 with fixed words. Of a call that has its answer, or that ended as completed, an owner's write can only say how it ended, once: a claim, another end and another result get that 409 too, and the end said again changes nothing. A call that was given up without an answer can be claimed again. An answer is stored with both names of its call, the Action's and the model's, whichever the client gave, and a call of another thread is no call of this one. A call that has its answer is not among those that Core says are waiting.
 
-- Code: `apps/core/src/api/entities_api/services/message_service.py::submit_tool_output`, `apps/core/src/api/entities_api/services/message_service.py::_answered_call`, `apps/core/src/api/entities_api/services/actions_service.py::answer_to`, `apps/core/src/api/entities_api/services/actions_service.py::_repeats_the_end`, `apps/core/src/api/entities_api/routers/messages_router.py::submit_tool_response`
-- Tests: `test_mysql_meetings.py`: `test_the_end_of_a_call_meets_a_second_claim`, `test_two_answers_to_one_call_meet`; `test_run_execution.py`: `test_a_call_keeps_its_first_answer`, `test_a_call_of_another_thread_is_no_call_of_this_one`, `test_a_call_that_nobody_answered_is_still_its_clients`, `test_a_completed_call_is_begun_again_by_nobody`, `test_each_call_has_an_answer_of_its_own`, `test_the_record_of_an_answered_call_keeps_its_end`, `test_what_the_engine_writes_is_not_a_clients`; `test_sdk.py`: `test_a_second_program_does_not_run_an_answered_call`
+- Code: `apps/core/src/api/entities_api/services/actions_service.py::get_pending_actions`, `apps/core/src/api/entities_api/services/message_service.py::submit_tool_output`, `apps/core/src/api/entities_api/services/message_service.py::_answered_call`, `apps/core/src/api/entities_api/services/actions_service.py::answer_to`, `apps/core/src/api/entities_api/services/actions_service.py::_repeats_the_end`, `apps/core/src/api/entities_api/routers/messages_router.py::submit_tool_response`
+- Tests: `test_mysql_meetings.py`: `test_the_end_of_a_call_meets_a_second_claim`, `test_two_answers_to_one_call_meet`; `test_run_execution.py`: `test_a_call_keeps_its_first_answer`, `test_a_call_of_another_thread_is_no_call_of_this_one`, `test_a_call_that_nobody_answered_is_still_its_clients`, `test_a_completed_call_is_begun_again_by_nobody`, `test_each_call_has_an_answer_of_its_own`, `test_the_record_of_an_answered_call_keeps_its_end`, `test_what_the_engine_writes_is_not_a_clients`; `test_sdk.py`: `test_a_second_program_does_not_run_an_answered_call`, `test_an_answered_call_does_not_stand_before_the_next`
 - Closed gaps: GAP-257 (medium)
-- Mutants: M-RUN23-01 to M-RUN23-21
+- Mutants: M-RUN23-01 to M-RUN23-22
 
 ## Execution ledger (`ledger`)
 
@@ -1286,12 +1286,12 @@ No log line of Core says what a Run searched the web for, which page it opened o
 
 ### INV-TOL-07: aggregate McpConnection, enforced
 
-The session that a Run opened with an MCP server ends with the Run, whether the Run completed, failed or was cancelled, also when its client went away. A Run that waits for its caller keeps the session, until it has had no call for an hour; a call that comes later opens a new one. The end of a session takes 30 seconds at most and holds up no Run. Once a session has ended nothing of it is kept, and its account no longer counts as active for it, so that it can be erased.
+The session that a Run opened with an MCP server ends with the Run, whether the Run completed, failed or was cancelled, also when its client went away. A Run that waits for its caller keeps the session, until it has had no call for an hour; a call that comes later opens a new one. The end of a session takes 30 seconds at most and holds up no Run. A connection that breaks, or a session that the server no longer knows, fails the calls that it has and not the Run: the model is told what went wrong, and the Run's next call opens a new session. Once a session has ended nothing of it is kept, and its account no longer counts as active for it, so that it can be erased.
 
-- Code: `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::McpRunSessionManager`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_end_mcp_run_sessions`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
-- Tests: `test_coding_outside.py`: `test_a_call_that_comes_as_the_time_is_up_is_still_served`, `test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`, `test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while`, `test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`, `test_a_session_with_a_server_ends_with_the_run_that_opened_it`
-- Closed gaps: GAP-120 (medium)
-- Mutants: M-TOL07-01 to M-TOL07-10
+- Code: `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::McpRunSessionManager`, `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::_on_done`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::execute_connected`, `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpSessionEnded`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_end_mcp_run_sessions`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
+- Tests: `test_coding_outside.py`: `test_a_call_that_comes_as_the_time_is_up_is_still_served`, `test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`, `test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while`, `test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`, `test_a_server_that_fails_during_a_call_does_not_end_the_run`, `test_a_session_with_a_server_ends_with_the_run_that_opened_it`; `test_tooling.py`: `test_a_server_that_fails_fails_its_calls_and_not_the_next`
+- Closed gaps: GAP-120 (medium), GAP-270 (high)
+- Mutants: M-TOL07-01 to M-TOL07-15
 
 ### INV-TOL-08: aggregate ToolInvocationAttempt, enforced
 
@@ -1391,28 +1391,28 @@ Brave Search is asked only where the deployment chose it and holds its key, and 
 
 ### INV-TOL-18: aggregate McpServerRegistration, enforced
 
-A registration takes an AWS role only from its owner, only where it names AWS's own MCP server and has no token, and only a role that is kept for that owner: AWS lets Core take it with the owner's id as the external ID, and refuses an external ID that only begins like it. An owner is asked to trust the identity that the operator named, once AWS has confirmed that Core runs with it, and no other; without one no role is kept or used. The role is stored encrypted, and Core does not start without the key that opens it; it is gone when it is replaced or taken back, and with the registration.
+A registration takes an AWS role only from its owner, only where it names AWS's own MCP server and has no token, and only a role that is kept for that owner: AWS lets Core take it with the owner's id as the external ID, and refuses an external ID that only begins like it and one that is made like it, as every other owner's is. An owner is asked to trust the identity that the operator named, once AWS has confirmed that Core runs with it, and no other; without one no role is kept or used. While AWS cannot be asked who Core is, owners are told that, and not that this deployment connects no account. The role is stored encrypted, and Core does not start without the key that opens it; it is gone when it is replaced or taken back, and with the registration.
 
 - Code: `apps/core/src/api/entities_api/services/aws_account_access.py::check`, `apps/core/src/api/entities_api/services/aws_account_access.py::principal`, `apps/core/src/api/entities_api/services/aws_account_access.py::trust_policy`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::set_aws_role`, `apps/core/src/api/entities_api/services/credential_service.py::validate_runtime_configuration`, `apps/core/src/api/entities_api/routers/mcp_router.py::set_mcp_server_aws_role`
-- Tests: `test_aws_account.py`: `test_a_role_is_kept_only_when_it_is_kept_for_its_owner`, `test_a_role_that_is_replaced_or_taken_back_is_gone`, `test_core_does_not_start_without_the_key_of_a_stored_role`, `test_only_a_registration_of_awss_server_takes_a_role_and_only_from_its_owner`, `test_owners_trust_only_the_identity_that_core_runs_with`
-- Mutants: M-TOL18-01 to M-TOL18-13
+- Tests: `test_aws_account.py`: `test_a_role_is_kept_only_when_it_is_kept_for_its_owner`, `test_a_role_that_is_replaced_or_taken_back_is_gone`, `test_an_owner_is_not_told_that_no_account_is_connected_while_aws_cannot_say_so`, `test_core_does_not_start_without_the_key_of_a_stored_role`, `test_only_a_registration_of_awss_server_takes_a_role_and_only_from_its_owner`, `test_owners_trust_only_the_identity_that_core_runs_with`
+- Mutants: M-TOL18-01 to M-TOL18-16
 
 ### INV-TOL-19: aggregate McpConnection, enforced
 
-Every request to AWS's MCP server for a registration with an AWS role is signed with a session of that role, which can only read, whatever the role allows, and lasts a quarter of an hour. A connection that needs the next one reads the role again, so what its owner took back ends with the session. Where AWS gives no session, no request is sent, and the model or the owner is told one of the platform's fixed reasons; neither it nor the log names the account or the role.
+Every request to AWS's MCP server for a registration with an AWS role is signed with a session of that role, which can only read, whatever the role allows, and lasts a quarter of an hour. A connection that needs the next one reads the role again, so what its owner replaced or took back ends with the session. Where AWS cannot be asked for the next one, the last is used until a minute before its end. Where AWS gives no session, no request is sent, and the model or the owner is told one of the platform's fixed reasons; neither it nor the log names the account or the role.
 
 - Code: `apps/core/src/api/entities_api/services/aws_account_access.py::take`, `apps/core/src/api/entities_api/services/aws_account_access.py::RoleSigner`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_remote_client_context`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::discover_tools`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::McpToolExecutor`
-- Tests: `test_aws_account.py`: `test_a_role_that_is_taken_back_ends_with_its_session`, `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads`, `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told`
-- Mutants: M-TOL19-01 to M-TOL19-11
+- Tests: `test_aws_account.py`: `test_a_role_that_is_replaced_or_taken_back_ends_with_its_session`, `test_a_session_is_used_to_its_end_where_aws_cannot_give_the_next`, `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads`, `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told`
+- Mutants: M-TOL19-01 to M-TOL19-16
 
 ### INV-TOL-20: aggregate McpConnection, enforced
 
-A tool of an MCP server is called as the server's version of the protocol asks. On a connection that speaks MCP 2026-07-28 or later the platform reads the server's list until it has the tool, once and before the first call of it, and a call repeats in its headers the arguments that the tool's schema marks. That reading ends at a hundred pages, at the size that a list may have, and with the time of one request; a tool that it did not find is called all the same, and the server answers for it. An older server is asked for nothing before the call.
+A tool of an MCP server is called as the server's version of the protocol asks. On a connection that speaks MCP 2026-07-28 or later the platform reads the server's list until it has the tool, once and before the first call of it, and a call repeats in its headers the arguments that the tool's schema marks. That reading ends at a hundred pages, at the size that a list may have, which counts what is read and not what is kept of it, and with the time of one request; a tool that it did not find is called all the same, and the server answers for it. An older server is asked for nothing before the call.
 
 - Code: `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::_look_up`, `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::call_tool`
 - Tests: `test_tooling.py`: `test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks`, `test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call`, `test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway`
 - Closed gaps: GAP-256 (medium)
-- Mutants: M-TOL20-01 to M-TOL20-06
+- Mutants: M-TOL20-01 to M-TOL20-07
 
 ## Training (`training`)
 
@@ -1607,21 +1607,21 @@ What a model writes is not a platform event. The SDK makes a status, a file or a
 
 ### INV-SDK-04: aggregate RunsClient, enforced
 
-A function that the SDK runs for a call gives Core one answer: what it returned, or its error where it failed. Where no reply of Core's came to the answer, the same one is sent once more; where none comes again, the program is told and nothing else is handed in, since Core may have the answer. Where the end of the call could not be recorded, the Run goes on with the answer. A call that another program has answered is not run, and the caller is told. An answer that the program hands in by itself is the answer of the call that it names.
+A function that the SDK runs for a call gives Core one answer: what it returned, its error where it failed, or the reason where Core refused what it returned. Where no reply of Core's came to a claim or to an answer, the same one is sent once more; where none comes again, the program is told and nothing else is handed in, since Core may have it. An answer that nobody confirmed is kept: the program's next try hands it in again and does not run the function. Where the end of the call could not be recorded, the Run goes on with the answer. A call that is not claimed, because another program has answered it for one, is neither run nor answered: the caller is told, and a helper that looks for calls by itself goes on to the next. An answer that the program hands in by itself is the answer of the call that it names.
 
-- Code: `packages/sdk/src/projectdavid/clients/runs.py::execute_pending_action`, `packages/sdk/src/projectdavid/clients/runs.py::execute_delegated_action`, `packages/sdk/src/projectdavid/clients/runs.py::poll_and_execute_action`, `packages/sdk/src/projectdavid/clients/runs.py::watch_run_events`, `packages/sdk/src/projectdavid/clients/runs.py::_hand_in`, `packages/sdk/src/projectdavid/clients/runs.py::_record_end`, `packages/sdk/src/projectdavid/entity.py::submit_function_call_output`
-- Tests: `test_sdk.py`: `test_a_call_that_the_sdk_runs_has_one_answer`, `test_a_function_that_failed_is_answered_with_its_error`, `test_a_second_program_does_not_run_an_answered_call`, `test_an_answer_handed_in_by_the_program_itself_is_its_calls`, `test_an_answer_that_is_refused_is_followed_by_the_reason`, `test_where_no_reply_comes_again_the_program_is_told_and_not_the_model`
+- Code: `packages/sdk/src/projectdavid/clients/runs.py::execute_pending_action`, `packages/sdk/src/projectdavid/clients/runs.py::execute_delegated_action`, `packages/sdk/src/projectdavid/clients/runs.py::poll_and_execute_action`, `packages/sdk/src/projectdavid/clients/runs.py::watch_run_events`, `packages/sdk/src/projectdavid/clients/runs.py::_claim`, `packages/sdk/src/projectdavid/clients/runs.py::_hand_in`, `packages/sdk/src/projectdavid/clients/runs.py::_left_over`, `packages/sdk/src/projectdavid/clients/runs.py::_record_end`, `packages/sdk/src/projectdavid/entity.py::submit_function_call_output`
+- Tests: `test_sdk.py`: `test_a_call_that_is_not_claimed_is_neither_run_nor_answered`, `test_a_call_that_the_sdk_runs_has_one_answer`, `test_a_function_that_failed_is_answered_with_its_error`, `test_a_second_program_does_not_run_an_answered_call`, `test_an_answer_handed_in_by_the_program_itself_is_its_calls`, `test_an_answer_that_is_refused_is_followed_by_the_reason`, `test_an_answered_call_does_not_stand_before_the_next`, `test_where_no_reply_comes_again_the_program_is_told_and_not_the_model`
 - Closed gaps: GAP-257 (medium), GAP-259 (low)
-- Mutants: M-SDK04-01 to M-SDK04-14
+- Mutants: M-SDK04-01 to M-SDK04-18
 
 ### INV-SDK-05: aggregate PublishedPackage, enforced
 
-The log of the SDK is the program's that uses it. The SDK prints nothing, and no logger of the SDK or of the shared package has a handler or a level of its own: a line goes to Python's logging under its module's name, `projectdavid.…`, and the program decides which lines it keeps and where. A line of ordinary work (INFO) says what was done and for which id; it quotes no message, no system message, no argument of a call, no page and no search. Writing a line about an error does not replace that error by another. The command-line client is such a program: it shows the SDK's warnings on standard error, and every line with `--verbose`.
+The log of the SDK is the program's that uses it. The SDK prints nothing, and no logger of the SDK or of the shared package has a handler or a level of its own: a line goes to Python's logging under its module's name, `projectdavid.…`, and the program decides which lines it keeps and where. A line of ordinary work (INFO) says what was done and for which id. No line above DEBUG quotes a message, a system message, an argument or a result of a call, a page or a search: one about a wrong value says where it stood and what was wrong with it. Writing a line about an error does not replace that error by another. The command-line client is such a program: it shows the SDK's warnings on standard error, and every line with `--verbose`.
 
-- Code: `packages/sdk/src/projectdavid/clients/base_client.py::logging_utility`, `packages/sdk/src/projectdavid/clients/messages_client.py::MessagesClient`, `packages/sdk/src/projectdavid/clients/tools.py::ToolsClient`, `packages/sdk/src/projectdavid/utils/monitor_launcher.py::MonitorLauncher`, `packages/sdk/src/projectdavid/cli/code.py::_show_log`, `packages/common/src/projectdavid_common/utilities/logging_service.py::LoggingUtility`
-- Tests: `test_sdk.py`: `test_an_ordinary_line_of_the_sdk_quotes_nobody`, `test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked`, `test_the_sdk_leaves_the_log_to_the_program_that_uses_it`
+- Code: `packages/sdk/src/projectdavid/clients/base_client.py::logging_utility`, `packages/sdk/src/projectdavid/clients/messages_client.py::MessagesClient`, `packages/sdk/src/projectdavid/clients/actions_client.py::ActionsClient`, `packages/sdk/src/projectdavid/clients/tools.py::ToolsClient`, `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py::_map_chunk_to_event`, `packages/sdk/src/projectdavid/utils/monitor_launcher.py::MonitorLauncher`, `packages/sdk/src/projectdavid/cli/code.py::_show_log`, `packages/common/src/projectdavid_common/utilities/logging_service.py::LoggingUtility`
+- Tests: `test_sdk.py`: `test_a_line_about_an_error_does_not_quote_the_value`, `test_an_ordinary_line_of_the_sdk_quotes_nobody`, `test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked`, `test_the_sdk_leaves_the_log_to_the_program_that_uses_it`
 - Closed gaps: GAP-258 (medium)
-- Mutants: M-SDK05-01 to M-SDK05-17
+- Mutants: M-SDK05-01 to M-SDK05-23
 
 ## Execution sandbox (Code Interpreter and computer shell isolation) (`sandbox`)
 
@@ -2968,4 +2968,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
-The 228 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 229 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

@@ -138,3 +138,20 @@ are proposals that are not registered yet.
   Assistant's id as the answer. The first one executes the call that it hears of as `execute_delegated_action` does, in
   the thread that called it, so that an error reaches the program; the second one names its arguments. INV-SDK-04,
   GAP-259 (001: T232); `tests/invariants/test_sdk.py`, M-SDK04-12 to -14 [done 2026-12-30]
+
+## Phase 16: What an independent reading found of Phases 13 and 14 (2026-12-31)
+
+Another model read both with a fresh context before their release; nothing of what it found was released.
+
+- [X] T041 MEDIUM [US4] The helpers (`clients/runs.py`), per FR-005: after an answer without a reply the program could not
+  finish the call, because Core refused its next claim where it had the answer, and the function ran a second time where
+  it had none; `poll_and_execute_action` stopped at the first call that another program had answered, and never came to
+  the next; and a claim that Core refused, or whose reply was lost, was followed by an error as the call's answer. The
+  SDK keeps an answer that nobody confirmed and hands it in again, passes over an answered call, and hands in nothing for
+  a call that it did not claim. The four helpers go one way now. INV-SDK-04 restated; 2 new test functions in
+  `tests/invariants/test_sdk.py` and 3 extended; 6 required mutants written anew and 4 new (M-SDK04-15 to -18). Core's
+  half is 005: T121 [done 2026-12-31]
+- [X] T042 LOW [US5] No warning and no error of the SDK's log quotes a message, the arguments or the result of a call, or a
+  page, per FR-006: a tool's message without its call, arguments that were no JSON, a value that a schema refused and a page
+  in place of a reply stood there in their own words, which Python shows on standard error by default. INV-SDK-05 restated;
+  1 new test function of 6 cases; 6 required mutants (M-SDK05-18 to -23) [done 2026-12-31]

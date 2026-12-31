@@ -118,13 +118,17 @@ no_reply"`.
 3. **Given** a function that raises, **Then** its error is the answer, and the call is recorded as failed
    (INV-SDK-04).
 4. **Given** a call that another program has answered, **When** an application would run it, **Then** its
-   function is not run and the helper raises Core's 409 (INV-SDK-04).
+   function is not run and the helper raises Core's 409. A helper that looks for calls by itself goes on to the
+   next one of the Run (INV-SDK-04).
 5. **Given** a function that returned, **When** no reply comes to the answer the second time either, **Then**
    the helper raises an error of the network that names the call, and hands in nothing else: the model is not
-   told that work failed which was done (INV-SDK-04).
+   told that work failed which was done. **When** the program tries again, **Then** the same answer is handed in, and
+   the function does not run a second time (INV-SDK-04).
 6. **Given** a program that runs its function by itself, **When** it hands in the answer through the entity's
    `submit_function_call_output`, **Then** the thread holds that answer under the call that it names
    (INV-SDK-04).
+7. **Given** a call that Core does not let the program claim, or to whose claim no reply came, **Then** the function is
+   not run, nothing is handed in for the call, and the program is told (INV-SDK-04).
 
 ### User Story 5 - My program's log is mine (Priority: P2)
 
@@ -193,17 +197,20 @@ or quotes_nobody"`.
   frame that is one itself. A frame of reply text MUST become a content event that holds the words
   exactly, whatever shape they take. Invariant: INV-SDK-03 (enforced).
 - **FR-005** (one answer to a call): A helper that runs an application's function for a call MUST hand in
-  one answer: what the function returned, or its error where it failed. Where no reply of Core's came to the
-  answer (none at all, or a proxy's 502, 503 or 504), it MUST send the same one once more, never another, and
-  where none comes again it MUST tell the program and hand in nothing else. Where the call's end could not be
-  recorded, it MUST leave the answer as it is and report the call as handled. It MUST NOT run a call that has
-  its answer. Invariant: INV-SDK-04 (enforced; GAP-257 and GAP-259 closed on 2026-12-30, [tasks.md](tasks.md)
-  T027 and T029).
+  one answer: what the function returned, its error where it failed, or the reason where Core refused what it
+  returned. Where no reply of Core's came to a claim or an answer (none at all, or a proxy's 502, 503 or 504), it
+  MUST send the same one once more, never another, and where none comes again it MUST tell the program and hand in
+  nothing else. It MUST keep an answer that nobody confirmed, and hand it in again when the program comes back to the
+  call, or looks for calls of that Run, without running the function. Where the call's end could not be recorded, it
+  MUST leave the answer as it is and report the call as handled. It MUST NOT run or answer a call that it could not
+  claim, as one that has its answer: it MUST tell the program or, where it looks for calls by itself, go on to the
+  next. Invariant: INV-SDK-04 (enforced; GAP-257 and GAP-259 closed on 2026-12-30, [tasks.md](tasks.md) T027, T029
+  and T041).
 - **FR-006** (the log): The SDK MUST log through Python's `logging`, under its modules' names, and MUST NOT print
-  or give a logger a handler or a level. A line at INFO MUST NOT quote what people, models or pages say. Logging an
-  error MUST NOT replace it by another. The command-line client MUST show the SDK's warnings, and every line with
-  `--verbose`, on standard error. Invariant: INV-SDK-05 (enforced; GAP-258 closed on 2026-12-30,
-  [tasks.md](tasks.md) T028).
+  or give a logger a handler or a level. No line above DEBUG MUST quote what people, models or pages say: one about a
+  value that was refused names its place and what was wrong with it. Logging an error MUST NOT replace it by another.
+  The command-line client MUST show the SDK's warnings, and every line with `--verbose`, on standard error. Invariant:
+  INV-SDK-05 (enforced; GAP-258 closed on 2026-12-30, [tasks.md](tasks.md) T028 and T042).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -236,12 +243,13 @@ Full model: [data-model.md](data-model.md).
 - **SC-005**: INV-SDK-03 is proved by 2 test functions (8 cases) that read the events through
   `stream_events`, one of them also framing each event as Core's inference route does; 3 required
   mutants (M-SDK03-01 to -03) are killed.
-- **SC-006**: INV-SDK-04 is proved by 6 test functions (52 cases) that run the helpers against Core's own
-  routes and lose answers and replies on the way; 14 required mutants (M-SDK04-01 to -14) are killed. GAP-259
-  (low) is closed (2026-12-30).
-- **SC-007**: INV-SDK-05 is proved by 3 test functions (7 cases): two start a program of their own and read its
-  output, one keeps the log of a conversation, a call, a watched run and the web's tools; 17 required mutants
-  (M-SDK05-01 to -17) are killed. GAP-258 (medium) is closed (2026-12-30).
+- **SC-006**: INV-SDK-04 is proved by 8 test functions (61 cases) that run the helpers against Core's own
+  routes and lose claims, answers and replies on the way; 18 required mutants (M-SDK04-01 to -18) are killed.
+  GAP-259 (low) is closed (2026-12-30).
+- **SC-007**: INV-SDK-05 is proved by 4 test functions (13 cases): two start a program of their own and read its
+  output, one keeps the log of a conversation, a call, a watched run and the web's tools, and one gives the SDK
+  values that it refuses and looks for them in the log; 23 required mutants (M-SDK05-01 to -23) are killed. GAP-258
+  (medium) is closed (2026-12-30).
 
 ## Assumptions
 

@@ -736,7 +736,9 @@ invariant of this context covers the story.
   another result are refused with 409, and the end said again changes nothing. A call that was given up
   without an answer can be claimed again. An answer MUST be stored with both names of its call, the
   Action's id and the id that the model gave it, whichever of them the client sent, and a call of another
-  thread is none of this one's. What the engine writes about its own calls is not held to this.
+  thread is none of this one's. A call that has its answer MUST NOT be among those that Core says wait for
+  their client (`GET /v1/actions/pending/{run_id}`, the Run's events), whatever its Action says. What the
+  engine writes about its own calls is not held to this.
   Invariant: INV-RUN-23 (GAP-257, closed 2026-12-30).
 
 ### Key Entities *(include if feature involves data)*
@@ -754,10 +756,10 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 28 invariants of this context (23 aggregate, 5 process) are proved by at least
-  one test (143 test functions, some of them on a MySQL server); checked by
+  one test (144 test functions, some of them on a MySQL server); checked by
   `test_registry.py`. PI-19 is partial: its proofs for coding runs pass and its proof for ordinary
   runs is the strict expected failure of GAP-53.
-- **SC-002**: All 319 required run mutants are killed; checked by
+- **SC-002**: All 320 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45, M-RUN13-10 and
   M-RUN23-21.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
@@ -795,7 +797,7 @@ Full model: [data-model.md](data-model.md).
   mutants guard it. GAP-251 (low: the sandbox's log named a file whose upload failed) was found when the
   specifications were compared with the code, and closed on 2026-12-30 with INV-RUN-11 restated. GAP-257
   (medium: a second answer to one call was taken, and an answered call could be run again) was found by
-  the same comparison and closed that day with INV-RUN-23, which is new; its regression tests and 21
+  the same comparison and closed that day with INV-RUN-23, which is new; its regression tests and 22
   required mutants guard it, one of them on a MySQL server. GAP-175 (medium: each call of a run on Kimi paid
   in full for all that was said before it, because its requests had the host keep the instructions alone) was
   read on 2026-12-26 and closed on 2026-12-30, when calls to both Kimi models had shown it, with INV-RUN-08

@@ -130,7 +130,7 @@ turns a cache on is noticed at the first such call and not charged wrongly.
 | What a coding Run's model is told of a reply that was cut off | stands behind the whole of the call before, and stays there in the Run's later calls (the same section) | all |
 
 Core 1.85.0 put the clock behind the instructions and the tools, so that a clock that moves changes
-nothing before it.
+nothing before it. The final call of a research Run on Kimi is told no time.
 
 **No request names a cache point**, so that a host keeps each one whole. Kimi's worker named one behind the
 instructions by default from 2026-12-26 to 2026-12-30, and gave the start of the Run, to the second, in place of the

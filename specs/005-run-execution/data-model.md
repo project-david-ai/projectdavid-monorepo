@@ -146,7 +146,9 @@ thread or none; one that names none is stored as it was sent.
 | answered, its end not recorded yet | `completed` or `failed`, with a result or without; anything else gets 409 |
 | `completed`, or answered and `failed` | the same end again changes nothing, and a result can be added where none is stored; anything else gets 409 |
 
-The write takes the lock of the Action before it looks. The engine's own writes are not held to the table.
+The write takes the lock of the Action before it looks. The engine's own writes are not held to the table. A client
+that hands in its answer and says no more leaves the Action on `pending`; the call is answered all the same, and
+`ActionService.get_pending_actions` does not hand it out again.
 
 ## Deep research (from dev at e0e16e4)
 

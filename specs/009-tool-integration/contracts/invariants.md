@@ -15,7 +15,7 @@ Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocation
 | process | 1 | 0 | 0 | 1 |
 | **all** | 21 | 0 | 0 | 21 |
 
-61 test functions prove them, 0 open gaps touch them (15 closed) and 120 mutants are required to be killed.
+65 test functions prove them, 0 open gaps touch them (16 closed) and 134 mutants are required to be killed.
 
 ## Verify
 
@@ -81,12 +81,12 @@ No log line of Core says what a Run searched the web for, which page it opened o
 
 ### INV-TOL-07: aggregate McpConnection, enforced
 
-The session that a Run opened with an MCP server ends with the Run, whether the Run completed, failed or was cancelled, also when its client went away. A Run that waits for its caller keeps the session, until it has had no call for an hour; a call that comes later opens a new one. The end of a session takes 30 seconds at most and holds up no Run. Once a session has ended nothing of it is kept, and its account no longer counts as active for it, so that it can be erased.
+The session that a Run opened with an MCP server ends with the Run, whether the Run completed, failed or was cancelled, also when its client went away. A Run that waits for its caller keeps the session, until it has had no call for an hour; a call that comes later opens a new one. The end of a session takes 30 seconds at most and holds up no Run. A connection that breaks, or a session that the server no longer knows, fails the calls that it has and not the Run: the model is told what went wrong, and the Run's next call opens a new session. Once a session has ended nothing of it is kept, and its account no longer counts as active for it, so that it can be erased.
 
-- Code: `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::McpRunSessionManager`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_end_mcp_run_sessions`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
-- Tests: `test_coding_outside.py`: `test_a_call_that_comes_as_the_time_is_up_is_still_served`, `test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`, `test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while`, `test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`, `test_a_session_with_a_server_ends_with_the_run_that_opened_it`
-- Closed gaps: GAP-120 (medium)
-- Mutants: M-TOL07-01 to M-TOL07-10
+- Code: `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::McpRunSessionManager`, `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::_on_done`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::execute_connected`, `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpSessionEnded`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_end_mcp_run_sessions`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
+- Tests: `test_coding_outside.py`: `test_a_call_that_comes_as_the_time_is_up_is_still_served`, `test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`, `test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while`, `test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`, `test_a_server_that_fails_during_a_call_does_not_end_the_run`, `test_a_session_with_a_server_ends_with_the_run_that_opened_it`; `test_tooling.py`: `test_a_server_that_fails_fails_its_calls_and_not_the_next`
+- Closed gaps: GAP-120 (medium), GAP-270 (high)
+- Mutants: M-TOL07-01 to M-TOL07-15
 
 ### INV-TOL-08: aggregate ToolInvocationAttempt, enforced
 
@@ -186,28 +186,28 @@ Brave Search is asked only where the deployment chose it and holds its key, and 
 
 ### INV-TOL-18: aggregate McpServerRegistration, enforced
 
-A registration takes an AWS role only from its owner, only where it names AWS's own MCP server and has no token, and only a role that is kept for that owner: AWS lets Core take it with the owner's id as the external ID, and refuses an external ID that only begins like it. An owner is asked to trust the identity that the operator named, once AWS has confirmed that Core runs with it, and no other; without one no role is kept or used. The role is stored encrypted, and Core does not start without the key that opens it; it is gone when it is replaced or taken back, and with the registration.
+A registration takes an AWS role only from its owner, only where it names AWS's own MCP server and has no token, and only a role that is kept for that owner: AWS lets Core take it with the owner's id as the external ID, and refuses an external ID that only begins like it and one that is made like it, as every other owner's is. An owner is asked to trust the identity that the operator named, once AWS has confirmed that Core runs with it, and no other; without one no role is kept or used. While AWS cannot be asked who Core is, owners are told that, and not that this deployment connects no account. The role is stored encrypted, and Core does not start without the key that opens it; it is gone when it is replaced or taken back, and with the registration.
 
 - Code: `apps/core/src/api/entities_api/services/aws_account_access.py::check`, `apps/core/src/api/entities_api/services/aws_account_access.py::principal`, `apps/core/src/api/entities_api/services/aws_account_access.py::trust_policy`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::set_aws_role`, `apps/core/src/api/entities_api/services/credential_service.py::validate_runtime_configuration`, `apps/core/src/api/entities_api/routers/mcp_router.py::set_mcp_server_aws_role`
-- Tests: `test_aws_account.py`: `test_a_role_is_kept_only_when_it_is_kept_for_its_owner`, `test_a_role_that_is_replaced_or_taken_back_is_gone`, `test_core_does_not_start_without_the_key_of_a_stored_role`, `test_only_a_registration_of_awss_server_takes_a_role_and_only_from_its_owner`, `test_owners_trust_only_the_identity_that_core_runs_with`
-- Mutants: M-TOL18-01 to M-TOL18-13
+- Tests: `test_aws_account.py`: `test_a_role_is_kept_only_when_it_is_kept_for_its_owner`, `test_a_role_that_is_replaced_or_taken_back_is_gone`, `test_an_owner_is_not_told_that_no_account_is_connected_while_aws_cannot_say_so`, `test_core_does_not_start_without_the_key_of_a_stored_role`, `test_only_a_registration_of_awss_server_takes_a_role_and_only_from_its_owner`, `test_owners_trust_only_the_identity_that_core_runs_with`
+- Mutants: M-TOL18-01 to M-TOL18-16
 
 ### INV-TOL-19: aggregate McpConnection, enforced
 
-Every request to AWS's MCP server for a registration with an AWS role is signed with a session of that role, which can only read, whatever the role allows, and lasts a quarter of an hour. A connection that needs the next one reads the role again, so what its owner took back ends with the session. Where AWS gives no session, no request is sent, and the model or the owner is told one of the platform's fixed reasons; neither it nor the log names the account or the role.
+Every request to AWS's MCP server for a registration with an AWS role is signed with a session of that role, which can only read, whatever the role allows, and lasts a quarter of an hour. A connection that needs the next one reads the role again, so what its owner replaced or took back ends with the session. Where AWS cannot be asked for the next one, the last is used until a minute before its end. Where AWS gives no session, no request is sent, and the model or the owner is told one of the platform's fixed reasons; neither it nor the log names the account or the role.
 
 - Code: `apps/core/src/api/entities_api/services/aws_account_access.py::take`, `apps/core/src/api/entities_api/services/aws_account_access.py::RoleSigner`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_remote_client_context`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::discover_tools`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::McpToolExecutor`
-- Tests: `test_aws_account.py`: `test_a_role_that_is_taken_back_ends_with_its_session`, `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads`, `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told`
-- Mutants: M-TOL19-01 to M-TOL19-11
+- Tests: `test_aws_account.py`: `test_a_role_that_is_replaced_or_taken_back_ends_with_its_session`, `test_a_session_is_used_to_its_end_where_aws_cannot_give_the_next`, `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads`, `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told`
+- Mutants: M-TOL19-01 to M-TOL19-16
 
 ### INV-TOL-20: aggregate McpConnection, enforced
 
-A tool of an MCP server is called as the server's version of the protocol asks. On a connection that speaks MCP 2026-07-28 or later the platform reads the server's list until it has the tool, once and before the first call of it, and a call repeats in its headers the arguments that the tool's schema marks. That reading ends at a hundred pages, at the size that a list may have, and with the time of one request; a tool that it did not find is called all the same, and the server answers for it. An older server is asked for nothing before the call.
+A tool of an MCP server is called as the server's version of the protocol asks. On a connection that speaks MCP 2026-07-28 or later the platform reads the server's list until it has the tool, once and before the first call of it, and a call repeats in its headers the arguments that the tool's schema marks. That reading ends at a hundred pages, at the size that a list may have, which counts what is read and not what is kept of it, and with the time of one request; a tool that it did not find is called all the same, and the server answers for it. An older server is asked for nothing before the call.
 
 - Code: `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::_look_up`, `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::call_tool`
 - Tests: `test_tooling.py`: `test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks`, `test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call`, `test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway`
 - Closed gaps: GAP-256 (medium)
-- Mutants: M-TOL20-01 to M-TOL20-06
+- Mutants: M-TOL20-01 to M-TOL20-07
 
 ## Gaps
 
@@ -234,6 +234,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-199 | low | INV-TOL-13 | A redirect from sec.gov handed the operator's contact to another host | Closed 2026-12-27 (spec 009 T033). The egress asks for the headers of each hop's address, and the reader gives the contact to sec.gov hosts alone. | `test_tooling.py::test_the_operators_contact_reaches_sec_gov_alone` |
 | GAP-230 | low | INV-TOL-14 | A tenant server's malformed tool list answered 500 | Closed 2026-12-27 (spec 009 T034). Both paths answer 502 with a fixed detail. | `test_tooling.py::test_a_tool_list_that_cannot_be_used_is_the_servers_fault` |
 | GAP-256 | medium | INV-TOL-20 | A server that speaks MCP 2026-07-28 refused the calls of its tools | Closed 2026-12-30: the client reads the server's list until it has the tool, within the bounds of a list and the time of one request, where the server speaks a version that asks for the headers. An agent read an issue and the log of a CI job with GitHub's server, built from its source. | `test_tooling.py::test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks`, `test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway`, `test_tooling.py::test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call` |
+| GAP-270 | high | INV-TOL-07 | An MCP server that failed during a call cancelled the whole Run | Closed 2026-12-31: what ends a session answers its calls. The model reads what went wrong, the Run goes on, and its next call opens a new session. | `test_tooling.py::test_a_server_that_fails_fails_its_calls_and_not_the_next`, `test_coding_outside.py::test_a_server_that_fails_during_a_call_does_not_end_the_run` |
 
 ## Required mutants
 
@@ -306,7 +307,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL17-09 | INV-TOL-17 | `apps/core/src/api/entities_api/services/brave_search.py` | Searches that never went to Brave use up the month, and a raised limit does nothing. | `test_brave_is_sent_no_more_requests_than_the_month_allows` |
 | M-TOL16-02 | INV-TOL-16 | `packages/platform/projectdavid_platform/.env.example` | An operator does not learn how owners can connect their AWS accounts. | `test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file` |
 | M-TOL18-01 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A role whose trust policy asks for no external ID is kept: everybody here can use it. | `test_a_role_is_kept_only_when_it_is_kept_for_its_owner` |
-| M-TOL18-02 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A role that trusts every id of this deployment passes as its owner's. | `test_a_role_is_kept_only_when_it_is_kept_for_its_owner` |
+| M-TOL18-02 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A role that also trusts every id that only begins like its owner's passes as its owner's alone. | `test_a_role_is_kept_only_when_it_is_kept_for_its_owner` |
 | M-TOL18-03 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | Another owner's role is kept, or one that does not exist. | `test_a_role_is_kept_only_when_it_is_kept_for_its_owner` |
 | M-TOL18-04 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | An address that only begins like AWS's server takes a role. | `test_only_a_registration_of_awss_server_takes_a_role_and_only_from_its_owner` |
 | M-TOL18-05 | INV-TOL-18 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | Any server that its owner registered takes a role. | `test_only_a_registration_of_awss_server_takes_a_role_and_only_from_its_owner` |
@@ -314,27 +315,36 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL18-07 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | Owners are asked to trust an identity that Core does not run with: a stranger's. | `test_owners_trust_only_the_identity_that_core_runs_with` |
 | M-TOL18-08 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | An identity whose name only begins like the one that Core runs with is confirmed. | `test_owners_trust_only_the_identity_that_core_runs_with` |
 | M-TOL18-09 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | The trust policy that owners are given lets every tenant of the deployment use their role. | `test_owners_trust_only_the_identity_that_core_runs_with` |
-| M-TOL18-10 | INV-TOL-18 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A role that was replaced or taken back stays in the store. | `test_a_role_that_is_replaced_or_taken_back_is_gone` |
+| M-TOL18-10 | INV-TOL-18 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A role that was taken back stays in the store. | `test_a_role_that_is_replaced_or_taken_back_is_gone` |
 | M-TOL18-11 | INV-TOL-18 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | Any key of the owner changes what a protected Assistant's tools reach. | `test_a_role_that_is_replaced_or_taken_back_is_gone` |
 | M-TOL18-12 | INV-TOL-18 | `apps/core/src/api/entities_api/services/credential_service.py` | Core starts without the key that a stored role needs, and each use of it fails. | `test_core_does_not_start_without_the_key_of_a_stored_role` |
 | M-TOL18-13 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | The name of a user passes as that of a role. | `test_a_role_is_kept_only_when_it_is_kept_for_its_owner` |
+| M-TOL18-14 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A role that trusts every id of the form that this deployment gives passes as its owner's alone. | `test_a_role_is_kept_only_when_it_is_kept_for_its_owner` |
+| M-TOL18-15 | INV-TOL-18 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A role that was replaced stays in the store. | `test_a_role_that_is_replaced_or_taken_back_is_gone` |
+| M-TOL18-16 | INV-TOL-18 | `apps/core/src/api/entities_api/services/aws_account_access.py` | While AWS is away for a moment, owners read that this deployment connects no accounts. | `test_an_owner_is_not_told_that_no_account_is_connected_while_aws_cannot_say_so` |
 | M-TOL19-01 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A model changes and deletes in the owner's account whatever the role allows. | `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads` |
 | M-TOL19-02 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A role that was taken back is used for an hour. | `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads` |
 | M-TOL19-03 | INV-TOL-19 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | Requests go out unsigned, so AWS answers none that acts in the owner's account. | `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads` |
 | M-TOL19-04 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | The signature covers a header that the transport changes, and AWS refuses every request. | `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads` |
-| M-TOL19-05 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A connection goes on with a session that has ended. | `test_a_role_that_is_taken_back_ends_with_its_session` |
-| M-TOL19-06 | INV-TOL-19 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | An open connection keeps a role that its owner took back. | `test_a_role_that_is_taken_back_ends_with_its_session` |
+| M-TOL19-05 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A connection goes on with a session that has ended. | `test_a_role_that_is_replaced_or_taken_back_ends_with_its_session` |
+| M-TOL19-06 | INV-TOL-19 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | An open connection keeps a role that its owner took back. | `test_a_role_that_is_replaced_or_taken_back_ends_with_its_session` |
 | M-TOL19-07 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | An owner who looks up the tools reads the name of an exception. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
 | M-TOL19-08 | INV-TOL-19 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | Looking up one page of tools does not say why there is no session. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
 | M-TOL19-09 | INV-TOL-19 | `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py` | A Run's call reads the name of an exception where AWS gave no session. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
 | M-TOL19-10 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | An owner whose role is gone reads that AWS could not be asked. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
 | M-TOL19-11 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | The log names the owner's account in AWS's own words. | `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told` |
+| M-TOL19-12 | INV-TOL-19 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | A model whose Run loses the role reads the name of an exception. | `test_a_role_that_is_replaced_or_taken_back_ends_with_its_session` |
+| M-TOL19-13 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | AWS is away for a moment, and every call fails although the session has minutes left. | `test_a_session_is_used_to_its_end_where_aws_cannot_give_the_next` |
+| M-TOL19-14 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A role that its owner deleted in AWS is used to the end of its session. | `test_a_session_is_used_to_its_end_where_aws_cannot_give_the_next` |
+| M-TOL19-15 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | Requests go out with a session that has ended, and AWS refuses them for a reason that nobody reads. | `test_a_session_is_used_to_its_end_where_aws_cannot_give_the_next` |
+| M-TOL19-16 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | While AWS is slow, whatever else Core does on its threads waits for it. | `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads` |
 | M-TOL20-01 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | GitHub's server refuses every call that names a repository. | `test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks` |
 | M-TOL20-02 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | Every older server is asked for its whole list before the first call of a tool. | `test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call` |
 | M-TOL20-03 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | Each further tool of a server has its whole list read again. | `test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks` |
 | M-TOL20-04 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | A server's list without end is read, page after page, into the process of everybody. | `test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway` |
 | M-TOL20-05 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | A Run asks a server for pages as long as it has some. | `test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway` |
 | M-TOL20-06 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | A server that takes its time for each page holds a Run for a hundred times as long. | `test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway` |
+| M-TOL20-07 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | Tools that the MCP SDK drops, because their marks are wrong, are read without a bound. | `test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway` |
 | M-TOL06-01 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The log holds the words of every web search. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-02 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | The HTTP library writes the whole address of each search, with its words, into the log. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
 | M-TOL06-03 | INV-TOL-06 | `apps/core/src/api/entities_api/orchestration/mixins/web_search_mixin.py` | A search that fails stands in the log with its words. | `test_no_log_line_of_a_run_says_what_it_searched_for_or_which_page_it_opened` |
@@ -361,3 +371,8 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL07-08 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py` | Core keeps an entry for every session that has ended. | `test_a_session_with_a_server_ends_with_the_run_that_opened_it` |
 | M-TOL07-09 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py` | The end of a session drops the entry of the one that took its place, which then never ends. | `test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while` |
 | M-TOL07-10 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py` | A database that is away for a moment as a Run ends makes the end of the Run fail. | `test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions` |
+| M-TOL07-11 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py` | An MCP server that breaks off during a call cancels the whole Run. | `test_a_server_that_fails_during_a_call_does_not_end_the_run[ordinary]` |
+| M-TOL07-12 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py` | The Run waits for ever for the call whose connection broke. | `test_a_server_that_fails_fails_its_calls_and_not_the_next[refuses]` |
+| M-TOL07-13 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py` | What broke the connection is lost, and the Run is cancelled in its place. | `test_a_server_that_fails_fails_its_calls_and_not_the_next[refuses]` |
+| M-TOL07-14 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py` | The model reads that an ExceptionGroup failed, which says nothing. | `test_a_server_that_fails_fails_its_calls_and_not_the_next[refuses]` |
+| M-TOL07-15 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | Once a server was started again, every later call of the Run fails. | `test_a_server_that_fails_fails_its_calls_and_not_the_next[restarted]` |

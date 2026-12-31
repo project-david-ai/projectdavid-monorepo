@@ -10,7 +10,8 @@ outcomes and limits of a web read, the retrieval budgets of a research tree and 
 registration. What the code did not keep then is closed since ([tasks.md](tasks.md), Phase 13). Extended on
 2026-12-29 with a second search provider (FR-021), compared with `dev` at 4607329a on 2026-12-30, and extended
 the same day with an owner's own AWS account behind AWS's MCP server (User Story 7, FR-022) and with what a
-server's version of the protocol asks of a call (FR-023).
+server's version of the protocol asks of a call (FR-023), and on 2026-12-31 with what a Run does when a server
+fails (FR-008).
 
 **Input**: The Tool integration bounded context of the platform baseline
 ([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
@@ -140,6 +141,10 @@ being erased (GAP-120 was medium; closed 2026-12-23).
 10. **Given** a server that speaks MCP 2026-07-28 or later and whose tool marks an argument, as GitHub's marks the
     repository's owner, **When** a Run calls the tool, **Then** the call repeats that argument in its header and
     the server answers it (INV-TOL-20; GAP-256, closed).
+11. **Given** a Run in a session with a server, **When** the server refuses a call, does not answer it in time, goes
+    away in the middle of it or was started again and no longer knows the session, **Then** the model reads what
+    went wrong, the Run goes on, and its next call of that server opens a new session (INV-TOL-07; GAP-270,
+    closed).
 
 ---
 
@@ -256,21 +261,24 @@ agent that reads the account, or a model that changes something in it.
 1. **Given** a deployment whose operator named the AWS identity that Core runs with, **When** the owner of a
    registration of `https://aws-mcp.<region>.api.aws/mcp` asks for its `aws-role`, **Then** they get that
    identity, their external ID and the trust policy that their role needs. Where the operator named none, or
-   AWS says that Core runs as somebody else, they are told that this deployment connects no AWS accounts
-   (INV-TOL-18).
+   AWS says that Core runs as somebody else, they are told that this deployment connects no AWS accounts; where
+   AWS cannot be asked at that moment, they are told that instead (INV-TOL-18).
 2. **Given** a role with that trust policy in the owner's account, **When** they put its ARN there, **Then**
-   Core keeps it, encrypted, once AWS has let Core take it with the owner's external ID and has refused a longer
-   one. Another tenant's role, a role that asks for no external ID, one that does not exist and a name that is
-   not a role's are refused, each with a code and a fixed text (INV-TOL-18).
+   Core keeps it, encrypted, once AWS has let Core take it with the owner's external ID and has refused it for
+   two others: a longer one, and one that is made like the owner's. Another tenant's role, a role that asks for no
+   external ID or for a pattern that others fit too, one that does not exist and a name that is not a role's are
+   refused, each with a code and a fixed text (INV-TOL-18).
 3. **Given** a registration with a role, **When** its tools are looked up, attached or called, **Then** every
    request to the server is signed with a session of the role, which can only read, whatever the role allows
    (INV-TOL-19).
 4. **Given** an open connection, **When** the owner takes the role back, replaces it or deletes the
-   registration, **Then** the role is gone from the store, and the connection stops using it within ten minutes
-   (INV-TOL-18, INV-TOL-19).
+   registration, **Then** the role is gone from the store, and within ten minutes the connection stops using it: it
+   goes on with the role that took its place, or the model reads that the role was taken back (INV-TOL-18,
+   INV-TOL-19).
 5. **Given** a role that was deleted in AWS, or a sign-in service of AWS's that does not answer, **When** the
    tools are looked up or called, **Then** no request is sent to the server, and the owner or the model reads
-   which of the two it was, without the account or the role (INV-TOL-19).
+   which of the two it was, without the account or the role. A connection whose session has not ended goes on with
+   it while the sign-in service does not answer, until a minute before its end (INV-TOL-19).
 
 ---
 
@@ -349,8 +357,10 @@ agent that reads the account, or a model that changes something in it.
   2026-12-23, when GAP-118 was closed).
 - **FR-008** (sessions with MCP servers): The session that a Run opened with an MCP server MUST end with the Run,
   however the Run ended, and MUST hold up neither the Run nor the erasure of its account. A Run that waits for
-  its caller MUST keep it, for an hour without a call at most. Invariant: INV-TOL-07 (since 2026-12-23, when
-  GAP-120 was closed).
+  its caller MUST keep it, for an hour without a call at most. A connection that breaks, or a session that its
+  server no longer knows, MUST fail the calls that it has and not the Run: the model MUST be told what went wrong,
+  and the Run's next call MUST open a new session. Invariant: INV-TOL-07 (since 2026-12-23, when GAP-120 was
+  closed; what a failing server costs since 2026-12-31, when GAP-270 was closed).
 - **FR-009** (billing is the operator's and off by default, from dev at e0e16e4): Core MUST meter a
   platform tool only when `PLATFORM_TOOL_BILLING_TRANSPORT_ENABLED=true`. The billing service's URL MUST
   be HTTPS (HTTP only with `PLATFORM_TOOL_BILLING_ALLOW_DEV_HTTP=true`), its secret a file of 64 hex
@@ -432,17 +442,19 @@ agent that reads the account, or a model that changes something in it.
   server (`https://aws-mcp.<region>.api.aws/mcp`) MUST be able to see, set and take back a role of their own AWS
   account for it: `GET`, `PUT` and `DELETE /v1/mcp/servers/{id}/aws-role`. Core MUST keep the role's name,
   encrypted, and no key of the account; it MUST keep only a role that AWS gives it for the owner's external ID
-  and refuses it for another; it MUST take the role with no right but to read, for 15 minutes at a time, and sign
-  every request of the connection with it (AWS Signature Version 4); and without the role it MUST send nothing
-  and say why in one of its own texts. Every other registration MUST stay as it is. Invariants: INV-TOL-18,
+  and refuses it for one that only begins like it and for one that is made like it; it MUST take the role with no
+  right but to read, for 15 minutes at a time, and sign every request of the connection with it (AWS Signature
+  Version 4); and without the role it MUST send nothing and say why in one of its own texts. A role that was
+  replaced or taken back MUST count from the next session on, also in a Run that is going on. Asking AWS MUST hold up
+  nothing but the calls that wait for the role. Every other registration MUST stay as it is. Invariants: INV-TOL-18,
   INV-TOL-19.
 - **FR-023** (what the protocol asks of a call, 2026-12-30): Core MUST call a tool as the version of MCP asks that
   the server speaks. From 2026-07-28 on that means the headers `Mcp-Param-*`, which repeat the arguments that the
   tool's schema marks (`x-mcp-header`); so on such a connection Core MUST read the server's list until it has the
   tool, once and before its first call. That reading MUST end after 100 pages, at the size that a list may have
-  (`MCP_MAX_TOOL_LIST_BYTES`) and with the registration's time limit for all pages together. A tool that was not
-  found MUST be called all the same, so that the server answers for it, and a server of an older version MUST NOT
-  be asked for anything before the call. Invariant: INV-TOL-20.
+  (`MCP_MAX_TOOL_LIST_BYTES`, counted as it is read) and with the registration's time limit for all pages together. A
+  tool that was not found MUST be called all the same, so that the server answers for it, and a server of an older
+  version MUST NOT be asked for anything before the call. Invariant: INV-TOL-20.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -464,8 +476,8 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 21 invariants of this context (20 aggregate, 1 process) are proved by at least one test
-  (61 test functions); checked by `test_registry.py`.
-- **SC-002**: All 120 required tooling mutants are killed; checked by
+  (65 test functions); checked by `test_registry.py`.
+- **SC-002**: All 134 required tooling mutants are killed; checked by
   `python mutation/run_kill_list.py --context tooling`.
 - **SC-003**: After remediation, GAP-04 (critical) is closed and detected by its strict expected
   failure turning into an unexpected pass, and the web reader has its own required mutants.

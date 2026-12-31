@@ -1034,3 +1034,11 @@ asked for them next. T213 is one of them.
 and enforced; INV-ARC-12 and INV-RUN-08 are restated; GAP-175 and GAP-257 to GAP-259 are registered and closed; T213 is
 done; T221 stays open. The counts are 330 invariants in 19 contexts, 4060 invariant test cases, 5470 without the mutants
 (229 of them on MySQL), 9436 collected, 3966 mutants (48 of them on MySQL) and 231 gaps (3 open, 228 closed).
+
+**Checkpoint (2026-12-31, the work of Phases 71 to 74 read with a fresh context)**: another model read it before its
+release, and every finding that could be repeated is repaired in the context that it belongs to, whose `tasks.md` has the
+task: 009 T051 (GAP-270, high, in the released Core too), T052 and T053, 005 T121, and 012 T041 and T042. GAP-270 is
+registered and closed; INV-TOL-07, INV-TOL-18 to INV-TOL-20, INV-RUN-23, INV-SDK-04 and INV-SDK-05 are restated; no rule is
+new, and the constitution stays as it is. The counts are 330 invariants in 19 contexts, 4082 invariant test cases, 5500
+without the mutants (229 of them on MySQL), 9491 collected, 3991 mutants (48 of them on MySQL) and 232 gaps (3 open, 229
+closed).
