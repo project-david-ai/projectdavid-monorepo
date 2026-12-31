@@ -480,8 +480,9 @@ def test_a_request_is_repeated_with_its_query_and_body(db, make, ask, monkeypatc
         return {"deleted": True}
 
     app = importlib.import_module("src.api.entities_api.app").app
+    monkeypatch.setattr(app.router, "routes", list(app.router.routes))  # no other test meets it
     app.add_api_route("/v1/later", handler, methods=["DELETE"])
-    monkeypatch.setattr(app.router, "routes", app.router.routes[-1:] + app.router.routes[:-1])
+    app.router.routes.insert(0, app.router.routes.pop())
     owner = make.user()
     note(owner.id, "/v1/later?file_path=a%2Fb.txt", '{"tools": ["f"]}')
     status, said = _replay()
