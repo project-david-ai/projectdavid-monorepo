@@ -6156,9 +6156,9 @@ gaps:
     encoded_by: []
     resolution: >-
       Closed 2026-12-31: the deletion of a thread empties its Runs that have ended and those that
-      worked for them; an hourly pass finds the others, and those of the time before. What a Run was
-      stays: ids, model, status, times, counts and the names of the tools. An open evidence hold keeps
-      all of it.
+      worked for them; an hourly pass finds the others, those of the time before, and what was still
+      written after the conversation went. What a Run was stays: ids, model, status, times, counts and
+      the names of the tools. An open evidence hold keeps all of it.
     regression_tests:
       - test_evidence_retention.py::test_a_deleted_conversation_leaves_its_runs_without_its_content
       - test_evidence_retention.py::test_a_workers_run_keeps_its_content_while_the_conversation_is_there
@@ -6166,6 +6166,9 @@ gaps:
       - test_evidence_retention.py::test_the_hourly_pass_empties_what_was_still_at_work
       - test_evidence_retention.py::test_a_run_that_never_told_its_end_is_emptied_a_day_after_its_last_sign
       - test_evidence_retention.py::test_a_hold_keeps_what_a_deleted_conversation_left
+      - test_evidence_retention.py::test_what_is_written_after_a_conversation_went_goes_within_the_hour
+      - test_evidence_retention.py::test_a_message_that_was_saved_as_its_thread_went_goes_too
+      - test_evidence_retention.py::test_an_end_of_the_program_leaves_no_thread_of_a_worker_behind
   - id: GAP-261
     severity: medium
     status: closed
@@ -6190,8 +6193,8 @@ gaps:
       Closed 2026-12-31: an hourly program deletes ledgers, Runs whose conversation is gone, audit
       records and months of anchors that are older than 365 days, and says beforehand what would go; a
       command places, lists and releases holds, which it honours; the platform's compose file keeps the
-      anchors in a volume, a file a month, and the verifier tells an epoch that went after its period
-      from one that went before.
+      anchors in a volume, a file a month; and an anchor says when its epoch was last alive, so that the
+      verifier tells an epoch that went after its period from one that went before.
     regression_tests:
       - test_evidence_retention.py::test_a_ledger_goes_as_a_whole_once_all_of_it_is_older_than_a_year
       - test_evidence_retention.py::test_what_one_part_of_a_ledger_still_needs_keeps_all_of_it
@@ -6201,6 +6204,8 @@ gaps:
       - test_evidence_retention.py::test_the_anchors_go_after_the_ledgers_that_they_prove
       - test_evidence_retention.py::test_an_operator_holds_a_run_and_lets_it_go
       - test_evidence_retention.py::test_the_evidence_purge_starts_with_the_api_and_outlives_a_failed_pass
+      - test_evidence_retention.py::test_a_run_that_never_told_its_end_stays_with_its_conversation
+      - test_evidence_retention.py::test_a_ledger_that_went_after_its_year_is_not_reported_as_missing
   - id: GAP-262
     severity: medium
     status: closed
@@ -6220,14 +6225,17 @@ gaps:
     resolution: >-
       Closed 2026-12-31: each deletion through the API, by an agent for its user and of an account is noted
       in the file storage before it is answered, for as long as backups are kept; one command repeats those
-      since the backup, accounts first, through the same routes and as the account that asked, and says what
-      still waits. The operator guide says in which order to restore.
+      since the backup, accounts first, through the same routes and as the account that asked or the owner
+      whom the path names, and says what still waits. The operator guide says in which order to restore.
     regression_tests:
       - test_deletion_journal.py::test_a_deletion_is_noted_before_it_is_answered_without_its_account_or_content
       - test_deletion_journal.py::test_after_a_restore_what_was_deleted_since_the_backup_goes_again_and_nothing_else
       - test_deletion_journal.py::test_an_erased_account_is_erased_again_after_a_restore
       - test_deletion_journal.py::test_what_an_agent_forgets_for_its_user_is_noted_like_the_owners_own_deletion
       - test_deletion_journal.py::test_an_entry_goes_when_no_kept_backup_needs_it
+      - test_deletion_journal.py::test_every_route_that_deletes_is_noted_or_known_to_need_no_note
+      - test_deletion_journal.py::test_what_the_backup_does_not_know_an_administrator_of_is_repeated_as_its_owner
+      - test_deletion_journal.py::test_a_deletion_that_stands_is_noted_although_its_answer_is_an_error
   - id: GAP-263
     severity: medium
     status: closed
@@ -6247,10 +6255,12 @@ gaps:
     encoded_by: []
     resolution: >-
       Closed 2026-12-31: an administrator closes the access of an account, which turns off the keys that
-      its owner holds and cancels its Runs, and opens it with the keys that closing had named. Nothing that
-      the account owns changes. An administrator's account and one under erasure are refused.
+      its owner holds and cancels its Runs, and opens it with the keys that closing had named, but for those
+      that ended meanwhile: a revoked key has expired since then. Nothing that the account owns changes. An
+      administrator's account and one under erasure are refused.
     regression_tests:
       - test_iam.py::test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back
+      - test_iam.py::test_a_key_that_ends_while_the_access_is_closed_does_not_come_back
       - test_iam.py::test_only_an_administrator_closes_and_opens_and_never_an_administrators_account
       - test_iam.py::test_an_account_that_is_deleted_or_unknown_is_told_from_one_that_exists
   - id: GAP-264
@@ -6271,11 +6281,12 @@ gaps:
       Let the deployment limit the logs of its host by their age, and the shipped stacks their traces.
     encoded_by: []
     resolution: >-
-      Closed 2026-12-31: the deployment puts the three limits in place after a release that is live, and the
-      tracing service of every shipped stack keeps a trace for three days, also in a stack that was
-      installed before.
+      Closed 2026-12-31: the deployment puts the three limits in place after a release that is live, tries
+      again with the next one what did not take effect, and says it; the tracing service of every shipped
+      stack keeps a trace for three days, also in a stack that was installed before.
     regression_tests:
       - test_log_retention.py::test_a_deployed_host_lets_go_of_a_log_after_thirty_days
+      - test_log_retention.py::test_a_limit_that_did_not_take_effect_is_said_and_tried_again
       - test_log_retention.py::test_every_deployment_that_is_live_looks_at_the_limits
       - test_log_retention.py::test_every_shipped_stack_forgets_a_trace_after_three_days
   - id: GAP-270

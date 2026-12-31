@@ -511,6 +511,9 @@ private part of it.
    it until the hold is released (FR-030; FR-015 of [006](../006-execution-ledger/spec.md)).
 5. **Given** a client that writes the mark of an emptied run into a run's metadata, **Then** 422, and a
    run that names another owner's run in its metadata decides nothing about that run (FR-030).
+6. **Given** a tool that was still at work as the conversation went, or a message that was being saved,
+   **When** it is written, **Then** the next pass takes it out again; **When** a client writes to such a
+   run, **Then** 409 (FR-030).
 
 ### Edge Cases
 
@@ -783,8 +786,11 @@ private part of it.
   at which the run was emptied, which its owner reads in the run's metadata and no client writes. It MUST
   happen when the owner deletes the thread, for each run that has ended; a run still at work, and one whose
   thread went another way, MUST be emptied by a pass that looks every hour, at the latest a day after the
-  run's last sign of life. A thread that only a killed engine left MUST go with it. An open evidence hold
-  MUST keep all of it. A run that cannot be emptied now MUST stop neither the deletion nor the other runs.
+  run's last sign of life. A thread that only a killed engine left MUST go with it, and before the run is
+  empty, since nothing leads to it afterwards. What the engine still writes into an emptied run, and a
+  message that is stored after its thread went, MUST go with the next pass; a client's write to such a run
+  MUST be refused (409). An open evidence hold MUST keep all of it, and MUST be looked for while nobody can
+  place one. A run that cannot be emptied now MUST stop neither the deletion nor the other runs.
   Invariant: INV-RUN-24 (GAP-260, closed 2026-12-31).
 
 ### Key Entities *(include if feature involves data)*

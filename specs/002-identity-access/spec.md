@@ -233,8 +233,8 @@ covers provisioning.
    `POST /v1/admin/users/{id}/access/close`, **Then** every key that its owner holds is refused from
    the next request on, its Runs that have not ended are cancelled, nothing that it owns changes, and
    the answer names the keys that this call turned off; **When** the administrator later sends that
-   list to `.../access/open`, **Then** exactly those keys work again, and one that the owner had
-   revoked before stays revoked (INV-IAM-18).
+   list to `.../access/open`, **Then** exactly those keys work again, and one that was revoked before or
+   meanwhile, or that has expired, stays off (INV-IAM-18).
 7. (since 2026-12-31) **Given** the account of an administrator, **Then** its access is not closed
    (409); **Given** an account under erasure or an unknown one, **Then** both routes refuse it, and
    `GET .../access` says which of the two it is (INV-IAM-18).
@@ -427,7 +427,8 @@ covers provisioning.
   protected key of a Portal MUST go on working: only the Portal holds it, which refuses the person itself
   and reads with it what the account still owes. Core keeps no record of the suspension: closing MUST
   answer which keys it turned off, and opening MUST turn on the named ones alone, of the keys that the
-  owner holds. The access of an administrator MUST NOT be closed, since the platform's services work with
+  owner holds, and none that was revoked or that expired meanwhile: revoking a key sets its expiry too. A
+  signed link to a file is no key and lasts its 24 hours. The access of an administrator MUST NOT be closed, since the platform's services work with
   such keys. What the account stores goes on being kept, and charged where storage is. Invariant:
   INV-IAM-18 (GAP-263, closed 2026-12-31).
 

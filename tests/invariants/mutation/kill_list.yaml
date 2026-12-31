@@ -2211,8 +2211,8 @@ mutants:
     invariant: INV-LED-05
     file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
     edits:
-      - find: "    if not isinstance(data, dict) or set(data) != _ANCHOR_KEYS:"
-        replace: "    if not isinstance(data, dict):"
+      - find: "    if set(data) != _ANCHOR_KEYS[data[\"v\"]]:"
+        replace: "    if False:"
     tests: [test_execution_ledger.py::test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused]
     rationale: An anchor with missing or extra fields is read as if it were whole.
 

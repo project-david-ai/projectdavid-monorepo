@@ -82,24 +82,26 @@ caller selects apply over dry run.
 `execution_ledger_integrity.py` (no new table, nothing is written to the database):
 
 - **Anchor**: `epoch_id`, `event_count`, `head_digest` (the digest of the last event) and
-  `anchored_at`, written as one line `LEDGER_ANCHOR {json}` (version 1, keys sorted). It carries no
-  owner, run, assistant or payload. `anchor_epoch_heads` publishes the head of every epoch whose
+  `anchored_at`, with `last_seen_at`, the epoch's last sign of life by then, written as one line
+  `LEDGER_ANCHOR {json}` (version 2, keys sorted; one of version 1, which has no `last_seen_at`, is
+  read as before). It carries no owner, run, assistant or payload. `anchor_epoch_heads` publishes the head of every epoch whose
   `last_seen_at` is at or after a start time (or of every epoch that holds events), in batches.
 - **Cycle**: `LedgerAnchorer.run_once` reads from the start of the last successful cycle less an
   overlap (default 600 s; the first cycle of a process reaches back 86,400 s). A failed
   publication leaves the window where it was. The daemon runs a cycle every 300 s by default
   (`LEDGER_ANCHOR_INTERVAL_SECONDS`).
-- **Sinks**: `log` (default, the `execution_ledger.anchor` logger of the process),
-  `file:<path>` (appended, flushed and synced) or `dir:<path>` (the same, a file a month:
-  `ledger-anchors-2027-01.log`); any other setting stops the daemon. The platform's compose file sets
-  `dir:/app/ledger_anchors`, a volume.
+- **Sinks**: `dir:<path>` (a file a month: `ledger-anchors-2027-01.log`), `file:<path>` (both
+  appended, flushed and synced) or `log` (the `execution_ledger.anchor` logger of the process); any
+  other setting stops the daemon. Without one the anchors go to `/app/ledger_anchors`, where the
+  platform's compose file mounts a volume, and to the log where nothing is mounted there. The setting is
+  not in that file: an earlier API would stop at a kind of sink that it does not know.
 - **Verifier**: `verify_epoch_chain` recomputes each digest from the stored columns
   (`EVENT_RECORD_FIELDS`) and checks each link, then checks every anchor of the epoch: the event
   at the anchored position must carry the anchored digest, and the epoch must not hold fewer
   events. Problems are `bad_digest`, `bad_link`, `anchor_mismatch`, `anchor_ahead` and
   `epoch_missing`. Without anchors it finds an edited event or one removed from the middle; a
   chain rewritten consistently, or one that lost its newest events, shows only against an anchor. An
-  epoch that is gone and whose anchors are all older than the period is `expired`, not a problem.
+  epoch that is gone and that no anchor saw alive since the period began is `expired`, not a problem.
 
 ## Lineage reads (PI-07)
 

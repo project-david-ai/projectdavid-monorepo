@@ -319,14 +319,16 @@ invariants:
       holds stops working and its Runs that have not ended are cancelled, while nothing that it
       owns changes and the protected key of its Portal, which reads what the account still owes,
       goes on. The answer names the keys, and opening the account makes exactly those that the
-      administrator names among its owner's work again. The account of an administrator is not
-      closed, and one that is being deleted is neither closed nor opened.
+      administrator names among its owner's work again, but none that was revoked or that expired
+      meanwhile. The account of an administrator is not closed, and one that is being deleted is
+      neither closed nor opened.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/account_access.py::suspend
       - apps/core/src/api/entities_api/services/account_access.py::reopen
       - apps/core/src/api/entities_api/services/account_access.py::look
       - apps/core/src/api/entities_api/services/account_erasure.py::cancel_runs
+      - apps/core/src/api/entities_api/services/api_key_service.py::revoke_key
       - apps/core/src/api/entities_api/routers/admin_router.py::_administrator
   - id: INV-IAM-16
     kind: aggregate
@@ -1170,17 +1172,21 @@ invariants:
       model, status, times, counts and the names of the tools that were called. A Run that is still
       at work is emptied once it has ended, or a day after its last sign of life, by an hourly pass
       that finds the Runs of every conversation that is gone, however it went. The thread of a
-      worker or an explorer that a killed engine left behind goes too. Their Runs keep what they
-      hold while the conversation that they worked for is there, and an open evidence hold keeps
-      all of it. The Run's metadata says when it was emptied, and no client writes that.
+      worker or an explorer that a killed engine left behind goes too. What the engine still writes
+      afterwards, a tool's answer, an error or a message that was being saved, goes with the next
+      pass, and a client writes nothing more into such a Run. The Runs of workers and explorers keep
+      what they hold while the conversation that they worked for is there, and an open evidence hold
+      keeps all of it. The Run's metadata says when it was emptied, and no client writes that.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/conversation_cleanup.py::forget_conversation
       - apps/core/src/api/entities_api/services/conversation_cleanup.py::forget_deleted_conversations
       - apps/core/src/api/entities_api/services/conversation_cleanup.py::_forget
       - apps/core/src/api/entities_api/services/conversation_cleanup.py::_empty
+      - apps/core/src/api/entities_api/services/conversation_cleanup.py::remove_stray_messages
       - apps/core/src/api/entities_api/services/threads_service.py::delete_thread
       - apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata
+      - apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_deleted_conversation
       - apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_deleted_conversations
   - id: INV-LED-01
     kind: aggregate
@@ -1223,9 +1229,10 @@ invariants:
     rule: >-
       Events of an epoch form a hash chain: each record digest covers the event and its
       predecessor's digest, so any alteration is detectable against a trusted anchor. The
-      product publishes the head of every active chain outside the database, in a stack that the
-      repository ships into a volume that outlives the container, and ships a verifier that
-      recomputes a chain and compares it with the anchors it collected.
+      product publishes the head of every active chain outside the database, with the time at which
+      its epoch was last alive, in a stack that the repository ships into a volume that outlives the
+      container, and ships a verifier that recomputes a chain and compares it with the anchors it
+      collected.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event
@@ -1276,10 +1283,11 @@ invariants:
       period, and after the threads and the Assistants that only it can find. A Run whose
       conversation is gone goes with its Actions once the ledger has let go of it, a worker's before
       the one that it worked for; an audit record goes by its own date; the anchors kept a file a
-      month go after the ledgers that they could still prove. Age decides, never a status, and one
-      that cannot go stops no other. An open hold on a Run keeps all of that for the Run and
-      everything it delegated, until a person releases it. The verifier counts an epoch that is gone
-      as expired only where its last anchor is older than the period.
+      month go after the ledgers that they could still prove. Age decides, never a status: a Run
+      that never told its end stays with its conversation as any other does, and one that cannot go
+      stops no other. An open hold on a Run keeps all of that for the Run and everything it
+      delegated, until a person releases it. The verifier counts an epoch that is gone as expired
+      only where its last anchor says that it was last alive longer ago than the period.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/evidence_retention.py::expire_evidence
@@ -1290,6 +1298,8 @@ invariants:
       - apps/core/src/api/entities_api/services/execution_ledger_service.py::release_retention_hold
       - apps/core/src/api/entities_api/services/execution_ledger_integrity.py::verify_epoch_chain
       - apps/core/src/api/entities_api/daemons/purge_expired_evidence.py
+      - apps/core/src/api/entities_api/daemons/purge_expired_runs.py::_batch_delete_runs
+      - apps/core/src/api/entities_api/services/research_cleanup.py::temporary_assistants
       - apps/core/src/api/entities_api/daemons/evidence_holds.py
       - apps/core/docker/api/supervisord.conf
   - id: PI-05
@@ -6503,20 +6513,26 @@ invariants:
     context: platform
     rule: >-
       What was deleted stays deleted when a backup of the database is restored. Each deletion
-      through the API, each note that an agent deletes for its user and each account erasure is
-      noted in the file storage before it is answered: the time, a hash of the account and the
-      request's path, query and body, never the account's id and never the content. One command
+      through the API that a restore would undo, each note that an agent deletes for its user and
+      each account erasure is noted in the file storage before it is answered, also where the answer
+      is an error although the deletion stands: the time, a hash of the account that asked and of
+      the one that the path names, and the request's method, path, query and body, never an
+      account's id and never the content. What stands outside the database stays deleted by itself
+      and is not noted: asked for again, its deletion would take what was made since. One command
       repeats what was deleted since the moment at which the backup was begun: the erased accounts
-      first, then every other deletion as the account that asked for it and through the same route;
-      it says what still waits and what it cannot know. An entry goes after 35 days, or after the
-      longer time that the operator keeps backups. A storage that fails refuses no deletion: the
-      missing entry is logged as an error.
+      first, then every other deletion once, as the account that asked for it and through the same
+      route, or as the owner whom the path names where the backup does not know who asked or their
+      rights. It says what still waits, which entry it cannot read and what it cannot know. An entry
+      goes after 35 days, or after the longer time that the operator keeps backups. A storage that
+      fails refuses no deletion: the missing entry is logged as an error.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/deletion_journal.py::DeletionJournalMiddleware
       - apps/core/src/api/entities_api/services/deletion_journal.py::note
+      - apps/core/src/api/entities_api/services/deletion_journal.py::stands
       - apps/core/src/api/entities_api/services/deletion_journal.py::forget_old
       - apps/core/src/api/entities_api/daemons/replay_deletions.py::main
+      - apps/core/src/api/entities_api/daemons/replay_deletions.py::_ask
       - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
       - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
       - apps/core/src/api/entities_api/services/agent_memory.py::delete_note
@@ -6527,13 +6543,19 @@ invariants:
     rule: >-
       A log lasts 30 days and a trace three. A host that the release workflow deploys to keeps no
       line for longer: what a container writes is rotated every week and goes with the third file
-      after it, the journal keeps 30 days, and a rotated file of the system goes once its first line
-      could be that old. The deployment itself sets these limits after each release that is live,
-      leaves alone one that is there, and says which one it could not set, which fails no release.
-      The tracing service of every stack that the repository ships forgets a trace after three days.
+      after it, the journal keeps 30 days, and a rotated file of the system, or the second one that
+      Docker keeps of a container, goes once its first line could be that old. What the host notes
+      of itself, its packages and who signed in to it, stays with the system's own rotation. The
+      deployment sets these limits after each release that is live, each by itself: it leaves alone
+      one that is there and takes back one that its program did not take, so that the next release
+      tries it again. It says that, and any other rule of the host for the same logs, and neither
+      fails the release. The tracing service of every stack that the repository ships forgets a
+      trace after three days.
     status: enforced
     code:
       - tools/deploy/core-production.py::limit_logs
+      - tools/deploy/core-production.py::put_limit
+      - tools/deploy/core-production.py::require_one_rotation
       - tools/deploy/core-production.py::deploy
       - packages/platform/docker-compose.yml
       - apps/core/src/api/entities_api/cli/generate_docker_compose.py

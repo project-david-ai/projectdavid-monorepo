@@ -194,9 +194,12 @@ go in the middle of a case.
 5. **Given** audit records and the monthly files of anchors, **When** they are older than the period,
    **Then** the records go by their own date and a file goes only once every ledger that it could
    still prove is gone (INV-LED-09).
-6. **Given** an epoch that is gone, **When** its last anchor is older than the period, **Then** the
-   verifier counts it as expired; **When** it is younger, **Then** it reports `epoch_missing`
-   (INV-LED-09).
+6. **Given** an epoch that is gone, **When** its last anchor says that it was last alive longer ago
+   than the period, **Then** the verifier counts it as expired; **When** it was alive since, **Then** it
+   reports `epoch_missing` (INV-LED-09).
+7. **Given** a Run that never told its end, **When** its ledger goes after a year, **Then** the Run
+   stays with its conversation, although the program for Runs that never started finds no ledger that
+   protects it (INV-LED-09).
 
 ### Edge Cases
 
@@ -268,10 +271,12 @@ go in the middle of a case.
 - **FR-011** (anchors): The product MUST publish, for every epoch that was active in a window,
   the number of events of its chain and the digest of the last one to a sink outside the
   database (the log of the process, a file that is appended and synced, or a directory with a file a
-  month), at an interval an operator can set. An anchor MUST hold an epoch id, a count, a digest and
-  a time and nothing about the work; a failed publication MUST leave its window open; an unknown sink
-  MUST stop the daemon. The compose file of the platform MUST keep the anchors in a volume of their
-  own, since a container's log goes long before the evidence. Invariant: INV-LED-05.
+  month), at an interval an operator can set. An anchor MUST hold an epoch id, a count, a digest, its
+  own time and the time at which the epoch was last alive, and nothing about the work; a failed
+  publication MUST leave its window open; an unknown sink MUST stop the daemon. The compose file of the
+  platform MUST keep the anchors in a volume of their own, since a container's log goes long before the
+  evidence; where that volume is mounted and no sink is named, the anchors MUST go there. An anchor of an
+  earlier version MUST stay readable. Invariant: INV-LED-05.
 - **FR-012** (verifier): The product MUST ship a read-only verifier that recomputes every chain
   from the stored rows and names the event that was edited or removed, and that, given collected
   anchors, reports a chain rewritten consistently, a chain that lost its newest events and an
@@ -302,7 +307,7 @@ go in the middle of a case.
   and model snapshots.
 - **ExecutionEvent** (append-only): typed, class-retained evidence with a digest chain.
 - **LedgerAnchor** (published, never stored): the head of one epoch's chain at one moment: epoch
-  id, event count, last digest and time.
+  id, event count, last digest, the time, and when the epoch was last alive.
 - **RunDelegation** (aggregate root): parent epoch, child epoch, parent action, initiating actor.
 - **EvidenceRetentionHold** (aggregate root): keeps a root run's evidence past its period, for a named
   case, until a person releases it.
@@ -328,7 +333,7 @@ Full model: [data-model.md](data-model.md).
 - **SC-005**: GAP-261 is closed (2026-12-31): nothing of a Run's evidence is older than 365 days and the hour
   until the next pass, unless a person holds it, and every shipped stack keeps the anchors as long; proved by
   `test_evidence_retention.py`, `test_log_retention.py` and `test_mysql_meetings.py`, and guarded by M-LED-37 to
-  M-LED-77.
+  M-LED-85.
 
 ## Assumptions
 

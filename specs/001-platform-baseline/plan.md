@@ -740,20 +740,21 @@ previous image is the rollback.
 
 ### The ledger's anchors and the traces (T234, T238; INV-LED-05, INV-ARC-15)
 
-1. **The change.** Give the `api` service `LEDGER_ANCHOR_SINK=dir:/app/ledger_anchors` and the volume
-   `ledger_anchors:/app/ledger_anchors`, and name `ledger_anchors` under the file's `volumes`. Set it only with an
-   image of a release after Core 1.97.1: an earlier one stops its anchor program at a sink that it does not know.
-   Where the stack runs Jaeger, give it `SPAN_STORAGE_TYPE=badger` and `BADGER_SPAN_STORE_TTL=72h`. Recreate the two.
+1. **The change.** Give the `api` service the volume `ledger_anchors:/app/ledger_anchors`, and name
+   `ledger_anchors` under the file's `volumes`. No setting is needed: an API of a release after Core 1.97.1 keeps
+   the anchors there where it is mounted, and an earlier one goes on writing them into its log. Where the stack
+   runs Jaeger, give it `SPAN_STORAGE_TYPE=badger` and `BADGER_SPAN_STORE_TTL=72h`. Recreate the two.
 2. **Read-only checks.** `docker exec <api> ls /app/ledger_anchors` names this month's file within five minutes of
    an agent's Run, and `docker logs <api> 2>&1 | grep 'Older than 365 days'` shows the hourly pass.
    `docker exec <api> python -m src.api.entities_api.daemons.verify_execution_ledger --anchors /app/ledger_anchors`
    ends with status 0. To see what the pass would delete, run it with `DRY_RUN=true` and `--once`.
-3. **Rollback.** Remove the settings and recreate the services; the volume keeps what it holds. What the pass has
+3. **Rollback.** Remove the volume's line and Jaeger's settings and recreate the services; the volume keeps what it holds. What the pass has
    deleted does not come back, so place holds (`evidence_holds`) before the first release that runs it.
 4. **Logs.** A host that the release workflow deploys to gets its limits from the deployment's own program once a
    new copy of `tools/deploy/core-production.py` is installed there: `journalctl --disk-usage` and
    `ls -l /etc/logrotate.d/projectdavid-containers /etc/cron.daily/projectdavid-logs` show them. Log files that
-   are older by then go with their next rotations. Any other host needs limits of its own.
+   are older by then go with their next rotations. A line of the deployment that begins with `The limits of the
+   logs are not all in place` names what a person has to look at. Any other host needs limits of its own.
 5. **Credentials to rotate.** None.
 
 ## Project Structure

@@ -205,7 +205,13 @@ Which conversation a run belongs to: that of its own thread, or of the run that 
 engine names in the metadata of a research worker's (`root_run_id`) and an explorer's run. Only where the
 ledger or the explorer's mark confirms that the engine made the run is its thread taken for a worker's and
 deleted. A run is over when it has ended, or when its creation, its start, its claim and its attempts in
-the ledger are all older than a day. Each run is a transaction of its own that decides under the run's row.
+the ledger are all older than a day. Each run is a transaction of its own that decides under the run's row and
+under that of the run it worked for, where an evidence hold is written.
+
+The same pass empties a run again that got something after it (a tool's answer, the next call, the error it ended
+with); `conversation_deleted_at` keeps the first time. It deletes the messages whose thread is gone: one that was
+being saved as its thread went is stored after it, and no foreign key ties the two. A client's write to an emptied
+run answers 409.
 
 ## Purge (PI-12)
 

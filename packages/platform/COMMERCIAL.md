@@ -12,9 +12,9 @@ Everything below is about other commercial use, such as running Project David on
 
 ## When You Need a Commercial Licence
 
-You require a commercial licence if you are:
+For any use other than through the hosted service, you require a commercial licence if you are:
 
-- A for-profit organisation using Project David in any capacity other than through the hosted service
+- A for-profit organisation using Project David in any capacity
 - Deploying Project David as part of a commercial product or service
 - Using Project David in an operational or production environment within a government or regulated industry context
 - Integrating Project David into internal tooling that supports revenue-generating activities

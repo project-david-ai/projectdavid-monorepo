@@ -35,7 +35,7 @@ before and after their write (INV-IAM-04). Provisioning reads the receipt itself
 | `prefix` | 8-character lookup prefix | lookup only; never proof of possession; a key begins `ea_`, a read-only one `ro_` |
 | `hashed_key` | bcrypt hash of the full secret | the only stored form of the secret (INV-IAM-01) |
 | `user_id` | owner | resolved by authentication (INV-IAM-02) |
-| `is_active`, `expires_at` | revocation and expiry | admission requires active and unexpired (INV-IAM-02); `expires_at` is now plus the lifetime in days that the request names (from 1 to 36500, else 422), or empty for a key that never expires |
+| `is_active`, `expires_at` | revocation and expiry | admission requires active and unexpired (INV-IAM-02); `expires_at` is now plus the lifetime in days that the request names (from 1 to 36500, else 422), or empty for a key that never expires. Revoking sets both: a key that is off and has not expired waits for the access of its account to be opened (INV-IAM-18) |
 | `is_protected` | platform service key | outside self-service management (INV-IAM-03); set only by the administrator route |
 | `key_name` (at most 100 characters), `created_at` | descriptive | |
 | `last_used_at` | published by the key routes | the last admitted request, written by the admission at most every five minutes, in a transaction of its own (T029); a refused request and a failed write leave it; revoking keeps it |
@@ -62,7 +62,7 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
 
 Closing and opening take the row of the account like the issue of a key and an erasure, so none of them
 passes another. An erasure of a closed account works as of any other. A thread, a file or a price of the
-account does not know that its access is closed.
+account does not know that its access is closed, and a signed link to a file, which is no key, lasts its 24 hours.
 
 ### AccountErasure (root, the receipt)
 

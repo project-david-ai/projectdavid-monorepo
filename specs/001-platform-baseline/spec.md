@@ -436,21 +436,27 @@ The platform CLI validates an offline license signed by Project David.
   coding Run at work is refused before it waits, not when the engine writes it. Invariant: INV-ARC-13
   ([tasks.md](tasks.md) T222).
 - **FR-033** (how long a log lasts): A host that the release workflow deploys to MUST keep no line of a log
-  for longer than 30 days, whether a container, the journal or the system wrote it. The deployment MUST set
-  these limits itself, after each release that is live; it MUST leave a limit alone that is there, and one
-  that it cannot set MUST be said and MUST NOT fail the release. The tracing service of a shipped stack MUST
+  for longer than 30 days, whether a container, the journal or the system wrote it; what the host notes of
+  itself, its packages and who signed in to it, is not among them. The deployment MUST set these limits
+  itself, after each release that is live, each by itself; it MUST leave a limit alone that is there. One
+  that did not take effect MUST be said, MUST be tried again by the next release and MUST NOT fail this one,
+  and so MUST another rule of the host for the same logs be said, which would win. The tracing service of a shipped stack MUST
   forget a trace after three days, also in a stack that was installed before. The anchors of the execution
   ledger are evidence and no log: they last as long as what they prove (INV-LED-05, INV-LED-09). A container's
   log in a stack that an operator runs is limited by that operator. Invariant: INV-ARC-15
   ([tasks.md](tasks.md) T238; the change for a compose file of one's own is in [plan.md](plan.md)).
 - **FR-034** (a restored backup): What was deleted MUST stay deleted when a backup of the database is
-  restored. Each deletion through the API, each note that an agent deletes for its user and each account
-  erasure MUST be noted in the file storage before it is answered, with its time, a hash of the account and
-  the request, and MUST NOT name the account or hold content. One command MUST repeat what was deleted since
-  the backup, accounts first, each through the route and as the account that did it, and MUST say what waits
-  and what it cannot know. An entry MUST last as long as routine backups are kept, and no longer. A storage
-  that fails MUST NOT refuse a deletion. Invariant: INV-ARC-14 ([tasks.md](tasks.md) T236; the operator's
-  guide is `apps/core/docs/restoring-a-backup.md`).
+  restored. Each deletion through the API that a restore would undo, each note that an agent deletes for its
+  user and each account erasure MUST be noted in the file storage before it is answered, with its time, a
+  hash of the account and the request, and MUST NOT name an account or hold content. It MUST be noted too
+  where the answer is an error although the deletion stands. What stands outside the database MUST NOT be
+  noted, since its repetition would take what was made since; a route that deletes is in one of the two lists
+  of `test_deletion_journal.py`. One command MUST repeat what was deleted since the backup, accounts first and
+  each deletion once, through the same route and as the account that did it, or as the owner whom the path
+  names where the backup does not know that account or its rights, and MUST say what waits, what it cannot
+  read and what it cannot know. An entry MUST last as long as routine backups are kept, and no longer. A
+  storage that fails MUST NOT refuse a deletion. The API of the training service is not covered. Invariant:
+  INV-ARC-14 ([tasks.md](tasks.md) T236; the operator's guide is `apps/core/docs/restoring-a-backup.md`).
 
 ### Key Entities *(include if feature involves data)*
 
