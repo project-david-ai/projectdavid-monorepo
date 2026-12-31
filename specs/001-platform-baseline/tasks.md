@@ -1058,6 +1058,6 @@ account is stopped.
 
 **Checkpoint (2026-12-31, how long information is kept)**: INV-RUN-24, INV-LED-09, INV-IAM-18, INV-ARC-14
 and INV-ARC-15 are added and enforced; INV-RUN-19, INV-LED-05 and INV-LED-06 are restated; GAP-260 to GAP-264 are registered
-and closed; T221 stays open. The counts are 335 invariants in 19 contexts, 4223 invariant test cases, 5685 without
-the mutants (247 of them on MySQL), 9853 collected, 4168 mutants (49 of them on MySQL) and 238 gaps (3
+and closed; T221 stays open. The counts are 335 invariants in 19 contexts, 4224 invariant test cases, 5686 without
+the mutants (247 of them on MySQL), 9854 collected, 4168 mutants (49 of them on MySQL) and 238 gaps (3
 open, 235 closed).

@@ -418,7 +418,7 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 19 contexts, 335 invariants, 4223 invariant test cases (9853 with the registry, harness and kill-list cases), 4168 mutants, 238 gaps (3 open, 235 closed)
+**Scale/Scope**: 19 contexts, 335 invariants, 4224 invariant test cases (9854 with the registry, harness and kill-list cases), 4168 mutants, 238 gaps (3 open, 235 closed)
 
 ## Constitution Check
 

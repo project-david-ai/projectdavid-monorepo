@@ -28,6 +28,7 @@ from projectdavid_orm import (
 from sqlalchemy import inspect
 from src.api.entities_api.daemons import purge_expired_evidence, replay_deletions
 from src.api.entities_api.services import (
+    account_access,
     agent_memory,
     coding_git,
     coding_workspaces,
@@ -271,6 +272,24 @@ def test_what_the_backup_does_not_know_an_administrator_of_is_repeated_as_its_ow
     assert _replay(since=datetime.now(timezone.utc) - timedelta(seconds=1))[0] == 0
     db.expire_all()
     assert db.query(ApiKey).filter_by(prefix=kept).one().is_active
+
+
+@pytest.mark.invariant("INV-ARC-14")
+def test_a_key_revoked_since_the_backup_stays_off_when_its_closed_account_opens(
+    db, make, ask
+):
+    """The backup is from while the access was closed: every key is off there, revoked or not."""
+    owner = make.user()
+    (_, revoked), (_, kept) = _key(db, owner), _key(db, owner)
+    assert account_access.suspend(owner.id)["keys"] == [revoked, kept]
+    copy = _copy(db.query(ApiKey).filter_by(prefix=revoked).one())
+    path = f"/v1/users/{owner.id}/apikeys/{revoked}"
+    assert ask(owner.id, "DELETE", path).status_code == 204
+    db.query(ApiKey).filter_by(prefix=revoked).delete()
+    _restore(db, copy)
+
+    assert _replay()[0] == 0
+    assert account_access.reopen(owner.id, [revoked, kept])["keys"] == [kept]
 
 
 @pytest.mark.invariant("INV-ARC-14")

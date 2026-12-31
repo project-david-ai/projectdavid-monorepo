@@ -4898,12 +4898,12 @@ tracing service of the shipped stack kept every trace in its memory until it was
 
 ## What was verified and what was not
 
-- **Verified offline** (2026-12-31): 5534 invariant test cases against the real production code (330
+- **Verified offline** (2026-12-31): 5686 invariant test cases against the real production code (335
   invariants, 19 contexts), registry checks for catalogue, markers, kill list, closed gaps and rendered
-  contracts, and 205 of the 4010 required mutants, all killed: those of the code and the tests that the
-  last changes touched, after 532 on the day before; the nightly run plays the whole list. 229 of the cases and 48 of
-  the mutants need a MySQL server on the same machine. On 4 cores the 5305 cases that need none took 15
-  minutes in three parts beside each other, with other checks beside them, and the 229 on MySQL 8 minutes
+  contracts, and 577 of the 4168 required mutants, all killed: those of every file and test that this change
+  touches, after 205 for the change before it; the nightly run plays the whole list. 247 of the cases and 49 of
+  the mutants need a MySQL server on the same machine. On 4 cores the 5439 cases that need none took 19
+  minutes in three parts beside each other, with other checks beside them, and the 247 on MySQL 21 minutes
   the same way. One case does not pass in the container that this was measured in, with or without the
   change, and passes in CI: that git leaves no lock behind when it is stopped
   (`test_coding_together.py`). Earlier measurements: on 2026-12-28, 3734 cases and 3645 mutants (298
