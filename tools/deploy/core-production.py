@@ -37,6 +37,33 @@ IDENTITY_SOCKETS = '/run/projectdavid/workload-credentials'
 # configuration does not say (spec 001, FR-027): as in the API's services/security_headers.py.
 HEADERS = {'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin'}
 HTTPS_ONLY, HTTPS_ONLY_SECONDS = 'Strict-Transport-Security', '300'
+# This host keeps a log for at most 30 days (spec 001, FR-033). Docker limits the log of a container
+# by its size alone, the journal keeps what the disk has room for, and the system's own rotation
+# keeps up to five weeks. Each path with its mode and its text.
+LOG_LIMITS = {
+    'etc/logrotate.d/projectdavid-containers': (0o644, '''# Written by the Core deployment.
+/var/lib/docker/containers/*/*-json.log {
+    weekly
+    rotate 3
+    maxage 30
+    dateext
+    copytruncate
+    compress
+    missingok
+}
+'''),
+    'etc/systemd/journald.conf.d/projectdavid.conf': (0o644, '''# Written by the Core deployment.
+[Journal]
+MaxRetentionSec=30day
+MaxFileSec=1day
+'''),
+    # A rotated file covers a week: once its last line is 23 days old, its first one is 30.
+    'etc/cron.daily/projectdavid-logs': (0o755, '''#!/bin/sh
+# Written by the Core deployment.
+find /var/log -maxdepth 1 -type f -mtime +22 \\
+    \\( -name 'syslog.*' -o -name 'auth.log.*' -o -name 'kern.log.*' \\) -delete
+'''),
+}
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
 REVISION = re.compile(r'^([0-9a-f]+)(?: \(head\))?$', re.M)
@@ -399,6 +426,32 @@ def prune_superseded_images(keep, refs_in_use):
         print(f'Superseded images were not removed: {error}', flush=True)
 
 
+def limit_logs(root=Path('/')):
+    """Put the limits of this host's logs in place, for a release that is live. A limit that is
+    there already is left alone, and what goes wrong here never fails a deployment."""
+    try:
+        written = []
+        for name, (mode, text) in LOG_LIMITS.items():
+            path = root / name
+            if path.is_file() and path.read_text() == text and stat.S_IMODE(path.stat().st_mode) == mode:
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+            path.chmod(mode)
+            written.append(name)
+            if 'logrotate.d' in name:
+                try:
+                    run('logrotate', '--debug', str(path))
+                except RuntimeError:
+                    path.unlink()  # one bad file spoils every rotation of the host
+                    raise
+            elif 'journald' in name:
+                run('systemctl', 'restart', 'systemd-journald')
+        print(f'Limits of the logs: {", ".join(written) or "in place"}', flush=True)
+    except Exception as error:
+        print(f'The limits of the logs are not all in place: {error}', flush=True)
+
+
 def deploy(version, digests, apply=False):
     target = refs(version, digests)
     base = ROOT / 'docker-compose.yml'
@@ -484,6 +537,7 @@ def deploy(version, digests, apply=False):
         print('Previous configuration restored; deployment remains failed', flush=True)
         raise
     print(f'Core {version} deployed; readiness passed', flush=True)
+    limit_logs()
     # Only after a deployment that replaced an image: one that repeats the running release would
     # take the release before it, which a rollback still needs.
     if changed:

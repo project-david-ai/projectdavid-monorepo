@@ -2,10 +2,12 @@
 import ast
 import importlib.util
 import json
+import os
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -52,6 +54,13 @@ def sandbox_model():
 
 
 class DeploymentTests(unittest.TestCase):
+    def setUp(self):
+        # What a deployment writes into the host's /etc never reaches the machine of these tests.
+        self.limit_logs = host.limit_logs
+        limits = patch.object(host, 'limit_logs')
+        self.limits = limits.start()
+        self.addCleanup(limits.stop)
+
     def test_unified_production_compose_assembly(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(host, 'ROOT', Path(directory)), patch.object(host, 'run') as run:
@@ -304,6 +313,7 @@ class DeploymentTests(unittest.TestCase):
 
     def test_success_and_rollback_only_changed_services(self):
         for fail in (False, True):
+            self.limits.reset_mock()
             with self.subTest(fail=fail), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 base = root / 'docker-compose.yml'
@@ -343,8 +353,10 @@ class DeploymentTests(unittest.TestCase):
                         self.assertEqual(base.read_text(), BASE)
                         self.assertEqual(calls, ['sandbox', 'api', 'ingestion-worker', 'sandbox', 'api', 'ingestion-worker'])
                         prune.assert_not_called()
+                        self.limits.assert_not_called()
                     else:
                         host.deploy('1.74.1', DIGESTS, apply=True)
+                        self.limits.assert_called_once_with()
                         self.assertEqual(base.read_text(), host.replace_images(BASE, host.refs('1.74.1', DIGESTS)))
                         self.assertEqual(calls, ['sandbox', 'api', 'ingestion-worker'])
                         keep, named = prune.call_args.args
@@ -439,6 +451,47 @@ class DeploymentTests(unittest.TestCase):
               patch('builtins.print') as printed):
             host.prune_superseded_images(set(), [])
         self.assertIn('Superseded images were not removed', printed.call_args.args[0])
+
+    def test_the_host_keeps_its_logs_for_thirty_days(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(host, 'run') as run:
+            root = Path(directory)
+            with patch('builtins.print') as said:
+                self.limit_logs(root)
+                self.assertEqual([call.args for call in run.call_args_list], [
+                    ('logrotate', '--debug', str(root / 'etc/logrotate.d/projectdavid-containers')),
+                    ('systemctl', 'restart', 'systemd-journald')])
+                run.reset_mock()
+                self.limit_logs(root)
+            run.assert_not_called()  # nothing is restarted for what is there already
+            self.assertEqual(said.call_args.args, ('Limits of the logs: in place',))
+            rotation = (root / 'etc/logrotate.d/projectdavid-containers').read_text()
+            # The file being written and three before it, a week each.
+            for line in ('weekly', 'rotate 3', 'copytruncate', 'dateext'):
+                self.assertIn(f'    {line}\n', rotation)
+            journal = (root / 'etc/systemd/journald.conf.d/projectdavid.conf').read_text()
+            self.assertIn('MaxRetentionSec=30day\nMaxFileSec=1day\n', journal)
+
+            # The daily script itself, on logs of this test.
+            daily = root / 'etc/cron.daily/projectdavid-logs'
+            self.assertEqual(stat.S_IMODE(daily.stat().st_mode), 0o755)
+            logs = root / 'log'
+            logs.mkdir()
+            now = time.time()
+            ages = {'syslog': 40, 'syslog.1': 22, 'syslog.2.gz': 24, 'auth.log.3.gz': 30, 'dpkg.log.4.gz': 90}
+            for name, days in ages.items():
+                (logs / name).write_text('a line')
+                os.utime(logs / name, (now - days * 86400 - 60,) * 2)
+            script = daily.read_text()
+            self.assertIn(' /var/log ', script)
+            subprocess.run(['sh', '-c', script.replace('/var/log', str(logs))], check=True)
+            self.assertEqual({path.name for path in logs.iterdir()}, {'syslog', 'syslog.1', 'dpkg.log.4.gz'})
+
+    def test_a_limit_that_cannot_be_put_in_place_is_said_and_fails_nothing(self):
+        with tempfile.TemporaryDirectory() as directory, patch('builtins.print') as said, \
+             patch.object(host, 'run', side_effect=RuntimeError('logrotate --debug failed')):
+            self.limit_logs(Path(directory))
+            self.assertFalse((Path(directory) / 'etc/logrotate.d/projectdavid-containers').exists())
+        self.assertIn('not all in place: logrotate --debug failed', said.call_args.args[0])
 
     def test_a_refusal_for_lack_of_space_says_what_holds_it(self):
         disk = type('Disk', (), {'free': 3 * 1024**3})()
