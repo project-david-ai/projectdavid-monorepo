@@ -77,7 +77,7 @@ class RegistryTests(unittest.TestCase):
         tmp = self.make_copy()
         path = tmp / "tools" / "ci" / "packages.json"
         registry = json.loads(path.read_text())
-        registry["packages"]["orm"]["internal"] = ["common"]  # common already needs orm
+        registry["packages"]["orm"]["internal"] = ["services"]  # services already needs orm
         path.write_text(json.dumps(registry))
         self.assertTrue(any("cycle" in p for p in check_registry.check(tmp)))
 

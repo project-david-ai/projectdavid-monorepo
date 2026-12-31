@@ -2894,6 +2894,23 @@ invariants:
       - packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor
       - packages/sdk/src/projectdavid/cli/code.py::_show_log
       - packages/common/src/projectdavid_common/utilities/logging_service.py::LoggingUtility
+  - id: INV-SDK-06
+    kind: aggregate
+    context: sdk
+    aggregate: PublishedPackage
+    rule: >-
+      What an application installs with the SDK is what the SDK works with. Neither the SDK nor the
+      shared package asks for a part of the server: its tables, the toolkit and the driver of its
+      database, its hashing of passwords or its storage; and every module of the two loads where none
+      of these is installed. What only the server needs stands in the server: each of its two
+      applications says by its own code whether the owner of a key is an administrator.
+    status: enforced
+    code:
+      - packages/sdk/pyproject.toml
+      - packages/common/pyproject.toml
+      - apps/core/src/api/entities_api/utilities/check_admin_status.py::_is_admin
+      - apps/core/src/api/entities_api/routers/tools_router.py::verify_admin_privileges
+      - apps/core/src/api/training/dependencies.py::_is_admin
   # ------------------------------------------------------------------ sandbox
   - id: INV-SBX-01
     kind: aggregate

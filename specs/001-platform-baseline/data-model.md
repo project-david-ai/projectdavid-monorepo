@@ -72,8 +72,8 @@ catalogue and this map on 2026-12-26: INV-WLD-01 to INV-WLD-07.
 The context of memory across sessions (`memory`, [020](../020-agent-memory/spec.md)) entered the
 catalogue and this map on 2026-12-29: INV-MEM-01 to INV-MEM-05.
 
-`projectdavid_orm` and `projectdavid_common` form a shared kernel: one database model and one
-validation language used by Core, the services package and the SDK. That kernel is why a
+`projectdavid_orm` and `projectdavid_common` form a shared kernel: one database model, used by Core and
+the services package alone (INV-SDK-06), and one validation language, used by both and by the SDK. That kernel is why a
 vocabulary split (GAP-09, closed on 2026-12-12) or a second import spelling (GAP-15, closed on 2026-12-12) can break
 several contexts at once.
 
@@ -411,8 +411,8 @@ of a Run's change and the stop of a Run that goes in circles (INV-COD-32 to INV-
 - **RunsClient** (SDK): a function that it runs for a call gives Core one answer (INV-SDK-04).
 - **CommandLineClient**, **PublishedPackage** and **EventStream** (SDK): the settings of the
   `projectdavid-code` client are its user's (INV-SDK-01), each library names a floor for every shared
-  package that holds what it imports (INV-SDK-02), a model's words stay words (INV-SDK-03), and the log
-  is the program's that uses the SDK (INV-SDK-05).
+  package that holds what it imports (INV-SDK-02), a model's words stay words (INV-SDK-03), the log
+  is the program's that uses the SDK (INV-SDK-05), and nothing of the server is installed with it (INV-SDK-06).
 
 ### Workload identity and memory
 

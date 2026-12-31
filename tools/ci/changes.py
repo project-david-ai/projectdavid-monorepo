@@ -2,10 +2,10 @@
 """Decide which packages a change touches, and so which CI jobs must run.
 
 A package is *impacted* when one of its own files changed, or when a package it depends on
-(directly or not) is impacted: a change in packages/orm also impacts common, services, sdk and
-core. Changes to the CI tooling itself (`global_triggers` in tools/ci/packages.json) impact
-everything. The dependency edges come from the registry, which tools/ci/check_registry.py keeps
-equal to what each pyproject.toml really declares.
+(directly or not) is impacted: a change in packages/common also impacts services, sdk and core.
+Changes to the CI tooling itself (`global_triggers` in tools/ci/packages.json) impact everything.
+The dependency edges come from the registry, which tools/ci/check_registry.py keeps equal to what
+each pyproject.toml really declares.
 
 Examples
   python tools/ci/changes.py --base origin/dev

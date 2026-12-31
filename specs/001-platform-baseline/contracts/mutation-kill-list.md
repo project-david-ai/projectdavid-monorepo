@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 4169 mutants. The 2004 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 4176 mutants. The 2004 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1363,6 +1363,13 @@ The list has 4169 mutants. The 2004 of the context `coding` stand in [lists of i
 | M-SDK03-01 | INV-SDK-03 | `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py` | Reply text shaped like a frame becomes the file or the tool call that it names. | `test_reply_text_that_looks_like_an_event_stays_text` |
 | M-SDK03-02 | INV-SDK-03 | `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py` | Reply text shaped like an envelope is unwrapped into the event inside it. | `test_reply_text_that_looks_like_an_event_stays_text` |
 | M-SDK03-03 | INV-SDK-03 | `apps/core/src/api/entities_api/routers/inference_router.py` | Core sends a frame of its own as reply text, which the SDK shows as words. | `test_a_frame_of_cores_own_arrives_as_its_event` |
+| M-SDK06-01 | INV-SDK-06 | `packages/common/pyproject.toml` | Whoever installs the SDK gets the definitions of the server's tables, and four packages with them. | `test_nothing_that_only_the_server_needs_comes_with_the_sdk` |
+| M-SDK06-02 | INV-SDK-06 | `packages/sdk/pyproject.toml` | The SDK asks for a database toolkit that no line of it uses. | `test_nothing_that_only_the_server_needs_comes_with_the_sdk` |
+| M-SDK06-03 | INV-SDK-06 | `packages/common/src/projectdavid_common/utilities/tool_validator.py` | A module of the shared package needs the server's database again, and an application that uses it fails. | `test_every_module_of_the_sdk_loads_without_the_servers_packages` |
+| M-SDK06-04 | INV-SDK-06 | `packages/sdk/src/projectdavid/clients/threads_client.py` | A client of the SDK reads the server's tables, so that the SDK does not load without them. | `test_every_module_of_the_sdk_loads_without_the_servers_packages` |
+| M-SDK06-05 | INV-SDK-06 | `apps/core/src/api/entities_api/utilities/check_admin_status.py` | Everybody with a key is an administrator to the API. | `test_each_application_of_the_server_says_itself_who_is_an_administrator`, `test_the_web_tools_own_routes_are_an_administrators` |
+| M-SDK06-06 | INV-SDK-06 | `apps/core/src/api/training/dependencies.py` | Everybody with a key is an administrator to the training application. | `test_each_application_of_the_server_says_itself_who_is_an_administrator` |
+| M-SDK06-07 | INV-SDK-06 | `apps/core/src/api/entities_api/routers/tools_router.py` | Any key uses the platform's own way to the web, past the rules of a Run. | `test_the_web_tools_own_routes_are_an_administrators` |
 | M-ARC07-01 | INV-ARC-07 | `packages/platform/projectdavid_platform/docker-compose.yml` | The training worker, which runs jobs of any tenant, is root on the host again. | `test_no_shipped_service_takes_more_of_the_host_than_its_job_needs` |
 | M-ARC07-02 | INV-ARC-07 | `apps/core/src/api/entities_api/cli/generate_docker_compose.py` | A generated inference worker may load kernel modules. | `test_no_shipped_service_takes_more_of_the_host_than_its_job_needs` |
 | M-ARC07-03 | INV-ARC-07 | `packages/platform/projectdavid_platform/docker-compose.training.yml` | The training API holds every secret of the deployment. | `test_no_shipped_service_takes_more_of_the_host_than_its_job_needs` |

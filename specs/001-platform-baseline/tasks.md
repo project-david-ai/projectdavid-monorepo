@@ -1058,6 +1058,16 @@ account is stopped.
 
 **Checkpoint (2026-12-31, how long information is kept)**: INV-RUN-24, INV-LED-09, INV-IAM-18, INV-ARC-14
 and INV-ARC-15 are added and enforced; INV-RUN-19, INV-LED-05 and INV-LED-06 are restated; GAP-260 to GAP-264 are registered
-and closed; T221 stays open. The counts are 335 invariants in 19 contexts, 4226 invariant test cases, 5688 without
-the mutants (249 of them on MySQL), 9857 collected, 4169 mutants (49 of them on MySQL) and 238 gaps (3
-open, 235 closed).
+and closed; T221 stays open.
+
+## Phase 76: what a client installs (2026-12-31, constitution v8.6.0)
+
+The maintainer asked what the users of the SDK download, and then for this repair.
+
+- [X] T241 LOW [US3] Let an installation of the SDK bring nothing of the server (GAP-265; INV-SDK-06, a new invariant; principle VII; 012: T045). One function of the shared package looked up in the database who is an administrator, and brought the definitions of the server's tables, a database toolkit, its driver and two packages that hash passwords into every application that uses the SDK. The function and the two requirements are gone, the API and the training application ask by their own code, and CI no longer runs the clients' checks for a change of the tables. An installation has 26 packages instead of 31. 4 test functions in `test_package_floors.py`; 7 required mutants (M-SDK06-01 to -07) [done 2026-12-31]
+
+**Checkpoint (2026-12-31, what a client installs)**: INV-SDK-06 is added and enforced; GAP-265 is registered and closed. It
+reaches everybody who installs any release of the SDK with the next release of `projectdavid_common`; Core's images keep the
+release of that package that they name until its release flow moves it. The counts are 336 invariants in 19 contexts, 4231 invariant test cases, 5698 without
+the mutants (249 of them on MySQL), 9874 collected, 4176 mutants (49 of them on MySQL) and 239 gaps (3
+open, 236 closed).

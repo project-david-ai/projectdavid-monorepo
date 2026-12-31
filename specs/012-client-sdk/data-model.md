@@ -41,6 +41,7 @@ Reverse-engineered from `packages/sdk` (`utils/run_monitor.py`) and `packages/co
 | Part | Meaning | Rule |
 |---|---|---|
 | its requirements | the floor of each shared package that it needs (`pyproject.toml`, `requirements.txt`) | every name that it imports is in the release that the floor names (INV-SDK-02); `tools/ci/floors.py` installs those releases, or the checkout's package where the floor is newer than the tree, and imports every module |
+| what comes with it | the packages that the SDK and `projectdavid_common` ask for, and what those ask for | nothing of the server: no tables, no database toolkit or driver, no hashing of passwords, no storage; every module of both loads without them (INV-SDK-06) |
 | its log | lines of Python's `logging` under `projectdavid.<module>`; the shared package's `LoggingUtility` is the same for older releases of the SDK | the program that uses the package decides which it keeps and where: no print, no handler, no level; no line above DEBUG quotes anybody, and one about a refused value names its place and its fault (INV-SDK-05). At DEBUG a line may hold a request and its answer |
 
 ### EventStream (`SynchronousInferenceStream`)

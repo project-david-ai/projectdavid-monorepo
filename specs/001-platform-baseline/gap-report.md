@@ -120,15 +120,16 @@ and closed after a measurement; amendment 8.5.0), 2026-12-31 (those parts read w
 server costs: GAP-270 and GAP-271 registered and closed with INV-TOL-07 restated; INV-TOL-18, INV-TOL-19, INV-TOL-20,
 INV-RUN-23, INV-SDK-04 and INV-SDK-05 restated, no amendment; and how long information is kept, what a deletion reaches
 and how an account is stopped: INV-RUN-24, INV-LED-09, INV-IAM-18, INV-ARC-14 and INV-ARC-15 new, INV-RUN-19, INV-LED-05
-and INV-LED-06 restated, GAP-260 to GAP-264 registered and closed; amendment 8.6.0) |
+and INV-LED-06 restated, GAP-260 to GAP-264 registered and closed; and what comes with an installation of the SDK:
+INV-SDK-06 new, GAP-265 registered and closed; amendment 8.6.0) |
 **Constitution**: v8.6.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (335 invariants, 238 gaps: 3 open, 235 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (336 invariants, 239 gaps: 3 open, 236 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 4169 required mutants is killed by the suite. The
+enforced in code, and each of its 4176 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -179,11 +180,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117). One came on 2026-12-31: an MCP
   server that failed in the middle of a call, which cancelled the whole Run (GAP-270).
-- **133 medium** and **39 low**, all closed but three medium: GAP-223, on a versioned bucket a file
+- **133 medium** and **40 low**, all closed but three medium: GAP-223, on a versioned bucket a file
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
-  completed on its model's word). The others were closed (GAP-260 to GAP-264 and GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
+  completed on its model's word). The others were closed (GAP-260 to GAP-265 and GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
   2026-12-29, GAP-241 and GAP-242 on 2026-12-28, those of GAP-150 to GAP-240 on 2026-12-26 and 27, GAP-126 on 2026-12-24, GAP-80 to GAP-94,
   GAP-98 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to GAP-123, GAP-125 and GAP-127 on
   2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and GAP-75 to GAP-79 on 2026-12-22, GAP-68 to
@@ -492,8 +493,10 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   backup brought back what had been deleted, and nothing said what that was
   (GAP-262, medium, platform); nothing stopped the access of one account but its erasure (GAP-263, medium, identity
   context); and logs and traces had no end (GAP-264, medium, platform).
+- **1 found when an installation of the SDK was looked at package by package, closed** (2026-12-31): it brought the server's
+  database packages with it (GAP-265, low, client SDK context).
 
-All 238 gaps are registered: 235 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
+All 239 gaps are registered: 236 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
 expected failures, and GAP-97 is open and accepted, described in `gaps.yaml`. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -503,7 +506,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 235 closed ones keep their entries
+catalogue is updated. The 236 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -657,6 +660,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-262 | medium | closed 2026-12-31 | II | INV-ARC-14 | A restored backup brought back what had been deleted, and nothing said what that was |
 | GAP-263 | medium | closed 2026-12-31 | V | INV-IAM-18 | Nothing stopped the access of one account but its erasure |
 | GAP-264 | medium | closed 2026-12-31 | V | INV-ARC-15 | Logs and traces had no end |
+| GAP-265 | low | closed 2026-12-31 | VII | INV-SDK-06 | Whoever installed the SDK got the server's database packages with it |
 | GAP-270 | high | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that failed during a call cancelled the whole Run |
 | GAP-271 | medium | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that never answered the goodbye held up whoever left it |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
@@ -4736,7 +4740,22 @@ tracing service of the shipped stack kept every trace in its memory until it was
   stack's tracing service keeps a trace for three days, also a stack that was installed before (INV-ARC-15).
 - **Proof**: `test_log_retention.py`, `tools/tests/test_core_deployment.py`, and once by hand on the tracing image that the stack
   names: with a limit of 20 seconds it answered for a trace after two seconds and no longer after 26.
-- **Guard**: M-ARC15-01 to M-ARC15-09.
+- **Guard**: M-ARC15-01 to M-ARC15-16.
+
+### GAP-265: whoever installed the SDK got the server's database packages with it (low, closed)
+
+`projectdavid_common`, which the SDK and the server share, held one function that looks up in the database whether a user is
+an administrator. For its sake the package asked for the ORM package and SQLAlchemy, and with them came PyMySQL, passlib and
+bcrypt: 5 of the 31 packages of an installation and more than half of its size. An application can use none of them. Each has
+to fit beside the application's own packages and to be kept free of known flaws, and a change of a table made CI check, and the
+release flow publish, what clients install.
+
+- **Fix**: the function and both requirements left the shared package. Core's API had the same function already and uses it
+  everywhere now; the training application has its own (INV-SDK-06). No release of the SDK ever imported the function.
+- **Proof**: `test_package_floors.py`: what the SDK and the shared package ask for, every module of both imported where the
+  server's packages are missing, and who counts as an administrator in either application. By hand, in empty environments:
+  26 packages and 16 MB instead of 31 and 38 MB.
+- **Guard**: M-SDK06-01 to M-SDK06-07.
 
 ## Other observations (not invariant violations)
 

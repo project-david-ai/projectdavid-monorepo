@@ -47,7 +47,7 @@ mutants:
 | [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-20, PI-06 | none (GAP-04, GAP-118, GAP-120, GAP-181, GAP-190 to GAP-196, GAP-199, GAP-230, GAP-256, GAP-270 and GAP-271 closed; GAP-60 closed under PI-06 and INV-GWY-06) |
 | [010-training](../010-training/spec.md) | Training | INV-TRN-01 to INV-TRN-11 | none (GAP-45, GAP-210 to GAP-213 and GAP-219 closed) |
 | [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01 to INV-DST-05 | none (GAP-08, GAP-216, GAP-217 and GAP-242 closed) |
-| [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11, INV-SDK-01 to INV-SDK-05 | none (GAP-09, GAP-108, GAP-218 and GAP-257 to GAP-259 closed) |
+| [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11, INV-SDK-01 to INV-SDK-06 | none (GAP-09, GAP-108, GAP-218, GAP-257 to GAP-259 and GAP-265 closed) |
 | [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter and computer shell isolation) | INV-SBX-01 to INV-SBX-20, PI-14 | none (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207, GAP-236, GAP-237, GAP-252 and GAP-255 closed) |
 | [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73, GAP-74, GAP-121, GAP-208 and GAP-209 closed) |
 | [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-25 | none (GAP-31 to GAP-35, GAP-37 to GAP-44, GAP-64, GAP-198 and GAP-254 closed; GAP-36 closed under INV-ARC-03) |
@@ -491,12 +491,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (335) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (336) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (4169, 49 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (4176, 49 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (238) is either open, and then encoded as a strict expected
-  failure or documented, or closed (235), and then guarded by its regression tests and at least one
+- **SC-003**: Every registered gap (239) is either open, and then encoded as a strict expected
+  failure or documented, or closed (236), and then guarded by its regression tests and at least one
   required mutant; fixing an encoded open gap is detected automatically. Three are open today: GAP-53
   and GAP-223 (strict expected failures) and GAP-97 (documented, accepted by the maintainer).
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
@@ -593,11 +593,11 @@ Full model: [data-model.md](data-model.md).
   every file the account still has. Running the whole stack, a new local install, the public API played
   end to end and a review of request settings registered and closed eight more by 2026-12-29 (two high,
   four medium, two low), and holding the specs against the code seven more on 2026-12-30 (four medium,
-  three low). Two readings registered and closed seven more on 2026-12-31. That day's work, read with a fresh context before
+  three low). Three readings registered and closed eight more on 2026-12-31. That day's work, read with a fresh context before
   its release, showed two that the released Core had too: one high (GAP-270, an MCP server that failed during a call
   cancelled the whole Run) and one medium (GAP-271, a server that never answered the goodbye held up whoever left it). The
   code, read for how long it keeps information and what a deletion reaches, showed five, all medium (GAP-260 to
-  GAP-264).
+  GAP-264), and an installation of the SDK, looked at package by package, one low (GAP-265).
   Today no critical or high gap is open. The critical
   defects of this spec that the convergence of 2026-12-26 found are closed (T205 to T207; the fix of
   T207 reached users with the inference image of Core 1.93.0 on 2026-12-28).
@@ -632,7 +632,8 @@ Full model: [data-model.md](data-model.md).
   (2026-12-30), and the same day GAP-255 from trying a memory cap on the sandbox's own image, GAP-256 from
   trying GitHub's own MCP server and GAP-258 from taking the SDK's old log helper out. GAP-270 and GAP-271 (2026-12-31)
   come from an independent reading of that day's work, and GAP-260 to GAP-264 (2026-12-31) from reading the code
-  for how long it keeps information and what a deletion reaches.
+  for how long it keeps information and what a deletion reaches. GAP-265 (2026-12-31) comes from the question what
+  somebody installs who installs the SDK.
 - Since 2026-12-26 this overview also describes `dev` at e0e16e4, and since 2026-12-30 `dev` at 4607329.
   The platform ships in two
   ways: as a self-hosted stack that the `pdavid` CLI (`packages/platform`) configures and runs from

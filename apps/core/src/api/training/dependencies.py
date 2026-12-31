@@ -4,7 +4,7 @@ from typing import Optional
 
 from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
-from projectdavid_orm.projectdavid_orm.models import ApiKey
+from projectdavid_orm.projectdavid_orm.models import ApiKey, User
 from sqlalchemy import or_, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -150,3 +150,13 @@ def get_current_user_id(
     logger.info("Training API — Direct Auth Successful: %s", key_record.user_id)
 
     return key_record.user_id
+
+
+def _is_admin(user_id: str, db: Session) -> bool:
+    """Return True if the user exists and has is_admin=True.
+
+    A copy of the main API's (``src/api/entities_api/utilities/check_admin_status.py``): the
+    training image ships without that package.
+    """
+    user = db.query(User).filter(User.id == user_id).first()
+    return bool(user and user.is_admin)

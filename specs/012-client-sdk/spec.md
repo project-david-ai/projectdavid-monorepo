@@ -20,6 +20,8 @@ threads, an agent's memory, links that save a file) is under Assumptions. The he
 functions give a call one answer (User Story 4, FR-005). The SDK leaves the log to the program that uses it
 (User Story 5, FR-006).
 
+**Updated**: 2026-12-31: whoever installs the SDK installs no part of the server (User Story 6, FR-007).
+
 The `projectdavid` SDK is the main client of the platform. It conforms to the run status language
 that Run execution ([005](../005-run-execution/spec.md)) publishes; its `HttpRunMonitor` polls a
 run and calls back when the status changes, when a tool call is required and when the run ends.
@@ -157,6 +159,27 @@ or line_of_the_sdk or line_about"`.
 4. **Given** a value that does not fit its schema, one that the program hands in or one of Core's reply, **Then** the
    line about it names its place and what is wrong with it, and does not quote it (INV-SDK-05).
 
+### User Story 6 - I install a client, not a server (Priority: P2)
+
+A developer adds `projectdavid` to an application. What comes with it has to be downloaded, fits beside the
+application's own packages or does not, and is searched for known flaws from then on.
+
+**Why this priority**: until 2026-12-31 the shared package held one function that looks up in the server's database
+whether a user is an administrator. For it an installation of the SDK brought the definitions of the server's tables, a
+database toolkit, its driver and two packages that hash passwords (GAP-265). None of them is of use to an application.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_package_floors.py -k "server or administrators"`.
+
+**Acceptance Scenarios**:
+
+1. **Given** an empty environment, **When** the SDK is installed from the package index, **Then** neither it nor the
+   shared package has asked for the server's tables, database toolkit, driver, password hashing or storage
+   (INV-SDK-06).
+2. **Given** an environment without these packages, **When** any module of the SDK or of the shared package is imported,
+   **Then** it loads; the editor's mode of the command-line client needs its own extra, `acp`, as before (INV-SDK-06).
+3. **Given** a route of Core's API or of its training application that only an administrator may use, **When** another key
+   calls it, **Then** it is refused, by the application's own look at who owns the key (INV-SDK-06).
+
 ### Edge Cases
 
 - The server's enum member is `pending_action` but its published value is `action_required`; a
@@ -182,6 +205,12 @@ or line_of_the_sdk or line_about"`.
 - A release of the SDK up to 1.134 asks `projectdavid_common` for the helper that wrote its log, and installs with
   the newest release of that package. The helper is still there, as the standard logger and no more, so such an SDK
   stops printing once `projectdavid_common` is upgraded; its lines still quote conversations at INFO.
+- No release of the SDK imports the function that left the shared package on 2026-12-31, so each of them gets the smaller
+  installation with a new `projectdavid_common`. An environment that exists keeps the five packages after an upgrade:
+  pip removes nothing that is no longer asked for.
+- Core up to 1.97 imports that function from the shared package. Its images name the exact release of the shared package
+  that they hold, so they keep it. A Core of that age that somebody installs from its source beside a newer shared package
+  does not start.
 
 ## Requirements *(mandatory)*
 
@@ -217,6 +246,10 @@ or line_of_the_sdk or line_about"`.
   NOT replace it by another. The command-line client MUST show the SDK's warnings, and every line with `--verbose`, on
   standard error. Invariant: INV-SDK-05 (enforced; GAP-258 closed on 2026-12-30, [tasks.md](tasks.md) T028, T042 and
   T044).
+- **FR-007** (what comes with it): Neither the SDK nor the shared package MUST ask for a part of the server: its tables,
+  its database's toolkit and driver, its hashing of passwords or its storage. Every module of both MUST load without
+  them. A question that only the server can answer, as whether the owner of a key is an administrator, MUST be asked by
+  the server's own code. Invariant: INV-SDK-06 (enforced; GAP-265 closed on 2026-12-31, [tasks.md](tasks.md) T045).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -257,6 +290,9 @@ Full model: [data-model.md](data-model.md).
   requests and replies that do not fit and look for them in the log, and one reads every line of the SDK that can write an
   error of a kind that is not known; 31 required mutants (M-SDK05-01 to -31) are killed. GAP-258
   (medium) is closed (2026-12-30).
+- **SC-008**: An installation of the SDK holds 26 packages (31 before) and takes 16 MB of disk (38 MB before), measured in
+  empty environments on 2026-12-31. INV-SDK-06 is proved by 4 test functions (5 cases); 7 required mutants (M-SDK06-01 to
+  -07) are killed. GAP-265 (low) is closed (2026-12-31).
 
 ## Assumptions
 

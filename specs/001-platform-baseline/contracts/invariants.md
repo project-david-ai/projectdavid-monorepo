@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 297 | 1 | 0 | 298 |
+| aggregate | 298 | 1 | 0 | 299 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 15 | 0 | 0 | 15 |
-| **all** | 333 | 2 | 0 | 335 |
+| **all** | 334 | 2 | 0 | 336 |
 
-1877 test functions prove them, 238 gaps are registered (3 open, 235 closed) and 4169 mutants are required to be killed.
+1881 test functions prove them, 239 gaps are registered (3 open, 236 closed) and 4176 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1650,6 +1650,15 @@ The log of the SDK is the program's that uses it. The SDK prints nothing, and no
 - Closed gaps: GAP-258 (medium)
 - Mutants: M-SDK05-01 to M-SDK05-31
 
+### INV-SDK-06: aggregate PublishedPackage, enforced
+
+What an application installs with the SDK is what the SDK works with. Neither the SDK nor the shared package asks for a part of the server: its tables, the toolkit and the driver of its database, its hashing of passwords or its storage; and every module of the two loads where none of these is installed. What only the server needs stands in the server: each of its two applications says by its own code whether the owner of a key is an administrator.
+
+- Code: `packages/sdk/pyproject.toml`, `packages/common/pyproject.toml`, `apps/core/src/api/entities_api/utilities/check_admin_status.py::_is_admin`, `apps/core/src/api/entities_api/routers/tools_router.py::verify_admin_privileges`, `apps/core/src/api/training/dependencies.py::_is_admin`
+- Tests: `test_package_floors.py`: `test_each_application_of_the_server_says_itself_who_is_an_administrator`, `test_every_module_of_the_sdk_loads_without_the_servers_packages`, `test_nothing_that_only_the_server_needs_comes_with_the_sdk`, `test_the_web_tools_own_routes_are_an_administrators`
+- Closed gaps: GAP-265 (low)
+- Mutants: M-SDK06-01 to M-SDK06-07
+
 ## Execution sandbox (Code Interpreter and computer shell isolation) (`sandbox`)
 
 Spec: [`013-execution-sandbox`](../../../specs/013-execution-sandbox/spec.md).
@@ -3013,4 +3022,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
-The 235 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 236 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

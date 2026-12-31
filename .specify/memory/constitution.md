@@ -1,21 +1,23 @@
 <!--
 Sync Impact Report (8.6.0)
-- Version change: 8.5.0 -> 8.6.0 (MINOR: principles II, IV and V and the workflow section gain a requirement each;
+- Version change: 8.5.0 -> 8.6.0 (MINOR: principles II, IV, V and VII and the workflow section gain a requirement each;
   nothing is weakened or removed). It takes effect when the pull request that carries it merges.
 - Why: on 2026-12-30 the maintainer asked for rules on how long information is kept, on what a deletion reaches and on
   how the access of one account is stopped. No principle judged any of it, and reading the code for it found five gaps
-  (GAP-260 to GAP-264).
+  (GAP-260 to GAP-264). On 2026-12-31 the maintainer asked what an installation of the SDK brings with it: a part of
+  the server (GAP-265).
 - Principles modified: II (a deletion reaches every record of what was deleted, and holds when a backup is restored),
   IV (evidence goes by itself and as a whole once its period is over, never while a person holds it, and what proves it
-  lasts as long), V (all access of one account can be stopped and given back without a loss).
+  lasts as long), V (all access of one account can be stopped and given back without a loss), VII (a client installs no
+  part of the server).
 - Section modified: Development workflow and repository boundaries (a release limits how long the logs of its host last,
   and a shipped stack how long it keeps a trace).
-- Invariants: INV-RUN-24, INV-LED-09, INV-IAM-18, INV-ARC-14 and INV-ARC-15 are new; INV-RUN-19, INV-LED-05 and
-  INV-LED-06 are restated.
+- Invariants: INV-RUN-24, INV-LED-09, INV-IAM-18, INV-ARC-14, INV-ARC-15 and INV-SDK-06 are new; INV-RUN-19, INV-LED-05
+  and INV-LED-06 are restated.
 - Sections unchanged: the other principles; Domain model and invariant catalogue; Governance.
 - Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
   this file).
-- Dependent documents: the specs, plans, data models, contracts and tasks of 002, 005 and 006, a line each in 003, 008
+- Dependent documents: the specs, plans, data models, contracts and tasks of 002, 005, 006 and 012, a line each in 003, 008
   and 015, the spec, plan, data model, quickstart, tasks and gap report of 001, and two guides for operators in
   `apps/core/docs` (`restoring-a-backup.md`, `execution-ledger-anchors.md`).
 -->
@@ -998,12 +1000,15 @@ INV-COD-26, INV-COD-51, INV-GWY-01 to 06, INV-ARC-04, PI-06.
 ### VII. One published language
 
 Contexts and clients share one vocabulary for the run lifecycle and one set of terminal
-statuses; the SDK recognises every status the server publishes. Core imports its own modules
-under one canonical package name so each module and singleton exists once per process.
+statuses; the SDK recognises every status the server publishes. A client installs that language and
+nothing that only the server works with: neither its tables nor what its database and its passwords need.
+Core imports its own modules under one canonical package name so each module and singleton exists once
+per process.
 With a server outside of the platform Core does what the version of the protocol asks that both have agreed on.
-Rationale: two spellings of a status or a module silently split behaviour, and a server that misses what its
-protocol asks refuses the call, whose reason the model never learns.
-Invariants: INV-ARC-01, INV-ARC-02, INV-SDK-02, INV-SDK-03, INV-INF-25, INV-RUN-21, INV-TOL-20, PI-11.
+Rationale: two spellings of a status or a module silently split behaviour, a server that misses what its
+protocol asks refuses the call, whose reason the model never learns, and whoever installs a package has to keep
+it free of known flaws, of use or not.
+Invariants: INV-ARC-01, INV-ARC-02, INV-SDK-02, INV-SDK-03, INV-SDK-06, INV-INF-25, INV-RUN-21, INV-TOL-20, PI-11.
 
 ### VIII. Invariants are executable
 

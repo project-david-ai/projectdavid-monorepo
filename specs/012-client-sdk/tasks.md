@@ -170,3 +170,14 @@ These repairs were read in the same way before their release, and the next two t
   message for one. `clients/base_client.py::loggable` says of it what stood where; the name of a new user went from an
   ordinary line. INV-SDK-05 restated; 2 new test functions and 1 extended, one of which reads the code for a line that
   does without the function; 8 required mutants (M-SDK05-24 to -31) [done 2026-12-31]
+
+## Phase 17: What comes with an installation (2026-12-31)
+
+- [X] T045 LOW [US6] Take the server's part out of what a client installs, per FR-007 (GAP-265; INV-SDK-06, a new
+  invariant): `projectdavid_common/utilities/check_admin_status.py` looked up in the server's database who is an
+  administrator, and brought the ORM package, SQLAlchemy, PyMySQL, passlib and bcrypt into every installation of the SDK.
+  Core's API has the same function already (`entities_api/utilities/check_admin_status.py`), and its tools' routes use it
+  now; the training application, whose image ships without that package, has one of its own (`training/dependencies.py`).
+  The function and both requirements left the shared package. CI follows the packages' own requirements, so a change of the
+  tables starts no checks and no release of the clients any more (`tools/ci/packages.json`). 4 new test functions in
+  `tests/invariants/test_package_floors.py`; 7 required mutants (M-SDK06-01 to -07) [done 2026-12-31]

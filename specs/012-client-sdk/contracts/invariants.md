@@ -11,11 +11,11 @@ Aggregates: RunMonitor, CommandLineClient, PublishedPackage, EventStream, RunsCl
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 5 | 0 | 0 | 5 |
+| aggregate | 6 | 0 | 0 | 6 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 6 | 0 | 0 | 6 |
+| **all** | 7 | 0 | 0 | 7 |
 
-30 test functions prove them, 0 open gaps touch them (6 closed) and 76 mutants are required to be killed.
+34 test functions prove them, 0 open gaps touch them (7 closed) and 83 mutants are required to be killed.
 
 ## Verify
 
@@ -83,6 +83,15 @@ The log of the SDK is the program's that uses it. The SDK prints nothing, and no
 - Closed gaps: GAP-258 (medium)
 - Mutants: M-SDK05-01 to M-SDK05-31
 
+### INV-SDK-06: aggregate PublishedPackage, enforced
+
+What an application installs with the SDK is what the SDK works with. Neither the SDK nor the shared package asks for a part of the server: its tables, the toolkit and the driver of its database, its hashing of passwords or its storage; and every module of the two loads where none of these is installed. What only the server needs stands in the server: each of its two applications says by its own code whether the owner of a key is an administrator.
+
+- Code: `packages/sdk/pyproject.toml`, `packages/common/pyproject.toml`, `apps/core/src/api/entities_api/utilities/check_admin_status.py::_is_admin`, `apps/core/src/api/entities_api/routers/tools_router.py::verify_admin_privileges`, `apps/core/src/api/training/dependencies.py::_is_admin`
+- Tests: `test_package_floors.py`: `test_each_application_of_the_server_says_itself_who_is_an_administrator`, `test_every_module_of_the_sdk_loads_without_the_servers_packages`, `test_nothing_that_only_the_server_needs_comes_with_the_sdk`, `test_the_web_tools_own_routes_are_an_administrators`
+- Closed gaps: GAP-265 (low)
+- Mutants: M-SDK06-01 to M-SDK06-07
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -99,6 +108,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-257 | medium | INV-RUN-23, INV-SDK-04 | A second answer to one tool call was taken, and an answered call could be run again | Closed 2026-12-30: another answer, and a write that would take a call's end back, get 409; the same ones again change nothing. An answer is stored with both names of its call. The SDK repeats an answer once where Core did not confirm it, hands in nothing else where it does not again, keeps it for the program's next try, and goes on where only the end could not be recorded. | `test_run_execution.py::test_a_call_keeps_its_first_answer`, `test_run_execution.py::test_each_call_has_an_answer_of_its_own`, `test_run_execution.py::test_the_record_of_an_answered_call_keeps_its_end`, `test_run_execution.py::test_a_completed_call_is_begun_again_by_nobody`, `test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer`, `test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model`, `test_mysql_meetings.py::test_two_answers_to_one_call_meet`, `test_mysql_meetings.py::test_the_end_of_a_call_meets_a_second_claim` |
 | GAP-258 | medium | INV-SDK-05, INV-ARC-12 | The SDK wrote its log into the program that used it, conversations included | Closed 2026-12-30: each module of the SDK and the file service has the standard logger of its own name. The helper stays for the releases of the SDK that import it, as that logger and no more. A line about a value that does not fit names its place and its fault. The command-line client sets up its own log, as a program does. | `test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it`, `test_sdk.py::test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked`, `test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody`, `test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value`, `test_sdk.py::test_a_line_about_a_reply_that_does_not_fit_does_not_quote_it`, `test_process_start.py::test_the_api_alone_sets_up_its_log_as_the_operator_asks` |
 | GAP-259 | low | INV-SDK-04 | Two of the SDK's ways to answer a call never did | Closed 2026-12-30: the listening helper claims, runs, answers and ends a call as the others do, and raises what they raise. The shortcut hands in what it was given, on its first use too. | `test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer`, `test_sdk.py::test_an_answer_handed_in_by_the_program_itself_is_its_calls` |
+| GAP-265 | low | INV-SDK-06 | Whoever installed the SDK got the server's database packages with it | Closed 2026-12-31: the function and the requirements are gone from the shared package, and Core's API and its training application each have their own. An installation of the SDK has 26 packages. It reaches everybody who installs any release of the SDK once the shared package is released. | `test_package_floors.py::test_nothing_that_only_the_server_needs_comes_with_the_sdk`, `test_package_floors.py::test_every_module_of_the_sdk_loads_without_the_servers_packages`, `test_package_floors.py::test_each_application_of_the_server_says_itself_who_is_an_administrator`, `test_package_floors.py::test_the_web_tools_own_routes_are_an_administrators` |
 
 ## Required mutants
 
@@ -146,6 +156,13 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SDK03-01 | INV-SDK-03 | `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py` | Reply text shaped like a frame becomes the file or the tool call that it names. | `test_reply_text_that_looks_like_an_event_stays_text` |
 | M-SDK03-02 | INV-SDK-03 | `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py` | Reply text shaped like an envelope is unwrapped into the event inside it. | `test_reply_text_that_looks_like_an_event_stays_text` |
 | M-SDK03-03 | INV-SDK-03 | `apps/core/src/api/entities_api/routers/inference_router.py` | Core sends a frame of its own as reply text, which the SDK shows as words. | `test_a_frame_of_cores_own_arrives_as_its_event` |
+| M-SDK06-01 | INV-SDK-06 | `packages/common/pyproject.toml` | Whoever installs the SDK gets the definitions of the server's tables, and four packages with them. | `test_nothing_that_only_the_server_needs_comes_with_the_sdk` |
+| M-SDK06-02 | INV-SDK-06 | `packages/sdk/pyproject.toml` | The SDK asks for a database toolkit that no line of it uses. | `test_nothing_that_only_the_server_needs_comes_with_the_sdk` |
+| M-SDK06-03 | INV-SDK-06 | `packages/common/src/projectdavid_common/utilities/tool_validator.py` | A module of the shared package needs the server's database again, and an application that uses it fails. | `test_every_module_of_the_sdk_loads_without_the_servers_packages` |
+| M-SDK06-04 | INV-SDK-06 | `packages/sdk/src/projectdavid/clients/threads_client.py` | A client of the SDK reads the server's tables, so that the SDK does not load without them. | `test_every_module_of_the_sdk_loads_without_the_servers_packages` |
+| M-SDK06-05 | INV-SDK-06 | `apps/core/src/api/entities_api/utilities/check_admin_status.py` | Everybody with a key is an administrator to the API. | `test_each_application_of_the_server_says_itself_who_is_an_administrator`, `test_the_web_tools_own_routes_are_an_administrators` |
+| M-SDK06-06 | INV-SDK-06 | `apps/core/src/api/training/dependencies.py` | Everybody with a key is an administrator to the training application. | `test_each_application_of_the_server_says_itself_who_is_an_administrator` |
+| M-SDK06-07 | INV-SDK-06 | `apps/core/src/api/entities_api/routers/tools_router.py` | Any key uses the platform's own way to the web, past the rules of a Run. | `test_the_web_tools_own_routes_are_an_administrators` |
 | M-SDK05-01 | INV-SDK-05 | `packages/common/src/projectdavid_common/utilities/logging_service.py` | Older releases of the SDK write every line to the program's standard error again. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |
 | M-SDK05-02 | INV-SDK-05 | `packages/common/src/projectdavid_common/utilities/logging_service.py` | Older releases of the SDK write their DEBUG lines wherever the program's log goes. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |
 | M-SDK05-03 | INV-SDK-05 | `packages/common/src/projectdavid_common/utilities/logging_service.py` | An error with a percent sign in its text is replaced by a TypeError. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |
