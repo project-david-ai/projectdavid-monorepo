@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 from projectdavid_common import ValidationInterface
 from pydantic import ValidationError
 
-from projectdavid.clients.base_client import BaseAPIClient
+from projectdavid.clients.base_client import BaseAPIClient, loggable
 
 ent_validator = ValidationInterface()
 
@@ -94,7 +94,7 @@ class MessagesClient(BaseAPIClient):
             return {"type": "image", "file_id": file_response.id}
 
         except Exception as e:
-            logging_utility.error("Failed to process image %d: %s", index, str(e))
+            logging_utility.error("Failed to process image %d: %s", index, loggable(e))
             raise RuntimeError(f"Failed to process image {index}: {str(e)}")
 
     def prepare_multimodal_payload(
@@ -151,7 +151,9 @@ class MessagesClient(BaseAPIClient):
                         uploaded_attachment = future.result()
                         attachments.append(uploaded_attachment)
                     except Exception as e:
-                        logging_utility.error("Batch image upload failed: %s", str(e))
+                        logging_utility.error(
+                            "Batch image upload failed: %s", loggable(e)
+                        )
                         raise
 
         # 3. Compile the text blocks into a single string for the DB
@@ -344,7 +346,7 @@ class MessagesClient(BaseAPIClient):
                 logging_utility.error("HTTP error occurred: %s", str(e))
                 raise RuntimeError(f"HTTP error occurred: {e}")
         except Exception as e:
-            logging_utility.error("An error occurred: %s", str(e))
+            logging_utility.error("An error occurred: %s", loggable(e))
             raise RuntimeError(f"An error occurred: {str(e)}")
 
     def get_messages_without_system_message(
@@ -374,7 +376,7 @@ class MessagesClient(BaseAPIClient):
                 logging_utility.error("HTTP error occurred: %s", str(e))
                 raise RuntimeError(f"HTTP error occurred: {e}")
         except Exception as e:
-            logging_utility.error("An error occurred: %s", str(e))
+            logging_utility.error("An error occurred: %s", loggable(e))
             raise RuntimeError(f"An error occurred: {str(e)}")
 
     def delete_message(self, message_id: str) -> ent_validator.MessageDeleted:
@@ -387,7 +389,9 @@ class MessagesClient(BaseAPIClient):
             logging_utility.error("HTTP error while deleting message: %s", str(e))
             raise
         except Exception as e:
-            logging_utility.error("Unexpected error while deleting message: %s", str(e))
+            logging_utility.error(
+                "Unexpected error while deleting message: %s", loggable(e)
+            )
             raise
 
     def save_assistant_message_chunk(
@@ -439,7 +443,7 @@ class MessagesClient(BaseAPIClient):
             return None
         except Exception as e:
             logging_utility.error(
-                "Unexpected error while saving assistant message chunk: %s", str(e)
+                "Unexpected error while saving assistant message chunk: %s", loggable(e)
             )
             return None
 

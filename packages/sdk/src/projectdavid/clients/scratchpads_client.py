@@ -7,7 +7,7 @@ import httpx
 from projectdavid_common import ValidationInterface
 from pydantic import BaseModel, ValidationError
 
-from projectdavid.clients.base_client import BaseAPIClient
+from projectdavid.clients.base_client import BaseAPIClient, loggable
 
 validator = ValidationInterface()
 logging_utility = logging.getLogger(__name__)
@@ -67,7 +67,7 @@ class ScratchpadsClient(BaseAPIClient):
                 "Scratchpad response validation failed for %s %s: %s",
                 method,
                 path,
-                exc,
+                loggable(exc),
             )
 
             raise ValueError(f"Scratchpad response validation failed: {exc}") from exc

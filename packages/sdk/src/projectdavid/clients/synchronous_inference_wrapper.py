@@ -7,6 +7,7 @@ from typing import Any, Dict, Generator, List, Optional, Union, cast
 import nest_asyncio
 from projectdavid_common import ToolValidator
 
+from projectdavid.clients.base_client import loggable
 from projectdavid.events import (
     CodeExecutionGeneratedFileEvent,
     CodeExecutionOutputEvent,
@@ -379,7 +380,7 @@ class SynchronousInferenceStream:
                 except StopAsyncIteration:
                     break
                 except Exception as exc:
-                    LOG.error(f"[SyncStream] Streaming error: {exc}", exc_info=True)
+                    LOG.error("[SyncStream] Streaming error: %s", loggable(exc))
                     raise
         finally:
             try:
@@ -424,7 +425,8 @@ class SynchronousInferenceStream:
             except Exception as e:
                 schemas_unavailable = True
                 LOG.warning(
-                    f"[SyncStream] Failed to retrieve Assistant tool schemas: {e}"
+                    "[SyncStream] Failed to retrieve Assistant tool schemas: %s",
+                    loggable(e),
                 )
 
         turn_count = 0

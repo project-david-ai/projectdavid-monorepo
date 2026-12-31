@@ -4,7 +4,7 @@ from typing import Optional
 
 from projectdavid_common import ValidationInterface
 
-from projectdavid.clients.base_client import BaseAPIClient
+from projectdavid.clients.base_client import BaseAPIClient, loggable
 
 logging_utility = logging.getLogger(__name__)
 validator = ValidationInterface()
@@ -155,7 +155,7 @@ class TrainingClient(BaseAPIClient):
                     logging_utility.warning(
                         "on_progress callback raised %s: %s",
                         type(cb_err).__name__,
-                        cb_err,
+                        loggable(cb_err),
                     )
 
             if job.status in TERMINAL_STATES:
@@ -169,7 +169,7 @@ class TrainingClient(BaseAPIClient):
                     logging_utility.warning(
                         "on_poll callback raised %s: %s",
                         type(cb_err).__name__,
-                        cb_err,
+                        loggable(cb_err),
                     )
 
             time.sleep(poll_interval)

@@ -1,6 +1,8 @@
 import logging
 import threading
 
+from projectdavid.clients.base_client import loggable
+
 logging_utility = logging.getLogger(__name__)
 
 
@@ -47,7 +49,7 @@ class MonitorLauncher:
                     logging_utility.info(f"[ACTION] ID: {action_id}, Tool: {tool_name}")
             except Exception as e:
                 logging_utility.error(
-                    f"[MonitorLauncher] Error processing actions: {e}"
+                    "[MonitorLauncher] Error processing actions: %s", loggable(e)
                 )
 
         # --- Use defaults unless overridden ---
@@ -68,7 +70,9 @@ class MonitorLauncher:
             )
             self.monitor.start()
         except Exception as e:
-            logging_utility.error(f"[MonitorLauncher] Monitoring thread failed: {e}")
+            logging_utility.error(
+                "[MonitorLauncher] Monitoring thread failed: %s", loggable(e)
+            )
 
     def start(self):
         t = threading.Thread(target=self._monitor_loop)

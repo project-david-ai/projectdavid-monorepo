@@ -20,7 +20,7 @@ DEFAULT_HTTP_TIMEOUT_SECONDS = 30.0
 DEFAULT_CONNECT_TIMEOUT_SECONDS = 5.0
 
 
-from projectdavid.clients.base_client import BaseAPIClient
+from projectdavid.clients.base_client import BaseAPIClient, loggable
 
 
 class ActionsClient(BaseAPIClient):
@@ -211,7 +211,7 @@ class ActionsClient(BaseAPIClient):
             logging_utility.error(
                 "[GetAction] Response validation failed for action %s: %s",
                 action_id,
-                str(e),
+                loggable(e),
             )
             raise ValueError(f"Invalid action data format for {action_id}: {str(e)}")
         except Exception as e:
@@ -362,8 +362,7 @@ class ActionsClient(BaseAPIClient):
                 "[GetActionsByStatus] Unexpected error retrieving actions for run %s, status '%s': %s",
                 run_id,
                 status,
-                str(e),
-                exc_info=True,
+                loggable(e),
             )
             raise ValueError(
                 f"Unexpected error during actions retrieval by status for {run_id}: {str(e)}"
@@ -447,8 +446,7 @@ class ActionsClient(BaseAPIClient):
                 "[GetPendingActions] Unexpected error after %.2f seconds retrieving pending actions for run %s: %s",
                 elapsed_time,
                 run_id,
-                str(e),
-                exc_info=True,
+                loggable(e),
             )
             raise ValueError(
                 f"Unexpected error during pending actions retrieval for {run_id}: {str(e)}"

@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
-from projectdavid.clients.base_client import BaseAPIClient
+from projectdavid.clients.base_client import BaseAPIClient, loggable
 
 LOG = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ class ToolsClient(BaseAPIClient):
             raise ToolsClientError(f"Invalid JSON response from API: {e}")
         except Exception as e:
             # Catching any other unexpected error to ensure we never "fall through"
-            LOG.error("Unexpected error parsing response: %s", str(e))
+            LOG.error("Unexpected error parsing response: %s", loggable(e))
             raise ToolsClientError(f"Unexpected error parsing API response: {e}")
 
         # This line is technically unreachable due to the raises above,

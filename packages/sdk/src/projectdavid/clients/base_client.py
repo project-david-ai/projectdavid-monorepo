@@ -16,8 +16,21 @@ import os
 from typing import Optional
 
 import httpx
+from pydantic import ValidationError
 
 logging_utility = logging.getLogger(__name__)
+
+
+def loggable(error: BaseException) -> str:
+    """What a line of the log says of an error. Where a request or a reply does not fit its schema,
+    that is where a value stood and what was wrong with it: the value may be somebody's message.
+    """
+    one: Optional[BaseException] = error
+    for _ in range(5):  # The SDK's own clients wrap an error three times at most.
+        if isinstance(one, ValidationError):
+            return one.json(include_input=False, include_url=False)
+        one = one and (one.__cause__ or one.__context__)
+    return str(error)
 
 
 class BaseAPIClient:
