@@ -1,11 +1,13 @@
 import asyncio
 import json
+import logging
 import re
 from typing import Any, Dict, Generator, List, Optional, Union, cast
 
 import nest_asyncio
-from projectdavid_common import ToolValidator, UtilsInterface
+from projectdavid_common import ToolValidator
 
+from projectdavid.clients.base_client import loggable
 from projectdavid.events import (
     CodeExecutionGeneratedFileEvent,
     CodeExecutionOutputEvent,
@@ -40,7 +42,7 @@ from projectdavid.events import (
     WebStatusEvent,
 )
 
-LOG = UtilsInterface.LoggingUtility()
+LOG = logging.getLogger(__name__)
 
 # The frames of the coding tool's calls (spec 016, INV-COD-18).
 _CODING_FRAMES = frozenset(
@@ -378,7 +380,7 @@ class SynchronousInferenceStream:
                 except StopAsyncIteration:
                     break
                 except Exception as exc:
-                    LOG.error(f"[SyncStream] Streaming error: {exc}", exc_info=True)
+                    LOG.error("[SyncStream] Streaming error: %s", loggable(exc))
                     raise
         finally:
             try:
@@ -423,7 +425,8 @@ class SynchronousInferenceStream:
             except Exception as e:
                 schemas_unavailable = True
                 LOG.warning(
-                    f"[SyncStream] Failed to retrieve Assistant tool schemas: {e}"
+                    "[SyncStream] Failed to retrieve Assistant tool schemas: %s",
+                    loggable(e),
                 )
 
         turn_count = 0
@@ -558,7 +561,10 @@ class SynchronousInferenceStream:
                     if match:
                         raw_args = json.loads(match.group(1))
                 except Exception:
-                    LOG.warning(f"[SDK] Stage 1 Healing failed for args: {raw_args}")
+                    LOG.warning(
+                        "[SDK] The arguments of call %s are no JSON",
+                        chunk.get("action_id"),
+                    )
 
             return ToolCallRequestEvent(
                 run_id=str(self.run_id or ""),

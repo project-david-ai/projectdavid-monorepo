@@ -5,7 +5,8 @@ at its end), INV-CNV-10 (the history that Redis holds), INV-INF-18 (one cache fo
 it serves and stores is counted), INV-COD-37 and INV-COD-38 (coding Runs)
 ([invariants.md](invariants.md), [005](../../005-run-execution/contracts/invariants.md),
 [003](../../003-conversation/contracts/invariants.md),
-[016](../../016-coding-agent/contracts/invariants.md)). Gaps closed with it: GAP-87 to GAP-90.
+[016](../../016-coding-agent/contracts/invariants.md)). Gaps closed with it: GAP-87 to GAP-90, and GAP-175
+since.
 
 ## 1. Why it matters
 
@@ -60,6 +61,28 @@ open models it shows a shared system message being read as well
 ([open-weight models](https://aws.amazon.com/blogs/machine-learning/use-prompt-caching-with-open-weight-models-on-amazon-bedrock/)).
 Core builds for the strict rule, which serves both: **a context may only grow at its end.**
 
+The two Kimi models are of that second kind. Measured on 2026-12-30 with 20 small calls (research O52): the
+next request of a conversation read all of the one before but its last seven tokens, and on K3.1 a request
+that parted from an earlier one at the clock, behind its instructions, still read those.
+
+What a request names decides more there. With a cache point behind the instructions it asks for the explicit
+mode, in which the host keeps what stands before a point and no more. The same conversation of five calls on
+Kimi K3.1, in tokens:
+
+| | Call 1 | Call 2 | Call 3 | Call 4 | Call 5 |
+|---|---|---|---|---|---|
+| Nothing named: sent | 1,793 | 3,338 | 4,883 | 6,428 | 7,973 |
+| read from the cache | 0 | 1,786 | 3,331 | 4,876 | 6,421 |
+| charged as plain input | 7 | 7 | 7 | 7 | 7 |
+| One point, behind the instructions: sent | 1,872 | 3,417 | 4,962 | 6,507 | 8,052 |
+| read from the cache | 0 | 1,784 | 1,784 | 1,784 | 1,784 |
+| charged as plain input | 88 | 1,633 | 3,178 | 4,723 | 6,268 |
+
+What is neither read nor plain was written. Kimi K3 gave the same to a token or two. At the list prices of
+section 1 the point makes the input of these five calls cost 1.7 times as much, and by arithmetic that of the same
+conversation with thirty calls more than seven times. It saves only where nothing goes on from a request: one question
+about a long document costs about a fifth less with it, because the document is not stored.
+
 Real coding Runs are served by the same rule. Five tasks of a public benchmark on Ergo 1.0 made 230 calls
 with 17.1 million input tokens, of which 98% were read from the cache: every call that began with the whole
 of the one before it read all but its last four tokens (research O44).
@@ -98,7 +121,7 @@ turns a cache on is noticed at the first such call and not charged wrongly.
 | What | Rule | Hosts |
 |---|---|---|
 | The clock, the last line of the system message | one time for all the calls of a Run: when the Run began, or the present when the Run is taken up again an hour or more after that (a Run that waited for its client, say) | all |
-| What the clock says | the hour alone (`2026-06-01, between 09:00 and 10:00 UTC`), because each message of a chat is a Run of its own and would otherwise end its system message with another second | `prompt_reuse`, but Kimi (below) |
+| What the clock says | the hour alone (`2026-06-01, between 09:00 and 10:00 UTC`), because each message of a chat is a Run of its own and would otherwise end its system message with another second | `prompt_reuse` |
 | | the second, as before | all others |
 | A history over its budget | cut by whole quarters of the budget, so the start stays until a quarter has been added again; nothing of the newest request or the newest tool exchange that a cut to fit would have kept is left out, and the first message kept is never a result whose call is gone | `prompt_reuse` |
 | | cut to fit at each call, as before | all others |
@@ -107,17 +130,15 @@ turns a cache on is noticed at the first such call and not charged wrongly.
 | What a coding Run's model is told of a reply that was cut off | stands behind the whole of the call before, and stays there in the Run's later calls (the same section) | all |
 
 Core 1.85.0 put the clock behind the instructions and the tools, so that a clock that moves changes
-nothing before it. Kimi's worker, as that release built it, says in its place when its Run started, to the
-second (`Run started at: ...`): the calls of a Run go on from one another, and a chat's next Run goes on
-from the instructions and tools. A Kimi request also names a cache point after the instructions, in the
-explicit mode, unless `BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE` is set to anything but `true` (on by default since
-2026-12-26); the owner's mark (section 5) stands before it. A research Run's final call, and a context
-that does not begin with a system message that holds text, name none. AWS says of open-weight models that
-in the explicit mode only what stands up to a cache point is stored
-([prompt caching](https://aws.amazon.com/blogs/machine-learning/use-prompt-caching-with-open-weight-models-on-amazon-bedrock/)),
-so with the switch on a Run's history is not stored by these requests. What that costs on Kimi has not been
-measured. Whether to go back to the implicit mode or to name a second point at the end of the history is
-open (FR-035, tasks T040).
+nothing before it. The final call of a research Run on Kimi is told no time.
+
+**No request names a cache point**, so that a host keeps each one whole. Kimi's worker named one behind the
+instructions by default from 2026-12-26 to 2026-12-30, and gave the start of the Run, to the second, in place of the
+clock: each call of a Run then paid in full for all that had been said and done before it (GAP-175, section 2). A
+deployment that wants that mode sets `BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE=true`. Its Kimi requests then ask for the
+explicit mode, with the owner's mark (section 5), the tools and the instructions before the point and the start of
+the Run behind it; a research Run's final call, and a context that does not begin with a system message that holds
+text, name none.
 
 The managed vision models (Kimi, Qwen3 VL) are never cut: their context is whole, and a request that does
 not fit is refused before it is admitted.
@@ -183,8 +204,8 @@ call's price, and the calls that follow are served again.
 
 - The first call of a conversation, and the first after its entry has gone (after 30 minutes or more
   without use).
-- The next hour, for the first call of the next Run (a Run keeps its clock); for Kimi every next Run, for
-  the history alone (section 4).
+- The next hour, for the first call of the next Run (a Run keeps its clock). Kimi's host still reads what
+  stands before the clock (section 2).
 - A cut of the history: by a quarter of the budget, or by 50 messages of the list in Redis.
 - A thread of more than 200 messages: the first call of each Run is sent the end of the thread that Redis
   holds, and its later calls the whole thread as far as the budget goes, so the second call begins anew.
@@ -204,8 +225,8 @@ call's price, and the calls that follow are served again.
 
 ## 8. Not built
 
-- **Explicit cache points for Ergo** (`prompt_cache_options`, `prompt_cache_breakpoint`; Kimi's are in
-  section 4). On Ergo they are taken on the system message and the tools only, so an agent's growing loop
+- **Explicit cache points for Ergo** (`prompt_cache_options`, `prompt_cache_breakpoint`; what Kimi's cost is in
+  section 2). On Ergo they are taken on the system message and the tools only, so an agent's growing loop
   needs the implicit mode all the same, and one request has one mode. They could let the first call of a new
   chat read the instructions of the owner's other chats. That is a small part of a long Run's cost, and it
   has to be measured against a live host first.

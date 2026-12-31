@@ -9,6 +9,7 @@ import io
 import json
 import logging
 import time
+from datetime import datetime, timezone
 
 import pytest
 from projectdavid_orm.projectdavid_orm.execution_ledger import (
@@ -19,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from src.api.entities_api.services import execution_ledger_integrity as integrity
 from src.api.entities_api.services.execution_ledger_integrity import (
     AnchorFormatError,
+    DirectoryAnchorSink,
     FileAnchorSink,
     LedgerAnchor,
     LedgerAnchorer,
@@ -545,12 +547,14 @@ def test_anchoring_publishes_the_head_of_each_recently_active_epoch(
             event_count=3,
             head_digest=_events(db, first.id)[-1].record_digest,
             anchored_at=now,
+            last_seen_at=now - 10,
         ),
         second.id: LedgerAnchor(
             epoch_id=second.id,
             event_count=1,
             head_digest=_events(db, second.id)[-1].record_digest,
             anchored_at=now,
+            last_seen_at=now - 3_600,
         ),
     }
 
@@ -562,19 +566,22 @@ def test_anchoring_publishes_the_head_of_each_recently_active_epoch(
         "event_count",
         "head_digest",
         "anchored_at",
+        "last_seen_at",
     }
     for private in (owner.id, run.id, assistant.id, actor.id):
         assert private not in line
 
     # No window at all means every epoch that holds events, and large ledgers are read in
-    # batches without losing the last one.
+    # batches without losing the last one. One without a later sign of life was alive when made.
     monkeypatch.setattr(integrity, "_BATCH_SIZE", 2)
+    old.last_seen_at, old.created_at = None, now - 20 * 86_400
+    db.commit()
     every = ListSink()
     assert anchor_epoch_heads(db, every, since=None, now=now) == 3
-    assert {anchor.epoch_id for anchor in every.anchors} == {
-        first.id,
-        second.id,
-        old.id,
+    assert {anchor.epoch_id: anchor.last_seen_at for anchor in every.anchors} == {
+        first.id: now - 10,
+        second.id: now - 3_600,
+        old.id: now - 20 * 86_400,
     }
 
     # The head moves with the chain.
@@ -662,6 +669,7 @@ def test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused(tmp_path):
         event_count=7,
         head_digest="ab" * 32,
         anchored_at=1_800_000_000,
+        last_seen_at=1_799_999_000,
     )
     line = anchor.to_line()
     assert parse_anchor_line(line) == anchor
@@ -672,18 +680,28 @@ def test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused(tmp_path):
     )
     assert parse_anchor_line("") is None
 
+    # Those of before a release that says when the epoch was last alive are still read.
+    first = (
+        'LEDGER_ANCHOR {"anchored_at":5,"epoch_id":"epoch_y","event_count":1,'
+        f'"head_digest":"{"cd" * 32}","v":1}}'
+    )
     other = LedgerAnchor("epoch_y", 1, "cd" * 32, 5)
-    log = ["noise\n", f"  {line}\n", "more noise\n", f"INFO {other.to_line()}\n"]
+    assert other.to_line() == first
+    log = ["noise\n", f"  {line}\n", "more noise\n", f"INFO {first}\n"]
     assert read_anchors(log) == [anchor, other]
 
     payload = json.loads(line.split(" ", 1)[1])
+    assert payload["v"] == 2
     damaged = [
         "LEDGER_ANCHOR not json",
         "LEDGER_ANCHOR []",
         "LEDGER_ANCHOR " + json.dumps({**payload, "extra": 1}),
         "LEDGER_ANCHOR "
         + json.dumps({k: v for k, v in payload.items() if k != "epoch_id"}),
-        "LEDGER_ANCHOR " + json.dumps({**payload, "v": 2}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "v": 1}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "v": 3}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "v": [2]}),
+        "LEDGER_ANCHOR " + json.dumps({k: v for k, v in payload.items() if k != "v"}),
         "LEDGER_ANCHOR " + json.dumps({**payload, "epoch_id": ""}),
         "LEDGER_ANCHOR " + json.dumps({**payload, "epoch_id": "e" * 65}),
         "LEDGER_ANCHOR " + json.dumps({**payload, "event_count": 0}),
@@ -692,6 +710,7 @@ def test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused(tmp_path):
         "LEDGER_ANCHOR " + json.dumps({**payload, "head_digest": "ab" * 31}),
         "LEDGER_ANCHOR " + json.dumps({**payload, "anchored_at": -1}),
         "LEDGER_ANCHOR " + json.dumps({**payload, "anchored_at": "soon"}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "last_seen_at": None}),
     ]
     for text in damaged:
         with pytest.raises(AnchorFormatError):
@@ -726,12 +745,45 @@ def test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused
     assert isinstance(build_anchor_sink(None), LogAnchorSink)
     assert isinstance(build_anchor_sink("log"), LogAnchorSink)
     assert isinstance(build_anchor_sink(f"file:{path}"), FileAnchorSink)
-    for spec in ("file:", "file:  ", "s3://bucket/anchors", "LOG", "syslog"):
+    assert isinstance(build_anchor_sink(f"dir:{tmp_path}"), DirectoryAnchorSink)
+    for spec in ("file:", "file:  ", "dir:", "dir: ", "s3://bucket/a", "LOG", "syslog"):
         with pytest.raises(ValueError):
             build_anchor_sink(spec)
 
 
-@pytest.mark.invariant("INV-LED-05")
+@pytest.mark.invariant("INV-LED-05", "INV-LED-09")
+def test_a_directory_keeps_a_file_a_month_and_drops_whole_months(tmp_path):
+    def at(day):
+        return datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp()
+
+    now = [at("2026-12-31T23:59:59")]
+    keep = tmp_path / "not made yet" / "anchors"
+    sink = DirectoryAnchorSink(str(keep), clock=lambda: now[0])
+    anchors = [LedgerAnchor(f"epoch_{n}", n, "ab" * 32, 10) for n in range(1, 5)]
+    for anchor, moment in zip(
+        anchors, ("2026-12-01", "2026-12-31T23:59:59", "2027-01-01", "2027-02-28")
+    ):
+        now[0] = at(moment)
+        sink.publish([anchor])
+    (keep / "ledger-anchors.log").write_text("an operator's own")
+
+    held = {path.name: read_anchors(path.open()) for path in sink.files()}
+    assert held == {
+        "ledger-anchors-2026-12.log": anchors[:2],
+        "ledger-anchors-2027-01.log": anchors[2:3],
+        "ledger-anchors-2027-02.log": anchors[3:],
+    }
+
+    # A month goes once all of it lies before the moment, and never in part.
+    assert sink.drop_before(int(at("2026-12-31T23:59:59"))) == 0
+    assert sink.drop_before(int(at("2027-01-31T23:59:59")), dry_run=True) == 1
+    assert len(sink.files()) == 3
+    assert sink.drop_before(int(at("2027-02-01"))) == 2
+    left = sorted(path.name for path in keep.iterdir())
+    assert left == ["ledger-anchors-2027-02.log", "ledger-anchors.log"]
+
+
+@pytest.mark.invariant("INV-LED-05", "INV-LED-09")
 def test_the_verify_command_reports_what_it_finds_and_exits_accordingly(
     db, make, lineage, ledger, session_factory, tmp_path
 ):
@@ -776,17 +828,30 @@ def test_the_verify_command_reports_what_it_finds_and_exits_accordingly(
     status, text = run_command("--epoch", other.id)  # naming another epoch skips it
     assert status == 0 and "EPOCHS CHECKED: 1" in text
 
-    # An anchor of an epoch that is no longer in the database is a finding too.
-    ghost = LedgerAnchor("epoch_gone", 1, "ef" * 32, 1)
-    with_ghost = tmp_path / "ghost.log"
-    with_ghost.write_text(ghost.to_line() + "\n", encoding="utf-8")
-    status, text = run_command("--anchors", str(with_ghost), "--epoch", "epoch_gone")
+    # An anchor of an epoch that is no longer in the database is a finding too, until the period
+    # after which evidence is deleted has passed since its last one (INV-LED-09).
+    now = int(time.time())
+    kept = tmp_path / "anchors"
+    old = LedgerAnchor("epoch_gone", 1, "ef" * 32, now - 366 * 86_400)
+    young = LedgerAnchor("epoch_gone", 2, "ef" * 32, now - 364 * 86_400)
+    named = ("--anchors", str(kept), "--epoch", "epoch_gone")
+    DirectoryAnchorSink(str(kept), clock=lambda: old.anchored_at).publish([old])
+    status, text = run_command(*named)
+    assert status == 0 and "EPOCHS EXPIRED: 1" in text and "LEDGER CHAINS OK" in text
+    DirectoryAnchorSink(str(kept)).publish([young])
+    status, text = run_command(*named)
     assert status == 1 and "PROBLEM epoch=epoch_gone kind=epoch_missing event=-" in text
+    assert "ANCHORS CHECKED: 2" in text and "EPOCHS EXPIRED: 0" in text
+    # Without an anchor nothing says how old it was.
+    status, text = run_command("--epoch", "epoch_gone")
+    assert status == 1 and "kind=epoch_missing" in text and "EPOCHS EXPIRED: 0" in text
 
     # A damaged anchor or an unreadable file is not "no anchors": nothing is verified.
     damaged = tmp_path / "damaged.log"
     damaged.write_text('LEDGER_ANCHOR {"v":1}\n', encoding="utf-8")
-    for unreadable in (damaged, tmp_path / "absent.log"):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    for unreadable in (damaged, tmp_path / "absent.log", empty):
         status, text = run_command("--anchors", str(unreadable))
         assert status == 2 and text.startswith("ERROR") and "CHECKED" not in text
 

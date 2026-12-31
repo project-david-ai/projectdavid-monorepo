@@ -38,8 +38,8 @@ FORGET_TRIES = 3
 FORGET_TRY_SECONDS = 3
 FORGET_PAUSES = (0.2, 1.0)
 TEXT_FORGET_FAILED = (
-    "The egress proxy could not be told to drop a credential; the sessions that hold it keep "
-    "it until they close."
+    "The egress proxy could not be told to drop a credential; the removal is on record and is "
+    "repeated until the proxy confirms it."
 )
 _sleep = time.sleep
 

@@ -1,15 +1,16 @@
 ﻿from __future__ import annotations
 
+import logging
 from typing import Any, Dict, Optional, Type, TypeVar
 
 import httpx
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from pydantic import BaseModel, ValidationError
 
-from projectdavid.clients.base_client import BaseAPIClient
+from projectdavid.clients.base_client import BaseAPIClient, loggable
 
 validator = ValidationInterface()
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 ModelT = TypeVar(
     "ModelT",
@@ -66,7 +67,7 @@ class ScratchpadsClient(BaseAPIClient):
                 "Scratchpad response validation failed for %s %s: %s",
                 method,
                 path,
-                exc,
+                loggable(exc),
             )
 
             raise ValueError(f"Scratchpad response validation failed: {exc}") from exc

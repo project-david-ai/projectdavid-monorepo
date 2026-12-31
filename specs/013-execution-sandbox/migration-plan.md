@@ -583,3 +583,38 @@ out of the sandbox container (GAP-236), with a compose file of your own:
 
 A compose file that the platform ships passes `SANDBOX_SERVICE_KEY` only. A `.env` that you keep by
 hand needs that setting before such a file replaces yours. To go back, restore the compose file.
+
+## 14. What the service takes of its host (2026-12-30)
+
+The shipped `sandbox` service has caps for all its runs together (research D18). A stack that `pdavid`
+starts gets them at its next start, worked out from the machine. For a deployment with a compose file
+of its own:
+
+1. Take the sandbox image of this release first. With an earlier one, the kernel may end the service
+   itself at the memory cap, and after a few quick ends the service stays down.
+2. In the `sandbox` service:
+
+   ```yaml
+   cpu_shares: 512
+   oom_score_adj: 500
+   pids_limit: ${SANDBOX_SERVICE_PIDS_LIMIT:-8192}
+   mem_limit: ${SANDBOX_SERVICE_MEMORY_LIMIT:-8g}
+   cpus: ${SANDBOX_SERVICE_CPUS:-2}
+   ```
+
+   Set `SANDBOX_SERVICE_MEMORY_LIMIT` to about half of the machine's memory and `SANDBOX_SERVICE_CPUS`
+   to about three quarters of its CPUs, never more than it has: Docker then does not start the
+   container. A coding session may hold 2 GiB and a run of the Code Interpreter 1 GiB.
+3. `docker compose up -d --no-deps sandbox`. It ends the runs and coding sessions at work.
+
+- **Read-only checks.** The first line shows the five values, the last two in bytes and in billionths
+  of a CPU (0 is no cap); the second what the runs use; the third says `true` once the kernel has
+  ended a run at the cap. Where that happens in ordinary use, raise the cap or the host's memory.
+
+  ```bash
+  docker inspect sandbox_api --format '{{.HostConfig.CpuShares}} {{.HostConfig.OomScoreAdj}} {{.HostConfig.PidsLimit}} {{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}'
+  docker stats --no-stream sandbox_api
+  docker inspect sandbox_api --format '{{.State.OOMKilled}}'
+  ```
+- **Credentials.** None changes.
+- **Rollback.** Set the memory and CPU names to `0`, or take the lines out, and start the service again.

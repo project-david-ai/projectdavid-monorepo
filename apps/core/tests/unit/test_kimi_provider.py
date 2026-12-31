@@ -126,7 +126,6 @@ def test_commissioned_completion_cap(model, limit):
     ) == {
         "max_completion_tokens": 262144,
         "reasoning_effort": "low",
-        "prompt_cache_options": {"mode": "explicit", "ttl": "30m"},
     }
 
 

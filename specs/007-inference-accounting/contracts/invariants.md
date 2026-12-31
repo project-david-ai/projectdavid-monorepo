@@ -11,11 +11,11 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 30 | 0 | 0 | 30 |
+| aggregate | 31 | 0 | 0 | 31 |
 | process | 3 | 0 | 0 | 3 |
-| **all** | 33 | 0 | 0 | 33 |
+| **all** | 34 | 0 | 0 | 34 |
 
-135 test functions prove them, 0 open gaps touch them (22 closed) and 248 mutants are required to be killed.
+136 test functions prove them, 0 open gaps touch them (22 closed) and 256 mutants are required to be killed.
 
 ## Verify
 
@@ -306,6 +306,14 @@ Where the local billing setup points Core at the billing service's HTTPS address
 - Tests: `test_managed_bridge_policy.py`: `test_provisioning_gives_core_the_authority_of_the_billing_address`
 - Closed gaps: GAP-241 (medium)
 - Mutants: M-INF30-01
+
+### INV-INF-31: aggregate Credential, enforced
+
+The operator can replace the key that encrypts stored credentials and the key that fingerprints provider keys, and nothing stored is lost. A retired key reads and recognises: a credential under it is still resolved, and a provider key stored under it still counts as the same key. Every new write uses the active key alone. The command that moves the rows changes nothing unless it is told to, leaves a row that it cannot read, or whose new fingerprint is taken, as it was and names its id, and says that a retired key can go only when no row needs it. A setting that holds no valid key stops every use before a row is touched, and no key, secret or fingerprint reaches the command's output or a log.
+
+- Code: `apps/core/src/api/entities_api/services/credential_service.py::CredentialService`, `apps/core/src/api/entities_api/services/provider_key_service.py::ProviderKeyService`, `apps/core/src/api/entities_api/cli/rotate_credential_keys.py::rotate_keys`
+- Tests: `test_credentials.py`: `test_a_rotation_leaves_what_it_cannot_read_and_stops_at_a_key_that_is_not_one`, `test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation`, `test_rotation_refuses_hmac_collision_without_corrupting_rows`
+- Mutants: M-INF31-01 to M-INF31-08
 
 ## Process invariants owned by other contexts
 
@@ -605,3 +613,11 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-INF12-13 | INV-INF-12 | `apps/core/src/api/entities_api/clients/managed_vision.py` | Images cost nothing of what a request may hold. | `test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model` |
 | M-INF12-14 | INV-INF-12 | `apps/core/src/api/entities_api/clients/managed_vision.py` | An image counts as the text of its data. | `test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model` |
 | M-INF12-15 | INV-INF-12 | `apps/core/src/api/entities_api/clients/managed_vision.py` | Core sends a vision model whatever it is given. | `test_what_core_itself_does_not_send_to_a_vision_model_is_refused_with_the_reason`, `test_an_image_counts_for_a_fixed_part_of_what_core_sends_a_vision_model` |
+| M-INF31-01 | INV-INF-31 | `apps/core/src/api/entities_api/services/credential_service.py` | New credentials are written under the retired key, so it can never go. | `test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation` |
+| M-INF31-02 | INV-INF-31 | `apps/core/src/api/entities_api/services/credential_service.py` | Every stored credential is unreadable from the change of the key until its row was moved. | `test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation` |
+| M-INF31-03 | INV-INF-31 | `apps/core/src/api/entities_api/services/provider_key_service.py` | A provider key that is stored already is stored again after the change of the key. | `test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation` |
+| M-INF31-04 | INV-INF-31 | `apps/core/src/api/entities_api/cli/rotate_credential_keys.py` | The dry run changes the rows. | `test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation` |
+| M-INF31-05 | INV-INF-31 | `apps/core/src/api/entities_api/cli/rotate_credential_keys.py` | The check says that the retired key can go while rows still need it. | `test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation` |
+| M-INF31-06 | INV-INF-31 | `apps/core/src/api/entities_api/cli/rotate_credential_keys.py` | Two rows of the same provider key run into the database's own refusal instead of being named. | `test_rotation_refuses_hmac_collision_without_corrupting_rows` |
+| M-INF31-07 | INV-INF-31 | `apps/core/src/api/entities_api/cli/rotate_credential_keys.py` | A row that no key reads is passed over, and the command reports success. | `test_a_rotation_leaves_what_it_cannot_read_and_stops_at_a_key_that_is_not_one` |
+| M-INF31-08 | INV-INF-31 | `apps/core/src/api/entities_api/cli/rotate_credential_keys.py` | A mistyped key is noticed only at the first row that needs it. | `test_a_rotation_leaves_what_it_cannot_read_and_stops_at_a_key_that_is_not_one` |

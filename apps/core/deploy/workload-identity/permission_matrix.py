@@ -26,6 +26,8 @@ POLICY_DIR = Path(__file__).resolve().parent / "terraform" / "policies"
 # when the deployment has backup buckets.
 ROLES = {
     "core-api": ("core-api.json",),
+    # Where owners may connect their own AWS accounts (connect_owner_accounts).
+    "core-api-for-owners": ("core-api.json", "owners-aws-accounts.json"),
     "core-ingestion": ("ingestion.json",),
     "storage-purger": ("storage-purger.json",),
     "core-host": ("core-host.json", "no-data.json"),
@@ -80,6 +82,13 @@ class Probe:
     action: str
     resource: str
     prefix: str | None = None  # the request's s3:prefix, where the request names one
+    external_id: str | None = None  # and its sts:ExternalId
+
+    @property
+    def context(self) -> tuple[tuple[str, str], ...]:
+        """What the conditions of a policy can read of the request."""
+        keys = {"s3:prefix": self.prefix, "sts:ExternalId": self.external_id}
+        return tuple((key, value) for key, value in keys.items() if value is not None)
 
 
 @dataclass(frozen=True)
@@ -130,6 +139,8 @@ class Deployment:
             "ingestion_role_arn": ingestion,
             "purger_role_arn": purger,
             "backup_resources": json.dumps(self.backup_arns()),
+            "partition": self.partition,
+            "account_id": self.account,
         }
 
 
@@ -147,7 +158,8 @@ def documents(
 
 def probes(deployment: Deployment) -> list[Probe]:
     """Every question: each action on the deployment's objects, on what lies beside them, in
-    another bucket and in the backups, and each listing under each kind of prefix."""
+    another bucket and in the backups, each listing under each kind of prefix, and each role
+    with and without an external ID."""
     inside = f"{deployment.prefix}/" if deployment.prefix else ""
     other = f"arn:{deployment.partition}:s3:::another-bucket"
     buckets = [deployment.bucket_arn, other]
@@ -168,7 +180,12 @@ def probes(deployment: Deployment) -> list[Probe]:
         Probe(a, b, p) for a in LIST_ACTIONS for b in buckets for p in [*listings, None]
     ]
     assumable = [*deployment.workload_roles, deployment.role_arn("administrator")]
-    return found + [Probe("sts:AssumeRole", role) for role in assumable]
+    assumable.append(f"arn:{deployment.partition}:iam::210987654321:role/an-owners")
+    return found + [
+        Probe("sts:AssumeRole", role, external_id=named)
+        for role in assumable
+        for named in (None, "user_a")
+    ]
 
 
 def intended(role: str, probe: Probe, deployment: Deployment) -> bool:
@@ -183,6 +200,11 @@ def intended(role: str, probe: Probe, deployment: Deployment) -> bool:
     if role == "core-api":
         return (own_object and action in API_OBJECTS) or (
             own_listing and action == "s3:ListBucket"
+        )
+    if role == "core-api-for-owners":
+        elsewhere = f":{deployment.account}:" not in probe.resource
+        return intended("core-api", probe, deployment) or (
+            action == "sts:AssumeRole" and elsewhere and probe.external_id is not None
         )
     if role == "core-ingestion":
         return own_object and action == "s3:GetObject"
@@ -229,18 +251,18 @@ def questions(deployment: Deployment, directory: Path = POLICY_DIR):
 
 
 def batches(deployment: Deployment, directory: Path = POLICY_DIR):
-    """The questions as the simulator takes them: one call for each role and listing prefix,
-    ``(role, prefix, documents, {(action, resource): intended answer})``."""
-    found: dict[tuple[str, str | None], tuple[list[str], dict]] = {}
+    """The questions as the simulator takes them: one call for each role and context,
+    ``(role, context, documents, {(action, resource): intended answer})``."""
+    found: dict[tuple[str, tuple], tuple[list[str], dict]] = {}
     for role, policies, probe, expected in questions(deployment, directory):
-        wanted = found.setdefault((role, probe.prefix), (policies, {}))[1]
+        wanted = found.setdefault((role, probe.context), (policies, {}))[1]
         wanted[(probe.action, probe.resource)] = expected
-    for (role, prefix), (policies, wanted) in found.items():
-        yield role, prefix, policies, wanted
+    for (role, context), (policies, wanted) in found.items():
+        yield role, context, policies, wanted
 
 
 def simulate(
-    iam, policies: list[str], prefix: str | None, wanted
+    iam, policies: list[str], context: tuple[tuple[str, str], ...], wanted
 ) -> dict[tuple[str, str], bool]:
     """Whether the simulator allows each ``(action, resource)`` of ``wanted``."""
     arguments = {
@@ -248,13 +270,14 @@ def simulate(
         "ActionNames": sorted({action for action, _ in wanted}),
         "ResourceArns": sorted({resource for _, resource in wanted}),
     }
-    if prefix is not None:
+    if context:
         arguments["ContextEntries"] = [
             {
-                "ContextKeyName": "s3:prefix",
-                "ContextKeyValues": [prefix],
+                "ContextKeyName": key,
+                "ContextKeyValues": [value],
                 "ContextKeyType": "string",
             }
+            for key, value in context
         ]
     found = {}
     while True:
@@ -286,15 +309,15 @@ def main(argv: list[str] | None = None) -> int:
         "iam", config=Config(retries={"mode": "adaptive", "max_attempts": 10})
     )
     wrong = asked = 0
-    for role, prefix, policies, wanted in batches(deployment):
+    for role, context, policies, wanted in batches(deployment):
         for (action, resource), answer in simulate(
-            iam, policies, prefix, wanted
+            iam, policies, context, wanted
         ).items():
             asked += 1
             if answer is not wanted[(action, resource)]:
                 wrong += 1
                 print(
-                    f"WRONG {role}: {action} on {resource} (prefix {prefix!r}) "
+                    f"WRONG {role}: {action} on {resource} (with {dict(context)}) "
                     f"is {'allowed' if answer else 'refused'}"
                 )
     print(f"{asked} questions, {wrong} answered other than intended")

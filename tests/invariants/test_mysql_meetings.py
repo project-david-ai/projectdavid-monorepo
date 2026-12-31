@@ -29,7 +29,11 @@ from src.api.entities_api.services.admin_provisioning_service import (
 )
 from src.api.entities_api.services.api_key_service import ApiKeyService
 from src.api.entities_api.services.assistants_service import AssistantService
+from src.api.entities_api.services.conversation_cleanup import (
+    forget_deleted_conversations,
+)
 from src.api.entities_api.services.credential_service import CredentialService
+from src.api.entities_api.services.evidence_retention import expire_evidence
 from src.api.entities_api.services.inference_usage_service import (
     AttemptOutcome,
     AttemptReservation,
@@ -343,6 +347,40 @@ def test_two_that_start_work_on_a_thread_meet(scene, meeting, one, other):
     meeting(one(scene), other(scene), alike=one is other)
 
 
+# --- INV-RUN-23: two programs that answer one call of a client -----------------------------------------
+
+
+@pytest.fixture
+def client_call(scene, db, make):
+    """A call of the owner's own function that an ordinary Run waits for."""
+    run = make.run(
+        db.get(User, scene.owner),
+        db.get(Thread, scene.thread),
+        db.get(Assistant, scene.assistant),
+        status="action_required",
+    )
+    action = make.action(run)
+    action.status, action.tool_call_id = "pending", "call_1"
+    db.commit()
+    return action.id
+
+
+@pytest.mark.invariant("INV-RUN-23")
+def test_two_answers_to_one_call_meet(scene, meeting, client_call):
+    meeting(
+        lambda: scene.client_hands_in(client_call, "sunny"),
+        lambda: scene.client_hands_in(client_call, "rainy"),
+    )
+
+
+@pytest.mark.invariant("INV-RUN-23")
+def test_the_end_of_a_call_meets_a_second_claim(scene, meeting, client_call):
+    meeting(
+        lambda: scene.client_answers(client_call),
+        lambda: scene.client_claims(client_call),
+    )
+
+
 @pytest.mark.invariant("INV-CNV-01")
 @pytest.mark.parametrize(
     "other",
@@ -363,6 +401,34 @@ def test_the_deletion_of_a_thread_meets_the_cancel_of_its_run(scene, meeting):
     scene.opens()
     scene.begins()
     meeting(deletion(scene, scene.thread), scene.cancels)
+
+
+@pytest.mark.invariant("INV-RUN-24", "PI-22")
+@pytest.mark.parametrize("other", ["the engine ends it too", "its conversation goes"])
+def test_the_end_of_a_call_by_its_client_meets(scene, meeting, other):
+    """The client looks whether the conversation is still there, and then writes."""
+    scene.opens()
+    action = scene.begins()
+    meeting(
+        lambda: scene.client_answers(action),
+        WRITERS["its conversation is deleted"](scene)
+        if other == "its conversation goes"
+        else lambda: scene.writes("update_action_status", action, "completed"),
+    )
+
+
+# --- what goes on its own ----------------------------------------------------------------------------------
+
+
+@pytest.mark.invariant("INV-LED-09", "PI-22")
+@pytest.mark.parametrize("hold", ["its evidence is held", "a hold is released"])
+@pytest.mark.parametrize(
+    "purge", ["its evidence expires", "its conversation is deleted"]
+)
+def test_what_a_hold_keeps_does_not_go_under_it(scene, meeting, purge, hold):
+    scene.opens()
+    meets = WRITERS[hold](scene)
+    meeting(WRITERS[purge](scene), meets)
 
 
 # --- accounts, their keys and their deletion ---------------------------------------------------------------
@@ -451,6 +517,19 @@ def test_two_deletions_meet(scene, meeting, erase, same):
     scene.cancels()
     one = erasure(erase, scene.owner)
     meeting(one, one if same else erasure(erase, scene.admin), alike=True)
+
+
+@pytest.mark.invariant("PI-02", "INV-LED-09", "INV-RUN-24")
+@pytest.mark.parametrize("purge", [expire_evidence, forget_deleted_conversations])
+def test_a_deletion_meets_what_goes_on_its_own(scene, meeting, erase, purge):
+    """A year after a Run whose conversation is gone, its owner's account goes too."""
+    scene.opens()
+    scene.begins()
+    scene.cancels()
+    scene.db.delete(scene.db.get(Thread, scene.thread))
+    scene.db.commit()
+    now = int(time.time()) + 366 * 86_400
+    meeting(erasure(erase, scene.owner), lambda: purge(now=now))
 
 
 # --- assistants: an id and a share that two ask for -----------------------------------------------------

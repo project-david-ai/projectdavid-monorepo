@@ -92,4 +92,9 @@ or for a later phase.
 
 ## Reverse engineered from dev at e0e16e4 (2026-12-26)
 
-- [ ] CHK042 Reasoning effort on the route and in coding Runs (FR-113, FR-114, SC-033) is stated from the code as it is, with the one part that is not built marked (task T237); a maintainer confirms that this is the rule wanted
+- [ ] CHK042 Reasoning effort on the route and in coding Runs (FR-113, FR-114, SC-033) is stated from the code as it is, with the one part that was not built then (task T237, built the same day); a maintainer confirms that this is the rule wanted
+
+## Billed sandbox time and access that is taken away (2026-12-29 and 2026-12-30)
+
+- [x] CHK043 Sandbox time is billed only where the operator switches it on, and then no session starts before its time is held, each billed session has one recorded outcome that never exceeds the hold or the time since it was recorded, what a failed request or a dead process left open is finished on proof and never for its age, and Core states no price and holds no balance (FR-115 to FR-118, SC-034, INV-COD-56 to INV-COD-58, constitution 8.2.0, contracts/sandbox-billing.md); the run of a whole stack against a billing service in test mode is task T250 and still open
+- [x] CHK044 Access that an owner takes away, or that ends with the account, is on record from the transaction of the change until the proxy that holds it confirms: the owner's call does not wait or fail, a proxy that is away counts as not told, the repeats are bounded in number and pace, the erasure deletes nothing before the confirmation, and the record names no owner, holds no secret and ends a day after it served or with the account (FR-119, SC-035, INV-COD-59, constitution 8.3.0, contracts/network-credentials.md and git-push.md, section 6)

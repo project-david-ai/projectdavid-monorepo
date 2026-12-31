@@ -1,0 +1,402 @@
+# Required mutation kill list: one call of the client's own function has one answer, in Core (spec 005,
+# INV-RUN-23) and in the SDK's helpers that run the function (spec 012, INV-SDK-04). What only a MySQL
+# server shows of it is in kill_list_mysql.yaml. Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-RUN-23
+  - id: M-RUN23-01
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                if answer.content != message.content:\n"
+        replace: "                if False:\n"
+    tests: ["test_run_execution.py::test_a_call_keeps_its_first_answer[record]"]
+    rationale: "Whoever answers second is told that its answer counts."
+
+  - id: M-RUN23-02
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            answer = answer_to(db, call) if call else None\n"
+        replace: "            answer = None\n"
+    tests: ["test_run_execution.py::test_a_call_keeps_its_first_answer[both]"]
+    rationale: "The thread keeps both answers to one call."
+
+  - id: M-RUN23-03
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                if answer.content != message.content:\n"
+        replace: "                if True:\n"
+    tests: ["test_run_execution.py::test_a_call_keeps_its_first_answer[both]"]
+    rationale: "A client that never saw the reply to its answer is refused when it asks again."
+
+  - id: M-RUN23-04
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/routers/messages_router.py
+    edits:
+      - find: "        if is_new:\n"
+        replace: "        if True:\n"
+    tests: ["test_run_execution.py::test_a_call_keeps_its_first_answer[record]"]
+    rationale: "An answer said twice stands twice in the history that Runs are sent."
+
+  - id: M-RUN23-05
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                tool_id=call.id if call else message.tool_id,\n"
+        replace: "                tool_id=message.tool_id,\n"
+    tests: ["test_run_execution.py::test_a_call_keeps_its_first_answer[call]"]
+    rationale: "An answer that named its call as the model did is not found again."
+
+  - id: M-RUN23-06
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                tool_call_id=message.tool_call_id or (call and call.tool_call_id),\n"
+        replace: "                tool_call_id=message.tool_call_id,\n"
+    tests: ["test_run_execution.py::test_each_call_has_an_answer_of_its_own"]
+    rationale: "Two calls of one reply, answered by their records alone, get each other's answers."
+
+  - id: M-RUN23-07
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        if message.tool_id:\n            call = calls"
+        replace: "        if False:\n            call = calls"
+    tests: ["test_run_execution.py::test_a_call_keeps_its_first_answer[record]"]
+    rationale: "An answer that names the call's record alone finds no call."
+
+  - id: M-RUN23-08
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "        if call is None and message.tool_call_id:\n"
+        replace: "        if False:\n"
+    tests: ["test_run_execution.py::test_a_call_keeps_its_first_answer[call]"]
+    rationale: "An answer that names the call as its model did finds no call."
+
+  - id: M-RUN23-09
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "                .order_by(Action.triggered_at.desc())\n"
+        replace: "                .order_by(Action.triggered_at)\n"
+    tests: ["test_run_execution.py::test_each_call_has_an_answer_of_its_own"]
+    rationale: "The answer to a new call is refused where the model used a name again."
+
+  - id: M-RUN23-10
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/message_service.py
+    edits:
+      - find: "            .filter(Run.thread_id == message.thread_id)\n        )\n        call = None\n"
+        replace: "        )\n        call = None\n"
+    tests: ["test_run_execution.py::test_a_call_of_another_thread_is_no_call_of_this_one"]
+    rationale: "Another customer's call is found, and with the right guess its answer is handed out."
+
+  - id: M-RUN23-11
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            Message.role == \"tool\",\n            Message.tool_id == action.id,\n"
+        replace: "            Message.role == \"tool\",\n"
+    tests: ["test_run_execution.py::test_each_call_has_an_answer_of_its_own"]
+    rationale: "The answer to one call passes for the answer to every call of its thread."
+
+  - id: M-RUN23-12
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            if user_id is not None and _repeats_the_end(db, action, action_update):\n"
+        replace: "            if False:\n"
+    tests: ["test_run_execution.py::test_the_record_of_an_answered_call_keeps_its_end[completed]"]
+    rationale: "A second program takes an answered call back and replaces its result."
+
+  - id: M-RUN23-13
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            if user_id is not None and _repeats_the_end(db, action, action_update):\n"
+        replace: "            if _repeats_the_end(db, action, action_update):\n"
+    tests: ["test_run_execution.py::test_what_the_engine_writes_is_not_a_clients"]
+    rationale: "The engine cannot say any more how a call of its own went."
+
+  - id: M-RUN23-14
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "        refused = asked not in (\"completed\", \"failed\")\n"
+        replace: "        refused = False\n"
+    tests: ["test_run_execution.py::test_the_record_of_an_answered_call_keeps_its_end[failed]"]
+    rationale: "A call is claimed again after its answer, and its function runs twice."
+
+  - id: M-RUN23-15
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "        if asked == now and (brought is None or brought == kept):\n"
+        replace: "        if asked == now:\n"
+    tests: ["test_run_execution.py::test_the_record_of_an_answered_call_keeps_its_end[completed]"]
+    rationale: "A program whose result was dropped is told that it was recorded."
+
+  - id: M-RUN23-16
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "        refused = asked != now or kept is not None\n"
+        replace: "        refused = asked != now\n"
+    tests: ["test_run_execution.py::test_the_record_of_an_answered_call_keeps_its_end[failed]"]
+    rationale: "The second result takes the place of the first."
+
+  - id: M-RUN23-17
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "        refused = asked != now or kept is not None\n"
+        replace: "        refused = kept is not None\n"
+    tests: ["test_run_execution.py::test_a_completed_call_is_begun_again_by_nobody"]
+    rationale: "A completed call is begun again."
+
+  - id: M-RUN23-18
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "    if now != \"completed\" and answer_to(db, action) is None:\n"
+        replace: "    if answer_to(db, action) is None:\n"
+    tests: ["test_run_execution.py::test_a_completed_call_is_begun_again_by_nobody"]
+    rationale: "A call whose client kept the result with the record is begun again."
+
+  - id: M-RUN23-19
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "    if now != \"completed\" and answer_to(db, action) is None:\n"
+        replace: "    if now not in (\"completed\", \"failed\") and answer_to(db, action) is None:\n"
+    tests: ["test_run_execution.py::test_a_call_that_nobody_answered_is_still_its_clients[failed]"]
+    rationale: "A call whose program gave up can never be answered, and its Run waits for ever."
+
+  - id: M-RUN23-20
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "            if action_update.status == \"completed\":\n"
+        replace: "            if str(action_update.status) == \"completed\":\n"
+    tests: ["test_run_execution.py::test_the_record_of_an_answered_call_keeps_its_end[completed]"]
+    rationale: "The record of a completed call never says when it was completed."
+
+  - id: M-RUN23-22
+    invariant: INV-RUN-23
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "                if answer_to(db, action) is None\n            ]\n"
+        replace: "            ]\n"
+    tests: ["test_sdk.py::test_an_answered_call_does_not_stand_before_the_next[watch_run_events-before]"]
+    rationale: "A call that is answered is handed out again and again, and the next one of the Run never."
+
+  # ---------------------------------------------------------------- INV-SDK-04
+  - id: M-SDK04-01
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "        for again in (True, False):\n"
+        replace: "        for again in (False,):\n"
+    tests: ["test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer[reply-execute_pending_action]"]
+    rationale: "One lost reply ends the program's loop, although Core has the answer."
+
+  - id: M-SDK04-02
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "        except Exception as e:\n            logging_utility.warning(\n                \"[SDK Helper] Call %s is answered, but not recorded as %s: %s\",\n"
+        replace: "        except LookupError as e:\n            logging_utility.warning(\n                \"[SDK Helper] Call %s is answered, but not recorded as %s: %s\",\n"
+    tests: ["test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer[end-execute_delegated_action]"]
+    rationale: "An answered call ends the caller's loop because its end could not be recorded."
+
+  - id: M-SDK04-03
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "            if _not_confirmed(e) or _status_of(e) in (401, 429):\n                self._unfinished[action_id] = call\n"
+        replace: ""
+    tests: ["test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model[answer answer-execute_pending_action]"]
+    rationale: "The program's next try runs the function a second time, because its answer was thrown away."
+
+  - id: M-SDK04-04
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "            refused = _http_error(e) is None or _status_of(e) in (400, 413, 422)\n"
+        replace: "            refused = True\n"
+    tests: ["test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model[answer answer-poll_and_execute_action]"]
+    rationale: "The model is told that a function failed which did its work, because the network was down."
+
+  - id: M-SDK04-05
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "        self._ask(\n            lambda: actions_client.update_action(\n                action_id, status=StatusEnum.processing.value\n            ),\n            f\"the claim of call {action_id}\",\n        )\n"
+        replace: "        actions_client.update_action(action_id, status=StatusEnum.processing.value)\n"
+    tests: ["test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer[claim-execute_pending_action]"]
+    rationale: "One lost reply to a claim ends the program's loop before its function ran."
+
+  - id: M-SDK04-06
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "                self._claim(actions_client, action_id)\n                self._run(tool_executor, call)\n"
+        replace: "                self._run(tool_executor, call)\n"
+    tests: ["test_sdk.py::test_a_second_program_does_not_run_an_answered_call[the SDK-execute_delegated_action]"]
+    rationale: "A letter is sent once more for a call that another program has answered."
+
+  - id: M-SDK04-07
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "                    if _status_of(e) != 409:\n                        raise\n"
+        replace: "                    raise\n"
+    tests: ["test_sdk.py::test_an_answered_call_does_not_stand_before_the_next[poll_and_execute_action-meanwhile]"]
+    rationale: "A call that another program answered in between keeps this one from the next call."
+
+  - id: M-SDK04-08
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "        _status_of(error) >= 500\n"
+        replace: "        _status_of(error) > 500\n"
+    tests: ["test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer[500-execute_pending_action]"]
+    rationale: "One fault of Core's that passes (500) ends the program's loop, although Core has the answer."
+
+  - id: M-SDK04-09
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "        _status_of(error) >= 500\n"
+        replace: "        _status_of(error) in (500, 503, 504)\n"
+    tests: ["test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model[502 500-execute_pending_action]"]
+    rationale: "Core is started again, and what the proxy says meanwhile (502) ends the program's loop."
+
+  - id: M-SDK04-10
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "        _status_of(error) >= 500\n"
+        replace: "        _status_of(error) in (500, 502, 503)\n"
+    tests: ["test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer[504-execute_pending_action]"]
+    rationale: "A proxy that waited too long for Core (504) ends the program's loop, although Core has the answer."
+
+  - id: M-SDK04-11
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "            if call.status == StatusEnum.failed.value or not refused:\n                raise\n"
+        replace: "            raise\n"
+    tests: ["test_sdk.py::test_an_answer_that_is_refused_is_followed_by_the_reason[by Core]"]
+    rationale: "A result that is too long ends the program's loop, and the model never learns why."
+
+  - id: M-SDK04-12
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "SSEClient(response.iter_bytes())"
+        replace: "SSEClient(line.encode() for line in response.iter_lines())"
+    tests: ["test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer[-watch_run_events]"]
+    rationale: "The helper that listens for a Run's calls never sees one, and says nothing."
+
+  - id: M-SDK04-13
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/entity.py
+    edits:
+      - find: "            thread_id=thread,\n            assistant_id=assistant_id,\n            tool_id=tool_id,\n            content=content,\n"
+        replace: "            thread, assistant_id, tool_id, content\n"
+    tests: ["test_sdk.py::test_an_answer_handed_in_by_the_program_itself_is_its_calls"]
+    rationale: "The Assistant's id is handed in as the answer."
+
+  - id: M-SDK04-14
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/entity.py
+    edits:
+      - find: "        self.messages.submit_tool_output(\n"
+        replace: "        self._messages_client.submit_tool_output(\n"
+    tests: ["test_sdk.py::test_an_answer_handed_in_by_the_program_itself_is_its_calls"]
+    rationale: "An answer can be handed in only once the program has used the messages for something else."
+
+  - id: M-SDK04-15
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "            if call.run_id != run_id:\n                continue\n"
+        replace: "            continue\n"
+    tests: ["test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model[reply reply-poll_and_execute_action]"]
+    rationale: "The helper that polls waits for a call that Core lists no more, and its answer is never confirmed."
+
+  - id: M-SDK04-16
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "    for one in (error, error.__cause__):\n"
+        replace: "    for one in (error,):\n"
+    tests: ["test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer[claim-execute_delegated_action]"]
+    rationale: "A lost reply to a claim is not known as one, and is not asked for again."
+
+  - id: M-SDK04-17
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "        self._unfinished.pop(action_id, None)\n        try:\n"
+        replace: "        try:\n"
+    tests: ["test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model[reply reply-watch_run_events]"]
+    rationale: "An answer that Core has is handed in for ever, and the next call of the Run is never run."
+
+  - id: M-SDK04-18
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "            call.status = StatusEnum.failed.value\n            self._hand_in(messages_client, call)\n"
+        replace: "            self._hand_in(messages_client, call)\n"
+    tests: ["test_sdk.py::test_an_answer_that_is_refused_is_followed_by_the_reason[by Core]"]
+    rationale: "A call whose result Core refused is recorded as completed, and the refusal is answered without end."
+
+  - id: M-SDK04-19
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "            if _not_confirmed(e) or _status_of(e) in (401, 429):\n"
+        replace: "            if call.answer and (_not_confirmed(e) or _status_of(e) in (401, 429)):\n"
+    tests: ["test_sdk.py::test_a_claim_that_is_not_confirmed_is_made_again_by_the_next_try[poll_and_execute_action]"]
+    rationale: "A call whose claim got no reply is never run: Core names it to nobody any more, and its Run waits until its end."
+
+  - id: M-SDK04-20
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "            if _not_confirmed(e) or _status_of(e) in (401, 429):\n"
+        replace: "            if _not_confirmed(e):\n"
+    tests: ["test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model[429-execute_pending_action]"]
+    rationale: "Core takes no more answers for a minute, and the program's next try runs the function a second time."
+
+  - id: M-SDK04-21
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "_status_of(e) in (400, 413, 422)"
+        replace: "0 < _status_of(e) < 500"
+    tests: ["test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model[401-poll_and_execute_action]"]
+    rationale: "The program's key has expired, and the model is told that the result was refused as soon as there is a new one."
+
+  - id: M-SDK04-22
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "            if call.answer is None and _state_of(self.retrieve_run(run_id)) in _OVER:\n                self._unfinished.pop(action_id, None)\n                continue\n"
+        replace: ""
+    tests: ["test_sdk.py::test_the_function_does_not_run_for_a_run_that_is_over[poll_and_execute_action]"]
+    rationale: "A letter is sent for a Run that its owner has cancelled."
+
+  - id: M-SDK04-23
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "            refused = _http_error(e) is None or _status_of(e)"
+        replace: "            refused = _status_of(e)"
+    tests: ["test_sdk.py::test_an_answer_that_is_refused_is_followed_by_the_reason[by the SDK]"]
+    rationale: "A result that cannot be sent, as half a letter, ends the program's loop, and the model waits for its answer."

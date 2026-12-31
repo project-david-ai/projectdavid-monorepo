@@ -16,6 +16,7 @@ from src.api.entities_api.harness.errors import HarnessFenced
 from src.api.entities_api.models.models import Action, Assistant, Message, Run, Thread
 from src.api.entities_api.services.assistant_access import assert_assistant_access
 from src.api.entities_api.services.erasure_state import fence_write
+from src.api.entities_api.services.storable_values import refuse_unstorable
 from src.api.entities_api.services.threads_service import ThreadService
 from src.api.entities_api.services.web_media_selection import (
     resolve_media_records,
@@ -740,6 +741,12 @@ class MessageService:
             )
 
     @staticmethod
+    def _reject_unstorable(message: validator.MessageCreate) -> None:
+        """What a client's message brings that its columns cannot hold (INV-ARC-13)."""
+        kept = ("content", "tool_id", "tool_call_id", "attachments", "meta_data")
+        refuse_unstorable(Message, {field: getattr(message, field) for field in kept})
+
+    @staticmethod
     def _reject_reserved_metadata(message: validator.MessageCreate) -> None:
         if "web_media" in (message.meta_data or {}):
             raise HTTPException(status_code=422, detail="Reserved web_media metadata")
@@ -786,6 +793,7 @@ class MessageService:
             fence_write(db, user_id)
             self._assert_thread_owner(db, message.thread_id, user_id)
             self._reject_parts(message.content)
+            self._reject_unstorable(message)
             self._assert_may_name_assistant(
                 db, message.assistant_id, user_id, is_protected_key
             )
@@ -1034,6 +1042,7 @@ class MessageService:
                 sender_id = user_id
                 self._reject_parts(content)
                 if client is not None:
+                    self._reject_unstorable(client)
                     self._reject_reserved_metadata(client)
                     self._assert_attachment_owners(
                         db, client.attachments or [], user_id
@@ -1170,16 +1179,39 @@ class MessageService:
         user_id: str,
         *,
         is_protected_key: bool = False,
-    ) -> validator.MessageRead:
+    ) -> Tuple[validator.MessageRead, bool]:
+        """Store what a client's tool answered: the message, and whether it is new.
+
+        A call keeps its first answer (INV-RUN-23). The same one again gets the stored message
+        back, as when the client never saw the reply to its first request; another one gets 409.
+        """
+        from src.api.entities_api.services.actions_service import (
+            TEXT_ANSWERED,
+            answer_to,
+        )
+
         with SessionLocal() as db:
+            # One answer of an owner after the other: the fence locks the owner's row.
             fence_write(db, user_id)
             self._assert_thread_owner(db, message.thread_id, user_id)
             self._refuse_an_answer_to_what_core_runs(db, message)
             self._reject_parts(message.content)
+            self._reject_unstorable(message)
             self._assert_may_name_assistant(
                 db, message.assistant_id, user_id, is_protected_key
             )
             self._reject_reserved_metadata(message)
+            call = self._answered_call(db, message)
+            answer = answer_to(db, call) if call else None
+            if answer is not None:
+                if answer.content != message.content:
+                    raise HTTPException(status_code=409, detail=TEXT_ANSWERED)
+                return (
+                    validator.MessageRead.model_validate(
+                        self._prepare_for_read(answer)
+                    ),
+                    False,
+                )
             db_message = Message(
                 id=UtilsInterface.IdentifierService.generate_message_id(),
                 assistant_id=message.assistant_id,
@@ -1192,8 +1224,9 @@ class MessageService:
                 # to the authenticated caller, never to a body field.
                 sender_id=user_id,
                 thread_id=message.thread_id,
-                tool_id=message.tool_id,
-                tool_call_id=message.tool_call_id,
+                # Both names of the call, whichever the client gave.
+                tool_id=call.id if call else message.tool_id,
+                tool_call_id=message.tool_call_id or (call and call.tool_call_id),
             )
             try:
                 db.add(db_message)
@@ -1203,9 +1236,33 @@ class MessageService:
                 db.rollback()
                 raise HTTPException(status_code=500, detail="Failed to create message")
 
-            return validator.MessageRead.model_validate(
-                self._prepare_for_read(db_message)
+            return (
+                validator.MessageRead.model_validate(
+                    self._prepare_for_read(db_message)
+                ),
+                True,
             )
+
+    @staticmethod
+    def _answered_call(db: Any, message: validator.MessageCreate) -> Optional[Action]:
+        """The call of a Run of the thread that a tool output names: by the Action's id, else
+        the newest with the id that its model gave it, since models use these ids again.
+        """
+        calls = (
+            db.query(Action)
+            .join(Run, Action.run_id == Run.id)
+            .filter(Run.thread_id == message.thread_id)
+        )
+        call = None
+        if message.tool_id:
+            call = calls.filter(Action.id == message.tool_id).first()
+        if call is None and message.tool_call_id:
+            call = (
+                calls.filter(Action.tool_call_id == message.tool_call_id)
+                .order_by(Action.triggered_at.desc())
+                .first()
+            )
+        return call
 
     @staticmethod
     def _refuse_an_answer_to_what_core_runs(

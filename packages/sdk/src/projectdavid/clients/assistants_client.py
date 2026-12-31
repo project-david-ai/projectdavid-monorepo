@@ -1,10 +1,11 @@
 # src/projectdavid/clients/assistants.py
+import logging
 import time
 from typing import Any, Dict, List, Optional, Union
 
 import httpx
 from dotenv import load_dotenv
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from projectdavid_common.constants.platform import TOOLS_ID_MAP
 from projectdavid_common.constants.timeouts import DEFAULT_TIMEOUT  # noqa: F401
 from pydantic import ValidationError
@@ -15,7 +16,7 @@ ent_validator = ValidationInterface()
 
 # Load environment variables
 load_dotenv()
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 
 class AssistantsClientError(Exception):
@@ -56,7 +57,11 @@ class AssistantsClient(BaseAPIClient):
         try:
             return response.json()
         except httpx.DecodingError:
-            logging_utility.error("Failed to decode JSON response: %s", response.text)
+            logging_utility.error(
+                "HTTP %d with %d characters that are no JSON",
+                response.status_code,
+                len(response.text),
+            )
             raise AssistantsClientError("Invalid JSON response from API.")
 
     def _request_with_retries(self, method: str, url: str, **kwargs) -> httpx.Response:
@@ -166,7 +171,7 @@ class AssistantsClient(BaseAPIClient):
             return validated_resp
 
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise AssistantsClientError(f"Validation error: {e}") from e
 
     def retrieve_assistant(self, assistant_id: str) -> ent_validator.AssistantRead:
@@ -176,7 +181,7 @@ class AssistantsClient(BaseAPIClient):
             data = self._parse_response(resp)
             return ent_validator.AssistantRead(**data)
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise AssistantsClientError(f"Validation error: {e}") from e
 
     def update_assistant(
@@ -203,7 +208,7 @@ class AssistantsClient(BaseAPIClient):
             data = self._parse_response(resp)
             return ent_validator.AssistantRead(**data)
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise AssistantsClientError(f"Validation error: {e}") from e
 
     # ------------------------------------------------------------------ #

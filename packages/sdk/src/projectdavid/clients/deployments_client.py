@@ -1,8 +1,8 @@
+import logging
 import os
 from typing import Any, Dict, Optional
 
 import httpx
-from projectdavid_common import UtilsInterface
 from projectdavid_common.schemas.deployment_schemas import (
     ActivateBaseModelRequest,
     ActivateFineTunedModelRequest,
@@ -14,7 +14,7 @@ from projectdavid_common.schemas.deployment_schemas import (
 
 from projectdavid.clients.base_client import BaseAPIClient
 
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 
 class DeploymentsClient(BaseAPIClient):

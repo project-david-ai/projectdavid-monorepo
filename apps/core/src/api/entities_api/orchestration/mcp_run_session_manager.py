@@ -13,6 +13,9 @@ caller may be running a tool of its own, with the next request to come. If that
 request never comes, or the Run's worker was lost, the session ends by itself
 once it has had no call for ``IDLE_SECONDS`` (INV-TOL-07). Until it has ended,
 its account counts as active, and an active account is not erased.
+
+A connection that breaks, or a session that the server no longer knows, fails the
+calls that it has and no more: the Run goes on, and its next call opens a new one.
 """
 
 from __future__ import annotations
@@ -61,13 +64,27 @@ class _McpSessionActor:
     ) -> None:
         self._client_context = client_context
         self._queue: asyncio.Queue[_Invocation | None] = asyncio.Queue()
+        self._serving: _Invocation | None = None
+        #: What ended the session, unless its owner did.
+        self._fault: Exception | None = None
         self._closing = False
         self._task = create_tracked_task(self._serve)
         self._task.add_done_callback(self._on_done)
 
-    def _on_done(self, task: asyncio.Task[None]) -> None:
+    def _on_done(self, _task: asyncio.Task[None]) -> None:
+        """Answer the call that was being served and those that wait: with the fault that ended
+        the session or, where the session was stopped, by cancelling them."""
         # Cancellation before the first coroutine step skips _serve entirely.
-        self._cancel_pending()
+        waiting = [self._serving]
+        while not self._queue.empty():
+            waiting.append(self._queue.get_nowait())
+        for invocation in waiting:
+            if invocation is None or invocation.future.done():
+                continue
+            if self._fault is None:
+                invocation.future.cancel()
+            else:
+                invocation.future.set_exception(self._fault)
 
     @property
     def task(self) -> asyncio.Task[None]:
@@ -113,49 +130,26 @@ class _McpSessionActor:
                     if invocation.future.cancelled():
                         continue
 
+                    self._serving = invocation
                     try:
                         result = await invocation.executor.execute_connected(
                             client,
                             invocation.call,
                             progress_callback=invocation.progress_callback,
                         )
-                    except asyncio.CancelledError:
-                        if not invocation.future.done():
-                            invocation.future.cancel()
-                        raise
                     except Exception as exc:  # noqa: BLE001
-                        if not invocation.future.done():
-                            invocation.future.set_exception(exc)
-                    else:
-                        if not invocation.future.done():
-                            invocation.future.set_result(result)
-
-        except asyncio.CancelledError:
-            self._cancel_pending()
-            raise
+                        # The session is of no more use: a call that comes now opens the next.
+                        self._fault = exc
+                        self._leave()
+                        return
+                    # A cancellation is not caught, because it does not say whose it is. The MCP
+                    # SDK ends the calls of a connection that broke in the same way, and says
+                    # what broke once the connection is left.
+                    if not invocation.future.done():
+                        invocation.future.set_result(result)
 
         except Exception as exc:  # noqa: BLE001
-            self._fail_pending(exc)
-
-    def _cancel_pending(self) -> None:
-        while True:
-            try:
-                invocation = self._queue.get_nowait()
-            except asyncio.QueueEmpty:
-                return
-
-            if invocation is not None and not invocation.future.done():
-                invocation.future.cancel()
-
-    def _fail_pending(self, exc: Exception) -> None:
-        while True:
-            try:
-                invocation = self._queue.get_nowait()
-            except asyncio.QueueEmpty:
-                return
-
-            if invocation is not None and not invocation.future.done():
-                invocation.future.set_exception(exc)
+            self._fault = exc
 
     async def execute(
         self,
@@ -172,7 +166,7 @@ class _McpSessionActor:
         )
 
         # Queue immediately: the actor opens its connection before consuming
-        # invocations. Startup failure is delivered through _fail_pending.
+        # invocations. Startup failure is delivered through _on_done.
         # No separate readiness future or extra scheduling handoff is needed.
         self._queue.put_nowait(
             _Invocation(
@@ -270,11 +264,8 @@ class McpRunSessionManager:
                 call=call,
                 progress_callback=progress_callback,
             )
-        except asyncio.CancelledError:
-            raise
         except Exception as exc:  # noqa: BLE001
-            # A failed invocation must not orphan a still-live session.
-            await self._close_selected([(key, actor)], cancel=True)
+            # Only a session that has ended lets a call fail: none is orphaned.
             return executor.failure_result(exc)
 
     async def _close_selected(

@@ -1,20 +1,21 @@
 import asyncio
 import json
+import logging
 import re
 import time
 from typing import Any, AsyncGenerator, AsyncIterator, Dict, List, Optional, Tuple, cast
 
 import httpx
 from dotenv import load_dotenv
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from projectdavid_common.validation import StreamRequest
 from pydantic import ValidationError
 from pydantic_core import InitErrorDetails
 
-from projectdavid.clients.base_client import BaseAPIClient
+from projectdavid.clients.base_client import BaseAPIClient, loggable
 
 load_dotenv()
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 #: A coding Run that keeps running when its stream closes (spec 016 T080) is followed again after
 #: its connection is lost: this many times in a row at most, after these waits (seconds).
@@ -165,7 +166,7 @@ async def _logged(
         )
         raise
     except Exception as e:
-        logging_utility.error(f"Inference Stream Unexpected Error: {e}")
+        logging_utility.error("Inference Stream Unexpected Error: %s", loggable(e))
         raise
     finally:
         await chunks.aclose()
@@ -424,7 +425,7 @@ class InferenceClient(BaseAPIClient):
                     )
                     raise
                 except Exception as e:
-                    logging_utility.error(f"Buffered inference error: {e}")
+                    logging_utility.error("Buffered inference error: %s", loggable(e))
                     raise
             return
 
@@ -482,7 +483,9 @@ class InferenceClient(BaseAPIClient):
                 )
                 raise
             except Exception as e:
-                logging_utility.error(f"Inference Stream Unexpected Error: {e}")
+                logging_utility.error(
+                    "Inference Stream Unexpected Error: %s", loggable(e)
+                )
                 raise
 
     async def follow_run_stream(

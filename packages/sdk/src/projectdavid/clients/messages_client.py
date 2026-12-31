@@ -1,20 +1,21 @@
 import base64
 import io
+import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 import httpx
 from dotenv import load_dotenv
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from pydantic import ValidationError
 
-from projectdavid.clients.base_client import BaseAPIClient
+from projectdavid.clients.base_client import BaseAPIClient, loggable
 
 ent_validator = ValidationInterface()
 
 load_dotenv()
 
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 
 class MessagesClient(BaseAPIClient):
@@ -93,7 +94,7 @@ class MessagesClient(BaseAPIClient):
             return {"type": "image", "file_id": file_response.id}
 
         except Exception as e:
-            logging_utility.error("Failed to process image %d: %s", index, str(e))
+            logging_utility.error("Failed to process image %d: %s", index, loggable(e))
             raise RuntimeError(f"Failed to process image {index}: {str(e)}")
 
     def prepare_multimodal_payload(
@@ -150,7 +151,9 @@ class MessagesClient(BaseAPIClient):
                         uploaded_attachment = future.result()
                         attachments.append(uploaded_attachment)
                     except Exception as e:
-                        logging_utility.error("Batch image upload failed: %s", str(e))
+                        logging_utility.error(
+                            "Batch image upload failed: %s", loggable(e)
+                        )
                         raise
 
         # 3. Compile the text blocks into a single string for the DB
@@ -202,7 +205,7 @@ class MessagesClient(BaseAPIClient):
             return ent_validator.MessageRead(**created_message)
 
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}")
         except httpx.HTTPStatusError as e:
             logging_utility.error(
@@ -224,7 +227,7 @@ class MessagesClient(BaseAPIClient):
             logging_utility.info("Message retrieved successfully")
             return ent_validator.MessageRead(**message)
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}")
         except httpx.HTTPStatusError as e:
             logging_utility.error(
@@ -250,7 +253,7 @@ class MessagesClient(BaseAPIClient):
             logging_utility.info("Message updated successfully")
             return ent_validator.MessageRead(**updated_message)
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}")
         except httpx.HTTPStatusError as e:
             logging_utility.error(
@@ -292,7 +295,7 @@ class MessagesClient(BaseAPIClient):
             return envelope
 
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}") from e
         except httpx.HTTPStatusError as e:
             logging_utility.error("HTTP error while listing messages: %s", str(e))
@@ -305,7 +308,6 @@ class MessagesClient(BaseAPIClient):
         self, thread_id: str, system_message: str = ""
     ) -> List[Dict[str, Any]]:
         logging_utility.info("Getting formatted messages for thread_id: %s", thread_id)
-        logging_utility.info("Using system message: %s", system_message)
         try:
             response = self.client.get(f"/v1/threads/{thread_id}/formatted_messages")
             response.raise_for_status()
@@ -316,10 +318,9 @@ class MessagesClient(BaseAPIClient):
             for msg in formatted_messages:
                 if msg.get("role") == "tool":
                     if "tool_call_id" not in msg or "content" not in msg:
-                        logging_utility.warning(
-                            "Malformed tool message detected: %s", msg
+                        raise ValueError(
+                            f"Malformed tool message: it has only {sorted(msg)}"
                         )
-                        raise ValueError(f"Malformed tool message: {msg}")
             if formatted_messages and formatted_messages[0].get("role") == "system":
                 formatted_messages[0]["content"] = system_message
                 logging_utility.debug(
@@ -330,7 +331,7 @@ class MessagesClient(BaseAPIClient):
                     0, {"role": "system", "content": system_message}
                 )
                 logging_utility.debug("Inserted new system message: %s", system_message)
-            logging_utility.info(
+            logging_utility.debug(
                 "Formatted messages after insertion: %s", formatted_messages
             )
             logging_utility.info(
@@ -345,7 +346,7 @@ class MessagesClient(BaseAPIClient):
                 logging_utility.error("HTTP error occurred: %s", str(e))
                 raise RuntimeError(f"HTTP error occurred: {e}")
         except Exception as e:
-            logging_utility.error("An error occurred: %s", str(e))
+            logging_utility.error("An error occurred: %s", loggable(e))
             raise RuntimeError(f"An error occurred: {str(e)}")
 
     def get_messages_without_system_message(
@@ -375,7 +376,7 @@ class MessagesClient(BaseAPIClient):
                 logging_utility.error("HTTP error occurred: %s", str(e))
                 raise RuntimeError(f"HTTP error occurred: {e}")
         except Exception as e:
-            logging_utility.error("An error occurred: %s", str(e))
+            logging_utility.error("An error occurred: %s", loggable(e))
             raise RuntimeError(f"An error occurred: {str(e)}")
 
     def delete_message(self, message_id: str) -> ent_validator.MessageDeleted:
@@ -388,7 +389,9 @@ class MessagesClient(BaseAPIClient):
             logging_utility.error("HTTP error while deleting message: %s", str(e))
             raise
         except Exception as e:
-            logging_utility.error("Unexpected error while deleting message: %s", str(e))
+            logging_utility.error(
+                "Unexpected error while deleting message: %s", loggable(e)
+            )
             raise
 
     def save_assistant_message_chunk(
@@ -440,7 +443,7 @@ class MessagesClient(BaseAPIClient):
             return None
         except Exception as e:
             logging_utility.error(
-                "Unexpected error while saving assistant message chunk: %s", str(e)
+                "Unexpected error while saving assistant message chunk: %s", loggable(e)
             )
             return None
 
@@ -493,7 +496,7 @@ class MessagesClient(BaseAPIClient):
             return created_message
 
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}")
         except httpx.HTTPStatusError as e:
             logging_utility.error(

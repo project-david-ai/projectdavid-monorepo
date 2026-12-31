@@ -1918,8 +1918,8 @@ mutants:
     invariant: INV-COD-23
     file: apps/core/src/api/entities_api/services/coding_git.py
     edits:
-      - find: "        db.commit()\n    ok, err = close_owner_result(owner_hash(owner_id), require_proxy_when_enabled=True)\n"
-        replace: "        db.commit()\n    ok, err = True, None\n"
+      - find: "        db.commit()\n    _close_recorded(owner_id, revocation_id)\n"
+        replace: "        db.commit()\n"
     tests: [test_coding_git.py::test_unlinking_relinking_erasure_the_attempts_end_and_the_switch_revoke_tokens]
     rationale: "Deleting a link keeps the owner's sessions and their tokens."
 
@@ -1963,7 +1963,7 @@ mutants:
     invariant: INV-COD-23
     file: apps/core/src/api/entities_api/services/coding_git.py
     edits:
-      - find: "    if replaced:\n        # Sessions were checked against the old account: their tokens go now.\n        close_owner(owner_id, config)\n"
+      - find: "    if replaced:\n        # Sessions were checked against the old account: their tokens go now.\n        _close_recorded(owner_id, revocation_id, config)\n"
         replace: ""
     tests: [test_coding_git.py::test_unlinking_relinking_erasure_the_attempts_end_and_the_switch_revoke_tokens]
     rationale: "A new link keeps the sessions that were checked against the old account."
@@ -2551,8 +2551,8 @@ mutants:
     invariant: INV-COD-26
     file: apps/core/src/api/entities_api/services/coding_git.py
     edits:
-      - find: "        db.execute(sql_delete(CodingGitLink).where(CodingGitLink.owner_id == owner_id))\n        revocation_id = coding_revocations.enqueue(\n"
-        replace: "        db.execute(\n            sql_delete(CodingGitLink).where(\n                CodingGitLink.owner_id == owner_id,\n                CodingGitLink.host == configured_host(),\n            )\n        )\n        revocation_id = coding_revocations.enqueue(\n"
+      - find: "        db.execute(sql_delete(CodingGitLink).where(CodingGitLink.owner_id == owner_id))\n        revocation_id = _record_close(db, owner_id)\n"
+        replace: "        db.execute(\n            sql_delete(CodingGitLink).where(\n                CodingGitLink.owner_id == owner_id,\n                CodingGitLink.host == configured_host(),\n            )\n        )\n        revocation_id = _record_close(db, owner_id)\n"
     tests: [test_coding_git.py::test_links_and_bindings_count_only_on_the_deployments_own_git_host]
     rationale: "An owner who deletes their link keeps their links on the deployment's earlier hosts, which they can no longer see."
 

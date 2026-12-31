@@ -99,16 +99,37 @@ and GAP-142 registered and closed with INV-COD-42 and INV-COD-41 restated, no am
 work: INV-COD-55 new, INV-COD-12, INV-COD-13 and INV-COD-41 restated, amendment 7.1.0; a check that informs and
 decides nothing: INV-COD-41, INV-COD-42, INV-COD-43 and INV-COD-55 restated, amendment 8.0.0), 2026-12-26 (the
 platform runs no test before a coding Run ends: INV-COD-27, INV-COD-41, INV-COD-42, INV-COD-43, INV-COD-46 and
-INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended before its release), 2026-12-29 (billed
-sandbox time: INV-COD-56, INV-COD-57 and INV-COD-58 new, amendment 8.2.0) |
-**Constitution**: v8.2.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (303 invariants, 216 gaps: 3 open, 213 closed)
+INV-COD-55 restated, GAP-97 open again as accepted, amendment 8.0.0 amended before its release), 2026-12-26 and
+2026-12-27 (every spec rebuilt from the code on `dev`: GAP-150 to GAP-237 registered and all but GAP-223 closed, with
+the context `workload`, INV-ARC-05 to INV-ARC-08 and new rules in every other context, amendment 8.1.0; a run of the whole
+stack: GAP-238 to GAP-240 registered and closed), 2026-12-28 (a new local install with billing: GAP-241 and GAP-242
+registered and closed, no amendment), 2026-12-29 (an end-to-end run of local DEV and a real model's replies: GAP-243 to
+GAP-245 registered and closed, no amendment; billed
+sandbox time: INV-COD-56, INV-COD-57 and INV-COD-58 new, amendment 8.2.0; memory across sessions: the context `memory`
+with INV-MEM-01 to INV-MEM-05, no amendment, no gap registered; current libraries and browser security headers:
+INV-ARC-09 and INV-ARC-10, no gap registered), 2026-12-30 (the specs held against the code once more: INV-COD-59,
+INV-INF-31, INV-ARC-11, INV-ARC-12 and INV-ARC-13 new, INV-COD-23, INV-COD-29, INV-SBX-07, INV-RUN-11, INV-ARC-09 and
+INV-AUT-03 restated, GAP-246 to GAP-254 registered and closed; the sandbox service capped and HTTPS asked for by
+default: INV-SBX-20 and INV-ARC-10 restated, GAP-255 registered and closed; amendment 8.3.0; an owner's own AWS
+account behind AWS's MCP server: INV-TOL-18 and INV-TOL-19 new, INV-TOL-16 and INV-WLD-02 restated, no gap
+registered; what the protocol asks of a call: INV-TOL-20 new, GAP-256 registered and closed; amendment 8.4.0; one
+answer to a call of the client's own function: INV-RUN-23 and INV-SDK-04 new, GAP-257 registered and closed; whose
+the SDK's log is: INV-SDK-05 new, INV-ARC-12 restated, GAP-258 registered and closed; two older ways of the SDK to
+answer a call: GAP-259 registered and closed; what Kimi's host is asked to keep: INV-RUN-08 restated, GAP-175 registered
+and closed after a measurement; amendment 8.5.0), 2026-12-31 (those parts read with a fresh context: what a failing MCP
+server costs: GAP-270 and GAP-271 registered and closed with INV-TOL-07 restated; INV-TOL-18, INV-TOL-19, INV-TOL-20,
+INV-RUN-23, INV-SDK-04 and INV-SDK-05 restated, no amendment; and how long information is kept, what a deletion reaches
+and how an account is stopped: INV-RUN-24, INV-LED-09, INV-IAM-18, INV-ARC-14 and INV-ARC-15 new, INV-RUN-19, INV-LED-05
+and INV-LED-06 restated, GAP-260 to GAP-264 registered and closed; and what comes with an installation of the SDK:
+INV-SDK-06 new, GAP-265 registered and closed; amendment 8.6.0) |
+**Constitution**: v8.6.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (336 invariants, 239 gaps: 3 open, 236 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 3661 required mutants is killed by the suite. The
+enforced in code, and each of its 4176 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -122,7 +143,7 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **58 high, all closed**. 29 of them were found
+- **59 high, all closed**. 29 of them were found
   by the brownfield reading of `dev` on 2026-12-26 and 27 (the tables below); the others were
   (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
   2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20, three on 2026-12-21, two on
@@ -157,12 +178,14 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   wrong count (GAP-101) and in coding sessions looked at too seldom (GAP-131), the results of one reply, which could be more than a coding Run's model can be
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
-  worker, which lost the calls that came as data and completed the Run (GAP-117).
-- **116 medium** and **35 low**, all closed but three medium: GAP-223, on a versioned bucket a file
+  worker, which lost the calls that came as data and completed the Run (GAP-117). One came on 2026-12-31: an MCP
+  server that failed in the middle of a call, which cancelled the whole Run (GAP-270).
+- **133 medium** and **40 low**, all closed but three medium: GAP-223, on a versioned bucket a file
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
-  completed on its model's word). The others were closed (GAP-243 and GAP-244 on 2026-12-29, GAP-126 on 2026-12-24, GAP-80 to GAP-94,
+  completed on its model's word). The others were closed (GAP-260 to GAP-265 and GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
+  2026-12-29, GAP-241 and GAP-242 on 2026-12-28, those of GAP-150 to GAP-240 on 2026-12-26 and 27, GAP-126 on 2026-12-24, GAP-80 to GAP-94,
   GAP-98 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to GAP-123, GAP-125 and GAP-127 on
   2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and GAP-75 to GAP-79 on 2026-12-22, GAP-68 to
   GAP-71 on 2026-12-21, GAP-57 to GAP-64 on 2026-12-20, GAP-51 and GAP-55 on 2026-12-19, GAP-46, GAP-47
@@ -431,9 +454,50 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
 - **2 found by a run of real tasks with a real model, both closed** (2026-12-25): a check without pytest passed
   although none of the project's tests had run (GAP-141, medium), and a model wrote the platform's check again as
   a call of its own and ran all tests instead of ending (GAP-142, medium; coding context).
+- **74 found when every spec was rebuilt from the code on `dev`, all closed but one** (2026-12-26 and 27): the
+  code had moved for two weeks with few of its specs, and the reading went through every context. The tables below
+  name them; GAP-223 (medium, identity context) is the one that stays open.
+- **3 found when the whole stack was run, all closed** (2026-12-27; GAP-238 to GAP-240), **2 by a new local install
+  with billing** (2026-12-28; GAP-241, GAP-242), **2 by an end-to-end run of local DEV** and **1 in a real model's
+  replies** (2026-12-29; GAP-243 to GAP-245), all closed.
+- **9 found when the specs were held against the code once more, all closed** (2026-12-30): access that was taken
+  away stayed with a proxy that missed the message (GAP-246, medium) and the record of it stayed for ever
+  (GAP-247, medium; coding context); the API's log knew no level (GAP-248, low), an image could not name its own
+  migrations (GAP-249, medium) and Core's package asked for another web framework than its images have (GAP-250,
+  low; platform); the sandbox's log named a file (GAP-251, low, run execution context); a shell that ended with
+  its server left its files on the host (GAP-252, medium, sandbox context); a value that its column could not hold
+  was answered as Core's own failure (GAP-253, medium, platform); and a null in the place of a Run's metadata
+  cleared the engine's keys (GAP-254, medium, execution authority context).
+- **1 found when a memory cap was tried on the sandbox's own image, closed** (2026-12-30): at the cap the kernel could
+  end the service and with it the runs of every account, and after a few quick ends nothing started it again
+  (GAP-255, medium, sandbox context).
+- **1 found when GitHub's own MCP server was tried, closed** (2026-12-30): it refused every call of a tool that names a
+  repository, because Core left out headers that MCP asks for since its version of 2026-07-28 (GAP-256, medium, tool
+  integration context).
+- **3 found while the small repairs that this comparison had left were made, all closed** (2026-12-30): Core took a
+  second answer to one call of the client's own function, and the SDK sent one by itself where a reply was lost
+  (GAP-257, medium, run execution and SDK contexts); the SDK wrote its log, conversations included, into the
+  program that used it (GAP-258, medium, SDK context and platform); and two of the SDK's ways to answer a call never
+  did (GAP-259, low, SDK context).
+- **1 that the reading of 2026-12-26 had left for a measurement, closed** (2026-12-30): a Run's requests had Kimi's host
+  keep the instructions alone, so each call paid in full for all that had been said and done before it (GAP-175, medium,
+  run execution context).
+- **2 found when the work of 2026-12-30, and then its repairs, were read with a fresh context before their release, both
+  closed** (2026-12-31), both in the released Core too: a server that failed during a call of a Run cancelled the whole Run
+  (GAP-270, high, tool integration context), and one that never answered the goodbye held up whoever left it (GAP-271,
+  medium, tool integration context).
 
-All 134 gaps are registered: 132 are closed, GAP-53 is open by decision, encoded as a strict
-expected failure, and GAP-97 is open and accepted, described in `gaps.yaml`. GAP-21 to GAP-24, all of the sandbox context,
+- **5 found when the code was read for how long it keeps information and what a deletion reaches, all closed**
+  (2026-12-31): a deleted conversation left its content in the records of its Runs (GAP-260, medium, run execution
+  context); no evidence ever went, and nobody could hold any (GAP-261, medium, execution ledger context); a restored
+  backup brought back what had been deleted, and nothing said what that was
+  (GAP-262, medium, platform); nothing stopped the access of one account but its erasure (GAP-263, medium, identity
+  context); and logs and traces had no end (GAP-264, medium, platform).
+- **1 found when an installation of the SDK was looked at package by package, closed** (2026-12-31): it brought the server's
+  database packages with it (GAP-265, low, client SDK context).
+
+All 239 gaps are registered: 236 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
+expected failures, and GAP-97 is open and accepted, described in `gaps.yaml`. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
 maintainer decided that open gaps of that severity made no sense and asked for gVisor to become
@@ -442,7 +506,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 133 closed ones keep their entries
+catalogue is updated. The 236 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -571,6 +635,34 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-238 | medium | closed 2026-12-27 | X | INV-RUN-21 | A cancelled Run's reply stream broke off instead of ending |
 | GAP-239 | high | closed 2026-12-27 | III | INV-KNW-18 | Uploads on local storage could not be indexed |
 | GAP-240 | low | closed 2026-12-27 | X | INV-RUN-21 | A cancel left an unhandled error from the provider's stream |
+| GAP-241 | medium | closed 2026-12-28 | III | INV-INF-30 | The local billing setup left Core unable to reach the billing service |
+| GAP-242 | low | closed 2026-12-28 | III | INV-DST-05 | A runtime brought up as root on Linux refused every file upload |
+| GAP-243 | medium | closed 2026-12-29 | III | INV-RUN-14 | A Run on a managed model recorded sampling settings that it never sent |
+| GAP-244 | medium | closed 2026-12-29 | III | INV-RUN-22 | A reply that was a JSON object was taken for a tool call and lost, and its Run failed |
+| GAP-245 | high | closed 2026-12-29 | III | INV-INF-09 | A GPT-OSS reply showed the model's reasoning as its own text |
+| GAP-246 | medium | closed 2026-12-30 | II, V | INV-COD-59, INV-COD-23 | Access that was taken away stayed with a proxy that missed the message |
+| GAP-247 | medium | closed 2026-12-30 | II | INV-COD-59 | Records of withdrawn access were kept for ever, those of an erased account too |
+| GAP-248 | low | closed 2026-12-30 | V | INV-ARC-12 | `LOG_LEVEL` did nothing to the API's log |
+| GAP-249 | medium | closed 2026-12-30 | VIII | INV-ARC-11 | An image could not name its migration head without a database |
+| GAP-250 | low | closed 2026-12-30 | VII | INV-ARC-09 | Core's package asked for a web framework that its images no longer had |
+| GAP-251 | low | closed 2026-12-30 | V | INV-RUN-11 | The sandbox's log named a file whose upload failed |
+| GAP-252 | medium | closed 2026-12-30 | IX | INV-SBX-07 | The files of a shell that ended with its server stayed on the host |
+| GAP-253 | medium | closed 2026-12-30 | III | INV-ARC-13 | A value that its column could not hold was answered as Core's own failure |
+| GAP-254 | medium | closed 2026-12-30 | III, XI | INV-AUT-03 | A null in the place of a Run's metadata took the engine's keys away |
+| GAP-255 | medium | closed 2026-12-30 | IX, XII | INV-SBX-20 | Where memory ran out, the sandbox service could end instead of a run, and stay down |
+| GAP-256 | medium | closed 2026-12-30 | VII | INV-TOL-20 | A server that speaks MCP 2026-07-28 refused the calls of its tools |
+| GAP-257 | medium | closed 2026-12-30 | III | INV-RUN-23, INV-SDK-04 | A second answer to one tool call was taken, and an answered call could be run again |
+| GAP-258 | medium | closed 2026-12-30 | V | INV-SDK-05, INV-ARC-12 | The SDK wrote its log into the program that used it, conversations included |
+| GAP-259 | low | closed 2026-12-30 | III | INV-SDK-04 | Two of the SDK's ways to answer a call never did |
+| GAP-175 | medium | closed 2026-12-30 | X | INV-RUN-08 | Each call of a Kimi Run paid in full for all that was said and done before it |
+| GAP-260 | medium | closed 2026-12-31 | II | INV-RUN-24 | A deleted conversation left its content in the records of its Runs |
+| GAP-261 | medium | closed 2026-12-31 | IV | INV-LED-09 | No evidence ever went, and nobody could hold any |
+| GAP-262 | medium | closed 2026-12-31 | II | INV-ARC-14 | A restored backup brought back what had been deleted, and nothing said what that was |
+| GAP-263 | medium | closed 2026-12-31 | V | INV-IAM-18 | Nothing stopped the access of one account but its erasure |
+| GAP-264 | medium | closed 2026-12-31 | V | INV-ARC-15 | Logs and traces had no end |
+| GAP-265 | low | closed 2026-12-31 | VII | INV-SDK-06 | Whoever installed the SDK got the server's database packages with it |
+| GAP-270 | high | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that failed during a call cancelled the whole Run |
+| GAP-271 | medium | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that never answered the goodbye held up whoever left it |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
 | GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
@@ -2140,11 +2232,10 @@ the legacy truncation for coding Runs only.
   calls and their arguments are not counted; it may cut through a tool exchange, which providers
   refuse; and a worker given no settings truncates at 128,000 tokens times 0.8, counted with the
   tokenizer of another model where one is available locally, whatever the model's window. A long
-  Agent Mode Run can lose what it was asked to do, or fail on a call that the provider refuses
-  (016 research E17, the proposed PG-01). A call that was never answered, because its Run was
-  cancelled or its worker was lost, also stays without an answer in an ordinary Run's context, and
-  one that was answered late or twice stays as it is stored, which providers refuse too; a coding
-  Run's context completes them (GAP-66).
+  Agent Mode Run can lose what it was asked to do, or fail on an exchange that the cut took apart
+  (016 research E17, the proposed PG-01). A call that was never answered, or was answered late or
+  twice, is put right before the cut since GAP-162 was closed (2026-12-26), as a coding Run's context
+  has done since GAP-66.
 - **Why it is open**: spec 016 (FR-030) keeps the legacy truncation for ordinary Runs until the
   maintainer decides whether they adopt the condensation (016 research M11); coding Runs keep their
   task, their request and whole exchanges since phase 3 (INV-COD-12). PI-19, the rule for every
@@ -3745,7 +3836,7 @@ GAP-120.
   `::test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`,
   `::test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while` and
   `::test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`.
-- **Guard**: M-TOL07-01 to M-TOL07-10.
+- **Guard**: M-TOL07-01 to M-TOL07-10. The rule was restated on 2026-12-31 (GAP-270, GAP-271).
 - **For an operator**: an erasure that was refused with 409 goes through after Core has been started again, which an
   update does. Ask for it once more then.
 
@@ -4255,6 +4346,417 @@ it and was sent to the model again on later turns (INV-INF-09, `clients/bedrock_
 - **What it does not do**: replies that were saved with their reasoning stay as they are. No live
   model was asked after the change.
 
+## What holding the specs against the code showed (closed on 2026-12-30)
+
+Every change that was merged after the specs of 2026-12-26 was read against them, and what the text
+promised was looked up in the code. Four changes had come without a word in any spec: the record of
+withdrawn access, the replacement of the keys that protect stored secrets, the sweep of what shells
+leave behind, and the migration head that a release asks an image for. They have rules, proofs and
+mutants now. The reading found seven faults, and the replacement of keys had none, only no proof
+(INV-INF-31, M-INF31-01 to M-INF31-08).
+
+### GAP-246: access that was taken away stayed with a proxy that missed the message (medium, closed)
+
+The egress proxy and the git proxy hold the credentials and the GitHub tokens that running coding
+sessions use. When an owner replaced or deleted one, Core told the proxy, three times at most, and only
+its log knew when that failed. A proxy that was restarting kept the old value until the session ended
+or the lease ran out, and an erasure counted as done meanwhile (INV-COD-59, INV-COD-23).
+
+- **Fix**: the withdrawal is recorded in the transaction of the change
+  (`services/coding_revocations.py::enqueue`), and a program in the API's container repeats it until the
+  proxy confirms (`daemons/reconcile_coding_revocations.py`): after 15 seconds, then after twice as long
+  each time, at most 15 minutes. An erasure deletes nothing before both proxies have confirmed. Most of
+  this was built on 2026-12-29; a link that a new one replaces was left out then, and is in it now.
+- **Proof**: `test_coding_revocations.py`, nine tests over the real services, record and program, with
+  proxies that fail, are away or answer.
+- **Guard**: M-COD59-01 to M-COD59-16.
+- **What it does not do**: while its feature is switched on, a proxy that stays away holds up every
+  erasure, which answers 409 meanwhile and can be asked for again; with the feature off a missing proxy counts as
+  confirmed.
+
+### GAP-247: records of withdrawn access were kept for ever (medium, closed)
+
+A record holds a hash of its owner and the host of the credential, and none was ever deleted: the table
+grew with every change of a credential, and the hosts that a person had chosen stayed after the account
+was erased, under a hash that anyone who knows the account's id can compute (INV-COD-59).
+
+- **Fix**: a record goes a day after its confirmation (`purge_confirmed`), and an erased account's with
+  the erasure (`erase_owner`). A record that still waits is never deleted.
+- **Proof**: `test_coding_revocations.py::test_a_confirmed_revocation_goes_after_a_day_and_a_waiting_one_never`
+  and `::test_an_erased_account_leaves_no_revocation_record`.
+- **Guard**: M-COD59-06 to M-COD59-09 and M-COD59-17 to M-COD59-20.
+
+### GAP-248: `LOG_LEVEL` did nothing to the API's log (low, closed)
+
+A module of the computer shell set up the log while the API imported it. The first set-up wins, so the
+API's own changed nothing: an operator who asked for warnings only still got every line, and the lines
+had no time (INV-ARC-12).
+
+- **Fix**: the API alone sets up its log, with time, level and name on every line. `LOG_LEVEL` takes INFO,
+  WARNING, ERROR or CRITICAL; a lower, an empty or an unknown one is INFO, because below it libraries
+  write what they send and receive, which is what Runs say (INV-RUN-11).
+- **Proof**: `test_process_start.py::test_the_api_alone_sets_up_its_log_as_the_operator_asks`, in a process
+  of its own, and `::test_a_level_that_is_none_or_too_low_is_info`.
+- **Guard**: M-ARC12-01 to M-ARC12-04.
+
+### GAP-249: an image could not name its migration head without a database (medium, closed)
+
+A release asks the new image for its migration head before it gives it any setting. A migration takes
+its table from the service that uses it, and that service opened the database while it was imported, so
+the question failed and the release stopped. It happened twice, with two services, because nothing asked
+an image this question before a release did (INV-ARC-11).
+
+- **Fix**: both services import the database where they use it (`services/agent_memory.py`,
+  `services/coding_revocations.py`).
+- **Proof**: `test_process_start.py::test_an_image_names_its_one_migration_head_without_any_setting` asks
+  for the head with an empty environment, which also shows two heads.
+- **Guard**: M-ARC11-01 to M-ARC11-03.
+
+### GAP-250: Core's package asked for a web framework that its images no longer had (low, closed)
+
+The images install from the pinned list, and `pip install apps/core` from the package's own
+dependencies. The list had moved to a newer FastAPI and the package had not, so an install for
+development got versions that Core is not built for (INV-ARC-09).
+
+- **Fix**: the package asks for the image's FastAPI (`apps/core/pyproject.toml`).
+- **Proof**: `test_request_handling.py::test_cores_package_asks_for_versions_that_its_image_installs`
+  compares every dependency of the package that the image's list pins.
+- **Guard**: M-ARC09-03.
+
+### GAP-251: the sandbox's log named a file whose upload failed (low, closed)
+
+What a file of a Run is called comes from the user or the model. When its upload failed, the sandbox's
+log named it and gave the failure's own words, which can quote what was sent (INV-RUN-11).
+
+- **Fix**: the line has the session and the class of the failure
+  (`sandbox/services/shell_session.py`). The reader of the stream still learns which file is missing.
+- **Proof**: `test_sandbox.py::test_a_shell_names_every_file_that_it_does_not_return`.
+- **Guard**: M-RUN11-28.
+
+### GAP-252: the files of a shell that ended with its server stayed on the host (medium, closed)
+
+A shell removes its directory when it ends. One that ended with its server, by a crash or a restart,
+left the directory behind, and nothing looked for it: a user's files stayed on the host's disk until the
+account was erased (INV-SBX-07).
+
+- **Fix**: the sandbox server removes a shell's directory that nothing has changed for ten minutes, twice
+  the time after which an idle shell ends, at its start and then every minute, and only while no shell and
+  no code run is there (`sandbox/services/run_workspaces.py::sweep_shell_workspaces`, built on 2026-12-29;
+  the proof is new).
+- **Proof**: `test_sandbox.py::test_a_shells_leftover_directory_goes_once_no_shell_can_still_use_it` and
+  `test_coding_agent.py::test_the_code_interpreters_sweeps_run_beside_live_coding_sessions_only`.
+- **Guard**: M-SBX07-12 to M-SBX07-16.
+
+### GAP-253: a value that its column could not hold was answered as Core's own failure (medium, closed)
+
+MySQL refuses a whole row for one text that is longer than its column, one that is no UTF-8 or one number
+that is out of range. The routes that write an Assistant, a Run, a message, an Action or an upload met
+that refusal as an unplanned failure, so a caller whose instructions had more than 64 KB, whose name had
+more than 128 characters or whose text had been cut inside an emoji read a bare 500, which named neither
+the field nor its limit. A message with half an emoji for a coding Run at work was taken in, and failed
+only when the engine wrote it into the thread (INV-ARC-13). The suite had not shown it, because SQLite
+stores anything.
+
+- **Fix**: one check, asked before each of these writes, reads the limits from the models and answers 422
+  with the field and what it may hold (`services/storable_values.py::refuse_unstorable`). Nothing that was
+  stored before is refused now.
+- **Proof**: `test_storable_values.py` sends one value too much for every field of every such request, and
+  what just fits; `test_mysql_storable_values.py` holds the check's limits against the columns that the
+  migrations build on a MySQL server, and stores what just fits there.
+- **Guard**: M-ARC13-01 to M-ARC13-23.
+
+### GAP-254: a null in the place of a Run's metadata took the engine's keys away (medium, closed)
+
+A patch of a Run's fields refuses a key of the engine's by its name (GAP-32). A null in the place of the
+whole object named none, and was stored: the engine's keys were gone, the claim of the request that
+executes the Run among them, which a second request of the same owner could then take (INV-AUT-03,
+INV-RUN-13). It concerned the owner's own Run only.
+
+- **Fix**: the patch takes an object, which it merges, and answers 422 to anything else
+  (`run_metadata_policy.py::reject_cleared_metadata`).
+- **Proof**: `test_execution_authority.py::test_a_client_cannot_clear_the_engines_bookkeeping_with_a_null`.
+- **Guard**: M-AUT03-13 and M-AUT03-14.
+
+### GAP-255: where memory ran out, the sandbox service could end instead of a run (medium, closed)
+
+The sandbox container gives its processes one place in the order in which the kernel ends processes when
+memory runs out, so the service had no better place than the code that it runs. At the memory cap that an
+operator had set, or on a host without memory, the kernel could take the service, and every run of every
+account went with it. supervisord started it again at once, but gave it up after four starts in a row that
+ended within a second, in a container that Docker still saw running. And no compose file set a cap by
+itself: without a word from the operator the sandbox could take the whole memory and every CPU of the
+host (INV-SBX-20).
+
+- **Fix**: the processes that hold a run's memory start ahead of the service in the kernel's order, and the
+  watchdog moves them up by the share of its limit that the run holds, so the run that is nearest to its own
+  limit goes first and the service last (`isolation/gvisor.py`, `isolation/watchdog.py`); supervisord starts
+  the service again without end (`docker/sandbox/supervisord.conf`); and the compose files cap the container
+  at 8 GB and 2 CPUs, which `pdavid` replaces by half of the machine's memory and three quarters of its CPUs
+  where the operator set nothing (`start_orchestration.py::_cap_sandbox_service`).
+- **Proof**: `test_sandbox.py::test_every_run_goes_before_the_service_where_memory_runs_out`,
+  `test_sandbox.py::test_the_run_that_holds_the_most_of_its_limit_goes_first`,
+  `test_sandbox.py::test_the_service_is_started_again_however_often_it_ends` and
+  `test_sandbox.py::test_the_platform_caps_the_sandbox_service_by_the_machine`; on the real runtime,
+  `sandbox_isolation/test_limits.py::test_what_a_run_holds_decides_when_the_kernel_ends_it`. The sandbox's image
+  was also filled past a cap by hand ([../013-execution-sandbox/research.md](../013-execution-sandbox/research.md), D18).
+- **Guard**: M-SBX20-01 to M-SBX20-13.
+
+### GAP-256: a server that speaks MCP 2026-07-28 refused the calls of its tools (medium, closed)
+
+Since its version of 2026-07-28 MCP has a call repeat in headers the arguments that the tool's schema marks, so
+that a proxy in front of a server can read them, and a server refuses a call without them with 400. The MCP SDK that
+Core uses does this by itself, with the marks of a listing on the same connection. A Run never listed: Core reads a
+server's tools when their owner attaches them, on another connection. So each call of such a tool was refused, and
+the model read only that it had failed (INV-TOL-20). GitHub's own server marks the repository's owner and name in
+44 of the 59 tools that only read. Looking its tools up and attaching them worked, so nothing pointed to it, and no
+test had a server of that version whose tools mark anything.
+
+- **Fix**: where the server speaks such a version, the client reads its list until it has the tool, once and
+  before the first call (`orchestration/mcp_remote_client.py::_look_up`), within the bounds of a discovery and the
+  time of one request. An older server is asked for nothing before the call.
+- **Proof**: `test_tooling.py::test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks`, against the SDK's
+  own server, which refuses such a call like GitHub's,
+  `test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway` and
+  `test_tooling.py::test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call`. With GitHub's server,
+  version 2.4.2 and built from its source, an agent read an issue and the log of a CI job.
+- **Guard**: M-TOL20-01 to M-TOL20-07.
+
+### GAP-257: a second answer to one tool call was taken, and an answered call could be run again (medium, closed)
+
+A call of the client's own function is handed to the client, which answers it with a message in the thread and
+records on the call how it ended. Core stored every answer that came. The model is sent the first one (PI-19), but
+whoever sent a second was told that it was taken, and went on with it: two programs of one customer, or one
+program that asked again. A second program could also set a call that had its answer back to `processing`, run the
+function once more, and replace the result on the record. The SDK did half of it by itself: where the reply to an
+answer got lost on the way, or the write that says how the call ended failed, it took this for a failure of the
+function and handed in an error as a second answer. Two smaller faults hid behind it. An answer that named its call
+only as the model had was not found again under the call's record, and an answer that named the record alone reached
+the model without the call's own id. And no completed call said when it was completed, because its state was
+compared with a text that an enum member never has.
+
+- **Fix**: `services/message_service.py::submit_tool_output` finds the call that an answer names, keeps its first
+  answer with both names of the call, gives the stored message to whoever sends the same again and refuses another
+  one with 409; `services/actions_service.py::_repeats_the_end` holds an owner's writes of an answered or completed
+  call to one end. A call that was given up without an answer can be taken again, as before. The SDK's helpers
+  (`clients/runs.py`) send the same answer once more where Core did not confirm it, hand in nothing else where it is not
+  confirmed again, and go on where only the end could not be recorded (INV-RUN-23, INV-SDK-04).
+- **Proof**: the tests of both rules in `test_run_execution.py` and `test_sdk.py`, the latter with the SDK's helpers
+  against Core's own routes and a reply that gets lost, and in `test_mysql_meetings.py` two answers, and an end and a
+  claim, at the same moment on a MySQL server.
+- **Read twice more** (2026-12-31), before its release: a call whose client had handed in the answer and recorded no end
+  still counted as waiting, so a program that asked for the waiting calls was given it again and again and never came to
+  the next one; and a program that had lost the reply to its answer twice could not finish the call without running the
+  function a second time. `services/actions_service.py::get_pending_actions` leaves an answered call out, and the SDK keeps
+  an answer that nobody confirmed and hands it in again (005: T121, 012: T041). The second time: a call whose claim got no
+  reply was named to nobody any more, and an answer that Core did not take for a moment (an error of its own, a key that was
+  no longer valid, too many requests) was followed by an error for the model. The SDK keeps the whole call until it is
+  brought to its end (012: T043).
+- **Guard**: M-RUN23-01 to M-RUN23-22, M-SDK04-01 to M-SDK04-11 and M-SDK04-15 to M-SDK04-23.
+
+### GAP-258: the SDK wrote its log into the program that used it, conversations included (medium, closed)
+
+A library's log belongs to the program that uses the library. The SDK and the file service logged through a helper of the
+shared package (`LoggingUtility`) that had a handler and the level DEBUG of its own, so every line of the SDK went to the
+standard error of the program that used it, whatever that program had set up, and each error went to its standard output
+as well. A program that asked for the messages of a thread in the form that a model reads found the whole conversation and
+the system message in its log at INFO; the lines about web pages and searches quoted the address and the words. The helper
+also formatted the finished text of an error once more to print it: where the text held a percent sign, as an encoded
+address does, `%20b` was read as a placeholder, and the caller got `TypeError: not enough arguments for format string` in
+place of the error that it could have handled. In Core's API, which uses the SDK, the lines stood in the log twice, and
+`LOG_LEVEL` did not decide them: INV-ARC-12 had asked who configures logging, not whether a logger keeps a handler of its
+own. That the helper prints was known ([016 research](../016-coding-agent/research.md), E53), and the command-line client
+had been shielded from it; the rest was found when the helper was to be taken out.
+
+- **Fix**: each module of the SDK and the file service has Python's own logger of its name, with no handler and no level;
+  the helper stays in the shared package for the releases of the SDK that import it, as that logger and no more. The lines
+  at INFO name what was done and the id, and quote nothing. The command-line client is a program that uses the SDK, so it
+  sets up its own log: the SDK's warnings on standard error, and every line with `--verbose` (INV-SDK-05).
+- **Proof**: `test_sdk.py` runs a program of its own that uses the SDK and reads what it prints, with an error whose text
+  holds a percent sign among it; runs the command with and without `--verbose`; and reads the lines that the calls which
+  handle messages, tools and searches write. `test_process_start.py` looks for a handler or a level on every logger that
+  Core's API has when it starts.
+- **Read twice more** (2026-12-31), before its release: the lines at INFO quoted nobody, and those about a value that was
+  refused still did: a tool's message without its call, arguments that were no JSON, an entry that a schema refused, a page
+  in place of a reply. They name the place and the fault now (012: T042). The second time it was the replies of Core that
+  did not fit what the SDK expects: the error quotes the value, and 21 lines wrote the error. One function says what such a
+  line may hold, and a proof reads every line of the SDK for one that does without it (012: T044).
+- **Guard**: M-SDK05-01 to M-SDK05-31, M-ARC12-05 and M-ARC12-06.
+
+### GAP-259: two of the SDK's ways to answer a call never did (low, closed)
+
+`RunsClient.watch_run_events` waits at a Run's event stream for a call of the application's function. It gave its parser the
+stream line by line, without the line ends by which the parser knows that an event is over, so it never saw a call: the
+function was not run, and nothing said so. It also ran in a thread of its own, where an error would have been lost.
+`Entity.submit_function_call_output`, the short way to hand in an answer, asked for a client that is only made when the
+program uses the messages: it failed with an `AttributeError`. After that it passed its arguments in the wrong order, so the
+Assistant's id was the answer and the answer was the call's id. Both had been so since before this repository. They were
+found when the repairs of GAP-257 were read once more.
+
+- **Fix**: the first reads the stream as it comes and executes the call that it names as `execute_delegated_action` does,
+  in the caller's thread; the second names its arguments and makes the client that it needs (INV-SDK-04).
+- **Proof**: the tests of INV-SDK-04 in `test_sdk.py` run the listening helper beside the others, against Core's own
+  route, and hand in an answer by the short way.
+- **Guard**: M-SDK04-12 to M-SDK04-14.
+
+### GAP-175: each call of a Kimi Run paid in full for all that was said and done before it (medium, closed)
+
+A host with a prompt cache charges the start of a prompt that it has kept at a small part of the price (contract
+[prompt caching](../007-inference-accounting/contracts/prompt-caching.md)). A Run's request to Kimi named a cache point behind
+the instructions, by default since 2026-12-26 (007: T028). That asks for the explicit mode, in which AWS keeps what stands
+before a point and no more. The reading of the same day saw what follows from it: the instructions are served, and the whole
+history is charged as new input at every call, so the longer a Run lasts, the more of its cost is paid again. Nothing said
+so to anybody, since every answer was right. Whether the host does as its documentation says was left to a measurement.
+On 2026-12-30 20 small calls to Kimi K3.1 and K3 showed it to the token ([016 research](../016-coding-agent/research.md),
+O52): the fifth call of such a Run was charged 6,268 of its 8,052 tokens in full, and 7 of 7,973 where nothing was named.
+
+- **Fix**: `orchestration/workers/bedrock/bedrock_kimi.py` names no cache point, as for every other host that keeps prompts,
+  and tells the model the hour in place of the second at which its Run began, so that a chat's next Run goes on from the one
+  before. A deployment that wants the instructions alone kept sets `BEDROCK_KIMI_EXPLICIT_PROMPT_CACHE=true` (INV-RUN-08).
+- **Proof**: `test_prompt_cache.py` holds a chat's Runs and the calls of one Run on Kimi to what it holds the other hosts to,
+  and with the setting on it looks for anything that changes before the point.
+- **Guard**: M-RUN08-21 to M-RUN08-23.
+
+### GAP-270: an MCP server that failed during a call cancelled the whole Run (high, closed)
+
+A Run holds one session with each MCP server that it calls, and the model is to read of a call that failed what went wrong,
+as of any tool. Where the connection itself broke during a call (the server refused it, went away in the middle or did not
+answer in time) the MCP SDK does not raise what happened: it cancels the task that waits for the answer, and says what broke
+only when the connection is left. Core took each such cancellation for the Run's own, so the whole Run ended as cancelled:
+a chat without its reply, a coding task with its work half done. One server of one tool decided over the Run, and every owner
+can attach any. The second half was quieter. A server that has been started again answers 404 to a session that it no longer
+knows, by which MCP means that the client opens a new one. Core kept the session, so each later call of that server failed,
+for as long as the Run lasted. Nothing pointed to either: every test had a server that answered, or one that could not be
+reached at all when the session was opened. They were found on 2026-12-31, when another model read the work of the day
+before with a fresh context and played it against servers that fail, and were shown on the released Core as well.
+
+- **Fix**: `orchestration/mcp_run_session_manager.py` keeps what ended a session and answers the calls that were waiting for
+  it with that, and passes a cancellation on only where the Run was cancelled; a session whose server no longer knows it is
+  recognised where its requests are sent (`orchestration/mcp_outbound_transport.py`) and ends the same way. The next call
+  opens a new session. The call that failed is not made again, because nobody knows whether the server carried it out: the
+  model decides (INV-TOL-07).
+- **Proof**: `test_tooling.py::test_a_server_that_fails_fails_its_calls_and_not_the_next`, over the MCP SDK's own client, with
+  a server that refuses, one that does not answer in time and one that was started again, each with three calls at once, and
+  `test_coding_outside.py::test_a_server_that_fails_during_a_call_does_not_end_the_run`, with a whole Run, a coding one and an
+  ordinary one, that reads of the failure and calls the same server again.
+- **Guard**: M-TOL07-11 to M-TOL07-15.
+
+### GAP-271: an MCP server that never answered the goodbye held up whoever left it (medium, closed)
+
+When the client leaves an MCP server it asks the server to end the session, and the MCP SDK waits for the answer as for any
+other: up to five minutes, and longer where a part of it comes now and then. A Run that ends by itself does not wait for
+its goodbyes (GAP-120). A Run that its owner cancels ends with them, so it stayed cancelling for minutes where one server
+accepted the request and said nothing, and its thread took no other Run for as long. The look at a server's tools when its
+owner registers or refreshes it was held up in the same way after it had read them. The repair of GAP-270 then gave the same
+wait to a call that found its session gone. It was found on the same day, when another model read that repair, and shown
+on the released Core as well.
+
+- **Fix**: `orchestration/mcp_outbound_transport.py` gives the request that ends a session five seconds, and does not read
+  what the server says to it; a session that ends by itself is out of the Run's way at once, so that a call which comes
+  during the goodbye opens a new one (`orchestration/mcp_run_session_manager.py`). The whole end of a session is still cut
+  off after 30 seconds (INV-TOL-07).
+- **Proof**: `test_tooling.py::test_a_goodbye_that_nobody_answers_is_waited_for_a_moment`, over the MCP SDK's own client, with a
+  server that starts its answer and never ends it: a Run whose server was started again, a Run that is cancelled, and the look
+  at a server's tools.
+- **Guard**: M-TOL07-16 to M-TOL07-18.
+
+## How long information is kept, and what a deletion reaches (closed on 2026-12-31)
+
+The maintainer asked how long the platform keeps what it records, what a deletion reaches, and how the access of one
+account can be stopped. Reading the code for the answers found five gaps.
+
+### GAP-260: a deleted conversation left its content in the records of its Runs (medium, closed)
+
+The deletion of a thread took its messages, its workspace, its git link and its copy in Redis. Its Runs stayed, which is
+right, because the ledger and billing point at them. They stayed with everything in them: the instructions and the metadata
+that the owner had given them, the definitions of their tools, and in their Actions what each tool was asked and what it
+answered. That is often the most private part of a conversation: a page, a file, a result of the client's own function. The
+Runs of research workers and explorers, which work in threads of their own, kept the same, and where an engine had been
+killed the worker's whole thread stayed. The owner was told that the conversation was deleted, and `GET /v1/runs/{run_id}`
+still answered with parts of it.
+
+- **Fix**: `services/conversation_cleanup.py` empties the Runs of a thread when its owner deletes it, with those that worked
+  for them. An hourly pass finds the Runs of every conversation that is gone: those that were still at work then, and those
+  that were left before this release. What a Run was stays: ids, model, status, times, counts and the names of its tools. A
+  Run's metadata says when it was emptied, and no client writes that (INV-RUN-24).
+- **Proof**: `test_evidence_retention.py` deletes conversations through Core's own route and reads what is left; two test
+  functions of `test_mysql_meetings.py` let a deletion meet what works on the same rows on a MySQL server.
+- **Guard**: M-RUN24-01 to M-RUN24-35.
+
+### GAP-261: no evidence ever went, and nobody could hold any (medium, closed)
+
+Every event of the ledger carries the date from which its class lets it go, at most a year after it was made. No program
+looked at that date. Ledgers and the Runs of deleted conversations stayed until their account was erased, and audit records
+for good. Evidence holds, which should keep what an investigation needs, had a table, and the purge of old
+Runs honoured them, but nothing placed or released one. And the anchors, which prove that nobody changed a ledger, stood by
+default in the container's log, which goes with the container: long before the evidence that they prove. A stack that was
+installed before got no volume for them either, because the platform package adds no mount to a compose file that it finds.
+
+- **Fix**: `daemons/purge_expired_evidence.py`, an hourly program of the API image, deletes the ledger of a root Run with that
+  of everything it delegated once nothing in it is younger than 365 days, then the Runs that only the ledger still held,
+  audit records and the months of anchors that prove nothing any more. `DRY_RUN` says what would go. `daemons/evidence_holds.py`
+  places, lists and releases holds. `LEDGER_ANCHOR_SINK=dir:<path>` keeps a file a month, every shipped stack sets it to a volume
+  of its own, and `pdavid` mounts a volume that a release brings in a stack that is already there. The verifier counts an epoch
+  that went after its period as expired and still reports one that went before (INV-LED-09, INV-LED-05).
+- **Proof**: `test_evidence_retention.py`, two test functions of `test_mysql_meetings.py`, and `test_log_retention.py` for the
+  shipped stacks.
+- **Guard**: M-LED-37 to M-LED-77.
+
+### GAP-262: a restored backup brought back what had been deleted, and nothing said what that was (medium, closed)
+
+The receipt of an erasure stands in the database that the erasure changed, and of any other deletion there was no record. A
+database that is restored from a backup therefore held again every account, conversation, file and note that had been deleted
+since the backup was made, with keys that worked, and the receipts that would have said so were gone with the rest.
+
+- **Fix**: `services/deletion_journal.py` notes each deletion in the file storage before it is answered: the time, a hash of the
+  account and the request, never the account's id and never content. An entry goes when no kept backup needs it. After a
+  restore `daemons/replay_deletions.py` repeats what was deleted since: the accounts first, then every other deletion as the
+  account that asked for it, through Core's own routes. It says what waits, and says so too where the backup is older than the
+  journal (INV-ARC-14). `apps/core/docs/restoring-a-backup.md` tells an operator the order.
+- **Proof**: `test_deletion_journal.py` copies the database, deletes, puts the copy back, runs the command, and looks at what
+  is there and what is not.
+- **Guard**: M-ARC14-01 to M-ARC14-23.
+
+### GAP-263: nothing stopped the access of one account but its erasure (medium, closed)
+
+An account that is misused, or whose key has leaked, has to be stopped at once, and may have to be given back. An administrator
+could revoke its keys one after the other, while its owner made new ones and its Runs went on; or erase it, which deletes
+everything. No route gave a revoked key back, so a suspension that ended well still cost the owner every key.
+
+- **Fix**: `services/account_access.py` behind three routes of the administrator's: one closes the access, cancels the Runs that
+  have not ended and answers which keys it turned off; one opens it with that list; one says how things stand. Nothing that the
+  account owns changes, and an administrator's account is refused (INV-IAM-18).
+- **Proof**: `test_iam.py`, over the routes: which keys work, what the Runs come to and what stays.
+- **Guard**: M-IAM-95 to M-IAM-108.
+
+### GAP-264: logs and traces had no end (medium, closed)
+
+A log may name accounts, Runs and addresses, so it should not stay for good. On a host that the
+release workflow deploys to, Docker limited a container's log by its size alone, so on a quiet service it went back to the day
+on which the container started; the journal kept what the disk had room for; and the system's own rotation kept five weeks. The
+tracing service of the shipped stack kept every trace in its memory until it was restarted.
+
+- **Fix**: the deployment writes three limits on its host after each release that is live, by age: `tools/deploy/core-production.py`
+  (`limit_logs`). One that is there already is left alone, and one that cannot be set is said and fails nothing. Every shipped
+  stack's tracing service keeps a trace for three days, also a stack that was installed before (INV-ARC-15).
+- **Proof**: `test_log_retention.py`, `tools/tests/test_core_deployment.py`, and once by hand on the tracing image that the stack
+  names: with a limit of 20 seconds it answered for a trace after two seconds and no longer after 26.
+- **Guard**: M-ARC15-01 to M-ARC15-16.
+
+### GAP-265: whoever installed the SDK got the server's database packages with it (low, closed)
+
+`projectdavid_common`, which the SDK and the server share, held one function that looks up in the database whether a user is
+an administrator. For its sake the package asked for the ORM package and SQLAlchemy, and with them came PyMySQL, passlib and
+bcrypt: 5 of the 31 packages of an installation and more than half of its size. An application can use none of them. Each has
+to fit beside the application's own packages and to be kept free of known flaws, and a change of a table made CI check, and the
+release flow publish, what clients install.
+
+- **Fix**: the function and both requirements left the shared package. Core's API had the same function already and uses it
+  everywhere now; the training application has its own (INV-SDK-06). No release of the SDK ever imported the function.
+- **Proof**: `test_package_floors.py`: what the SDK and the shared package ask for, every module of both imported where the
+  server's packages are missing, and who counts as an administrator in either application. By hand, in empty environments:
+  26 packages and 16 MB instead of 31 and 38 MB.
+- **Guard**: M-SDK06-01 to M-SDK06-07.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` was included twice in `routers/__init__.py`: duplicate routes and OpenAPI
@@ -4350,16 +4852,16 @@ it and was sent to the model again on later turns (INV-INF-09, `clients/bedrock_
   against the run owner (INV-KNW-03, INV-KNW-04), so nothing leaks, but the reference is
   accepted silently. The one path that read such a store's record back, an Assistant update that
   names it, was closed as GAP-34 on 2026-12-16.
-- Two unreferenced Firecrawl clients (`platform_tools/handlers/web/web_search_handler.py`
-  and `services/search_service.py`, both `FirecrawlService`) would send model-chosen URLs to
-  a crawler without the outbound network policy. Nothing constructs them today
-  (`PlatformToolService` is never instantiated and `search_service` is never imported), so they
-  are not a path; remove them, or route their URLs through the policy before anything uses
-  them (found by the 009 convergence check, 2026-12-11). `PlatformToolService` could not be
-  imported either: `web_search_handler.py` and `search_service.py` take `WEB_SEARCH_BASE_URL`
-  from Core's `constants/platform.py`, which does not define it (the common package does), and
-  nothing sets `platform_tool_service` on the engine, which the platform tool mixin expects
-  (found while closing GAP-18, 2026-12-12).
+- Removed on 2026-12-30 (T230): two Firecrawl clients that nothing called
+  (`platform_tools/handlers/web/web_search_handler.py` and `services/search_service.py`), which
+  would have sent model-chosen URLs to a crawler without the outbound network policy (found by the
+  009 convergence check, 2026-12-11); `services/searxng_service.py`, a client of the search
+  service that nothing imported (`web_search_mixin.py` has its own); `PlatformToolService`, which
+  nothing constructed and which could not be imported, because the Firecrawl clients took
+  `WEB_SEARCH_BASE_URL` from a module that does not define it (found while closing GAP-18,
+  2026-12-12); and `utilities/count_tokens.py`, which only one of them used and which could have
+  downloaded tokenizer files. `_process_platform_tool_calls` of the platform tool mixin, which expected that service on
+  the engine, is still there and nothing calls it.
 - Several guards are layered (query filter plus post-check, service check plus unique
   constraint, owner check before and after root resolution). Good practice; the kill list
   removes both layers where removing one is invisible.
@@ -4415,11 +4917,17 @@ it and was sent to the model again on later turns (INV-INF-09, `clients/bedrock_
 
 ## What was verified and what was not
 
-- **Verified offline** (2026-12-28): 3734 invariant test cases against the real production code (298
-  invariants, 18 contexts), 3645 required mutants, registry checks for catalogue, markers, kill
-  list, closed gaps and rendered contracts. 225 of the cases and 47 of the mutants need a MySQL server
-  on the same machine. Earlier measurements: about 13 minutes and 2 minutes for those, and about 2 to 13
-  minutes on 4 cores for the other tests
+- **Verified offline** (2026-12-31): 5697 invariant test cases against the real production code (336
+  invariants, 19 contexts), registry checks for catalogue, markers, kill list, closed gaps and rendered
+  contracts, and 585 of the 4176 required mutants, all killed: those of every file and test that this change
+  touches, after 205 for the change before it; the nightly run plays the whole list. 249 of the cases and 49 of
+  the mutants need a MySQL server on the same machine. On 4 cores the 5448 cases that need none took 15
+  minutes in four parts beside each other, with other checks beside them, and the 249 on MySQL 21 minutes
+  in three. One case does not pass in the container that this was measured in, with or without the
+  change, and passes in CI: that git leaves no lock behind when it is stopped
+  (`test_coding_together.py`). Earlier measurements: on 2026-12-28, 3734 cases and 3645 mutants (298
+  invariants, 18 contexts); before that about 13 minutes and 2 minutes for the tests and the mutants
+  on MySQL, and about 2 to 13 minutes on 4 cores for the other tests
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server
   on 2026-12-22, while 242 mutants ran beside it for most of it, 663 seconds for the 2273 after the second reading of the merged coding agent the
   same day, 698 seconds for the 2210 after the eight minor points of an

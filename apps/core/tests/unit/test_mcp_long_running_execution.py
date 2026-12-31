@@ -61,6 +61,8 @@ def test_remote_client_forwards_progress_callback():
     observed = {}
 
     class ActiveClient:
+        protocol_version = "2025-11-25"
+
         async def call_tool(
             self,
             name,

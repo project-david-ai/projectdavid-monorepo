@@ -11,6 +11,7 @@ any other key gets the answer for a missing thread.
 from __future__ import annotations
 
 import base64
+import logging
 import os
 import subprocess  # nosec B404 - git is run with a fixed argument list, never a shell
 import tarfile
@@ -18,11 +19,10 @@ import tempfile
 from typing import Any, Dict, Iterable, List, Optional
 
 import httpx
-from projectdavid_common import UtilsInterface
 
 from projectdavid.clients.base_client import BaseAPIClient
 
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 #: The default of ``CODING_WORKSPACE_BYTES``: the most a workspace may hold, unpacked.
 DEFAULT_WORKSPACE_BYTES = 1024**3

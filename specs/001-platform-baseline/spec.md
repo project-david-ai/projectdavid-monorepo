@@ -8,6 +8,12 @@
 
 **Updated**: 2026-12-26, reverse engineered again from `dev` at e0e16e4: the context table, FR-016,
 FR-021 to FR-024, the success criteria and the assumptions about how the platform is deployed.
+2026-12-30, held against `dev` at 4607329: the context table (with workload identity, 019), the rules
+that each requirement names, FR-022, FR-026, FR-028 and FR-029, the key entities and the success
+criteria. The same day the repairs that this comparison had left were made (T213, T229 to T233): FR-008,
+FR-027 and FR-029. 2026-12-31, read for how long information is kept and what a deletion reaches
+(T234 to T238): FR-003, FR-008, FR-009, FR-033 and FR-034, scenario 4 of stories 2 and 3
+and the context table.
 
 **Input**: User description: "Reverse engineer this brownfield monorepo into a SpecKit scaffold with
 a constitution, a DDD domain model with non-negotiable aggregate and process invariants, each
@@ -24,38 +30,41 @@ promise, the requirement still stands and the shortfall is a registered gap
 ## Bounded context specifications
 
 This baseline is the overview: the context map, the requirements that cut across contexts, the
-platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08, INV-ARC-09, INV-ARC-10), the gap report
+platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08, INV-ARC-09, INV-ARC-10, INV-ARC-11, INV-ARC-12, INV-ARC-13, INV-ARC-14, INV-ARC-15), the gap report
 and the kill list. Each bounded context has its own Spec Kit spec, with its user stories,
 requirements, data model, plan, tasks and a generated contract of its invariants, gaps and
 mutants:
 
 | Spec | Bounded context | Invariants it owns | Open gaps |
 |---|---|---|---|
-| [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-12, PI-02, PI-18 | none (GAP-05, GAP-10, GAP-50, GAP-77, GAP-78 and GAP-83 closed) |
-| [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-11 | none (GAP-01, GAP-02, GAP-03, GAP-11, GAP-12, GAP-78 and GAP-89 closed) |
-| [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-05 | none (GAP-26 closed) |
-| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-12, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87, GAP-91, GAP-93, GAP-117, GAP-122 and GAP-132 closed) |
-| [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-08, PI-05, PI-07, PI-22 | none (GAP-17, GAP-73 to GAP-75 and GAP-78 closed) |
-| [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-18, PI-03, PI-04, PI-09 | none (GAP-52, GAP-54, GAP-70, GAP-78, GAP-88, GAP-90, GAP-109, GAP-112, GAP-114 to GAP-116, GAP-133 and GAP-134 closed) |
-| [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-05, PI-08, PI-10 | none (GAP-06, GAP-07 and GAP-14 closed) |
-| [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-07, PI-06 | none (GAP-04, GAP-118 and GAP-120 closed; GAP-60 closed under PI-06 and INV-GWY-06) |
-| [010-training](../010-training/spec.md) | Training | INV-TRN-01 to INV-TRN-03 | none (GAP-45 closed) |
-| [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01, INV-DST-02, INV-DST-03, INV-DST-04 | none (GAP-08, GAP-216 and GAP-217 closed) |
-| [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11, INV-SDK-01, INV-SDK-02 | none (GAP-09, GAP-108, GAP-218 closed) |
-| [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter and computer shell isolation) | INV-SBX-01 to INV-SBX-19, PI-14 | none (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101 and GAP-131 closed) |
-| [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73, GAP-74 and GAP-121 closed) |
-| [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-24 | none (GAP-31 to GAP-35, GAP-37 to GAP-44 and GAP-64 closed; GAP-36 closed under INV-ARC-03) |
-| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes, explorer sub-runs, the owner's network credentials, the egress proxy's cache of anonymous downloads, long outputs, commands in the background, what the repository tells agents and its skills, the task tracker, the one reading of a Run's change before it ends, the stop of a Run that goes in circles, reads that run together and what a Run asks outside its session) | INV-COD-01 to INV-COD-55, PI-16, PI-20, PI-21 | GAP-97 (open: accepted by the maintainer on 2026-12-26; GAP-55 to GAP-58, GAP-65 to GAP-70, GAP-72, GAP-79 to GAP-87, GAP-92, GAP-94 to GAP-96, GAP-98 to GAP-100, GAP-102, GAP-107, GAP-109 to GAP-111, GAP-113, GAP-116, GAP-119, GAP-121, GAP-123 to GAP-128, GAP-131, GAP-134 to GAP-137 and GAP-140 to GAP-142 closed) |
-| [017-outbound-gateway](../017-outbound-gateway/spec.md) | Outbound gateway (the agent egress plane, the browser's and SearxNG's networks, the outbound planes' shared core) | INV-GWY-01 to INV-GWY-06 | none (GAP-59 to GAP-62 closed) |
-| [018-durable-object-storage](../018-durable-object-storage/spec.md) | Durable object storage (the bytes of uploaded files, held by the backend that each file's record names: local, S3 or Samba) | none catalogued yet (in implementation; its own spec is the source) | none |
+| [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-18, PI-02, PI-18 | GAP-223 (on a versioned bucket without a rule for old versions, a file deleted before an erasure keeps them; GAP-05, GAP-10, GAP-50, GAP-77, GAP-78, GAP-83, GAP-150, GAP-154, GAP-157 to GAP-159 and GAP-263 closed) |
+| [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-14 | none (GAP-01 to GAP-03, GAP-11, GAP-12, GAP-78, GAP-89, GAP-151, GAP-153, GAP-155 and GAP-156 closed) |
+| [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-07 | none (GAP-26, GAP-151, GAP-152 and GAP-156 closed) |
+| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-24, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87, GAP-91, GAP-93, GAP-117, GAP-122, GAP-132, GAP-160 to GAP-165, GAP-167 to GAP-169, GAP-175, GAP-238, GAP-240, GAP-243, GAP-244, GAP-251, GAP-257 and GAP-260 closed) |
+| [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-09, PI-05, PI-07, PI-22 | none (GAP-17, GAP-73 to GAP-75, GAP-78, GAP-166 and GAP-261 closed) |
+| [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-31, PI-03, PI-04, PI-09 | none (GAP-52, GAP-54, GAP-70, GAP-78, GAP-88, GAP-90, GAP-109, GAP-112, GAP-114 to GAP-116, GAP-133, GAP-134, GAP-170, GAP-171, GAP-173, GAP-174, GAP-176, GAP-178, GAP-179, GAP-241 and GAP-245 closed) |
+| [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-22, PI-08, PI-10 | none (GAP-06, GAP-07, GAP-14, GAP-180, GAP-182 to GAP-189 and GAP-239 closed) |
+| [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-20, PI-06 | none (GAP-04, GAP-118, GAP-120, GAP-181, GAP-190 to GAP-196, GAP-199, GAP-230, GAP-256, GAP-270 and GAP-271 closed; GAP-60 closed under PI-06 and INV-GWY-06) |
+| [010-training](../010-training/spec.md) | Training | INV-TRN-01 to INV-TRN-11 | none (GAP-45, GAP-210 to GAP-213 and GAP-219 closed) |
+| [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01 to INV-DST-05 | none (GAP-08, GAP-216, GAP-217 and GAP-242 closed) |
+| [012-client-sdk](../012-client-sdk/spec.md) | Client SDK | PI-11, INV-SDK-01 to INV-SDK-06 | none (GAP-09, GAP-108, GAP-218, GAP-257 to GAP-259 and GAP-265 closed) |
+| [013-execution-sandbox](../013-execution-sandbox/spec.md) | Execution sandbox (Code Interpreter and computer shell isolation) | INV-SBX-01 to INV-SBX-20, PI-14 | none (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207, GAP-236, GAP-237, GAP-252 and GAP-255 closed) |
+| [014-agent-harness](../014-agent-harness/spec.md) | Agent harness (Agent Mode execution) | INV-HRN-01 to INV-HRN-10, PI-15 | none (GAP-27 to GAP-30, GAP-65, GAP-71, GAP-73, GAP-74, GAP-121, GAP-208 and GAP-209 closed) |
+| [015-execution-authority](../015-execution-authority/spec.md) | Execution authority (who decides what an execution may do) | INV-AUT-01 to INV-AUT-25 | none (GAP-31 to GAP-35, GAP-37 to GAP-44, GAP-64, GAP-198 and GAP-254 closed; GAP-36 closed under INV-ARC-03) |
+| [016-coding-agent](../016-coding-agent/spec.md) | Coding (coding sessions, thread workspaces, their network and git, the condensation of a coding Run's context, approve mode, steering, Runs that keep running when their stream closes, explorer sub-runs, the owner's network credentials, the egress proxy's cache of anonymous downloads, long outputs, commands in the background, what the repository tells agents and its skills, the task tracker, the one reading of a Run's change before it ends, the stop of a Run that goes in circles, reads that run together, what a Run asks outside its session, billed sandbox time and access that is taken away) | INV-COD-01 to INV-COD-59, PI-16, PI-20, PI-21 | GAP-97 (open: accepted by the maintainer on 2026-12-26; GAP-55 to GAP-58, GAP-65 to GAP-70, GAP-72, GAP-79 to GAP-87, GAP-92, GAP-94 to GAP-96, GAP-98 to GAP-100, GAP-102, GAP-107, GAP-109 to GAP-111, GAP-113, GAP-116, GAP-119, GAP-121, GAP-123 to GAP-128, GAP-131, GAP-134 to GAP-137, GAP-140 to GAP-142, GAP-221, GAP-222, GAP-246 and GAP-247 closed) |
+| [017-outbound-gateway](../017-outbound-gateway/spec.md) | Outbound gateway (the agent egress plane, the browser's and SearxNG's networks, the outbound planes' shared core) | INV-GWY-01 to INV-GWY-06 | none (GAP-59 to GAP-62, GAP-197 and GAP-231 closed) |
+| [018-durable-object-storage](../018-durable-object-storage/spec.md) | Durable object storage (the bytes of uploaded files, held by the backend that each file's record names: local, S3 or Samba) | none of its own: what holds for a file's bytes is catalogued in knowledge, identity and workload identity (INV-KNW-01, INV-KNW-02, INV-KNW-07, INV-KNW-13, INV-KNW-17, INV-KNW-18, INV-IAM-17, INV-WLD-02, INV-WLD-04, INV-WLD-05) | none (GAP-223 is identity's) |
+| [019-workload-identity](../019-workload-identity/spec.md) | Workload identity (which rights on object storage the API and the ingestion worker hold on a cloud host, and who removes the versions of an object) | INV-WLD-01 to INV-WLD-07 | none |
 | [020-agent-memory](../020-agent-memory/spec.md) | Memory across sessions (what an agent keeps about a user for later conversations) | INV-MEM-01 to INV-MEM-05 | none |
-| this spec | Platform architecture | INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08, INV-ARC-09, INV-ARC-10 | none (GAP-15, GAP-16, GAP-18 and GAP-63 closed) |
+| this spec | Platform architecture | INV-ARC-01 to INV-ARC-15 | none (GAP-15, GAP-16, GAP-18, GAP-36, GAP-63, GAP-214, GAP-215, GAP-248 to GAP-250, GAP-253, GAP-258, GAP-262 and GAP-264 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
 every context it spans. `tests/invariants/invariants.yaml` names each context's spec, and
 `test_registry.py` checks that each spec names its invariants, gaps and aggregates. Durable object
-storage (018) has a spec and no catalogued invariant yet. Each context lists the work that the
-convergence of 2026-12-26 found in the last phase of its `tasks.md`.
+storage (018) is no context of the catalogue: its rules are those of the contexts whose bytes it
+keeps. The work that the convergence of 2026-12-26 found, what holding the specs against the code found
+on 2026-12-30 and what reading it for how long it keeps information found on 2026-12-31 are phases of each
+context's `tasks.md`.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -104,7 +113,7 @@ the data being erased.
 **Independent Test**: `pytest test_iam.py -k erasure` plus the quarantine checks in
 `test_runs.py`, `test_execution_ledger.py` and `test_inference_accounting.py`, and
 `pytest test_inference_accounting.py test_openai_compat.py -k erasure` for the calls that are
-still running.
+still running; `pytest test_deletion_journal.py` for a backup that is restored afterwards.
 
 **Acceptance Scenarios**:
 
@@ -117,6 +126,10 @@ still running.
    **When** the erasure is completed, **Then** it is refused (409) and deletes nothing; the call's
    end and usage are still recorded, and once it has ended, or an operator has closed it with proof
    that it cannot run, a retry completes (PI-18).
+4. (since 2026-12-31) **Given** an account, a conversation and a file that were deleted after a backup of
+   the database was made, **When** an operator restores that backup and runs the command that repeats what
+   was deleted since, **Then** the account is erased again and the others are deleted again through the
+   routes that did it first, nothing else changes, and the command says what still waits (INV-ARC-14).
 
 ---
 
@@ -124,7 +137,7 @@ still running.
 
 Operators, auditors and billing read the execution ledger and the usage attempt ledger. Each
 record is written once, internally consistent, owned by one tenant and linked into a verifiable
-chain, and housekeeping never destroys it.
+chain, and housekeeping never destroys it before its period is over.
 
 **Why this priority**: billing disputes, incident reviews and audits depend on it, but it is
 not reachable by other tenants, so it ranks after isolation.
@@ -140,6 +153,10 @@ test_credentials.py`.
    through the service or written straight to the database, **Then** both refuse.
 3. **Given** an expired run that roots an epoch, has a retention hold or parents a delegation,
    **When** the purge runs, **Then** the run survives.
+4. (since 2026-12-31) **Given** a run whose conversation is gone, **When** nothing in the ledger of it and
+   of all that it delegated is younger than 365 days, **Then** the hourly pass deletes the ledger as a whole
+   and the run with it; **Given** an open hold on the run, **Then** all of it stays until a person releases
+   the hold (INV-LED-09).
 
 ---
 
@@ -237,50 +254,67 @@ The platform CLI validates an offline license signed by Project David.
 
 - **FR-001** (isolation): Every user-facing read, list, change and delete MUST be scoped to the
   authenticated owner, and a foreign id MUST answer like a missing one. Invariants: INV-IAM-08,
-  INV-CNV-01 to 05, INV-AGT-01, INV-RUN-06, INV-KNW-01 to 03, INV-TOL-03, INV-TRN-01, PI-07.
+  INV-IAM-14, INV-CNV-01 to 05, INV-CNV-14, INV-AGT-01, INV-RUN-06, INV-INF-20, INV-KNW-01 to 03,
+  INV-KNW-15, INV-TOL-03, INV-TRN-01, INV-TRN-09, INV-MEM-04, PI-07.
 - **FR-002** (attribution): Owners, senders, ids, status and clocks MUST be assigned by the
   server. Invariants: INV-CNV-01, INV-CNV-07, INV-RUN-02.
 - **FR-003** (authentication): Only active, unexpired, verified, unquarantined keys
-  authenticate; protected keys stay outside self-service; secrets are stored hashed.
-  Invariants: INV-IAM-01 to 03.
+  authenticate; protected keys stay outside self-service; secrets are stored hashed. The check of a
+  key holds up no other request. An administrator can stop the access of one account and give the same
+  access back, and nothing that the account owns changes. Invariants: INV-IAM-01 to 03, INV-IAM-10 to 12,
+  INV-IAM-18.
 - **FR-004** (erasure): Erasure MUST quarantine first, every admission path MUST honour the
   quarantine, and deletion MUST wait until the work admitted before it has ended and recorded its
-  evidence. Invariants: INV-IAM-04, INV-IAM-05, INV-LED-08, PI-01, PI-02, PI-03, PI-18.
+  evidence and until every place outside the database that holds the account's access has confirmed
+  that it dropped it. No other account's work holds it open, and it leaves nobody anything that only
+  the erased account wrote or stored. Invariants: INV-IAM-04, INV-IAM-05, INV-IAM-13, INV-IAM-16,
+  INV-IAM-17, INV-LED-08, INV-KNW-06, INV-TRN-07, INV-SBX-12, INV-COD-59, PI-01, PI-02, PI-03, PI-18.
 - **FR-005** (profiles): Only administrators change other users; privilege and verification
-  never change through self-service; accepted updates persist. Invariants: INV-IAM-06,
-  INV-IAM-07, INV-IAM-09.
+  never change through self-service; accepted updates persist; no flow that takes an external
+  identity reaches an administrator's account. Invariants: INV-IAM-06, INV-IAM-07, INV-IAM-09,
+  INV-IAM-15.
 - **FR-006** (conversation integrity): Messages are owner-only, attach only owned live files,
   cannot forge reserved metadata and keep persistence order; one scratchpad per thread; the copy of a
-  thread that Redis holds is the thread's own, whole or its end.
-  Invariants: INV-CNV-04 to 06, INV-CNV-08 to 10.
+  thread that Redis holds is the thread's own, whole or its end. A field that a route accepts is
+  stored or refused, and a reply is not lost to a fault of the database that passes.
+  Invariants: INV-CNV-04 to 06, INV-CNV-08 to 13.
 - **FR-007** (assistants): Assistant ids are unique, the playground namespace and protected
   assistants are reserved, MCP-managed tools change only through MCP, and Auto max tokens is
   stored as NULL and never replaced by the column's default (the playground assistant starts
-  on Auto). Invariants: INV-AGT-02 to 05.
+  on Auto). What a create or an update accepts is stored, and leaves the assistant readable.
+  Invariants: INV-AGT-02 to 07.
 - **FR-008** (run lifecycle): One active run per thread, a resolved non-blank model, coherent
   status and timestamps, final terminal states, read-only usage, admin-only status writes, and
   no completed run for a model turn that had
   neither a reply nor a tool call, nor for a call to the model that failed. A model is asked for its
-  calls in the form that is read.
-  Invariants: INV-RUN-01 to 10, PI-13.
+  calls in the form that is read. One request executes a Run at a time, a setting that a request
+  sends is applied or refused, a stream always ends and says how, a stop of the API leaves no Run
+  open, a call of the client's own function keeps the answer that it got first, and what a Run says or
+  runs is not in the log. A conversation that its owner deletes leaves nothing of itself in the records of
+  its Runs. Invariants: INV-RUN-01 to 24, PI-13, PI-17.
 - **FR-009** (execution ledger): Epochs, actors, events and delegations follow their write-once
-  and lineage rules, and reconciliation never treats inactivity as proof. Invariants:
-  INV-LED-01 to 07, PI-05, PI-12.
+  and lineage rules, and reconciliation never treats inactivity as proof. Evidence goes by itself and as a
+  whole 365 days after it was made, unless a person holds it for a case. Invariants:
+  INV-LED-01 to 07, INV-LED-09, PI-05, PI-12.
 - **FR-010** (accounting): Usage evidence is consistent, owner-bound and immutable, summarised
   only from the owner's ledger, dispatched once and recovered only with proof. Invariants:
   INV-INF-01 to 03, PI-03, PI-04.
 - **FR-011** (secrets): Provider secrets and credentials are encrypted, write-only,
-  owner-scoped, released only for active matching keys; keyed operations fail closed.
-  Invariants: INV-INF-04 to 07, PI-09.
+  owner-scoped, released only for active matching keys; keyed operations fail closed; and the keys
+  that protect what is stored can be replaced without losing any of it.
+  Invariants: INV-INF-04 to 07, INV-INF-19, INV-INF-21, INV-INF-31, PI-09.
 - **FR-012** (knowledge): Search sees only published generations of live owned sources;
   ingestion is fenced and retried with backoff; download links are owner-minted, unalterable,
-  bounded and fail closed. Invariants: INV-KNW-02 to 05, PI-08, PI-10.
+  bounded and fail closed, and what they open runs nothing on the platform's origin; what one owner
+  stores and one search reads is bounded, and what is purged is gone where it was written.
+  Invariants: INV-KNW-02 to 22, PI-08, PI-10.
 - **FR-013** (outbound): Every tenant- or model-influenced outbound access passes the outbound
   policy and is pinned; the connections that Core opens for one leave only through the agent
   egress plane, which checks each pinned address again; the browser and SearxNG reach no network
   but Core's API's, SearxNG's engines only through the plane; the outbound planes share one core
-  and import nothing of one another. Invariants: INV-TOL-01 to 05, PI-06, INV-GWY-01 to 06,
-  INV-ARC-04.
+  and import nothing of one another. What a page or a tenant's server sends has a bound that the
+  platform sets. Invariants: INV-TOL-01 to 05, INV-TOL-07, INV-TOL-10 to 15, INV-TOL-17, PI-06,
+  INV-GWY-01 to 06, INV-ARC-04.
 - **FR-014** (published language): One run vocabulary across contexts and the SDK; one import
   root in Core (the wheel's two entry points aside); fixed public error messages (what a client,
   a stream or a stored public field says about a failure that nobody planned is a fixed text and
@@ -313,7 +347,7 @@ The platform CLI validates an offline license signed by Project David.
   a tenant cannot give a function the name of an orchestration tool or move the counter of its
   own turn budget; the web cache is kept per tenant; no source file carries a credential; a signer
   has no default secret and a tool failure says nothing about its cause. The decision is the same
-  in every execution mode. Invariants: INV-AUT-01 to INV-AUT-24. Constitution principle XI.
+  in every execution mode. Invariants: INV-AUT-01 to INV-AUT-25. Constitution principle XI.
 - **FR-020** (prompt caching): What a Run sends its model grows at its end, so that a host that keeps
   prompts can serve each call from the one before it; in such a cache, which all owners share, no owner is
   served what another owner's request left there; and what a host served and stored is recorded, settled
@@ -328,7 +362,9 @@ The platform CLI validates an offline license signed by Project David.
   ([tasks.md](tasks.md) T205, T206).
 - **FR-022** (images): An image that the repository builds MUST NOT accept a login or a key that
   its operator did not configure. Invariant: INV-ARC-06, kept since 2026-12-26
-  ([tasks.md](tasks.md) T207).
+  ([tasks.md](tasks.md) T207) and published with the images of Core 1.93.0 on 2026-12-28. Whoever runs
+  a GPU node on an older inference image updates it: the platform package's
+  [UPDATING.md](../../packages/platform/docs/UPDATING.md) says how.
 - **FR-023** (container privileges): A container of a shipped stack MUST receive only the
   capabilities, devices, sockets and settings that its service uses. Constitution principle IX asks
   this of the sandbox. Invariant: INV-ARC-07, kept since 2026-12-26 ([tasks.md](tasks.md) T208): no
@@ -338,7 +374,8 @@ The platform CLI validates an offline license signed by Project David.
   packages. Invariant: INV-ARC-08, for the inference image, kept since 2026-12-26
   ([tasks.md](tasks.md) T209): its base and what it copies from are named by digest, its Python
   packages have exact versions and no build runs a script from the network. Not kept by the other
-  images, whose bases are named by tag and some of whose packages float; no task covers them yet.
+  images, whose bases are named by tag and some of whose packages float: [tasks.md](tasks.md) T221,
+  open.
 - **FR-025** (memory across sessions): An agent keeps notes about a user for later conversations
   only where its Assistant declares memory, for one end user of one tenant at a time, and never
   where the Thread names nobody (unless the Assistant keeps the account's own). The notes are data
@@ -346,22 +383,81 @@ The platform CLI validates an offline license signed by Project David.
   Invariants: INV-MEM-01 to INV-MEM-05. Constitution principles I, II and XII.
 - **FR-026** (framework upgrades): An upgrade of the web framework MUST keep what Core does for
   its callers: a request's database session is released when the route returns, before its answer
-  is sent, so that a stream holds none, and a JSON body sent without a Content-Type is read.
-  Invariant: INV-ARC-09 ([tasks.md](tasks.md) T211).
+  is sent, so that a stream holds none, and a JSON body sent without a Content-Type is read. Core's
+  package MUST ask for the versions that its API image installs, so that whoever installs it to work
+  on it gets what is run. Invariant: INV-ARC-09 ([tasks.md](tasks.md) T211, T219).
 - **FR-027** (browser security headers): Every answer of the Core API, a redirect, a refusal, a
   preflight and an unhandled failure among them, MUST carry `X-Content-Type-Options: nosniff` and
   `Referrer-Policy: same-origin`, unless its route states its own. No framing rule is added,
   because an application may show a file of Core's or a watched computer in a frame of its own.
-  Where the operator sets `HSTS_MAX_AGE`, every answer MUST also carry `Strict-Transport-Security`
-  with that max-age, and MUST carry none where the value is unset, empty or not a number of
-  seconds; it MUST NOT ask for `preload` or `includeSubDomains`. The operator sets it only where
-  every client reaches Core over HTTPS and every certificate renews by itself, and raises it in
-  stages: 300, then 86400, 2592000 and 31536000, each after checking that sign-in, API clients,
-  the SDK and integrations work. Core cannot see the caller's transport, so no value is set by
-  default. A refusal that a proxy in front makes itself (its rate limit, a body too large, an
-  upstream that does not answer) carries none of these, and the training service sends none:
-  browsers keep the policy from earlier answers.
-  Invariant: INV-ARC-10 ([tasks.md](tasks.md) T212).
+  Every answer MUST also carry `Strict-Transport-Security` with the max-age of `HSTS_MAX_AGE`, or
+  300 seconds where the operator sets none, and MUST carry none where the value is empty or not a
+  number of seconds; it MUST NOT ask for `preload` or `includeSubDomains`. Core cannot see the
+  caller's transport and need not: a browser ignores the header over plain HTTP, so a Core without
+  HTTPS works as it did, and five minutes soon free a host that also serves something else over
+  plain HTTP (its operator sets an empty value). Where every client reaches Core over HTTPS and
+  every certificate renews by itself, the operator raises it in stages: 86400, 2592000 and
+  31536000, each after checking that sign-in, API clients, the SDK and integrations work. A refusal
+  that a proxy in front makes itself (its rate limit, a body too large, an upstream that does not
+  answer) carries none of these, and the training service sends none: browsers keep the policy from
+  earlier answers. A deployment MUST read these headers in an answer of the API that it has started,
+  `Strict-Transport-Security` with the operator's number of seconds among them where it is on, and MUST take
+  the release back where one is missing or says otherwise.
+  Invariant: INV-ARC-10 ([tasks.md](tasks.md) T212, T213, T225).
+- **FR-028** (the migration that an image expects): The API image MUST name the one newest migration
+  that it expects without a setting, a database or a network, because a release asks the new image for
+  it before anything changes. A migration that takes a table's definition from the service that uses
+  it MUST open no database by importing it. Invariant: INV-ARC-11 ([tasks.md](tasks.md) T217).
+- **FR-029** (the API's log): The API's log MUST be set up once, by the program that starts, with the
+  time, the level and the name of its module on each line, and the operator's `LOG_LEVEL` MUST decide
+  its level. No level that an operator can choose shows what a Run says, runs or searches for: a lower
+  one than INFO counts as INFO, as an empty or unknown one does. No logger of Core, of its shared packages
+  or of the SDK MAY have a handler or a level of its own, which would write its lines whatever the operator
+  asked for. Invariants: INV-ARC-12, INV-RUN-11, INV-TOL-06 ([tasks.md](tasks.md) T218, T231).
+- **FR-030** (workload identity): Where a deployment runs on a cloud host and uses workload
+  identities, each container MUST get only the rights of its own work, from the host's broker and
+  never from the cloud's metadata service, and one service alone MAY remove the versions of an
+  object. Without them nothing changes and nothing needs a cloud. Invariants: INV-WLD-01 to
+  INV-WLD-07 (context [019](../019-workload-identity/spec.md)).
+- **FR-031** (paid use): What costs the platform money MUST be admitted by the billing service before
+  it starts (a managed model call and, where the operator turned its charging on, a call of a platform
+  tool and the time of a coding session) or before it is shown (the growth of vector storage), MUST
+  buy no more than was held for it, and MUST end in one recorded outcome that is settled or released.
+  Charging for tools, storage and sandbox time is off by default, and nothing asks while it is.
+  Invariants: INV-INF-23, INV-INF-26 to INV-INF-30, INV-TOL-08, INV-TOL-09, INV-TOL-16, INV-KNW-16,
+  INV-KNW-19 to INV-KNW-21, INV-COD-56 to INV-COD-58 (contexts [007](../007-inference-accounting/spec.md), [008](../008-knowledge/spec.md),
+  [009](../009-tool-integration/spec.md) and [016](../016-coding-agent/spec.md)).
+- **FR-032** (what a column cannot hold): What a client sends for an Assistant, a Run, a message, an
+  Action or an upload MUST be stored as it came or refused with 422 before anything is written, in
+  fixed words that name the field and what it may hold: at most so many characters, or bytes of UTF-8
+  where the column counts bytes; no half of an emoji that a client cut in two; a whole number that fits
+  the column; a value that JSON has a form for. The limits are those of the database that the migrations
+  build, so an Assistant's instructions hold 65,535 bytes and its name 128 characters. A message for a
+  coding Run at work is refused before it waits, not when the engine writes it. Invariant: INV-ARC-13
+  ([tasks.md](tasks.md) T222).
+- **FR-033** (how long a log lasts): A host that the release workflow deploys to MUST keep no line of a log
+  for longer than 30 days, whether a container, the journal or the system wrote it; what the host notes of
+  itself, its packages and who signed in to it, is not among them. The deployment MUST set these limits
+  itself, after each release that is live, each by itself; it MUST leave a limit alone that is there. One
+  that did not take effect MUST be said, MUST be tried again by the next release and MUST NOT fail this one,
+  and so MUST another rule that logrotate reads for the same logs be said, which would win. The tracing service of a shipped stack MUST
+  forget a trace after three days, also in a stack that was installed before. The anchors of the execution
+  ledger are evidence and no log: they last as long as what they prove (INV-LED-05, INV-LED-09). A container's
+  log in a stack that an operator runs is limited by that operator. Invariant: INV-ARC-15
+  ([tasks.md](tasks.md) T238; the change for a compose file of one's own is in [plan.md](plan.md)).
+- **FR-034** (a restored backup): What was deleted MUST stay deleted when a backup of the database is
+  restored. Each deletion through the API that a restore would undo, each note that an agent deletes for its
+  user and each account erasure MUST be noted in the file storage before it is answered, with its time, a
+  hash of the account and the request, and MUST NOT name an account or hold content. It MUST be noted too
+  where the answer is an error although the deletion stands. What stands outside the database MUST NOT be
+  deleted again, since that would take what was made since: of a deleted workspace only the repository that
+  it was cloned from, which the database held, MUST go once more. A route that deletes is in one of the two
+  lists of `test_deletion_journal.py`. One command MUST repeat what was deleted since the backup, accounts first and
+  each deletion once, through the same route and as the account that did it, or as the owner whom the path
+  names where the backup does not know that account or its rights, and MUST say what waits, what it cannot
+  read and what it cannot know. An entry MUST last as long as routine backups are kept, and no longer. A
+  storage that fails MUST NOT refuse a deletion. The API of the training service is not covered. Invariant:
+  INV-ARC-14 ([tasks.md](tasks.md) T236; the operator's guide is `apps/core/docs/restoring-a-backup.md`).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -370,17 +466,24 @@ The platform CLI validates an offline license signed by Project David.
 - **Thread** (with Message and participants) and **Scratchpad** (conversation).
 - **Assistant** (agent configuration, including MCP-managed tools).
 - **Run** (with Action) (run execution).
-- **ExecutionEpoch, ExecutionActor, ExecutionEvent, RunDelegation** (execution ledger), plus
-  evidence retention holds.
+- **ExecutionEpoch, ExecutionActor, ExecutionEvent, RunDelegation** and the **EvidenceRetentionHold** that
+  keeps some of them for a case (execution ledger).
 - **InferenceUsageAttempt, ProviderKey, Credential** (accounting and secrets).
 - **File, VectorStore** (with VectorStoreFile associations) (knowledge).
-- **McpServerRegistration**, the **OutboundOrigin** value object and the pinned **McpConnection**
-  (tooling).
-- **TrainingJob, FineTunedModel** (training), **License** (distribution), **RunMonitor** (SDK).
-- **ExecutionSandbox, SandboxWorkspace** (execution sandbox), **AgentSession, ExecutionLease,
-  AgentCheckpoint** (agent harness), **ToolAuthority, RunBookkeeping, ExecutionBoundary**
-  (execution authority) and **CodingWorkspace, WorkspaceSession, NetworkCredential** (coding):
-  rules over rows that exist, or sandbox state, and no table of their own.
+- **McpServerRegistration**, the **OutboundOrigin** value object, the pinned **McpConnection**, the
+  **ToolInvocationAttempt** of a billed tool and the rules of a **WebRead** (tooling).
+- **TrainingJob, Dataset, FineTunedModel, InferenceDeployment** (training), **License, Runtime**
+  (distribution), **RunMonitor, RunsClient, CommandLineClient, PublishedPackage, EventStream** (SDK).
+- **ExecutionSandbox, SandboxWorkspace, IsolationPolicy** (execution sandbox), **AgentSession,
+  ExecutionLease, AgentCheckpoint** (agent harness), **ToolAuthority, RunBookkeeping,
+  ExecutionBoundary** (execution authority) and **CodingWorkspace, WorkspaceSession,
+  ContextCondensation, NetworkCredential** (coding): rules over rows that exist, or sandbox state, and
+  no table of their own.
+- **GitAccountLink, BilledSession, CredentialRevocation** (coding, a table each), **MemoryPartition**
+  (memory, one table).
+- **EgressPlane, EgressTunnel, NetworkPlacement** (outbound gateway) and **WorkloadIdentity,
+  MetadataGuard, StorageErasure, DeploymentCheck** (workload identity): containers, connections and
+  the host's own files, and no table.
 
 Full model: [data-model.md](data-model.md).
 
@@ -388,12 +491,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (298) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (336) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (3661, 47 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (4176, 49 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (211) is either open, and then encoded as a strict expected
-  failure or documented, or closed (208), and then guarded by its regression tests and at least one
+- **SC-003**: Every registered gap (239) is either open, and then encoded as a strict expected
+  failure or documented, or closed (236), and then guarded by its regression tests and at least one
   required mutant; fixing an encoded open gap is detected automatically. Three are open today: GAP-53
   and GAP-223 (strict expected failures) and GAP-97 (documented, accepted by the maintainer).
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
@@ -484,17 +587,26 @@ Full model: [data-model.md](data-model.md).
   (GAP-127, a yes ran more of a long call than its owner was shown; GAP-128, a late yes ran a command in another
   folder than its owner had seen): zero
   critical and zero high gaps were open. GAP-97 was reopened on 2026-12-26 and accepted by the
-  maintainer. Today no critical or high gap is open. GAP-223 (old versions of files on a versioned
-  bucket), registered as high on 2026-12-26, is medium since an erasure removes them for every file
-  the account still has. The critical
+  maintainer. Rebuilding every spec from the code on 2026-12-26 and 27 registered 74 gaps more (two
+  critical, 28 high, 33 medium, 11 low) and closed all but GAP-223 (old versions of files on a
+  versioned bucket), which was registered as high and is medium since an erasure removes them for
+  every file the account still has. Running the whole stack, a new local install, the public API played
+  end to end and a review of request settings registered and closed eight more by 2026-12-29 (two high,
+  four medium, two low), and holding the specs against the code seven more on 2026-12-30 (four medium,
+  three low). Three readings registered and closed eight more on 2026-12-31. That day's work, read with a fresh context before
+  its release, showed two that the released Core had too: one high (GAP-270, an MCP server that failed during a call
+  cancelled the whole Run) and one medium (GAP-271, a server that never answered the goodbye held up whoever left it). The
+  code, read for how long it keeps information and what a deletion reaches, showed five, all medium (GAP-260 to
+  GAP-264), and an installation of the SDK, looked at package by package, one low (GAP-265).
+  Today no critical or high gap is open. The critical
   defects of this spec that the convergence of 2026-12-26 found are closed (T205 to T207; the fix of
-  T207 reaches users with the next release of the inference image).
-- **SC-005**: The suite runs offline on a 4-core machine (the tests on MySQL against a server on it,
-  in about 13 minutes more): the tests in about 12 minutes and the
-  whole suite, kill list included, in about 80 (the baseline's 5 minutes ended with the mutants that
-  the fixes added, the 15 minutes that followed with the extension of the execution authority change,
-  and the 20 minutes with the network of the coding agent; the kill list runs every night, not on
-  every change).
+  T207 reached users with the inference image of Core 1.93.0 on 2026-12-28).
+- **SC-005**: The suite runs offline on a 4-core machine: the tests in some 40 minutes, the tests on
+  MySQL against a server on it in some 8 more, and the kill list in about four hours. CI runs the tests
+  with every change in three parts at once, of 12 to 13 minutes each, beside the ones on MySQL; the kill
+  list runs every night, in six parts and one on MySQL, each held under an hour. (The baseline's suite
+  took 5 minutes with its kill list; what a rule, a test and a mutant for each fix added is in
+  [plan.md](plan.md).)
 
 ## Assumptions
 
@@ -514,8 +626,16 @@ Full model: [data-model.md](data-model.md).
   execution may do ([015 research](../015-execution-authority/research.md)), GAP-37 to GAP-44
   (2026-12-16) from the findings that investigation had left for the maintainer, and GAP-45
   (2026-12-17) from the design of the coding agent ([016 research](../016-coding-agent/research.md),
-  E34), closed by its first phase.
-- Since 2026-12-26 this overview also describes `dev` at e0e16e4. The platform ships in two
+  E34), closed by its first phase. The gaps since are named with their source in the
+  [gap report](gap-report.md): GAP-150 to GAP-237 come from the second convergence of every context
+  (2026-12-26 and 27), GAP-246 to GAP-254, GAP-257 and GAP-259 from holding the specs against the code
+  (2026-12-30), and the same day GAP-255 from trying a memory cap on the sandbox's own image, GAP-256 from
+  trying GitHub's own MCP server and GAP-258 from taking the SDK's old log helper out. GAP-270 and GAP-271 (2026-12-31)
+  come from an independent reading of that day's work, and GAP-260 to GAP-264 (2026-12-31) from reading the code
+  for how long it keeps information and what a deletion reaches. GAP-265 (2026-12-31) comes from the question what
+  somebody installs who installs the SDK.
+- Since 2026-12-26 this overview also describes `dev` at e0e16e4, and since 2026-12-30 `dev` at 4607329.
+  The platform ships in two
   ways: as a self-hosted stack that the `pdavid` CLI (`packages/platform`) configures and runs from
   its packaged compose files ([011](../011-distribution-licensing/spec.md)), and as a deployment of
   Core that the release workflow hands to a host, running the API, router, sandbox and ingestion

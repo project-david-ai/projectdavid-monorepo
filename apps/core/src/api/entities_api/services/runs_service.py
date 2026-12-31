@@ -25,10 +25,13 @@ from src.api.entities_api.services.assistant_access import assert_assistant_acce
 from src.api.entities_api.services.erasure_state import require_mutable_user
 from src.api.entities_api.services.run_metadata_policy import (
     EXECUTION_CLAIM_KEY,
+    reject_cleared_metadata,
+    reject_deleted_conversation,
     reject_engine_owned_fields,
     reject_engine_owned_metadata,
 )
 from src.api.entities_api.services.run_settings import run_settings
+from src.api.entities_api.services.storable_values import refuse_unstorable
 from src.api.entities_api.services.threads_service import ThreadService
 from src.api.entities_api.services.unserved_models import unserved_reason
 
@@ -353,6 +356,15 @@ class RunService:
                     effective_reasoning_effort = None
 
             settings = run_settings(run_data, assistant, model=effective_model)
+            refuse_unstorable(
+                Run,
+                {
+                    "model": effective_model,
+                    "instructions": run_data.instructions,
+                    "tool_resources": settings.get("tool_resources"),
+                    "meta_data": run_data.meta_data,
+                },
+            )
 
             new_run = Run(
                 id=UtilsInterface.IdentifierService.generate_run_id(),
@@ -691,6 +703,8 @@ class RunService:
         if user_id is not None:
             reject_engine_owned_metadata(safe.get("meta_data"))
             reject_engine_owned_fields(safe)
+            reject_cleared_metadata(safe)
+            refuse_unstorable(Run, safe)
 
         if not safe:
             self.logger.warning(
@@ -710,6 +724,7 @@ class RunService:
             # ── Ownership check (user-facing calls only) ─────────────────────
             if user_id is not None:
                 self._assert_owner(run, user_id)
+                reject_deleted_conversation(run)
             elif run.status == StatusEnum.cancelled:
                 raise HTTPException(409, "Cancelled Run cannot transition")
 
@@ -845,6 +860,7 @@ class RunService:
     ) -> validator.Run:
         if user_id is not None:
             reject_engine_owned_metadata(new_metadata)
+            refuse_unstorable(Run, {"meta_data": new_metadata})
 
         with SessionLocal() as db:
             # The Run's row, as every writer of a Run takes it (PI-22): the engine writes keys
@@ -859,6 +875,7 @@ class RunService:
             # A run that is not the caller's answers like a missing one (404).
             if user_id is not None:
                 self._assert_owner(run, user_id)
+                reject_deleted_conversation(run)
 
             current = self._ensure_dict(run.meta_data)
             current.update(self._ensure_dict(new_metadata))

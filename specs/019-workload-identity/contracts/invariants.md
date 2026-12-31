@@ -14,7 +14,7 @@ Aggregates: WorkloadIdentity, MetadataGuard, StorageErasure, DeploymentCheck.
 | aggregate | 7 | 0 | 0 | 7 |
 | **all** | 7 | 0 | 0 | 7 |
 
-25 test functions prove them, 0 open gaps touch them and 53 mutants are required to be killed.
+25 test functions prove them, 0 open gaps touch them and 57 mutants are required to be killed.
 
 ## Verify
 
@@ -39,11 +39,11 @@ Where a deployment uses workload identities, a container gets cloud credentials 
 
 ### INV-WLD-02: aggregate WorkloadIdentity, enforced
 
-Each identity may do its own work and nothing else: the API reads, writes and deletes (leaving a delete marker) the objects under the deployment's prefix and lists that prefix, and may neither read nor remove a version; the ingestion worker reads current objects only; the purge service lists and removes versions under the prefix and reads and writes nothing; the Core host's own role may only assume these three (and, in the interim mode alone, holds their rights as well); during a cutover alone the role the host had before may assume them too, and only from that instance; the other hosts' roles manage them and reach no data; and no role reaches a backup bucket, whatever else is attached to it.
+Each identity may do its own work and nothing else: the API reads, writes and deletes (leaving a delete marker) the objects under the deployment's prefix and lists that prefix, and may neither read nor remove a version (and, only where the deployment lets owners connect their own AWS accounts, asks for a role of another account, with an external ID); the ingestion worker reads current objects only; the purge service lists and removes versions under the prefix and reads and writes nothing; the Core host's own role may only assume these three (and, in the interim mode alone, holds their rights as well); during a cutover alone the role the host had before may assume them too, and only from that instance; the other hosts' roles manage them and reach no data; and no role reaches a backup bucket, whatever else is attached to it.
 
 - Code: `apps/core/deploy/workload-identity/terraform/main.tf`, `apps/core/deploy/workload-identity/terraform/policies`, `apps/core/deploy/workload-identity/permission_matrix.py::intended`
 - Tests: `test_workload_identity.py`: `test_each_role_may_do_its_own_work_and_nothing_else`, `test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about`, `test_the_live_permission_check_passes_each_role_and_fails_a_role_with_more`
-- Mutants: M-WLD02-01 to M-WLD02-11
+- Mutants: M-WLD02-01 to M-WLD02-15
 
 ### INV-WLD-03: aggregate MetadataGuard, enforced
 
@@ -115,6 +115,10 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-WLD02-09 | INV-WLD-02 | `apps/core/deploy/workload-identity/terraform/main.tf` | Naming the Core instance no longer limits who may assume the workloads' roles. | `test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about` |
 | M-WLD02-10 | INV-WLD-02 | `apps/core/deploy/workload-identity/terraform/main.tf` | The workloads' roles are made without the limit that the account's owner set for them. | `test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about` |
 | M-WLD02-11 | INV-WLD-02 | `apps/core/deploy/workload-identity/terraform/main.tf` | The Core host's role is made outside the path its account allows, so the apply fails. | `test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about` |
+| M-WLD02-12 | INV-WLD-02 | `apps/core/deploy/workload-identity/terraform/policies/owners-aws-accounts.json` | The API takes a role of the deployment's own account. | `test_each_role_may_do_its_own_work_and_nothing_else` |
+| M-WLD02-13 | INV-WLD-02 | `apps/core/deploy/workload-identity/terraform/policies/owners-aws-accounts.json` | The API asks for roles without an external ID, and for no role with one. | `test_each_role_may_do_its_own_work_and_nothing_else` |
+| M-WLD02-14 | INV-WLD-02 | `apps/core/deploy/workload-identity/terraform/main.tf` | Every deployment's API may ask for roles of other accounts. | `test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about` |
+| M-WLD02-15 | INV-WLD-02 | `apps/core/deploy/workload-identity/terraform/variables.tf` | The right to ask for roles of other accounts comes with an upgrade, unasked. | `test_terraform_gives_each_role_the_policies_that_the_matrix_asks_about` |
 | M-WLD03-01 | INV-WLD-03 | `apps/core/deploy/workload-identity/metadata-guard.nft` | The guard runs after connection tracking and Docker's own rules. | `test_the_guard_drops_every_forwarded_packet_to_a_metadata_service` |
 | M-WLD03-02 | INV-WLD-03 | `apps/core/deploy/workload-identity/metadata-guard.nft` | A container reaches the container credential service over IPv6. | `test_the_guard_drops_every_forwarded_packet_to_a_metadata_service` |
 | M-WLD03-03 | INV-WLD-03 | `apps/core/deploy/workload-identity/workload_preflight.py` | The interim rules, which let a bridge reach metadata, pass in the enforced mode. | `test_the_guard_drops_every_forwarded_packet_to_a_metadata_service` |

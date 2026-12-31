@@ -161,3 +161,27 @@ GAP-154, GAP-157, GAP-158 and GAP-159 registered and closed.
 ## Phase 14: Erasure on versioned buckets (2026-12-26)
 
 - [X] T041 HIGH [US3] GAP-223, INV-IAM-17: erasure keeps old versions of files on a versioned bucket unless STORAGE_S3_HARD_DELETE_VERSIONS is true or a purge service runs. [done 2026-12-27: an erasure removes every version of the files the account still has, unless the variable is `false`; a store with no listing of versions gets the plain deletion, and any other refusal answers 503; M-IAM-91 to M-IAM-94. Decided: other deletions still follow the variable, so a file deleted before the erasure keeps its versions until the bucket removes them (GAP-223, now medium, open)]
+
+## Phase 15: What lies outside the database (2026-12-30)
+
+From `dev` at 4607329a.
+
+- [X] T042 MEDIUM [US2] Make an erasure wait for the coding agent's two proxies, per FR-021: the quarantine records in its own transaction that the egress proxy and the git proxy must drop what they hold of the account, `erase_user` asks them once more and answers 409 while one has not confirmed it, and the records go with the account in the step that deletes the rest. Before, nothing waited for either proxy, and one that missed the message kept the access until the session ended. The rule, the repeats and the mutants are those of [016](../016-coding-agent/tasks.md) (T253, T254; INV-COD-59; GAP-246, GAP-247) [the wait done 2026-12-29, the deletion of the records 2026-12-30]
+- [X] T043 LOW [US2] Say in [data-model.md](data-model.md) that an erasure also removes what the account's agents remember ([020](../020-agent-memory/spec.md)) and the coding agent's network credentials; both were built with their features and missing in the table [done 2026-12-30]
+
+## Phase 16: One account's access, closed and opened again (2026-12-31)
+
+- [X] T044 MEDIUM [US5] GAP-263, FR-022: nothing stopped the access of one account but its erasure. An
+  administrator could revoke its keys one by one, its Runs went on, and no route gave a revoked key back, so a
+  suspension that ended well still cost the owner every key. Done when: one call closes the access and cancels
+  the work, nothing else changes, another call gives back exactly what the first one took, and an
+  administrator's account is left alone, with an invariant (INV-IAM-18), its tests and required mutants. [done
+  2026-12-31: `services/account_access.py`, three routes of `admin_router.py`, `account_erasure.py::cancel_runs`;
+  `test_iam.py`, M-IAM-95 to M-IAM-108]
+- [X] T045 MEDIUM [US5] Tell a key that ended from one that waits for the access to open: a key that is
+  revoked, or replaced by an administrator, expires as well, also while the access is closed, and opening
+  passes over what has expired [done 2026-12-31: `api_key_service.py::revoke_key`,
+  `admin_provisioning_service.py::ensure_user_api_key`; `test_iam.py`, M-IAM-109 to M-IAM-114] (001: T240)
+
+**Checkpoint (2026-12-31)**: INV-IAM-18 is new and GAP-263 is closed. The context's 20 invariants are proved by
+80 test functions, and its 123 mutants are killed; GAP-223 stays open in part. No table changed.

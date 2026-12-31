@@ -12,9 +12,9 @@ never weakened silently. Three runtimes sit behind it: `gvisor`, the default and
 that separates tenants and hides the host, hardened by default; `firejail`, the legacy wrapper,
 repaired so that it can start; and `none`. The last two do not separate tenants or hide the host, so
 generated code runs in them only behind an explicit, loudly named acknowledgement meant for local
-development. Make the rules of the sandbox executable: 19 invariants (18 on the three aggregates, 1
-process), proved by 112 test functions and guarded by 190 required mutants, with every registered gap
-of the context closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207, GAP-236, GAP-237). The computer shell runs through the same seam
+development. Make the rules of the sandbox executable: 21 invariants (20 on the three aggregates, 1
+process), proved by 121 test functions and guarded by 216 required mutants, with every registered gap
+of the context closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207, GAP-236, GAP-237, GAP-252, GAP-255). The computer shell runs through the same seam
 (INV-SBX-10), and the container of the sandbox service holds only the settings that the service
 reads and shares a network with the API alone (INV-SBX-11); both were added on 2026-12-18 at the
 maintainer's request. The default changed in this work (on the maintainer's decision
@@ -54,14 +54,14 @@ the sandbox service container
 **Project Type**: service inside a web application
 
 **Performance Goals**: a trivial execution under gVisor in under 0.1 s (measured 0.071 s p50 on the
-benchmark machine); the context's 192 invariant cases in about two minutes and its 190 mutants in
-about a minute (79 s was measured for 125 of them, as an unprivileged user on four cores).
+benchmark machine); the context's 203 invariant cases in about two minutes and its 216 mutants in
+about two (79 s was measured for 125 of them, as an unprivileged user on four cores).
 
 **Constraints**: preserve the WebSocket protocol and the file infrastructure; no dedicated compute
 per tenant; no permanent VM per customer; a runtime that cannot start refuses executions and never
 falls back to a weaker one; no real credential in a test (canary values only)
 
-**Scale/Scope**: 3 aggregates, 3 runtimes, 9 limits, 19 invariants, 20 gaps (all closed), 190
+**Scale/Scope**: 3 aggregates, 3 runtimes, 9 limits, 21 invariants, 22 gaps (all closed), 216
 mutants; two surfaces run untrusted code through the seam (the Code Interpreter and the computer
 shell)
 
@@ -79,19 +79,22 @@ lets the egress proxy's sockets reach the operator's private origins too, and ag
 (2026-12-20), which lets the egress proxy add the owner's own credential to a download from the
 host that it was stored for. Rechecked on 2026-12-26 against v8.0.0: principles II, V and IX are
 unchanged since v6.0.0, and the code of `dev` at e0e16e4 was read again; the shortfalls found were
-made tasks of [tasks.md](tasks.md), Phase 3, and are built since.*
+made tasks of [tasks.md](tasks.md), Phase 3, and are built since. Rechecked on 2026-12-30 against v8.3.0,
+with the bounds of an output and of the service's share of its host (principle XII, since v8.1.0) and the
+removal of what a shell left behind (principle II); it passes.*
 
 | Principle | Today | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | INV-SBX-04: every runtime that can be selected without the acknowledgement separates tenants; GAP-22 and GAP-23 closed |
-| II Erasure fenced and durable | Passes | INV-SBX-07: the erasure drain removes hostile trees and refuses while a workspace is left; INV-SBX-12: it waits for the drained account's own work only (GAP-200 closed) |
+| II Erasure fenced and durable | Passes | INV-SBX-07: the erasure drain removes hostile trees and refuses while a workspace is left, and what a shell left behind goes without an erasure (GAP-252 closed); INV-SBX-12: it waits for the drained account's own work only (GAP-200 closed) |
 | III Aggregates own their invariants | Passes | the runtime, the limits and the workspace are decided in the isolation seam, not in the handler |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
 | V Secrets never leave, errors say nothing | Passes | INV-SBX-01 (allowlist), PI-14 (fixed words), INV-SBX-09 (the generated configuration selects an isolating runtime; GAP-21 closed), INV-SBX-10 (the computer shell gets the allowlist too) and INV-SBX-11 (the container holds only what the sandbox reads) enforced |
 | VI Outbound access policy-gated | Not applicable here | the sandbox has no network (principle IX); the outbound policy governs the platform's own fetches |
 | VII One published language | Passes | the WebSocket frames are unchanged |
-| VIII Invariants are executable | Passes | 20 of 20 invariants proved, 198 required mutants (the 179 of 2026-12-26 killed that day, the 11 of INV-SBX-17 and INV-SBX-18 on 2026-12-27, the 6 of INV-SBX-19 on 2026-12-29). A release build's arguments are read from the workflows (FR-014, T054) |
-| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to 11, 14 and 15 and PI-14 hold as catalogued and the registered gaps are closed (a shell's limits, a client that does not read, uploads: T046, T047, T051). Hardening still open: the two `unconfined` profiles (T024) |
+| VIII Invariants are executable | Passes | 21 of 21 invariants proved, 216 required mutants, each killed on the day that it was added: 179 on 2026-12-26, the 11 of INV-SBX-17 and INV-SBX-18 on 2026-12-27, those of INV-SBX-19 and INV-SBX-20 on 2026-12-29, five of INV-SBX-07 and nine of INV-SBX-20 on 2026-12-30. A release build's arguments are read from the workflows (FR-014, T054) |
+| IX Untrusted code in a disposable least-privilege sandbox | Passes | INV-SBX-01 to 11, 14, 15 and 17 and PI-14 hold as catalogued and the registered gaps are closed (a shell's limits, a client that does not read, uploads: T046, T047, T051). Hardening still open: the two `unconfined` profiles (T024) |
+| XII What a caller sizes has a bound | Passes | INV-SBX-14, INV-SBX-16 (one owner's programs, shells and saved workspaces), INV-SBX-19 (what the model reads of an output) and INV-SBX-20 (the service's share of its host, with a default for each bound; GAP-255 closed) |
 
 Version 1.6.0 adds two rules to IX: the computer shell's commands run in the same sandbox, with no
 elevated shell, and the sandbox's container holds only what the service reads and shares a network
@@ -201,20 +204,22 @@ apps/core/src/api/sandbox/services/isolation/   # the seam: base, policy, enviro
 apps/core/src/api/sandbox/cli/doctor.py         # operator tool: what the runtime can do on this host, which setting stops it, runsc's logs (--debug)
 apps/core/src/api/sandbox/services/code_execution_service.py   # the handler: environment, limits, disposal, fixed words
 apps/core/src/api/sandbox/services/shell_session.py   # the computer shell: one bash per session through the same runtime (INV-SBX-10)
-apps/core/src/api/sandbox/services/{core_artifacts,run_workspaces,account_drain}.py   # workspaces, sweepers, erasure drain
+apps/core/src/api/sandbox/services/{core_artifacts,run_workspaces,account_drain}.py   # workspaces, sweepers (a run's, a one-off execution's, a shell's), erasure drain
+apps/core/src/api/entities_api/services/tool_output.py   # what the model reads of one output (INV-SBX-19)
 apps/core/src/api/sandbox/routers/v1.py         # the execute, computer and account-drain routes; services/room_manager.py, one shell per room
 apps/core/src/api/entities_api/routers/{sandbox_auth_router,files_router}.py   # admission, the tokens and the artifact routes (data-model.md)
 apps/core/docker/sandbox/Dockerfile             # gVisor install (INSTALL_GVISOR=true by default), pinned digest; no network tool, no setuid or setgid file; Firejail only with INSTALL_FIREJAIL=true (FR-012)
+apps/core/docker/sandbox/supervisord.conf       # starts the service, again however often it ends (INV-SBX-20)
 apps/core/docker/sandbox/apparmor/sandbox-runsc # host AppArmor profile: user namespaces for the image's runsc and nothing else
 apps/core/docker-compose.dev.example.yml, packages/platform/docker-compose.yml (and its packaged copy), apps/core/src/api/entities_api/cli/generate_docker_compose.py   # the sandbox container's measured settings, its own network and its listed settings (INV-SBX-11)
 apps/core/.env.example, apps/core/env.example, packages/platform/projectdavid_platform/.env.example   # SANDBOX_RUNTIME=gvisor
-apps/core/src/api/entities_api/cli/docker_manager.py, packages/platform/projectdavid_platform/start_orchestration.py   # the generated defaults
+apps/core/src/api/entities_api/cli/docker_manager.py, packages/platform/projectdavid_platform/start_orchestration.py   # the generated defaults; the platform's start also caps the service by the machine (INV-SBX-20)
 apps/core/tests/unit/test_sandbox_*.py          # unit tests of the seam, the gVisor specification and workspace disposal
 apps/core/tests/sandbox_isolation/              # probes against the real runtimes, the computer shell's included, and container_boundary.py (the container on a real Docker engine)
 tools/sandbox-bench/                            # benchmark and compatibility harness
 .github/workflows/sandbox-isolation.yml         # the real-runtime probes, and the sandbox image under the generated configuration with the shipped AppArmor profile
 tests/invariants/test_sandbox.py                # the proofs
-tests/invariants/mutation/kill_list*.yaml       # M-SBX01-01 to M-SBX11-12 and M-PI14-01 to M-PI14-11
+tests/invariants/mutation/kill_list*.yaml       # M-SBX01-01 to M-SBX20-13 and M-PI14-01 to M-PI14-11
 ```
 
 **Structure Decision**: the isolation code lives in one package beside the handler, so that the

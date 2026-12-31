@@ -47,6 +47,18 @@ EXPECTED = {
         "/mcp/servers/{server_id}/credential",
         "PUT",
     ),
+    (
+        "/mcp/servers/{server_id}/aws-role",
+        "GET",
+    ),
+    (
+        "/mcp/servers/{server_id}/aws-role",
+        "PUT",
+    ),
+    (
+        "/mcp/servers/{server_id}/aws-role",
+        "DELETE",
+    ),
 }
 
 

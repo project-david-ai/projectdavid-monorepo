@@ -42,6 +42,11 @@ ERROR_CODES = frozenset(
 
 FIRST_RETRY_SECONDS = 15
 LONGEST_RETRY_SECONDS = 15 * 60
+#: A confirmed row serves the operator's counts for a day. It names its owner by a hash and a
+#: host that the owner chose, so it is not kept longer.
+CONFIRMED_KEPT_SECONDS = 24 * 60 * 60
+#: How many rows one statement deletes.
+DELETE_PAGE = 500
 _SECOND_US = 1_000_000
 _METADATA = sa.MetaData()
 # Lazy so Alembic can inspect migration heads with no DATABASE_URL configured.
@@ -358,6 +363,60 @@ def drain_owner(
     return all_ok
 
 
+def _delete(db: Any, ids: list[str]) -> None:
+    """Rows go by their primary key, the row that ``mark_confirmed`` locks first."""
+    for start in range(0, len(ids), DELETE_PAGE):
+        db.execute(
+            REVOCATIONS.delete().where(
+                REVOCATIONS.c.id.in_(ids[start : start + DELETE_PAGE])
+            )
+        )
+
+
+def purge_confirmed(
+    sessions: Callable[[], Any] | None = None,
+    *,
+    limit: int = 100,
+    now_us: int | None = None,
+) -> int:
+    """Delete what was confirmed longer ago than a row is kept; how many rows went."""
+    sessions = sessions or _default_sessions()
+    cutoff = _now_us(now_us) - CONFIRMED_KEPT_SECONDS * _SECOND_US
+    with sessions() as db:
+        ids = [
+            row[0]
+            for row in db.execute(
+                sa.select(REVOCATIONS.c.id)
+                .where(
+                    REVOCATIONS.c.status == STATUS_CONFIRMED,
+                    # Not the rule itself: it lets the index of the due rows find them.
+                    REVOCATIONS.c.next_attempt_at_us <= cutoff,
+                    REVOCATIONS.c.confirmed_at_us <= cutoff,
+                )
+                .order_by(REVOCATIONS.c.next_attempt_at_us, REVOCATIONS.c.id)
+                .limit(limit)
+            ).all()
+        ]
+        if ids:
+            _delete(db, ids)
+            db.commit()
+    return len(ids)
+
+
+def erase_owner(db: Any, owner_id: str) -> None:
+    """Delete every row of the owner in the erasure's own transaction, once all are confirmed
+    (``drain_owner``): no hash and no host of an erased account remains."""
+    ids = [
+        row[0]
+        for row in db.execute(
+            sa.select(REVOCATIONS.c.id)
+            .where(REVOCATIONS.c.owner_hash == coding_egress.owner_hash(owner_id))
+            .order_by(REVOCATIONS.c.id)
+        ).all()
+    ]
+    _delete(db, ids)
+
+
 def summary(db: Any, *, now_us: int | None = None) -> dict[str, int]:
     """Non-sensitive counts for operator observability."""
     stamp = _now_us(now_us)
@@ -404,9 +463,11 @@ __all__ = [
     "drain_owner",
     "enqueue",
     "enqueue_owner_if_absent",
+    "erase_owner",
     "mark_confirmed",
     "process_due",
     "process_one",
+    "purge_confirmed",
     "record_failure",
     "summary",
 ]

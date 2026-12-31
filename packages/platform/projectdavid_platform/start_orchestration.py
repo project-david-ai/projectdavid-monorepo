@@ -205,6 +205,9 @@ _BUNDLED_CONFIGS = [
 #: file itself: ``up`` recreates one only when its definition differs.
 _REFRESHED_UNDER_MANAGEMENT = ("inference-worker", "training-api", "training-worker")
 
+#: The hard caps of the sandbox service, which the compose file takes from the environment.
+_SANDBOX_CAPS = ("SANDBOX_SERVICE_MEMORY_LIMIT", "SANDBOX_SERVICE_CPUS")
+
 _DOCKER_INSTALL_URLS = {
     "windows": "https://docs.docker.com/desktop/install/windows-install/",
     "darwin": "https://docs.docker.com/desktop/install/mac-install/",
@@ -2133,8 +2136,40 @@ class Orchestrator:
             raise SystemExit(1)
         return user, password, database
 
+    def _cap_sandbox_service(self) -> None:
+        """Cap the sandbox service by this machine where .env does not (spec 013 FR-023).
+
+        Half of the memory and three quarters of the CPUs that Docker has here. A fixed number
+        fits no two machines, and Docker does not start a container that may use more CPUs than
+        there are. Where Docker does not answer, the compose file's own numbers stay.
+        """
+        unset = [name for name in _SANDBOX_CAPS if not os.environ.get(name, "").strip()]
+        if not unset:
+            return
+        try:
+            answer = self._run_command(
+                ["docker", "info", "--format", "{{.NCPU}} {{.MemTotal}}"],
+                check=False,
+                capture_output=True,
+                suppress_logs=True,
+                timeout=30,
+            )
+            cpus, memory = map(int, (answer.stdout or "").split())
+        except (OSError, ValueError, subprocess.SubprocessError):
+            cpus = memory = 0
+        # In steps of 256 MB, so that a restart of the machine does not change the number.
+        megabytes = memory // 2**29 * 256
+        if not cpus or not megabytes:
+            self.log.debug("Docker did not say what this machine has.")
+            return
+        fitted = dict(zip(_SANDBOX_CAPS, (f"{megabytes}m", f"{cpus * 0.75:g}")))
+        for name in unset:
+            os.environ[name] = fitted[name]
+            self.log.info("%s is not set: %s for this machine", name, fitted[name])
+
     def _handle_up(self):
         load_dotenv(dotenv_path=self._ENV_FILE, override=True)
+        self._cap_sandbox_service()
         self._validate_secrets()
         try:
             validate_existing_billing_secrets(Path.cwd())

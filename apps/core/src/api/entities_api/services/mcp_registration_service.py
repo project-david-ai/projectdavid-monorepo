@@ -30,7 +30,10 @@ from src.api.entities_api.orchestration.mcp_outbound_transport import (
     max_tool_list_bytes,
     refused_responses,
 )
-from src.api.entities_api.orchestration.mcp_remote_client import RemoteMcpClient
+from src.api.entities_api.orchestration.mcp_remote_client import (
+    MAX_TOOL_PAGES,
+    RemoteMcpClient,
+)
 from src.api.entities_api.orchestration.mcp_tool_discovery import (
     McpDiscoveredTool,
     McpToolDiscoveryPage,
@@ -39,7 +42,12 @@ from src.api.entities_api.orchestration.mcp_tool_discovery import (
 )
 from src.api.entities_api.orchestration.mcp_tool_executor import McpToolExecutor
 from src.api.entities_api.orchestration.tool_abi import ToolDefinition
+from src.api.entities_api.services import aws_account_access
 from src.api.entities_api.services.assistants_service import playground_assistant_id
+from src.api.entities_api.services.aws_account_access import (
+    AwsAccessRefused,
+    RoleSigner,
+)
 from src.api.entities_api.services.credential_service import (
     CredentialConfigurationError,
     CredentialResolutionError,
@@ -54,9 +62,6 @@ from src.api.entities_api.utilities.cache_utils import get_sync_invalidator
 
 validator = ValidationInterface()
 logger = logging.getLogger(__name__)
-
-_MAX_DISCOVERY_PAGES = 100
-
 
 TEXT_UNUSABLE_TOOL_LIST = "Remote MCP server returned a tool list that cannot be used."
 
@@ -112,6 +117,7 @@ class McpRegistrationService:
         credential_id: str | None,
     ) -> AsyncIterator[RemoteMcpClient]:
         headers: dict[str, str] = {}
+        signer: RoleSigner | None = None
 
         if auth_type == "bearer":
             if credential_id is None:
@@ -137,6 +143,16 @@ class McpRegistrationService:
             headers["Authorization"] = f"Bearer {token}"
         elif auth_type != "none":
             raise RuntimeError("Unsupported MCP authentication configuration")
+        elif credential_id is not None:
+            # The owner's AWS role signs every request, and none goes out without it. It is read
+            # again for each session, so a role that the owner takes back ends with its session.
+            signer = RoleSigner(
+                url,
+                lambda: aws_account_access.take(
+                    self._aws_role(credential_id=credential_id, owner_id=owner_id),
+                    owner_id,
+                ),
+            )
 
         # Every discovery and runtime connection uses the same egress policy,
         # including unauthenticated registrations. The SDK borrows this client.
@@ -147,6 +163,7 @@ class McpRegistrationService:
         )
         http_client = httpx2.AsyncClient(
             headers=headers,
+            auth=signer,
             transport=transport,
             trust_env=False,
             follow_redirects=False,
@@ -784,6 +801,108 @@ class McpRegistrationService:
         for assistant_id in assistant_ids:
             self._invalidate_assistant_cache(assistant_id)
 
+    def _aws_role(self, *, credential_id: str, owner_id: str) -> str:
+        try:
+            payload = self._credential_service.resolve(
+                credential_id=credential_id,
+                user_id=owner_id,
+                expected_kind=aws_account_access.KIND,
+            )
+        except CredentialResolutionError:
+            raise AwsAccessRefused("gone") from None
+        return payload["role_arn"]
+
+    @staticmethod
+    def _aws_registration(
+        db: Any, *, server_id: str, user_id: str, lock: bool = False
+    ) -> McpServerRegistration:
+        """The owner's registration of AWS's own server, the only one that takes a role."""
+        row = McpRegistrationService._owned_registration(
+            db, server_id=server_id, user_id=user_id, lock=lock
+        )
+        if row.auth_type != "none" or not aws_account_access.is_aws_server(row.url):
+            raise AwsAccessRefused("not_aws")
+        return row
+
+    def aws_access(self, *, server_id: str, user_id: str) -> dict[str, Any]:
+        """The AWS role that the registration has, and what its owner needs to make one."""
+        with self._session_factory() as db:
+            row = self._aws_registration(db, server_id=server_id, user_id=user_id)
+            credential_id = row.credential_id
+
+        role_arn = None
+        if credential_id is not None:
+            role_arn = self._aws_role(credential_id=credential_id, owner_id=user_id)
+        trusted = aws_account_access.principal()
+        if trusted is None:
+            return {"role_arn": role_arn, "available": False}
+        return {
+            "role_arn": role_arn,
+            "available": True,
+            "principal_arn": trusted,
+            "external_id": user_id,
+            "policy_arn": aws_account_access.READ_ONLY,
+            "trust_policy": aws_account_access.trust_policy(trusted, user_id),
+        }
+
+    def set_aws_role(
+        self,
+        *,
+        server_id: str,
+        user_id: str,
+        role_arn: str | None,
+        is_protected_key: bool = False,
+    ) -> None:
+        """Keep the owner's AWS role for the registration, or forget it (None)."""
+        with self._session_factory() as db:
+            self._aws_registration(db, server_id=server_id, user_id=user_id)
+        if role_arn is not None:
+            # AWS is asked while no row is locked.
+            aws_account_access.check(role_arn, user_id)
+
+        with self._session_factory() as db:
+            row = self._aws_registration(
+                db, server_id=server_id, user_id=user_id, lock=True
+            )
+            attached = db.query(AssistantMcpTool.assistant_id).filter(
+                AssistantMcpTool.registration_id == row.id
+            )
+            self._assert_registration_mutation_allowed(
+                db,
+                assistant_ids={assistant_id for (assistant_id,) in attached},
+                user_id=user_id,
+                is_protected_key=is_protected_key,
+            )
+            former, payload = row.credential_id, {"role_arn": role_arn}
+            try:
+                if role_arn is None:
+                    row.credential_id = None
+                    db.flush()
+                    db.query(Credential).filter(
+                        Credential.id == former, Credential.owner_id == user_id
+                    ).delete()
+                elif former is None:
+                    row.credential_id = self._credential_service.create_in_session(
+                        db=db,
+                        user_id=user_id,
+                        kind=aws_account_access.KIND,
+                        payload=payload,
+                    ).id
+                else:
+                    # In the place of the former: a Run that is going on takes the new one next.
+                    self._credential_service.replace_in_session(
+                        db=db,
+                        credential_id=former,
+                        user_id=user_id,
+                        expected_kind=aws_account_access.KIND,
+                        payload=payload,
+                    )
+            except (CredentialConfigurationError, CredentialResolutionError):
+                raise HTTPException(
+                    503, "MCP credential storage is unavailable"
+                ) from None
+            db.commit()
+
     async def discover_tools(
         self,
         *,
@@ -810,21 +929,24 @@ class McpRegistrationService:
             auth_type = registration.auth_type
             credential_id = registration.credential_id
 
+        refused: list[str] = []
         try:
-            async with self._remote_client_context(
-                url=url,
-                timeout_seconds=timeout_seconds,
-                owner_id=owner_id,
-                auth_type=auth_type,
-                credential_id=credential_id,
-            ) as client:
-                result = await client.list_tools(cursor=cursor)
+            with refused_responses() as refused:
+                async with self._remote_client_context(
+                    url=url,
+                    timeout_seconds=timeout_seconds,
+                    owner_id=owner_id,
+                    auth_type=auth_type,
+                    credential_id=credential_id,
+                ) as client:
+                    result = await client.list_tools(cursor=cursor)
         except HTTPException:
             raise
         except Exception as exc:
+            reason = refused[0] if refused else type(exc).__name__
             raise HTTPException(
                 status_code=502,
-                detail=("Remote MCP tool discovery failed: " f"{type(exc).__name__}"),
+                detail=f"Remote MCP tool discovery failed: {reason}",
             ) from exc
 
         return _usable(
@@ -864,7 +986,7 @@ class McpRegistrationService:
                     auth_type=auth_type,
                     credential_id=credential_id,
                 ) as client:
-                    for _ in range(_MAX_DISCOVERY_PAGES):
+                    for _ in range(MAX_TOOL_PAGES):
                         result = await client.list_tools(cursor=cursor)
                         room -= sum(
                             len(tool.model_dump_json(by_alias=True).encode())

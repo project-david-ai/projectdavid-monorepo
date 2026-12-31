@@ -1,0 +1,18 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "TakeTheRolesThatOwnersMade",
+      "Effect": "Allow",
+      "Action": "sts:AssumeRole",
+      "Resource": "arn:${partition}:iam::*:role/*",
+      "Condition": {"Null": {"sts:ExternalId": "false"}}
+    },
+    {
+      "Sid": "NoRoleOfThisAccount",
+      "Effect": "Deny",
+      "Action": "sts:AssumeRole",
+      "Resource": "arn:${partition}:iam::${account_id}:role/*"
+    }
+  ]
+}

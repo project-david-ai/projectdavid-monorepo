@@ -1,4 +1,5 @@
 #!
+import logging
 import os
 import time  # Import the time module for timing
 from datetime import datetime
@@ -11,7 +12,7 @@ from pydantic import ValidationError
 
 # --- Setup ---
 validation = ValidationInterface()
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 load_dotenv()
 
 # --- Constants for Timeout ---
@@ -19,7 +20,7 @@ DEFAULT_HTTP_TIMEOUT_SECONDS = 30.0
 DEFAULT_CONNECT_TIMEOUT_SECONDS = 5.0
 
 
-from projectdavid.clients.base_client import BaseAPIClient
+from projectdavid.clients.base_client import BaseAPIClient, loggable
 
 
 class ActionsClient(BaseAPIClient):
@@ -138,6 +139,13 @@ class ActionsClient(BaseAPIClient):
             raise ConnectionError(
                 f"Request error during action creation: {str(e)}"
             ) from e
+        except ValidationError as e:
+            logging_utility.error(
+                "[CreateAction] Not an action of run %s: %s",
+                run_id,
+                e.json(include_input=False),
+            )
+            raise ValueError(f"Unexpected error during action creation: {str(e)}")
         except Exception as e:
             logging_utility.error(
                 "[CreateAction] Unexpected error creating action for run %s: %s",
@@ -203,7 +211,7 @@ class ActionsClient(BaseAPIClient):
             logging_utility.error(
                 "[GetAction] Response validation failed for action %s: %s",
                 action_id,
-                str(e),
+                loggable(e),
             )
             raise ValueError(f"Invalid action data format for {action_id}: {str(e)}")
         except Exception as e:
@@ -252,7 +260,7 @@ class ActionsClient(BaseAPIClient):
             )
             raise ValueError(
                 f"HTTP error during action update for {action_id}: {str(e)}"
-            )
+            ) from e
         except httpx.TimeoutException as e:  # Catch potential timeout
             logging_utility.error(
                 "[UpdateAction] Timeout updating action %s: %s", action_id, str(e)
@@ -265,6 +273,15 @@ class ActionsClient(BaseAPIClient):
             raise ConnectionError(
                 f"Request error updating action {action_id}: {str(e)}"
             ) from e
+        except ValidationError as e:
+            logging_utility.error(
+                "[UpdateAction] Not an update of action %s: %s",
+                action_id,
+                e.json(include_input=False),
+            )
+            raise ValueError(
+                f"Unexpected error during action update for {action_id}: {str(e)}"
+            )
         except Exception as e:
             logging_utility.error(
                 "[UpdateAction] Unexpected error updating action %s: %s",
@@ -294,11 +311,10 @@ class ActionsClient(BaseAPIClient):
             content_type = response.headers.get("Content-Type", "")
             if "application/json" not in content_type:
                 logging_utility.error(
-                    "[GetActionsByStatus] Unexpected content type '%s' for run %s, status '%s'. Body: %s",
+                    "[GetActionsByStatus] Unexpected content type '%s' for run %s, status '%s'",
                     content_type,
                     run_id,
                     status,
-                    response.text[:500],
                 )
                 raise ValueError(f"Unexpected content type: {content_type}")
 
@@ -346,8 +362,7 @@ class ActionsClient(BaseAPIClient):
                 "[GetActionsByStatus] Unexpected error retrieving actions for run %s, status '%s': %s",
                 run_id,
                 status,
-                str(e),
-                exc_info=True,
+                loggable(e),
             )
             raise ValueError(
                 f"Unexpected error during actions retrieval by status for {run_id}: {str(e)}"
@@ -431,8 +446,7 @@ class ActionsClient(BaseAPIClient):
                 "[GetPendingActions] Unexpected error after %.2f seconds retrieving pending actions for run %s: %s",
                 elapsed_time,
                 run_id,
-                str(e),
-                exc_info=True,
+                loggable(e),
             )
             raise ValueError(
                 f"Unexpected error during pending actions retrieval for {run_id}: {str(e)}"

@@ -133,6 +133,9 @@ services:
     restart: always
     environment:
       - COLLECTOR_OTLP_ENABLED=true
+      # A trace goes after three days. Its memory, the default, keeps every one until it restarts.
+      - SPAN_STORAGE_TYPE=badger
+      - BADGER_SPAN_STORE_TTL=72h
     ports:
       - "127.0.0.1:16686:16686"
       - "127.0.0.1:14250:14250"
@@ -385,6 +388,9 @@ services:
       # a tenant or a model chooses (MCP, web reads, favicons) is a tunnel of the plane, and
       # only the API and the plane mount it.
       - agent_egress:/run/agent-egress
+      # What proves that nobody changed the execution ledger, kept outside the database for as
+      # long as the ledger (docs/execution-ledger-anchors.md).
+      - ledger_anchors:/app/ledger_anchors
     depends_on:
       db:
         condition: service_healthy
@@ -472,14 +478,15 @@ services:
     # What the service's runs may take of this host together (spec 013 FR-023; INV-SBX-20). When
     # the host runs short, the sandbox yields first: half the CPU weight of another service, and
     # first in line for the kernel's out-of-memory killer. The process cap leaves room for about
-    # 160 runs at once (about 50 tasks for a running execution). Hard memory and CPU caps are
-    # off until you measure your own load and set them in .env, for example
-    # SANDBOX_SERVICE_MEMORY_LIMIT=8g and SANDBOX_SERVICE_CPUS=2.
+    # 160 runs at once (about 50 tasks for a running execution). The memory and CPU caps are half
+    # of the smallest machine that the platform supports (4 cores, 16 GB): set your own in .env,
+    # no more CPUs than the machine has, or 0 for none. At the memory cap the kernel ends runs,
+    # those first that hold the most of their own limit, and not the service.
     cpu_shares: 512
     oom_score_adj: 500
     pids_limit: ${SANDBOX_SERVICE_PIDS_LIMIT:-8192}
-    mem_limit: ${SANDBOX_SERVICE_MEMORY_LIMIT:-0}
-    cpus: ${SANDBOX_SERVICE_CPUS:-0}
+    mem_limit: ${SANDBOX_SERVICE_MEMORY_LIMIT:-8g}
+    cpus: ${SANDBOX_SERVICE_CPUS:-2}
     # What gVisor, the default runtime, needs from the container and nothing more (measured,
     # specs/013-execution-sandbox; INV-SBX-09): Docker's seccomp and AppArmor profiles off, no
     # device, and of Docker's capabilities only the four that the image's supervisor, which
@@ -785,6 +792,7 @@ volumes:
   coding_git:
   agent_egress:
   agent_egress_search:
+  ledger_anchors:
 
 networks:
   my_custom_network:

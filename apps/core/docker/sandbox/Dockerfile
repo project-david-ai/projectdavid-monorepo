@@ -161,7 +161,7 @@ RUN python -c "from pathlib import Path; p = Path('/tmp/sandbox-dependencies/san
 
 # Fail the build on dependency conflicts, broken scientific imports or JWT collisions.
 RUN python -m pip check && \
-    python -c "import numpy as np, pandas as pd, cv2, scipy, sklearn, matplotlib, seaborn, aiofiles; from importlib.metadata import version; assert np.__version__ == '1.26.4'; assert pd.__version__ == '2.3.3'; assert version('opencv-python-headless') == '4.11.0.86'; assert version('aiofiles') == '24.1.0'; a = np.arange(1, 1001, dtype=np.int64); df = pd.DataFrame({'number': a, 'square': a*a}); assert tuple(df.sum()) == (500500, 333833500); assert cv2.cvtColor(np.zeros((2,2,3), dtype=np.uint8), cv2.COLOR_BGR2GRAY).shape == (2,2)" && \
+    python -c "import numpy as np, pandas as pd, cv2, scipy, sklearn, matplotlib, seaborn, aiofiles, sqlalchemy; from importlib.metadata import version; assert np.__version__ == '1.26.4'; assert pd.__version__ == '2.3.3'; assert version('opencv-python-headless') == '4.11.0.86'; assert version('aiofiles') == '24.1.0'; a = np.arange(1, 1001, dtype=np.int64); df = pd.DataFrame({'number': a, 'square': a*a}); assert tuple(df.sum()) == (500500, 333833500); assert cv2.cvtColor(np.zeros((2,2,3), dtype=np.uint8), cv2.COLOR_BGR2GRAY).shape == (2,2)" && \
     python -c "import jwt; from importlib.metadata import packages_distributions; assert {name.lower() for name in packages_distributions().get('jwt', [])} == {'pyjwt'}; token = jwt.encode({'sub': 'build-smoke'}, 'build-only-test-key-not-a-secret-32', algorithm='HS256'); assert jwt.decode(token, 'build-only-test-key-not-a-secret-32', algorithms=['HS256'])['sub'] == 'build-smoke'"
 
 # --- Copy sandbox app code ---

@@ -39,7 +39,7 @@ maintainer or for the build.
 
 - [x] CHK010 Every proposed invariant has planned proofs and example required mutants, and every proposed gap names its severity and the invariants it weakens
 - [x] CHK011 The proposed ids are marked as proposals; the catalogue, the tests and the kill list are untouched, and the registry test passes unchanged
-- [ ] CHK012 The bounds' defaults and the cost of the tunnel are confirmed by measurement (research, section 10; M4)
+- [ ] CHK012 The bounds' defaults and the cost of the tunnel are confirmed by measurement (research, section 10; M4): measured on the build machine on 2026-12-20; the measurement on a release host with public pages, which SC-005 asks for, is open
 - [x] CHK013 Ordinary chat, every route's status codes, the SDK and the coding proxies' behaviour are unchanged by design (FR-012, FR-014); refusals keep today's classes and texts but one new text for a bound
 
 ## Safety of the text
@@ -53,4 +53,4 @@ maintainer or for the build.
 - [x] CHK017 Every compose file and generator that the repository ships changes together, and a suite check finds them by itself (contracts/network-placement.md, section 5)
 - [x] CHK018 A deployment that runs a compose file of its own has a migration plan: the exact change, read-only checks where the stack serves, the rollback and the credential to rotate (plan.md)
 - [x] CHK019 The governed deployment tool's constraint (one pin per service, no other change) is found and answered (research E15, D15; tasks T015)
-- [ ] CHK020 The maintainer decides M1 (fail closed by default) before the build, since it decides what an upgrade without the plane does
+- [x] CHK020 The maintainer decides M1 (fail closed by default) before the build, since it decides what an upgrade without the plane does (approved as proposed on 2026-12-20: research, section 11)

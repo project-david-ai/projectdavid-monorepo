@@ -167,8 +167,9 @@ def _new_elements(desired: Any, existing: Any, path: tuple[str, ...] = ()) -> An
     """Return only keys absent in the local Compose file.
 
     Preserve existing scalars, policies, image pins and list settings. List
-    merges other than named environment/labels entries are intentionally manual:
-    silently adding ports, binds or capabilities could change runtime security.
+    merges other than named environment/labels entries and new named volumes
+    (``_mount_new_volumes``) are intentionally manual: silently adding ports, binds
+    or capabilities could change runtime security.
     """
     if isinstance(desired, Mapping) and isinstance(existing, Mapping):
         result = {}
@@ -183,6 +184,37 @@ def _new_elements(desired: Any, existing: Any, path: tuple[str, ...] = ()) -> An
     if path and path[-1] in ("environment", "labels"):
         return _environment_missing(desired, existing)
     return _MISSING
+
+
+def _mounted_at(volume: Any) -> str:
+    """Where a service sees a volume, in Compose's short or long form."""
+    if isinstance(volume, Mapping):
+        return str(volume.get("target", ""))
+    found = re.search(r"(?:^|:)(/[^:]*)(?::[\w,]+)?$", str(volume))
+    return found.group(1) if found else ""
+
+
+def _mount_new_volumes(desired: Mapping, current: Mapping, additions: dict) -> None:
+    """Mount each named volume that this release brings where the release mounts it.
+
+    What the service keeps there would otherwise stand in its own container, which goes
+    when it is recreated. Binds and volumes that the runtime already knows stay as its
+    operator has them.
+    """
+    brought = set(desired.get("volumes") or {}) - set(current.get("volumes") or {})
+    for name, service in (current.get("services") or {}).items():
+        wanted = ((desired.get("services") or {}).get(name) or {}).get("volumes") or []
+        taken = {_mounted_at(volume) for volume in (service or {}).get("volumes") or []}
+        mounts = [
+            volume
+            for volume in wanted
+            if isinstance(volume, str)
+            and volume.split(":", 1)[0] in brought
+            and _mounted_at(volume) not in taken
+        ]
+        if mounts:
+            services = additions.setdefault("services", {})
+            services.setdefault(name, {})["volumes"] = mounts
 
 
 def reconcile_compose(
@@ -259,6 +291,7 @@ def reconcile_compose(
         )
     additions = _new_elements(desired, current)
     additions = {} if additions is _MISSING else additions
+    _mount_new_volumes(desired, current, additions)
     apply_replacements(additions, replacements)
     for warning in warnings:
         log.warning("%s: %s", local_compose.name, warning)

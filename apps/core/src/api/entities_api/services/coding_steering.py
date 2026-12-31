@@ -32,9 +32,10 @@ from sqlalchemy import select
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.harness import recorder
 from src.api.entities_api.harness import vocabulary as v
-from src.api.entities_api.models.models import Run
+from src.api.entities_api.models.models import Message, Run
 from src.api.entities_api.services import coding_tool
 from src.api.entities_api.services.erasure_state import require_mutable_user
+from src.api.entities_api.services.storable_values import refuse_unstorable
 
 #: At most this many messages wait for a Run at once, each at most this many characters.
 MAX_WAITING = 8
@@ -83,8 +84,10 @@ def send(user_id: str, run_id: str, content: str) -> Dict[str, Any]:
     has not ended, and while eight messages wait; 503 when the queue cannot be reached. An
     owner under erasure sends nothing (principle II). Locks: the User, then the Run; the
     message is queued under the Run's lock, so a Run that ends meanwhile either took it in or
-    names it on its stream when it ends.
+    names it on its stream when it ends. What the message's column cannot hold is refused here:
+    the engine writes it at a turn's end, where a failed write would end the Run (INV-ARC-13).
     """
+    refuse_unstorable(Message, {"content": content})
     with SessionLocal() as db:
         require_mutable_user(db, user_id)
         run = db.execute(

@@ -23,6 +23,14 @@ map it. File-backed pages are the host page cache of read-only libraries and
 workspace files; they are shared, reclaimable and bounded by the workspace
 limit, so they are not charged. Hosts without those fields fall back to the
 resident size.
+
+All sandboxes together may still reach the memory cap of the service's container,
+or find the host without memory. The kernel then ends one process after another
+until there is enough, and by its own count neither the service nor a small
+sandbox is safe: what a guest holds stands in the file, not in the process whose
+end frees it. So the processes that hold a guest start ahead of the service
+(``first_to_go``), and the watchdog moves them up by how much of its limit their
+guest holds.
 """
 
 from __future__ import annotations
@@ -39,6 +47,11 @@ PAGE_SIZE = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
 
 #: What the link of an open file shows for the file in which gVisor keeps its guest's memory.
 GUEST_MEMORY = "/memfd:runsc-memory"
+
+#: Where a sandbox starts in the kernel's order when memory runs out (``oom_score_adj``), and the
+#: end of that order. The compose files give the service's container 500, every other service 0.
+FIRST_TO_GO = 800
+FIRST_OF_ALL = 1000
 
 
 def _children(pid: int, proc_root: Path) -> list[int]:
@@ -137,11 +150,43 @@ def tree_charged_bytes(
     root_pid: int, proc_root: str | os.PathLike[str] = "/proc"
 ) -> int:
     """Memory the sandbox process tree is charged for."""
-    pids = process_tree(root_pid, proc_root)
+    return charged_together(process_tree(root_pid, proc_root), proc_root)
+
+
+def charged_together(
+    pids: list[int], proc_root: str | os.PathLike[str] = "/proc"
+) -> int:
+    """Memory that the processes of one sandbox are charged for."""
     guest = guest_bytes(pids, proc_root)
     return (guest or 0) + sum(
         charged_bytes(pid, proc_root, shared=guest is None) for pid in pids
     )
+
+
+def first_to_go(proc_root: str | os.PathLike[str] = "/proc") -> int:
+    """Where a new sandbox starts in the kernel's order: ahead of the service. A container that
+    stands higher keeps its place, since the kernel refuses a lower one to its processes.
+    """
+    try:
+        own = int((Path(proc_root) / "self" / "oom_score_adj").read_text())
+    except (OSError, ValueError):
+        own = 0
+    return max(FIRST_TO_GO, own)
+
+
+def put_in_order(
+    pids: list[int], share: float, proc_root: str | os.PathLike[str] = "/proc"
+) -> None:
+    """Move the processes that hold a sandbox up in the kernel's order by the share of its limit
+    that it holds, so that the one that holds the most of what it may ends first."""
+    place = FIRST_TO_GO + int((FIRST_OF_ALL - FIRST_TO_GO) * min(share, 1))
+    for pid in pids:
+        order = Path(proc_root) / str(pid) / "oom_score_adj"
+        try:
+            if int(order.read_text()) >= FIRST_TO_GO:
+                order.write_text(str(place))
+        except (OSError, ValueError):
+            continue  # ended meanwhile
 
 
 class ResourceWatchdog:
@@ -188,10 +233,12 @@ class ResourceWatchdog:
 
     def _memory(self) -> LimitExceeded | None:
         assert self.memory_bytes is not None
-        used = tree_charged_bytes(self.pid, self.proc_root)
+        pids = process_tree(self.pid, self.proc_root)
+        used = charged_together(pids, self.proc_root)
         self.peak_charged_bytes = max(self.peak_charged_bytes, used)
         if used > self.memory_bytes:
             return LimitExceeded("memory_bytes", self.memory_bytes)
+        put_in_order(pids, used / self.memory_bytes, self.proc_root)
         return None
 
     def _workspace(self) -> LimitExceeded | None:

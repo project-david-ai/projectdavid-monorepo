@@ -463,7 +463,9 @@ deployment configuration:
 5. **Credentials to rotate**: the app's private key (generate a new one in the app's settings, put
    it in place, restart the API, then delete the old key) and its client secret, the same way. A
    token that the proxy held is valid for at most an hour and is revoked when its session closes;
-   restarting the proxy drops every token it holds.
+   restarting the proxy drops every token it holds. The key that encrypts the owners' network
+   credentials is the platform's credential key, which has a retired place of its own, so that it can
+   be replaced without losing one (007, INV-INF-31; the steps are in `apps/core/SECURITY.md`).
 6. **Rollback.** `CODING_GIT_ENABLED=false` for the API and the proxy (Core closes every git socket
    and revokes every token; an Assistant that declares git can be updated only with `git` removed),
    or the compose file from its copy and `docker compose up -d --no-deps api sandbox`, then

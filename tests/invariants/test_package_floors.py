@@ -1,14 +1,16 @@
-"""The floors of the shared packages that each library declares (spec 012, INV-SDK-02).
+"""What the published packages ask for (spec 012, INV-SDK-02 and INV-SDK-06).
 
 pip resolves against a package's metadata, so the floor that it declares for a shared package has
 to hold every name that it imports from it, or an upgrade of the one package alone passes pip and
 fails at import. CI proves that for each library by installing the shared packages at their floors
 and importing every module (``tools/ci/floors.py``); these tests keep that check in place and
-working, without a network.
+working, without a network. The last ones look at the other side: that a client installs nothing
+that only the server works with.
 """
 
 from __future__ import annotations
 
+import importlib
 import os
 import re
 import subprocess
@@ -16,7 +18,9 @@ import sys
 
 import pytest
 import yaml
-from conftest import CODE_ROOT
+from conftest import CODE_ROOT, SOURCE_DIRS
+from fastapi import HTTPException
+from invariant_support import principal
 
 TOOLING = ("floors", "deps", "registry")
 
@@ -165,3 +169,107 @@ def test_the_sdk_asks_for_the_release_of_common_that_has_what_it_imports(floors)
 
     assert _version(declared) >= (0, 85, 0)
     assert listed and _version(listed.group(1)) >= (0, 85, 0)
+
+
+# --- INV-SDK-06: what an application installs with the SDK -------------------------------------
+
+#: What only the server works with: its tables, the toolkit and the driver of its database, its
+#: hashing of passwords, its storage. As the package index names them, and as Python imports them.
+SERVERS_OWN = {
+    "projectdavid-orm": "projectdavid_orm",
+    "projectdavid-services": "projectdavid_services",
+    "sqlalchemy": "sqlalchemy",
+    "pymysql": "pymysql",
+    "passlib": "passlib",
+    "bcrypt": "bcrypt",
+}
+
+#: Imports every module of the SDK and of the shared package where the named packages are missing.
+IMPORT_WITHOUT = """
+import importlib, pkgutil, sys
+for missing in sys.argv[1:]:
+    sys.modules[missing] = None
+loaded = 0
+for top in ("projectdavid", "projectdavid_code", "projectdavid_common"):
+    package = importlib.import_module(top)
+    for info in pkgutil.walk_packages(package.__path__, top + "."):
+        if info.name.rsplit(".", 1)[-1] == "__main__":
+            continue
+        try:
+            importlib.import_module(info.name)
+        except ModuleNotFoundError as error:
+            if error.name != "acp":  # the editor's mode has an extra of its own
+                raise
+        loaded += 1
+print(loaded)
+"""
+
+
+@pytest.mark.invariant("INV-SDK-06")
+def test_nothing_that_only_the_server_needs_comes_with_the_sdk(floors):
+    registry = floors.reg.load_registry()
+    own = floors.reg.internal_dists(registry)
+    asked, waiting = {}, ["sdk"]
+    while waiting:
+        key = waiting.pop()
+        declared = floors.reg.read_pyproject(
+            CODE_ROOT / registry["packages"][key]["path"]
+        )["project"]["dependencies"]
+        asked[key] = {floors.reg.requirement_name(line) for line in declared}
+        waiting += [own[name] for name in asked[key] if own.get(name, key) not in asked]
+
+    assert set(asked) == {"sdk", "common"}
+    assert {name for names in asked.values() for name in names} & set(
+        SERVERS_OWN
+    ) == set()
+
+
+@pytest.mark.invariant("INV-SDK-06")
+def test_every_module_of_the_sdk_loads_without_the_servers_packages(tmp_path):
+    roots = [str(CODE_ROOT / place) for place in SOURCE_DIRS if "packages" in place]
+    done = subprocess.run(
+        [sys.executable, "-c", IMPORT_WITHOUT, *SERVERS_OWN.values()],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PYTHONPATH": os.pathsep.join(roots),
+            "PYTHONDONTWRITEBYTECODE": "1",
+        },
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert int(done.stdout.split()[-1]) > 50
+
+
+@pytest.mark.invariant("INV-SDK-06")
+@pytest.mark.parametrize(
+    "module",
+    [
+        "src.api.entities_api.utilities.check_admin_status",
+        "src.api.training.utilities.check_admin_status",
+    ],
+)
+def test_each_application_of_the_server_says_itself_who_is_an_administrator(
+    db, make, module
+):
+    is_admin = importlib.import_module(module)._is_admin
+    tenant, admin = make.user(), make.user(is_admin=True)
+
+    assert is_admin(admin.id, db) is True
+    assert is_admin(tenant.id, db) is False
+    assert is_admin("user_of_nobody", db) is False
+
+
+@pytest.mark.invariant("INV-SDK-06")
+def test_the_web_tools_own_routes_are_an_administrators(db, make):
+    routes = importlib.import_module("src.api.entities_api.routers.tools_router")
+    tenant, admin = make.user(), make.user(is_admin=True)
+
+    with pytest.raises(HTTPException) as refused:
+        routes.verify_admin_privileges(db, principal(tenant.id))
+
+    assert refused.value.status_code == 403
+    assert routes.verify_admin_privileges(db, principal(admin.id)).id == admin.id

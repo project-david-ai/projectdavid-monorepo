@@ -23,6 +23,8 @@ Purge policy
     completed  — kept under data retention policy
     cancelled  — kept under data retention policy (explicit user action)
     in_progress / cancelling — active or transitioning, never touched here
+    a year old — its ledger kept it until now and goes at that age. The Run then stays with its
+                 conversation (services/evidence_retention.py, INV-LED-09)
 
 Key schema facts (from models.py)
 ──────────────────────────────────
@@ -81,6 +83,9 @@ load_dotenv()
 
 # ── Reuse the centralised engine / session factory ────────────────────────────
 from src.api.entities_api.db.database import SessionLocal, wait_for_databases
+from src.api.entities_api.services.execution_ledger_service import (
+    EVIDENCE_PERIOD_SECONDS,
+)
 
 # ── Logging ───────────────────────────────────────────────────────────────────
 
@@ -143,7 +148,15 @@ def _batch_delete_runs(session, where_clause: str, params: dict, label: str) -> 
             WHERE a.run_id = runs.id
         )
     """
-    eligible_where = f"({where_clause}) AND ({ledger_guard})"
+    # The ledger of a Run goes a year after it, so without one a Run of that age says nothing
+    # about whether it ever worked. A day less, so that no pass overtakes the evidence purge.
+    params = {
+        **params,
+        "kept_since": int(time.time()) - EVIDENCE_PERIOD_SECONDS + 86_400,
+    }
+    eligible_where = (
+        f"({where_clause}) AND created_at >= :kept_since AND ({ledger_guard})"
+    )
 
     count_row = session.execute(
         text(f"SELECT COUNT(*) AS cnt FROM runs WHERE {eligible_where}"),  # nosec B608

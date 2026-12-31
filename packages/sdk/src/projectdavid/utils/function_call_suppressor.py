@@ -1,11 +1,10 @@
 # ------------------------------------------------------------------
 # utils.function_call_suppressor (unchanged except for logger)
 # ------------------------------------------------------------------
+import logging
 import re
 
-from projectdavid_common.utilities.logging_service import LoggingUtility
-
-LOG = LoggingUtility()
+LOG = logging.getLogger(__name__)
 
 
 class FunctionCallSuppressor:

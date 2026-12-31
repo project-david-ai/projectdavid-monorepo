@@ -11,9 +11,10 @@ the session and adds to requests for the hosts listed (research O13), made narro
 that any owner with credit can use needs it: one header for one exact host, downloads only, an
 operator's switch that is off by default and a secret that is write-only. Its rules are INV-COD-29
 and INV-COD-30 of the context `coding` ([invariants.md](invariants.md)); INV-COD-01, INV-COD-14 and
-INV-COD-16 are restated. The constitution change that it needed, step 5 of the amendment in
-[plan.md](../plan.md), is version 6.0.0: principle IX said that the egress proxy forwards downloads
-"with no credential", and it now adds the owner's own credential for the request's own host.
+INV-COD-16 are restated. Since 2026-12-29 a credential that is taken away is also on record until the
+proxy has dropped it (INV-COD-59, section 6). The constitution change that it needed, step 5 of the
+amendment in [plan.md](../plan.md), is version 6.0.0: principle IX said that the egress proxy forwards
+downloads "with no credential", and it now adds the owner's own credential for the request's own host.
 Sessions: [workspace-session.md](workspace-session.md). Tools: [coding-tools.md](coding-tools.md).
 Clients: [clients-and-self-hosting.md](clients-and-self-hosting.md), sections 2 (the SDK), 4 (the stack's
 setting) and 5 (the CLI).
@@ -85,8 +86,9 @@ What is accepted:
 | the platform's credential key is missing or malformed | 503 | `Network credentials are not available.` |
 
 `GET` and `DELETE` work whatever the setting says, so an owner can always see and take back what
-they stored. A credential that cannot be read (the operator replaced the platform's credential key)
-answers 404 and is left out of the list; it is never used.
+they stored. A credential that cannot be read (the operator replaced the platform's credential key and
+did not keep the old one as a retired key, INV-INF-31) answers 404 and is left out of the list; it is
+never used.
 
 **Storage.** One row of the credentials table (the platform's own, which holds provider keys and git
 links), kind `network`, whose id is derived from the owner and the host (`ncr_` and 40 hexadecimal
@@ -169,25 +171,36 @@ A request that the proxy refuses never has a credential added. The log line of a
 written to the host with the credential has `"credential": true` beside its other fields; the line
 never holds the value, the header's name or the kind, and the counts of the session are as before.
 
-## 6. When a credential changes (INV-COD-29)
+## 6. When a credential changes (INV-COD-29, INV-COD-59)
 
-- **Replaced or deleted.** The route commits first and then tells the proxy to forget the host for
-  the owner (`forget` on Core's control socket, whose request is `{"op": "forget", "owner": <the
-  owner's SHA-256>, "host": <the host>}`; the proxy answers how many it dropped). A try that gets no
-  answer (the proxy is restarting or busy) is made again, three tries in all within about ten
-  seconds; an answer that refuses the request is final, and a proxy that could not be told leaves one
-  fixed warning in Core's log, which names no owner and no host. Every live session of
-  the owner stops using the old value at once; the next call of a Run that still names the host hands
-  the proxy the new credential, or none.
+- **Replaced or deleted.** The route writes the change and a record of the withdrawal in one
+  transaction, and then tells the proxy to forget the host for the owner (`forget` on Core's control
+  socket, whose request is `{"op": "forget", "owner": <the owner's SHA-256>, "host": <the host>}`; the
+  proxy answers how many it dropped). A try that gets no answer (the proxy is restarting or busy) is
+  made again, three tries in all within about ten seconds; an answer that refuses the request ends
+  these tries. The route answers 201, 200 or 204 whatever the proxy said. Every live session of the
+  owner stops using the old value at once; the next call of a Run that still names the host hands the
+  proxy the new credential, or none.
+- **The proxy did not confirm it.** One fixed warning in Core's log says so, without an owner or a host,
+  and the record stays. A program in the API's container
+  (`daemons/reconcile_coding_revocations.py`, a pass every 15 seconds) asks the proxy again, 15 seconds
+  later at first and then after twice as long each time, at most 15 minutes, until it confirms, also
+  after Core or the proxy has restarted. While the network of coding sessions is on, a proxy whose
+  socket is missing counts as away, not as told. The record and its life are in
+  [data-model.md](../data-model.md) (CredentialRevocation).
+- **A repeat can meet a newer credential.** A record names the owner and the host, not one value. A
+  repeat that comes after the owner stored a new credential for the host drops that one from the
+  running sessions too, and the next call of the Run hands it to the proxy again (section 4).
 - **The window.** An admission that read the old row just before the commit can hand the proxy the old
   value after the `forget` has run. It lasts until that Run's next call, which carries the new state,
   and the value in it is one that the owner had stored a moment before.
-- **The account is erased.** The quarantine tells the proxy to forget every credential of the owner
-  without waiting for its answer, and the erasure's later step deletes the rows with the owner's other
-  credentials. A `PUT` is refused from then on (409). The same `forget`, which names no host,
-  also drops the owner's answers from the proxy's cache of anonymous downloads when one is on, and
-  the owner's open sessions keep none from then on (egress-and-abuse.md, section 9; a `forget` for
-  a host changes neither).
+- **The account is erased.** The quarantine records, in its own transaction, that the proxy has to
+  forget every credential of the owner. The step that deletes the account tells the proxy, and deletes
+  nothing (409) before the proxy has confirmed this and every other record of the owner; it then
+  deletes the rows with the owner's other credentials, and the records themselves. A `PUT` is refused
+  from the quarantine on (409). The same `forget`, which names no host, also drops the owner's answers
+  from the proxy's cache of anonymous downloads when one is on, and the owner's open sessions keep none
+  from then on (egress-and-abuse.md, section 9; a `forget` for a host changes neither).
 - **The operator turns the setting to 0, withdraws the owner's permission or denies the host.** Nothing
   is deleted. Admission hands the proxy no credential from the next call on, and a new declaration is
   refused, so nothing is added; the rows can be read and deleted.
@@ -214,8 +227,10 @@ header. A host named in the declaration with no stored credential is not named.
 - **The proxy's memory.** A compromise of the proxy exposes the credentials of the sessions that are
   live in it, and only those: they exist in memory for the session's life (at most four hours), never
   on disk or in a log, and the proxy has no way to Core's database or to its key.
-- **The window of section 6**, and a stored credential that cannot be read (a replaced credential key),
-  which the instruction block may still name.
+- **The window of section 6**, and a stored credential that cannot be read (its key was replaced and not
+  kept as a retired one, INV-INF-31), which the instruction block may still name.
+- **A proxy that is up and does not answer** keeps a withdrawn credential for the sessions that hold it
+  until it answers a repeat, or the session ends. One that restarted has none left.
 
 ## 9. What it proves
 
@@ -234,3 +249,10 @@ request, none for a redirect's next host, none to another name, every refusal of
 egress contract intact, the log's flag and a canary that no line holds the value, a kept socket taking
 the call's credentials, `forget`, the checks of the open request, the sandbox's control socket
 unable to open or forget); erasure; and the instruction block.
+
+Offline (`tests/invariants/test_coding_revocations.py`, INV-COD-59): a replacement and a deletion are on
+record from their own transaction and are repeated until the proxy confirms; the pauses double from 15
+seconds to 15 minutes, and a missing socket confirms nothing while the network is on; the program is
+started with the API and outlives a pass that fails; a confirmed record goes after a day and a waiting
+one never; an erasure waits for its records and deletes them, and those of another owner stay; no
+record and no log line holds an owner's id, a token or a value.

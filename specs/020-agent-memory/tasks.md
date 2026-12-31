@@ -14,3 +14,5 @@
 
 - [X] T006 [US1] SDK: `client.memories`, `create_thread(end_user=...)`, `MemoryStatusEvent`
 - [X] T007 Invariants, tests and required mutants; the catalogue and contracts
+- [X] T008 The service opens no database session when it is imported: the migration builds the table from it, and an image must name the migration that it expects without a database ([001](../001-platform-baseline/tasks.md) T217, GAP-249, INV-ARC-11) [done 2026-12-30, public pull request 171]
+- [X] T009 The checklist that the other contexts have ([checklists/requirements.md](checklists/requirements.md)), the two tools in the authority's documents ([015](../015-execution-authority/spec.md), FR-025), and the constitution check against v8.3.0 [done 2026-12-30]

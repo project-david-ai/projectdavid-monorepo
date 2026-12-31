@@ -1,6 +1,7 @@
 """Retry durable coding credential and Git revocation notifications.
 
-One pass by default; ``--serve`` repeats it. Mirrors
+A pass repeats what is due and deletes what was confirmed more than a day ago. One pass by
+default; ``--serve`` repeats it. Mirrors
 ``reconcile_tool_invocations.py``. Never logs secrets, tokens, hosts, or raw
 user IDs — only counts, revocation IDs, and fixed error codes.
 """
@@ -21,13 +22,15 @@ PAGE = 100
 
 
 def run_once(sessions=SessionLocal) -> dict[str, int]:
-    """Process due pending revocations once and return sanitised counts."""
+    """Process due pending revocations once, purge old confirmed ones, return the counts."""
     counts = coding_revocations.process_due(sessions, limit=PAGE)
-    if counts["confirmed"] or counts["retried"]:
+    counts["purged"] = coding_revocations.purge_confirmed(sessions, limit=PAGE)
+    if any(counts.values()):
         log.info(
-            "Coding revocation pass: confirmed=%d retried=%d",
+            "Coding revocation pass: confirmed=%d retried=%d purged=%d",
             counts["confirmed"],
             counts["retried"],
+            counts["purged"],
         )
     return counts
 

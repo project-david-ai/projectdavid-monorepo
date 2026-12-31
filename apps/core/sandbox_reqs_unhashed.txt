@@ -14,3 +14,5 @@ websockets==15.0.1
 projectdavid>=1.120.0
 PyJWT==2.15.0
 opencv-python-headless==4.11.0.86
+# For the programs that agents run here. It used to come with the SDK.
+SQLAlchemy>=2.0.44

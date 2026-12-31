@@ -990,8 +990,10 @@ class ExecutionLedgerService:
         Caller must independently verify that authorised_by has the
         required authority. This method is not an authorization grant.
 
-        Actual retention/purge enforcement belongs to the
-        retention policy service.
+        While it is open, neither evidence_retention nor
+        conversation_cleanup takes anything of the Run's tree, and an
+        erasure of its account waits. daemons/evidence_holds.py is the
+        operator's way to place and to release one.
         """
         self._validate_identifier(
             root_run_id,
@@ -1031,3 +1033,44 @@ class ExecutionLedgerService:
         db.flush()
 
         return hold
+
+    def release_retention_hold(
+        self,
+        db: Session,
+        *,
+        hold_id: str,
+    ) -> EvidenceRetentionHold:
+        """End a hold once. What it kept goes with the next pass that finds it due."""
+        self._validate_identifier(hold_id, "hold_id")
+        of_hold = select(EvidenceRetentionHold).where(
+            EvidenceRetentionHold.id == hold_id
+        )
+        hold = db.scalars(of_hold).one_or_none()
+
+        if hold is None:
+            raise LedgerNotFound(f"Evidence hold not found: {hold_id}")
+        # The Run's row first, as everyone who decides about its evidence takes it (PI-22).
+        self._require_run(db, hold.root_run_id, lock=True)
+        db.execute(of_hold.execution_options(populate_existing=True))
+        if hold.released_at is not None:
+            raise LedgerConflict("The evidence hold has already been released")
+
+        hold.released_at = self._now_seconds()
+        db.flush()
+        return hold
+
+    @staticmethod
+    def open_retention_holds(db: Session) -> list[EvidenceRetentionHold]:
+        """The holds that nobody has released, the oldest first."""
+        return list(
+            db.scalars(
+                select(EvidenceRetentionHold)
+                .where(EvidenceRetentionHold.released_at.is_(None))
+                .order_by(EvidenceRetentionHold.created_at, EvidenceRetentionHold.id)
+            )
+        )
+
+
+#: The longest that any class of evidence is kept. An epoch's ledger is due as a whole after it,
+#: because its events are one chain (``evidence_retention``, INV-LED-09).
+EVIDENCE_PERIOD_SECONDS = max(ExecutionLedgerService.RETENTION_DAYS.values()) * 86_400

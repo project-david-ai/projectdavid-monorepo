@@ -10,7 +10,7 @@ class UtilsInterface:
 
     Includes:
       - IdentifierService: for generating unique IDs.
-      - LoggingUtility: for structured application logging.
+      - LoggingUtility: the standard logger, for SDK releases that still ask for it here.
       - load_environment: for loading environment variables based on runtime context.
     """
 

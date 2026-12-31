@@ -60,7 +60,8 @@ agent's pull request. The design passes as the constitution stands; the build ad
 principle VI (a MINOR amendment, below) so that the plane and the placement are principles, not
 only configuration. Rechecked as built against v6.1.0, which the same pull request makes: passes.
 Rechecked on 2026-12-26 against v8.0.0 (from dev at e0e16e4): passes; two findings concern what a
-model and an operator read, not where a connection goes ([tasks.md](tasks.md), Phase 2).*
+model and an operator read, not where a connection goes ([tasks.md](tasks.md), Phase 2). Rechecked on
+2026-12-30 against v8.3.0: passes.*
 
 - **I. Tenant isolation**: passes. The plane keeps no state of a tenant; bounds count per owner and
   per Run, and the record names the owner only by pseudonym.
@@ -77,8 +78,8 @@ model and an operator read, not where a connection goes ([tasks.md](tasks.md), P
   amendment below adds the plane and the placement as requirements.
 - **VII. One published language**: passes. No route, frame or SDK type changes.
 - **VIII. Invariants are executable**: passes. Each rule that contracts/proposed-invariants.md
-  proposed is catalogued with its proofs (32) and required mutants (79), and the kill list kills
-  every one.
+  proposed is catalogued with its proofs (35 test functions) and required mutants (82), and the kill list
+  kills every one.
 - **IX. Untrusted code runs in a sandbox**: passes, unchanged. The sandbox, its network and its
   proxies' sockets stay as they are; only the proxies' shared code moves.
 - **X. Agent execution**: passes. A Run's tools behave as before; a refused or cut tunnel fails the

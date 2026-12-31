@@ -553,7 +553,7 @@ def test_a_tool_output_is_attributed_to_the_authenticated_principal(db, make):
     like every other message that arrives over HTTP, whatever the body names."""
     owner, victim = make.user(), make.user()
     thread = make.thread(owner)
-    submitted = MessageService().submit_tool_output(
+    submitted, _ = MessageService().submit_tool_output(
         _message(
             thread,
             role="assistant",
@@ -895,7 +895,10 @@ def test_a_list_of_parts_is_refused_and_not_a_failed_write(db, make, route):
         content=[{"type": "text", "text": "hello"}],
     )
 
-    call = route(body, redis=_NoRedis(), auth_key=principal(owner.id))
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(route(body, redis=_NoRedis(), auth_key=principal(owner.id)))
 
-    assert http_status(asyncio.run, call) == 422
+    # Its own words: they say where a file goes, which "content must be a text" would not.
+    assert refused.value.status_code == 422
+    assert refused.value.detail == "content must be a string; send files as attachments"
     assert db.query(Message).count() == 0

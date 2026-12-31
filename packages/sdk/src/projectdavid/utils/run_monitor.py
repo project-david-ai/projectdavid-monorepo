@@ -4,6 +4,8 @@ from typing import Any, Callable, Dict, List, Optional
 
 from projectdavid_common.validation import StatusEnum
 
+from projectdavid.clients.base_client import loggable
+
 
 class HttpRunMonitor:
     """
@@ -114,7 +116,8 @@ class HttpRunMonitor:
                         )
                     except Exception as action_err:
                         self.on_error(
-                            self.run_id, f"Error fetching actions: {action_err}"
+                            self.run_id,
+                            f"Error fetching actions: {loggable(action_err)}",
                         )
 
                 if published in self.TERMINAL_STATUSES:
@@ -122,7 +125,7 @@ class HttpRunMonitor:
                     break
 
             except Exception as e:
-                self.on_error(self.run_id, f"Run monitoring error: {e}")
+                self.on_error(self.run_id, f"Run monitoring error: {loggable(e)}")
                 break
 
             time.sleep(self.check_interval)

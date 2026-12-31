@@ -16,7 +16,7 @@ catalogued with their tests and required mutants (principle VIII), and the gaps 
 and why, is in [research.md](research.md), section 11; the measurements are in section 10. Rechecked
 on 2026-12-26 against `dev` at e0e16e4: what a caller reads when a bound refuses a tunnel, and what
 the record says of refusals over a bound, did not keep FR-012 and FR-015 ([tasks.md](tasks.md),
-Phase 2); the first is closed (GAP-197, 2026-12-26).
+Phase 2); both are closed (GAP-197, 2026-12-26, and GAP-231, 2026-12-27).
 
 **Input**: Two questions. First, fill the gap that ordinary agent Runs leave: their outbound
 connections (MCP servers, web reads, favicons) leave Core directly, guarded only by Core's
@@ -274,6 +274,10 @@ once an untrusted client calls MCP tools.
   own services: the plane's routing rules let that network through, and its check admits an
   address there only for a tunnel of that exact origin; the plan warns against such a list, and
   the plane refuses to start when a listed network contains its own address (research D7).
+- A deployment that chose Brave Search ([009](../009-tool-integration/spec.md), FR-021): Core's API asks Brave's one
+  host itself, as it asks the providers of models. The deployment named the host, and neither a tenant nor a model
+  can change it, so the search does not pass the plane and stands in no record of it; where Brave gives no answer,
+  SearxNG is asked through the plane as before. FR-002's closed list names the module.
 - SearxNG's engines change (an engine added in its settings): its hosts are refused until the
   operator adds them to `AGENT_EGRESS_SEARCH_HOSTS`; the record names each refused host.
 - A burst of refusals over a bound: one record line a second carries `count`; the lines of the
@@ -389,8 +393,9 @@ No table, column, route or Run status is added (data-model.md).
   URL. Confirmed by the build against the pinned SearxNG image (research O8).
 - Docker Engine 28.0 or later, as the sandbox's network already requires (`gateway_mode`
   isolated).
-- The model providers, the billing service, the git host's API and the stack's own services are
-  destinations that the operator configured; they stay outside the plane in this design
+- The model providers, the billing service, the git host's API, a search provider that the deployment chose, AWS's
+  sign-in service (where owners may connect their own AWS accounts: [009](../009-tool-integration/spec.md), FR-022) and
+  the stack's own services are destinations that the operator configured; they stay outside the plane in this design
   (`INV-AUT-05`), and a closed API is a later step (User Story 6).
 
 ## Out of scope

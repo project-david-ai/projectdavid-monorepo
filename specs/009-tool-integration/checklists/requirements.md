@@ -27,6 +27,8 @@ quality. It does not mean implementation work is complete.
 - [x] CHK006 Every acceptance scenario that fails today names its gap
 - [x] CHK007 No `[NEEDS CLARIFICATION]` markers remain
 - [x] CHK008 Edge cases cover DNS rebinding, mixed answers, operator exceptions and stand-ins
+- [x] CHK012 For an owner's own AWS account (User Story 7) it is said who opens it, what may be done in it, when
+  that ends, what an owner is told when it fails, and what was not tried against AWS (2026-12-30)
 
 ## Testability and traceability
 

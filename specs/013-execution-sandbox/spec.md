@@ -9,11 +9,13 @@ that do not separate tenants (`none`, `firejail`) run generated code only behind
 acknowledgement meant for local development; every runtime starts from the hardened limits. The
 computer shell runs in the same runtime as generated code, and the sandbox container holds only the
 settings that the sandbox reads and shares a network with the API alone. All registered gaps of
-this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207, GAP-236 and GAP-237). A second reading of
+this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207, GAP-236, GAP-237, GAP-252 and GAP-255). A second reading of
 the code (2026-12-26, `dev` at e0e16e4) found further work, now built as FR-017 to FR-019 and
 INV-SBX-12 to INV-SBX-16, and the sandbox's own key and the viewer's relay as FR-020, FR-021, INV-SBX-17
-and INV-SBX-18; the known shortfalls left are under Edge Cases, with their tasks in
-[tasks.md](tasks.md), Phase 3. The deployer's upgrade steps and the rollback are in
+and INV-SBX-18. Since 2026-12-29 the model reads a bounded part of an output (FR-022), the service takes a
+bounded share of its host (FR-023; memory and CPUs by default since 2026-12-30) and what a computer shell
+left behind is removed (FR-006). The known
+shortfalls left are under Edge Cases, with their tasks in [tasks.md](tasks.md), Phase 3. The deployer's upgrade steps and the rollback are in
 [migration-plan.md](migration-plan.md).
 
 **Input**: The draft story "Code Interpreter: hardened multi-tenant execution sandbox", proposed
@@ -106,7 +108,8 @@ a workspace that cannot be removed holds the next tenant's data hostage until a 
    workspace and a tree deeper than the interpreter's recursion limit, **When** the execution ends,
    the sweeper runs or the account is erased, **Then** the tree is removed completely, nothing it
    links to is touched, and a removal that fails is reported and found again later, never swallowed
-   (INV-SBX-07).
+   (INV-SBX-07). The directory of a computer shell that ended with its server, by a crash or a restart,
+   goes the same way ten minutes after its last change (INV-SBX-07).
 4. **Given** any way an execution can end (finished, failed, stopped by a limit, the client left,
    cancelled, could not start, refused by an unavailable sandbox), **When** the handler returns,
    **Then** the launched process and its group are gone, the runtime's state is cleaned once, the
@@ -289,6 +292,13 @@ named ([tasks.md](tasks.md), Phase 3).
 - **A client that stops reading** delays neither a limit nor the end of the sandbox: every message
   is waited for a bounded time, and a shell whose client does not take one within 10 s ends
   (INV-SBX-14).
+- **A shell whose server stopped.** A crash or a restart of the sandbox service leaves a shell's directory
+  on the host. The service looks for such directories when it starts and then every minute, and removes one
+  that has not changed for ten minutes, twice the time after which an idle shell ends. It does so only
+  while no shell, socket, task or other process runs but those of coding sessions, whose sandboxes mount
+  no such directory: a busy service keeps what was left until it is idle for a moment, and an erasure of
+  the account removes it in any case (INV-SBX-07, INV-SBX-12). The log gives how many were removed and how
+  many could not be, never a path.
 - **Silence and long lines.** There is no limit on silence but the wall-time limit, and a line of
   output arrives whole, up to 128 KiB in one message (INV-SBX-14).
 - **The code that runs is the code that was sent.** The handler takes away a Markdown fence around
@@ -343,7 +353,9 @@ named ([tasks.md](tasks.md), Phase 3).
 - **FR-006** (disposal): A workspace MUST be disposed of completely whatever the code left in it,
   by the handler, the sweepers and the erasure drain alike. The sweepers wait while a process that
   may hold a workspace runs; the processes of live coding sessions, whose sandboxes mount only
-  coding workspaces, do not make them wait (spec 016, T053). Invariant: INV-SBX-07.
+  coding workspaces, do not make them wait (spec 016, T053). The directory of a computer shell that
+  ended with its server MUST be removed once it has not changed for ten minutes, twice the time after
+  which a shell that nobody uses ends (built 2026-12-29, T058). Invariant: INV-SBX-07 (GAP-252 closed).
 - **FR-007** (Firejail): The Firejail runtime MUST start only with options the installed Firejail
   accepts and MUST be unavailable otherwise. Invariant: INV-SBX-08 (GAP-20 closed).
 - **FR-008** (generated configuration): The configuration the platform generates MUST select an
@@ -402,8 +414,9 @@ named ([tasks.md](tasks.md), Phase 3).
   without a command or a harvest request. A harvest, asked for by the client or made at the end of
   the session, MUST upload the regular files of at most 50 MiB at the top of the workspace, at most
   100 of them, as the owner's files and announce each to the room with a signed link that lives ten
-  minutes, and MUST name every other file with its reason (INV-SBX-15, GAP-205 closed). Reverse
-  engineered from `dev` at e0e16e4.
+  minutes, and MUST name every other file with its reason (INV-SBX-15, GAP-205 closed). The names go to the
+  client alone: the service's log says that an upload failed, in which session and by what class of failure
+  (INV-RUN-11, GAP-251 closed). Reverse engineered from `dev` at e0e16e4.
 - **FR-016** (admission and artifacts): The sandbox service MUST admit a socket only on Core's answer
   for the signed token that it carries, MUST store a generated file only through Core's internal
   artifact routes and as the owner that Core named, and Core MUST refuse both for an account under
@@ -435,12 +448,16 @@ named ([tasks.md](tasks.md), Phase 3).
   execution's output, however much the program or command wrote: 30,000 characters, the start and
   the end of a longer output with the middle left out and counted, so that one call cannot fill the
   context window, and the bill for it. The client's stream is not clipped. Invariant: INV-SBX-19.
-- **FR-023** (bounds of the service, 2026-12-29): What the sandbox service takes of the host for
-  its runs together MUST be bounded, whatever their own limits: every shipped compose file gives
-  its container a cap on processes (8,192), half the CPU weight of another service and the first
-  place before the kernel's out-of-memory killer, so that the data stores and the API keep working
-  when the host runs short. Hard memory and CPU caps MUST be a setting of the deployment, off until
-  one is set, because the right values depend on the host and its load. Invariant: INV-SBX-20.
+- **FR-023** (bounds of the service, 2026-12-29, 2026-12-30): What the sandbox service takes of the
+  host for its runs together MUST be bounded, whatever their own limits: every shipped compose file
+  gives its container a cap on processes (8,192), on memory and on CPUs, half the CPU weight of
+  another service and the first place before the kernel's out-of-memory killer, so that the data
+  stores and the API keep working when the host runs short. The right memory and CPU caps depend on
+  the host: the platform's start MUST work them out from the machine (half of its memory, three
+  quarters of its CPUs) where the deployment sets none, a value that the operator sets MUST stay,
+  and `0` takes a cap away. Where memory runs out, at the cap or on the host, runs MUST end and not
+  the service, the run that holds the most of its own limit first; and a service that ended MUST be
+  started again however often it ends. Invariant: INV-SBX-20 (GAP-255 closed).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -458,12 +475,12 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All twenty-one invariants of the context (`INV-SBX-01` to `INV-SBX-20`, `PI-14`) are
-  proved by at least one test (116 test functions, 198 cases: 113 functions in `test_sandbox.py` and 3
+  proved by at least one test (121 test functions, 203 cases: 118 functions in `test_sandbox.py` and 3
   in `test_coding_agent.py`; none an expected failure); checked by `test_registry.py`.
-- **SC-002**: All 202 required sandbox mutants are killed, as an unprivileged user as in CI; checked
+- **SC-002**: All 216 required sandbox mutants are killed, as an unprivileged user as in CI; checked
   by `python mutation/run_kill_list.py --context sandbox` (CI runs the kill list nightly).
 - **SC-003**: GAP-20 (medium), GAP-21 (critical), GAP-22 (high), GAP-23 (high), GAP-24 (medium),
-  GAP-25 (medium), GAP-48 (critical), GAP-49 (high), GAP-101 (high), GAP-131 (high), GAP-236 (medium), GAP-237 (low) and GAP-200 to
+  GAP-25 (medium), GAP-48 (critical), GAP-49 (high), GAP-101 (high), GAP-131 (high), GAP-236 (medium), GAP-237 (low), GAP-252 (medium), GAP-255 (medium) and GAP-200 to
   GAP-207 (GAP-200 and GAP-201 high, the others medium) are closed with regression tests and
   required mutants; no registered gap of the context is open and none is encoded as a strict
   expected failure.

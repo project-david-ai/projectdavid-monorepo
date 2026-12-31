@@ -36,10 +36,12 @@ identity from the Run row; the override of the inference endpoint is removed; a 
 owner; a signer needs its secret; the rule that Run admission used for the Assistant is moved to one
 function that the message service reads as well (`services/assistant_access.py`); the existing key
 prefix carries the kind of a key (`services/api_key_policy.py`), so no column is needed; the web
-cache's keys carry the tenant. Make the rules executable: 22 invariants on three aggregates, proved
-by 47 test functions of their own (48 with the proof of GAP-36 under INV-ARC-03) and the route walk
-of INV-IAM-08, guarded by 107 required mutants, with every gap of the context closed (GAP-31 to
-GAP-44). The shared method is recorded in [001 research](../001-platform-baseline/research.md).
+cache's keys carry the tenant. Make the rules executable: 25 invariants on three aggregates, proved
+by 60 test functions of their own (beside the proof of GAP-36 under INV-ARC-03) and the route walk
+of INV-IAM-08, guarded by 133 required mutants, with every gap of the context closed (GAP-31 to
+GAP-44, GAP-64, GAP-198 and GAP-254). What came after the first change (the coding tool's names, the names that
+are routed on a condition of the Run, the web access switch, the arguments of a call, what a command
+announces) is in [spec.md](spec.md), FR-025 to FR-029. The shared method is recorded in [001 research](../001-platform-baseline/research.md).
 
 ## Technical Context
 
@@ -97,7 +99,9 @@ can be made read-only; and each tenant's web pages are cached apart
 column, 8 open routes, 72 routes that change something and depend on the key dependency, 22
 invariants, 15 gaps (all closed), 116 mutants. At e0e16e4 (2026-12-26): 14 names in the registry and
 3 routed on a condition of the Run, 84 routes that change something and depend on the key dependency,
-112 mutants
+112 mutants. At 4607329 (2026-12-30): 14 names in the registry and 5 routed on a condition of the Run
+(the two memory tools of [020](../020-agent-memory/spec.md) came on 2026-12-29), 9 open routes, 78 routes
+that change something and depend on the key dependency, 25 invariants, 132 mutants
 
 ## Constitution Check
 
@@ -113,7 +117,7 @@ v1.5.0, which this work amends (see the Sync Impact Report in that file).*
 | V Secrets never leave, errors say nothing | Passes | a signer has no default secret and a scan keeps every production read of a secret free of one (INV-AUT-07, GAP-35); no source file carries a password in a URL and a scan fails the build on one (INV-AUT-18, GAP-37); a failing vector store says fixed words (INV-ARC-03, GAP-36); a refusal names only the tool that was asked for (INV-AUT-09, INV-AUT-22); the audit program prints ids and never what a client wrote (INV-AUT-20) |
 | VI Outbound access policy-gated | Passes | the destination of a model call is the registry's or the configuration's and no tenant field names it (INV-AUT-05, GAP-33 closed); the webhook fields that the schemas accept are read by nothing (INV-AUT-19); MCP and the web reader are unchanged |
 | VII One published language | Passes | no status, route or schema field is added; a write of a reserved Run metadata key or of the turn counter answers 422 with the key named, and a read-only key answers 403 in fixed words |
-| VIII Invariants are executable | Passes | 22 of 22 invariants proved, 116 required mutants |
+| VIII Invariants are executable | Passes | 25 of 25 invariants proved, 133 required mutants |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes, unchanged | the sandbox is as before; the computer-ticket signer refuses without its secret (INV-AUT-07) and the standalone token admits running code for its owner and nothing else (INV-AUT-12) |
 | X Agent execution is explicit, bounded and durable | Passes, unchanged | the harness consumes the decision and owns none of it (INV-AUT-10, INV-HRN-07); a client can no longer move the counter its turn budget is counted against (INV-AUT-14) |
 | XI Authority is decided by the platform, never by the model or by a field a client can write | Passes | INV-AUT-01 to INV-AUT-24; GAP-31 to GAP-44 closed; the kind of a key is the prefix that the server issued, not a field a client sets |
@@ -131,6 +135,11 @@ Rechecked on 2026-12-26 against v8.0.0 (from dev at e0e16e4): XI holds in behavi
 name is decided by the Run's own snapshot; VIII is weakened for those three names, which the proof of
 INV-AUT-02 cannot see ([tasks.md](tasks.md), Phase 4). Closed the same day: the registry lists them
 with their conditions and the proof reads every branch (T048, GAP-198).
+
+Rechecked on 2026-12-30 against v8.3.0 (from dev at 4607329). XI says since that version that what others
+wrote reaches a model as data and gives no orders: a saved note is INV-MEM-03 of 020, a web page or a
+tenant's server's answer in a coding Run INV-COD-49 of 016. XII (what a caller sizes is bounded) asks
+nothing of this context: its checks read data that is already in memory.
 
 ## Project Structure
 

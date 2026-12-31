@@ -1,15 +1,16 @@
 # projectdavid/clients/registry_client.py
 
+import logging
 import os
 from typing import Optional
 
 import httpx
-from projectdavid_common import UtilsInterface, ValidationInterface
+from projectdavid_common import ValidationInterface
 from pydantic import ValidationError
 
 from projectdavid.clients.base_client import BaseAPIClient
 
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 validator = ValidationInterface()
 
 
@@ -77,7 +78,9 @@ class RegistryClient(BaseAPIClient):
             return validator.BaseModelRead.model_validate(response.json())
 
         except ValidationError as e:
-            logging_utility.error("Validation error registering model: %s", e.json())
+            logging_utility.error(
+                "Validation error registering model: %s", e.json(include_input=False)
+            )
             raise ValueError(f"Validation error: {e}") from e
         except httpx.HTTPStatusError as e:
             logging_utility.error(
@@ -132,7 +135,7 @@ class RegistryClient(BaseAPIClient):
         except ValidationError as e:
             logging_utility.error(
                 "Validation error registering local model: %s",
-                e.json(),
+                e.json(include_input=False),
             )
             raise ValueError(f"Validation error: {e}") from e
 
@@ -169,7 +172,9 @@ class RegistryClient(BaseAPIClient):
             return validator.BaseModelList.model_validate(response.json())
 
         except ValidationError as e:
-            logging_utility.error("Validation error listing models: %s", e.json())
+            logging_utility.error(
+                "Validation error listing models: %s", e.json(include_input=False)
+            )
             raise ValueError(f"Validation error: {e}") from e
         except httpx.HTTPStatusError as e:
             logging_utility.error(
@@ -196,7 +201,9 @@ class RegistryClient(BaseAPIClient):
             return validator.BaseModelRead.model_validate(response.json())
 
         except ValidationError as e:
-            logging_utility.error("Validation error retrieving model: %s", e.json())
+            logging_utility.error(
+                "Validation error retrieving model: %s", e.json(include_input=False)
+            )
             raise ValueError(f"Validation error: {e}") from e
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
@@ -228,7 +235,9 @@ class RegistryClient(BaseAPIClient):
             return validator.BaseModelDeleted.model_validate(response.json())
 
         except ValidationError as e:
-            logging_utility.error("Validation error on deregister: %s", e.json())
+            logging_utility.error(
+                "Validation error on deregister: %s", e.json(include_input=False)
+            )
             raise ValueError(f"Validation error: {e}") from e
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 403:

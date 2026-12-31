@@ -253,6 +253,72 @@ mutants:
     tests: [test_sdk.py::test_a_frame_of_cores_own_arrives_as_its_event]
     rationale: "Core sends a frame of its own as reply text, which the SDK shows as words."
 
+  # ---------------------------------------------------------------- INV-SDK-06
+  - id: M-SDK06-01
+    invariant: INV-SDK-06
+    file: packages/common/pyproject.toml
+    edits:
+      - find: "  \"python-dotenv\",\n]\n"
+        replace: "  \"python-dotenv\",\n  \"projectdavid-orm>=1.10.0\",\n]\n"
+    tests: [test_package_floors.py::test_nothing_that_only_the_server_needs_comes_with_the_sdk]
+    rationale: "Whoever installs the SDK gets the definitions of the server's tables, and four packages with them."
+
+  - id: M-SDK06-02
+    invariant: INV-SDK-06
+    file: packages/sdk/pyproject.toml
+    edits:
+      - find: "    \"projectdavid_common>=0.85.0\",\n"
+        replace: "    \"projectdavid_common>=0.85.0\",\n    \"SQLAlchemy>=2.0\",\n"
+    tests: [test_package_floors.py::test_nothing_that_only_the_server_needs_comes_with_the_sdk]
+    rationale: "The SDK asks for a database toolkit that no line of it uses."
+
+  - id: M-SDK06-03
+    invariant: INV-SDK-06
+    file: packages/common/src/projectdavid_common/utilities/tool_validator.py
+    edits:
+      - find: "from typing import"
+        replace: "from sqlalchemy.orm import Session  # noqa\nfrom typing import"
+    tests: [test_package_floors.py::test_every_module_of_the_sdk_loads_without_the_servers_packages]
+    rationale: "A module of the shared package needs the server's database again, and an application that uses it fails."
+
+  - id: M-SDK06-04
+    invariant: INV-SDK-06
+    file: packages/sdk/src/projectdavid/clients/threads_client.py
+    edits:
+      - find: "from typing import"
+        replace: "from projectdavid_orm.projectdavid_orm.models import Thread  # noqa\nfrom typing import"
+    tests: [test_package_floors.py::test_every_module_of_the_sdk_loads_without_the_servers_packages]
+    rationale: "A client of the SDK reads the server's tables, so that the SDK does not load without them."
+
+  - id: M-SDK06-05
+    invariant: INV-SDK-06
+    file: apps/core/src/api/entities_api/utilities/check_admin_status.py
+    edits:
+      - find: "return bool(user and user.is_admin)"
+        replace: "return bool(user)"
+    tests:
+      - test_package_floors.py::test_each_application_of_the_server_says_itself_who_is_an_administrator
+      - test_package_floors.py::test_the_web_tools_own_routes_are_an_administrators
+    rationale: "Everybody with a key is an administrator to the API."
+
+  - id: M-SDK06-06
+    invariant: INV-SDK-06
+    file: apps/core/src/api/training/utilities/check_admin_status.py
+    edits:
+      - find: "return bool(user and user.is_admin)"
+        replace: "return bool(user)"
+    tests: [test_package_floors.py::test_each_application_of_the_server_says_itself_who_is_an_administrator]
+    rationale: "Everybody with a key is an administrator to the training application."
+
+  - id: M-SDK06-07
+    invariant: INV-SDK-06
+    file: apps/core/src/api/entities_api/routers/tools_router.py
+    edits:
+      - find: "    if not _is_admin(auth_key.user_id, db):\n"
+        replace: "    if False:\n"
+    tests: [test_package_floors.py::test_the_web_tools_own_routes_are_an_administrators]
+    rationale: "Any key uses the platform's own way to the web, past the rules of a Run."
+
   # ---------------------------------------------------------------- INV-ARC-07
   - id: M-ARC07-01
     invariant: INV-ARC-07
@@ -481,7 +547,7 @@ mutants:
       - find: "    security_headers.protect(app)\n"
         replace: ""
     tests: [test_security_headers.py::test_every_answer_carries_the_headers]
-    rationale: "No answer carries the headers, and HSTS_MAX_AGE does nothing."
+    rationale: "No answer carries the headers, whatever HSTS_MAX_AGE says."
 
   - id: M-ARC10-02
     invariant: INV-ARC-10
@@ -538,3 +604,21 @@ mutants:
         replace: "                    headers[name] = value\n"
     tests: [test_security_headers.py::test_a_route_keeps_its_own_value]
     rationale: "The policy that a route states for its own answer is replaced."
+
+  - id: M-ARC10-08
+    invariant: INV-ARC-10
+    file: apps/core/src/api/entities_api/services/security_headers.py
+    edits:
+      - find: "    max_age = hsts_value(os.getenv(\"HSTS_MAX_AGE\", DEFAULT_MAX_AGE))\n"
+        replace: "    max_age = hsts_value(os.getenv(\"HSTS_MAX_AGE\", \"\"))\n"
+    tests: [test_security_headers.py::test_every_answer_carries_the_headers]
+    rationale: "Browsers are asked for HTTPS only where an operator thought of it."
+
+  - id: M-ARC10-09
+    invariant: INV-ARC-10
+    file: apps/core/src/api/entities_api/services/security_headers.py
+    edits:
+      - find: "    max_age = hsts_value(os.getenv(\"HSTS_MAX_AGE\", DEFAULT_MAX_AGE))\n"
+        replace: "    max_age = hsts_value(os.getenv(\"HSTS_MAX_AGE\") or DEFAULT_MAX_AGE)\n"
+    tests: [test_security_headers.py::test_every_answer_carries_the_headers]
+    rationale: "An operator whose host also serves something over plain HTTP cannot turn the header off."

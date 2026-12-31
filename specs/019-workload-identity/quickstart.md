@@ -4,8 +4,8 @@
 
 ```bash
 cd tests/invariants
-python -m pytest test_workload_identity.py
-python mutation/run_kill_list.py --context workload
+python -m pytest test_workload_identity.py                # 25 passed
+python mutation/run_kill_list.py --context workload       # 53 mutants
 ```
 
 ## The policies, against IAM

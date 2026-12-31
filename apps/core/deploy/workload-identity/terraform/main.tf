@@ -18,6 +18,7 @@ terraform {
 }
 
 data "aws_partition" "current" {}
+data "aws_caller_identity" "current" {}
 
 locals {
   partition   = data.aws_partition.current.partition
@@ -119,6 +120,18 @@ resource "aws_iam_role_policy" "workload_key" {
   policy = jsonencode({
     Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Action = each.value, Resource = var.kms_key_arn }]
+  })
+}
+
+# The roles that owners make for this deployment in their own AWS accounts (spec 009, FR-022):
+# the API may ask for any of them, with an external ID, and for no role of this account.
+resource "aws_iam_role_policy" "owners_aws_accounts" {
+  count = var.connect_owner_accounts ? 1 : 0
+  name  = "owners-aws-accounts"
+  role  = aws_iam_role.workload["core_api"].id
+  policy = templatefile("${path.module}/policies/owners-aws-accounts.json", {
+    partition  = local.partition
+    account_id = data.aws_caller_identity.current.account_id
   })
 }
 

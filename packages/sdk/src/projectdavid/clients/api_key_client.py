@@ -1,5 +1,6 @@
 # client_sdk/api_keys_client.py (or wherever you keep your SDK clients)
 
+import logging
 from typing import List, Optional
 
 import httpx
@@ -11,9 +12,10 @@ from projectdavid_common.schemas.api_key_schemas import (
     ApiKeyDetails,
     ApiKeyListResponse,
 )
-from projectdavid_common.utilities.logging_service import LoggingUtility
 
-logging_utility = LoggingUtility()
+from projectdavid.clients.base_client import loggable
+
+logging_utility = logging.getLogger(__name__)
 
 #: How the prefix of a read-only key begins, as the server issues it.
 READ_ONLY_KEY_PREFIX = "ro_"
@@ -80,8 +82,9 @@ class ApiKeysClient:
         except Exception as e:
             # Catch any other unexpected errors during the request/response cycle
             logging_utility.error(
-                f"An unexpected SDK error occurred during request: {e.__class__.__name__}",
-                exc_info=True,
+                "An unexpected SDK error occurred during request: %s: %s",
+                e.__class__.__name__,
+                loggable(e),
             )
             # Wrap in a runtime error or re-raise? Re-raising is often simpler.
             raise e
@@ -248,8 +251,9 @@ class ApiKeysClient:
                 raise e
         except Exception as e:  # Catch other potential errors from _make_request
             logging_utility.error(
-                f"[Self-Service] Unexpected SDK error during revoke: {e.__class__.__name__}",
-                exc_info=True,
+                "[Self-Service] Unexpected SDK error during revoke: %s: %s",
+                e.__class__.__name__,
+                loggable(e),
             )
             raise e
 

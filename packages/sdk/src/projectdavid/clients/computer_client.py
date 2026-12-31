@@ -1,14 +1,14 @@
 # src/projectdavid/clients/computer_client.py
 #
+import logging
 import time
 from typing import Any, Dict, Optional
 
 import httpx
-from projectdavid_common import UtilsInterface
 
 from projectdavid.clients.base_client import BaseAPIClient
 
-logging_utility = UtilsInterface.LoggingUtility()
+logging_utility = logging.getLogger(__name__)
 
 
 class ComputerClientError(Exception):
@@ -46,7 +46,11 @@ class ComputerClient(BaseAPIClient):
         try:
             return response.json()
         except httpx.DecodingError:
-            logging_utility.error("Failed to decode JSON response: %s", response.text)
+            logging_utility.error(
+                "HTTP %d with %d characters that are no JSON",
+                response.status_code,
+                len(response.text),
+            )
             raise ComputerClientError("Invalid JSON response from API.")
 
     def _request_with_retries(self, method: str, url: str, **kwargs) -> httpx.Response:

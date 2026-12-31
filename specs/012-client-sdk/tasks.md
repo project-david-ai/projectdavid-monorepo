@@ -100,3 +100,84 @@ are proposals that are not registered yet.
   text of a content frame, which no published Core needs (every one sends its own frames as themselves); INV-SDK-03,
   FR-004, `tests/invariants/test_sdk.py`, M-SDK03-01 to -03; three tests of the package that expected a status
   decoded from reply text now expect the text [done 2026-12-29]
+
+## Phase 12: What the package gained since 2026-12-28 (2026-12-30)
+
+- [X] T026 LOW Record three calls that reached the package with their features and stood in no document of this
+  spec: `include_shared` of the thread lists (003: T041), `end_user`, `client.memories` and `MemoryStatusEvent`
+  (020: T006) and `as_attachment` of a signed link (008: FR-021); no status added, so PI-11 is unchanged; their tests
+  are the package's own (`tests/unit/test_threads_client.py`, `tests/unit/test_memories_client.py` and
+  `tests/unit/test_files_client_signed_url.py`) [done 2026-12-30]
+
+## Phase 13: One answer to a call (2026-12-30)
+
+- [X] T027 MEDIUM [US4] The helpers that run an application's function (`clients/runs.py`) took a lost reply for a
+  failed function: where Core's reply to the answer, or to the write of the call's end, did not come, they handed in
+  an error as a second answer. They send the same answer once more now, and go on where only the end could not be
+  recorded. Where no reply comes the second time either, they tell the program and hand in nothing else, and what a
+  proxy says when it got no reply of Core's (502, 503, 504) is taken for just that. A call that has its answer is not
+  run (Core refuses the claim, 005: T099). INV-SDK-04, FR-005, GAP-257; `tests/invariants/test_sdk.py`, which runs them
+  against Core's own routes, M-SDK04-01 to -11 [done 2026-12-30]
+
+## Phase 14: The log is the program's (2026-12-30)
+
+- [X] T028 MEDIUM [US5] Take the SDK (25 modules) and the file service off the shared package's `LoggingUtility`, which
+  wrote every line to the standard error of the program that used the SDK and each error to its standard output as
+  well, and which raised a `TypeError` where an error's text held a percent sign. Each module has the standard logger
+  of its own name; the INFO lines that quoted a conversation, a system message, a page or a search no longer do, and
+  the monitor's line on a waiting call names the call instead of `None`; the helper stays for the releases of the SDK
+  that import it, as the standard logger. The command-line client sets up its own log. INV-SDK-05, FR-006, GAP-258
+  (001: T231); `tests/invariants/test_sdk.py`, M-SDK05-01 to -17; the package's README says how to see the log [done
+  2026-12-30]
+
+## Phase 15: Two older ways to answer that never did (2026-12-30)
+
+- [X] T029 LOW [US4] Found while the repairs of T027 were read once more: `RunsClient.watch_run_events` gave its parser
+  the event stream line by line, without the line ends that tell it where an event is over, so it never saw a call and
+  never ran the function; `Entity.submit_function_call_output` failed on its first use and later handed in the
+  Assistant's id as the answer. The first one executes the call that it hears of as `execute_delegated_action` does, in
+  the thread that called it, so that an error reaches the program; the second one names its arguments. INV-SDK-04,
+  GAP-259 (001: T232); `tests/invariants/test_sdk.py`, M-SDK04-12 to -14 [done 2026-12-30]
+
+## Phase 16: What an independent reading found of Phases 13 and 14 (2026-12-31)
+
+Another model read both with a fresh context before their release; nothing of what it found was released.
+
+- [X] T041 MEDIUM [US4] The helpers (`clients/runs.py`), per FR-005: after an answer without a reply the program could not
+  finish the call, because Core refused its next claim where it had the answer, and the function ran a second time where
+  it had none; `poll_and_execute_action` stopped at the first call that another program had answered, and never came to
+  the next; and a claim that Core refused, or whose reply was lost, was followed by an error as the call's answer. The
+  SDK keeps an answer that nobody confirmed and hands it in again, passes over an answered call, and hands in nothing for
+  a call that it did not claim. The four helpers go one way now. INV-SDK-04 restated; 2 new test functions in
+  `tests/invariants/test_sdk.py` and 3 extended; 6 required mutants written anew and 4 new (M-SDK04-15 to -18). Core's
+  half is 005: T121 [done 2026-12-31]
+- [X] T042 LOW [US5] No warning and no error of the SDK's log quotes a message, the arguments or the result of a call, or a
+  page, per FR-006: a tool's message without its call, arguments that were no JSON, a value that a schema refused and a page
+  in place of a reply stood there in their own words, which Python shows on standard error by default. INV-SDK-05 restated;
+  1 new test function of 6 cases; 6 required mutants (M-SDK05-18 to -23) [done 2026-12-31]
+
+These repairs were read in the same way before their release, and the next two tasks are what that found.
+
+- [X] T043 MEDIUM [US4] Finish a call wherever it stopped, per FR-005: a call whose claim got no reply was named to nobody any
+  more by Core, so `poll_and_execute_action` and `watch_run_events` never came back to it, and its Run waited until its end;
+  and where Core failed once (500), or refused the answer for the key (401) or for too many requests (429), the model was told
+  that the result had been refused, though the function had done its work. The SDK keeps the whole call now, with its answer
+  or without one, and goes on with it at the program's next try, unless the Run is over; every status of 5xx counts as no
+  confirmation. INV-SDK-04 restated; 2 new test functions and 3 extended; 5 required mutants (M-SDK04-19 to -23), 11
+  written anew [done 2026-12-31]
+- [X] T044 LOW [US5] No line of the log quotes a reply that does not fit its schema, per FR-006: 21 lines wrote an error as
+  it says itself, or with the place where it was raised, and the error of a value that does not fit quotes the value, a
+  message for one. `clients/base_client.py::loggable` says of it what stood where; the name of a new user went from an
+  ordinary line. INV-SDK-05 restated; 2 new test functions and 1 extended, one of which reads the code for a line that
+  does without the function; 8 required mutants (M-SDK05-24 to -31) [done 2026-12-31]
+
+## Phase 17: What comes with an installation (2026-12-31)
+
+- [X] T045 LOW [US6] Take the server's part out of what a client installs, per FR-007 (GAP-265; INV-SDK-06, a new
+  invariant): `projectdavid_common/utilities/check_admin_status.py` looked up in the server's database who is an
+  administrator, and brought the ORM package, SQLAlchemy, PyMySQL, passlib and bcrypt into every installation of the SDK.
+  Core's API has the same function already (`entities_api/utilities/check_admin_status.py`), and its tools' routes use it
+  now; the training application, whose image ships without that package, has one of its own (`training/utilities/check_admin_status.py`).
+  The function and both requirements left the shared package. CI follows the packages' own requirements, so a change of the
+  tables starts no checks and no release of the clients any more (`tools/ci/packages.json`). 4 new test functions in
+  `tests/invariants/test_package_floors.py`; 7 required mutants (M-SDK06-01 to -07) [done 2026-12-31]

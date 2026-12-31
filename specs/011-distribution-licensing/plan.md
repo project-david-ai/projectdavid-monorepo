@@ -1,16 +1,16 @@
 # Implementation Plan: Distribution and licensing
 
-**Branch**: `011-distribution-licensing` | **Date**: 2026-12-10, updated 2026-12-26 | **Spec**: [spec.md](spec.md)
+**Branch**: `011-distribution-licensing` | **Date**: 2026-12-10, updated 2026-12-30 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `/specs/011-distribution-licensing/spec.md`
 
 ## Summary
 
 Specify the Distribution and licensing bounded context as it exists on `dev` and make its rules
-executable: 2 invariants on the License value object, proved by 9 test functions and guarded by
-13 required mutants. Local trust could be extended (GAP-08); it was closed on 2026-12-12 in this
-monorepo. INV-DST-03 and INV-DST-04 hold the runtime directory (GAP-217 and GAP-216, closed on
-2026-12-26). The pass of 2026-12-26 described the rest of the platform CLI (FR-003 to FR-012, from
+executable: 2 invariants on the License value object and 3 on the runtime directory, proved by 15 test
+functions and guarded by 21 required mutants. Local trust could be extended (GAP-08); it was closed on
+2026-12-12 in this monorepo. INV-DST-03 and INV-DST-04 hold the runtime directory (GAP-217 and GAP-216,
+closed on 2026-12-26), and INV-DST-05 its share on Linux (GAP-242, closed on 2026-12-28). The pass of 2026-12-26 described the rest of the platform CLI (FR-003 to FR-012, from
 `dev` at e0e16e4) and appended its convergence tasks (Phase 5 of [tasks.md](tasks.md)). The shared
 method is recorded in [001 research](../001-platform-baseline/research.md).
 
@@ -35,17 +35,17 @@ keys generated at test time, unit tests in the platform package
 
 **Project Type**: CLI library
 
-**Performance Goals**: the context's tests and its 13 mutants in seconds
+**Performance Goals**: the context's tests in seconds and its 21 mutants in under a minute
 
 **Constraints**: offline; no real license key
 
-**Scale/Scope**: 1 value object and the runtime directory, 4 invariants, 3 registered gaps (closed);
-7 convergence tasks
+**Scale/Scope**: 1 value object and the runtime directory, 5 invariants, 4 registered gaps (closed); of
+its convergence tasks one is open (T019, the owner's decision)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
-v8.0.0.*
+v8.3.0 (2026-12-30).*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -53,10 +53,11 @@ v8.0.0.*
 | II Erasure fenced and durable | Not applicable | no tenant data |
 | III Aggregates own their invariants | Passes | validity is decided in one validator |
 | IV Evidence append-only and verifiable | Not applicable | no evidence records |
-| V Secrets never leave, errors say nothing | Partial | GAP-08 (medium) closed 2026-12-12: the trust anchor is a constant of the release and a marker that cannot be read or is dated ahead gives no grace; `.env` is written for its owner alone and no secret is printed (INV-DST-03, GAP-217 closed 2026-12-26) |
+| V Secrets never leave, errors say nothing | Passes | GAP-08 (medium) closed 2026-12-12: the trust anchor is a constant of the release and a marker that cannot be read or is dated ahead gives no grace; `.env` is written for its owner alone and no secret is printed (INV-DST-03, GAP-217 closed 2026-12-26) |
 | VI Outbound access policy-gated | Not applicable | validation is offline |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 4 of 4 invariants proved, their mutants killed |
+| VIII Invariants are executable | Passes | 5 of 5 invariants proved, 21 required mutants |
+| IX to XII | Not applicable | the CLI runs no tenant's code, no agent and no request; what its compose files bound of a host is 001's and 013's |
 
 The baseline failed principle V here because it described existing behaviour; the failure was
 GAP-08, closed with the task in [tasks.md](tasks.md). The development workflow's rule for controls

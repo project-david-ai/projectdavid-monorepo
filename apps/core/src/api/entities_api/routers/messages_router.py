@@ -82,15 +82,16 @@ async def submit_tool_response(
     )
     svc = MessageService()
     try:
-        new_message = await run_tracked_sync(
+        answer, is_new = await run_tracked_sync(
             svc.submit_tool_output,
             message,
             user_id=auth_key.user_id,
             is_protected_key=bool(auth_key.is_protected),
         )
-        logger.info(f"Created tool message ID {new_message.id}")
-        await _push_to_redis(redis, new_message)
-        return new_message
+        if is_new:
+            logger.info(f"Created tool message ID {answer.id}")
+            await _push_to_redis(redis, answer)
+        return answer
     except HTTPException:
         raise
     except Exception as e:

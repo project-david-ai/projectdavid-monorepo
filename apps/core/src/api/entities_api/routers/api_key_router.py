@@ -184,7 +184,8 @@ def revoke_api_key(
     auth_key: ApiKeyModel = Depends(get_api_key),
 ):
     """
-    Revokes (sets `is_active=False`) an API key identified by its `key_prefix` for the given `user_id`.
+    Revokes an API key identified by its `key_prefix` for the given `user_id`: it is inactive and
+    has expired from then on, also where the access of the account was closed at that moment.
     - **Authorization**: Authenticated user must match `user_id`, or be an admin.
     - **Output**: `204 No Content` on success.
     """

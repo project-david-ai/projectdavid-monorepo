@@ -55,7 +55,14 @@ added without the spec: managed model families and public names, images, reasoni
 resolution, output budgets, the billing bridge and its local provisioning. The documents now state it
 (FR-022 to FR-035 and two contracts). Core unit tests prove most of it, the catalogue little: the
 counts stay 21 invariants, 97 test functions and 201 required mutants. The shortfalls found are tasks
-T029 to T040 (Phase 4).
+T029 to T040 (Phase 4), all closed since; T040 on 2026-12-30, after a measurement on both Kimi models (O52 of
+016's research): what Core asked of Kimi's cache left a Run's history out of it.
+
+By 2026-12-29 the catalogue held the rules of FR-022 to FR-034 (T034), what a hold must cover (INV-INF-26,
+T041) and the local billing setup (INV-INF-30, T042). On 2026-12-30 the documents were compared with `dev` at
+4607329a: a key rotation had been built for both keys that protect stored secrets, and no document said so but
+the operator's runbook. INV-INF-31 states it (FR-037, T044): 34 invariants, 136 test functions and 256 required
+mutants.
 
 ## Technical Context
 
@@ -90,25 +97,26 @@ in well under a minute on 4 cores
 changes land here); offline; encryption and fingerprint keys generated at test time (gitleaks runs
 on every commit)
 
-**Scale/Scope**: 3 aggregates, 32 invariants (29 aggregate, 3 process), 20 gaps (all closed)
+**Scale/Scope**: 3 aggregates, 34 invariants (31 aggregate, 3 process), 22 gaps (all closed)
 
 ## Constitution Check
 
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
 v1.8.0 (principle II rechecked on 2026-12-18; the other rows unchanged since v1.0.0), principle I
-against v6.2.0 on 2026-12-23, and the whole table against v8.0.0 on 2026-12-26.*
+against v6.2.0 on 2026-12-23, the whole table against v8.0.0 on 2026-12-26 and against v8.3.0 on
+2026-12-30, whose principle V asks that every key which protects stored secrets can be replaced.*
 
 | Principle | Today | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | INV-INF-02, INV-INF-03, INV-INF-05, INV-INF-06 enforced; foreign provider keys are not found; since 2026-12-19 an Agent Mode Run's calls are verified under the live harness actor of its own attempt (INV-INF-02 restated, GAP-54 closed); since 2026-12-23 no owner is served what another owner's request left in the prompt cache of a managed model (INV-INF-18, GAP-88 closed) |
-| II Erasure fenced and durable | Passes, with a note | PI-03 enforced: accounting admission takes the quarantine fence; since 2026-12-18 the end of an admitted attempt is recorded while erasure is pending, and erasure waits for it (PI-18, owned by identity). A provider client keeps the key of an erased account in memory until the process ends (T029) |
+| II Erasure fenced and durable | Passes, with a note | PI-03 enforced: accounting admission takes the quarantine fence; since 2026-12-18 the end of an admitted attempt is recorded while erasure is pending, and erasure waits for it (PI-18, owned by identity). A provider client that holds a caller's own key is closed five minutes after its last call (INV-INF-19, T029) |
 | III Aggregates own their invariants | Passes | usage arithmetic held in the service and the database (INV-INF-01) |
 | IV Evidence append-only and verifiable | Passes | attempt identity is immutable; observations are written once (INV-INF-02, PI-03, PI-04) |
-| V Secrets never leave, errors say nothing | **Partial** | INV-INF-04, INV-INF-06, INV-INF-07, PI-09 enforced; keyed operations fail closed. A request that is refused as invalid is answered with the secret it carried (T033), and a revoked key stays in a provider client (T029) |
+| V Secrets never leave, errors say nothing | Passes | INV-INF-04, INV-INF-06, INV-INF-07, PI-09 enforced; keyed operations fail closed; a request that is refused as invalid is answered without what it carried (T033, GAP-174 closed), a revoked key leaves the provider clients (T029, GAP-170 closed), and both keys that protect stored secrets can be replaced without losing one (INV-INF-31) |
 | VI Outbound access policy-gated | Not applicable | provider calls are made by the run worker, outside this context |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 32 of 32 invariants proved, 245 required mutants; FR-035 is not met and waits for T040 |
-| X Agent execution is explicit, bounded and durable | Passes, with a note | what a host's cache served and stored is recorded with each call; the summaries show only what it served (T036), and a Kimi Run's history is asked not to be stored (FR-035, T040) |
+| VIII Invariants are executable | Passes | 34 of 34 invariants proved, 256 required mutants; FR-035's rule is INV-RUN-08 of 005 |
+| X Agent execution is explicit, bounded and durable | Passes | what a host's cache served and stored is recorded with each call and shown in the summaries (T036); since 2026-12-30 a Kimi Run's history is kept too (FR-035, T040; GAP-175 closed) |
 
 ## Project Structure
 
@@ -140,7 +148,8 @@ apps/core/src/api/entities_api/
 │                                              # finalize_attempt, recover_abandoned_attempt
 ├── services/inference_usage_query_service.py  # run usage summaries and the owner's usage reads
 ├── services/provider_key_service.py           # _fingerprint, resolve_for_inference, revoke
-├── services/credential_service.py             # Fernet encryption, owner and kind checks
+├── services/credential_service.py             # Fernet encryption, owner and kind checks, retired keys that still read
+├── cli/rotate_credential_keys.py              # moves stored rows to new keys (INV-INF-31; runbook: apps/core/SECURITY.md)
 ├── services/inflight_limit.py                 # the owner's completions in flight (INV-INF-12)
 ├── clients/bedrock_models.py                  # the managed models: names, caps, windows, efforts, prompt_reuse
 ├── clients/bedrock_runtime_config.py          # the operator's endpoint and key file
@@ -163,6 +172,7 @@ tests/invariants/test_inference_accounting.py  # the proofs (new)
 tests/invariants/test_credentials.py           # the proofs (new)
 tests/invariants/test_prompt_cache.py          # the proofs of INV-INF-18, beside those of INV-RUN-08 and INV-CNV-10
 tests/invariants/mutation/kill_list_prompt_cache.yaml  # M-INF18-01 to M-INF18-20
+tests/invariants/mutation/kill_list_upkeep.yaml  # M-INF31-01 to M-INF31-08
 tests/invariants/mutation/kill_list.yaml       # M-INF-01 to M-INF-12, M-PI03-01, M-PI03-02, M-PI04-01, M-PI09-01 (new)
 ```
 

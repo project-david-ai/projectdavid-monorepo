@@ -5,7 +5,8 @@ Core's `outbound_network_policy.py`, `mcp_registration_service.py`,
 `orchestration/mcp_outbound_transport.py` and `web_reader.py`. Invariant ids refer to
 [contracts/invariants.md](contracts/invariants.md). Extended on 2026-12-26 from `dev` at e0e16e4 with
 `tool_invocation_service.py`, `clients/platform_tool_billing_bridge.py`, `mixins/file_search_mixin.py`,
-`mixins/web_search_mixin.py` and `native_execution_service.research_control`.
+`mixins/web_search_mixin.py` and `native_execution_service.research_control`, on 2026-12-29 with
+`brave_search.py`, and on 2026-12-30 with `aws_account_access.py`.
 
 ## Aggregates
 
@@ -44,9 +45,40 @@ characters, hashed where two would collide). The registration's life (from dev a
 |---|---|
 | register (`POST /v1/mcp/servers`) | one per owner and identity key; the form of the URL only, no network; the same authentication type returns the existing row, another type conflicts |
 | look up tools (`GET .../tools`, one page a call), attach (every page) | Core connects under the destination rule; 502 names a failure by its class; attaching reads at most 100 pages and refuses a repeated cursor |
-| update (`PATCH`) | name, timeout, enabled only; a disabled one cannot be looked up or attached, and a Run of an Assistant that uses it fails before it starts (T027) |
+| update (`PATCH`) | name, timeout, enabled only; a disabled one cannot be looked up or attached, and a Run of an Assistant that uses it goes on without its tools (INV-TOL-12) |
 | replace the token (`PUT .../credential`) | bearer only, 409 otherwise and where the credential is shared |
+| connect an AWS account (`GET`, `PUT`, `DELETE .../aws-role`) | AWS's own server without a token only, 409 otherwise; the next section |
 | delete | attachments, their tool definitions and the unreferenced credential go with it |
+
+### The AWS role of a registration (FR-022, INV-TOL-18, INV-TOL-19)
+
+A registration of `https://aws-mcp.<region>.api.aws/mcp` has the authentication type `none`, as before: the
+server answers its documentation tools to anybody. With a role its `credential_id` names an encrypted Credential
+of the kind `aws_role`, whose content is the role's ARN and nothing else. No table and no column is new, and
+clients that know nothing of the role read the registration as before.
+
+`GET` answers `role_arn` (null without one) and `available`; where the deployment connects AWS accounts, also what
+an owner needs to make a role: `principal_arn` (the identity to trust), `external_id` (the owner's user id),
+`trust_policy` (the whole document) and `policy_arn` (`ReadOnlyAccess`, which the role itself needs too, or a
+narrower one). `PUT` takes `role_arn`. A refusal carries one of these codes and a fixed text:
+
+| Code | Status | Meaning |
+|---|---|---|
+| `not_aws` | 409 | another server, or a registration with a token |
+| `off` | 409 | the operator named no identity, or not the one that Core runs with |
+| `not_a_role` | 422 | not the ARN of a role |
+| `refused` | 422 | AWS did not give the role: it is gone, or does not trust this deployment with this external ID |
+| `open` | 422 | AWS gave the role for another external ID too: one that only begins like the owner's, or one that is made like it |
+| `gone` | 409 | the role was taken back in between, or its stored name cannot be read |
+| `unavailable` | 503 | AWS's sign-in service did not answer, or answered something else |
+
+A `RoleSession` is what a connection holds of it: the temporary credentials that AWS gave (`AssumeRole`, 900
+seconds, the external ID, and `ReadOnlyAccess` as the session's own policy) and when they end. It lives in the
+memory of that connection alone, is replaced five minutes before its end after the role was read from the store
+again, and signs each request: the host, the content type, the time, the token and the body, for the service
+`aws-mcp` in the region that the address names. A role that is replaced takes the place of the former in the same
+Credential, so an open connection finds it there. Where AWS does not answer, the session is used until a minute before
+its end. AWS is asked on four threads of their own, so a slow answer holds up connections with a role and nothing else.
 
 ## ToolInvocationAttempt (table `tool_invocation_attempts`, from dev at e0e16e4)
 
@@ -91,6 +123,10 @@ One authorised origin, one DNS resolution, one pinned address for the session's 
 original Host header and TLS SNI are kept; a request to any other origin is blocked
 (INV-TOL-05).
 
+Core and the server agree on a version of MCP when the connection opens. Where it is 2026-07-28 or later, the
+connection remembers which tools it has listed, and reads the server's list until it has a tool before the first
+call of it: that is how the call can repeat in its headers the arguments that the tool's schema marks (INV-TOL-20).
+
 `McpRunSessionManager` keeps one for each owner, Run and server, as a task of the worker's event loop. The Run's
 first call to the server opens it. It counts as active work of the owner's account, for which an erasure waits; in
 a coding Run the task of the Run counts, with all that it holds ([016](../016-coding-agent/spec.md)). It ends with
@@ -100,10 +136,12 @@ the Run (INV-TOL-07):
 |---|---|
 | the Run has ended: completed, failed, cancelled, expired | the engine ends it in the last step of its work, also when the client has gone |
 | the engine stops and the Run waits for its caller | it stays |
-| it cannot be opened, or a call is cancelled in the middle | it ends at once; a later call opens a new one |
+| it cannot be opened, or the connection breaks | it ends at once, and its calls are answered with what broke it; a later call opens a new one |
+| the server answers 404 to the session (MCP: it no longer knows it) | the same |
+| the Run is cancelled during a call | it ends at once, and its calls with it |
 | the server answers a call with a failure | it stays |
 | no call came for an hour (`IDLE_SECONDS`) | it ends by itself; a call that is queued at that moment is served first |
-| the server does not answer the goodbye | it is cut off after 30 seconds (`GOODBYE_SECONDS`); the Run does not wait for that |
+| the server does not answer the goodbye | that request is given up after five seconds (`mcp_outbound_transport.py::GOODBYE_SECONDS`), and whatever else keeps the session is cut off after 30 (`mcp_run_session_manager.py::GOODBYE_SECONDS`); a Run that ends by itself does not wait for either |
 
 Once it has ended, nothing of it is kept.
 
@@ -153,6 +191,22 @@ most 400 characters and 32 words and scans off the event loop, 100,000 character
 holds at most `WEB_BROWSER_SESSIONS_PER_OWNER` (4) of them in one Core process, further reads of
 theirs wait up to 60 seconds and then answer `WEB_BUSY`.
 
+## Web search (FR-021, INV-TOL-15, INV-TOL-17)
+
+`web_search_client` gives a search to the provider that the deployment chose. Both give the same record of a
+result: title, address, words of the page, engine, score, and for images and videos the picture's address.
+
+| Setting | Meaning |
+|---|---|
+| `WEB_SEARCH_PROVIDER` | `searxng` (the metasearch service of the stack, the default) or `brave`; any other word is reported in the log and means `searxng` |
+| `BRAVE_SEARCH_API_KEY` | goes in one header to `https://api.search.brave.com`, never to another host and never into the log; without it the metasearch service answers |
+| `BRAVE_SEARCH_MONTHLY_LIMIT` | the most requests to Brave in a calendar month (UTC), 1,000 by default; 0 sends none |
+
+The count of a month is one key in Redis (`web_search:brave:<year>-<month>`, kept 62 days), raised before a request
+is sent and lowered again when the request is not allowed. A request that cannot be counted is not sent. A search
+that Brave does not answer is asked of the metasearch service in the same call. Nothing of a search is stored by
+Core beyond what the Run's thread holds.
+
 ## ResearchBudget (from dev at e0e16e4)
 
 Counted from the execution ledger's events of the current attempt of a research tree's first Run, under a
@@ -169,7 +223,7 @@ What a Run searched for and read is in its thread. Core's log has none of it:
 
 | Line | What it says |
 |---|---|
-| Core's own (`web_search_mixin.py`, `web_reader.py`, `native_execution_service.py`) | the Run, the tool, counts, whether the page came from the cache, and a failure by its class |
+| Core's own (`web_search_mixin.py`, `brave_search.py`, `web_reader.py`, `native_execution_service.py`) | the Run, the tool, counts, whether the page came from the cache, and a failure by its class |
 | Core's own on a research worker (`delegation_mixin.py`) | the worker, the tool that it calls, that it noted something or handed its report back, and how long that was |
 | `httpx`, which writes the whole address of every request | nothing while such a request runs (`content_free`), and what it always wrote for the platform's other requests |
 | `httpx2` and the MCP client, which write the whole address of a server, and Core's own lines on a call to it (`mcp_tool_executor.py`) | the server's origin in the place of each address, in the message and in a stack trace (`name_origins`): an owner can have put a key behind it |
@@ -185,6 +239,8 @@ it, which can quote an answer that it cannot read (INV-COD-10 of [016](../016-co
 |---|---|
 | Agent configuration ([004](../004-agent-configuration/spec.md)) | Downstream: MCP registrations manage assistants' MCP tools |
 | Run execution ([005](../005-run-execution/spec.md)) | Customer: runs call MCP tools and the web reader |
-| Inference accounting and credentials ([007](../007-inference-accounting/spec.md)) | Shares the Credential aggregate for MCP authentication |
+| Inference accounting and credentials ([007](../007-inference-accounting/spec.md)) | Shares the Credential aggregate for MCP authentication and an owner's AWS role |
+| Workload identity ([019](../019-workload-identity/spec.md)) | Gives Core the identity that owners' roles trust, and the right to ask for them |
+| AWS's sign-in service (STS) | Outside the platform: gives Core a session with an owner's role |
 | Execution ledger ([006](../006-execution-ledger/spec.md)) | Holds the events that research budgets are counted from |
 | The operator's billing service | Outside the platform: prices, balances and holds of metered tools |

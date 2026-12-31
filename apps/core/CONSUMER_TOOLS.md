@@ -210,38 +210,84 @@ this execution ordering.
 ## Result submission and action status
 
 `ToolCallRequestEvent.execute()` delegates to
-`RunsClient.execute_pending_action()`. On the normal path, the helper performs:
+`RunsClient.execute_pending_action()`, which does this:
 
 ```python
-actions_client.update_action(action_id, status="processing")
-result_content = tool_executor(tool_name, streamed_args)
+actions_client.update_action(action_id, status="processing")  # the claim
 
-if not isinstance(result_content, str):
-    result_content = json.dumps(result_content)
+try:
+    content = tool_executor(tool_name, streamed_args)
+    if not isinstance(content, str):
+        content = json.dumps(content)
+    ended = "completed"
+except Exception as e:
+    content = json.dumps({"error": f"Error for '{tool_name}': {e}"})
+    ended = "failed"
 
 messages_client.submit_tool_output(
     thread_id=thread_id,
     tool_id=action_id,
     tool_call_id=tool_call_id,
-    content=result_content,
+    content=content,
     role="tool",
     assistant_id=assistant_id,
 )
-actions_client.update_action(action_id, status=StatusEnum.completed.value)
+actions_client.update_action(action_id, status=ended)
 return True
 ```
 
-The exception path attempts to submit a JSON error result, marks the Action
-`failed`, and also returns `True`. Therefore:
+A handler that raises is answered with a JSON error result, and the helper returns
+`True` as well. Therefore:
 
 > `event.executed == True` means the SDK helper reported the action handled,
 > including a submitted error result. It does not mean the tool succeeded.
 
-The flag is set after the submission and status calls return. If recovery itself
-raises, the exception propagates and the event is not marked executed by that
-call. The broad exception handler covers tool execution, submission, and status
-updates; this code alone does not establish transactional or exactly-once
-semantics across those operations.
+The flag is set after these steps. If the helper raises, the exception propagates and
+the event is not marked executed by that call. Around the steps it does more:
+
+| What happens | What the helper does |
+| --- | --- |
+| Core refuses the claim, with 409 where the call has its result | Raises. The handler does not run, and nothing is submitted. |
+| Core refuses the result, for example one that is too long | Submits a JSON error result with the reason, so that the model knows and the Run goes on. The Action ends as `failed`. |
+| Core refuses the result with 409, because the call has another one | Raises. The first result counts. |
+| Core does not confirm the claim or the result: no reply comes, or Core or a proxy in front of it fails (a status of 5xx) | Sends the same request once more, which changes nothing where Core has it already. Where it is not confirmed again, raises an `httpx.TransportError` that names the Action and submits nothing else: Core may have the result, so the tool must not be reported as failed. |
+| Core takes no result now: the key is no longer valid (401), or there are too many requests (429) | Raises, and submits nothing in the result's place. |
+| The final status cannot be recorded | Logs a warning. The event counts as handled: Core has the result, and the Run goes on with it. |
+
+In the last two cases call `execute()` again. The `RunsClient` has kept the call: a result
+that Core has not confirmed is submitted again, and the handler does not run a second time.
+`poll_and_execute_action` and `watch_run_events` go on with such a call of their Run by
+themselves, before they look for the next one; where the handler had not run yet, it does
+not run once the Run is over. A program that was started again in between has no such copy:
+Core refuses its claim where it has the result, and the handler runs once more where it has
+none.
+
+### One result for a call
+
+Core keeps the first result that a call gets. This is what decides when an
+application runs in several copies, or sends a request again:
+
+| Request about a call that has its result | Core's answer |
+| --- | --- |
+| `POST /v1/messages/tools` with the same content | 200 with the stored message; the thread holds it once. |
+| `POST /v1/messages/tools` with other content | 409; the thread keeps the first. |
+| `PUT /v1/actions/{action_id}` with `processing` or another status that is not an end | 409, so the tool is not run a second time. |
+| `GET /v1/actions/pending/{run_id}` and `GET /v1/runs/{run_id}/events` | They do not name the call, even while its Action stands on `pending` because the program recorded no end. |
+| `PUT /v1/actions/{action_id}` with `completed` or `failed`, the first time | 200; the end is recorded. |
+| The same end again, without a result or with the stored one | 200; nothing changes. |
+| Another end, or another result | 409. |
+
+A call that is `completed` without a tool message is held to the same rows. A call
+that ended as `failed` and has no result can be claimed again: set it to
+`processing`, run the tool, submit the result. Claiming alone is no lock: two
+programs can both claim a call that has no result yet, and the first result counts.
+An application whose tool must not run twice has to see to that itself, for example
+with the Action ID as its idempotency key.
+
+A result names its call by `tool_id` (the Action ID), by `tool_call_id` (the ID from
+the model), or by both, and Core stores both. `tool_id` is the safer one: a model
+can give the same ID to calls of different turns, and then the newest call with it
+is meant.
 
 | State or signal | Role in this path |
 | --- | --- |
@@ -332,10 +378,11 @@ occurs after those submissions. The current SDK nevertheless records only
 
 The validation branch sets `event.executed = True` directly, sets
 `validation_failed_this_turn`, and breaks. It does not call the normal execution
-helper. In the reviewed code its error submission omits `tool_call_id` and it
-does not explicitly finalise the Action status. Later manifests in that response
-may remain unread. These are SDK-side observations; any additional checks or
-status changes in the server's message handler require inspection of that handler.
+helper. In the reviewed code its error submission omits `tool_call_id`, which Core
+adds from the Action, and it does not explicitly finalise the Action status. Later
+manifests in that response may remain unread. These are SDK-side observations; any
+additional checks or status changes in the server's message handler require
+inspection of that handler.
 
 The implementation therefore has deterministic synchronous ordering but no
 explicit whole-batch completion gate. Parallel workers, manually submitted
@@ -364,8 +411,8 @@ described here does not invoke them:
 
 | Helper | Mechanism |
 | --- | --- |
-| `poll_and_execute_action()` | Polls the Run for `pending_action` and obtains pending Actions. |
-| `watch_run_events()` | Listens to `/v1/runs/{run_id}/events` for `action_required`. |
+| `poll_and_execute_action()` | Polls the Run for `pending_action` and executes the first pending Action that no other program has answered. |
+| `watch_run_events()` | Listens to `/v1/runs/{run_id}/events` for `action_required`, and executes the first call that it names as `execute_delegated_action()` does. |
 | `execute_delegated_action()` | Executes intercepted delegated work using the supplied origin identifiers. |
 
 Do not infer the unified stream's signalling contract from those alternatives.
@@ -377,7 +424,8 @@ counted by the latter's `last_tool_call` check.
 When changing this architecture, preserve the following contracts:
 
 1. Preserve `tool_call_id` from assistant intent through every success or error
-   result. Keep it distinct from the Action ID.
+   result. Keep it distinct from the Action ID. Submit one result for a call; send
+   the same one again if a reply got lost, never another.
 2. Record the tool result before treating the call as handled for continuation.
 3. Preserve Core's SDK-handoff exit; a consumer call must not accidentally enter
    the internal inference loop while its result is outstanding.
@@ -388,8 +436,8 @@ When changing this architecture, preserve the following contracts:
    whole batch before resuming inference.
 
 Potential hardening points recorded by this review are whole-batch completion
-tracking, consuming the remaining batch after validation errors, consistent error
-correlation and Action finalisation, an explicit missing-handler policy, and
+tracking, consuming the remaining batch after validation errors, Action
+finalisation after a validation error, an explicit missing-handler policy, and
 writing `pending_action` before exposing the consumer manifest. They are not
 prerequisites for the synchronous generator's existing wait behaviour, and this
 document does not claim that those changes have been applied.

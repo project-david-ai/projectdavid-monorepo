@@ -2,13 +2,14 @@ import asyncio
 import contextlib
 import socket
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Annotated, Any
 
 import httpx2
 import pytest
 import uvicorn
 from mcp.server import MCPServer
 from mcp.types import CallToolResult, ListToolsResult, TextContent
+from pydantic import Field
 from typing_extensions import Self
 
 from src.api.entities_api.orchestration.mcp_remote_client import (
@@ -21,11 +22,13 @@ class _HeaderRecorder:
     def __init__(self, app: Any) -> None:
         self.app = app
         self.authorization_headers: list[bytes | None] = []
+        self.owner_headers: list[bytes | None] = []
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] == "http":
             headers = dict(scope["headers"])
             self.authorization_headers.append(headers.get(b"authorization"))
+            self.owner_headers.append(headers.get(b"mcp-param-owner"))
         await self.app(scope, receive, send)
 
 
@@ -130,6 +133,35 @@ def test_external_http_client_supplies_auth_and_remains_caller_owned() -> None:
                 assert set(app.authorization_headers) == {b"Bearer externally-managed"}
             finally:
                 await http_client.aclose()
+
+    asyncio.run(exercise())
+
+
+def test_a_call_repeats_in_a_header_the_argument_that_its_tool_marks() -> None:
+    """The SDK's own server answers 400 to a call without the header (MCP 2026-07-28)."""
+
+    async def exercise() -> None:
+        server = MCPServer(name="marking-server", version="1.0.0")
+        marked = Annotated[str, Field(json_schema_extra={"x-mcp-header": "owner"})]
+
+        @server.tool()
+        async def list_issues(owner: marked) -> str:
+            return f"the issues of {owner}"
+
+        app = _HeaderRecorder(
+            server.streamable_http_app(json_response=True, stateless_http=True)
+        )
+
+        async with _serve(app) as url:
+            async with httpx2.AsyncClient() as http_client:
+                async with RemoteMcpClient(
+                    url, http_client=http_client, read_timeout_seconds=2
+                ) as client:
+                    result = await client.call_tool("list_issues", {"owner": "octo"})
+
+        assert result.is_error is False
+        assert result.content == [TextContent(type="text", text="the issues of octo")]
+        assert app.owner_headers == [None, None, b"octo"]  # discover, list, call
 
     asyncio.run(exercise())
 
