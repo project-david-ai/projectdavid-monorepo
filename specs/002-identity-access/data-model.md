@@ -56,6 +56,13 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
 | `POST /v1/admin/users/{id}/keys` | administrator | an ordinary key for that user (name and lifetime; never read-only) |
 | `PUT /v1/admin/users/{id}/keys/{prefix}/protection` | administrator | protects an active key |
 | `GET /v1/admin/users/{id}/protected-resources` | administrator | state of a named key and of the Playground assistant |
+| `GET /v1/admin/users/{id}/access` | administrator | whether the account is `present`, an `administrator`'s, `deleting`, `deleted` or `unknown`, the prefixes of its owner's keys that work, and when one was last used |
+| `POST /v1/admin/users/{id}/access/close` | administrator, not for an administrator's account | turns off the keys that the owner holds and cancels the Runs that have not ended; answers the prefixes and how many Runs (INV-IAM-18) |
+| `POST /v1/admin/users/{id}/access/open` | administrator, not for an administrator's account | turns on the named keys, those that the owner holds alone (`keys`: prefixes, at most 1000) |
+
+Closing and opening take the row of the account like the issue of a key and an erasure, so none of them
+passes another. An erasure of a closed account works as of any other. A thread, a file or a price of the
+account does not know that its access is closed.
 
 ### AccountErasure (root, the receipt)
 

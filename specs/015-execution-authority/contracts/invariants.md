@@ -14,13 +14,13 @@ Aggregates: ToolAuthority, RunBookkeeping, ExecutionBoundary.
 | aggregate | 25 | 0 | 0 | 25 |
 | **all** | 25 | 0 | 0 | 25 |
 
-59 test functions prove them, 0 open gaps touch them (16 closed) and 132 mutants are required to be killed.
+60 test functions prove them, 0 open gaps touch them (16 closed) and 133 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_execution_authority.py test_execution_authority_boundaries.py test_outbound_gateway.py test_run_execution.py test_training.py
+python -m pytest test_evidence_retention.py test_execution_authority.py test_execution_authority_boundaries.py test_outbound_gateway.py test_run_execution.py test_training.py
 python mutation/run_kill_list.py --context authority
 python -m pytest test_registry.py
 ```
@@ -52,9 +52,9 @@ There is one registry of routed tools. The names the dispatcher sends to a platf
 The engine's bookkeeping in a Run's metadata belongs to the engine. The keys it keeps its own facts in (the owner a delegation acts for, the scratchpad shared with the parent, the place in a delegation tree, the delegated model, the Run and the call that an explorer of a coding Run reads for) cannot be written by a client: creating a Run, replacing its metadata and patching its fields each refuse a Run that names one (422, naming the key) and change nothing. Nor can a client clear them: a patch merges an object into the metadata and refuses anything else in its place, a null too. The engine writes them through its own entry points, and a client's own metadata is untouched.
 
 - Code: `apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata`, `apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_cleared_metadata`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService`, `apps/core/src/api/entities_api/routers/runs_router.py::create_run`, `apps/core/src/api/entities_api/routers/runs_router.py::update_run_fields`, `apps/core/src/api/entities_api/routers/runs_router.py::update_run_metadata`
-- Tests: `test_execution_authority.py`: `test_a_client_cannot_clear_the_engines_bookkeeping_with_a_null`, `test_a_client_cannot_write_the_engines_bookkeeping_into_a_run`, `test_the_run_routes_refuse_a_reserved_key_before_anything_changes`
+- Tests: `test_evidence_retention.py`: `test_no_client_says_that_its_conversation_is_gone`; `test_execution_authority.py`: `test_a_client_cannot_clear_the_engines_bookkeeping_with_a_null`, `test_a_client_cannot_write_the_engines_bookkeeping_into_a_run`, `test_the_run_routes_refuse_a_reserved_key_before_anything_changes`
 - Closed gaps: GAP-32 (high), GAP-254 (medium)
-- Mutants: M-AUT03-01 to M-AUT03-14
+- Mutants: M-AUT03-01 to M-AUT03-14, M-RUN24-21
 
 ### INV-AUT-04: aggregate RunBookkeeping, enforced
 
@@ -404,6 +404,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AUT24-04 | INV-AUT-24 | `apps/core/src/api/entities_api/services/tool_arguments.py` | A platform handler, which uses a string as one, is given a number. | `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told` |
 | M-AUT24-05 | INV-AUT-24 | `apps/core/src/api/entities_api/services/tool_arguments.py` | The refusal repeats what the model wrote. | `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told` |
 | M-AUT24-06 | INV-AUT-24 | `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py` | A refused call still stops the Run to wait for the client. | `test_the_engine_hands_a_client_only_a_call_whose_arguments_fit` |
+| M-RUN24-21 | INV-AUT-03 | `apps/core/src/api/entities_api/services/run_metadata_policy.py` | A client marks a Run as emptied, and the pass leaves what it holds. | `test_no_client_says_that_its_conversation_is_gone` |
 | M-AUT09-05 | INV-AUT-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py` | The NVIDIA worker offers web tools to an Assistant that did not opt in. | `test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in[nvidia-False]` |
 | M-AUT09-06 | INV-AUT-09 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py` | The ServiceNow worker offers web tools to an Assistant that did not opt in. | `test_the_web_tools_are_offered_only_to_an_assistant_that_opted_in[servicenow-False]` |
 | M-AUT03-13 | INV-AUT-03 | `apps/core/src/api/entities_api/services/runs_service.py` | A null in the place of a Run's metadata clears the engine's keys again. | `test_a_client_cannot_clear_the_engines_bookkeeping_with_a_null` |

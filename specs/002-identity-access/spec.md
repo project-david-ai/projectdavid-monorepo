@@ -13,7 +13,7 @@
 Identity and access owns users, their API keys and account erasure. It is upstream of every
 other context: it authenticates each request, resolves the owner every other rule is decided
 against, and holds the erasure quarantine that every admission path must honour. Its rules are
-the invariants `INV-IAM-01` to `INV-IAM-17` and the process invariants `PI-02` and `PI-18` in
+the invariants `INV-IAM-01` to `INV-IAM-18` and the process invariants `PI-02` and `PI-18` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_iam.py` (INV-IAM-10, the key of the OpenAI-compatible routes, in
 `tests/invariants/test_openai_compat.py`; PI-18, erasure and the inference calls still running,
@@ -30,6 +30,9 @@ same pass found behaviour that breaks a rule of this context, with a task for ea
 **Updated 2026-12-30**: an erasure waits until the two proxies of the coding agent have confirmed that they
 dropped the account's access (scenario 7 of story 2, FR-021), and an account's own agents forget with it
 ([020](../020-agent-memory/spec.md)); against `dev` at 4607329a, Phase 15 of [tasks.md](tasks.md).
+
+**Updated 2026-12-31**: an administrator can close the access of one account and open it again (scenarios 6
+and 7 of story 5, FR-022, INV-IAM-18; GAP-263, Phase 16 of [tasks.md](tasks.md)).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -226,6 +229,15 @@ covers provisioning.
    refused (403). For another id the answer is 204 once erasure completed, 409 while it is
    pending, 503 when a service it needs is unavailable and 404 when completion cannot be
    confirmed.
+6. (since 2026-12-31) **Given** an account whose access has to stop, **When** an administrator calls
+   `POST /v1/admin/users/{id}/access/close`, **Then** every key that its owner holds is refused from
+   the next request on, its Runs that have not ended are cancelled, nothing that it owns changes, and
+   the answer names the keys that this call turned off; **When** the administrator later sends that
+   list to `.../access/open`, **Then** exactly those keys work again, and one that the owner had
+   revoked before stays revoked (INV-IAM-18).
+7. (since 2026-12-31) **Given** the account of an administrator, **Then** its access is not closed
+   (409); **Given** an account under erasure or an unknown one, **Then** both routes refuse it, and
+   `GET .../access` says which of the two it is (INV-IAM-18).
 
 ### Edge Cases
 
@@ -409,6 +421,15 @@ covers provisioning.
   the request MUST be repeated until the proxy confirms it, also after a restart of Core. Erasure MUST
   delete nothing before that, and MUST delete those records with the account. Invariant: INV-COD-59 of
   [016](../016-coding-agent/spec.md) (GAP-246 and GAP-247 closed).
+- **FR-022** (closing an account's access, 2026-12-31): An administrator, and nobody else, MUST be able to
+  close the access of one account and to open it again without deleting or changing anything that it
+  owns. Closing MUST turn off every key that the owner holds and cancel the Runs that have not ended. The
+  protected key of a Portal MUST go on working: only the Portal holds it, which refuses the person itself
+  and reads with it what the account still owes. Core keeps no record of the suspension: closing MUST
+  answer which keys it turned off, and opening MUST turn on the named ones alone, of the keys that the
+  owner holds. The access of an administrator MUST NOT be closed, since the platform's services work with
+  such keys. What the account stores goes on being kept, and charged where storage is. Invariant:
+  INV-IAM-18 (GAP-263, closed 2026-12-31).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -422,10 +443,10 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 19 invariants of this context (17 aggregate, 2 process) are proved by at least one test
-  (74 test functions, some of them on a MySQL server); checked by `test_registry.py`. INV-IAM-17 is proved as far
+- **SC-001**: All 20 invariants of this context (18 aggregate, 2 process) are proved by at least one test
+  (78 test functions, some of them on a MySQL server); checked by `test_registry.py`. INV-IAM-17 is proved as far
   as it is kept (GAP-223).
-- **SC-002**: All 103 required identity mutants are killed; checked by
+- **SC-002**: All 117 required identity mutants are killed; checked by
   `python mutation/run_kill_list.py --context identity`, and with `--mysql`
   for M-IAM-44, M-IAM-45, M-PI02-03, M-PI02-04 and M-PI18-08.
 - **SC-003**: After remediation, the 6 gaps of this context (GAP-05, GAP-10, GAP-50, GAP-77, GAP-78
@@ -438,7 +459,8 @@ Full model: [data-model.md](data-model.md).
   the same day, as were GAP-157 and GAP-158; GAP-223 (old
   versions of files that were deleted before an erasure) stays open.
   GAP-246 and GAP-247 (what an erasure does about the proxies) are gaps of 016, closed on 2026-12-29 and
-  2026-12-30.
+  2026-12-30. GAP-263 (no way to stop the access of one account and give it back) was registered and closed
+  on 2026-12-31.
 - **SC-004**: Zero admission paths accept an account under erasure (PI-02 together with PI-01,
   PI-03 and INV-LED-08 in the contexts that own them).
 - **SC-005**: Every erasure that began can be completed by retrying it once the account's own

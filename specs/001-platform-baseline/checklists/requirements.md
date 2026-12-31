@@ -9,7 +9,8 @@ used to plan remediation
 
 **Note**: Generated for the reverse-engineered baseline; reviewed by the author against the
 code on `dev` at 25af2f7, FR-021 to FR-024 on 2026-12-26 at e0e16e4, and the whole specification
-with FR-025 to FR-031 on 2026-12-30 at 4607329.
+with FR-025 to FR-031 on 2026-12-30 at 4607329, FR-033 and FR-034 on 2026-12-31 with the change
+that adds them.
 
 **Review Ownership**: A maintainer confirms each item when reviewing the pull request.
 

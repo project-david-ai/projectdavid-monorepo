@@ -17,14 +17,18 @@ run's action to a child run, and evidence retention holds. It conforms to Run ex
 ([005](../005-run-execution/spec.md)), honours the erasure fence of Identity and access
 ([002](../002-identity-access/spec.md)) and feeds lineage to Inference accounting
 ([007](../007-inference-accounting/spec.md)). Its rules are the invariants `INV-LED-01` to
-`INV-LED-08` and the process invariants `PI-05`, `PI-07` and `PI-22` in
+`INV-LED-09` and the process invariants `PI-05`, `PI-07` and `PI-22` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
-`tests/invariants/test_execution_ledger.py` and, for `PI-22`,
+`tests/invariants/test_execution_ledger.py`, for `INV-LED-09`
+`tests/invariants/test_evidence_retention.py` and, for `PI-22`,
 `tests/invariants/test_run_record_locks.py`.
 
 **Updated 2026-12-26**: passages marked "from dev at e0e16e4" were reverse engineered at that commit
 (what deep research writes into the ledger, what the evidence expiry does). The one writer of a Run that
 did not keep PI-22 does since 2026-12-26 (GAP-166, [tasks.md](tasks.md) Phase 5).
+
+**Updated 2026-12-31**: evidence goes after a year and an operator can hold it (User Story 6, FR-014,
+FR-015, INV-LED-09; GAP-261, [tasks.md](tasks.md) Phase 6). Until then nothing removed any of it.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -73,8 +77,9 @@ leak URLs or tokens into long-retained records.
 2. **Given** an event with a detail field outside the allow list, a nested, over-long or
    multi-line value, a URL as evidence reference, a malformed digest or an unknown evidence
    class, **When** it is appended, **Then** it is refused and nothing is stored (INV-LED-06).
-3. **Given** an event of an evidence class, **When** it is stored, **Then** its retention
-   follows the class (structured 365 days, tool output 30 days, security 180 days) (INV-LED-06).
+3. **Given** an event of an evidence class, **When** it is stored, **Then** it carries the date from
+   which that class lets it go (structured 365 days, tool output 30 days, security 180 days)
+   (INV-LED-06). It goes with the whole ledger of its Run (User Story 6).
 4. **Given** the anchors the product published for an epoch, **When** its chain was rewritten
    consistently or lost its newest events, **Then** the verifier reports it against the anchor,
    although the chain alone looks fine; a chain that merely outgrew its anchor still verifies
@@ -161,6 +166,38 @@ two workers on one Run spend its owner's money twice and write two answers.
    Run, **When** both have written, **Then** neither has lost what the other wrote (PI-22). Met since
    2026-12-26 (GAP-166).
 
+---
+
+### User Story 6 - Evidence goes after a year, unless somebody holds it (Priority: P2)
+
+The record of what an agent did is kept for a year. After that it is gone, without anybody's doing.
+Where an investigation or a legal duty needs it for longer, an operator holds it and later lets it go.
+
+**Why this priority**: a date that no program reads ends nothing, and evidence that is needed must not
+go in the middle of a case.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_evidence_retention.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a Run and everything it delegated, **When** nothing in their ledger is younger than 365
+   days, **Then** the next pass deletes the ledger as a whole; **Given** one younger epoch or event in
+   it, **Then** all of it stays (INV-LED-09).
+2. **Given** a ledger that is gone, **When** the Run's conversation still exists, **Then** the Run
+   stays with it; **When** the conversation is gone, **Then** the Run goes with its Actions, a
+   worker's before the one that it worked for (INV-LED-09, PI-12).
+3. **Given** an open hold on a Run, **When** the period ends, **Then** the ledger, the Run and
+   everything it delegated stay; **When** an operator releases the hold, **Then** the next pass
+   deletes what is due (INV-LED-09).
+4. **Given** a ledger that cannot be deleted, **When** the pass meets it, **Then** it logs an error
+   and goes on with the others (INV-LED-09).
+5. **Given** audit records and the monthly files of anchors, **When** they are older than the period,
+   **Then** the records go by their own date and a file goes only once every ledger that it could
+   still prove is gone (INV-LED-09).
+6. **Given** an epoch that is gone, **When** its last anchor is older than the period, **Then** the
+   verifier counts it as expired; **When** it is younger, **Then** it reports `epoch_missing`
+   (INV-LED-09).
+
 ### Edge Cases
 
 - The hash chain detects alteration only against an anchor held outside the database. The
@@ -170,7 +207,9 @@ two workers on one Run spend its owner's money twice and write two answers.
   (GAP-17, closed 2026-12-12).
 - An erased account removes its epochs, so the verifier reports the anchors of an erased
   epoch as `epoch_missing`; it cannot tell erasure from deletion, so the report is read next
-  to the erasure receipts.
+  to the erasure receipts. An epoch that went after its period is counted as expired instead. One
+  that a hold should have kept past its period counts as expired too when somebody deletes it, so an
+  operator compares the open holds with what is there.
 - Layered owner checks: reservation checks the run's owner and the root's owner; lineage reads
   check the owner before and after resolving the root. M-LED-02 and M-PI07-01 remove both layers.
 - Concurrency: the service documents its lock order (admission prefix user -> erasure receipt,
@@ -183,10 +222,17 @@ two workers on one Run spend its owner's money twice and write two answers.
   GAP-73 to GAP-75), and since then with every change: each writer beside the owner's cancel, another
   worker and itself, at each step of both (T009), which found two more (GAP-78).
 - Evidence retention holds pin a root run against purge (PI-12, owned by
-  [005](../005-run-execution/spec.md)).
-- (from dev at e0e16e4) An event's `evidence_expires_at` is a stamp: no job removes an expired event
-  (removing one would break its chain), so an event is kept until its account is erased. No route or
-  program of the product creates a retention hold (`create_retention_hold` has no caller).
+  [005](../005-run-execution/spec.md)). An open one also keeps what a deleted conversation left in
+  the Run (INV-RUN-24) and keeps the account from being erased. A hold's own expiry date is a
+  reminder: only a person releases one.
+- Taking one expired event out would break the chain of the others, so `evidence_expires_at` never
+  removes an event by itself: the ledger of a Run goes as a whole once the last of its dates is over.
+- Only the ledger says that a thread was a worker's. One that a killed engine left behind, and what
+  research left, therefore go before the ledger that names them.
+- Age decides and never a status: a Run that was never told that it had ended is as old as the others.
+- Billing evidence (usage attempts and settlements,
+  [007](../007-inference-accounting/spec.md)) names its Run by id only. It has another period and is
+  not touched here.
 - (from dev at e0e16e4) The budgets of a research tree (FR-020 of
   [009](../009-tool-integration/spec.md)) are counted from events of the latest attempt of the tree's
   first Run, appended under that Run's row lock before the work that they admit.
@@ -208,8 +254,8 @@ two workers on one Run spend its owner's money twice and write two answers.
   digest within the epoch. Invariant: INV-LED-05 (enforced; GAP-17 closed: anchors are FR-011,
   the verifier FR-012).
 - **FR-006** (evidence hygiene): Events MUST carry only allow-listed scalar details and opaque
-  evidence references (no URLs or signed tokens), normalised and retained by evidence class.
-  Invariant: INV-LED-06.
+  evidence references (no URLs or signed tokens), normalised, and the date from which their evidence
+  class lets them go. Invariant: INV-LED-06.
 - **FR-007** (delegation): A delegation MUST link an action of the parent run to a different
   child run under the same root and owner. Invariant: INV-LED-07.
 - **FR-008** (erasure fence): New execution MUST be refused for an owner under erasure.
@@ -221,19 +267,32 @@ two workers on one Run spend its owner's money twice and write two answers.
   resolved to its root. Invariant: PI-07.
 - **FR-011** (anchors): The product MUST publish, for every epoch that was active in a window,
   the number of events of its chain and the digest of the last one to a sink outside the
-  database (the log of the process, or a file that is appended and synced), at an interval an
-  operator can set. An anchor MUST hold an epoch id, a count, a digest and a time and nothing
-  about the work; a failed publication MUST leave its window open; an unknown sink MUST stop the
-  daemon. Invariant: INV-LED-05.
+  database (the log of the process, a file that is appended and synced, or a directory with a file a
+  month), at an interval an operator can set. An anchor MUST hold an epoch id, a count, a digest and
+  a time and nothing about the work; a failed publication MUST leave its window open; an unknown sink
+  MUST stop the daemon. The compose file of the platform MUST keep the anchors in a volume of their
+  own, since a container's log goes long before the evidence. Invariant: INV-LED-05.
 - **FR-012** (verifier): The product MUST ship a read-only verifier that recomputes every chain
   from the stored rows and names the event that was edited or removed, and that, given collected
   anchors, reports a chain rewritten consistently, a chain that lost its newest events and an
-  anchored epoch that is gone. The text that is hashed MUST NOT change between releases (a
-  known-answer proof pins it). Invariant: INV-LED-05.
+  anchored epoch that is gone before its period was over. The text that is hashed MUST NOT change
+  between releases (a known-answer proof pins it). Invariants: INV-LED-05, INV-LED-09.
 - **FR-013** (turns): Every transaction that writes to a Run's record MUST begin by asking the
   database for what is committed, MUST take its rows in one order (owner, thread, Run, attempt; a
   research worker's Run before its root's) and MUST decide what it writes once the Run's row is its
   own. Invariant: PI-22. `PUT /v1/runs/{run_id}/metadata` meets it since 2026-12-26 (GAP-166).
+- **FR-014** (the period): Evidence MUST go 365 days after it was made: the ledger of a root Run as a
+  whole with that of everything it delegated, once nothing in it is younger; a Run whose conversation
+  is gone, with its Actions, once the ledger has let go of it; an audit record by its own date; the
+  monthly files of anchors after the ledgers that they prove. The program that deletes MUST start with
+  the API image and look every hour, MUST be able to say what would go, and MUST NOT let one that
+  cannot go stop the others. The period is no setting.
+  Invariant: INV-LED-09.
+- **FR-015** (holds): An operator MUST be able to place a hold on a Run with the reference of a case
+  and a reason, to list the open ones and to release one, inside the API's container. An open hold MUST
+  keep the Run and everything it delegated from FR-014, from the emptying of deleted conversations
+  (FR-030 of [005](../005-run-execution/spec.md)) and from the erasure of the account.
+  Invariant: INV-LED-09.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -245,7 +304,8 @@ two workers on one Run spend its owner's money twice and write two answers.
 - **LedgerAnchor** (published, never stored): the head of one epoch's chain at one moment: epoch
   id, event count, last digest and time.
 - **RunDelegation** (aggregate root): parent epoch, child epoch, parent action, initiating actor.
-- **EvidenceRetentionHold**: pins a root run's evidence.
+- **EvidenceRetentionHold** (aggregate root): keeps a root run's evidence past its period, for a named
+  case, until a person releases it.
 
 Full model: [data-model.md](data-model.md).
 
@@ -253,11 +313,11 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 11 invariants of this context (8 aggregate, 3 process) are proved by at least one test
-  (43 test functions, some of them on a MySQL server); checked by `test_registry.py`.
-- **SC-002**: All 78 required ledger mutants are killed; checked by
+- **SC-001**: All 12 invariants of this context (9 aggregate, 3 process) are proved by at least one test
+  (63 test functions, some of them on a MySQL server); checked by `test_registry.py`.
+- **SC-002**: All 117 required ledger mutants are killed; checked by
   `python mutation/run_kill_list.py --context ledger`, and with `--mysql`
-  for M-PI22-33 to M-PI22-37 and M-PI22-60.
+  for M-PI22-33 to M-PI22-37, M-PI22-60 and M-LED-74.
 - **SC-003**: GAP-17 is closed (2026-12-12): the latest digest of each epoch is anchored
   outside the database and a verifier ships with the product; proved by the ten anchor and
   verifier test functions and guarded by M-LED-14 to M-LED-36.
@@ -265,6 +325,10 @@ Full model: [data-model.md](data-model.md).
   MySQL server no cancel fails because the Run is busy, no writer decides from what it read before it
   waited, and no Run fails because another one began; proved by the 13 test functions of
   `test_run_record_locks.py` and 5 of `test_mysql_meetings.py`, and guarded by M-PI22-01 to M-PI22-37.
+- **SC-005**: GAP-261 is closed (2026-12-31): nothing of a Run's evidence is older than 365 days and the hour
+  until the next pass, unless a person holds it, and every shipped stack keeps the anchors as long; proved by
+  `test_evidence_retention.py`, `test_log_retention.py` and `test_mysql_meetings.py`, and guarded by M-LED-37 to
+  M-LED-77.
 
 ## Assumptions
 

@@ -11,17 +11,17 @@ Aggregates: Run.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 23 | 0 | 0 | 23 |
+| aggregate | 24 | 0 | 0 | 24 |
 | process | 4 | 1 | 0 | 5 |
-| **all** | 27 | 1 | 0 | 28 |
+| **all** | 28 | 1 | 0 | 29 |
 
-144 test functions prove them, 1 open gap touches them (28 closed) and 320 mutants are required to be killed.
+159 test functions prove them, 1 open gap touches them (29 closed) and 345 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_agent_harness.py test_coding_agent.py test_coding_condensation.py test_coding_model_calls.py test_coding_reply_ends.py test_inference_accounting.py test_managed_hold.py test_mysql_meetings.py test_mysql_run_claim.py test_process_start.py test_prompt_cache.py test_run_completion.py test_run_execution.py test_run_record_locks.py test_runs.py test_sandbox.py test_sdk.py test_tool_history.py test_tooling.py
+python -m pytest test_agent_harness.py test_coding_agent.py test_coding_condensation.py test_coding_model_calls.py test_coding_reply_ends.py test_evidence_retention.py test_inference_accounting.py test_managed_hold.py test_mysql_meetings.py test_mysql_run_claim.py test_process_start.py test_prompt_cache.py test_run_completion.py test_run_execution.py test_run_record_locks.py test_runs.py test_sandbox.py test_sdk.py test_tool_history.py test_tooling.py
 python mutation/run_kill_list.py --context runs
 python -m pytest test_registry.py
 ```
@@ -162,9 +162,9 @@ Run admission takes the account quarantine fence before any other check (lock or
 
 Retention purge never deletes a run that owns or roots an execution epoch, is the origin of an execution event, is under an evidence retention hold or parents a delegation.
 
-- Code: `apps/core/src/api/entities_api/daemons/purge_expired_runs.py::_batch_delete_runs`
-- Tests: `test_runs.py`: `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations`
-- Mutants: M-PI12-01 to M-PI12-05
+- Code: `apps/core/src/api/entities_api/daemons/purge_expired_runs.py::_batch_delete_runs`, `apps/core/src/api/entities_api/services/evidence_retention.py::_unreferenced`
+- Tests: `test_evidence_retention.py`: `test_a_hold_keeps_a_run_whose_conversation_and_ledger_are_gone`, `test_a_run_goes_a_year_after_it_once_its_conversation_is_gone`, `test_a_run_whose_ledger_is_kept_is_kept_with_it`; `test_runs.py`: `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations`
+- Mutants: M-LED-51, M-LED-52, M-PI12-01 to M-PI12-05
 
 ### PI-13: process across runs, conversation, enforced
 
@@ -231,10 +231,10 @@ A tool call that Core runs itself (an MCP server's) is never the client's to ans
 
 ### INV-RUN-19: aggregate Run, enforced
 
-What deep research made for itself goes once it has ended: the thread of a research worker and the temporary Assistants of a supervisor and a worker, once every Run of them and of their research trees has ended some time ago, also where the Run ended away from its engine, and unless an evidence retention hold names the tree or the owner used the thread. A temporary actor is retired in the ledger before its Assistant goes. The Runs, their Actions and the ledger stay.
+What deep research made for itself goes once it has ended: the thread of a research worker and the temporary Assistants of a supervisor and a worker, once every Run of them and of their research trees has ended some time ago, also where the Run ended away from its engine, and unless an evidence retention hold names the tree or the owner used the thread. A temporary actor is retired in the ledger before its Assistant goes. The Runs, their Actions and the ledger stay: what the Runs hold goes with the conversation (INV-RUN-24), and the ledger after a year (INV-LED-09).
 
 - Code: `apps/core/src/api/entities_api/services/research_cleanup.py::remove_research_leftovers`, `apps/core/src/api/entities_api/services/research_cleanup.py::_needed`, `apps/core/src/api/entities_api/services/research_cleanup.py::_worker_thread_owner`, `apps/core/src/api/entities_api/services/research_cleanup.py::_assistant_owner`, `apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_research_leftovers`
-- Tests: `test_run_execution.py`: `test_the_temporary_assistants_and_worker_threads_of_ended_research_go`, `test_the_thread_purge_removes_what_research_left`, `test_what_research_still_needs_stays`
+- Tests: `test_evidence_retention.py`: `test_the_thread_of_a_killed_worker_goes_before_the_ledger_that_names_it`, `test_what_a_hold_kept_of_research_goes_before_the_ledger_too`; `test_run_execution.py`: `test_the_temporary_assistants_and_worker_threads_of_ended_research_go`, `test_the_thread_purge_removes_what_research_left`, `test_what_research_still_needs_stays`
 - Mutants: M-RUN19-01 to M-RUN19-06
 
 ### INV-RUN-20: aggregate Run, enforced
@@ -271,6 +271,15 @@ A call of the client's own function keeps the answer that its thread got first. 
 - Tests: `test_mysql_meetings.py`: `test_the_end_of_a_call_meets_a_second_claim`, `test_two_answers_to_one_call_meet`; `test_run_execution.py`: `test_a_call_keeps_its_first_answer`, `test_a_call_of_another_thread_is_no_call_of_this_one`, `test_a_call_that_nobody_answered_is_still_its_clients`, `test_a_completed_call_is_begun_again_by_nobody`, `test_each_call_has_an_answer_of_its_own`, `test_the_record_of_an_answered_call_keeps_its_end`, `test_what_the_engine_writes_is_not_a_clients`; `test_sdk.py`: `test_a_second_program_does_not_run_an_answered_call`, `test_an_answered_call_does_not_stand_before_the_next`
 - Closed gaps: GAP-257 (medium)
 - Mutants: M-RUN23-01 to M-RUN23-22
+
+### INV-RUN-24: aggregate Run, enforced
+
+A deleted conversation leaves nothing of itself in the records of its Runs. When its owner deletes a thread, the Runs of it and those of the research workers and explorers that worked for them lose their instructions, metadata, tool definitions and errors, and their Actions what each tool was asked and what it answered. What stays is that the Run took place: ids, model, status, times, counts and the names of the tools that were called. A Run that is still at work is emptied once it has ended, or a day after its last sign of life, by an hourly pass that finds the Runs of every conversation that is gone, however it went. The thread of a worker or an explorer that a killed engine left behind goes too. Their Runs keep what they hold while the conversation that they worked for is there, and an open evidence hold keeps all of it. The Run's metadata says when it was emptied, and no client writes that.
+
+- Code: `apps/core/src/api/entities_api/services/conversation_cleanup.py::forget_conversation`, `apps/core/src/api/entities_api/services/conversation_cleanup.py::forget_deleted_conversations`, `apps/core/src/api/entities_api/services/conversation_cleanup.py::_forget`, `apps/core/src/api/entities_api/services/conversation_cleanup.py::_empty`, `apps/core/src/api/entities_api/services/threads_service.py::delete_thread`, `apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata`, `apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_deleted_conversations`
+- Tests: `test_evidence_retention.py`: `test_a_deleted_conversation_leaves_its_runs_without_its_content`, `test_a_hold_keeps_what_a_deleted_conversation_left`, `test_a_run_that_cannot_be_emptied_now_stops_nothing`, `test_a_run_that_never_told_its_end_is_emptied_a_day_after_its_last_sign`, `test_a_workers_run_keeps_its_content_while_the_conversation_is_there`, `test_no_client_says_that_its_conversation_is_gone`, `test_the_hourly_pass_empties_what_was_still_at_work`, `test_the_mark_of_another_owners_run_decides_nothing`, `test_the_thread_that_a_killed_worker_left_goes_with_the_conversation`; `test_mysql_meetings.py`: `test_a_deletion_meets_what_goes_on_its_own`
+- Closed gaps: GAP-260 (medium)
+- Mutants: M-RUN24-01 to M-RUN24-20, M-RUN24-22 to M-RUN24-24
 
 ## Process invariants owned by other contexts
 
@@ -331,6 +340,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-244 | medium | INV-RUN-22 | A reply that was a JSON object was taken for a tool call and lost, and its Run failed | Closed 2026-12-29: both normalisers stop before a brace that opens a reply, and one reader holds the block until its closing brace. An object with a name and arguments stays a call, as does a block with both keys that cannot be read; anything else is the reply. The block goes on before it is whole where the matter is settled: at once where no string begins behind its brace, and after 2,000 characters where it has no `arguments` (the reply) or began as a call does (the call, piece by piece as before). | `test_run_completion.py::test_a_reply_that_opens_with_a_brace_is_saved_as_written_and_completes_its_run`, `test_run_completion.py::test_a_call_written_bare_is_handed_to_the_tool`, `test_run_completion.py::test_a_call_that_was_meant_does_not_pass_for_the_reply`, `test_run_completion.py::test_a_long_answer_in_json_reaches_its_reader_before_it_is_whole`, `test_run_completion.py::test_the_local_models_route_hands_a_brace_back_as_the_reply` |
 | GAP-251 | low | INV-RUN-11 | The sandbox's log named a file whose upload failed | Closed 2026-12-30: the line has the session and the class of the failure. The reader of the stream still learns which file is missing (INV-SBX-13). | `test_sandbox.py::test_a_shell_names_every_file_that_it_does_not_return` |
 | GAP-257 | medium | INV-RUN-23, INV-SDK-04 | A second answer to one tool call was taken, and an answered call could be run again | Closed 2026-12-30: another answer, and a write that would take a call's end back, get 409; the same ones again change nothing. An answer is stored with both names of its call. The SDK repeats an answer once where Core did not confirm it, hands in nothing else where it does not again, keeps it for the program's next try, and goes on where only the end could not be recorded. | `test_run_execution.py::test_a_call_keeps_its_first_answer`, `test_run_execution.py::test_each_call_has_an_answer_of_its_own`, `test_run_execution.py::test_the_record_of_an_answered_call_keeps_its_end`, `test_run_execution.py::test_a_completed_call_is_begun_again_by_nobody`, `test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer`, `test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model`, `test_mysql_meetings.py::test_two_answers_to_one_call_meet`, `test_mysql_meetings.py::test_the_end_of_a_call_meets_a_second_claim` |
+| GAP-260 | medium | INV-RUN-24 | A deleted conversation left its content in the records of its Runs | Closed 2026-12-31: the deletion of a thread empties its Runs that have ended and those that worked for them; an hourly pass finds the others, and those of the time before. What a Run was stays: ids, model, status, times, counts and the names of the tools. An open evidence hold keeps all of it. | `test_evidence_retention.py::test_a_deleted_conversation_leaves_its_runs_without_its_content`, `test_evidence_retention.py::test_a_workers_run_keeps_its_content_while_the_conversation_is_there`, `test_evidence_retention.py::test_the_thread_that_a_killed_worker_left_goes_with_the_conversation`, `test_evidence_retention.py::test_the_hourly_pass_empties_what_was_still_at_work`, `test_evidence_retention.py::test_a_run_that_never_told_its_end_is_emptied_a_day_after_its_last_sign`, `test_evidence_retention.py::test_a_hold_keeps_what_a_deleted_conversation_left` |
 
 ## Required mutants
 
@@ -560,6 +570,31 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI13-44 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py` | The vLLM worker saves the thoughts of a turn that said nothing as the agent's message. | `test_only_a_whole_reply_ends_a_coding_run[vllm]` |
 | M-PI13-45 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py` | The vLLM worker completes the Run at the end of such a turn, and the engine's next try finds it ended. | `test_only_a_whole_reply_ends_a_coding_run[vllm]` |
 | M-PI13-46 | PI-13 | `apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py` | The vLLM worker tells the client that the Run is complete at the end of such a turn. | `test_only_a_whole_reply_ends_a_coding_run[vllm]` |
+| M-LED-51 | PI-12 | `apps/core/src/api/entities_api/services/evidence_retention.py` | A Run goes under the hold that names it. | `test_a_hold_keeps_a_run_whose_conversation_and_ledger_are_gone[the run itself]` |
+| M-LED-52 | PI-12 | `apps/core/src/api/entities_api/services/evidence_retention.py` | The purge asks the database to delete a Run that evidence still names. | `test_a_run_whose_ledger_is_kept_is_kept_with_it` |
+| M-RUN24-01 | INV-RUN-24 | `apps/core/src/api/entities_api/services/threads_service.py` | What the owner deleted is still in the records of its Runs when the answer comes. | `test_a_deleted_conversation_leaves_its_runs_without_its_content` |
+| M-RUN24-02 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | The model's reasons for its calls stay, and they quote the conversation. | `test_a_deleted_conversation_leaves_its_runs_without_its_content` |
+| M-RUN24-03 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | The owner's own function definitions stay. | `test_a_deleted_conversation_leaves_its_runs_without_its_content` |
+| M-RUN24-04 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | What the owner wrote into the Run's metadata stays. | `test_a_deleted_conversation_leaves_its_runs_without_its_content` |
+| M-RUN24-05 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | A provider's error, which may quote the message that it refused, stays. | `test_a_deleted_conversation_leaves_its_runs_without_its_content` |
+| M-RUN24-06 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | The instructions of the conversation stay. | `test_a_deleted_conversation_leaves_its_runs_without_its_content` |
+| M-RUN24-07 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | What a research worker searched and found for the conversation stays. | `test_a_deleted_conversation_leaves_its_runs_without_its_content` |
+| M-RUN24-08 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | What a worker did is taken from a conversation that its owner still has. | `test_a_workers_run_keeps_its_content_while_the_conversation_is_there` |
+| M-RUN24-09 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | Whether a conversation is gone is read off another owner's. | `test_the_mark_of_another_owners_run_decides_nothing` |
+| M-RUN24-10 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | A Run is emptied under the engine that works on it, which writes its last words after that. | `test_the_hourly_pass_empties_what_was_still_at_work` |
+| M-RUN24-11 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | An agent that works for more than a day loses its Run while it works. | `test_a_run_that_never_told_its_end_is_emptied_a_day_after_its_last_sign[attempt]` |
+| M-RUN24-12 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | A Run that an engine still renews counts as silent. | `test_a_run_that_never_told_its_end_is_emptied_a_day_after_its_last_sign[claim]` |
+| M-RUN24-13 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | A Run whose engine was killed keeps what it holds for good. | `test_a_run_that_never_told_its_end_is_emptied_a_day_after_its_last_sign[created_at]` |
+| M-RUN24-14 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | An owner under investigation deletes the conversation and what the Runs hold of it. | `test_a_hold_keeps_what_a_deleted_conversation_left` |
+| M-RUN24-15 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | One Run that cannot be emptied keeps the content of all behind it. | `test_a_run_that_cannot_be_emptied_now_stops_nothing` |
+| M-RUN24-16 | INV-RUN-24 | `apps/core/src/api/entities_api/services/threads_service.py` | The owner is told that the deletion failed after the conversation is gone. | `test_a_run_that_cannot_be_emptied_now_stops_nothing` |
+| M-RUN24-17 | INV-RUN-24 | `apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py` | A Run that was at work when its conversation went keeps what it holds for good. | `test_the_hourly_pass_empties_what_was_still_at_work` |
+| M-RUN24-18 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | The Run of a worker whose own thread was left behind is never looked at. | `test_a_run_that_cannot_be_emptied_now_stops_nothing` |
+| M-RUN24-19 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | The questions and reports of a killed explorer outlive the conversation that asked. | `test_the_thread_that_a_killed_worker_left_goes_with_the_conversation[an explorer-True]` |
+| M-RUN24-20 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | A thread that the owner went on with goes with another conversation. | `test_the_thread_that_a_killed_worker_left_goes_with_the_conversation[the owner went on-False]` |
+| M-RUN24-22 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | The operator's trial run empties the Runs. | `test_the_hourly_pass_empties_what_was_still_at_work` |
+| M-RUN24-23 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | A mark that its client wrote takes one conversation of an owner with another. | `test_the_thread_that_a_killed_worker_left_goes_with_the_conversation[a mark of a client's-False]` |
+| M-RUN24-24 | INV-RUN-24 | `apps/core/src/api/entities_api/services/conversation_cleanup.py` | What a killed research worker found outlives the conversation that asked. | `test_the_thread_that_a_killed_worker_left_goes_with_the_conversation[a research worker-True]` |
 | M-RUN-43 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | The refusal that the engine met is stored as the failure of a Run that its owner cancelled. | `test_a_cancel_that_the_engine_meets_at_its_own_write_is_no_failure_of_the_run`, `test_a_failure_that_waited_for_the_cancel_is_not_written` |
 | M-RUN-44 | INV-RUN-04 | `apps/core/src/api/entities_api/services/runs_service.py` | The write does not wait for the cancel that is under way, so it finds the Run at work and leaves the text of a failure in the cancelled Run. | `test_a_failure_that_waited_for_the_cancel_is_not_written` |
 | M-RUN13-01 | INV-RUN-13 | `apps/core/src/api/entities_api/services/run_claim.py` | No claim is checked, so two requests for one Run call the model twice. | `test_a_second_request_for_a_run_is_refused_before_it_calls_a_model` |

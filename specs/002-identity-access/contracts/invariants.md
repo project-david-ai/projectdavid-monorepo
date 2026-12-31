@@ -11,11 +11,11 @@ Aggregates: User, ApiKey, AccountErasure.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 16 | 1 | 0 | 17 |
+| aggregate | 17 | 1 | 0 | 18 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 18 | 1 | 0 | 19 |
+| **all** | 19 | 1 | 0 | 20 |
 
-74 test functions prove them, 1 open gap touches them (11 closed) and 103 mutants are required to be killed.
+78 test functions prove them, 1 open gap touches them (12 closed) and 117 mutants are required to be killed.
 
 ## Verify
 
@@ -168,6 +168,15 @@ No flow that takes an external identity, a verified email address included, retu
 - Closed gaps: GAP-158 (medium)
 - Mutants: M-IAM15-01
 
+### INV-IAM-18: aggregate User, enforced
+
+An administrator, and nobody else, closes the access of an account: every key that its owner holds stops working and its Runs that have not ended are cancelled, while nothing that it owns changes and the protected key of its Portal, which reads what the account still owes, goes on. The answer names the keys, and opening the account makes exactly those that the administrator names among its owner's work again. The account of an administrator is not closed, and one that is being deleted is neither closed nor opened.
+
+- Code: `apps/core/src/api/entities_api/services/account_access.py::suspend`, `apps/core/src/api/entities_api/services/account_access.py::reopen`, `apps/core/src/api/entities_api/services/account_access.py::look`, `apps/core/src/api/entities_api/services/account_erasure.py::cancel_runs`, `apps/core/src/api/entities_api/routers/admin_router.py::_administrator`
+- Tests: `test_iam.py`: `test_an_account_that_is_deleted_or_unknown_is_told_from_one_that_exists`, `test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back`, `test_only_an_administrator_closes_and_opens_and_never_an_administrators_account`
+- Closed gaps: GAP-263 (medium)
+- Mutants: M-IAM-95 to M-IAM-108
+
 ### INV-IAM-16: aggregate AccountErasure, enforced
 
 After an erasure nobody can read, or send to a model, what only the erased account wrote. Its messages, the replies and tool outputs of its Runs, the metadata and tool resources of its threads and its assistants, shared or not, are removed. A thread that another account takes part in, wrote in or ran on is kept with the other accounts' messages, managed by nobody (INV-CNV-01), and the retention purge takes it a stated time after the erasure, not after the thread was made. No history of a thread that it took from is kept in Redis.
@@ -182,7 +191,7 @@ After an erasure nobody can read, or send to a model, what only the erased accou
 Account erasure starts with a durable quarantine: one idempotent transaction writes the pending receipt and revokes every key (protected ones included) without deleting data, after which authentication, run admission, ledger admission and accounting all refuse new work for that account while other tenants are unaffected.
 
 - Code: `apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure`, `apps/core/src/api/entities_api/dependencies.py::get_api_key`
-- Tests: `test_iam.py`: `test_erasure_first_quarantines_the_account_and_fences_every_admission_path`; `test_mysql_meetings.py`: `test_a_deletion_begins_while_an_application_asks_for_the_account`, `test_a_deletion_begins_while_its_owner_works`, `test_a_deletion_meets_the_revocation_of_a_provider_key`, `test_a_deletion_that_was_asked_for_twice_begins`, `test_the_deletions_of_two_accounts_begin`, `test_two_deletions_meet`
+- Tests: `test_iam.py`: `test_erasure_first_quarantines_the_account_and_fences_every_admission_path`; `test_mysql_meetings.py`: `test_a_deletion_begins_while_an_application_asks_for_the_account`, `test_a_deletion_begins_while_its_owner_works`, `test_a_deletion_meets_the_revocation_of_a_provider_key`, `test_a_deletion_meets_what_goes_on_its_own`, `test_a_deletion_that_was_asked_for_twice_begins`, `test_the_deletions_of_two_accounts_begin`, `test_two_deletions_meet`
 - Closed gaps: GAP-78 (medium)
 - Mutants: M-PI02-01 to M-PI02-04
 
@@ -233,6 +242,7 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 | GAP-159 | high | INV-IAM-16 | Erasure leaves what only the erased account wrote in what it had shared | Closed 2026-12-26 (spec 002 T025, owner's decision under principles I and II): as the remediation says; a kept thread's metadata holds the time of the erasure (erasure_orphaned_at), from which the purge counts. | `test_erasure_content.py::test_a_kept_thread_holds_nothing_that_only_the_erased_account_wrote`, `test_erasure_content.py::test_the_tool_outputs_of_an_erased_accounts_runs_leave_another_accounts_thread`, `test_erasure_content.py::test_the_tool_outputs_that_core_writes_record_their_run`, `test_erasure_content.py::test_a_kept_thread_is_purged_a_stated_time_after_the_erasure`, `test_erasure_content.py::test_the_purge_passes_over_batches_of_threads_that_are_not_due`, `test_prompt_cache.py::test_a_tool_message_of_a_chat_records_its_run`, `test_prompt_cache.py::test_an_erasure_fences_the_histories_that_it_takes_from` |
 | GAP-158 | medium | INV-IAM-15 | Provisioning gave the key of an administrator to whoever named the email address | Closed 2026-12-26 (spec 002 T027): a match on an administrator answers 409 and nothing is written. | `test_iam.py::test_provisioning_never_gives_the_credential_of_an_administrator` |
 | GAP-157 | medium | INV-IAM-04 | Assistant, thread, message and scratchpad writes took no erasure fence | Closed 2026-12-26 (spec 002 T026): each request writer calls fence_write (READ COMMITTED, the user rows of the caller and the named users locked in one order, then the receipt); a scratchpad note, which Redis holds, is checked before and after its write. The engine's own write of a reply ends admitted work and takes none. | `test_iam.py::test_no_write_of_an_account_under_erasure_is_admitted`, `test_iam.py::test_an_account_under_erasure_is_not_named_by_another_accounts_write`, `test_iam.py::test_nothing_stays_that_is_written_to_a_scratchpad_of_an_account_under_erasure` |
+| GAP-263 | medium | INV-IAM-18 | Nothing stopped the access of one account but its erasure | Closed 2026-12-31: an administrator closes the access of an account, which turns off the keys that its owner holds and cancels its Runs, and opens it with the keys that closing had named. Nothing that the account owns changes. An administrator's account and one under erasure are refused. | `test_iam.py::test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back`, `test_iam.py::test_only_an_administrator_closes_and_opens_and_never_an_administrators_account`, `test_iam.py::test_an_account_that_is_deleted_or_unknown_is_told_from_one_that_exists` |
 
 ## Required mutants
 
@@ -343,3 +353,17 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-PI02-03 | PI-02 | `apps/core/src/api/entities_api/services/account_erasure.py` | Two accounts whose deletion begins at the same moment lock the gap where the other's receipt goes, and MySQL ends one of the two. | `test_the_deletions_of_two_accounts_begin` |
 | M-PI02-04 | PI-02 | `apps/core/src/api/entities_api/services/api_key_service.py` | The revocation of a key takes the key and then its owner, the deletion of the account the other way round, and MySQL ends one of them. | `test_a_deletion_begins_while_its_owner_works[a key is revoked]` |
 | M-PI18-08 | PI-18 | `apps/core/src/api/entities_api/services/inference_usage_service.py` | The end of a call takes its record and then the owner, the deletion that waits for it the other way round, and MySQL ends one of them. | `test_a_deletion_meets_the_end_of_a_model_call[ends]` |
+| M-IAM-95 | INV-IAM-18 | `apps/core/src/api/entities_api/services/account_access.py` | The Portal's own key is turned off as well, so it cannot read what a suspended account owes and its credit stays on hold. | `test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back` |
+| M-IAM-96 | INV-IAM-18 | `apps/core/src/api/entities_api/services/account_access.py` | A key that its owner had revoked is named among those that closing turned off, and works again once the account is opened. | `test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back` |
+| M-IAM-97 | INV-IAM-18 | `apps/core/src/api/entities_api/services/account_access.py` | The account is called closed and every key of it still works. | `test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back` |
+| M-IAM-98 | INV-IAM-18 | `apps/core/src/api/entities_api/services/account_access.py` | What a suspended account had started goes on working and spending. | `test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back` |
+| M-IAM-99 | INV-IAM-18 | `apps/core/src/api/entities_api/services/account_access.py` | Closing one account turns off the keys of all others, and opening it turns on those that somebody else had revoked. | `test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back` |
+| M-IAM-100 | INV-IAM-18 | `apps/core/src/api/entities_api/services/account_access.py` | Opening an account turns on the keys that its owner had revoked. | `test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back` |
+| M-IAM-101 | INV-IAM-18 | `apps/core/src/api/entities_api/services/account_access.py` | The answer names a key of another account as opened. | `test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back` |
+| M-IAM-102 | INV-IAM-18 | `apps/core/src/api/entities_api/services/account_access.py` | Closing an administrator's account turns off the key that the platform's own services work with. | `test_only_an_administrator_closes_and_opens_and_never_an_administrators_account` |
+| M-IAM-103 | INV-IAM-18 | `apps/core/src/api/entities_api/services/account_access.py` | Opening an account gives back the keys of one that is being deleted. | `test_an_account_that_is_deleted_or_unknown_is_told_from_one_that_exists` |
+| M-IAM-104 | INV-IAM-18 | `apps/core/src/api/entities_api/services/account_access.py` | An account that was deleted looks like one that Core never had, so a restored Portal keeps it. | `test_an_account_that_is_deleted_or_unknown_is_told_from_one_that_exists` |
+| M-IAM-105 | INV-IAM-18 | `apps/core/src/api/entities_api/services/account_access.py` | An account that Core does not have is told to be there. | `test_an_account_that_is_deleted_or_unknown_is_told_from_one_that_exists` |
+| M-IAM-106 | INV-IAM-18 | `apps/core/src/api/entities_api/services/account_access.py` | The review of unused accounts reads when an account was made, not when it was last used. | `test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back`, `test_an_account_that_is_deleted_or_unknown_is_told_from_one_that_exists` |
+| M-IAM-107 | INV-IAM-18 | `apps/core/src/api/entities_api/routers/admin_router.py` | Any customer can close the account of another. | `test_only_an_administrator_closes_and_opens_and_never_an_administrators_account` |
+| M-IAM-108 | INV-IAM-18 | `apps/core/src/api/entities_api/services/account_erasure.py` | The Runs that were to stop go on, and the others are cancelled. | `test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back` |

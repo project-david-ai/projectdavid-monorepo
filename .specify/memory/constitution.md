@@ -1,4 +1,26 @@
 <!--
+Sync Impact Report (8.6.0)
+- Version change: 8.5.0 -> 8.6.0 (MINOR: principles II, IV and V and the workflow section gain a requirement each;
+  nothing is weakened or removed). It takes effect when the pull request that carries it merges.
+- Why: on 2026-12-30 the maintainer asked for rules on how long information is kept, on what a deletion reaches and on
+  how the access of one account is stopped. No principle judged any of it, and reading the code for it found five gaps
+  (GAP-260 to GAP-264).
+- Principles modified: II (a deletion reaches every record of what was deleted, and holds when a backup is restored),
+  IV (evidence goes by itself and as a whole once its period is over, never while a person holds it, and what proves it
+  lasts as long), V (all access of one account can be stopped and given back without a loss).
+- Section modified: Development workflow and repository boundaries (a release limits how long the logs of its host last,
+  and a shipped stack how long it keeps a trace).
+- Invariants: INV-RUN-24, INV-LED-09, INV-IAM-18, INV-ARC-14 and INV-ARC-15 are new; INV-RUN-19, INV-LED-05 and
+  INV-LED-06 are restated.
+- Sections unchanged: the other principles; Domain model and invariant catalogue; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
+  this file).
+- Dependent documents: the specs, plans, data models, contracts and tasks of 002, 005 and 006, a line each in 003, 008
+  and 015, the spec, plan, data model, quickstart, tasks and gap report of 001, and two guides for operators in
+  `apps/core/docs` (`restoring-a-backup.md`, `execution-ledger-anchors.md`).
+-->
+
+<!--
 Sync Impact Report (8.5.0)
 - Version change: 8.4.0 -> 8.5.0 (MINOR: principles III and V and the workflow section gain a requirement each;
   nothing is weakened or removed). It takes effect when the pull request that carries it merges.
@@ -863,14 +885,17 @@ dropped it; a place that cannot be asked has confirmed nothing. An erasure that 
 complete once the account's own work has ended: it never waits for another account's work, and
 refusing to erase is no end state. Deletion removes what the account owns and wrote, in every
 context; what must be kept (the evidence of billed work, what another owner's work needs) holds
-nothing that only the erased account wrote, and nobody can manage it. Ending such work is not new work,
+nothing that only the erased account wrote, and nobody can manage it. The same holds for less than an
+account: a conversation that its owner deletes is gone from every record of what was said in it, those of
+its Runs included. A deletion holds when a backup of the database is restored: it was noted outside the
+database, without content, and is repeated before anybody is let in. Ending such work is not new work,
 so its end MUST stay recordable while erasure is pending; only proof that the work cannot
 continue, never its age, may close it in its place. Rationale: erasure must not race with new
 work, a failed erasure must leave enough state to finish it, and the evidence of work already
 done (the usage that is billed) must not be lost to the deletion.
 Invariants: INV-IAM-04, INV-IAM-05, INV-IAM-13, INV-IAM-16, INV-IAM-17, INV-LED-08, INV-KNW-06,
 INV-KNW-07, INV-KNW-14, INV-KNW-17, INV-TRN-07, INV-AUT-21, INV-SBX-12, INV-COD-34, INV-COD-59,
-INV-WLD-05, INV-RUN-19, PI-01 to 03, PI-18.
+INV-WLD-05, INV-RUN-19, INV-RUN-24, INV-ARC-14, PI-01 to 03, PI-18.
 
 ### III. Aggregates own their invariants
 
@@ -895,7 +920,9 @@ identity snapshot and an attempt's identity are immutable; events form a per-epo
 evidence references are opaque; usage counts are never self-contradictory and never invented;
 dispatch happens at most once per attempt; recovery needs explicit proof of inactivity;
 reconciliation repairs only what is already terminal; retention purge never deletes a run that
-anchors evidence, a hold or a delegation. Work that holds money, an inference call, a metered tool
+anchors evidence, a hold or a delegation. Evidence goes by itself once its period of 365 days is over: as a
+whole, by its age alone, and never while a person holds it for a case. What proves that nobody changed it
+lasts as long as it does. Work that holds money, an inference call, a metered tool
 call or a coding session whose time is billed, is admitted before it runs and ends with one recorded
 outcome, and its hold is settled or released whatever ends the work; what a process that died left
 open is finished from the record by a later pass, on proof that the work can no longer continue and
@@ -903,7 +930,7 @@ never because of its age. What is billed for such work is never more than its ho
 (principle X) are evidence of the same standard: written by the transaction that makes the step,
 naming identities and never content, and recomputable from the rows. Rationale: billing, audits
 and incident reviews depend on this record being both complete and honest.
-Invariants: INV-LED-05, INV-LED-06, INV-INF-01, INV-INF-03, INV-INF-09, INV-INF-14 to 17, INV-INF-23,
+Invariants: INV-LED-05, INV-LED-06, INV-LED-09, INV-INF-01, INV-INF-03, INV-INF-09, INV-INF-14 to 17, INV-INF-23,
 INV-INF-26, INV-INF-28, INV-TOL-08, INV-TOL-09, INV-KNW-16, INV-KNW-19, INV-KNW-20, INV-HRN-03,
 INV-HRN-04, INV-COD-56 to 58, PI-04, PI-05, PI-12.
 
@@ -919,7 +946,8 @@ or other tenants' identifiers. A signed link is a bearer secret, and its signatu
 logs and traces. Nothing that a tenant or a model wrote is run by a browser on the platform's
 origin. An image that the repository builds accepts no login or key that its operator did not
 configure. Access that is taken away is recorded in the transaction that takes it away, and whatever
-holds it is told again until it confirms that it dropped it. The keys that protect what is stored can be
+holds it is told again until it confirms that it dropped it. All access of one account can be stopped in
+one act of an administrator's, which ends its work, deletes nothing, and can be undone without a loss. The keys that protect what is stored can be
 replaced without losing any of it. What a Run says, runs or searches for is in no log line, at any level
 that an operator can choose. The SDK leaves its log to the program that uses it: it prints nothing, chooses
 neither the level nor the place of its lines, and quotes nobody in a line of ordinary work. Where a deployment gives its services identities of a cloud, a container gets
@@ -928,7 +956,7 @@ cloud's metadata service. An owner lets the platform into their own account of a
 the platform is given for that owner alone, that only reads, for minutes at a time and until they take
 it back; no key of that account is kept. Rationale: a leak through a log line, an error message or a default
 secret is still a leak, and so is a secret that outlives the decision to withdraw it.
-Invariants: INV-IAM-01, INV-IAM-03, INV-IAM-10, INV-IAM-12, INV-INF-04, INV-INF-06, INV-INF-07,
+Invariants: INV-IAM-01, INV-IAM-03, INV-IAM-10, INV-IAM-12, INV-IAM-18, INV-INF-04, INV-INF-06, INV-INF-07,
 INV-INF-10, INV-INF-27, INV-INF-29 to 31, INV-KNW-08 to 10, INV-KNW-18, INV-RUN-11, INV-RUN-17,
 INV-TOL-06, INV-TOL-14, INV-TOL-18, INV-TOL-19, INV-ARC-03, INV-ARC-06, INV-ARC-10, INV-ARC-12,
 INV-DST-01 to 03, INV-SDK-01, INV-SDK-05, INV-AUT-07, INV-AUT-18, INV-COD-23, INV-COD-29, INV-COD-30, INV-COD-59,
@@ -1183,7 +1211,9 @@ INV-SBX-16, INV-SBX-19, INV-SBX-20, INV-COD-06, INV-COD-33, INV-COD-45, INV-GWY-
 - A release learns from the new image which migration it expects before anything changes, so an image names
   it without a setting, a database or a network (INV-ARC-11). A release stands only where the API that it has
   started sends its security headers (INV-ARC-10). Where a deployment uses workload identities, a
-  release stands only when the host's own checks pass (INV-WLD-06).
+  release stands only when the host's own checks pass (INV-WLD-06). Once it stands, it limits how long the
+  logs of its host last, and every stack that the repository ships limits how long it keeps a trace: a log
+  names people, so it does not stay for good (INV-ARC-15).
 - An upgrade of the web framework keeps what Core does for its callers, whatever the new version does by
   itself, and Core's package asks for the versions that its images install (INV-ARC-09).
 - What the platform package generates for an operator works without a change: every address in it is one that
@@ -1206,4 +1236,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 8.5.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-30
+**Version**: 8.6.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-31

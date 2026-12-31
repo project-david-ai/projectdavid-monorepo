@@ -75,7 +75,9 @@ called and the lines of libraries (GAP-251, T098). It also asked what happens wh
 nothing in Core kept the first one's answer apart: INV-RUN-23 does now, and GAP-257 records the defect and its closure
 (T099). The same day calls to both Kimi models settled what the reading of 2026-12-26 had left open: a run's requests
 to Kimi had its host keep the instructions alone. They name no cache point now, INV-RUN-08 is restated and GAP-175
-closed (T100).
+closed (T100). On 2026-12-31 the code was read for what a deletion reaches: a deleted conversation left
+much of itself in its runs. INV-RUN-24 says that it does not, and GAP-260 records the defect and its closure (T101,
+T102).
 
 ## Technical Context
 
@@ -92,7 +94,7 @@ MySQL server for the requests that meet
 **Testing**: pytest (`tests/invariants/test_runs.py`, `test_prompt_cache.py` and
 `test_coding_model_calls.py` for INV-RUN-08, `test_run_completion.py` for INV-RUN-09 and PI-13,
 `test_coding_reply_ends.py` for INV-RUN-10, INV-RUN-11 and PI-13 on every worker,
-`test_run_execution.py` for INV-RUN-13 to INV-RUN-21 and INV-RUN-23,
+`test_run_execution.py` for INV-RUN-13 to INV-RUN-21 and INV-RUN-23, `test_evidence_retention.py` for INV-RUN-24,
 `test_tool_history.py` for PI-17 and `test_coding_condensation.py` for PI-19; GAP-13, GAP-19,
 GAP-46, GAP-47 and GAP-51 are closed, and GAP-53 is open with one strict xfail), the required kill list
 (`python mutation/run_kill_list.py --context runs`)
@@ -109,7 +111,7 @@ checks beside them (2026-12-30)
 change `apps/core` on the maintainer's request to close every gap (T008 and T011, 2026-12-12);
 offline; no real inference provider
 
-**Scale/Scope**: 1 aggregate (Run with Action), 28 invariants (23 aggregate, 5 process), 28 gaps (27
+**Scale/Scope**: 1 aggregate (Run with Action), 29 invariants (24 aggregate, 5 process), 30 gaps (29
 closed; GAP-53 open); the publisher of the run status language
 
 ## Constitution Check
@@ -117,18 +119,19 @@ closed; GAP-53 open); the publisher of the run status language
 *GATE: checked against [.specify/memory/constitution.md](../../.specify/memory/constitution.md)
 v1.0.0; the row of principle X was added against v6.2.0 on 2026-12-23, and the plan was checked again against
 v8.3.0 on 2026-12-30, which names what the log may not hold (principle V), and against v8.5.0 the same day, which
-names the one answer to a call (principle III); it passes.*
+names the one answer to a call (principle III); it passes. On 2026-12-31 it was checked for INV-RUN-24 (principle
+II) and passes.*
 
 | Principle | Today | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | INV-RUN-02 and INV-RUN-06 enforced, on the service and on every route; foreign run, thread and assistant ids answer like missing ones (GAP-10, owned by [002](../002-identity-access/spec.md), closed 2026-12-12) |
-| II Erasure fenced and durable | Passes | PI-01 enforced: admission takes the quarantine fence first |
+| II Erasure fenced and durable | Passes | PI-01 enforced: admission takes the quarantine fence first; INV-RUN-24 enforced: what an owner deletes of a conversation is gone from the records of its runs too (GAP-260, medium, closed 2026-12-31) |
 | III Aggregates own their invariants | Passes with a gap | INV-RUN-01 enforced at admission and when a finished run resumes; INV-RUN-04 enforced, for every status change and not only the common ones; GAP-13 (medium, a field patch wrote terminal timestamps without a status change) closed 2026-12-12 and GAP-76 (low, a cancelled run could carry the text of a failure) closed 2026-12-22; PI-13 enforced: a model turn with no reply and no tool call completes no run and saves nothing, the engine asks once more and then fails the run in fixed words (GAP-19, medium, closed 2026-12-13; on Ergo since GAP-91, medium, closed 2026-12-23); INV-RUN-09 enforced: no run is completed because its model wrote a call in a form that its worker was never going to read (GAP-91), or because its provider sent one in the form in which the tools were offered (GAP-117, high, closed 2026-12-23); INV-RUN-10 enforced: no run is completed whose call to its model failed, on any worker (GAP-93, medium, closed 2026-12-23), and PI-13 holds on every worker of the engine since then; PI-19 partial since 2026-12-19: a coding run's context keeps its task, its request and whole exchanges (016 phase 3), an ordinary run's does not yet (GAP-53, medium, open by decision, 016 research M11); INV-RUN-23 enforced: a call of the client's own function keeps the answer that it got first, whoever gives another one is told so, and the call no longer waits for its client (GAP-257, medium, closed 2026-12-30) |
 | IV Evidence append-only and verifiable | Passes | PI-12 enforced: purge keeps every evidence-bearing run |
 | V Secrets never leave, errors say nothing | Passes | the run engine stores a fixed text, or the words of a failure raised for the caller, in `Run.last_error` and streams the same in its error frame; the exception goes to the server log with the run id, the `failed` transition does not depend on writing the reason, and a refused transition does not stop the frame: GAP-18 (INV-ARC-03) closed 2026-12-12, tasks T011 and T032 to T034; the run list route and the creation of an action, which belong to this aggregate, answer an unexpected failure with a fixed message too (M-ARC03-24 and M-ARC03-25); INV-RUN-11 enforced: the log holds nothing of what is said in a run, on any worker, nor what its files are called, at any level that an operator can set (GAP-122, medium, closed 2026-12-23; GAP-251, low, closed 2026-12-30) |
 | VI Outbound access policy-gated | Passes (not owned here) | runs drive the web reader; PI-06 is enforced since GAP-04 closed on 2026-12-11 in [009](../009-tool-integration/spec.md) |
 | VII One published language | Passes here | the vocabulary is one `StatusEnum` (INV-ARC-02 in [001](../001-platform-baseline/spec.md)); the SDK's mismatch, GAP-09 in [012](../012-client-sdk/spec.md), was closed on 2026-12-12 |
-| VIII Invariants are executable | Passes | 28 of 28 invariants proved (PI-19 partly by its strict expected failure), 320 required mutants |
+| VIII Invariants are executable | Passes | 29 of 29 invariants proved (PI-19 partly by its strict expected failure), 345 required mutants |
 | X Agent execution explicit, bounded and durable (since v6.2.0 also what any run sends its model) | Passes | INV-RUN-08 enforced for chats and agents alike: one clock for all the calls of a run, cuts far apart where the host may serve a prompt again (GAP-87, medium, closed 2026-12-23), and no request that has such a host leave the history out (GAP-175, medium, closed 2026-12-30) |
 
 At e0e16e4 the rows above were not the whole picture: a run could be executed twice at once and a tool call could stay
@@ -168,6 +171,8 @@ apps/core/src/api/entities_api/
 │                                        # TERMINAL_TIMESTAMP_FIELDS (INV-RUN-04),
 │                                        # list_runs, list_runs_by_assistant_id, _assert_owner
 ├── daemons/purge_expired_runs.py        # _batch_delete_runs (PI-12)
+├── services/conversation_cleanup.py     # what a deleted conversation leaves in its runs: nothing (INV-RUN-24)
+├── daemons/purge_orphaned_threads.py    # purge_deleted_conversations: the hourly pass for it
 ├── orchestration/engine/orchestrator_core.py  # process_conversation: the three places where the engine
 │                                        # fails a run (a failed provider stream, the guard around
 │                                        # the conversation, the turn limit), each through fail_run;

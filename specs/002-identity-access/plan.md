@@ -37,6 +37,9 @@ Since 2026-12-29 an erasure also waits until the coding agent's two proxies have
 the account's access. The rule is INV-COD-59 of [016](../016-coding-agent/plan.md); this context's part is the
 order of the steps in `account_erasure.py` (FR-021, Phase 15 of [tasks.md](tasks.md)).
 
+Since 2026-12-31 an administrator can close the access of one account and open it again without deleting
+anything (FR-022, INV-IAM-18, Phase 16 of [tasks.md](tasks.md)), which closes GAP-263 (medium).
+
 ## Technical Context
 
 **Language/Version**: Python 3.12 for the suite; Core runs on Python 3.11 and 3.12
@@ -63,7 +66,7 @@ about a minute on 4 cores (measured 2026-12-12: 65 seconds)
 tasks edit `apps/core` with the maintainer's approval; offline; key secrets are generated at run
 time, never committed
 
-**Scale/Scope**: 3 aggregates, 19 invariants (17 aggregate, 2 process), 12 gaps (11 closed, GAP-223 open in part);
+**Scale/Scope**: 3 aggregates, 20 invariants (18 aggregate, 2 process), 13 gaps (12 closed, GAP-223 open in part);
 upstream of every other context
 
 ## Constitution Check
@@ -81,7 +84,7 @@ erasure waits for outside the database; it passes.*
 | V Secrets never leave, errors say nothing | Passes | hash-only key storage (INV-IAM-01); protected keys never revealed (INV-IAM-03); a process remembers of one key alone, the service's own, which its environment holds in the clear, that it matched its hash, and of no other key anything (INV-IAM-12) |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes | every route is mounted once, so the published schema has no duplicate operation id |
-| VIII Invariants are executable | Passes | 19 of 19 catalogued invariants proved, 103 required mutants |
+| VIII Invariants are executable | Passes | 20 of 20 catalogued invariants proved, 117 required mutants |
 | IX to XI | Not applicable | no untrusted code, agent loop or tool authority in this context |
 
 The baseline was allowed to fail principles I and III here because it described existing
@@ -122,6 +125,7 @@ apps/core/src/api/entities_api/
 ├── daemons/purge_orphaned_threads.py    # deletes threads without an owner, after the erasure (INV-IAM-16)
 └── services/
     ├── admin_provisioning_service.py    # ensure_user_api_key (INV-IAM-15)
+    ├── account_access.py                # look, suspend, reopen (INV-IAM-18)
     ├── api_key_policy.py                # read-only keys (015)
     ├── api_key_service.py               # create_key, protected-key guards
     ├── erasure_state.py                 # subject_hash, require_mutable_user

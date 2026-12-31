@@ -11,7 +11,8 @@ and the gateway, `kill_list_training.yaml` the training application's, `kill_lis
 sandbox service's, `kill_list_sandbox_billing.yaml` billed sandbox time, `kill_list_memory.yaml` memory
 across sessions, `kill_list_platform.yaml` what the repository ships, `kill_list_integration.yaml` rules
 added while the work of 2026-12-26 was put together, `kill_list_upkeep.yaml` withdrawn access, the
-replacement of keys and how the API starts,
+replacement of keys and how the API starts, `kill_list_retention.yaml` how long evidence, deleted
+conversations and logs last, a restored backup and the access of one account,
 `kill_list_coding.yaml` the coding agent's, `kill_list_check.yaml` the look at its change before a Run
 ends and what it is told while it works, `kill_list_long_runs.yaml` what holds a long Run to its task,
 `kill_list_progress.yaml` a Run that goes in circles, `kill_list_together.yaml` the calls of one reply that
@@ -38,7 +39,7 @@ for the check before a coding Run ends, `mutation-kill-list-check.md` beside it.
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (some 40 minutes; --part K/N splits it)
-python -m pytest                     # plus the 4010 required mutants (some hours on 4 cores)
+python -m pytest                     # plus the 4121 required mutants (some hours on 4 cores)
 ```
 
 The tests with the marker `mysql` let two requests meet, step by step, on a MySQL server

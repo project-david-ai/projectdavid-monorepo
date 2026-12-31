@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 294 | 1 | 0 | 295 |
+| aggregate | 297 | 1 | 0 | 298 |
 | process | 21 | 1 | 0 | 22 |
-| architecture | 13 | 0 | 0 | 13 |
-| **all** | 328 | 2 | 0 | 330 |
+| architecture | 15 | 0 | 0 | 15 |
+| **all** | 333 | 2 | 0 | 335 |
 
-1810 test functions prove them, 233 gaps are registered (3 open, 230 closed) and 4010 mutants are required to be killed.
+1855 test functions prove them, 238 gaps are registered (3 open, 235 closed) and 4121 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -164,6 +164,15 @@ No flow that takes an external identity, a verified email address included, retu
 - Closed gaps: GAP-158 (medium)
 - Mutants: M-IAM15-01
 
+### INV-IAM-18: aggregate User, enforced
+
+An administrator, and nobody else, closes the access of an account: every key that its owner holds stops working and its Runs that have not ended are cancelled, while nothing that it owns changes and the protected key of its Portal, which reads what the account still owes, goes on. The answer names the keys, and opening the account makes exactly those that the administrator names among its owner's work again. The account of an administrator is not closed, and one that is being deleted is neither closed nor opened.
+
+- Code: `apps/core/src/api/entities_api/services/account_access.py::suspend`, `apps/core/src/api/entities_api/services/account_access.py::reopen`, `apps/core/src/api/entities_api/services/account_access.py::look`, `apps/core/src/api/entities_api/services/account_erasure.py::cancel_runs`, `apps/core/src/api/entities_api/routers/admin_router.py::_administrator`
+- Tests: `test_iam.py`: `test_an_account_that_is_deleted_or_unknown_is_told_from_one_that_exists`, `test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back`, `test_only_an_administrator_closes_and_opens_and_never_an_administrators_account`
+- Closed gaps: GAP-263 (medium)
+- Mutants: M-IAM-95 to M-IAM-108
+
 ### INV-IAM-16: aggregate AccountErasure, enforced
 
 After an erasure nobody can read, or send to a model, what only the erased account wrote. Its messages, the replies and tool outputs of its Runs, the metadata and tool resources of its threads and its assistants, shared or not, are removed. A thread that another account takes part in, wrote in or ran on is kept with the other accounts' messages, managed by nobody (INV-CNV-01), and the retention purge takes it a stated time after the erasure, not after the thread was made. No history of a thread that it took from is kept in Redis.
@@ -178,7 +187,7 @@ After an erasure nobody can read, or send to a model, what only the erased accou
 Account erasure starts with a durable quarantine: one idempotent transaction writes the pending receipt and revokes every key (protected ones included) without deleting data, after which authentication, run admission, ledger admission and accounting all refuse new work for that account while other tenants are unaffected.
 
 - Code: `apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure`, `apps/core/src/api/entities_api/dependencies.py::get_api_key`
-- Tests: `test_iam.py`: `test_erasure_first_quarantines_the_account_and_fences_every_admission_path`; `test_mysql_meetings.py`: `test_a_deletion_begins_while_an_application_asks_for_the_account`, `test_a_deletion_begins_while_its_owner_works`, `test_a_deletion_meets_the_revocation_of_a_provider_key`, `test_a_deletion_that_was_asked_for_twice_begins`, `test_the_deletions_of_two_accounts_begin`, `test_two_deletions_meet`
+- Tests: `test_iam.py`: `test_erasure_first_quarantines_the_account_and_fences_every_admission_path`; `test_mysql_meetings.py`: `test_a_deletion_begins_while_an_application_asks_for_the_account`, `test_a_deletion_begins_while_its_owner_works`, `test_a_deletion_meets_the_revocation_of_a_provider_key`, `test_a_deletion_meets_what_goes_on_its_own`, `test_a_deletion_that_was_asked_for_twice_begins`, `test_the_deletions_of_two_accounts_begin`, `test_two_deletions_meet`
 - Closed gaps: GAP-78 (medium)
 - Mutants: M-PI02-01 to M-PI02-04
 
@@ -520,9 +529,9 @@ Run admission takes the account quarantine fence before any other check (lock or
 
 Retention purge never deletes a run that owns or roots an execution epoch, is the origin of an execution event, is under an evidence retention hold or parents a delegation.
 
-- Code: `apps/core/src/api/entities_api/daemons/purge_expired_runs.py::_batch_delete_runs`
-- Tests: `test_runs.py`: `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations`
-- Mutants: M-PI12-01 to M-PI12-05
+- Code: `apps/core/src/api/entities_api/daemons/purge_expired_runs.py::_batch_delete_runs`, `apps/core/src/api/entities_api/services/evidence_retention.py::_unreferenced`
+- Tests: `test_evidence_retention.py`: `test_a_hold_keeps_a_run_whose_conversation_and_ledger_are_gone`, `test_a_run_goes_a_year_after_it_once_its_conversation_is_gone`, `test_a_run_whose_ledger_is_kept_is_kept_with_it`; `test_runs.py`: `test_purge_never_deletes_a_run_with_lineage_evidence_holds_or_delegations`
+- Mutants: M-LED-51, M-LED-52, M-PI12-01 to M-PI12-05
 
 ### PI-13: process across runs, conversation, enforced
 
@@ -589,10 +598,10 @@ A tool call that Core runs itself (an MCP server's) is never the client's to ans
 
 ### INV-RUN-19: aggregate Run, enforced
 
-What deep research made for itself goes once it has ended: the thread of a research worker and the temporary Assistants of a supervisor and a worker, once every Run of them and of their research trees has ended some time ago, also where the Run ended away from its engine, and unless an evidence retention hold names the tree or the owner used the thread. A temporary actor is retired in the ledger before its Assistant goes. The Runs, their Actions and the ledger stay.
+What deep research made for itself goes once it has ended: the thread of a research worker and the temporary Assistants of a supervisor and a worker, once every Run of them and of their research trees has ended some time ago, also where the Run ended away from its engine, and unless an evidence retention hold names the tree or the owner used the thread. A temporary actor is retired in the ledger before its Assistant goes. The Runs, their Actions and the ledger stay: what the Runs hold goes with the conversation (INV-RUN-24), and the ledger after a year (INV-LED-09).
 
 - Code: `apps/core/src/api/entities_api/services/research_cleanup.py::remove_research_leftovers`, `apps/core/src/api/entities_api/services/research_cleanup.py::_needed`, `apps/core/src/api/entities_api/services/research_cleanup.py::_worker_thread_owner`, `apps/core/src/api/entities_api/services/research_cleanup.py::_assistant_owner`, `apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_research_leftovers`
-- Tests: `test_run_execution.py`: `test_the_temporary_assistants_and_worker_threads_of_ended_research_go`, `test_the_thread_purge_removes_what_research_left`, `test_what_research_still_needs_stays`
+- Tests: `test_evidence_retention.py`: `test_the_thread_of_a_killed_worker_goes_before_the_ledger_that_names_it`, `test_what_a_hold_kept_of_research_goes_before_the_ledger_too`; `test_run_execution.py`: `test_the_temporary_assistants_and_worker_threads_of_ended_research_go`, `test_the_thread_purge_removes_what_research_left`, `test_what_research_still_needs_stays`
 - Mutants: M-RUN19-01 to M-RUN19-06
 
 ### INV-RUN-20: aggregate Run, enforced
@@ -630,11 +639,20 @@ A call of the client's own function keeps the answer that its thread got first. 
 - Closed gaps: GAP-257 (medium)
 - Mutants: M-RUN23-01 to M-RUN23-22
 
+### INV-RUN-24: aggregate Run, enforced
+
+A deleted conversation leaves nothing of itself in the records of its Runs. When its owner deletes a thread, the Runs of it and those of the research workers and explorers that worked for them lose their instructions, metadata, tool definitions and errors, and their Actions what each tool was asked and what it answered. What stays is that the Run took place: ids, model, status, times, counts and the names of the tools that were called. A Run that is still at work is emptied once it has ended, or a day after its last sign of life, by an hourly pass that finds the Runs of every conversation that is gone, however it went. The thread of a worker or an explorer that a killed engine left behind goes too. Their Runs keep what they hold while the conversation that they worked for is there, and an open evidence hold keeps all of it. The Run's metadata says when it was emptied, and no client writes that.
+
+- Code: `apps/core/src/api/entities_api/services/conversation_cleanup.py::forget_conversation`, `apps/core/src/api/entities_api/services/conversation_cleanup.py::forget_deleted_conversations`, `apps/core/src/api/entities_api/services/conversation_cleanup.py::_forget`, `apps/core/src/api/entities_api/services/conversation_cleanup.py::_empty`, `apps/core/src/api/entities_api/services/threads_service.py::delete_thread`, `apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata`, `apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_deleted_conversations`
+- Tests: `test_evidence_retention.py`: `test_a_deleted_conversation_leaves_its_runs_without_its_content`, `test_a_hold_keeps_what_a_deleted_conversation_left`, `test_a_run_that_cannot_be_emptied_now_stops_nothing`, `test_a_run_that_never_told_its_end_is_emptied_a_day_after_its_last_sign`, `test_a_workers_run_keeps_its_content_while_the_conversation_is_there`, `test_no_client_says_that_its_conversation_is_gone`, `test_the_hourly_pass_empties_what_was_still_at_work`, `test_the_mark_of_another_owners_run_decides_nothing`, `test_the_thread_that_a_killed_worker_left_goes_with_the_conversation`; `test_mysql_meetings.py`: `test_a_deletion_meets_what_goes_on_its_own`
+- Closed gaps: GAP-260 (medium)
+- Mutants: M-RUN24-01 to M-RUN24-20, M-RUN24-22 to M-RUN24-24
+
 ## Execution ledger (`ledger`)
 
 Spec: [`006-execution-ledger`](../../../specs/006-execution-ledger/spec.md).
 
-Aggregates: ExecutionEpoch, ExecutionActor, ExecutionEvent, RunDelegation.
+Aggregates: ExecutionEpoch, ExecutionActor, ExecutionEvent, RunDelegation, EvidenceRetentionHold.
 
 ### INV-LED-01: aggregate ExecutionEpoch, enforced
 
@@ -670,16 +688,16 @@ An actor's identity snapshot (assistant) is write-once.
 
 ### INV-LED-05: aggregate ExecutionEvent, enforced
 
-Events of an epoch form a hash chain: each record digest covers the event and its predecessor's digest, so any alteration is detectable against a trusted anchor. The product publishes the head of every active chain outside the database and ships a verifier that recomputes a chain and compares it with the anchors it collected.
+Events of an epoch form a hash chain: each record digest covers the event and its predecessor's digest, so any alteration is detectable against a trusted anchor. The product publishes the head of every active chain outside the database, in a stack that the repository ships into a volume that outlives the container, and ships a verifier that recomputes a chain and compares it with the anchors it collected.
 
-- Code: `apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event`, `apps/core/src/api/entities_api/services/execution_ledger_service.py::event_record_digest`, `apps/core/src/api/entities_api/services/execution_ledger_integrity.py::anchor_epoch_heads`, `apps/core/src/api/entities_api/services/execution_ledger_integrity.py::verify_epoch_chain`, `apps/core/src/api/entities_api/daemons/anchor_execution_ledger.py`, `apps/core/src/api/entities_api/daemons/verify_execution_ledger.py`, `apps/core/docker/api/supervisord.conf`
-- Tests: `test_execution_ledger.py`: `test_a_failed_publication_leaves_the_window_open_and_a_cycle_resumes_where_the_last_ended`, `test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused`, `test_anchoring_publishes_the_head_of_each_recently_active_epoch`, `test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused`, `test_events_form_a_verifiable_per_epoch_hash_chain`, `test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short`, `test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it`, `test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer`, `test_the_verifier_accepts_every_chain_the_service_writes`, `test_the_verifier_names_the_event_that_was_edited_or_removed`, `test_the_verify_command_reports_what_it_finds_and_exits_accordingly`
+- Code: `apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event`, `apps/core/src/api/entities_api/services/execution_ledger_service.py::event_record_digest`, `apps/core/src/api/entities_api/services/execution_ledger_integrity.py::anchor_epoch_heads`, `apps/core/src/api/entities_api/services/execution_ledger_integrity.py::verify_epoch_chain`, `apps/core/src/api/entities_api/daemons/anchor_execution_ledger.py`, `apps/core/src/api/entities_api/daemons/verify_execution_ledger.py`, `apps/core/docker/api/supervisord.conf`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/runtime_reconcile.py::reconcile_compose`
+- Tests: `test_execution_ledger.py`: `test_a_directory_keeps_a_file_a_month_and_drops_whole_months`, `test_a_failed_publication_leaves_the_window_open_and_a_cycle_resumes_where_the_last_ended`, `test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused`, `test_anchoring_publishes_the_head_of_each_recently_active_epoch`, `test_anchors_are_written_outside_the_database_and_a_mistyped_sink_is_refused`, `test_events_form_a_verifiable_per_epoch_hash_chain`, `test_only_an_anchor_exposes_a_chain_that_was_rewritten_or_cut_short`, `test_the_anchor_daemon_starts_with_the_api_and_a_failed_cycle_does_not_stop_it`, `test_the_digest_format_of_the_chain_is_pinned_by_a_known_answer`, `test_the_verifier_accepts_every_chain_the_service_writes`, `test_the_verifier_names_the_event_that_was_edited_or_removed`, `test_the_verify_command_reports_what_it_finds_and_exits_accordingly`; `test_log_retention.py`: `test_a_stack_that_was_there_before_gets_the_volume_too`, `test_every_shipped_stack_keeps_the_ledgers_anchors_in_a_volume`
 - Closed gaps: GAP-17 (medium)
-- Mutants: M-LED-07, M-LED-08, M-LED-14 to M-LED-36
+- Mutants: M-LED-07, M-LED-08, M-LED-14 to M-LED-36, M-LED-62, M-LED-75 to M-LED-77
 
 ### INV-LED-06: aggregate ExecutionEvent, enforced
 
-Events carry only allow-listed scalar details and opaque evidence references (no URLs or signed tokens), normalised and retained by evidence class.
+Events carry only allow-listed scalar details and opaque evidence references (no URLs or signed tokens), normalised, and the date from which their evidence class lets them go (INV-LED-09).
 
 - Code: `apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event`
 - Tests: `test_execution_ledger.py`: `test_event_evidence_is_normalised_and_retained_by_class`, `test_events_carry_only_allow_listed_scalar_evidence`
@@ -700,6 +718,15 @@ New execution is refused for an owner under erasure.
 - Code: `apps/core/src/api/entities_api/services/execution_ledger_service.py::_require_admissible_owner`
 - Tests: `test_execution_ledger.py`: `test_new_execution_is_fenced_for_an_owner_under_erasure`
 - Mutants: M-LED-13
+
+### INV-LED-09: aggregate EvidenceRetentionHold, enforced
+
+Evidence goes a year after it was made, unless somebody holds it. The ledger of a root Run goes as a whole with that of everything it delegated, once nothing in it is younger than the period, and after the threads and the Assistants that only it can find. A Run whose conversation is gone goes with its Actions once the ledger has let go of it, a worker's before the one that it worked for; an audit record goes by its own date; the anchors kept a file a month go after the ledgers that they could still prove. Age decides, never a status, and one that cannot go stops no other. An open hold on a Run keeps all of that for the Run and everything it delegated, until a person releases it. The verifier counts an epoch that is gone as expired only where its last anchor is older than the period.
+
+- Code: `apps/core/src/api/entities_api/services/evidence_retention.py::expire_evidence`, `apps/core/src/api/entities_api/services/evidence_retention.py::_expire_ledger`, `apps/core/src/api/entities_api/services/evidence_retention.py::_expire_run`, `apps/core/src/api/entities_api/services/evidence_retention.py::_expire_anchors`, `apps/core/src/api/entities_api/services/conversation_cleanup.py::is_held`, `apps/core/src/api/entities_api/services/execution_ledger_service.py::release_retention_hold`, `apps/core/src/api/entities_api/services/execution_ledger_integrity.py::verify_epoch_chain`, `apps/core/src/api/entities_api/daemons/purge_expired_evidence.py`, `apps/core/src/api/entities_api/daemons/evidence_holds.py`, `apps/core/docker/api/supervisord.conf`
+- Tests: `test_evidence_retention.py`: `test_a_hold_keeps_a_run_whose_conversation_and_ledger_are_gone`, `test_a_hold_keeps_what_a_deleted_conversation_left`, `test_a_ledger_goes_after_its_hold_is_released`, `test_a_ledger_goes_as_a_whole_once_all_of_it_is_older_than_a_year`, `test_a_ledger_that_cannot_go_stops_no_other`, `test_a_run_goes_a_year_after_it_once_its_conversation_is_gone`, `test_a_run_whose_ledger_is_kept_is_kept_with_it`, `test_an_operator_holds_a_run_and_lets_it_go`, `test_audit_records_go_by_their_own_date`, `test_every_batch_of_old_ledgers_is_looked_at`, `test_the_anchors_go_after_the_ledgers_that_they_prove`, `test_the_evidence_purge_starts_with_the_api_and_outlives_a_failed_pass`, `test_the_thread_of_a_killed_worker_goes_before_the_ledger_that_names_it`, `test_what_a_hold_kept_of_research_goes_before_the_ledger_too`, `test_what_one_part_of_a_ledger_still_needs_keeps_all_of_it`; `test_execution_ledger.py`: `test_a_directory_keeps_a_file_a_month_and_drops_whole_months`, `test_the_verify_command_reports_what_it_finds_and_exits_accordingly`; `test_mysql_meetings.py`: `test_a_deletion_meets_what_goes_on_its_own`, `test_what_a_hold_keeps_does_not_go_under_it`
+- Closed gaps: GAP-261 (medium)
+- Mutants: M-LED-37 to M-LED-50, M-LED-53 to M-LED-61, M-LED-63 to M-LED-67, M-LED-70 to M-LED-74
 
 ### PI-05: process across runs, ledger, enforced
 
@@ -722,9 +749,9 @@ Execution lineage is readable only by the owner of the run, resolved to its root
 The writers of one Run's record take turns at the Run's row, each from a process of its own: the engine (its turns, Actions and checkpoints), a client (an Action, an answer), the owner (a cancel, a decision), another worker that takes the Run over, the recovery program, the sandbox's reports, the claim of a model call and the workers of a research tree. Each first asks the database for what is committed, because MySQL's default shows a transaction the rows as they were at its first read, also after it has waited, and locks the gap where a row that it did not find would go. Each takes the rows it needs in one order, the owner's, the thread's, the Run's (a research worker's before its root's) and the attempt's, and any other only with the row above it in its hands; so no two wait for each other, and none fails because another Run's writer is at work. What a writer decides it decides once the Run's row is its own: two workers that ask for a Run get one attempt between them, the engine begins no Action in a Run that has ended, the same answer from two callers is recorded once and one that comes after the Run's end is not, a cancel ends the attempt and the Actions that began before it, and the budget of a research tree, counted under its root's row, holds whatever its workers do at one moment. The owner's write of a Run's metadata takes the Run's row the same way, so that it keeps what the engine wrote there.
 
 - Code: `apps/core/src/api/entities_api/db/isolation.py::read_committed`, `apps/core/src/api/entities_api/harness/recorder.py::lock_run`, `apps/core/src/api/entities_api/harness/hooks.py::lock_action`, `apps/core/src/api/entities_api/harness/hooks.py::action_created`, `apps/core/src/api/entities_api/harness/session.py::HarnessSession`, `apps/core/src/api/entities_api/harness/session.py::_open`, `apps/core/src/api/entities_api/services/execution_ledger_service.py::ExecutionLedgerService`, `apps/core/src/api/entities_api/services/actions_service.py::ActionService`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/services/coding_approval.py::decide`, `apps/core/src/api/entities_api/services/coding_approval.py::close_wait`, `apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService`, `apps/core/src/api/entities_api/services/execution_lifecycle_reconciler.py::ExecutionLifecycleReconciler`, `apps/core/src/api/entities_api/daemons/agent_run_recovery.py::close`, `apps/core/src/api/entities_api/clients/inference_usage_persistence.py::DurableInferenceAccounting`, `apps/core/src/api/entities_api/routers/sandbox_auth_router.py::record_coding_session_event`
-- Tests: `test_mysql_meetings.py`: `test_a_write_to_a_run_meets_itself`, `test_a_writer_of_a_run_meets_another_worker`, `test_a_writer_of_a_run_meets_the_owners_cancel`, `test_the_first_writes_of_two_runs_meet`, `test_two_workers_start_two_runs`; `test_mysql_run_claim.py`: `test_the_owners_metadata_write_keeps_what_the_engine_writes_meanwhile`; `test_run_record_locks.py`: `test_a_cancel_closes_the_action_that_began_while_it_waited`, `test_a_cancel_ends_the_attempt_that_began_while_it_waited`, `test_a_failure_that_waited_for_the_cancel_is_not_written`, `test_a_session_that_opened_while_its_run_was_cancelled_is_not_recorded`, `test_a_worker_that_starts_a_run_takes_its_row_first`, `test_a_worker_that_waited_for_a_cancel_gets_no_session`, `test_a_write_that_waited_for_a_takeover_is_refused`, `test_an_answer_that_waited_for_the_cancel_is_not_recorded`, `test_every_writer_of_a_run_takes_its_rows_in_the_same_order`, `test_no_transaction_of_core_writes_to_a_runs_record_without_the_request`, `test_one_answer_from_two_callers_is_recorded_once`, `test_the_engine_begins_no_action_after_the_cancel_it_waited_for`, `test_the_owners_metadata_write_takes_the_runs_row_first`, `test_two_workers_that_ask_for_a_run_get_one_attempt`
+- Tests: `test_mysql_meetings.py`: `test_a_write_to_a_run_meets_itself`, `test_a_writer_of_a_run_meets_another_worker`, `test_a_writer_of_a_run_meets_the_owners_cancel`, `test_the_first_writes_of_two_runs_meet`, `test_two_workers_start_two_runs`, `test_what_a_hold_keeps_does_not_go_under_it`; `test_mysql_run_claim.py`: `test_the_owners_metadata_write_keeps_what_the_engine_writes_meanwhile`; `test_run_record_locks.py`: `test_a_cancel_closes_the_action_that_began_while_it_waited`, `test_a_cancel_ends_the_attempt_that_began_while_it_waited`, `test_a_failure_that_waited_for_the_cancel_is_not_written`, `test_a_session_that_opened_while_its_run_was_cancelled_is_not_recorded`, `test_a_worker_that_starts_a_run_takes_its_row_first`, `test_a_worker_that_waited_for_a_cancel_gets_no_session`, `test_a_write_that_waited_for_a_takeover_is_refused`, `test_an_answer_that_waited_for_the_cancel_is_not_recorded`, `test_every_writer_of_a_run_takes_its_rows_in_the_same_order`, `test_no_transaction_of_core_writes_to_a_runs_record_without_the_request`, `test_one_answer_from_two_callers_is_recorded_once`, `test_the_engine_begins_no_action_after_the_cancel_it_waited_for`, `test_the_owners_metadata_write_takes_the_runs_row_first`, `test_two_workers_that_ask_for_a_run_get_one_attempt`
 - Closed gaps: GAP-73 (high), GAP-74 (high), GAP-75 (medium), GAP-78 (medium), GAP-166 (medium)
-- Mutants: M-PI22-01 to M-PI22-37, M-PI22-60, M-PI22-61
+- Mutants: M-LED-68, M-LED-69, M-PI22-01 to M-PI22-37, M-PI22-60, M-PI22-61
 
 ## Inference accounting and credentials (`accounting`)
 
@@ -1945,9 +1972,9 @@ There is one registry of routed tools. The names the dispatcher sends to a platf
 The engine's bookkeeping in a Run's metadata belongs to the engine. The keys it keeps its own facts in (the owner a delegation acts for, the scratchpad shared with the parent, the place in a delegation tree, the delegated model, the Run and the call that an explorer of a coding Run reads for) cannot be written by a client: creating a Run, replacing its metadata and patching its fields each refuse a Run that names one (422, naming the key) and change nothing. Nor can a client clear them: a patch merges an object into the metadata and refuses anything else in its place, a null too. The engine writes them through its own entry points, and a client's own metadata is untouched.
 
 - Code: `apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata`, `apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_cleared_metadata`, `apps/core/src/api/entities_api/services/runs_service.py::RunService`, `apps/core/src/api/entities_api/services/native_execution_service.py::NativeExecutionService`, `apps/core/src/api/entities_api/routers/runs_router.py::create_run`, `apps/core/src/api/entities_api/routers/runs_router.py::update_run_fields`, `apps/core/src/api/entities_api/routers/runs_router.py::update_run_metadata`
-- Tests: `test_execution_authority.py`: `test_a_client_cannot_clear_the_engines_bookkeeping_with_a_null`, `test_a_client_cannot_write_the_engines_bookkeeping_into_a_run`, `test_the_run_routes_refuse_a_reserved_key_before_anything_changes`
+- Tests: `test_evidence_retention.py`: `test_no_client_says_that_its_conversation_is_gone`; `test_execution_authority.py`: `test_a_client_cannot_clear_the_engines_bookkeeping_with_a_null`, `test_a_client_cannot_write_the_engines_bookkeeping_into_a_run`, `test_the_run_routes_refuse_a_reserved_key_before_anything_changes`
 - Closed gaps: GAP-32 (high), GAP-254 (medium)
-- Mutants: M-AUT03-01 to M-AUT03-14
+- Mutants: M-AUT03-01 to M-AUT03-14, M-RUN24-21
 
 ### INV-AUT-04: aggregate RunBookkeeping, enforced
 
@@ -2958,6 +2985,24 @@ What a client sends for an Assistant, a Run, a message, an Action or an upload i
 - Closed gaps: GAP-253 (medium)
 - Mutants: M-ARC13-01 to M-ARC13-23
 
+### INV-ARC-14: architecture, enforced
+
+What was deleted stays deleted when a backup of the database is restored. Each deletion through the API, each note that an agent deletes for its user and each account erasure is noted in the file storage before it is answered: the time, a hash of the account and the request's path, query and body, never the account's id and never the content. One command repeats what was deleted since the moment at which the backup was begun: the erased accounts first, then every other deletion as the account that asked for it and through the same route; it says what still waits and what it cannot know. An entry goes after 35 days, or after the longer time that the operator keeps backups. A storage that fails refuses no deletion: the missing entry is logged as an error.
+
+- Code: `apps/core/src/api/entities_api/services/deletion_journal.py::DeletionJournalMiddleware`, `apps/core/src/api/entities_api/services/deletion_journal.py::note`, `apps/core/src/api/entities_api/services/deletion_journal.py::forget_old`, `apps/core/src/api/entities_api/daemons/replay_deletions.py::main`, `apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure`, `apps/core/src/api/entities_api/services/account_erasure.py::erase_user`, `apps/core/src/api/entities_api/services/agent_memory.py::delete_note`, `apps/core/src/api/entities_api/daemons/purge_expired_evidence.py::run_cycle`
+- Tests: `test_deletion_journal.py`: `test_a_deletion_is_noted_before_it_is_answered_without_its_account_or_content`, `test_a_repeated_deletion_has_only_the_rights_of_the_account_that_asked_for_it`, `test_a_request_is_repeated_with_its_query_and_body`, `test_a_storage_that_fails_or_does_not_answer_refuses_no_deletion`, `test_after_a_restore_what_was_deleted_since_the_backup_goes_again_and_nothing_else`, `test_an_entry_goes_when_no_kept_backup_needs_it`, `test_an_erased_account_is_erased_again_after_a_restore`, `test_the_command_says_what_it_cannot_know_and_refuses_an_unclear_moment`, `test_the_journal_works_on_every_file_storage`, `test_what_an_agent_forgets_for_its_user_is_noted_like_the_owners_own_deletion`
+- Closed gaps: GAP-262 (medium)
+- Mutants: M-ARC14-01 to M-ARC14-23
+
+### INV-ARC-15: architecture, enforced
+
+A log lasts 30 days and a trace three. A host that the release workflow deploys to keeps no line for longer: what a container writes is rotated every week and goes with the third file after it, the journal keeps 30 days, and a rotated file of the system goes once its first line could be that old. The deployment itself sets these limits after each release that is live, leaves alone one that is there, and says which one it could not set, which fails no release. The tracing service of every stack that the repository ships forgets a trace after three days.
+
+- Code: `tools/deploy/core-production.py::limit_logs`, `tools/deploy/core-production.py::deploy`, `packages/platform/docker-compose.yml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`
+- Tests: `test_log_retention.py`: `test_a_deployed_host_lets_go_of_a_log_after_thirty_days`, `test_a_limit_is_set_once_and_fails_no_release`, `test_every_deployment_that_is_live_looks_at_the_limits`, `test_every_shipped_stack_forgets_a_trace_after_three_days`
+- Closed gaps: GAP-264 (medium)
+- Mutants: M-ARC15-01 to M-ARC15-09
+
 ## Gap register
 
 Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity reflects impact on tenants if the gap is exploited or hit.
@@ -2968,4 +3013,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
-The 230 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 235 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

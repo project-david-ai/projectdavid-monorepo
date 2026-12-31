@@ -19,7 +19,7 @@ as "001: Tnnn".
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency)
-- **[Story]**: the user story in spec.md (US1 to US5)
+- **[Story]**: the user story in spec.md (US1 to US6)
 
 ## Phase 1: Baseline (done)
 
@@ -91,3 +91,34 @@ gap report) with its test and required mutant. "Probe" means run here against th
   in between keeps both per FR-013, PI-22 (contradicts). Verified: probe (interleaved on SQLite; not run
   on MySQL). [done 2026-12-26: `runs_service.py::update_run` takes the Run's row;
   `test_run_record_locks.py`, `test_mysql_run_claim.py`; M-PI22-60, M-PI22-61; GAP-166 closed]
+
+## Phase 6: Evidence goes after a year (2026-12-31)
+
+The record of what an agent did is kept for 365 days and then deleted, unless an investigation or a legal
+duty needs it for longer. Every event carried its date, and no program read it (GAP-261).
+
+- [X] T021 MEDIUM [US6] GAP-261: delete the evidence whose period is over, a ledger as a whole. An hourly
+  program of the API image takes the ledger of a root Run with that of everything it delegated, then a Run
+  whose conversation is gone, a worker's first, then audit records; one that cannot go stops no other
+  [done 2026-12-31: `evidence_retention.py`, `purge_expired_evidence.py`, `supervisord.conf`;
+  `test_evidence_retention.py`, two test functions of `test_mysql_meetings.py`; INV-LED-09, M-LED-37 to
+  M-LED-73] (001: T234)
+- [X] T022 [US6] Keep the anchors as long as the evidence: a sink that writes a file a month, set by the
+  platform's compose file on a volume of its own, whose files go after the ledgers that they prove; the
+  verifier counts an epoch that went after its period as expired [done 2026-12-31:
+  `execution_ledger_integrity.py`, `verify_execution_ledger.py`, both compose files,
+  `apps/core/docs/execution-ledger-anchors.md`] (001: T234)
+- [X] T023 [US6] Give operators a command for holds: place one on a Run with a case and a reason, list the
+  open ones, release one [done 2026-12-31: `evidence_holds.py`, `release_retention_hold`] (001: T234)
+
+- [X] T024 MEDIUM [US6] Hold every shipped stack to T022, also one that was installed before: the generator of
+  `apps/core` set no place for the anchors, and `pdavid` told a stack that was there already of the new place
+  without mounting the volume, so its API would have kept them in its own container. `pdavid` mounts a named
+  volume that a release brings, and tells an API of an earlier release nothing of it, whose anchor program
+  would stop at a sink that it does not know [done 2026-12-31: `generate_docker_compose.py`,
+  `runtime_reconcile.py`; `test_log_retention.py`, `packages/platform/tests/test_runtime_reconcile.py`;
+  INV-LED-05 restated, M-LED-75 to M-LED-77] (001: T234)
+
+**Checkpoint (2026-12-31)**: INV-LED-09 is new, INV-LED-05 and INV-LED-06 are restated and GAP-261 is closed; the
+context has no open gap. Its 12 invariants are proved by 63 test functions, and its 117 mutants are killed.
+No table changed: the holds had one, which nothing had used.

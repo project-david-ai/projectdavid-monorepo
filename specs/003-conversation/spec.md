@@ -98,7 +98,8 @@ keeps_the_metadata or participant_list or only_the_fields or create_route"`.
    nothing, and nobody but A may send one (INV-CNV-01; side finding, task T019).
 7. (from dev at e0e16e4) **Given** A's thread, **When** A deletes it, **Then** its messages, its
    participants, its repository binding, its coding workspace, its scratchpad record and its
-   history in Redis go with it; its Runs stay, naming a thread that is gone.
+   history in Redis go with it; its Runs stay, naming a thread that is gone, without what the
+   conversation put into them (INV-RUN-24 of [005](../005-run-execution/spec.md), since 2026-12-31).
 8. **Given** a thread whose owner's account was erased, **Then** it has no owner and nobody may
    change it, delete it, post on it or run on it; its participants still read it (INV-CNV-01).
 
@@ -230,7 +231,8 @@ that thread's owner.
   days after it was created (`ORPHAN_THREAD_RETENTION_DAYS`). A thread that an erasure kept is
   such a thread, and its thirty days run from the erasure (INV-IAM-16 of
   [002](../002-identity-access/spec.md)). Since 2026-12-27 it also removes the threads of ended
-  deep research workers (INV-RUN-19 of [005](../005-run-execution/spec.md)).
+  deep research workers (INV-RUN-19 of [005](../005-run-execution/spec.md)), and since 2026-12-31 it
+  empties the Runs of every thread that is gone (INV-RUN-24 there).
 - (from dev at e0e16e4) `MessageCreate` allows `content` to be a list of parts, but the column is
   text: a list answers 422 on every message write (INV-CNV-13). The SDK sends a string with
   attachments.

@@ -250,8 +250,9 @@ with `INVARIANTS_MYSQL_URL` set.
   in the vector database goes when the ingestion worker reclaims it.
 - Records of tool invocations, raw upload receipts, inventory events and storage billing are kept
   after account erasure with the owner's id; they hold ids, sizes and digests, not content. They
-  are the evidence of billed work (Constitution II): the platform sets no period for them and does
-  not replace the id, so they stay as long as the operator keeps them.
+  are the evidence of billed work (Constitution II), not of what an agent did, so the year of
+  INV-LED-09 ([006](../006-execution-ledger/spec.md)) does not end them: the platform sets no period for
+  them and does not replace the id, so they stay as long as the operator keeps them.
 
 ## Requirements *(mandatory)*
 

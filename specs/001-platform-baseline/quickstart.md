@@ -13,10 +13,10 @@ pip install -r /tmp/core-reqs.txt pytest pyyaml
 cd tests/invariants
 python -m pytest -m "not mutation"     # invariants, gaps and registry checks (about half an hour)
 python -m pytest -m "not mutation" --part 1/3   # the first of three parts, as CI runs them (about 12 min each)
-python -m pytest                       # everything, including the 4010 required mutants (some hours on 4 cores)
+python -m pytest                       # everything, including the 4121 required mutants (some hours on 4 cores)
 ```
 
-The tests that let two requests meet on MySQL (marker `mysql`, and 48 of the mutants) are skipped
+The tests that let two requests meet on MySQL (marker `mysql`, and 49 of the mutants) are skipped
 without a server. CI always runs them; to run them here, start one that lasts as long as you need it:
 
 ```bash
@@ -72,7 +72,8 @@ invisible, mutate both layers in one mutant.
    repository ships `mutation/kill_list_platform.yaml`, workload identity
    `mutation/kill_list_workload.yaml`, memory `mutation/kill_list_memory.yaml`, billed sandbox time
    `mutation/kill_list_sandbox_billing.yaml`, withdrawn access, key rotation and how the API starts
-   `mutation/kill_list_upkeep.yaml`, for the coding agent's context,
+   `mutation/kill_list_upkeep.yaml`, how long evidence, deleted conversations and logs last
+   `mutation/kill_list_retention.yaml`, for the coding agent's context,
    `mutation/kill_list_coding.yaml`, for what its session may send while it downloads,
    `mutation/kill_list_downloads.yaml`, for the tools of a long task,
    `mutation/kill_list_tools.yaml`, for the check of a coding Run's work,

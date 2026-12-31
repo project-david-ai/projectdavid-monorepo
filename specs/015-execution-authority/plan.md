@@ -37,8 +37,8 @@ owner; a signer needs its secret; the rule that Run admission used for the Assis
 function that the message service reads as well (`services/assistant_access.py`); the existing key
 prefix carries the kind of a key (`services/api_key_policy.py`), so no column is needed; the web
 cache's keys carry the tenant. Make the rules executable: 25 invariants on three aggregates, proved
-by 59 test functions of their own (beside the proof of GAP-36 under INV-ARC-03) and the route walk
-of INV-IAM-08, guarded by 132 required mutants, with every gap of the context closed (GAP-31 to
+by 60 test functions of their own (beside the proof of GAP-36 under INV-ARC-03) and the route walk
+of INV-IAM-08, guarded by 133 required mutants, with every gap of the context closed (GAP-31 to
 GAP-44, GAP-64, GAP-198 and GAP-254). What came after the first change (the coding tool's names, the names that
 are routed on a condition of the Run, the web access switch, the arguments of a call, what a command
 announces) is in [spec.md](spec.md), FR-025 to FR-029. The shared method is recorded in [001 research](../001-platform-baseline/research.md).
@@ -117,7 +117,7 @@ v1.5.0, which this work amends (see the Sync Impact Report in that file).*
 | V Secrets never leave, errors say nothing | Passes | a signer has no default secret and a scan keeps every production read of a secret free of one (INV-AUT-07, GAP-35); no source file carries a password in a URL and a scan fails the build on one (INV-AUT-18, GAP-37); a failing vector store says fixed words (INV-ARC-03, GAP-36); a refusal names only the tool that was asked for (INV-AUT-09, INV-AUT-22); the audit program prints ids and never what a client wrote (INV-AUT-20) |
 | VI Outbound access policy-gated | Passes | the destination of a model call is the registry's or the configuration's and no tenant field names it (INV-AUT-05, GAP-33 closed); the webhook fields that the schemas accept are read by nothing (INV-AUT-19); MCP and the web reader are unchanged |
 | VII One published language | Passes | no status, route or schema field is added; a write of a reserved Run metadata key or of the turn counter answers 422 with the key named, and a read-only key answers 403 in fixed words |
-| VIII Invariants are executable | Passes | 25 of 25 invariants proved, 132 required mutants |
+| VIII Invariants are executable | Passes | 25 of 25 invariants proved, 133 required mutants |
 | IX Untrusted code in a disposable least-privilege sandbox | Passes, unchanged | the sandbox is as before; the computer-ticket signer refuses without its secret (INV-AUT-07) and the standalone token admits running code for its owner and nothing else (INV-AUT-12) |
 | X Agent execution is explicit, bounded and durable | Passes, unchanged | the harness consumes the decision and owns none of it (INV-AUT-10, INV-HRN-07); a client can no longer move the counter its turn budget is counted against (INV-AUT-14) |
 | XI Authority is decided by the platform, never by the model or by a field a client can write | Passes | INV-AUT-01 to INV-AUT-24; GAP-31 to GAP-44 closed; the kind of a key is the prefix that the server issued, not a field a client sets |

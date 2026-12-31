@@ -506,3 +506,18 @@ invariants, 77 test functions and 210 required mutants for this context, and one
   of the run. Done when: a call that has its answer is not handed out, per FR-029. Verified: probe with the SDK's helpers;
   nothing of it was released. [done 2026-12-31: INV-RUN-23 restated; `test_sdk.py`, over Core's own routes; M-RUN23-22.
   The SDK's half is 012: T041]
+
+## A deleted conversation leaves its runs (2026-12-31)
+
+- [X] T101 MEDIUM [US13] GAP-260: the deletion of a thread took its messages, its workspace and its git link,
+  and left in its runs the instructions, the metadata and the definitions of the tools, and in their Actions
+  what each tool was asked and what it answered. Done when: all of it goes with the conversation, also from
+  the runs that worked for it, and what a run was stays, per FR-030. Verified: probe over the routes. [done
+  2026-12-31: `services/conversation_cleanup.py`, `threads_service.py::delete_thread`, pass 4 of
+  `purge_orphaned_threads.py`; INV-RUN-24, `test_evidence_retention.py`, M-RUN24-01 to M-RUN24-24]
+- [X] T102 [US13] Take the thread of a worker that a killed engine left with the conversation that it worked
+  for, and before the ledger that alone says whose it is [done 2026-12-31: `left_by_worker`;
+  `test_evidence_retention.py`]
+
+**Checkpoint (2026-12-31)**: INV-RUN-24 is new and GAP-260 is closed. The context's 29 invariants are proved by
+159 test functions, and its 345 mutants are killed; GAP-53 stays open by decision. No table changed.

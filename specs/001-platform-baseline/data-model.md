@@ -8,7 +8,8 @@ published request and response language), `apps/core` (the services that enforce
 (`specs/0NN-<context>/data-model.md`); this file keeps the map and the flows between contexts.
 Brought up to date on 2026-12-26 from `dev` at e0e16e4 (durable object storage, the training
 application's tables, the optional billing bridges), and on 2026-12-30 from `dev` at 4607329 (the
-rules that each aggregate gained since, billed sandbox time, access that is taken away).
+rules that each aggregate gained since, billed sandbox time, access that is taken away) and on 2026-12-31
+(how long evidence, logs and deletions last, and holds).
 
 ## Context map
 
@@ -18,7 +19,7 @@ rules that each aggregate gained since, billed sandbox time, access that is take
 | Conversation | Thread: Message, participants; Scratchpad | `threads_service.py`, `message_service.py`, `scratchpad_resource_service.py` | Customer of identity; supplier of runs | [003](../003-conversation/spec.md) |
 | Agent configuration | Assistant: tools, MCP-managed tools, shares | `assistants_service.py`, `mcp_tool_config.py` | Customer of identity and tooling | [004](../004-agent-configuration/spec.md) |
 | Run execution | Run: Action | `runs_service.py`, `routers/runs_router.py`, `daemons/purge_expired_runs.py` | Customer of conversation and agent; publishes the run lifecycle language | [005](../005-run-execution/spec.md) |
-| Execution ledger | ExecutionEpoch; ExecutionActor; ExecutionEvent (hash chain); RunDelegation; evidence retention holds | `execution_ledger_service.py`, `execution_lifecycle_reconciler.py` | Conformist to runs (one epoch per run attempt); feeds accounting lineage | [006](../006-execution-ledger/spec.md) |
+| Execution ledger | ExecutionEpoch; ExecutionActor; ExecutionEvent (hash chain); RunDelegation; EvidenceRetentionHold | `execution_ledger_service.py`, `execution_lifecycle_reconciler.py` | Conformist to runs (one epoch per run attempt); feeds accounting lineage | [006](../006-execution-ledger/spec.md) |
 | Inference accounting | InferenceUsageAttempt; ProviderKey; Credential | `inference_usage_service.py`, `inference_usage_query_service.py`, `provider_key_service.py`, `credential_service.py`, and the OpenAI-compatible route (`routers/openai_compat_router.py`, `services/openai_compat_service.py`, `services/openai_responses_service.py` for its Responses API, and `routers/anthropic_compat_router.py` with `services/anthropic_messages_service.py` for its Anthropic Messages API) | Customer of runs and ledger (lineage), of identity (quarantine) | [007](../007-inference-accounting/spec.md) |
 | Knowledge | File; VectorStore: VectorStoreFile associations, ingestion generations | `packages/services` FileService, `routers/files_router.py`, `services/ingestion/*` | Customer of identity and of durable object storage (the bytes of a file); supplier of runs (retrieval) and of training (datasets) | [008](../008-knowledge/spec.md) |
 | Durable object storage | StorageBackend (`local`, `s3`, `samba`); the `file_storage` record of where a file's bytes are (no catalogued aggregate) | `packages/services/src/projectdavid_services/storage/*`, the upload, download and purge paths | Supplier of knowledge and training; the backend is the operator's choice, and each record names the one that holds its bytes | [018](../018-durable-object-storage/spec.md) |
@@ -157,7 +158,9 @@ several contexts at once.
   reference and digest, `previous_digest`, `record_digest`. INV-LED-05, INV-LED-06.
 - **RunDelegation** (root): parent epoch, child epoch, parent Action, initiating actor.
   INV-LED-07.
-- Evidence retention holds pin a root run against purge (PI-12).
+- **EvidenceRetentionHold** (root): the root run, a case, a reason, who placed it, open or released. An open one
+  keeps the run and everything it delegated, and what a deleted conversation left in them, past the year after
+  which evidence goes by itself (INV-LED-09, PI-12).
 
 ### Inference accounting
 
@@ -432,7 +435,9 @@ caller, security headers on every answer, a log that is set up once, and a refus
 column cannot hold (INV-ARC-01 to INV-ARC-04, INV-ARC-09, INV-ARC-10, INV-ARC-12, INV-ARC-13). What is shipped: no data store or open compute interface on the
 network, no login or key of the repository's own, no container that takes more of its host than it
 uses, stated inputs of the inference image, and an API image that names its newest migration without
-a setting, a database or a network (INV-ARC-05 to INV-ARC-08, INV-ARC-11).
+a setting, a database or a network (INV-ARC-05 to INV-ARC-08, INV-ARC-11). What an operator keeps: a note of
+each deletion outside the database, for as long as a backup may bring back what was deleted, and a log and a
+trace for a stated time (INV-ARC-14, INV-ARC-15).
 
 ## Process invariants (cross-context policies)
 

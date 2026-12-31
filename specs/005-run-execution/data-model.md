@@ -187,6 +187,26 @@ is stored on the run. The buffered form of
 `/v1/completions` answers the frame's words (`content`) and its `code`, with 402 for
 `insufficient_credit` (FR-025).
 
+## A deleted conversation (INV-RUN-24)
+
+`conversation_cleanup.py` empties a run once its thread is gone. `ThreadService.delete_thread` asks for it
+right after it has deleted the thread; pass 4 of `daemons/purge_orphaned_threads.py` finds every other run
+of a thread that is gone, once an hour.
+
+| Of the run | After it |
+|---|---|
+| `id`, owner, `thread_id`, `assistant_id`, `model`, `status`, all clocks, `usage`, `current_turn`, generation settings | as before |
+| `instructions`, `last_error`, `incomplete_details`, `required_action`, `tool_resources` | empty |
+| `tools` | the type of each, nothing else |
+| `meta_data` | the engine's own keys and `conversation_deleted_at`, the time in Unix seconds; every key of the client's is gone |
+| its Actions | `tool_name`, `tool_call_id`, `status` and clocks stay; `function_args`, `result` and `decision_payload` are empty |
+
+Which conversation a run belongs to: that of its own thread, or of the run that it worked for, which the
+engine names in the metadata of a research worker's (`root_run_id`) and an explorer's run. Only where the
+ledger or the explorer's mark confirms that the engine made the run is its thread taken for a worker's and
+deleted. A run is over when it has ended, or when its creation, its start, its claim and its attempts in
+the ledger are all older than a day. Each run is a transaction of its own that decides under the run's row.
+
 ## Purge (PI-12)
 
 The daemon makes three passes, all through `_batch_delete_runs`: runs in the `expired` status,
@@ -198,7 +218,9 @@ of the last two passes (an observation in the
 [gap report](../001-platform-baseline/gap-report.md)). `_batch_delete_runs` deletes a run only
 when none of these exists: an epoch whose `run_id` or `root_run_id` is the run, an execution
 event that originated from it, an evidence retention hold on it as root, or a delegation it
-parents. Each guard is proved on its own, through the `expired` pass; the event guard and the
+parents. A run whose thread is gone goes a year after it was made, by another program and with the same
+guards (`_unreferenced`; FR-014 of [006](../006-execution-ledger/data-model.md)).
+Each guard is proved on its own, through the `expired` pass; the event guard and the
 delegation guard (the second and the fourth) are proved with rows the ledger service never
 writes, because the service keeps them redundant with the epoch guard; the database's
 `RESTRICT` keys would refuse the delete of such a run as a second layer.

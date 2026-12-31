@@ -1042,3 +1042,21 @@ medium, in the released Core too) and T055, 005 T121, and 012 T041 to T044. GAP-
 INV-TOL-07, INV-TOL-18 to INV-TOL-20, INV-RUN-23, INV-SDK-04 and INV-SDK-05 are restated; no rule is new, and the
 constitution stays as it is. The counts are 330 invariants in 19 contexts, 4113 invariant test cases, 5534 without the
 mutants (229 of them on MySQL), 9544 collected, 4010 mutants (48 of them on MySQL) and 233 gaps (3 open, 230 closed).
+
+## Phase 75: how long information is kept, and what a deletion reaches (2026-12-31, constitution v8.6.0)
+
+The maintainer asked for rules on how long information is kept, on what a deletion reaches and on how the access of one
+account is stopped.
+
+- [X] T234 MEDIUM [US3] Let evidence go after a year, and let a person hold it (GAP-261; INV-LED-09, a new invariant, INV-LED-05 and INV-LED-06 restated; principle IV; 006: T021 to T024). Every event carried a date from which it may go, and nothing looked at it. The anchors, which prove that nobody changed the ledger, last as long now: in a volume, a file a month. Writing this down showed that a stack which was installed before would have been told of the volume and not have mounted it, so `pdavid` mounts a volume that a release brings. 15 test functions in `test_evidence_retention.py`, 2 on MySQL, 2 in `test_execution_ledger.py`, 2 in `test_log_retention.py` and 2 in the platform package; 41 required mutants (M-LED-37 to M-LED-77, one of them on MySQL) [done 2026-12-31]
+- [X] T235 MEDIUM [US2] Take a deleted conversation out of the records of its Runs (GAP-260; INV-RUN-24, a new invariant, INV-RUN-19 restated; principle II; 005: T101, T102). 10 test functions in `test_evidence_retention.py` and on MySQL; 24 required mutants (M-RUN24-01 to -24) [done 2026-12-31]
+- [X] T236 MEDIUM [US2] Keep what was deleted deleted when a backup is restored, per FR-034 (GAP-262; INV-ARC-14, a new invariant; principle II): `services/deletion_journal.py`, `daemons/replay_deletions.py` and the operator's guide `apps/core/docs/restoring-a-backup.md`. 10 test functions in `test_deletion_journal.py`; 23 required mutants (M-ARC14-01 to -23) [done 2026-12-31]
+- [X] T237 MEDIUM [US1] Let an administrator stop the access of one account and give it back (GAP-263; INV-IAM-18, a new invariant; principle V; 002: T044). 3 test functions in `test_iam.py`; 14 required mutants (M-IAM-95 to -108) [done 2026-12-31]
+- [X] T238 MEDIUM [US4] Give logs and traces an end, per FR-033 (GAP-264; INV-ARC-15, a new invariant): the deployment limits the logs of its host by their age, and every shipped stack keeps a trace for three days. The two stacks of `apps/core` (the development example and the generator) had been left out at first; the check that finds every compose file by itself found them. 4 test functions in `test_log_retention.py`, 2 in `tools/tests/test_core_deployment.py`; 9 required mutants (M-ARC15-01 to -09) [done 2026-12-31]
+- [X] T239 LOW Say in the six commercial licence notices and in the SDK's README that the hosted service needs no commercial licence, as its terms say; the notices asked every company for one [done 2026-12-31]
+
+**Checkpoint (2026-12-31, how long information is kept)**: INV-RUN-24, INV-LED-09, INV-IAM-18, INV-ARC-14
+and INV-ARC-15 are added and enforced; INV-RUN-19, INV-LED-05 and INV-LED-06 are restated; GAP-260 to GAP-264 are registered
+and closed; T221 stays open. The counts are 335 invariants in 19 contexts, 4196 invariant test cases, 5648 without
+the mutants (247 of them on MySQL), 9769 collected, 4121 mutants (49 of them on MySQL) and 238 gaps (3
+open, 235 closed).

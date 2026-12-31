@@ -118,15 +118,17 @@ the SDK's log is: INV-SDK-05 new, INV-ARC-12 restated, GAP-258 registered and cl
 answer a call: GAP-259 registered and closed; what Kimi's host is asked to keep: INV-RUN-08 restated, GAP-175 registered
 and closed after a measurement; amendment 8.5.0), 2026-12-31 (those parts read with a fresh context: what a failing MCP
 server costs: GAP-270 and GAP-271 registered and closed with INV-TOL-07 restated; INV-TOL-18, INV-TOL-19, INV-TOL-20,
-INV-RUN-23, INV-SDK-04 and INV-SDK-05 restated, no amendment) |
-**Constitution**: v8.5.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (330 invariants, 233 gaps: 3 open, 230 closed)
+INV-RUN-23, INV-SDK-04 and INV-SDK-05 restated, no amendment; and how long information is kept, what a deletion reaches
+and how an account is stopped: INV-RUN-24, INV-LED-09, INV-IAM-18, INV-ARC-14 and INV-ARC-15 new, INV-RUN-19, INV-LED-05
+and INV-LED-06 restated, GAP-260 to GAP-264 registered and closed; amendment 8.6.0) |
+**Constitution**: v8.6.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (335 invariants, 238 gaps: 3 open, 235 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 4010 required mutants is killed by the suite. The
+enforced in code, and each of its 4121 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -177,11 +179,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117). One came on 2026-12-31: an MCP
   server that failed in the middle of a call, which cancelled the whole Run (GAP-270).
-- **128 medium** and **39 low**, all closed but three medium: GAP-223, on a versioned bucket a file
+- **133 medium** and **39 low**, all closed but three medium: GAP-223, on a versioned bucket a file
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
-  completed on its model's word). The others were closed (GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
+  completed on its model's word). The others were closed (GAP-260 to GAP-264 and GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
   2026-12-29, GAP-241 and GAP-242 on 2026-12-28, those of GAP-150 to GAP-240 on 2026-12-26 and 27, GAP-126 on 2026-12-24, GAP-80 to GAP-94,
   GAP-98 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to GAP-123, GAP-125 and GAP-127 on
   2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and GAP-75 to GAP-79 on 2026-12-22, GAP-68 to
@@ -484,7 +486,14 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   (GAP-270, high, tool integration context), and one that never answered the goodbye held up whoever left it (GAP-271,
   medium, tool integration context).
 
-All 233 gaps are registered: 230 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
+- **5 found when the code was read for how long it keeps information and what a deletion reaches, all closed**
+  (2026-12-31): a deleted conversation left its content in the records of its Runs (GAP-260, medium, run execution
+  context); no evidence ever went, and nobody could hold any (GAP-261, medium, execution ledger context); a restored
+  backup brought back what had been deleted, and nothing said what that was
+  (GAP-262, medium, platform); nothing stopped the access of one account but its erasure (GAP-263, medium, identity
+  context); and logs and traces had no end (GAP-264, medium, platform).
+
+All 238 gaps are registered: 235 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
 expected failures, and GAP-97 is open and accepted, described in `gaps.yaml`. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -494,7 +503,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 230 closed ones keep their entries
+catalogue is updated. The 235 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -643,6 +652,11 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-258 | medium | closed 2026-12-30 | V | INV-SDK-05, INV-ARC-12 | The SDK wrote its log into the program that used it, conversations included |
 | GAP-259 | low | closed 2026-12-30 | III | INV-SDK-04 | Two of the SDK's ways to answer a call never did |
 | GAP-175 | medium | closed 2026-12-30 | X | INV-RUN-08 | Each call of a Kimi Run paid in full for all that was said and done before it |
+| GAP-260 | medium | closed 2026-12-31 | II | INV-RUN-24 | A deleted conversation left its content in the records of its Runs |
+| GAP-261 | medium | closed 2026-12-31 | IV | INV-LED-09 | No evidence ever went, and nobody could hold any |
+| GAP-262 | medium | closed 2026-12-31 | II | INV-ARC-14 | A restored backup brought back what had been deleted, and nothing said what that was |
+| GAP-263 | medium | closed 2026-12-31 | V | INV-IAM-18 | Nothing stopped the access of one account but its erasure |
+| GAP-264 | medium | closed 2026-12-31 | V | INV-ARC-15 | Logs and traces had no end |
 | GAP-270 | high | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that failed during a call cancelled the whole Run |
 | GAP-271 | medium | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that never answered the goodbye held up whoever left it |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
@@ -4640,6 +4654,89 @@ on the released Core as well.
   server that starts its answer and never ends it: a Run whose server was started again, a Run that is cancelled, and the look
   at a server's tools.
 - **Guard**: M-TOL07-16 to M-TOL07-18.
+
+## How long information is kept, and what a deletion reaches (closed on 2026-12-31)
+
+The maintainer asked how long the platform keeps what it records, what a deletion reaches, and how the access of one
+account can be stopped. Reading the code for the answers found five gaps.
+
+### GAP-260: a deleted conversation left its content in the records of its Runs (medium, closed)
+
+The deletion of a thread took its messages, its workspace, its git link and its copy in Redis. Its Runs stayed, which is
+right, because the ledger and billing point at them. They stayed with everything in them: the instructions and the metadata
+that the owner had given them, the definitions of their tools, and in their Actions what each tool was asked and what it
+answered. That is often the most private part of a conversation: a page, a file, a result of the client's own function. The
+Runs of research workers and explorers, which work in threads of their own, kept the same, and where an engine had been
+killed the worker's whole thread stayed. The owner was told that the conversation was deleted, and `GET /v1/runs/{run_id}`
+still answered with parts of it.
+
+- **Fix**: `services/conversation_cleanup.py` empties the Runs of a thread when its owner deletes it, with those that worked
+  for them. An hourly pass finds the Runs of every conversation that is gone: those that were still at work then, and those
+  that were left before this release. What a Run was stays: ids, model, status, times, counts and the names of its tools. A
+  Run's metadata says when it was emptied, and no client writes that (INV-RUN-24).
+- **Proof**: `test_evidence_retention.py` deletes conversations through Core's own route and reads what is left; two test
+  functions of `test_mysql_meetings.py` let a deletion meet what works on the same rows on a MySQL server.
+- **Guard**: M-RUN24-01 to M-RUN24-24.
+
+### GAP-261: no evidence ever went, and nobody could hold any (medium, closed)
+
+Every event of the ledger carries the date from which its class lets it go, at most a year after it was made. No program
+looked at that date. Ledgers and the Runs of deleted conversations stayed until their account was erased, and audit records
+for good. Evidence holds, which should keep what an investigation needs, had a table, and the purge of old
+Runs honoured them, but nothing placed or released one. And the anchors, which prove that nobody changed a ledger, stood by
+default in the container's log, which goes with the container: long before the evidence that they prove. A stack that was
+installed before got no volume for them either, because the platform package adds no mount to a compose file that it finds.
+
+- **Fix**: `daemons/purge_expired_evidence.py`, an hourly program of the API image, deletes the ledger of a root Run with that
+  of everything it delegated once nothing in it is younger than 365 days, then the Runs that only the ledger still held,
+  audit records and the months of anchors that prove nothing any more. `DRY_RUN` says what would go. `daemons/evidence_holds.py`
+  places, lists and releases holds. `LEDGER_ANCHOR_SINK=dir:<path>` keeps a file a month, every shipped stack sets it to a volume
+  of its own, and `pdavid` mounts a volume that a release brings in a stack that is already there. The verifier counts an epoch
+  that went after its period as expired and still reports one that went before (INV-LED-09, INV-LED-05).
+- **Proof**: `test_evidence_retention.py`, two test functions of `test_mysql_meetings.py`, and `test_log_retention.py` for the
+  shipped stacks.
+- **Guard**: M-LED-37 to M-LED-77.
+
+### GAP-262: a restored backup brought back what had been deleted, and nothing said what that was (medium, closed)
+
+The receipt of an erasure stands in the database that the erasure changed, and of any other deletion there was no record. A
+database that is restored from a backup therefore held again every account, conversation, file and note that had been deleted
+since the backup was made, with keys that worked, and the receipts that would have said so were gone with the rest.
+
+- **Fix**: `services/deletion_journal.py` notes each deletion in the file storage before it is answered: the time, a hash of the
+  account and the request, never the account's id and never content. An entry goes when no kept backup needs it. After a
+  restore `daemons/replay_deletions.py` repeats what was deleted since: the accounts first, then every other deletion as the
+  account that asked for it, through Core's own routes. It says what waits, and says so too where the backup is older than the
+  journal (INV-ARC-14). `apps/core/docs/restoring-a-backup.md` tells an operator the order.
+- **Proof**: `test_deletion_journal.py` copies the database, deletes, puts the copy back, runs the command, and looks at what
+  is there and what is not.
+- **Guard**: M-ARC14-01 to M-ARC14-23.
+
+### GAP-263: nothing stopped the access of one account but its erasure (medium, closed)
+
+An account that is misused, or whose key has leaked, has to be stopped at once, and may have to be given back. An administrator
+could revoke its keys one after the other, while its owner made new ones and its Runs went on; or erase it, which deletes
+everything. No route gave a revoked key back, so a suspension that ended well still cost the owner every key.
+
+- **Fix**: `services/account_access.py` behind three routes of the administrator's: one closes the access, cancels the Runs that
+  have not ended and answers which keys it turned off; one opens it with that list; one says how things stand. Nothing that the
+  account owns changes, and an administrator's account is refused (INV-IAM-18).
+- **Proof**: `test_iam.py`, over the routes: which keys work, what the Runs come to and what stays.
+- **Guard**: M-IAM-95 to M-IAM-108.
+
+### GAP-264: logs and traces had no end (medium, closed)
+
+A log may name accounts, Runs and addresses, so it should not stay for good. On a host that the
+release workflow deploys to, Docker limited a container's log by its size alone, so on a quiet service it went back to the day
+on which the container started; the journal kept what the disk had room for; and the system's own rotation kept five weeks. The
+tracing service of the shipped stack kept every trace in its memory until it was restarted.
+
+- **Fix**: the deployment writes three limits on its host after each release that is live, by age: `tools/deploy/core-production.py`
+  (`limit_logs`). One that is there already is left alone, and one that cannot be set is said and fails nothing. Every shipped
+  stack's tracing service keeps a trace for three days, also a stack that was installed before (INV-ARC-15).
+- **Proof**: `test_log_retention.py`, `tools/tests/test_core_deployment.py`, and once by hand on the tracing image that the stack
+  names: with a limit of 20 seconds it answered for a trace after two seconds and no longer after 26.
+- **Guard**: M-ARC15-01 to M-ARC15-09.
 
 ## Other observations (not invariant violations)
 
