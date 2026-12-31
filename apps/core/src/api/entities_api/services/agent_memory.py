@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.models.models import Action, Assistant, Run, Thread, User
+from src.api.entities_api.services import deletion_journal
 from src.api.entities_api.services.erasure_state import require_mutable_user
 
 # Lazy so Alembic can inspect migration heads with no DATABASE_URL configured.
@@ -488,6 +489,8 @@ def delete_note(memory: RunMemory, note_id: Any) -> None:
         if not removed:
             raise MemoryRefused("There is no note with that id.")
         db.commit()
+    # As the owner's own request would be: a restored backup must not bring it back (INV-ARC-14).
+    deletion_journal.note(memory.user_id, f"/v1/memories/{note_id}")
 
 
 # -- the owner's own reading and deleting -----------------------------------------------------

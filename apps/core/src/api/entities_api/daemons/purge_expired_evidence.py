@@ -13,6 +13,8 @@ What goes
   3. Audit records older than the period.
   4. The ledger's anchors of the months before the oldest ledger that is still there, where
      LEDGER_ANCHOR_SINK keeps them in a directory (docs/execution-ledger-anchors.md).
+  5. Entries of the deletion journal that no kept backup needs any more
+     (docs/restoring-a-backup.md). Their period is DELETION_JOURNAL_DAYS, not the one above.
 
 What stays
 ──────────
@@ -26,6 +28,7 @@ Environment variables  (same .env the API uses)
 ────────────────────────────────────────────────
   DATABASE_URL           — resolved automatically via database.py
   LEDGER_ANCHOR_SINK     — where the anchor daemon writes (default: log)
+  DELETION_JOURNAL_DAYS  — how long a deletion is noted   (default: 35)
   CHECK_INTERVAL_SECONDS — daemon polling interval        (default: 3600)
   PURGE_BATCH_SIZE       — rows looked up at a time       (default: 200)
   DRY_RUN                — "true" to log without deleting (default: false)
@@ -57,6 +60,7 @@ load_dotenv()
 
 # ── Reuse the centralised engine / session factory ────────────────────────────
 from src.api.entities_api.db.database import wait_for_databases
+from src.api.entities_api.services.deletion_journal import forget_old
 from src.api.entities_api.services.evidence_retention import Expired, expire_evidence
 from src.api.entities_api.services.execution_ledger_integrity import (
     AnchorSink,
@@ -104,6 +108,11 @@ def run_cycle() -> Expired:
         gone.runs,
         gone.audit_records,
         gone.anchor_files,
+    )
+    log.info(
+        "%sEntries of the deletion journal: %d",
+        "[DRY_RUN] would delete. " if DRY_RUN else "",
+        forget_old(dry_run=DRY_RUN),
     )
     return gone
 

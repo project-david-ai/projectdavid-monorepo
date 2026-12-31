@@ -52,6 +52,8 @@ os.environ.pop("SPECIAL_DB_URL", None)
 os.environ["WAIT_FOR_SPECIAL_DB"] = "0"
 os.environ["REDIS_URL"] = "redis://127.0.0.1:9/0"  # never contacted by the suite
 os.environ["INFERENCE_USAGE_PERSISTENCE"] = "0"
+# Core itself writes into the file storage too: what was deleted (INV-ARC-14).
+os.environ["STORAGE_LOCAL_ROOT"] = str(_BOOT_DIR / "storage")
 # Some Core services build an SDK client at construction time; it is never called here.
 os.environ["ENTITIES_API_KEY"] = "invariant-suite-unused"
 os.environ["ENTITIES_BASE_URL"] = "http://127.0.0.1:9/"

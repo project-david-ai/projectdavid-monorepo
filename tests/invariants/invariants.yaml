@@ -6474,3 +6474,26 @@ invariants:
       - apps/core/src/api/entities_api/services/actions_service.py::ActionService
       - apps/core/src/api/entities_api/services/coding_steering.py::send
       - apps/core/src/api/entities_api/routers/files_router.py::upload_file_endpoint
+  - id: INV-ARC-14
+    kind: architecture
+    context: platform
+    rule: >-
+      What was deleted stays deleted when a backup of the database is restored. Each deletion
+      through the API, each note that an agent deletes for its user and each account erasure is
+      noted in the file storage before it is answered: the time, a hash of the account and the
+      request's path, query and body, never the account's id and never the content. One command
+      repeats what was deleted since the moment at which the backup was begun: the erased accounts
+      first, then every other deletion as the account that asked for it and through the same route;
+      it says what still waits and what it cannot know. An entry goes after 35 days, or after the
+      longer time that the operator keeps backups. A storage that fails refuses no deletion: the
+      missing entry is logged as an error.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/deletion_journal.py::DeletionJournalMiddleware
+      - apps/core/src/api/entities_api/services/deletion_journal.py::note
+      - apps/core/src/api/entities_api/services/deletion_journal.py::forget_old
+      - apps/core/src/api/entities_api/daemons/replay_deletions.py::main
+      - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+      - apps/core/src/api/entities_api/services/agent_memory.py::delete_note
+      - apps/core/src/api/entities_api/daemons/purge_expired_evidence.py::run_cycle

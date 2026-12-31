@@ -23,7 +23,7 @@ from src.api.entities_api.models.models import (
     User,
 )
 
-from . import coding_revocations
+from . import coding_revocations, deletion_journal
 from .agent_memory import erase_notes
 from .coding_credentials import forget_owner_later
 from .coding_frames import owner_pattern as frames_pattern
@@ -197,6 +197,11 @@ def begin_erasure(user_id: str, *, _notify_later: bool = True) -> str:
             db, kind=coding_revocations.KIND_GIT_OWNER, owner_id=user_id
         )
         db.commit()
+
+    # Noted outside the database twice, now and once it is complete, so that a backup made before
+    # either does not bring the account back for good (INV-ARC-14).
+    if state is None:
+        deletion_journal.note_erasure(user_id)
 
     # The git sockets of the owner's coding sessions close now, which revokes their tokens
     # (spec 016 phase 2c), and the egress proxy drops the owner's network credentials from
@@ -589,3 +594,5 @@ def erase_user(storage, user_id: str) -> None:
         )
 
         db.commit()
+
+    deletion_journal.note_erasure(user_id)

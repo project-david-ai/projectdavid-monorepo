@@ -585,3 +585,234 @@ mutants:
     tests:
       - "test_evidence_retention.py::test_the_thread_that_a_killed_worker_left_goes_with_the_conversation[a research worker-True]"
     rationale: "What a killed research worker found outlives the conversation that asked."
+
+  # ---------------------------------------------------------------- INV-ARC-14
+  - id: M-ARC14-01
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/deletion_journal.py
+    edits:
+      - find: "                and 200 <= message[\"status\"] < 300\n"
+        replace: ""
+    tests:
+      - "test_deletion_journal.py::test_a_deletion_is_noted_before_it_is_answered_without_its_account_or_content"
+    rationale: "A deletion that was refused is repeated after a restore, when it may be allowed."
+
+  - id: M-ARC14-02
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/deletion_journal.py
+    edits:
+      - find: "            await send(message)\n\n        await self.app(scope, reading, answering)"
+        replace: "            await send(message)\n\n        await self.app(scope, receive, send)"
+    tests:
+      - "test_deletion_journal.py::test_a_deletion_is_noted_before_it_is_answered_without_its_account_or_content"
+    rationale: "A deletion is not noted, and a restored backup brings it back."
+
+  - id: M-ARC14-03
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/deletion_journal.py
+    edits:
+      - find: "    entry = {\"subject\": subject_hash(user_id), \"target\": target, \"body\": body}\n"
+        replace: "    entry = {\"subject\": user_id, \"target\": target, \"body\": body}\n"
+    tests:
+      - "test_deletion_journal.py::test_a_deletion_is_noted_before_it_is_answered_without_its_account_or_content"
+    rationale: "The journal holds the ids of people whose accounts are gone."
+
+  - id: M-ARC14-04
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/deletion_journal.py
+    edits:
+      - find: "        target = f\"{path}?{query}\" if query else path\n"
+        replace: "        target = path\n"
+    tests:
+      - "test_deletion_journal.py::test_a_deletion_is_noted_before_it_is_answered_without_its_account_or_content"
+    rationale: "A request that named what to delete in its query is repeated as another one."
+
+  - id: M-ARC14-05
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/deletion_journal.py
+    edits:
+      - find: "        written.result(timeout=WAIT_SECONDS)\n"
+        replace: "        written.result()\n"
+    tests:
+      - "test_deletion_journal.py::test_a_storage_that_fails_or_does_not_answer_refuses_no_deletion"
+    rationale: "A storage that does not answer holds every deletion up."
+
+  - id: M-ARC14-06
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/deletion_journal.py
+    edits:
+      - find: "        written.result(timeout=WAIT_SECONDS)\n"
+        replace: "        pass\n"
+    tests:
+      - "test_deletion_journal.py::test_a_storage_that_fails_or_does_not_answer_refuses_no_deletion"
+    rationale: "A deletion is answered before its entry is there, and nobody hears that it is missing."
+
+  - id: M-ARC14-07
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/deletion_journal.py
+    edits:
+      - find: "            \"A deletion was not noted for a restored backup (%s).\", type(exc).__name__\n"
+        replace: "            \"A deletion was not noted for a restored backup (%s).\", exc\n"
+    tests:
+      - "test_deletion_journal.py::test_a_storage_that_fails_or_does_not_answer_refuses_no_deletion"
+    rationale: "The log repeats what a storage's error says."
+
+  - id: M-ARC14-08
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/agent_memory.py
+    edits:
+      - find: "    deletion_journal.note(memory.user_id, f\"/v1/memories/{note_id}\")\n"
+        replace: ""
+    tests:
+      - "test_deletion_journal.py::test_what_an_agent_forgets_for_its_user_is_noted_like_the_owners_own_deletion"
+    rationale: "What a user asked their agent to forget comes back with a backup."
+
+  - id: M-ARC14-09
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/deletion_journal.py
+    edits:
+      - find: "        if at >= since:\n"
+        replace: "        if True:\n"
+    tests:
+      - "test_deletion_journal.py::test_after_a_restore_what_was_deleted_since_the_backup_goes_again_and_nothing_else"
+    rationale: "A deletion of before the backup is repeated on what came after it."
+
+  - id: M-ARC14-10
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/daemons/replay_deletions.py
+    edits:
+      - find: "            if entry.subject in erased:\n                continue\n"
+        replace: ""
+    tests:
+      - "test_deletion_journal.py::test_an_erased_account_is_erased_again_after_a_restore"
+    rationale: "The requests of an account that is being erased are sent once more."
+
+  - id: M-ARC14-11
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/daemons/replay_deletions.py
+    edits:
+      - find: "        return ApiKey(user_id=user_id, is_protected=True)\n"
+        replace: "        return ApiKey(user_id=user_id, is_protected=True)\n\n    with SessionLocal() as db:\n        owner = db.execute(select(Thread.owner_id)).scalar()\n        user_id = owner or user_id\n"
+    tests:
+      - "test_deletion_journal.py::test_a_repeated_deletion_has_only_the_rights_of_the_account_that_asked_for_it"
+    rationale: "A repeated request acts for another account than the one that sent it."
+
+  - id: M-ARC14-12
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/daemons/replay_deletions.py
+    edits:
+      - find: "            content=entry.body,\n"
+        replace: ""
+    tests:
+      - "test_deletion_journal.py::test_a_request_is_repeated_with_its_query_and_body"
+    rationale: "A request is repeated without what it named in its body."
+
+  - id: M-ARC14-13
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/daemons/replay_deletions.py
+    edits:
+      - find: "    if answer.is_success:\n"
+        replace: "    if True:\n"
+    tests:
+      - "test_deletion_journal.py::test_after_a_restore_what_was_deleted_since_the_backup_goes_again_and_nothing_else"
+    rationale: "What could not be repeated counts as repeated."
+
+  - id: M-ARC14-14
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "    if state is None:\n        deletion_journal.note_erasure(user_id)\n"
+        replace: ""
+    tests:
+      - "test_deletion_journal.py::test_an_erased_account_is_erased_again_after_a_restore"
+    rationale: "An erasure that had begun is forgotten with a restored backup."
+
+  - id: M-ARC14-15
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "        db.commit()\n\n    deletion_journal.note_erasure(user_id)\n"
+        replace: "        db.commit()\n"
+    tests:
+      - "test_deletion_journal.py::test_an_erased_account_is_erased_again_after_a_restore"
+    rationale: "A backup made while an erasure ran brings the account back for good."
+
+  - id: M-ARC14-16
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/daemons/replay_deletions.py
+    edits:
+      - find: "    except HTTPException as refused:\n        return WAITS, f\"{refused.status_code} {refused.detail}\"\n"
+        replace: "    except HTTPException:\n        pass\n"
+    tests:
+      - "test_deletion_journal.py::test_an_erased_account_is_erased_again_after_a_restore"
+    rationale: "An account whose erasure still waits is reported as erased."
+
+  - id: M-ARC14-17
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/deletion_journal.py
+    edits:
+      - find: "    old = [key for key, at in _keys() if at < before]\n"
+        replace: "    old = []\n"
+    tests:
+      - "test_deletion_journal.py::test_an_entry_goes_when_no_kept_backup_needs_it"
+    rationale: "The journal names what people deleted for good."
+
+  - id: M-ARC14-18
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/deletion_journal.py
+    edits:
+      - find: "    if not dry_run:\n        for key in old:\n"
+        replace: "    if True:\n        for key in old:\n"
+    tests:
+      - "test_deletion_journal.py::test_an_entry_goes_when_no_kept_backup_needs_it"
+    rationale: "A dry run deletes."
+
+  - id: M-ARC14-19
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/deletion_journal.py
+    edits:
+      - find: "    if days < 1:\n"
+        replace: "    if days < 0:\n"
+    tests:
+      - "test_deletion_journal.py::test_an_entry_goes_when_no_kept_backup_needs_it"
+    rationale: "A mistyped period empties the journal at once."
+
+  - id: M-ARC14-20
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/daemons/purge_expired_evidence.py
+    edits:
+      - find: "        forget_old(dry_run=DRY_RUN),\n"
+        replace: "        0,\n"
+    tests:
+      - "test_deletion_journal.py::test_an_entry_goes_when_no_kept_backup_needs_it"
+    rationale: "Nothing removes the entries that no backup needs."
+
+  - id: M-ARC14-21
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/daemons/replay_deletions.py
+    edits:
+      - find: "since.tzinfo is None or "
+        replace: ""
+    tests:
+      - "test_deletion_journal.py::test_the_command_says_what_it_cannot_know_and_refuses_an_unclear_moment"
+    rationale: "A moment without its time zone repeats too much or too little."
+
+  - id: M-ARC14-22
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/daemons/replay_deletions.py
+    edits:
+      - find: "    return 1 if counts[WAITS] or since < reach else 0\n"
+        replace: "    return 1 if counts[WAITS] else 0\n"
+    tests:
+      - "test_deletion_journal.py::test_the_command_says_what_it_cannot_know_and_refuses_an_unclear_moment"
+    rationale: "The command ends well although it cannot know everything that was deleted."
+
+  - id: M-ARC14-23
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/deletion_journal.py
+    edits:
+      - find: "    prefix = \"\" if getattr(store, \"backend_name\", None) == \"samba\" else PREFIX\n"
+        replace: "    prefix = PREFIX\n"
+    tests:
+      - "test_deletion_journal.py::test_the_journal_works_on_every_file_storage"
+    rationale: "On the older share the journal can be written and never read."

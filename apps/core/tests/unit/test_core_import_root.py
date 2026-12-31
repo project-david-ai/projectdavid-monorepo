@@ -22,6 +22,7 @@ ENTRY_MODULES = (
     "src.api.entities_api.daemons.purge_soft_deleted_files",
     "src.api.entities_api.daemons.purge_expired_evidence",
     "src.api.entities_api.daemons.evidence_holds",
+    "src.api.entities_api.daemons.replay_deletions",
     "src.api.entities_api.daemons.anchor_execution_ledger",
     "src.api.entities_api.daemons.verify_execution_ledger",
 )

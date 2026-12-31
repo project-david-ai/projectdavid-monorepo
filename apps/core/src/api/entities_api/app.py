@@ -28,6 +28,7 @@ from src.api.entities_api.services import (
 from src.api.entities_api.services.anthropic_messages_service import anthropic_enabled
 from src.api.entities_api.services.aws_account_access import AwsAccessRefused
 from src.api.entities_api.services.credential_service import CredentialService
+from src.api.entities_api.services.deletion_journal import DeletionJournalMiddleware
 from src.api.entities_api.services.openai_compat_service import compat_enabled
 from src.api.entities_api.services.request_activity import RequestActivityMiddleware
 
@@ -109,6 +110,7 @@ def create_app(init_db: bool = True) -> FastAPI:
         allow_headers=["*"],
     )
 
+    app.add_middleware(DeletionJournalMiddleware)
     app.add_middleware(RequestActivityMiddleware)
     # After the other middlewares, so that their own answers carry the header too.
     security_headers.protect(app)
