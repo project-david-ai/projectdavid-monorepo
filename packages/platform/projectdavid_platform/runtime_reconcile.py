@@ -186,21 +186,6 @@ def _new_elements(desired: Any, existing: Any, path: tuple[str, ...] = ()) -> An
     return _MISSING
 
 
-def _withhold_environment(service: dict, prefix: str) -> None:
-    """Take the settings whose names begin with ``prefix`` out of a packaged service."""
-    environment = service.get("environment")
-    if isinstance(environment, list):
-        service["environment"] = [
-            item for item in environment if not item.startswith(prefix)
-        ]
-    elif isinstance(environment, Mapping):
-        service["environment"] = {
-            key: value
-            for key, value in environment.items()
-            if not key.startswith(prefix)
-        }
-
-
 def _mounted_at(volume: Any) -> str:
     """Where a service sees a volume, in Compose's short or long form."""
     if isinstance(volume, Mapping):
@@ -212,9 +197,9 @@ def _mounted_at(volume: Any) -> str:
 def _mount_new_volumes(desired: Mapping, current: Mapping, additions: dict) -> None:
     """Mount each named volume that this release brings where the release mounts it.
 
-    A service that is told to keep something there would otherwise keep it in its own
-    container, which goes when it is recreated. Binds and volumes that the runtime
-    already knows stay as its operator has them.
+    What the service keeps there would otherwise stand in its own container, which goes
+    when it is recreated. Binds and volumes that the runtime already knows stay as its
+    operator has them.
     """
     brought = set(desired.get("volumes") or {}) - set(current.get("volumes") or {})
     for name, service in (current.get("services") or {}).items():
@@ -267,14 +252,14 @@ def reconcile_compose(
             worker["volumes"].remove(bind)
             if not worker["volumes"]:
                 del worker["volumes"]
-    wanted_api = desired_services.get("api", {})
-    local_api = current_services.get("api", {})
-    if local_api and (
-        local_api.get("image") != wanted_api.get("image") or "build" in local_api
+    if (
+        "ingestion-worker" in desired_services
+        and "ingestion-worker" not in current_services
     ):
-        if (
-            "ingestion-worker" in desired_services
-            and "ingestion-worker" not in current_services
+        wanted_api = desired_services.get("api", {})
+        local_api = current_services.get("api", {})
+        if local_api and (
+            local_api.get("image") != wanted_api.get("image") or "build" in local_api
         ):
             log.warning(
                 "Native ingestion deferred: align the local API image with %s "
@@ -282,10 +267,17 @@ def reconcile_compose(
                 wanted_api.get("image"),
             )
             desired_services.pop("ingestion-worker")
-            _withhold_environment(wanted_api, "INGESTION_")
-        # An API of another release may not know a directory as the place of the ledger's
-        # anchors, and a place that it does not know stops the program that writes them.
-        _withhold_environment(wanted_api, "LEDGER_ANCHOR_SINK")
+            env = wanted_api.get("environment", [])
+            if isinstance(env, list):
+                wanted_api["environment"] = [
+                    item for item in env if not item.startswith("INGESTION_")
+                ]
+            elif isinstance(env, Mapping):
+                wanted_api["environment"] = {
+                    key: value
+                    for key, value in env.items()
+                    if not key.startswith("INGESTION_")
+                }
     replacements, warnings = close_exposure(
         desired_services, current_services, supports_override=supports_override
     )

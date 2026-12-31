@@ -12,7 +12,8 @@ Why
   is evidence only against a copy of its head that the database cannot reach. Every cycle
   this daemon writes one line per epoch that was active recently:
 
-      LEDGER_ANCHOR {"anchored_at":...,"epoch_id":"...","event_count":N,"head_digest":"...","v":1}
+      LEDGER_ANCHOR {"anchored_at":...,"epoch_id":"...","event_count":N,"head_digest":"...",
+      "last_seen_at":...,"v":2}
 
   The line holds no payload, owner or run. Keep it where the database's administrators
   cannot rewrite it (a write-once bucket, a log store with retention locks), then check the
@@ -27,10 +28,11 @@ What an anchor covers
 Environment variables  (same .env the API uses)
 ────────────────────────────────────────────────
   DATABASE_URL                    — resolved automatically via database.py
-  LEDGER_ANCHOR_SINK              — "log" (default: the output of this process),
-                                    "file:<path>" (appended and synced to disk) or
-                                    "dir:<path>" (one file a month, each kept until all of
-                                    it is older than the evidence)
+  LEDGER_ANCHOR_SINK              — "dir:<path>" (one file a month, each kept until all of
+                                    it is older than the evidence), "file:<path>" (appended
+                                    and synced to disk) or "log" (the output of this
+                                    process). Default: the volume at /app/ledger_anchors
+                                    where the stack mounts it, else "log"
   LEDGER_ANCHOR_INTERVAL_SECONDS  — seconds between cycles                    (default: 300)
   LEDGER_ANCHOR_OVERLAP_SECONDS   — epochs active this long before the previous cycle
                                     began are published again                 (default: 600)

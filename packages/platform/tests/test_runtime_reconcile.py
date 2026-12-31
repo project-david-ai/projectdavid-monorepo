@@ -143,32 +143,6 @@ volumes: {old: , mine: }
         assert added["volumes"] == {"kept": None, "read": None, "moved": None}
 
 
-@pytest.mark.parametrize("image", ["image: core-api:v1", "build: ."])
-def test_an_api_of_another_release_is_not_told_where_this_one_keeps_the_anchors(
-    tmp_path, image
-):
-    local = tmp_path / "docker-compose.yml"
-    overlay = tmp_path / ".projectdavid-reconciled.yml"
-    packaged = (
-        "services:\n  api:\n    image: core-api:v2\n    environment:\n"
-        "      - NEW=1\n      - LEDGER_ANCHOR_SINK=dir:/app/ledger_anchors\n"
-    )
-
-    def added(of_the_api):
-        local.write_text(f"services:\n  api:\n    {of_the_api}\n    environment: []\n")
-        assert module.reconcile_compose(
-            packaged_compose=packaged, local_compose=local, overlay_path=overlay
-        )
-        return yaml.safe_load(overlay.read_text())["services"]["api"]["environment"]
-
-    assert added(image) == ["NEW=1"]
-    # Once the operator has moved the image, the next start brings it.
-    assert added("image: core-api:v2") == [
-        "NEW=1",
-        "LEDGER_ANCHOR_SINK=dir:/app/ledger_anchors",
-    ]
-
-
 def test_compose_overlay_cleans_up_when_base_has_been_upgraded(tmp_path):
     base = tmp_path / "docker-compose.yml"
     overlay = tmp_path / ".projectdavid-reconciled.yml"

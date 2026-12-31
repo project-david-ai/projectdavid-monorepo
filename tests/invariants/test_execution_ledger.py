@@ -547,12 +547,14 @@ def test_anchoring_publishes_the_head_of_each_recently_active_epoch(
             event_count=3,
             head_digest=_events(db, first.id)[-1].record_digest,
             anchored_at=now,
+            last_seen_at=now - 10,
         ),
         second.id: LedgerAnchor(
             epoch_id=second.id,
             event_count=1,
             head_digest=_events(db, second.id)[-1].record_digest,
             anchored_at=now,
+            last_seen_at=now - 3_600,
         ),
     }
 
@@ -564,19 +566,22 @@ def test_anchoring_publishes_the_head_of_each_recently_active_epoch(
         "event_count",
         "head_digest",
         "anchored_at",
+        "last_seen_at",
     }
     for private in (owner.id, run.id, assistant.id, actor.id):
         assert private not in line
 
     # No window at all means every epoch that holds events, and large ledgers are read in
-    # batches without losing the last one.
+    # batches without losing the last one. One without a later sign of life was alive when made.
     monkeypatch.setattr(integrity, "_BATCH_SIZE", 2)
+    old.last_seen_at, old.created_at = None, now - 20 * 86_400
+    db.commit()
     every = ListSink()
     assert anchor_epoch_heads(db, every, since=None, now=now) == 3
-    assert {anchor.epoch_id for anchor in every.anchors} == {
-        first.id,
-        second.id,
-        old.id,
+    assert {anchor.epoch_id: anchor.last_seen_at for anchor in every.anchors} == {
+        first.id: now - 10,
+        second.id: now - 3_600,
+        old.id: now - 20 * 86_400,
     }
 
     # The head moves with the chain.
@@ -664,6 +669,7 @@ def test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused(tmp_path):
         event_count=7,
         head_digest="ab" * 32,
         anchored_at=1_800_000_000,
+        last_seen_at=1_799_999_000,
     )
     line = anchor.to_line()
     assert parse_anchor_line(line) == anchor
@@ -674,18 +680,28 @@ def test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused(tmp_path):
     )
     assert parse_anchor_line("") is None
 
+    # Those of before a release that says when the epoch was last alive are still read.
+    first = (
+        'LEDGER_ANCHOR {"anchored_at":5,"epoch_id":"epoch_y","event_count":1,'
+        f'"head_digest":"{"cd" * 32}","v":1}}'
+    )
     other = LedgerAnchor("epoch_y", 1, "cd" * 32, 5)
-    log = ["noise\n", f"  {line}\n", "more noise\n", f"INFO {other.to_line()}\n"]
+    assert other.to_line() == first
+    log = ["noise\n", f"  {line}\n", "more noise\n", f"INFO {first}\n"]
     assert read_anchors(log) == [anchor, other]
 
     payload = json.loads(line.split(" ", 1)[1])
+    assert payload["v"] == 2
     damaged = [
         "LEDGER_ANCHOR not json",
         "LEDGER_ANCHOR []",
         "LEDGER_ANCHOR " + json.dumps({**payload, "extra": 1}),
         "LEDGER_ANCHOR "
         + json.dumps({k: v for k, v in payload.items() if k != "epoch_id"}),
-        "LEDGER_ANCHOR " + json.dumps({**payload, "v": 2}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "v": 1}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "v": 3}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "v": [2]}),
+        "LEDGER_ANCHOR " + json.dumps({k: v for k, v in payload.items() if k != "v"}),
         "LEDGER_ANCHOR " + json.dumps({**payload, "epoch_id": ""}),
         "LEDGER_ANCHOR " + json.dumps({**payload, "epoch_id": "e" * 65}),
         "LEDGER_ANCHOR " + json.dumps({**payload, "event_count": 0}),
@@ -694,6 +710,7 @@ def test_an_anchor_line_survives_a_log_and_a_damaged_one_is_refused(tmp_path):
         "LEDGER_ANCHOR " + json.dumps({**payload, "head_digest": "ab" * 31}),
         "LEDGER_ANCHOR " + json.dumps({**payload, "anchored_at": -1}),
         "LEDGER_ANCHOR " + json.dumps({**payload, "anchored_at": "soon"}),
+        "LEDGER_ANCHOR " + json.dumps({**payload, "last_seen_at": None}),
     ]
     for text in damaged:
         with pytest.raises(AnchorFormatError):

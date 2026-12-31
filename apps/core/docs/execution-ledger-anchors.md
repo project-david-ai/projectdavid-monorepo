@@ -13,15 +13,16 @@ The `anchor_execution_ledger` program starts with the API image (supervisord). E
 minutes it writes one line for each epoch that was active recently:
 
 ```text
-LEDGER_ANCHOR {"anchored_at":1800000000,"epoch_id":"…","event_count":12,"head_digest":"…","v":1}
+LEDGER_ANCHOR {"anchored_at":1800000000,"epoch_id":"…","event_count":12,"head_digest":"…","last_seen_at":1799999990,"v":2}
 ```
 
-An anchor says that the epoch's chain held `event_count` events and that the last one had
-`head_digest`. It holds no owner, run, assistant or payload.
+An anchor says that at `anchored_at` the epoch's chain held `event_count` events, that the last one had
+`head_digest` and that the epoch was last alive at `last_seen_at`. It holds no owner, run, assistant or
+payload. Earlier releases wrote `"v":1`, without `last_seen_at`; the verifier reads both.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `LEDGER_ANCHOR_SINK` | `log` | `log` writes the lines to the output of the process (the container log); `file:<path>` appends them to a file and syncs it; `dir:<path>` keeps a file a month in a directory (`ledger-anchors-2027-01.log`). Anything else stops the daemon. The platform's compose file sets `dir:/app/ledger_anchors`, a volume of its own. |
+| `LEDGER_ANCHOR_SINK` | the directory `/app/ledger_anchors` where it is there, else `log` | `dir:<path>` keeps a file a month in a directory (`ledger-anchors-2027-01.log`); `file:<path>` appends the lines to a file and syncs it; `log` writes them to the output of the process (the container log). Anything else stops the daemon. The platform's compose file mounts a volume of its own at `/app/ledger_anchors`. |
 | `LEDGER_ANCHOR_INTERVAL_SECONDS` | `300` | Seconds between cycles. |
 | `LEDGER_ANCHOR_OVERLAP_SECONDS` | `600` | A cycle also reads the epochs that were active this long before the previous cycle began, so an event whose transaction commits late is still anchored. |
 | `LEDGER_ANCHOR_LOOKBACK_SECONDS` | `86400` | How far back the first cycle of a process reaches. |
@@ -57,8 +58,8 @@ exported log works; `-` reads standard input) or the directory of the monthly fi
 repeated. `--epoch <id>` checks one epoch. Without `--anchors` it recomputes every chain and finds an event that was edited or
 removed from the middle. With anchors it also finds a chain that was rewritten consistently
 (`anchor_mismatch`), one that lost its newest events (`anchor_ahead`) and an anchored epoch that
-is gone (`epoch_missing`). An epoch that is gone and whose last anchor is older than the period is
-not a problem: `EPOCHS EXPIRED` counts it. Exit status: `0` when every chain verifies, `1` when it found a
+is gone (`epoch_missing`). An epoch that is gone and that was last alive longer ago than the period, as
+its last anchor says, is not a problem: `EPOCHS EXPIRED` counts it. Exit status: `0` when every chain verifies, `1` when it found a
 problem, `2` when an anchor file cannot be read or holds a damaged anchor.
 
 A chain that kept growing after its anchor was published still verifies.
@@ -68,8 +69,8 @@ A chain that kept growing after its anchor was published still verifies.
 The `purge_expired_evidence` program starts with the API image as well. Once an hour it deletes what
 is older than 365 days: the ledger of a Run together with that of everything it delegated, the Runs
 whose conversation is gone, and the audit records. It judges by age alone, so a Run that never told
-its end goes too. The ledger of a Run whose conversation still exists goes; the Run stays with its
-conversation. Billing evidence (usage attempts and settlements) has a period of its own and is not
+its end loses its ledger too. The ledger of a Run whose conversation still exists goes; the Run stays with
+its conversation. Billing evidence (usage attempts and settlements) has a period of its own and is not
 touched. `DRY_RUN=true … --once` says what would go:
 
 ```text

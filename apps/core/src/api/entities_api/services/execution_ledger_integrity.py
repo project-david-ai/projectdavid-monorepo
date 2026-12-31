@@ -7,9 +7,10 @@ the database cannot reach. This module provides both halves.
 
 * ``anchor_epoch_heads`` publishes, for every epoch that was active in a window, how many
   events its chain holds and the digest of the last one. The publication goes to an
-  *anchor sink* outside the database: the log of the process (the default, collected by
-  whatever ships the container's output), an append-only file, or a directory that keeps
-  them for as long as the evidence itself.
+  *anchor sink* outside the database: a directory that keeps them for as long as the
+  evidence itself (the default where the stack mounts a volume for it), the log of the
+  process (the default elsewhere, collected by whatever ships the container's output) or an
+  append-only file.
 * ``verify_epoch_chain`` and ``verify_ledger`` recompute chains from the stored rows and
   compare them with anchors that an operator collected from the sink: the Nth event of an
   epoch must still carry the anchored digest, and the epoch must not hold fewer events than
@@ -60,7 +61,9 @@ from src.api.entities_api.services.execution_ledger_service import (
 )
 
 ANCHOR_MARKER = "LEDGER_ANCHOR"
-ANCHOR_VERSION = 1
+ANCHOR_VERSION = 2
+# Where a stack mounts the volume of the anchors. No image holds this directory.
+ANCHOR_VOLUME = "/app/ledger_anchors"
 
 DEFAULT_INTERVAL_SECONDS = 300
 # A cycle re-reads the epochs that were active this long before the previous cycle began, so
@@ -71,7 +74,9 @@ DEFAULT_LOOKBACK_SECONDS = 86_400
 
 _BATCH_SIZE = 500
 _DIGEST = re.compile(r"[0-9a-f]{64}")
-_ANCHOR_KEYS = frozenset({"v", "epoch_id", "event_count", "head_digest", "anchored_at"})
+# What an anchor of each version holds. The first did not say when its epoch was last alive.
+_FIRST_KEYS = frozenset({"v", "epoch_id", "event_count", "head_digest", "anchored_at"})
+_ANCHOR_KEYS = {1: _FIRST_KEYS, ANCHOR_VERSION: _FIRST_KEYS | {"last_seen_at"}}
 
 anchor_log = logging.getLogger("execution_ledger.anchor")
 
@@ -88,19 +93,16 @@ class LedgerAnchor:
     event_count: int
     head_digest: str
     anchored_at: int
+    #: The epoch's last sign of life by then: its evidence is due to go a period after that,
+    #: however late the anchor was published. An anchor of version 1 does not say it.
+    last_seen_at: Optional[int] = None
 
     def to_line(self) -> str:
-        payload = json.dumps(
-            {
-                "v": ANCHOR_VERSION,
-                "epoch_id": self.epoch_id,
-                "event_count": self.event_count,
-                "head_digest": self.head_digest,
-                "anchored_at": self.anchored_at,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        )
+        record = {
+            name: value for name, value in vars(self).items() if value is not None
+        }
+        record["v"] = 1 if self.last_seen_at is None else ANCHOR_VERSION
+        payload = json.dumps(record, sort_keys=True, separators=(",", ":"))
         return f"{ANCHOR_MARKER} {payload}"
 
 
@@ -122,10 +124,12 @@ def parse_anchor_line(line: str) -> Optional[LedgerAnchor]:
         data = json.loads(text)
     except ValueError as exc:
         raise AnchorFormatError("the anchor payload is not JSON") from exc
-    if not isinstance(data, dict) or set(data) != _ANCHOR_KEYS:
-        raise AnchorFormatError("the anchor payload has the wrong fields")
-    if data["v"] != ANCHOR_VERSION or not _is_count(data["v"]):
+    if not isinstance(data, dict) or not _is_count(data.get("v")):
+        raise AnchorFormatError("the anchor payload names no version")
+    if data["v"] not in _ANCHOR_KEYS:
         raise AnchorFormatError(f"unsupported anchor version {data['v']!r}")
+    if set(data) != _ANCHOR_KEYS[data["v"]]:
+        raise AnchorFormatError("the anchor payload has the wrong fields")
     epoch_id = data["epoch_id"]
     if not isinstance(epoch_id, str) or not 0 < len(epoch_id) <= 64:
         raise AnchorFormatError("the anchor names no epoch")
@@ -134,14 +138,11 @@ def parse_anchor_line(line: str) -> Optional[LedgerAnchor]:
     digest = data["head_digest"]
     if not isinstance(digest, str) or _DIGEST.fullmatch(digest) is None:
         raise AnchorFormatError("the anchor digest is not a lowercase SHA-256")
-    if not _is_count(data["anchored_at"]) or data["anchored_at"] < 0:
+    times = [data[name] for name in ("anchored_at", "last_seen_at") if name in data]
+    if not all(_is_count(at) and at >= 0 for at in times):
         raise AnchorFormatError("the anchor time is not a Unix time")
-    return LedgerAnchor(
-        epoch_id=epoch_id,
-        event_count=data["event_count"],
-        head_digest=digest,
-        anchored_at=data["anchored_at"],
-    )
+    del data["v"]
+    return LedgerAnchor(**data)
 
 
 def read_anchors(lines: Iterable[str]) -> List[LedgerAnchor]:
@@ -230,13 +231,16 @@ class DirectoryAnchorSink:
 
 
 def build_anchor_sink(spec: Optional[str]) -> AnchorSink:
-    """The sink a configuration names: ``log`` (the default), ``file:<path>`` or ``dir:<path>``.
+    """The sink a configuration names: ``log``, ``file:<path>`` or ``dir:<path>``. Without one,
+    the volume of the anchors where the stack mounts it, else the log.
 
     An unknown name is an error. Falling back to the log would hide a mistyped setting
     behind a daemon that looks healthy.
     """
-    spec = (spec or "log").strip()
-    if spec == "log":
+    spec = (spec or "").strip()
+    if not spec and os.path.isdir(ANCHOR_VOLUME):
+        return DirectoryAnchorSink(ANCHOR_VOLUME)
+    if spec in ("", "log"):
         return LogAnchorSink()
     if spec.startswith("file:") and spec[len("file:") :].strip():
         return FileAnchorSink(spec[len("file:") :].strip())
@@ -271,13 +275,16 @@ def anchor_epoch_heads(
     the database.
     """
     stamp = int(time.time()) if now is None else now
-    selection = select(RunExecutionEpoch.id).order_by(RunExecutionEpoch.id)
+    alive_at = func.coalesce(
+        RunExecutionEpoch.last_seen_at, RunExecutionEpoch.created_at
+    )
+    selection = select(RunExecutionEpoch.id, alive_at).order_by(RunExecutionEpoch.id)
     if since is not None:
         selection = selection.where(RunExecutionEpoch.last_seen_at >= since)
-    epoch_ids = list(db.execute(selection).scalars())
+    seen = dict(db.execute(selection).tuples().all())
 
     published = 0
-    for chunk in _chunks(epoch_ids, _BATCH_SIZE):
+    for chunk in _chunks(list(seen), _BATCH_SIZE):
         heads = db.execute(
             select(
                 ExecutionEvent.epoch_id,
@@ -303,6 +310,7 @@ def anchor_epoch_heads(
                 event_count=count,
                 head_digest=digests[head_id],
                 anchored_at=stamp,
+                last_seen_at=seen[epoch_id],
             )
             for epoch_id, count, head_id in heads
             if digests.get(head_id)
@@ -404,11 +412,10 @@ def verify_epoch_chain(
     mine = [anchor for anchor in anchors if anchor.epoch_id == epoch_id]
     if db.get(RunExecutionEpoch, epoch_id) is None:
         now = int(time.time()) if now is None else now
-        # Evidence goes after its period, so an epoch that nobody anchored since then is gone
-        # as it should be. One with a younger anchor went before its time.
-        expired = bool(mine) and all(
-            anchor.anchored_at < now - EVIDENCE_PERIOD_SECONDS for anchor in mine
-        )
+        # Evidence goes after its period, so an epoch that no anchor saw alive since then is
+        # gone as it should be. One with a younger sign of life went before its time.
+        signs = [anchor.last_seen_at or anchor.anchored_at for anchor in mine]
+        expired = bool(signs) and max(signs) < now - EVIDENCE_PERIOD_SECONDS
         missing = ChainProblem(
             "epoch_missing",
             None,

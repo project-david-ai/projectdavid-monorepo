@@ -12,7 +12,7 @@ What goes
   2. A Run whose conversation is gone, with its Actions, once the ledger has let go of it.
   3. Audit records older than the period.
   4. The ledger's anchors of the months before the oldest ledger that is still there, where
-     LEDGER_ANCHOR_SINK keeps them in a directory (docs/execution-ledger-anchors.md).
+     they are kept in a directory (docs/execution-ledger-anchors.md).
   5. Entries of the deletion journal that no kept backup needs any more
      (docs/restoring-a-backup.md). Their period is DELETION_JOURNAL_DAYS, not the one above.
 
@@ -27,7 +27,7 @@ What stays
 Environment variables  (same .env the API uses)
 ────────────────────────────────────────────────
   DATABASE_URL           — resolved automatically via database.py
-  LEDGER_ANCHOR_SINK     — where the anchor daemon writes (default: log)
+  LEDGER_ANCHOR_SINK     — where the anchor daemon writes (default: as in that daemon)
   DELETION_JOURNAL_DAYS  — how long a deletion is noted   (default: 35)
   CHECK_INTERVAL_SECONDS — daemon polling interval        (default: 3600)
   PURGE_BATCH_SIZE       — rows looked up at a time       (default: 200)

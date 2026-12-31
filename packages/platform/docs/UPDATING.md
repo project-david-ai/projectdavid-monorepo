@@ -151,11 +151,11 @@ purge then only says in the API's log what it would delete (`docker logs fastapi
 Keep a Run that you need for longer with a hold ("What goes after a year" in Core's
 `docs/execution-ledger-anchors.md`), then take the line out and start the stack again. What proves that nobody
 changed these records is kept in a volume of its own, `ledger_anchors`, which an existing install gets at the next
-`pdavid --mode up` once its API image is this release's. Jaeger forgets a trace after three days.
+`pdavid --mode up`. Jaeger forgets a trace after three days.
 
 **Deleted conversations.** Deleting a thread now also empties its Runs of what was said: instructions, metadata, tool
 definitions, and what each tool was asked and answered. The Runs stay, with their times and counts. Those of threads
-that were deleted before are emptied within the first hour.
+that were deleted before are emptied within the first hour, and a write to such a Run answers 409.
 
 **Restoring a backup.** Each deletion is noted beside the files, and one command repeats them after you restore a
 backup of the database. Read Core's `docs/restoring-a-backup.md` before you need it.

@@ -363,9 +363,6 @@ services:
       - SHARED_PATH=/app/shared_data
       - ASSISTANTS_BASE_URL=http://api:9000
       - DOWNLOAD_BASE_URL=http://api:9000/v1/files/download
-      # What proves that nobody changed the execution ledger is kept outside the database for as
-      # long as the ledger (docs/execution-ledger-anchors.md).
-      - LEDGER_ANCHOR_SINK=${LEDGER_ANCHOR_SINK:-dir:/app/ledger_anchors}
     # API entrypoint completes Alembic before Uvicorn binds this port.
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 9000), 2).close()"]
@@ -391,6 +388,8 @@ services:
       # a tenant or a model chooses (MCP, web reads, favicons) is a tunnel of the plane, and
       # only the API and the plane mount it.
       - agent_egress:/run/agent-egress
+      # What proves that nobody changed the execution ledger, kept outside the database for as
+      # long as the ledger (docs/execution-ledger-anchors.md).
       - ledger_anchors:/app/ledger_anchors
     depends_on:
       db:

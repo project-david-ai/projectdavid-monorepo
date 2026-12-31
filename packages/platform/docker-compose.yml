@@ -233,9 +233,6 @@ services:
       - STORAGE_S3_READ_TIMEOUT=${STORAGE_S3_READ_TIMEOUT-}
       - ASSISTANTS_BASE_URL=${ASSISTANTS_BASE_URL:-http://api:9000}
       - DOWNLOAD_BASE_URL=${DOWNLOAD_BASE_URL:-http://localhost:80/v1/files/download}
-      # What proves that nobody changed the execution ledger is kept outside the database for as
-      # long as the ledger (docs/execution-ledger-anchors.md in Core).
-      - LEDGER_ANCHOR_SINK=${LEDGER_ANCHOR_SINK:-dir:/app/ledger_anchors}
     # API entrypoint runs Alembic before the listener is available.
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 9000), 2).close()"]
@@ -258,6 +255,8 @@ services:
       # a tenant or a model chooses (MCP, web reads, favicons) is a tunnel of the plane, and
       # only the API and the plane mount it.
       - agent_egress:/run/agent-egress
+      # What proves that nobody changed the execution ledger, kept outside the database for as
+      # long as the ledger (docs/execution-ledger-anchors.md in Core).
       - ledger_anchors:/app/ledger_anchors
     depends_on:
       db:
