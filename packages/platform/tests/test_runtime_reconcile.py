@@ -91,7 +91,9 @@ def test_compose_overlay_only_new_keys_without_mutating_runtime(tmp_path):
     assert local.read_bytes() == original
 
 
-def test_a_volume_that_a_release_brings_is_mounted_where_the_release_mounts_it(tmp_path):
+def test_a_volume_that_a_release_brings_is_mounted_where_the_release_mounts_it(
+    tmp_path,
+):
     local = tmp_path / "docker-compose.yml"
     overlay = tmp_path / ".projectdavid-reconciled.yml"
     packaged = """
