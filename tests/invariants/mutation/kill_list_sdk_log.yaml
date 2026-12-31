@@ -209,3 +209,75 @@ mutants:
         replace: "                \"HTTP %d with characters that are no JSON: %s\",\n                response.status_code,\n                response.text,\n"
     tests: ["test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value[a page in place of JSON]"]
     rationale: "A page that comes in place of a reply stands in the log."
+
+  - id: M-SDK05-24
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/base_client.py
+    edits:
+      - find: "return one.json(include_input=False, include_url=False)"
+        replace: "return one.json(include_url=False)"
+    tests: ["test_sdk.py::test_a_line_about_a_reply_that_does_not_fit_does_not_quote_it[a call]"]
+    rationale: "The result of a function stands in the log where Core's reply does not fit."
+
+  - id: M-SDK05-25
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/base_client.py
+    edits:
+      - find: "one = one and (one.__cause__ or one.__context__)"
+        replace: "one = one and one.__cause__"
+    tests: ["test_sdk.py::test_a_line_about_a_reply_that_does_not_fit_does_not_quote_it[a picture]"]
+    rationale: "An error that one of the SDK's clients wrapped quotes the reply again."
+
+  - id: M-SDK05-26
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/base_client.py
+    edits:
+      - find: "for _ in range(5):"
+        replace: "for _ in range(2):"
+    tests: ["test_sdk.py::test_a_line_about_a_reply_that_does_not_fit_does_not_quote_it[a picture]"]
+    rationale: "An error that the SDK wrapped twice quotes the reply again."
+
+  - id: M-SDK05-27
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/utils/run_monitor.py
+    edits:
+      - find: "f\"Run monitoring error: {loggable(e)}\""
+        replace: "f\"Run monitoring error: {e}\""
+    tests: ["test_sdk.py::test_a_line_about_a_reply_that_does_not_fit_does_not_quote_it[a watched Run]"]
+    rationale: "The instructions of a Run stand in the log of the program that watches it."
+
+  - id: M-SDK05-28
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/files_client.py
+    edits:
+      - find: "                    \"Server response did not confirm deletion for file ID %s\",\n                    file_id,\n"
+        replace: "                    \"Server response did not confirm deletion for file ID %s: %s\",\n                    file_id,\n                    deletion_result,\n"
+    tests: ["test_sdk.py::test_a_line_about_a_reply_that_does_not_fit_does_not_quote_it[a deleted file]"]
+    rationale: "Whatever Core says of a file that it kept stands in the log."
+
+  - id: M-SDK05-29
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/training_client.py
+    edits:
+      - find: "                        \"on_poll callback raised %s: %s\",\n                        type(cb_err).__name__,\n                        loggable(cb_err),\n"
+        replace: "                        \"on_poll callback raised %s: %s\",\n                        type(cb_err).__name__,\n                        cb_err,\n"
+    tests: ["test_sdk.py::test_no_line_of_the_sdk_writes_an_unknown_error_as_it_is"]
+    rationale: "The next line of its kind quotes a value, in a place that no other proof reaches."
+
+  - id: M-SDK05-30
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/mcp_client.py
+    edits:
+      - find: "            logging_utility.error(\n                \"Unexpected error listing MCP servers: %s\", loggable(exc)\n            )\n"
+        replace: "            logging_utility.exception(\"Unexpected error listing MCP servers\")\n"
+    tests: ["test_sdk.py::test_no_line_of_the_sdk_writes_an_unknown_error_as_it_is"]
+    rationale: "Where an error comes from is written with it, and ends with the value that it quotes."
+
+  - id: M-SDK05-31
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/threads_client.py
+    edits:
+      - find: "logging_utility.info(\"Creating a user\")"
+        replace: "logging_utility.info(\"Creating user with name: %s\", name)"
+    tests: ["test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody[_a_new_user]"]
+    rationale: "The name of each new user stands in the log."

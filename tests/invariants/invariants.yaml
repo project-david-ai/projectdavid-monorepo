@@ -2241,16 +2241,19 @@ invariants:
       The session that a Run opened with an MCP server ends with the Run, whether the Run completed,
       failed or was cancelled, also when its client went away. A Run that waits for its caller keeps the
       session, until it has had no call for an hour; a call that comes later opens a new one. The end of a
-      session takes 30 seconds at most and holds up no Run. A connection that breaks, or a session that
+      session takes 30 seconds at most and holds up no Run that ends by itself. The server has five of
+      them to answer the goodbye: a Run that is cancelled, a look at the server's tools and a call that
+      finds the session gone wait no longer for it. A connection that breaks, or a session that
       the server no longer knows, fails the calls that it has and not the Run: the model is told what
-      went wrong, and the Run's next call opens a new session. Once a session has ended nothing of it is
-      kept, and its account no longer counts as active for it, so that it can be erased.
+      went wrong, and a call that comes from then on opens a new session. Once a session has ended
+      nothing of it is kept, and its account no longer counts as active for it, so that it can be erased.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::McpRunSessionManager
       - apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::_on_done
       - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::execute_connected
       - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpSessionEnded
+      - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::handle_async_request
       - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_end_mcp_run_sessions
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
   - id: INV-TOL-08
@@ -2431,8 +2434,9 @@ invariants:
       Every request to AWS's MCP server for a registration with an AWS role is signed with a
       session of that role, which can only read, whatever the role allows, and lasts a quarter of
       an hour. A connection that needs the next one reads the role again, so what its owner replaced
-      or took back ends with the session. Where AWS cannot be asked for the next one, the last is
-      used until a minute before its end. Where AWS gives no session, no request is sent, and the model or
+      or took back ends with the session. AWS is asked for the next one once for all the requests that
+      need it. Where it cannot be asked, or does not answer within a second, the last session is used
+      until a minute before its end. Where AWS gives no session, no request is sent, and the model or
       the owner is told one of the platform's fixed reasons; neither it nor the log names the
       account or the role.
     status: enforced
@@ -2754,10 +2758,12 @@ invariants:
     aggregate: RunsClient
     rule: >-
       A function that the SDK runs for a call gives Core one answer: what it returned, its error where
-      it failed, or the reason where Core refused what it returned. Where no reply of Core's came to a
-      claim or to an answer, the same one is sent once more; where none comes again, the program is
-      told and nothing else is handed in, since Core may have it. An answer that nobody confirmed is
-      kept: the program's next try hands it in again and does not run the function. Where the end of
+      it failed, or the reason where what it returned was refused. Where Core does not confirm a claim or
+      an answer, because no reply came or something failed on the way (a status of 5xx), the same one is
+      sent once more; where it is not confirmed again, the program is told and nothing else is handed in,
+      since Core may have it. The call is kept then, as it is where Core takes nothing now (the key counts
+      no longer, or too many requests came). The program's next try goes on with it: a function that has
+      run does not run again, and one that has not does not run once the Run is over. Where the end of
       the call could not be recorded, the Run goes on with the answer. A call that is not claimed,
       because another program has answered it for one, is neither run nor answered: the caller is told,
       and a helper that looks for calls by itself goes on to the next. An answer that the program hands
@@ -2770,6 +2776,7 @@ invariants:
       - packages/sdk/src/projectdavid/clients/runs.py::watch_run_events
       - packages/sdk/src/projectdavid/clients/runs.py::_claim
       - packages/sdk/src/projectdavid/clients/runs.py::_hand_in
+      - packages/sdk/src/projectdavid/clients/runs.py::_handle
       - packages/sdk/src/projectdavid/clients/runs.py::_left_over
       - packages/sdk/src/projectdavid/clients/runs.py::_record_end
       - packages/sdk/src/projectdavid/entity.py::submit_function_call_output
@@ -2783,17 +2790,21 @@ invariants:
       logging under its module's name, `projectdavid.…`, and the program decides which lines it keeps
       and where. A line of ordinary work (INFO) says what was done and for which id. No line above
       DEBUG quotes a message, a system message, an argument or a result of a call, a page or a search:
-      one about a wrong value says where it stood and what was wrong with it. Writing a line about
-      an error does not replace that error by another. The command-line client is such a program: it
+      one about a value that does not fit, the program's own or one of a reply, says where it stood and
+      what was wrong with it. An error whose kind is not known is written in no other way. Writing a
+      line about an error does not replace that error by another. The command-line client is such a
+      program: it
       shows the SDK's warnings on standard error, and every line with `--verbose`.
     status: enforced
     code:
       - packages/sdk/src/projectdavid/clients/base_client.py::logging_utility
+      - packages/sdk/src/projectdavid/clients/base_client.py::loggable
       - packages/sdk/src/projectdavid/clients/messages_client.py::MessagesClient
       - packages/sdk/src/projectdavid/clients/actions_client.py::ActionsClient
       - packages/sdk/src/projectdavid/clients/tools.py::ToolsClient
       - packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py::_map_chunk_to_event
       - packages/sdk/src/projectdavid/utils/monitor_launcher.py::MonitorLauncher
+      - packages/sdk/src/projectdavid/utils/run_monitor.py::HttpRunMonitor
       - packages/sdk/src/projectdavid/cli/code.py::_show_log
       - packages/common/src/projectdavid_common/utilities/logging_service.py::LoggingUtility
   # ------------------------------------------------------------------ sandbox

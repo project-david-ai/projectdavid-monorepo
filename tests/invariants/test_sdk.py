@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib
 import json
 import logging
@@ -14,7 +15,9 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from conftest import CODE_ROOT, SOURCE_DIRS
+from projectdavid.clients.runs import RunsClient
 from projectdavid_common.schemas.runs_schema import RunStatus
+from projectdavid_orm import Run
 from projectdavid_orm.enums import StatusEnum
 from src.api.entities_api.services import (
     account_erasure,
@@ -170,9 +173,10 @@ class _Line:
     """The SDK's connection to Core's own routes, on which things get lost.
 
     ``lost`` names what becomes of the answers that go down the line, one after the other: the
-    ``answer`` is lost, or Core's ``reply`` to it, or a proxy says that it got none (a status of 5xx)
-    or that the answer is too long for it (413). Of a ``claim`` the reply is lost. Or the ``end`` of
-    every call is lost. ``meanwhile`` happens once Core has said which calls wait.
+    ``answer`` is lost, or Core's ``reply`` to it, or the sender reads a status in place of a reply:
+    something failed (5xx), it is too long (413), the key counts no longer (401) or too many come
+    (429). Of a ``claim`` the reply is lost. Or the ``end`` of every call is lost. ``meanwhile``
+    happens once Core has said which calls wait.
     """
 
     def __init__(self, http, lost="", meanwhile=None):
@@ -198,7 +202,8 @@ class _Line:
         lost = self.lost.pop(0) if self.lost and self.lost != ["end"] else None
         if lost == "answer":
             raise httpx.ConnectError("nobody is there")
-        reply = self._asks("POST", path, **request) if lost != "413" else None
+        taken = lost not in ("401", "413", "429")
+        reply = self._asks("POST", path, **request) if taken else None
         if lost == "reply":
             raise httpx.ReadTimeout("no reply came")
         if lost:
@@ -281,7 +286,7 @@ HELPERS = [
 
 @pytest.mark.invariant("INV-SDK-04")
 @pytest.mark.parametrize("helper", HELPERS)
-@pytest.mark.parametrize("lost", ["", "claim", "answer", "reply", "504", "end"])
+@pytest.mark.parametrize("lost", ["", "claim", "answer", "reply", "500", "504", "end"])
 def test_a_call_that_the_sdk_runs_has_one_answer(db, make, helper, lost):
     """Where a reply of Core got lost the SDK answered again, with an error of its own."""
     client = _Client(make)
@@ -298,8 +303,10 @@ def test_a_call_that_the_sdk_runs_has_one_answer(db, make, helper, lost):
 
 @pytest.mark.invariant("INV-SDK-04")
 @pytest.mark.parametrize("helper", HELPERS)
-@pytest.mark.parametrize("lost", ["answer answer", "reply reply", "502 503"])
-def test_where_no_reply_comes_again_the_program_is_told_and_not_the_model(
+@pytest.mark.parametrize(
+    "lost", ["answer answer", "reply reply", "502 500", "401", "429"]
+)
+def test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model(
     db, make, helper, lost
 ):
     """The model was told that a function had failed which had done its work. And whoever tried
@@ -308,10 +315,14 @@ def test_where_no_reply_comes_again_the_program_is_told_and_not_the_model(
     action = client.call()
     handles, ran = _program(client, action, helper, lost)
 
-    with pytest.raises(httpx.TransportError, match=action.id):
+    twice = " " in lost
+    with pytest.raises(
+        httpx.TransportError if twice else httpx.HTTPStatusError,
+        match=action.id if twice else lost,
+    ):
         handles(lambda: "sunny")
     assert len(ran) == 1
-    arrived = lost != "answer answer"
+    arrived = lost in ("reply reply", "502 500")
     assert [message.content for message in client.stored(db)] == ["sunny"] * arrived
     assert client.record(action)[0] == "processing"
 
@@ -329,8 +340,9 @@ def test_where_no_reply_comes_again_the_program_is_told_and_not_the_model(
 
 @pytest.mark.invariant("INV-SDK-04")
 @pytest.mark.parametrize("helper", HELPERS)
-def test_a_call_that_is_not_claimed_is_neither_run_nor_answered(db, make, helper):
-    """An error was handed in for a call that the function had never been run for."""
+def test_a_claim_that_is_not_confirmed_is_made_again_by_the_next_try(db, make, helper):
+    """An error was handed in for a call that the function had never been run for. And Core names
+    a claimed call to nobody: it was never run again, and its Run waited until its end."""
     client = _Client(make)
     action = client.call()
     handles, ran = _program(client, action, helper, "claim claim")
@@ -338,13 +350,42 @@ def test_a_call_that_is_not_claimed_is_neither_run_nor_answered(db, make, helper
     with pytest.raises(httpx.TransportError, match=action.id):
         handles(lambda: "sunny")
     assert (ran, client.stored(db)) == ([], [])
+    assert client.record(action)[0] == "processing"
 
-    # Core refuses the claim of a call whose client kept the result with the record.
-    if helper in HELPERS[:2]:
-        assert client.writes(action, "completed", {"degrees": 21}).status_code == 200
-        with pytest.raises(ValueError, match="409"):
-            handles(lambda: "sunny")
-        assert (ran, client.stored(db)) == ([], [])
+    assert handles(lambda: "sunny") is True
+    assert ran == [("lookup", {"city": "Accra"})]
+    assert [message.content for message in client.stored(db)] == ["sunny"]
+
+
+@pytest.mark.invariant("INV-SDK-04")
+@pytest.mark.parametrize("helper", HELPERS[2:])
+def test_the_function_does_not_run_for_a_run_that_is_over(db, make, helper):
+    """The next try comes when the Run has been cancelled: nobody reads an answer any more."""
+    client = _Client(make)
+    action = client.call()
+    handles, ran = _program(client, action, helper, "claim claim")
+    with pytest.raises(httpx.TransportError):
+        handles(lambda: "sunny")
+
+    run = db.get(Run, action.run_id)
+    run.status = "cancelled"
+    db.commit()
+    assert handles(lambda: "sunny") is (helper == "watch_run_events")  # it says nothing
+    assert (ran, client.stored(db)) == ([], [])
+
+
+@pytest.mark.invariant("INV-SDK-04")
+@pytest.mark.parametrize("helper", HELPERS[:2])
+def test_a_call_that_is_not_claimed_is_neither_run_nor_answered(db, make, helper):
+    """Core refuses the claim of a call whose client kept the result with the record."""
+    client = _Client(make)
+    action = client.call()
+    handles, ran = _program(client, action, helper)
+    assert client.writes(action, "completed", {"degrees": 21}).status_code == 200
+
+    with pytest.raises(ValueError, match="409"):
+        handles(lambda: "sunny")
+    assert (ran, client.stored(db)) == ([], [])
 
 
 @pytest.mark.invariant("INV-SDK-04")
@@ -368,15 +409,22 @@ def test_a_function_that_failed_is_answered_with_its_error(db, make, helper, los
 
 
 @pytest.mark.invariant("INV-SDK-04")
-def test_an_answer_that_is_refused_is_followed_by_the_reason(db, make):
+@pytest.mark.parametrize(
+    "lost, result, reason",
+    [("413", "a very long page", "413"), ("", "half a letter: \ud83d", "surrogates")],
+    ids=["by Core", "by the SDK"],
+)
+def test_an_answer_that_is_refused_is_followed_by_the_reason(
+    db, make, lost, result, reason
+):
     """The model learns why it reads no result, and the Run goes on."""
     client = _Client(make)
     action = client.call()
-    handles, _ = _program(client, action, "execute_pending_action", "413")
+    handles, _ = _program(client, action, "execute_pending_action", lost)
 
-    assert handles(lambda: "a very long page") is True
+    assert handles(lambda: result) is True
     (kept,) = client.stored(db)
-    assert "413" in json.loads(kept.content)["error"]
+    assert reason in json.loads(kept.content)["error"]
     assert client.record(action)[0] == "failed"
 
 
@@ -644,8 +692,19 @@ def _the_web(client):
     return "Tools: SERP search"
 
 
+def _a_new_user(_client):
+    who = {"id": "user_1", "name": WORDS, "created_at": 1, "updated_at": 1}
+    replies = httpx.MockTransport(lambda _: httpx.Response(200, json=who))
+    line = httpx.Client(base_url="https://core.example", transport=replies)
+    (threads,) = _parts(line, "ThreadsClient")
+    assert threads.create_user(WORDS).id == "user_1"
+    return "Creating a user"
+
+
 @pytest.mark.invariant("INV-SDK-05")
-@pytest.mark.parametrize("work", [_a_conversation, _a_call, _a_watched_run, _the_web])
+@pytest.mark.parametrize(
+    "work", [_a_conversation, _a_call, _a_watched_run, _the_web, _a_new_user]
+)
 def test_an_ordinary_line_of_the_sdk_quotes_nobody(make, caplog, work):
     """A program that keeps INFO lines had whole conversations in its log."""
     client = _Client(make)
@@ -722,3 +781,133 @@ def test_a_line_about_an_error_does_not_quote_the_value(caplog, work, said):
 
     assert said in caplog.text
     assert WORDS not in caplog.text
+
+
+#: A reply of which nothing is what the SDK expects, as where Core is of another release.
+UNLIKE = {
+    "id": 1,
+    "deleted": False,
+    **dict.fromkeys(("content", "filename", "instructions", "name"), [WORDS]),
+    **dict.fromkeys(("function_args", "meta_data", "result", "status", "tools"), WORDS),
+}
+
+
+def _a_watched_run_that_does_not_fit(line):
+    from projectdavid.utils import run_monitor
+    from projectdavid.utils.monitor_launcher import MonitorLauncher
+
+    runs, actions = _parts(line, "RunsClient", "ActionsClient")
+    client = SimpleNamespace(runs=runs)
+    monitor = MonitorLauncher(client, actions, "run_1", events=run_monitor).monitor
+    monitor.initial_delay = 0
+    monitor._monitor_loop()
+
+
+def _an_assistant_whose_tools_are_asked_for(line):
+    from projectdavid.clients.synchronous_inference_wrapper import (
+        SynchronousInferenceStream,
+    )
+
+    stream = SynchronousInferenceStream(None)
+    (stream.assistants_client,) = _parts(line, "AssistantsClient")
+    stream.assistant_id = "asst_1"
+    list(stream.stream_events(model="any"))
+
+
+def _a_picture_that_is_handed_in(line):
+    messages, messages._file_client = _parts(line, "MessagesClient", "FileClient")
+    picture = {"url": "data:image/png;base64,AAAA"}
+    messages.prepare_multimodal_payload([{"type": "image_url", "image_url": picture}])
+
+
+#: What a program does with the clients of these names, and what the line about it says.
+UNLIKE_REPLIES = {
+    "a call": (
+        lambda line: _parts(line, "ActionsClient")[0].get_action("act_1"),
+        "validation failed for action act_1",
+    ),
+    "the end of a call": (
+        lambda line: RunsClient._record_end(
+            _parts(line, "ActionsClient")[0], "act_1", "completed"
+        ),
+        "Call act_1 is answered, but not recorded as completed",
+    ),
+    "the last piece of a message": (
+        lambda line: _parts(line, "MessagesClient")[0].save_assistant_message_chunk(
+            "thread_1", "assistant", "hello", "asst_1", "user_1", is_last_chunk=True
+        ),
+        "saving assistant message chunk",
+    ),
+    "a server": (
+        lambda line: _parts(line, "McpClient")[0].retrieve_server("mcp_1"),
+        "retrieving MCP server mcp_1",
+    ),
+    "a deleted file": (
+        lambda line: _parts(line, "FileClient")[0].delete_file("file_1"),
+        "did not confirm deletion for file ID file_1",
+    ),
+    "a watched Run": (_a_watched_run_that_does_not_fit, "[MONITOR ERROR] run_1"),
+    "an Assistant": (_an_assistant_whose_tools_are_asked_for, "Assistant tool schemas"),
+    "a picture": (_a_picture_that_is_handed_in, "Batch image upload failed"),
+}
+
+
+@pytest.mark.invariant("INV-SDK-05")
+@pytest.mark.parametrize(
+    "work, said", UNLIKE_REPLIES.values(), ids=UNLIKE_REPLIES.keys()
+)
+def test_a_line_about_a_reply_that_does_not_fit_does_not_quote_it(caplog, work, said):
+    """The error of a value that does not fit its schema quotes the value, and so did the line."""
+    replies = httpx.MockTransport(lambda _: httpx.Response(200, json=UNLIKE))
+    line = httpx.Client(base_url="https://core.example", transport=replies)
+    with caplog.at_level(logging.WARNING, logger="projectdavid"):
+        with suppress(Exception):
+            work(line)
+
+    assert said in caplog.text
+    assert WORDS not in caplog.text
+
+
+def _written_as_it_is(call: ast.Call, name: str) -> bool:
+    """Whether a line of the log writes the error ``name`` in the error's own words, or where it
+    comes from, which quotes them too."""
+    if call.func.attr == "exception" or any(k.arg == "exc_info" for k in call.keywords):
+        return True
+    fine = (f"loggable({name})", f"type({name})", f"{name}.__class__")
+    fine += (f"{name}.json(include_input=False",)
+    covered = {
+        id(part)
+        for one in ast.walk(call)
+        if ast.unparse(one).startswith(fine)
+        for part in ast.walk(one)
+    }
+    return any(
+        isinstance(one, ast.Name) and one.id == name and id(one) not in covered
+        for one in ast.walk(call)
+    )
+
+
+@pytest.mark.invariant("INV-SDK-05")
+def test_no_line_of_the_sdk_writes_an_unknown_error_as_it_is():
+    """Whoever writes ``str(error)`` where an error of any kind may come quotes, one day, the
+    message of a customer. Behind a handler that takes the errors of values, none comes any more."""
+    seen, as_it_is = 0, []
+    for path in sorted((CODE_ROOT / "packages/sdk/src/projectdavid").rglob("*.py")):
+        blocks = ast.walk(ast.parse(path.read_bytes()))
+        for block in (node for node in blocks if isinstance(node, ast.Try)):
+            for handler in block.handlers:
+                takes = ast.unparse(handler.type) if handler.type else ""
+                if takes and all(one.startswith("httpx.") for one in takes.split(", ")):
+                    continue
+                for call in ast.walk(handler):
+                    if not isinstance(call, ast.Call) or ast.unparse(
+                        call.func
+                    ).split(".")[0] not in ("logging_utility", "LOG"):
+                        continue
+                    seen += 1
+                    if _written_as_it_is(call, handler.name or ""):
+                        as_it_is.append(f"{path.name}:{call.lineno}")
+                if "ValidationError" in takes:
+                    break
+    assert seen > 50, "the lines are not found any more"
+    assert as_it_is == []

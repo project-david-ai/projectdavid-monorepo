@@ -6054,9 +6054,10 @@ gaps:
       but whoever sent a second was told that it was taken, and went on with it. A second program could
       set a call that had its answer back to processing, run the function again and replace the result
       on the call's record. The SDK did it by itself: where the reply to an answer, or to the write of
-      the call's end, was lost, it sent an error as a second answer. An answer that named its call only
-      as the model had was not found again under the call's record. And no completed call said when it
-      was completed, because the state was compared with a text that it never has.
+      the call's end, was lost, it sent an error as a second answer, and where Core failed for a moment
+      (500) or took nothing for a while (429), the error took the place of the result. An answer that
+      named its call only as the model had was not found again under the call's record. And no completed
+      call said when it was completed, because the state was compared with a text that it never has.
     remediation: >-
       Find the call that an answer names, keep its first answer, hold an owner's writes of its record to
       one end, and let the SDK send the same answer again instead of another one.
@@ -6064,15 +6065,15 @@ gaps:
     resolution: >-
       Closed 2026-12-30: another answer, and a write that would take a call's end back, get 409; the
       same ones again change nothing. An answer is stored with both names of its call. The SDK repeats
-      an answer once where no reply came, hands in nothing else where none comes again, and goes on
-      where only the end could not be recorded.
+      an answer once where Core did not confirm it, hands in nothing else where it does not again, keeps
+      it for the program's next try, and goes on where only the end could not be recorded.
     regression_tests:
       - test_run_execution.py::test_a_call_keeps_its_first_answer
       - test_run_execution.py::test_each_call_has_an_answer_of_its_own
       - test_run_execution.py::test_the_record_of_an_answered_call_keeps_its_end
       - test_run_execution.py::test_a_completed_call_is_begun_again_by_nobody
       - test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer
-      - test_sdk.py::test_where_no_reply_comes_again_the_program_is_told_and_not_the_model
+      - test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model
       - test_mysql_meetings.py::test_two_answers_to_one_call_meet
       - test_mysql_meetings.py::test_the_end_of_a_call_meets_a_second_claim
   - id: GAP-258
@@ -6090,7 +6091,8 @@ gaps:
       wrote every line, DEBUG included, to the standard error of the program that used the SDK, and
       each error to its standard output as well, and a program could not turn it off by the usual
       settings. A program that asked for formatted messages found the whole conversation and the system
-      message in its log at INFO. The helper formatted the text of an error once more to print it: where
+      message in its log at INFO, and the line about a request or a reply that did not fit its schema
+      quoted what did not. The helper formatted the text of an error once more to print it: where
       the text held a percent sign, as an encoded address does, the caller got a TypeError in place of
       the error that it could have handled. In Core's API these lines stood in the log twice, whatever
       LOG_LEVEL said.
@@ -6100,12 +6102,15 @@ gaps:
     encoded_by: []
     resolution: >-
       Closed 2026-12-30: each module of the SDK and the file service has the standard logger of its own
-      name. The helper stays for the releases of the SDK that import it, as that logger and no more. The
-      command-line client sets up its own log, as a program does.
+      name. The helper stays for the releases of the SDK that import it, as that logger and no more. A line
+      about a value that does not fit names its place and its fault. The command-line client sets up its
+      own log, as a program does.
     regression_tests:
       - test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it
       - test_sdk.py::test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked
       - test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody
+      - test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value
+      - test_sdk.py::test_a_line_about_a_reply_that_does_not_fit_does_not_quote_it
       - test_process_start.py::test_the_api_alone_sets_up_its_log_as_the_operator_asks
   - id: GAP-259
     severity: low
@@ -6157,3 +6162,24 @@ gaps:
     regression_tests:
       - test_tooling.py::test_a_server_that_fails_fails_its_calls_and_not_the_next
       - test_coding_outside.py::test_a_server_that_fails_during_a_call_does_not_end_the_run
+  - id: GAP-271
+    severity: medium
+    status: closed
+    title: An MCP server that never answered the goodbye held up whoever left it
+    invariants: [INV-TOL-07]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpOutboundTransport
+    impact: >-
+      Core tells an MCP server that a session is over, and waited for the answer to that as long as for
+      the parts of a stream: five minutes for each. A server that took the request and said nothing held
+      up whoever left it. A Run that its owner had cancelled went on for minutes, and so did the request
+      that asked for a server's tools, although the list had been read by then. A Run that ended by itself
+      did not wait (GAP-120).
+    remediation: >-
+      Give the server a few seconds for its answer to the goodbye, and do not read it.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-31: the request that ends a session is given up after five seconds, and what the
+      server says to it is not read.
+    regression_tests:
+      - test_tooling.py::test_a_goodbye_that_nobody_answers_is_waited_for_a_moment

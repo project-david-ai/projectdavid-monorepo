@@ -216,18 +216,18 @@ mutants:
     invariant: INV-SDK-04
     file: packages/sdk/src/projectdavid/clients/runs.py
     edits:
-      - find: "        except _NoReply:\n            self._unconfirmed[action_id] = answer\n            raise\n"
-        replace: "        except _NoReply:\n            raise\n"
-    tests: ["test_sdk.py::test_where_no_reply_comes_again_the_program_is_told_and_not_the_model[answer answer-execute_pending_action]"]
+      - find: "            if _not_confirmed(e) or _status_of(e) in (401, 429):\n                self._unfinished[action_id] = call\n"
+        replace: ""
+    tests: ["test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model[answer answer-execute_pending_action]"]
     rationale: "The program's next try runs the function a second time, because its answer was thrown away."
 
   - id: M-SDK04-04
     invariant: INV-SDK-04
     file: packages/sdk/src/projectdavid/clients/runs.py
     edits:
-      - find: "        except _NoReply:\n            self._unconfirmed[action_id] = answer\n            raise\n"
-        replace: ""
-    tests: ["test_sdk.py::test_where_no_reply_comes_again_the_program_is_told_and_not_the_model[answer answer-poll_and_execute_action]"]
+      - find: "            refused = _http_error(e) is None or _status_of(e) in (400, 413, 422)\n"
+        replace: "            refused = True\n"
+    tests: ["test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model[answer answer-poll_and_execute_action]"]
     rationale: "The model is told that a function failed which did its work, because the network was down."
 
   - id: M-SDK04-05
@@ -243,8 +243,8 @@ mutants:
     invariant: INV-SDK-04
     file: packages/sdk/src/projectdavid/clients/runs.py
     edits:
-      - find: "            self._claim(actions_client, action_id)\n            answer = self._run(tool_executor"
-        replace: "            answer = self._run(tool_executor"
+      - find: "                self._claim(actions_client, action_id)\n                self._run(tool_executor, call)\n"
+        replace: "                self._run(tool_executor, call)\n"
     tests: ["test_sdk.py::test_a_second_program_does_not_run_an_answered_call[the SDK-execute_delegated_action]"]
     rationale: "A letter is sent once more for a call that another program has answered."
 
@@ -252,8 +252,8 @@ mutants:
     invariant: INV-SDK-04
     file: packages/sdk/src/projectdavid/clients/runs.py
     edits:
-      - find: "                    if _status_of(e) != 409:\n                        raise\n                    continue"
-        replace: "                    raise\n                    continue"
+      - find: "                    if _status_of(e) != 409:\n                        raise\n"
+        replace: "                    raise\n"
     tests: ["test_sdk.py::test_an_answered_call_does_not_stand_before_the_next[poll_and_execute_action-meanwhile]"]
     rationale: "A call that another program answered in between keeps this one from the next call."
 
@@ -261,36 +261,36 @@ mutants:
     invariant: INV-SDK-04
     file: packages/sdk/src/projectdavid/clients/runs.py
     edits:
-      - find: "(502, 503, 504)"
-        replace: "(503, 504)"
-    tests: ["test_sdk.py::test_where_no_reply_comes_again_the_program_is_told_and_not_the_model[502 503-execute_pending_action]"]
-    rationale: "Core is started again, and what the proxy says meanwhile (502) passes for a failed function."
+      - find: "        _status_of(error) >= 500\n"
+        replace: "        _status_of(error) > 500\n"
+    tests: ["test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer[500-execute_pending_action]"]
+    rationale: "One fault of Core's that passes (500) ends the program's loop, although Core has the answer."
 
   - id: M-SDK04-09
     invariant: INV-SDK-04
     file: packages/sdk/src/projectdavid/clients/runs.py
     edits:
-      - find: "(502, 503, 504)"
-        replace: "(502, 504)"
-    tests: ["test_sdk.py::test_where_no_reply_comes_again_the_program_is_told_and_not_the_model[502 503-execute_pending_action]"]
-    rationale: "A proxy that finds nobody to ask (503) passes for a failed function."
+      - find: "        _status_of(error) >= 500\n"
+        replace: "        _status_of(error) in (500, 503, 504)\n"
+    tests: ["test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model[502 500-execute_pending_action]"]
+    rationale: "Core is started again, and what the proxy says meanwhile (502) ends the program's loop."
 
   - id: M-SDK04-10
     invariant: INV-SDK-04
     file: packages/sdk/src/projectdavid/clients/runs.py
     edits:
-      - find: "(502, 503, 504)"
-        replace: "(502, 503)"
+      - find: "        _status_of(error) >= 500\n"
+        replace: "        _status_of(error) in (500, 502, 503)\n"
     tests: ["test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer[504-execute_pending_action]"]
-    rationale: "A proxy that waited too long for Core (504) passes for a failed function."
+    rationale: "A proxy that waited too long for Core (504) ends the program's loop, although Core has the answer."
 
   - id: M-SDK04-11
     invariant: INV-SDK-04
     file: packages/sdk/src/projectdavid/clients/runs.py
     edits:
-      - find: "            if answer.status == StatusEnum.failed.value:\n                raise\n"
+      - find: "            if call.status == StatusEnum.failed.value or not refused:\n                raise\n"
         replace: "            raise\n"
-    tests: ["test_sdk.py::test_an_answer_that_is_refused_is_followed_by_the_reason"]
+    tests: ["test_sdk.py::test_an_answer_that_is_refused_is_followed_by_the_reason[by Core]"]
     rationale: "A result that is too long ends the program's loop, and the model never learns why."
 
   - id: M-SDK04-12
@@ -324,9 +324,9 @@ mutants:
     invariant: INV-SDK-04
     file: packages/sdk/src/projectdavid/clients/runs.py
     edits:
-      - find: "            if answer.run_id == run_id:\n"
-        replace: "            if False:\n"
-    tests: ["test_sdk.py::test_where_no_reply_comes_again_the_program_is_told_and_not_the_model[reply reply-poll_and_execute_action]"]
+      - find: "            if call.run_id != run_id:\n                continue\n"
+        replace: "            continue\n"
+    tests: ["test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model[reply reply-poll_and_execute_action]"]
     rationale: "The helper that polls waits for a call that Core lists no more, and its answer is never confirmed."
 
   - id: M-SDK04-16
@@ -342,16 +342,61 @@ mutants:
     invariant: INV-SDK-04
     file: packages/sdk/src/projectdavid/clients/runs.py
     edits:
-      - find: "        self._unconfirmed.pop(action_id, None)\n"
-        replace: ""
-    tests: ["test_sdk.py::test_where_no_reply_comes_again_the_program_is_told_and_not_the_model[reply reply-watch_run_events]"]
+      - find: "        self._unfinished.pop(action_id, None)\n        try:\n"
+        replace: "        try:\n"
+    tests: ["test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model[reply reply-watch_run_events]"]
     rationale: "An answer that Core has is handed in for ever, and the next call of the Run is never run."
 
   - id: M-SDK04-18
     invariant: INV-SDK-04
     file: packages/sdk/src/projectdavid/clients/runs.py
     edits:
-      - find: "            refused = _Answer(answer.run_id, answer.call, said, StatusEnum.failed.value)\n"
-        replace: "            refused = _Answer(answer.run_id, answer.call, said, answer.status)\n"
-    tests: ["test_sdk.py::test_an_answer_that_is_refused_is_followed_by_the_reason"]
+      - find: "            call.status = StatusEnum.failed.value\n            self._hand_in(messages_client, call)\n"
+        replace: "            self._hand_in(messages_client, call)\n"
+    tests: ["test_sdk.py::test_an_answer_that_is_refused_is_followed_by_the_reason[by Core]"]
     rationale: "A call whose result Core refused is recorded as completed, and the refusal is answered without end."
+
+  - id: M-SDK04-19
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "            if _not_confirmed(e) or _status_of(e) in (401, 429):\n"
+        replace: "            if call.answer and (_not_confirmed(e) or _status_of(e) in (401, 429)):\n"
+    tests: ["test_sdk.py::test_a_claim_that_is_not_confirmed_is_made_again_by_the_next_try[poll_and_execute_action]"]
+    rationale: "A call whose claim got no reply is never run: Core names it to nobody any more, and its Run waits until its end."
+
+  - id: M-SDK04-20
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "            if _not_confirmed(e) or _status_of(e) in (401, 429):\n"
+        replace: "            if _not_confirmed(e):\n"
+    tests: ["test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model[429-execute_pending_action]"]
+    rationale: "Core takes no more answers for a minute, and the program's next try runs the function a second time."
+
+  - id: M-SDK04-21
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "_status_of(e) in (400, 413, 422)"
+        replace: "0 < _status_of(e) < 500"
+    tests: ["test_sdk.py::test_where_an_answer_is_not_confirmed_the_program_is_told_and_not_the_model[401-poll_and_execute_action]"]
+    rationale: "The program's key has expired, and the model is told that the result was refused as soon as there is a new one."
+
+  - id: M-SDK04-22
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "            if call.answer is None and _state_of(self.retrieve_run(run_id)) in _OVER:\n                self._unfinished.pop(action_id, None)\n                continue\n"
+        replace: ""
+    tests: ["test_sdk.py::test_the_function_does_not_run_for_a_run_that_is_over[poll_and_execute_action]"]
+    rationale: "A letter is sent for a Run that its owner has cancelled."
+
+  - id: M-SDK04-23
+    invariant: INV-SDK-04
+    file: packages/sdk/src/projectdavid/clients/runs.py
+    edits:
+      - find: "            refused = _http_error(e) is None or _status_of(e)"
+        replace: "            refused = _status_of(e)"
+    tests: ["test_sdk.py::test_an_answer_that_is_refused_is_followed_by_the_reason[by the SDK]"]
+    rationale: "A result that cannot be sent, as half a letter, ends the program's loop, and the model waits for its answer."

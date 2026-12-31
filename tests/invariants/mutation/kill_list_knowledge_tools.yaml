@@ -1127,8 +1127,8 @@ mutants:
     invariant: INV-TOL-19
     file: apps/core/src/api/entities_api/services/aws_account_access.py
     edits:
-      - find: "            if self._session is None or self._session.ends_within(RENEWED_BEFORE):\n"
-        replace: "            if self._session is None:\n"
+      - find: "        if self._session is None or self._session.ends_within(RENEWED_BEFORE):\n"
+        replace: "        if self._session is None:\n"
     tests: ["test_aws_account.py::test_a_role_that_is_replaced_or_taken_back_ends_with_its_session"]
     rationale: "A connection goes on with a session that has ended."
 
@@ -1220,8 +1220,8 @@ mutants:
     invariant: INV-TOL-19
     file: apps/core/src/api/entities_api/services/aws_account_access.py
     edits:
-      - find: "            usable = last is not None and not last.ends_within(timedelta(minutes=1))\n"
-        replace: "            usable = last is not None\n"
+      - find: "        usable = last is not None and not last.ends_within(timedelta(minutes=1))\n"
+        replace: "        usable = last is not None\n"
     tests: ["test_aws_account.py::test_a_session_is_used_to_its_end_where_aws_cannot_give_the_next"]
     rationale: "Requests go out with a session that has ended, and AWS refuses them for a reason that nobody reads."
 
@@ -1233,6 +1233,33 @@ mutants:
         replace: "                None, context.run, self._take_role\n"
     tests: ["test_aws_account.py::test_every_request_is_signed_with_the_role_in_a_session_that_only_reads"]
     rationale: "While AWS is slow, whatever else Core does on its threads waits for it."
+
+  - id: M-TOL19-17
+    invariant: INV-TOL-19
+    file: apps/core/src/api/entities_api/services/aws_account_access.py
+    edits:
+      - find: "timeout=MOMENT if usable else None"
+        replace: "timeout=None"
+    tests: ["test_aws_account.py::test_no_call_waits_for_a_slow_aws_while_its_session_still_works"]
+    rationale: "AWS is slow, and every call waits until its own time is up, although its session still works."
+
+  - id: M-TOL19-18
+    invariant: INV-TOL-19
+    file: apps/core/src/api/entities_api/services/aws_account_access.py
+    edits:
+      - find: "        if self._asking is None:\n"
+        replace: "        if True:\n"
+    tests: ["test_aws_account.py::test_no_call_waits_for_a_slow_aws_while_its_session_still_works"]
+    rationale: "Each request that waits asks AWS once more, on the few threads that every owner's roles share."
+
+  - id: M-TOL19-19
+    invariant: INV-TOL-19
+    file: apps/core/src/api/entities_api/services/aws_account_access.py
+    edits:
+      - find: "        if not asked.done():\n            return\n"
+        replace: "        if not asked.done():\n            asked.cancel()\n            return\n"
+    tests: ["test_aws_account.py::test_no_call_waits_for_a_slow_aws_while_its_session_still_works"]
+    rationale: "A slow AWS is asked anew for every request, and its answer is never used."
 
   - id: M-TOL20-01
     invariant: INV-TOL-20

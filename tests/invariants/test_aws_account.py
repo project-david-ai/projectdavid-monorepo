@@ -65,6 +65,8 @@ class Aws:
         self.roles: dict = {}  # the external ID, or its pattern, that each trust policy asks for
         self.lasting = timedelta(minutes=15)
         self.failure = None
+        self.answers = threading.Event()  # cleared while AWS is slow
+        self.answers.set()
         self.threads: set = set()  # that asked for a role
         self.asked: list = []
         self.given: dict = {}  # by access key: the secret, the token and the role
@@ -84,6 +86,7 @@ class Aws:
             return 200, self._result(Action, f"<Arn>{self.core_runs_as}</Arn>")
         assert Action == "AssumeRole"
         self.threads.add(threading.current_thread().name.partition("_")[0])
+        assert self.answers.wait(5), "a call has waited for AWS"
         if not fnmatch.fnmatchcase(ExternalId, self.roles.get(RoleArn, "nobody's")):
             return self._refusal("AccessDenied")
         key = f"ASIA{len(self.given):016d}"
@@ -144,6 +147,7 @@ def aws(monkeypatch):
     stand_in = Aws()
     monkeypatch.setattr(httpsession.URLLib3Session, "send", lambda *a: stand_in.send(*a))
     monkeypatch.setattr(access, "_confirmed", set())
+    monkeypatch.setattr(access, "MOMENT", 30.0)  # no proof depends on how fast the machine is
     monkeypatch.setenv("MCP_AWS_PRINCIPAL_ARN", CORE)
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIAIOSFODNN7EXAMPLE")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "unused")
@@ -490,6 +494,35 @@ def test_a_session_is_used_to_its_end_where_aws_cannot_give_the_next(
     assert told == ["done", "done", failed("refused")]
     aws.failure, aws.lasting = None, timedelta(seconds=30)  # it ends before it is of use
     assert in_a_run(server, fails("Throttling")) == ["done", failed("unavailable")]
+
+
+@pytest.mark.invariant("INV-TOL-19")
+def test_no_call_waits_for_a_slow_aws_while_its_session_still_works(
+    api, aws, db, dns, make, monkeypatch  # noqa: F811
+):
+    """Every call of a Run waited until its own time was up, and each one asked AWS once more."""
+    dns.table[HOST] = ["93.184.215.14"]
+    owner = make.user()
+    server_id = connected(api, aws, owner)
+    server = awss_server(monkeypatch, aws, db, server_id)
+    aws.roles[role("Second")] = owner.id
+    aws.lasting = access.RENEWED_BEFORE - timedelta(seconds=5)  # each request needs the next
+
+    def becomes_slow():
+        api(owner, "PUT", f"/{server_id}/aws-role", role_arn=role("Second"))
+        monkeypatch.setattr(access, "MOMENT", 0.05)
+        aws.answers.clear()
+        del server.signed[:], aws.asked[:]
+
+    def answers():
+        assert {taken for _, taken in server.signed} == {role("Reader")}
+        assert len(aws.sessions()) == 1  # for all the requests that need it
+        monkeypatch.setattr(access, "MOMENT", 30.0)
+        aws.answers.set()
+        del server.signed[:]
+
+    assert in_a_run(server, becomes_slow, lambda: None, answers) == ["done"] * 4
+    assert {taken for _, taken in server.signed} == {role("Second")}
 
 
 @pytest.mark.invariant("INV-TOL-19")

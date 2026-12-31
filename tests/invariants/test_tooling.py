@@ -1770,6 +1770,26 @@ def test_a_tool_list_is_bounded_page_by_page_and_as_a_whole(dns, monkeypatch):
 
 
 # ------------------------------------------------- a server that fails during a Run (INV-TOL-07)
+def _with_sessions(monkeypatch, server, meets):
+    """The server gives every connection a session of its own. ``meets`` is asked first about each
+    request in one, and the server answers those of which it says nothing. The sessions so far."""
+    answer, opened = httpx2.AsyncHTTPTransport.handle_async_request, []
+
+    async def send(self, request):
+        session = request.headers.get("mcp-session-id")
+        met = await meets(request, session) if session else None
+        if met is not None:
+            return met
+        answered = await answer(self, request)
+        if session is None and server.methods[-1] == "initialize":
+            opened.append(f"session-{len(opened)}")
+            answered.headers["mcp-session-id"] = opened[-1]
+        return answered
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
+    return opened
+
+
 @pytest.mark.invariant("INV-TOL-07")
 @pytest.mark.parametrize(
     "way, told",
@@ -1789,23 +1809,15 @@ def test_a_server_that_fails_fails_its_calls_and_not_the_next(dns, monkeypatch, 
         McpRunSessionManager,
     )
 
-    dns.table["mcp.example"] = ["93.184.215.14"]
-    server = _mcp_server(monkeypatch)
-    answer, opened, lost = httpx2.AsyncHTTPTransport.handle_async_request, [], []
-
-    async def send(self, request):
-        session = request.headers.get("mcp-session-id")
+    async def meets(request, session):
         if session in lost and way == "restarted":
             return httpx2.Response(404, request=request)
         if session in lost:
             raise (httpx2.ConnectError if way == "refuses" else httpx2.ReadTimeout)("gone")
-        answered = await answer(self, request)
-        if session is None and server.methods[-1] == "initialize":
-            opened.append(f"session-{len(opened)}")
-            answered.headers["mcp-session-id"] = opened[-1]
-        return answered
 
-    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
+    dns.table["mcp.example"] = ["93.184.215.14"]
+    server, lost = _mcp_server(monkeypatch), []
+    opened = _with_sessions(monkeypatch, server, meets)
     manager, executor = McpRunSessionManager(), _executor(server)
 
     def ask():
@@ -1823,6 +1835,66 @@ def test_a_server_that_fails_fails_its_calls_and_not_the_next(dns, monkeypatch, 
 
     asyncio.run(play())
     assert len(opened) == 2
+
+
+@pytest.mark.invariant("INV-TOL-07")
+@pytest.mark.parametrize("way", ["restarted", "cancelled", "looked up"])
+def test_a_goodbye_that_nobody_answers_is_waited_for_a_moment(dns, monkeypatch, way):
+    """Whoever leaves a connection waits for it. A cancelled Run did not end for minutes, nor did
+    the look at a server's tools, and a call to a server that had been started again waited too."""
+    from src.api.entities_api.orchestration import mcp_outbound_transport as transport
+    from src.api.entities_api.orchestration.mcp_run_session_manager import (
+        McpRunSessionManager,
+    )
+
+    async def never_ends():
+        yield b"b"
+        await asyncio.Event().wait()
+
+    async def meets(request, session):
+        if request.method == "DELETE":
+            said.set()
+            if way == "looked up":  # it does answer, and never comes to an end
+                return httpx2.Response(200, content=never_ends(), request=request)
+            await asyncio.Event().wait()
+        if session in lost and way == "restarted":
+            return httpx2.Response(404, request=request)
+        if session in lost:
+            asked.set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(transport, "GOODBYE_SECONDS", 0.5)
+    dns.table["mcp.example"] = ["93.184.215.14"]
+    server, lost = _mcp_server(monkeypatch), []
+    said, asked = asyncio.Event(), asyncio.Event()
+    opened = _with_sessions(monkeypatch, server, meets)
+    manager, executor = McpRunSessionManager(), _executor(server)
+
+    def ask():
+        return manager.execute(owner_scope="user_a", executor=executor, call=_remote_call())
+
+    async def play():
+        async with asyncio.timeout(10):
+            if way == "looked up":
+                async with server.service._remote_client_context(**server.registration) as client:
+                    assert (await client.list_tools()).tools
+                return
+            assert (await ask()).content == "done"
+            lost.extend(opened)
+            call = asyncio.create_task(ask())
+            if way == "cancelled":
+                await asked.wait()
+                call.cancel()
+                await manager.close_run("run_a", cancel=True)
+                return
+            # While the first session goes, the next one serves the Run.
+            await said.wait()
+            assert (await ask()).content == "done"
+            assert (await call).is_error
+            await manager.close_all()
+
+    asyncio.run(play())
+    assert said.is_set()
 
 
 # ------------------------------------------ what a server's protocol asks of a call (INV-TOL-20)
