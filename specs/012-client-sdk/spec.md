@@ -211,6 +211,9 @@ database toolkit, its driver and two packages that hash passwords (GAP-265). Non
 - Core up to 1.97 imports that function from the shared package. Its images name the exact release of the shared package
   that they hold, so they keep it. A Core of that age that somebody installs from its source beside a newer shared package
   does not start.
+- The image of the sandbox installs the SDK, and the programs that agents run there could import the five packages for that
+  reason alone. The image names SQLAlchemy itself now, which a program that works with data may need. The other four leave
+  it with its next build.
 
 ## Requirements *(mandatory)*
 
