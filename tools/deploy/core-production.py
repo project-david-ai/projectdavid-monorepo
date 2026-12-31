@@ -39,10 +39,15 @@ HEADERS = {'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin'
 HTTPS_ONLY, HTTPS_ONLY_SECONDS = 'Strict-Transport-Security', '300'
 # This host keeps a log for at most 30 days (spec 001, FR-033). Docker limits the log of a container
 # by its size alone, the journal keeps what the disk has room for, and the system's own rotation
-# keeps up to five weeks. Each path with its mode and its text.
+# keeps up to five weeks. Each path with its mode and its text. What the host notes of itself (its
+# packages, who signed in to it) is not a log of the service and stays with the system's rotation.
+CONTAINER_LOGS = '/var/lib/docker/containers'
+SYSTEM_LOGS = ' -o '.join(f"-name '{name}.*'" for name in (
+    'syslog', 'messages', 'debug', 'auth.log', 'cron.log', 'daemon.log', 'kern.log', 'mail.log',
+    'ufw.log', 'user.log'))
 LOG_LIMITS = {
-    'etc/logrotate.d/projectdavid-containers': (0o644, '''# Written by the Core deployment.
-/var/lib/docker/containers/*/*-json.log {
+    'etc/logrotate.d/projectdavid-containers': (0o644, f'''# Written by the Core deployment.
+{CONTAINER_LOGS}/*/*-json.log {{
     weekly
     rotate 3
     maxage 30
@@ -50,18 +55,20 @@ LOG_LIMITS = {
     copytruncate
     compress
     missingok
-}
+}}
 '''),
     'etc/systemd/journald.conf.d/projectdavid.conf': (0o644, '''# Written by the Core deployment.
 [Journal]
 MaxRetentionSec=30day
 MaxFileSec=1day
 '''),
-    # A rotated file covers a week: once its last line is 23 days old, its first one is 30.
-    'etc/cron.daily/projectdavid-logs': (0o755, '''#!/bin/sh
+    # A rotated file covers a week: once its last line is 23 days old, its first one is 30. Docker
+    # keeps a second file of a container (max-file) until the first is full once more.
+    'etc/cron.daily/projectdavid-logs': (0o755, f'''#!/bin/sh
 # Written by the Core deployment.
 find /var/log -maxdepth 1 -type f -mtime +22 \\
-    \\( -name 'syslog.*' -o -name 'auth.log.*' -o -name 'kern.log.*' \\) -delete
+    \\( {SYSTEM_LOGS} \\) -delete
+find {CONTAINER_LOGS} -mindepth 2 -maxdepth 2 -type f -mtime +22 -name '*-json.log.*' -delete
 '''),
 }
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
@@ -426,30 +433,52 @@ def prune_superseded_images(keep, refs_in_use):
         print(f'Superseded images were not removed: {error}', flush=True)
 
 
+def put_limit(path, mode, text):
+    """Put one limit in place and let its program take it. Whether it was new."""
+    if path.is_file() and path.read_text() == text and stat.S_IMODE(path.stat().st_mode) == mode:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(mode)
+    try:
+        if 'logrotate.d' in path.parts:
+            run('logrotate', '--debug', str(path))
+        elif 'journald.conf.d' in path.parts:
+            run('systemctl', 'restart', 'systemd-journald')
+    except Exception:
+        # One bad file spoils every rotation of the host, and what is not there is tried again.
+        path.unlink()
+        raise
+    return True
+
+
+def require_one_rotation(etc):
+    """Of two rules for the same logs logrotate takes the first alone, which may keep them longer."""
+    for path in [etc / 'logrotate.conf', *sorted((etc / 'logrotate.d').glob('*'))]:
+        if (path.name != 'projectdavid-containers' and path.is_file()
+                and CONTAINER_LOGS in path.read_text(errors='replace')):
+            raise RuntimeError(f'{path} has a rule for the logs of the containers too; remove it')
+
+
 def limit_logs(root=Path('/')):
     """Put the limits of this host's logs in place, for a release that is live. A limit that is
-    there already is left alone, and what goes wrong here never fails a deployment."""
+    there already is left alone, each is tried by itself, and what goes wrong here is said and
+    never fails a deployment: the next one tries it again."""
+    written, failed = [], []
+    for name, (mode, text) in LOG_LIMITS.items():
+        try:
+            if put_limit(root / name, mode, text):
+                written.append(name)
+        except Exception as error:
+            failed.append(f'{name} ({error})')
     try:
-        written = []
-        for name, (mode, text) in LOG_LIMITS.items():
-            path = root / name
-            if path.is_file() and path.read_text() == text and stat.S_IMODE(path.stat().st_mode) == mode:
-                continue
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
-            path.chmod(mode)
-            written.append(name)
-            if 'logrotate.d' in name:
-                try:
-                    run('logrotate', '--debug', str(path))
-                except RuntimeError:
-                    path.unlink()  # one bad file spoils every rotation of the host
-                    raise
-            elif 'journald' in name:
-                run('systemctl', 'restart', 'systemd-journald')
-        print(f'Limits of the logs: {", ".join(written) or "in place"}', flush=True)
+        require_one_rotation(root / 'etc')
     except Exception as error:
-        print(f'The limits of the logs are not all in place: {error}', flush=True)
+        failed.append(str(error))
+    if written or not failed:
+        print(f'Limits of the logs: {", ".join(written) or "in place"}', flush=True)
+    if failed:
+        print(f'The limits of the logs are not all in place: {"; ".join(failed)}', flush=True)
 
 
 def deploy(version, digests, apply=False):

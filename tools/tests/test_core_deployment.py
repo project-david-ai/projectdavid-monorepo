@@ -477,21 +477,53 @@ class DeploymentTests(unittest.TestCase):
             logs = root / 'log'
             logs.mkdir()
             now = time.time()
-            ages = {'syslog': 40, 'syslog.1': 22, 'syslog.2.gz': 24, 'auth.log.3.gz': 30, 'dpkg.log.4.gz': 90}
+            ages = {'syslog': 40, 'syslog.1': 22, 'syslog.2.gz': 24, 'auth.log.3.gz': 30, 'ufw.log.4.gz': 30,
+                    'dpkg.log.4.gz': 90, 'c0/c0-json.log': 40, 'c0/c0-json.log.1': 24, 'c0/config.v2.json': 40,
+                    'c1/c1-json.log.1': 22}
             for name, days in ages.items():
+                (logs / name).parent.mkdir(exist_ok=True)
                 (logs / name).write_text('a line')
                 os.utime(logs / name, (now - days * 86400 - 60,) * 2)
             script = daily.read_text()
-            self.assertIn(' /var/log ', script)
-            subprocess.run(['sh', '-c', script.replace('/var/log', str(logs))], check=True)
-            self.assertEqual({path.name for path in logs.iterdir()}, {'syslog', 'syslog.1', 'dpkg.log.4.gz'})
+            for place in ('/var/log', host.CONTAINER_LOGS):
+                self.assertIn(f'find {place} ', script)
+                script = script.replace(place, str(logs))
+            subprocess.run(['sh', '-c', script], check=True)
+            left = {str(path.relative_to(logs)) for path in logs.rglob('*') if path.is_file()}
+            # What is still written, whatever its date says, and what the host notes of itself.
+            self.assertEqual(ages.keys() - left,
+                             {'syslog.2.gz', 'auth.log.3.gz', 'ufw.log.4.gz', 'c0/c0-json.log.1'})
 
-    def test_a_limit_that_cannot_be_put_in_place_is_said_and_fails_nothing(self):
-        with tempfile.TemporaryDirectory() as directory, patch('builtins.print') as said, \
-             patch.object(host, 'run', side_effect=RuntimeError('logrotate --debug failed')):
-            self.limit_logs(Path(directory))
-            self.assertFalse((Path(directory) / 'etc/logrotate.d/projectdavid-containers').exists())
-        self.assertIn('not all in place: logrotate --debug failed', said.call_args.args[0])
+    def test_a_limit_that_cannot_be_put_in_place_is_said_and_tried_again(self):
+        rotation, journal = 'etc/logrotate.d/projectdavid-containers', 'etc/systemd/journald.conf.d/projectdavid.conf'
+        for refusal in (RuntimeError('logrotate --debug failed'), FileNotFoundError('logrotate')):
+            with tempfile.TemporaryDirectory() as directory, patch('builtins.print') as said:
+                root = Path(directory)
+                with patch.object(host, 'run', side_effect=refusal):
+                    self.limit_logs(root)
+                # Each is tried by itself, and one that its program did not take is not left there.
+                self.assertFalse((root / rotation).exists() or (root / journal).exists())
+                self.assertTrue((root / 'etc/cron.daily/projectdavid-logs').is_file())
+                self.assertEqual(said.call_args.args[0], 'The limits of the logs are not all in place: '
+                                 f'{rotation} ({refusal}); {journal} ({refusal})')
+                with patch.object(host, 'run') as run:
+                    self.limit_logs(root)
+                self.assertEqual([call.args[0] for call in run.call_args_list], ['logrotate', 'systemctl'])
+                self.assertEqual(said.call_args.args[0], f'Limits of the logs: {rotation}, {journal}')
+
+    def test_another_rule_for_the_logs_of_the_containers_is_said_at_every_deployment(self):
+        for place in ('etc/logrotate.conf', 'etc/logrotate.d/docker'):
+            with tempfile.TemporaryDirectory() as directory, patch.object(host, 'run'), \
+                 patch('builtins.print') as said:
+                other = Path(directory) / place
+                other.parent.mkdir(parents=True)
+                other.write_text('/var/lib/docker/containers/*/*.log {\n    rotate 52\n}\n')
+                for _ in range(2):  # the limits themselves are in place the second time
+                    self.limit_logs(Path(directory))
+                    self.assertIn(f'{other} has a rule for the logs of the containers too', said.call_args.args[0])
+                other.unlink()
+                self.limit_logs(Path(directory))
+                self.assertEqual(said.call_args.args, ('Limits of the logs: in place',))
 
     def test_a_refusal_for_lack_of_space_says_what_holds_it(self):
         disk = type('Disk', (), {'free': 3 * 1024**3})()
