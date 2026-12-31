@@ -4917,13 +4917,13 @@ release flow publish, what clients install.
 
 ## What was verified and what was not
 
-- **Verified offline** (2026-12-31): 5686 invariant test cases against the real production code (335
+- **Verified offline** (2026-12-31): 5697 invariant test cases against the real production code (336
   invariants, 19 contexts), registry checks for catalogue, markers, kill list, closed gaps and rendered
-  contracts, and 577 of the 4168 required mutants, all killed: those of every file and test that this change
-  touches, after 205 for the change before it; the nightly run plays the whole list. 247 of the cases and 49 of
-  the mutants need a MySQL server on the same machine. On 4 cores the 5439 cases that need none took 19
-  minutes in three parts beside each other, with other checks beside them, and the 247 on MySQL 21 minutes
-  the same way. One case does not pass in the container that this was measured in, with or without the
+  contracts, and 585 of the 4176 required mutants, all killed: those of every file and test that this change
+  touches, after 205 for the change before it; the nightly run plays the whole list. 249 of the cases and 49 of
+  the mutants need a MySQL server on the same machine. On 4 cores the 5448 cases that need none took 15
+  minutes in four parts beside each other, with other checks beside them, and the 249 on MySQL 21 minutes
+  in three. One case does not pass in the container that this was measured in, with or without the
   change, and passes in CI: that git leaves no lock behind when it is stopped
   (`test_coding_together.py`). Earlier measurements: on 2026-12-28, 3734 cases and 3645 mutants (298
   invariants, 18 contexts); before that about 13 minutes and 2 minutes for the tests and the mutants

@@ -1068,6 +1068,6 @@ The maintainer asked what the users of the SDK download, and then for this repai
 
 **Checkpoint (2026-12-31, what a client installs)**: INV-SDK-06 is added and enforced; GAP-265 is registered and closed. It
 reaches everybody who installs any release of the SDK with the next release of `projectdavid_common`; Core's images keep the
-release of that package that they name until its release flow moves it. The counts are 336 invariants in 19 contexts, 4231 invariant test cases, 5698 without
-the mutants (249 of them on MySQL), 9874 collected, 4176 mutants (49 of them on MySQL) and 239 gaps (3
+release of that package that they name until its release flow moves it. The counts are 336 invariants in 19 contexts, 4231 invariant test cases, 5697 without
+the mutants (249 of them on MySQL), 9873 collected, 4176 mutants (49 of them on MySQL) and 239 gaps (3
 open, 236 closed).
