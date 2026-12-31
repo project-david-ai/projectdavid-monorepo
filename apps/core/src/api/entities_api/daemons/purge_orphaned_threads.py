@@ -32,7 +32,8 @@ Pass 4 — Runs of deleted conversations  (spec 005 FR-030)
   its metadata, the definitions of its tools, and what its Actions were asked and answered. The
   deletion of a thread asks for this at once; this pass finds the Runs that were still at work
   then, those of threads that went another way, and those of the time before this pass existed.
-  The record that the Run took place stays (services/conversation_cleanup.py).
+  The record that the Run took place stays. A message that was being saved as its thread went is
+  stored after it, and goes here too (services/conversation_cleanup.py).
 
 Key schema facts (from models.py)
 ──────────────────────────────────
@@ -374,19 +375,22 @@ def purge_research_leftovers() -> tuple[int, int]:
 # ── Pass 4: Runs of deleted conversations ────────────────────────────────────
 
 
-def purge_deleted_conversations() -> int:
-    """What conversations that are gone left in the records of their Runs."""
+def purge_deleted_conversations() -> tuple[int, int]:
+    """What conversations that are gone left in the records of their Runs, and as messages."""
     from src.api.entities_api.services.conversation_cleanup import (
         forget_deleted_conversations,
+        remove_stray_messages,
     )
 
     emptied = forget_deleted_conversations(batch=BATCH_SIZE, dry_run=DRY_RUN)
+    messages = remove_stray_messages(batch=BATCH_SIZE, dry_run=DRY_RUN)
     log.info(
-        "[deleted]%s Runs of deleted conversations: %d",
-        "[DRY_RUN] would empty." if DRY_RUN else "",
+        "[deleted]%s Runs of deleted conversations: %d  messages without a thread: %d",
+        "[DRY_RUN] would empty and delete." if DRY_RUN else "",
         emptied,
+        messages,
     )
-    return emptied
+    return emptied, messages
 
 
 # ── Combined cycle ────────────────────────────────────────────────────────────

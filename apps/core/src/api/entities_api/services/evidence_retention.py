@@ -38,6 +38,7 @@ from sqlalchemy import and_, delete, exists, func, or_, select
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.db.isolation import read_committed
 from src.api.entities_api.models.models import Action, AuditLog, Run, Thread
+from src.api.entities_api.services.assistants_service import AssistantService
 from src.api.entities_api.services.conversation_cleanup import (
     conversation_exists,
     is_held,
@@ -52,7 +53,7 @@ from src.api.entities_api.services.execution_ledger_integrity import (
 from src.api.entities_api.services.execution_ledger_service import (
     EVIDENCE_PERIOD_SECONDS,
 )
-from src.api.entities_api.services.research_cleanup import remove_research_leftovers
+from src.api.entities_api.services.research_cleanup import temporary_assistants
 from src.api.entities_api.services.threads_service import ThreadService
 
 logger = logging.getLogger(__name__)
@@ -173,8 +174,9 @@ def _delete_ledger(db, tree: _Tree) -> None:
 
 
 def _expire_ledger(root_run_id: str, before: int, now: int, dry_run: bool) -> int:
-    """Delete the ledger of one root Run where it is due. Returns its events, or -1 where it
-    stays."""
+    """Delete the ledger of one root Run where it is due, after what only the ledger says that
+    the engine made: the threads of workers and the temporary Assistants that are still there.
+    Returns its events, or -1 where it stays."""
     with SessionLocal() as db:
         read_committed(db)
         tree = _due_tree(db, root_run_id, before, now)
@@ -185,15 +187,17 @@ def _expire_ledger(root_run_id: str, before: int, now: int, dry_run: bool) -> in
         if dry_run:
             return events
         workers = [db.get(Run, run_id) for run_id in tree.run_ids[:-1]]
-        left = {(left_by_worker(db, run), run.user_id) for run in workers}
-        left = {(thread_id, owner) for thread_id, owner in left if thread_id}
-        if not left:
+        threads = {left_by_worker(db, run): run.user_id for run in workers}
+        threads.pop(None, None)
+        assistants = temporary_assistants(db, tree.epoch_ids)
+        if not threads and not assistants:
             _delete_ledger(db, tree)
             db.commit()
             return events
-    # Only the ledger says whose these threads are, so they go before it.
-    for thread_id, owner in left:
+    for thread_id, owner in threads.items():
         ThreadService().delete_thread(thread_id, owner)
+    for assistant_id, owner in assistants.items():
+        AssistantService().delete_assistant(assistant_id, owner, permanent=True)
     return _expire_ledger(root_run_id, before, now, dry_run)
 
 
@@ -359,9 +363,6 @@ def expire_evidence(
     and anchors that only become free once something else is gone are not among it."""
     now = int(time.time()) if now is None else now
     before = now - EVIDENCE_PERIOD_SECONDS
-    if not dry_run:
-        # What research made for itself is found through the ledger. A hold may have kept it.
-        remove_research_leftovers(before=before)
     ledgers, events = _expire_ledgers(before, now, batch, dry_run)
     return Expired(
         ledgers=ledgers,

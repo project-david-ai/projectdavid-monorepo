@@ -203,6 +203,27 @@ def test_every_writer_of_a_run_takes_its_rows_in_the_same_order(scene, statement
     _take_turns(scene, statements, WRITERS[name](scene))
 
 
+@pytest.mark.invariant("PI-22", "INV-LED-09")
+def test_a_hold_is_looked_for_under_the_row_that_it_is_written_under(scene, statements):
+    """A hold on a tree is written under the row of its root. What a worker left goes only while
+    nobody can write one, so an operator who was told HELD still has what was there."""
+    scene.opens()
+    forget = WRITERS["its conversation is deleted"](scene.works_in_a_tree())
+    scene.db.rollback()
+    statements.transactions.clear()
+
+    assert forget() == 2
+
+    emptied = set()
+    for steps in statements.transactions:
+        if any(step[:2] == ("writes", "runs") for step in steps):
+            before = steps[: [step[1] for step in steps].index("evidence_retention_holds")]
+            taken = [row for kind, table, row in before if (kind, table) == ("locks", "runs")]
+            assert taken[-1] == scene.run, steps
+            emptied.add(taken[0])
+    assert emptied == {scene.run, scene.worker}
+
+
 @pytest.mark.invariant("PI-22")
 def test_the_owners_metadata_write_takes_the_runs_row_first(scene, statements):
     """It writes to the Run alone, not to its record, so the writers above do not hold it."""

@@ -9,8 +9,10 @@ at it, and ``evidence_retention.py`` deletes it a year after it was made.
 
 ``ThreadService.delete_thread`` asks for it as soon as the thread is gone. A Run that was still at
 work then is found later by the hourly pass of ``daemons/purge_orphaned_threads.py``, which looks
-for the Runs of any conversation that is gone, however it went. The thread of a worker that a
-killed engine left behind goes as well. While an open evidence hold names a Run, all of it stays.
+for the Runs of any conversation that is gone, however it went, and for what was still written
+after it: into a Run that was empty already, or as a message of the thread. The thread of a worker
+that a killed engine left behind goes as well. While an open evidence hold names a Run, all of it
+stays.
 """
 
 from __future__ import annotations
@@ -23,11 +25,11 @@ from projectdavid_orm.projectdavid_orm.execution_ledger import (
     EvidenceRetentionHold,
     RunExecutionEpoch,
 )
-from sqlalchemy import exists, func, null, or_, select, update
+from sqlalchemy import delete, exists, func, null, or_, select, update
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.db.isolation import read_committed
-from src.api.entities_api.models.models import Action, Run, Thread
+from src.api.entities_api.models.models import Action, Message, Run, Thread
 from src.api.entities_api.services import coding_explore
 from src.api.entities_api.services.run_claim import ENDED_STATUSES
 from src.api.entities_api.services.run_metadata_policy import (
@@ -83,9 +85,15 @@ def conversation_exists(db, run: Any) -> bool:
 def is_held(db, run: Any, *others: str) -> bool:
     """Whether an open evidence hold names the Run, the one that it worked for, or one of
     ``others``. A hold past its own ``expires_at`` still counts: a person releases it.
+
+    A hold is written under the row of the Run that it names. The caller has the row of ``run``;
+    that of the first Run is taken here, so that no hold comes between the answer and what is
+    deleted for it (PI-22: a worker's row before that of the Run that it worked for).
     """
+    first = first_run(db, run).id
+    db.execute(select(Run.id).where(Run.id == first).with_for_update())
     held = select(EvidenceRetentionHold.id).where(
-        EvidenceRetentionHold.root_run_id.in_({run.id, first_run(db, run).id, *others}),
+        EvidenceRetentionHold.root_run_id.in_({run.id, first, *others}),
         EvidenceRetentionHold.released_at.is_(None),
     )
     return db.execute(held.limit(1)).first() is not None
@@ -162,7 +170,7 @@ def _empty(db, run: Any, now: int) -> None:
     ]
     run.meta_data = {
         **{key: meta[key] for key in ENGINE_OWNED_RUN_METADATA if key in meta},
-        CONVERSATION_DELETED_KEY: now,
+        CONVERSATION_DELETED_KEY: meta.get(CONVERSATION_DELETED_KEY) or now,
     }
     db.execute(
         update(Action)
@@ -190,14 +198,16 @@ def _forget(run_id: str, now: int, dry_run: bool = False) -> bool:
         if dry_run:
             return True
         left, owner_id = left_by_worker(db, run), run.user_id
-        _empty(db, run, now)
-        db.commit()
-    if left:
-        # Not at the top: the threads' service asks this module when one of them goes.
-        from src.api.entities_api.services.threads_service import ThreadService
+        if not left:
+            _empty(db, run, now)
+            db.commit()
+            return True
+    # First the thread: once the Run is empty, nothing leads to it any more. Not at the top: the
+    # threads' service asks this module when one of them goes.
+    from src.api.entities_api.services.threads_service import ThreadService
 
-        ThreadService().delete_thread(left, owner_id)
-    return True
+    ThreadService().delete_thread(left, owner_id)
+    return _forget(run_id, now)
 
 
 def forget_conversation(thread_id: str, owner_id: Optional[str]) -> int:
@@ -216,11 +226,30 @@ def forget_conversation(thread_id: str, owner_id: Optional[str]) -> int:
     return sum(_forget(run_id, now) for run_id in dict.fromkeys([*own, *workers]))
 
 
+def _holds_content():
+    """What the engine still writes when a conversation goes under it: the error that a Run ended
+    with, a tool's answer, the next call. It lands in a Run that is empty already."""
+    said = (
+        Run.instructions,
+        Run.last_error,
+        Run.incomplete_details,
+        Run.required_action,
+    )
+    called = (Action.function_args, Action.result, Action.decision_payload)
+    return or_(
+        *(at.is_not(None) for at in said),
+        exists().where(
+            Action.run_id == Run.id, or_(*(at.is_not(null()) for at in called))
+        ),
+    )
+
+
 def forget_deleted_conversations(
     *, now: Optional[int] = None, batch: int = DEFAULT_BATCH, dry_run: bool = False
 ) -> int:
-    """Empty every Run whose conversation is gone and that nobody has emptied yet. A worker's Run
-    is looked at also while its own thread is there."""
+    """Empty every Run whose conversation is gone and that nobody has emptied yet, or that got
+    something after it. A worker's Run is looked at also while its own thread is there.
+    """
     now = int(time.time()) if now is None else now
     emptied, after = 0, ""
     while True:
@@ -234,7 +263,12 @@ def forget_deleted_conversations(
                             ~exists().where(Thread.id == Run.thread_id),
                             *(named.is_not(None) for named in _NAMED),
                         ),
-                        Run.meta_data[CONVERSATION_DELETED_KEY].as_integer().is_(None),
+                        or_(
+                            Run.meta_data[CONVERSATION_DELETED_KEY]
+                            .as_integer()
+                            .is_(None),
+                            _holds_content(),
+                        ),
                     )
                     .order_by(Run.id)
                     .limit(batch)
@@ -250,3 +284,26 @@ def forget_deleted_conversations(
                 logger.error(
                     "Run %s of a deleted conversation is kept: %s", run_id, exc
                 )
+
+
+def remove_stray_messages(*, batch: int = DEFAULT_BATCH, dry_run: bool = False) -> int:
+    """Delete the messages whose thread is gone. One that was being saved as its thread went is
+    stored after it: no foreign key ties the two."""
+    gone = ~exists().where(Thread.id == Message.thread_id)
+    with SessionLocal() as db:
+        if dry_run:
+            return db.scalar(select(func.count(Message.id)).where(gone))
+        removed = 0
+        while True:
+            of = list(
+                db.scalars(
+                    select(Message.thread_id).where(gone).distinct().limit(batch)
+                )
+            )
+            if not of:
+                return removed
+            stray = delete(Message).where(Message.thread_id.in_(of))
+            removed += db.execute(
+                stray.execution_options(synchronize_session=False)
+            ).rowcount
+            db.commit()

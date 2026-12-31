@@ -14,6 +14,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from projectdavid_common import ValidationInterface as schemas
 from projectdavid_orm import Action, Assistant, AuditLog, Message, Run, Thread
 from projectdavid_orm.projectdavid_orm.execution_ledger import (
     EvidenceRetentionHold,
@@ -22,9 +23,15 @@ from projectdavid_orm.projectdavid_orm.execution_ledger import (
     RunDelegation,
     RunExecutionEpoch,
 )
-from sqlalchemy import func, select
-from src.api.entities_api.daemons import evidence_holds, purge_expired_evidence
+from sqlalchemy import delete, func, select
+from src.api.entities_api.daemons import (
+    evidence_holds,
+    purge_expired_evidence,
+    purge_expired_runs,
+    purge_orphaned_threads,
+)
 from src.api.entities_api.services import conversation_cleanup, evidence_retention
+from src.api.entities_api.services.actions_service import ActionService
 from src.api.entities_api.services.conversation_cleanup import (
     forget_deleted_conversations,
 )
@@ -34,6 +41,9 @@ from src.api.entities_api.services.execution_ledger_integrity import (
     FileAnchorSink,
     LedgerAnchor,
     LogAnchorSink,
+    anchor_epoch_heads,
+    read_anchors,
+    verify_ledger,
 )
 from src.api.entities_api.services.execution_ledger_service import (
     ExecutionLedgerService,
@@ -392,6 +402,36 @@ def test_a_hold_keeps_a_run_whose_conversation_and_ledger_are_gone(db, make, at,
     assert db.query(EvidenceRetentionHold).count() == 0
 
 
+@pytest.mark.invariant("INV-LED-09", "PI-12")
+@pytest.mark.parametrize("status", ["expired", "queued", "action_required"])
+def test_a_run_that_never_told_its_end_stays_with_its_conversation(
+    db, make, at, status
+):
+    """Its ledger protected it from the program that deletes stuck Runs, and went after a year."""
+    made = int(purge_expired_runs.time.time()) - 366 * DAY
+    at(made)
+    tree = Tree(db, make, made=made)
+    db.get(Run, tree.root_id).status = status
+    stuck, near = (
+        make.run(tree.owner, tree.thread, tree.assistant, status=status) for _ in "ab"
+    )
+    stuck.created_at = made + 363 * DAY
+    near.created_at = made + DAY + DAY // 2
+    db.commit()
+    stuck_id, near_id = stuck.id, near.id
+    assert expire_evidence().ledgers == 1
+
+    purge_expired_runs.run_cycle()
+
+    assert tree.runs() == sorted(tree.ids)
+    # What the worker did still belongs to a conversation that is there.
+    assert forget_deleted_conversations() == 0
+    assert "secret" in str(_content(db, tree.child_id))
+    # One that never had a ledger goes as before, up to its last day: a ledger may go while this
+    # program is at work.
+    assert db.get(Run, stuck_id) is None and db.get(Run, near_id) is not None
+
+
 @pytest.mark.invariant("INV-LED-09")
 def test_audit_records_go_by_their_own_date(db, make):
     due = datetime.fromtimestamp(MADE, timezone.utc).replace(tzinfo=None)
@@ -446,6 +486,27 @@ def test_the_anchors_go_after_the_ledgers_that_they_prove(db, make, tree, at, tm
     # Every other sink is an operator's own.
     for other in (None, FileAnchorSink(str(tmp_path / "a.log")), LogAnchorSink()):
         assert expire_evidence(now=march * 2, sink=other).anchor_files == 0
+
+
+@pytest.mark.invariant("INV-LED-09", "INV-LED-05")
+def test_a_ledger_that_went_after_its_year_is_not_reported_as_missing(
+    db, tree, tmp_path
+):
+    """An operator anchors every epoch of a database that is older than the anchors, once: that
+    says nothing about how long its ledgers are kept."""
+    late = DUE - 10
+    sink = DirectoryAnchorSink(str(tmp_path), clock=lambda: late)
+    assert anchor_epoch_heads(db, sink, since=None, now=late) == 2
+    assert expire_evidence(now=DUE, sink=sink).ledgers == 1
+    (path,) = sink.files()
+    anchors = read_anchors(path.read_text().splitlines())
+    assert {anchor.anchored_at for anchor in anchors} == {late}
+
+    found = verify_ledger(db, anchors=anchors, now=DUE)
+
+    assert (found.ok, found.expired) == (True, 2)
+    # Before that nobody had a right to delete it.
+    assert not verify_ledger(db, anchors=anchors, now=DUE - 1).ok
 
 
 # --- INV-LED-09: the programs ------------------------------------------------------------------------
@@ -735,10 +796,155 @@ def test_what_a_hold_kept_of_research_goes_before_the_ledger_too(db, make, tree)
     assert db.get(Assistant, temporary_id) is None
 
 
+@pytest.mark.invariant("INV-LED-09", "INV-RUN-19")
+@pytest.mark.parametrize("its_thread", ["is there", "went before"])
+def test_what_research_made_for_a_run_that_never_ended_goes_before_its_ledger(
+    db, make, tree, its_thread
+):
+    """The engine that would have removed its Assistant was killed, and once the ledger is gone
+    nothing says that it was research's."""
+    temporary, own = make.assistant(tree.owner), make.assistant(tree.owner)
+    temporary.meta_data = {"is_research_ephemeral": "true"}
+    db.commit()
+    actors = db.query(ExecutionActor).order_by(ExecutionActor.execution_role).all()
+    for actor, assistant in zip(actors, (temporary, own)):
+        actor.assistant_id_snapshot = assistant.id
+    db.get(Run, tree.root_id).status = "in_progress"
+    db.commit()
+    if its_thread == "went before":
+        db.execute(delete(Thread).where(Thread.id != tree.thread_id))
+        db.commit()
+    temporary_id, own_id = temporary.id, own.id
+
+    assert expire_evidence(now=DUE, dry_run=True).ledgers == 1
+    assert db.get(Assistant, temporary_id) is not None
+    assert expire_evidence(now=DUE) == Expired(ledgers=1, events=4)
+
+    db.expire_all()
+    assert db.get(Assistant, temporary_id) is None
+    assert db.get(Assistant, own_id) is not None  # nothing says that research made it
+
+
+@pytest.mark.invariant("INV-RUN-24")
+@pytest.mark.parametrize("who", ["a research worker", "an explorer"])
+def test_an_end_of_the_program_leaves_no_thread_of_a_worker_behind(
+    db, make, tree, monkeypatch, who
+):
+    """Once a Run is empty nobody looks for it again, so its thread goes first."""
+    thread_id, run_id = _left_behind(db, make, tree, who)
+    delete = ThreadService.delete_thread
+
+    def ends(self, thread, owner):
+        if thread == thread_id:
+            raise SystemExit
+        return delete(self, thread, owner)
+
+    monkeypatch.setattr(ThreadService, "delete_thread", ends)
+    db.execute(Thread.__table__.delete().where(Thread.id == tree.thread_id))
+    db.commit()
+    with pytest.raises(SystemExit):
+        forget_deleted_conversations(now=DUE)
+    monkeypatch.setattr(ThreadService, "delete_thread", delete)
+
+    forget_deleted_conversations(now=DUE)
+
+    assert "secret" not in str(_content(db, run_id))
+    assert db.query(Thread).filter_by(id=thread_id).count() == 0
+    assert db.query(Message).filter_by(id="msg_left").count() == 0
+    assert expire_evidence(now=DUE).runs == len({tree.root_id, tree.child_id, run_id})
+
+
+@pytest.mark.invariant("INV-RUN-24")
+def test_what_is_written_after_a_conversation_went_goes_within_the_hour(db, tree):
+    """The owner stops the Run and deletes the conversation while a tool is still at work."""
+    run, action = db.get(Run, tree.root_id), db.get(Action, tree.action.id)
+    run.status, run.completed_at = "in_progress", None
+    action.status, action.result = "processing", None
+    db.commit()
+    RunService().cancel_run(tree.root_id, user_id=tree.owner_id)
+    tree.delete()
+    db.expire_all()
+    marked = db.get(Run, tree.root_id).meta_data["conversation_deleted_at"]
+    late = marked + 3000
+
+    def still_writes(write):
+        """The engine writes, and the next pass takes it out again."""
+        write()
+        assert "secret" in str(_content(db, tree.root_id))
+        assert forget_deleted_conversations(now=late, dry_run=True) == 1
+        assert forget_deleted_conversations(now=late) == 1
+        assert "secret" not in str(_content(db, tree.root_id))
+        assert forget_deleted_conversations(now=late) == 0
+
+    engine = ActionService()
+    answer = schemas.ActionUpdate(status="completed", result={"page": "secret"})
+    still_writes(lambda: engine.update_action_status(action.id, answer))
+    call = schemas.ActionCreate(
+        run_id=tree.root_id, tool_name="f", function_args={"q": "secret"}
+    )
+    still_writes(lambda: engine.create_action(call))
+
+    def fails():
+        db.get(Run, tree.root_id).last_error = "secret"
+        db.commit()
+
+    still_writes(fails)
+    # The owner reads when the conversation went, not when the last word did.
+    meta = db.get(Run, tree.root_id).meta_data
+    assert meta["conversation_deleted_at"] == marked
+
+
+@pytest.mark.invariant("INV-RUN-24")
+def test_a_client_writes_nothing_into_the_run_of_a_deleted_conversation(db, tree):
+    runs = RunService()
+    runs.update_run(tree.root_id, {"note": "mine"}, user_id=tree.owner_id)
+    tree.delete()
+
+    for write in (
+        lambda: runs.update_run(tree.root_id, {"note": "x"}, user_id=tree.owner_id),
+        lambda: runs.update_run_fields(
+            tree.root_id, user_id=tree.owner_id, last_error="x"
+        ),
+    ):
+        assert http_status(write) == 409
+    # The engine may still count and close what it had begun.
+    runs.update_run_fields(tree.root_id, current_turn=3)
+    db.expire_all()
+    assert db.get(Run, tree.root_id).current_turn == 3
+    assert "note" not in db.get(Run, tree.root_id).meta_data
+
+
+@pytest.mark.invariant("INV-RUN-24")
+def test_a_message_that_was_saved_as_its_thread_went_goes_too(
+    db, make, tree, monkeypatch, caplog
+):
+    for n, thread_id in enumerate([tree.thread_id, "gone_1", "gone_1", "gone_2"]):
+        db.add(
+            Message(
+                id=f"msg_{n}",
+                object="thread.message",
+                thread_id=thread_id,
+                role="user",
+                content="secret",
+                created_at=MADE,
+            )
+        )
+    db.commit()
+    monkeypatch.setattr(purge_orphaned_threads, "BATCH_SIZE", 1)
+
+    with caplog.at_level(logging.INFO):
+        for dry_run, left in ((True, 4), (False, 1)):
+            monkeypatch.setattr(purge_orphaned_threads, "DRY_RUN", dry_run)
+            assert purge_orphaned_threads.purge_deleted_conversations() == (0, 3)
+            assert db.query(Message).count() == left
+
+    assert "messages without a thread: 3" in caplog.text
+    assert db.query(Message).one().thread_id == tree.thread_id
+
+
 @pytest.mark.invariant("INV-RUN-24")
 def test_the_hourly_pass_empties_what_was_still_at_work(db, make, tree, monkeypatch):
-    from src.api.entities_api.daemons import purge_orphaned_threads as purge
-
+    purge = purge_orphaned_threads
     monkeypatch.setattr(purge, "DRY_RUN", False)
     # a worker that writes its last words as its conversation goes
     db.get(Run, tree.root_id).status = "in_progress"
@@ -755,7 +961,7 @@ def test_the_hourly_pass_empties_what_was_still_at_work(db, make, tree, monkeypa
     db.get(Run, tree.root_id).status = "completed"
     db.commit()
     monkeypatch.setattr(purge, "DRY_RUN", True)
-    assert purge.purge_deleted_conversations() == 1
+    assert purge.purge_deleted_conversations() == (1, 0)
     assert "secret" in str(_content(db, tree.root_id))
     monkeypatch.setattr(purge, "DRY_RUN", False)
     purge.run_cycle()

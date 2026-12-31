@@ -26,6 +26,7 @@ from src.api.entities_api.services.erasure_state import require_mutable_user
 from src.api.entities_api.services.run_metadata_policy import (
     EXECUTION_CLAIM_KEY,
     reject_cleared_metadata,
+    reject_deleted_conversation,
     reject_engine_owned_fields,
     reject_engine_owned_metadata,
 )
@@ -723,6 +724,7 @@ class RunService:
             # ── Ownership check (user-facing calls only) ─────────────────────
             if user_id is not None:
                 self._assert_owner(run, user_id)
+                reject_deleted_conversation(run)
             elif run.status == StatusEnum.cancelled:
                 raise HTTPException(409, "Cancelled Run cannot transition")
 
@@ -873,6 +875,7 @@ class RunService:
             # A run that is not the caller's answers like a missing one (404).
             if user_id is not None:
                 self._assert_owner(run, user_id)
+                reject_deleted_conversation(run)
 
             current = self._ensure_dict(run.meta_data)
             current.update(self._ensure_dict(new_metadata))

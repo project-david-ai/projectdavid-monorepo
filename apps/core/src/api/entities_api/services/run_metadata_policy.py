@@ -74,6 +74,16 @@ def reject_cleared_metadata(fields: Any) -> None:
         raise HTTPException(status_code=422, detail="meta_data must be an object.")
 
 
+def reject_deleted_conversation(run: Any) -> None:
+    """Refuse a client write to a Run that lost what its conversation had put into it: what the
+    write would bring belongs to a conversation that its owner deleted (INV-RUN-24)."""
+    meta = run.meta_data if isinstance(run.meta_data, dict) else {}
+    if CONVERSATION_DELETED_KEY in meta:
+        raise HTTPException(
+            status_code=409, detail="The conversation of this Run was deleted."
+        )
+
+
 def reject_engine_owned_metadata(meta_data: Any) -> None:
     """Refuse a client write that names a key the engine owns."""
     if not isinstance(meta_data, dict):
