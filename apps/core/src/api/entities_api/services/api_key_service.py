@@ -215,6 +215,9 @@ class ApiKeyService:
         The user's row comes first, as when a key is issued and in an erasure. `is_active` is
         part of the index that serves the key's reference to its user, so MySQL locks the
         user's row for the change in any case, and there it would come last.
+
+        A revoked key has also expired, which tells it from one that is off only while the
+        access of its account is closed: opening the account leaves it off (`account_access.py`).
         """
         user = lock_user(self.db, user_id)
 
@@ -241,15 +244,20 @@ class ApiKeyService:
             )
             return False
 
-        if not api_key.is_active:
+        # Whole seconds: MySQL would round a fraction up, into the future.
+        now = datetime.utcnow().replace(microsecond=0)
+        expired = api_key.expires_at is not None and api_key.expires_at <= now
+        if not api_key.is_active and expired:
             logger.info(
                 f"API Key with prefix {key_prefix} for user "
-                f"{user_id} is already inactive."
+                f"{user_id} is already revoked."
             )
             return True
 
         try:
             api_key.is_active = False
+            if not expired:
+                api_key.expires_at = now
             self.db.commit()
 
             logger.info(

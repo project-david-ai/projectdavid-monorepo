@@ -5,11 +5,16 @@ cancels the Runs that have not ended. The row of a key is read for every request
 is refused. The protected key of a Portal goes on working: nobody but the Portal holds it, which
 refuses the person itself and reads with it what the account still owes. Core keeps no record of
 the suspension: it answers which keys it turned off, and opening the account takes that list
-again, so that a key which its owner had revoked before stays revoked.
+again, so that a key which its owner revoked before or meanwhile stays revoked.
+
+A signed link to a file is no key: whoever has one can fetch that file until the link ends, within
+the 24 hours that a link lasts at most.
 """
 
+from datetime import datetime
+
 from fastapi import HTTPException
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.db.isolation import read_committed
@@ -74,8 +79,13 @@ def _changeable(db, user_id: str):
 
 
 def _held_by(user_id: str):
-    """The keys that the owner of the account holds: all but the protected one of its Portal."""
-    return ApiKey.user_id == user_id, ApiKey.is_protected.is_(False)
+    """The keys that the owner of the account holds: all but the protected one of its Portal, and
+    but those that have expired, as a revoked one has (``ApiKeyService.revoke_key``)."""
+    return (
+        ApiKey.user_id == user_id,
+        ApiKey.is_protected.is_(False),
+        or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > datetime.utcnow()),
+    )
 
 
 def _working(db, user_id: str) -> list[str]:

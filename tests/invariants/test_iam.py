@@ -1386,6 +1386,39 @@ def test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_b
 
 
 @pytest.mark.invariant("INV-IAM-18")
+def test_a_key_that_ends_while_the_access_is_closed_does_not_come_back(
+    db, make, administration
+):
+    user = make.user()
+    kept_plain, kept = _keys(db, user)
+    leaked_plain, leaked = _keys(db, user)
+    _, expired = _keys(db, user)
+    row = {key.prefix: key for key in db.scalars(select(ApiKey))}
+    ask = administration()
+    closed = ask("POST", user.id, "/close").json()["keys"]
+    assert closed == [kept, leaked, expired]
+
+    before = datetime.utcnow()
+    # Its owner asks for it now, and the answer is that it is revoked. Asked again, it stays so.
+    for _ in range(2):
+        assert ApiKeyService(db).revoke_key(user.id, leaked) is True
+        db.expire_all()
+        ended = row[leaked].expires_at
+        # MySQL keeps whole seconds and would round a fraction into the future.
+        assert ended.microsecond == 0 and ended <= datetime.utcnow()
+        assert before - timedelta(seconds=1) < ended
+    row[expired].expires_at = datetime.utcnow() - timedelta(seconds=1)
+    db.commit()
+
+    opened = ask("POST", user.id, "/open", json={"keys": closed}).json()
+    assert opened == {"user_id": user.id, "keys": [kept]}
+    assert ask("GET", user.id).json()["keys"] == [kept]
+    assert _working_keys(db, user) == {kept}
+    assert _authenticate(db, kept_plain).user_id == user.id
+    assert http_status(_authenticate, db, leaked_plain) == 401
+
+
+@pytest.mark.invariant("INV-IAM-18")
 def test_only_an_administrator_closes_and_opens_and_never_an_administrators_account(
     db, make, administration
 ):

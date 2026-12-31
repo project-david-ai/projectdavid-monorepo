@@ -335,6 +335,7 @@ def look_at_access(target_user_id: str, _admin: str = Depends(_administrator)):
 def close_access(target_user_id: str, admin: str = Depends(_administrator)):
     """Suspend an account: the keys of its owner stop working and its unfinished Runs are
     cancelled. Nothing is deleted. Keep the answered prefixes: opening the account takes them.
+    A signed download link that was made before works until it ends, 24 hours at most.
     """
     closed = account_access.suspend(target_user_id)
     logger.info(
@@ -351,7 +352,8 @@ def close_access(target_user_id: str, admin: str = Depends(_administrator)):
 def open_access(
     target_user_id: str, body: AccessKeys, admin: str = Depends(_administrator)
 ):
-    """End a suspension: the keys that closing had turned off work again, and no other."""
+    """End a suspension: the keys that closing had turned off work again, and no other. One that
+    was revoked or that expired meanwhile stays off."""
     opened = account_access.reopen(target_user_id, body.keys)
     logger.info(
         "Admin %s opened the access of user %s (%d keys)",
