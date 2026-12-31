@@ -802,11 +802,14 @@ class McpRegistrationService:
             self._invalidate_assistant_cache(assistant_id)
 
     def _aws_role(self, *, credential_id: str, owner_id: str) -> str:
-        payload = self._credential_service.resolve(
-            credential_id=credential_id,
-            user_id=owner_id,
-            expected_kind=aws_account_access.KIND,
-        )
+        try:
+            payload = self._credential_service.resolve(
+                credential_id=credential_id,
+                user_id=owner_id,
+                expected_kind=aws_account_access.KIND,
+            )
+        except CredentialResolutionError:
+            raise AwsAccessRefused("gone") from None
         return payload["role_arn"]
 
     @staticmethod
@@ -870,24 +873,34 @@ class McpRegistrationService:
                 user_id=user_id,
                 is_protected_key=is_protected_key,
             )
-            former, row.credential_id = row.credential_id, None
-            if role_arn is not None:
-                try:
+            former, payload = row.credential_id, {"role_arn": role_arn}
+            try:
+                if role_arn is None:
+                    row.credential_id = None
+                    db.flush()
+                    db.query(Credential).filter(
+                        Credential.id == former, Credential.owner_id == user_id
+                    ).delete()
+                elif former is None:
                     row.credential_id = self._credential_service.create_in_session(
                         db=db,
                         user_id=user_id,
                         kind=aws_account_access.KIND,
-                        payload={"role_arn": role_arn},
+                        payload=payload,
                     ).id
-                except CredentialConfigurationError:
-                    raise HTTPException(
-                        503, "MCP credential storage is unavailable"
-                    ) from None
-            db.flush()
-            if former is not None:
-                db.query(Credential).filter(
-                    Credential.id == former, Credential.owner_id == user_id
-                ).delete()
+                else:
+                    # In the place of the former: a Run that is going on takes the new one next.
+                    self._credential_service.replace_in_session(
+                        db=db,
+                        credential_id=former,
+                        user_id=user_id,
+                        expected_kind=aws_account_access.KIND,
+                        payload=payload,
+                    )
+            except (CredentialConfigurationError, CredentialResolutionError):
+                raise HTTPException(
+                    503, "MCP credential storage is unavailable"
+                ) from None
             db.commit()
 
     async def discover_tools(

@@ -68,9 +68,10 @@ async def _refused_aws_role(
     request: Request, refused: AwsAccessRefused
 ) -> JSONResponse:
     """Why an owner's AWS role is not kept: a fixed text, and a code that a client can act on."""
-    status = {"off": 409, "not_aws": 409, "unavailable": 503}.get(refused.code, 422)
+    status = {"off": 409, "not_aws": 409, "gone": 409, "unavailable": 503}
     return JSONResponse(
-        status_code=status, content={"detail": str(refused), "code": refused.code}
+        status_code=status.get(refused.code, 422),
+        content={"detail": str(refused), "code": refused.code},
     )
 
 

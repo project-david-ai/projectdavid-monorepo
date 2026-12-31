@@ -13,11 +13,14 @@ Off until the operator names the deployment's identity in ``MCP_AWS_PRINCIPAL_AR
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import os
 import re
 import secrets
+import string
 from collections.abc import AsyncGenerator, Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -43,6 +46,8 @@ READ_ONLY = "arn:aws:iam::aws:policy/ReadOnlyAccess"
 #: The shortest session that AWS gives, and how long before its end a connection takes the next.
 SESSION_SECONDS = 900
 RENEWED_BEFORE = timedelta(minutes=5)
+#: AWS is asked on threads of its own: where it is slow, only other roles wait.
+_ASKING = ThreadPoolExecutor(max_workers=4, thread_name_prefix="aws-role")
 
 _SERVER = re.compile(r"https://aws-mcp\.([a-z]{2}(?:-[a-z]+)+-\d)\.api\.aws/mcp")
 _IDENTITY = re.compile(
@@ -57,6 +62,7 @@ TEXTS = {
     "refused": "AWS did not let the platform take the role: it is gone, or it does not trust "
     "this deployment with your external ID",
     "open": "The role can be taken without your external ID: its trust policy has to ask for it",
+    "gone": "The AWS role of this server was taken back, or cannot be read",
     "unavailable": "AWS could not be asked for the role",
 }
 
@@ -76,8 +82,8 @@ class RoleSession:
     credentials: Credentials
     ends: datetime
 
-    def ends_soon(self) -> bool:
-        return datetime.now(timezone.utc) + RENEWED_BEFORE >= self.ends
+    def ends_within(self, time: timedelta) -> bool:
+        return datetime.now(timezone.utc) + time >= self.ends
 
 
 def is_aws_server(url: str) -> bool:
@@ -103,7 +109,7 @@ def principal() -> str | None:
     """The identity that owners' roles have to trust, or None where no account is connected.
 
     AWS is asked once whether Core runs with it: owners who trusted a mistyped one would open
-    their accounts to a stranger.
+    their accounts to a stranger. Until it has answered, that is ``unavailable``.
     """
     named = os.getenv(PRINCIPAL_SETTING, "").strip()
     if not named or named in _confirmed:
@@ -115,7 +121,7 @@ def principal() -> str | None:
             own = _sts().get_caller_identity()["Arn"]
         except (BotoCoreError, ClientError) as exc:
             logger.error("AWS did not say who Core runs as (%s).", type(exc).__name__)
-            return None
+            raise AwsAccessRefused("unavailable") from None
         account, kind, name = identity.groups()
         if kind == "role" and own.startswith(
             f"arn:aws:sts::{account}:assumed-role/{name}/"
@@ -180,16 +186,25 @@ def take(role_arn: str, external_id: str) -> RoleSession:
     )
 
 
+def _strangers(owner_id: str) -> tuple[str, str]:
+    """Two external IDs that are not the owner's: one that only begins like it, and one that is
+    made like it, as every other owner's id is."""
+    kind = owner_id[: owner_id.rfind("_") + 1]
+    letters = string.ascii_letters + string.digits
+    other = "".join(secrets.choice(letters) for _ in owner_id[len(kind) :])
+    return owner_id + secrets.token_hex(16), kind + other
+
+
 def check(role_arn: str, owner_id: str) -> None:
-    """Refuse a role that is not kept for this owner: AWS has to refuse any other external ID,
-    also one that only begins like the owner's."""
-    try:
-        take(role_arn, owner_id + secrets.token_hex(16))
-    except AwsAccessRefused as refused:
-        if refused.code != "refused":
-            raise
-    else:
-        raise AwsAccessRefused("open")
+    """Refuse a role that is not kept for this owner: AWS has to refuse any other external ID."""
+    for stranger in _strangers(owner_id):
+        try:
+            take(role_arn, stranger)
+        except AwsAccessRefused as refused:
+            if refused.code != "refused":
+                raise
+        else:
+            raise AwsAccessRefused("open")
     take(role_arn, owner_id)
 
 
@@ -205,16 +220,27 @@ class RoleSigner(httpx2.Auth):
         self._session: RoleSession | None = None
         self._lock = asyncio.Lock()
 
+    async def _renew(self) -> None:
+        """Take the role for the next session. Where AWS cannot be asked, the last one is used
+        until a minute before its end."""
+        context, last = contextvars.copy_context(), self._session
+        try:
+            self._session = await asyncio.get_running_loop().run_in_executor(
+                _ASKING, context.run, self._take_role
+            )
+        except AwsAccessRefused as refused:
+            usable = last is not None and not last.ends_within(timedelta(minutes=1))
+            if refused.code == "unavailable" and usable:
+                return
+            note(TEXTS[refused.code])
+            raise
+
     async def async_auth_flow(
         self, request: httpx2.Request
     ) -> AsyncGenerator[httpx2.Request, httpx2.Response]:
         async with self._lock:
-            if self._session is None or self._session.ends_soon():
-                try:
-                    self._session = await asyncio.to_thread(self._take_role)
-                except AwsAccessRefused as refused:
-                    note(TEXTS[refused.code])
-                    raise
+            if self._session is None or self._session.ends_within(RENEWED_BEFORE):
+                await self._renew()
             credentials = self._session.credentials
         # Signed are the host, the type of the body and what the signature adds. The transport
         # still changes other headers, and a signature over those would not hold.

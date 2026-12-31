@@ -1535,7 +1535,7 @@ owner                          Core                                AWS
   | makes a role in their account with that trust policy ----------->|
   |                              |                                   |
   | PUT .../aws-role {role_arn}  | asks for the role                 |
-  |                              |   as somebody else: refused ----->|
+  |                              |   as others: refused ------------>|
   |                              |   as this owner: given ---------->|
   |<-- 200                       |                                   |
 ```
@@ -1555,8 +1555,10 @@ owner                          Core                                AWS
    A new role can need some seconds until AWS knows it everywhere.
 
 From then on Core signs every request to the server with a session of that role. A session lasts 15 minutes and can
-only read, whatever the role allows, and Core reads the role again for each one. `DELETE` takes it back; so does
-deleting the role in AWS. Core stores the role's name, encrypted, and no key.
+only read, whatever the role allows, and Core reads the role again for each one: a `PUT` of another role counts from
+the next session on, also in a Run that is going on. `DELETE` takes the role back; so does deleting it in AWS. Where
+AWS cannot be asked for the next session, the last one is used until a minute before its end. Core stores the role's
+name, encrypted, and no key.
 
 What to know before connecting an account:
 
@@ -1565,6 +1567,8 @@ What to know before connecting an account:
 - Whoever may use an Assistant that has the server's tools uses them with its owner's role.
 - What the tools answer goes to the model and stands in the thread like every other tool result.
 
-A refusal answers with a `code` and a text: `off`, `not_aws` (409), `not_a_role`, `refused`, `open` (422) and
-`unavailable` (503). `open` means that AWS gives the role without the external ID: the trust policy lacks its
-condition. A tool call without a role that AWS gives is not sent; the model reads why.
+A refusal answers with a `code` and a text: `off`, `not_aws`, `gone` (409), `not_a_role`, `refused`, `open` (422) and
+`unavailable` (503). `open` means that AWS gives the role with another external ID than the owner's, or without one:
+the trust policy lacks its condition, or lets more IDs in. `gone` means that the role was taken back in between, or
+that its stored name cannot be read any more: connect it again. A tool call without a role that AWS gives is not
+sent; the model reads why.

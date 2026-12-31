@@ -142,8 +142,8 @@ a role that they make there ([Core's guide](../../MCP.md)). Core asks AWS for th
    roles of other accounts, with an external ID, and denies it every role of your own account. A permissions
    boundary of that role has to allow `sts:AssumeRole` too.
 2. Set `MCP_AWS_PRINCIPAL_ARN` in the API's `.env` to the output `core_api_role_arn`, and recreate `api` as in step 3
-   of the cutover. In the interim mode the API runs with the host's role: then this is its ARN, and the policy
-   `terraform/policies/owners-aws-accounts.json` belongs on it.
+   of the cutover. In the interim mode the API runs with the host's role, which owners' roles do not trust: no
+   account can be connected then.
 3. Register `https://aws-mcp.us-east-1.api.aws/mcp` as an owner and ask for
    `GET /v1/mcp/servers/{id}/aws-role`: it answers `"available": true`. If not, the API's log says why.
 
