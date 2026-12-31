@@ -525,6 +525,26 @@ class DeploymentTests(unittest.TestCase):
                 self.limit_logs(Path(directory))
                 self.assertEqual(said.call_args.args, ('Limits of the logs: in place',))
 
+    def test_only_a_rule_that_logrotate_reads_and_that_names_these_logs_counts(self):
+        logs = '/var/lib/docker/containers'
+        rules = {
+            'docker': (f'"{logs}/*/*-json.log" {{\n    daily\n}}', True),
+            'wide': ('/var/log/app.log /var/lib/docker/*/*/*.log{\n}', True),
+            'app.log': (f'{logs}/*/*.log {{\n}}', True),
+            'app': (f'  # {logs}/*/*.log is left to others\n/var/log/app.log {{\n}}', False),
+            'volumes': ('/var/lib/docker/volumes/*/_data/*.log {\n}', False),
+            **{f'docker{ending}': (f'{logs}/*/*.log {{\n}}', False)
+               for ending in ('.disabled', '.dpkg-old', '.dpkg-dist', '.rpmsave', '.ucf-new', '.bak', '~')},
+        }
+        for name, (text, counts) in rules.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory, \
+                 patch.object(host, 'run'), patch('builtins.print') as said:
+                other = Path(directory) / 'etc/logrotate.d' / name
+                other.parent.mkdir(parents=True)
+                other.write_text(text + '\n')
+                self.limit_logs(Path(directory))
+                self.assertEqual(counts, 'has a rule for the logs of the containers too' in str(said.call_args_list))
+
     def test_a_refusal_for_lack_of_space_says_what_holds_it(self):
         disk = type('Disk', (), {'free': 3 * 1024**3})()
         for when in ('before', 'after'):

@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path('/home/ubuntu/projectdavid-runtime')
 STATE = Path('/var/lib/projectdavid-core-deploy')
@@ -42,6 +42,10 @@ HTTPS_ONLY, HTTPS_ONLY_SECONDS = 'Strict-Transport-Security', '300'
 # keeps up to five weeks. Each path with its mode and its text. What the host notes of itself (its
 # packages, who signed in to it) is not a log of the service and stays with the system's rotation.
 CONTAINER_LOGS = '/var/lib/docker/containers'
+CONTAINER_LOG = PurePosixPath(CONTAINER_LOGS, 'id', 'id-json.log')
+# How the name of a file ends that logrotate passes over in its directory (its "taboo" endings).
+NOT_READ = re.compile(r'(,v|~|\.(bak|cfsaved|disabled|new|old|orig|swp|(dpkg|rhn-cfg-tmp|ucf)-[^.]*'
+                      r'|(pac|rpm)(new|orig|save)))$')
 SYSTEM_LOGS = ' -o '.join(f"-name '{name}.*'" for name in (
     'syslog', 'messages', 'debug', 'auth.log', 'cron.log', 'daemon.log', 'kern.log', 'mail.log',
     'ufw.log', 'user.log'))
@@ -452,11 +456,18 @@ def put_limit(path, mode, text):
     return True
 
 
+def names_the_containers(rules):
+    """Whether these rules for logrotate name a log of a container, by its path or by a pattern."""
+    lines = (line for line in rules.splitlines() if not line.lstrip().startswith('#'))
+    words = (word.strip('"\'{') for line in lines for word in line.split())
+    return any(word.startswith('/') and CONTAINER_LOG.match(word) for word in words)
+
+
 def require_one_rotation(etc):
     """Of two rules for the same logs logrotate takes the first alone, which may keep them longer."""
     for path in [etc / 'logrotate.conf', *sorted((etc / 'logrotate.d').glob('*'))]:
-        if (path.name != 'projectdavid-containers' and path.is_file()
-                and CONTAINER_LOGS in path.read_text(errors='replace')):
+        if (path.name != 'projectdavid-containers' and not NOT_READ.search(path.name)
+                and path.is_file() and names_the_containers(path.read_text(errors='replace'))):
             raise RuntimeError(f'{path} has a rule for the logs of the containers too; remove it')
 
 
