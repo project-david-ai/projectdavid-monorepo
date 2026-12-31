@@ -139,6 +139,13 @@ class ActionsClient(BaseAPIClient):
             raise ConnectionError(
                 f"Request error during action creation: {str(e)}"
             ) from e
+        except ValidationError as e:
+            logging_utility.error(
+                "[CreateAction] Not an action of run %s: %s",
+                run_id,
+                e.json(include_input=False),
+            )
+            raise ValueError(f"Unexpected error during action creation: {str(e)}")
         except Exception as e:
             logging_utility.error(
                 "[CreateAction] Unexpected error creating action for run %s: %s",
@@ -253,7 +260,7 @@ class ActionsClient(BaseAPIClient):
             )
             raise ValueError(
                 f"HTTP error during action update for {action_id}: {str(e)}"
-            )
+            ) from e
         except httpx.TimeoutException as e:  # Catch potential timeout
             logging_utility.error(
                 "[UpdateAction] Timeout updating action %s: %s", action_id, str(e)
@@ -266,6 +273,15 @@ class ActionsClient(BaseAPIClient):
             raise ConnectionError(
                 f"Request error updating action {action_id}: {str(e)}"
             ) from e
+        except ValidationError as e:
+            logging_utility.error(
+                "[UpdateAction] Not an update of action %s: %s",
+                action_id,
+                e.json(include_input=False),
+            )
+            raise ValueError(
+                f"Unexpected error during action update for {action_id}: {str(e)}"
+            )
         except Exception as e:
             logging_utility.error(
                 "[UpdateAction] Unexpected error updating action %s: %s",
@@ -295,11 +311,10 @@ class ActionsClient(BaseAPIClient):
             content_type = response.headers.get("Content-Type", "")
             if "application/json" not in content_type:
                 logging_utility.error(
-                    "[GetActionsByStatus] Unexpected content type '%s' for run %s, status '%s'. Body: %s",
+                    "[GetActionsByStatus] Unexpected content type '%s' for run %s, status '%s'",
                     content_type,
                     run_id,
                     status,
-                    response.text[:500],
                 )
                 raise ValueError(f"Unexpected content type: {content_type}")
 

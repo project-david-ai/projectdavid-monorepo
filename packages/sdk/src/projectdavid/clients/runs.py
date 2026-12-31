@@ -2,6 +2,7 @@
 import json
 import logging
 import time
+from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Literal, Optional, Union
 
 import httpx
@@ -119,8 +120,35 @@ LOG = logging_utility
 
 
 class _NoReply(httpx.TransportError):
-    """No reply of Core's came to a call's answer, twice. Core may have it: the program that
-    answers is told, and nothing else is handed in for the call."""
+    """No reply of Core's came to a request about a call, twice. Core may have taken it: the
+    program is told, and nothing else is handed in for the call."""
+
+
+@dataclass
+class _Answer:
+    """What is handed in for a call, and how the call ends with it. ``call`` names the call, and
+    ``run_id`` its Run where the program did."""
+
+    run_id: Optional[str]
+    call: Dict[str, Any]
+    content: str
+    status: str
+
+
+def _http_error(error: Exception) -> Optional[httpx.HTTPError]:
+    """What went wrong between the SDK and Core, where *error* of one of its clients says so."""
+    for one in (error, error.__cause__):
+        if isinstance(one, httpx.HTTPError):
+            return one
+    return None
+
+
+def _status_of(error: Exception) -> Optional[int]:
+    """The HTTP status that *error* stands for."""
+    found = _http_error(error)
+    if isinstance(found, httpx.HTTPStatusError):
+        return found.response.status_code
+    return None
 
 
 class AgentRunProgress(_LedgerReadModel):
@@ -174,6 +202,8 @@ class RunsClient(BaseAPIClient):
             read_timeout=read_timeout,
             write_timeout=write_timeout,
         )
+        #: The answers to which no reply of Core's came, by the Action of their call.
+        self._unconfirmed: Dict[str, _Answer] = {}
         logging_utility.info("RunsClient ready at: %s", self.base_url)
 
     def create_run(
@@ -253,7 +283,7 @@ class RunsClient(BaseAPIClient):
             )
             return run_out
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}") from e
         except httpx.HTTPStatusError:
             logging_utility.error("HTTP error during run creation")
@@ -406,8 +436,11 @@ class RunsClient(BaseAPIClient):
         if not callable(tool_executor):
             raise TypeError("tool_executor must be a callable function.")
 
+        left = self._left_over(run_id)
+        if left is not None:
+            return self._hand_in(messages_client, left) == StatusEnum.completed.value
+
         start_time = time.time()
-        action_handled_successfully = False
 
         logging_utility.info(f"[SDK Helper] Monitoring run {run_id} for actions...")
 
@@ -421,7 +454,7 @@ class RunsClient(BaseAPIClient):
         target_run_state = StatusEnum.pending_action.value
 
         while (time.time() - start_time) < timeout:
-            action_to_handle: Optional[Dict[str, Any]] = None
+            pending_actions: List[Dict[str, Any]] = []
 
             try:
                 current_run = self.retrieve_run(run_id)
@@ -437,94 +470,143 @@ class RunsClient(BaseAPIClient):
                 if status_str == target_run_state:
                     pending_actions = actions_client.get_pending_actions(run_id=run_id)
 
-                    if pending_actions:
-                        action_to_handle = pending_actions[0]
-
             except Exception as e:
                 logging_utility.error(f"[SDK Helper] Error polling run status: {e}")
                 return False
 
-            if action_to_handle:
-                action_id = action_to_handle.get("action_id")
-                tool_name = action_to_handle.get("tool_name")
-                tool_call_id = action_to_handle.get("tool_call_id")
-                arguments = action_to_handle.get("function_arguments")
+            for action in pending_actions:
+                tool_name = action.get("tool_name")
+                arguments = action.get("function_arguments")
 
                 if not isinstance(tool_name, str):
                     logging_utility.error(
                         "[SDK Helper] action missing valid tool_name: %r",
                         tool_name,
                     )
-                    break
-
-                if not isinstance(arguments, dict):
-                    arguments = {}
+                    return False
 
                 try:
-                    actions_client.update_action(
-                        action_id,
-                        status=StatusEnum.processing.value,
-                    )
+                    self._claim(actions_client, action["action_id"])
+                except ValueError as e:
+                    if _status_of(e) != 409:
+                        raise
+                    continue  # Another program has answered this call.
 
-                    result_content = tool_executor(
-                        tool_name,
-                        arguments,
-                    )
-
-                    if not isinstance(result_content, str):
-                        result_content = json.dumps(result_content)
-
-                    self._hand_in(
-                        messages_client,
-                        thread_id=thread_id,
-                        tool_id=action_id,
-                        tool_call_id=tool_call_id,
-                        content=result_content,
-                        role="tool",
-                        assistant_id=assistant_id,
-                    )
-
-                    action_handled_successfully = True
-                    break
-
-                except _NoReply:
-                    raise
-                except Exception as tool_exc:
-                    error_payload = json.dumps({"error": str(tool_exc)})
-
-                    self._hand_in(
-                        messages_client,
-                        thread_id=thread_id,
-                        tool_id=action_id,
-                        tool_call_id=tool_call_id,
-                        content=error_payload,
-                        role="tool",
-                        assistant_id=assistant_id,
-                    )
-                    break
+                answer = self._run(
+                    tool_executor,
+                    tool_name,
+                    arguments if isinstance(arguments, dict) else {},
+                    run_id,
+                    thread_id=thread_id,
+                    tool_id=action["action_id"],
+                    tool_call_id=action.get("tool_call_id"),
+                    assistant_id=assistant_id,
+                )
+                ended = self._hand_in(messages_client, answer)
+                return ended == StatusEnum.completed.value
 
             time.sleep(interval)
 
-        return action_handled_successfully
+        return False
 
     @staticmethod
-    def _hand_in(messages_client: Any, **answer: Any) -> None:
-        """Hand in a call's answer, and the same one again where no reply of Core's came: it
-        may have arrived, and Core keeps an answer that comes twice once."""
+    def _ask(send: Callable[[], Any], what: str) -> None:
+        """Send a request about a call, and the same one again where no reply of Core's came:
+        it may have arrived, and Core takes it twice."""
         for again in (True, False):
             try:
-                messages_client.submit_tool_output(**answer)
+                send()
                 return
-            except (httpx.TransportError, httpx.HTTPStatusError) as e:
+            except Exception as e:
                 # These three are a proxy's, which got no reply of Core's itself.
-                if isinstance(e, httpx.HTTPStatusError) and (
-                    e.response.status_code not in (502, 503, 504)
+                if not isinstance(_http_error(e), httpx.TransportError) and (
+                    _status_of(e) not in (502, 503, 504)
                 ):
                     raise
                 if not again:
-                    raise _NoReply(
-                        f"No reply came to the answer to call {answer['tool_id']}: {e}"
-                    ) from e
+                    raise _NoReply(f"No reply came to {what}: {e}") from e
+
+    def _claim(self, actions_client: Any, action_id: str) -> None:
+        """Say that the program runs a call. Core refuses that of a call that has its answer,
+        which is then neither run nor answered."""
+        self._ask(
+            lambda: actions_client.update_action(
+                action_id, status=StatusEnum.processing.value
+            ),
+            f"the claim of call {action_id}",
+        )
+
+    @staticmethod
+    def _run(
+        tool_executor: Callable[[str, Dict[str, Any]], str],
+        tool_name: str,
+        arguments: Dict[str, Any],
+        run_id: Optional[str],
+        **call: Any,
+    ) -> _Answer:
+        """Run the application's function: the answer is what it returned, or its error."""
+        try:
+            content = tool_executor(tool_name, arguments)
+            if not isinstance(content, str):
+                content = json.dumps(content)
+            return _Answer(run_id, call, content, StatusEnum.completed.value)
+        except Exception as e:
+            said = json.dumps({"error": f"Error for '{tool_name}': {e}"})
+            return _Answer(run_id, call, said, StatusEnum.failed.value)
+
+    def _hand_in(self, messages_client: Any, answer: _Answer) -> str:
+        """Hand in the answer to a call. Says how the call ended.
+
+        An answer to which no reply came is kept: once the program comes to the call again it
+        is handed in again, and the function does not run a second time."""
+        action_id = answer.call["tool_id"]
+        self._unconfirmed.pop(action_id, None)
+        try:
+            self._ask(
+                lambda: messages_client.submit_tool_output(
+                    content=answer.content, role="tool", **answer.call
+                ),
+                f"the answer to call {action_id}",
+            )
+            return answer.status
+        except _NoReply:
+            self._unconfirmed[action_id] = answer
+            raise
+        except Exception as e:
+            if answer.status == StatusEnum.failed.value:
+                raise
+            # The model learns why it does not read the result.
+            said = json.dumps({"error": f"The result was refused: {e}"})
+            refused = _Answer(answer.run_id, answer.call, said, StatusEnum.failed.value)
+            return self._hand_in(messages_client, refused)
+
+    def _left_over(self, run_id: str) -> Optional[_Answer]:
+        """An answer to a call of the Run to which no reply came."""
+        for answer in self._unconfirmed.values():
+            if answer.run_id == run_id:
+                return answer
+        return None
+
+    def _execute(
+        self,
+        run_id: Optional[str],
+        tool_executor: Callable[[str, Dict[str, Any]], str],
+        actions_client: Any,
+        messages_client: Any,
+        tool_name: str,
+        arguments: Dict[str, Any],
+        **call: Any,
+    ) -> bool:
+        """Claim a call, run the application's function for it, hand in the answer and record
+        how the call ended."""
+        action_id = call["tool_id"]
+        answer = self._unconfirmed.get(action_id)
+        if answer is None:
+            self._claim(actions_client, action_id)
+            answer = self._run(tool_executor, tool_name, arguments, run_id, **call)
+        ended = self._hand_in(messages_client, answer)
+        self._record_end(actions_client, action_id, ended)
+        return True
 
     @staticmethod
     def _record_end(actions_client: Any, action_id: str, status: str) -> None:
@@ -556,50 +638,23 @@ class RunsClient(BaseAPIClient):
         tool_name: str,
         tool_call_id: Optional[str] = None,
     ) -> bool:
-        try:
-            actions_client.update_action(
-                action_id,
-                status="processing",
-            )
+        """Run the application's function for a call of the model and hand in its answer.
 
-            result_content = tool_executor(
-                tool_name,
-                streamed_args,
-            )
-
-            if not isinstance(result_content, str):
-                result_content = json.dumps(result_content)
-
-            self._hand_in(
-                messages_client,
-                thread_id=thread_id,
-                tool_id=action_id,
-                tool_call_id=tool_call_id,
-                content=result_content,
-                role="tool",
-                assistant_id=assistant_id,
-            )
-
-        except _NoReply:
-            raise
-        except Exception as e:
-            instructional_hint = f"Error for '{tool_name}': {str(e)}"
-
-            self._hand_in(
-                messages_client,
-                thread_id=thread_id,
-                tool_id=action_id,
-                tool_call_id=tool_call_id,
-                content=json.dumps({"error": instructional_hint}),
-                role="tool",
-                assistant_id=assistant_id,
-            )
-
-            self._record_end(actions_client, action_id, StatusEnum.failed.value)
-            return True
-
-        self._record_end(actions_client, action_id, StatusEnum.completed.value)
-        return True
+        True once Core has the answer, an error of the function included. Where Core gives no
+        reply this raises ``httpx.TransportError`` and can be called again: the function runs
+        once."""
+        return self._execute(
+            run_id,
+            tool_executor,
+            actions_client,
+            messages_client,
+            tool_name,
+            streamed_args,
+            thread_id=thread_id,
+            tool_id=action_id,
+            tool_call_id=tool_call_id,
+            assistant_id=assistant_id,
+        )
 
     def execute_delegated_action(
         self,
@@ -613,48 +668,19 @@ class RunsClient(BaseAPIClient):
         messages_client: Any,
         tool_call_id: Optional[str] = None,
     ) -> bool:
-        try:
-            actions_client.update_action(
-                action_id,
-                status="processing",
-            )
-
-            result_content = tool_executor(
-                tool_name,
-                args,
-            )
-
-            if not isinstance(result_content, str):
-                result_content = json.dumps(result_content)
-
-            self._hand_in(
-                messages_client,
-                thread_id=thread_id,
-                tool_id=action_id,
-                tool_call_id=tool_call_id,
-                content=result_content,
-                role="tool",
-                assistant_id=assistant_id,
-            )
-
-        except _NoReply:
-            raise
-        except Exception as e:
-            self._hand_in(
-                messages_client,
-                thread_id=thread_id,
-                tool_id=action_id,
-                tool_call_id=tool_call_id,
-                content=json.dumps({"error": str(e)}),
-                role="tool",
-                assistant_id=assistant_id,
-            )
-
-            self._record_end(actions_client, action_id, StatusEnum.failed.value)
-            return True
-
-        self._record_end(actions_client, action_id, StatusEnum.completed.value)
-        return True
+        """As ``execute_pending_action``, also for the call of an agent that works for another."""
+        return self._execute(
+            None,
+            tool_executor,
+            actions_client,
+            messages_client,
+            tool_name,
+            args,
+            thread_id=thread_id,
+            tool_id=action_id,
+            tool_call_id=tool_call_id,
+            assistant_id=assistant_id,
+        )
 
     def watch_run_events(
         self,
@@ -666,6 +692,11 @@ class RunsClient(BaseAPIClient):
         thread_id: str,
     ) -> None:
         """Wait until the Run calls a function of the application, and answer that call."""
+        left = self._left_over(run_id)
+        if left is not None:
+            ended = self._hand_in(messages_client, left)
+            self._record_end(actions_client, left.call["tool_id"], ended)
+            return
         call = None
         with self.client.stream(
             "GET", f"/v1/runs/{run_id}/events", timeout=httpx.Timeout(60, connect=10)
@@ -676,16 +707,17 @@ class RunsClient(BaseAPIClient):
                     call = json.loads(event.data)
                     break
         if call:
-            self.execute_delegated_action(
-                tool_name=call["tool_name"],
-                args=call.get("function_arguments") or {},
-                action_id=call["action_id"],
-                tool_call_id=call.get("tool_call_id"),
+            self._execute(
+                run_id,
+                tool_executor,
+                actions_client,
+                messages_client,
+                call["tool_name"],
+                call.get("function_arguments") or {},
                 thread_id=thread_id,
+                tool_id=call["action_id"],
+                tool_call_id=call.get("tool_call_id"),
                 assistant_id=assistant_id,
-                tool_executor=tool_executor,
-                actions_client=actions_client,
-                messages_client=messages_client,
             )
 
     def list_runs(
