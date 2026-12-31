@@ -667,3 +667,7 @@ The source documentation is maintained in:
 ## License
 
 [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)
+
+You do not need a commercial licence to use this SDK with the hosted Project David service, including for
+commercial work: the [Terms of Use](https://projectdavid.co.uk/terms) cover that. For any other commercial
+use, contact [licensing@projectdavid.co.uk](mailto:licensing@projectdavid.co.uk).

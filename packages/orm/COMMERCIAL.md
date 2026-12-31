@@ -4,11 +4,17 @@ Project David is distributed under the [PolyForm Noncommercial License 1.0.0](ht
 
 This licence permits use for **noncommercial purposes only** — personal use, research, education, and qualifying charitable or academic use.
 
+## Using the Hosted Service
+
+You do **not** need a commercial licence to use the hosted Project David service, even as a for-profit organisation. The [Terms of Use](https://projectdavid.co.uk/terms) cover the portal, the API and the SDK, including the Project David packages that the SDK installs, for as long as you use them with the hosted service.
+
+Everything below is about other commercial use, such as running Project David on your own infrastructure.
+
 ## When You Need a Commercial Licence
 
 You require a commercial licence if you are:
 
-- A for-profit organisation using Project David in any capacity
+- A for-profit organisation using Project David in any capacity other than through the hosted service
 - Deploying Project David as part of a commercial product or service
 - Using Project David in an operational or production environment within a government or regulated industry context
 - Integrating Project David into internal tooling that supports revenue-generating activities
