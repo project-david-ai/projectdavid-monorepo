@@ -239,8 +239,8 @@ mutants:
     invariant: INV-LED-09
     file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
     edits:
-      - find: "        expired = bool(signs) and max(signs) < now - EVIDENCE_PERIOD_SECONDS\n"
-        replace: "        expired = bool(signs) and min(signs) < now - EVIDENCE_PERIOD_SECONDS\n"
+      - find: "    return max(\n        [anchor.last_seen_at for anchor in dated]\n"
+        replace: "    return min(\n        [anchor.last_seen_at for anchor in dated]\n"
     tests:
       - "test_execution_ledger.py::test_the_verify_command_reports_what_it_finds_and_exits_accordingly"
     rationale: "An epoch that somebody deleted counts as expired because it began long ago."
@@ -249,8 +249,8 @@ mutants:
     invariant: INV-LED-09
     file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
     edits:
-      - find: "        expired = bool(signs) and max(signs) < now - EVIDENCE_PERIOD_SECONDS\n"
-        replace: "        expired = max(signs, default=0) < now - EVIDENCE_PERIOD_SECONDS\n"
+      - find: "        expired = bool(mine) and _last_sign(mine) < now - EVIDENCE_PERIOD_SECONDS\n"
+        replace: "        expired = not mine or _last_sign(mine) < now - EVIDENCE_PERIOD_SECONDS\n"
     tests:
       - "test_execution_ledger.py::test_the_verify_command_reports_what_it_finds_and_exits_accordingly"
     rationale: "An epoch that is not there and that nobody anchored counts as expired."
@@ -391,8 +391,8 @@ mutants:
     invariant: INV-LED-09
     file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
     edits:
-      - find: "        signs = [anchor.last_seen_at or anchor.anchored_at for anchor in mine]\n"
-        replace: "        signs = [anchor.anchored_at for anchor in mine]\n"
+      - find: "        [anchor.last_seen_at for anchor in dated]\n"
+        replace: "        [anchor.anchored_at for anchor in dated]\n"
     tests:
       - "test_evidence_retention.py::test_a_ledger_that_went_after_its_year_is_not_reported_as_missing"
     rationale: "A ledger that went after its year is reported as missing, because its last anchor was published later than its last event."
@@ -730,6 +730,26 @@ mutants:
     tests:
       - "test_evidence_retention.py::test_a_message_that_was_saved_as_its_thread_went_goes_too"
     rationale: "The first stray message takes every message of every conversation with it."
+
+  - id: M-RUN24-33
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "                self._refuse_after_its_conversation(db, action_data.run_id)\n"
+        replace: ""
+    tests:
+      - "test_evidence_retention.py::test_a_client_writes_nothing_into_the_run_of_a_deleted_conversation"
+    rationale: "A program of the owner writes a call into a Run whose conversation its owner deleted."
+
+  - id: M-RUN24-34
+    invariant: INV-RUN-24
+    file: apps/core/src/api/entities_api/services/actions_service.py
+    edits:
+      - find: "                self._refuse_after_its_conversation(db, action.run_id)\n"
+        replace: "                pass\n"
+    tests:
+      - "test_evidence_retention.py::test_a_client_writes_nothing_into_the_run_of_a_deleted_conversation"
+    rationale: "The answer of a client's function stands in a Run whose conversation its owner deleted."
 
   # ---------------------------------------------------------------- INV-ARC-14
   - id: M-ARC14-01
@@ -1071,6 +1091,33 @@ mutants:
       - "test_deletion_journal.py::test_repeating_a_deletion_again_and_again_does_not_multiply_it"
     rationale: "Each run of the command doubles the deletions that the next one repeats."
 
+  - id: M-ARC14-35
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/deletion_journal.py
+    edits:
+      - find: "_ELSEWHERE = re.compile(r\"/v1/scratchpads/[^/]+/(content|entries)/?\")\n"
+        replace: "_ELSEWHERE = re.compile(\n    r\"/v1/(threads/[^/]+/workspace|scratchpads/[^/]+/(content|entries))/?\"\n)\n"
+    tests: ["test_deletion_journal.py::test_what_no_restore_brings_back_is_not_deleted_again"]
+    rationale: "The repository of a workspace that its owner deleted is named again after a restore."
+
+  - id: M-ARC14-36
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/daemons/replay_deletions.py
+    edits:
+      - find: "    if workspace:\n"
+        replace: "    if workspace and False:\n"
+    tests: ["test_deletion_journal.py::test_what_no_restore_brings_back_is_not_deleted_again"]
+    rationale: "Repeating the deletions takes the files that a coding task made since."
+
+  - id: M-ARC14-37
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/daemons/replay_deletions.py
+    edits:
+      - find: "coding_git.delete_binding(db, thread_id, user_id)"
+        replace: "coding_git.delete_binding(db, thread_id)"
+    tests: ["test_deletion_journal.py::test_what_no_restore_brings_back_is_not_deleted_again"]
+    rationale: "A request that was made for somebody else's thread forgets what that account has cloned."
+
   # ---------------------------------------------------------------- INV-IAM-18
   - id: M-IAM-95
     invariant: INV-IAM-18
@@ -1249,6 +1296,24 @@ mutants:
     tests: ["test_iam.py::test_a_key_that_ends_while_the_access_is_closed_does_not_come_back"]
     rationale: "MySQL rounds the end of a key into the next second, in which it can still be turned on."
 
+  - id: M-IAM-113
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/services/admin_provisioning_service.py
+    edits:
+      - find: "                    or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > now),\n"
+        replace: "                    ApiKey.is_active.is_(True),\n"
+    tests: ["test_iam.py::test_a_key_that_is_replaced_while_the_access_is_closed_does_not_come_back"]
+    rationale: "A key that was replaced while the access was closed works again beside the new one."
+
+  - id: M-IAM-114
+    invariant: INV-IAM-18
+    file: apps/core/src/api/entities_api/services/admin_provisioning_service.py
+    edits:
+      - find: "                stale_key.expires_at = now\n"
+        replace: ""
+    tests: ["test_iam.py::test_a_key_that_is_replaced_while_the_access_is_closed_does_not_come_back"]
+    rationale: "A replaced key looks like one that is off only while the access is closed."
+
   # ---------------------------------------------------------------- INV-ARC-15
   - id: M-ARC15-01
     invariant: INV-ARC-15
@@ -1371,6 +1436,33 @@ mutants:
       - "test_log_retention.py::test_a_second_rule_for_the_same_logs_is_said_at_every_deployment"
     rationale: "A rule in the main file of logrotate is not seen."
 
+  - id: M-ARC15-14
+    invariant: INV-ARC-15
+    file: tools/deploy/core-production.py
+    edits:
+      - find: " and not NOT_READ.search(path.name)"
+        replace: ""
+    tests: ["test_log_retention.py::test_a_second_rule_for_the_same_logs_is_said_at_every_deployment"]
+    rationale: "Every deployment asks for the removal of a file that logrotate does not read."
+
+  - id: M-ARC15-15
+    invariant: INV-ARC-15
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    lines = (line for line in rules.splitlines() if not line.lstrip().startswith('#'))\n"
+        replace: "    lines = rules.splitlines()\n"
+    tests: ["test_log_retention.py::test_a_second_rule_for_the_same_logs_is_said_at_every_deployment"]
+    rationale: "Every deployment complains about a comment."
+
+  - id: M-ARC15-16
+    invariant: INV-ARC-15
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "CONTAINER_LOG.match(word)"
+        replace: "word.startswith(CONTAINER_LOGS)"
+    tests: ["test_log_retention.py::test_a_second_rule_for_the_same_logs_is_said_at_every_deployment"]
+    rationale: "A rule that names the logs of the containers by a wider pattern is not seen."
+
   # ---------------------------------------------------------------- INV-LED-05
   - id: M-LED-75
     invariant: INV-LED-05
@@ -1418,3 +1510,23 @@ mutants:
         replace: ""
     tests: ["test_execution_ledger.py::test_anchoring_publishes_the_head_of_each_recently_active_epoch"]
     rationale: "An anchor does not say when its epoch was last alive, so a ledger that went after its year counts as missing."
+
+  - id: M-LED-86
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "            if anchor.last_seen_at is None and anchor.event_count > covered\n"
+        replace: "            if anchor.last_seen_at is None\n"
+    tests:
+      - "test_evidence_retention.py::test_a_ledger_that_went_after_its_year_is_not_reported_as_missing"
+    rationale: "A line of an earlier release, published for every epoch at once, makes each of them look deleted before its time."
+
+  - id: M-LED-87
+    invariant: INV-LED-09
+    file: apps/core/src/api/entities_api/services/execution_ledger_integrity.py
+    edits:
+      - find: "        + [\n            anchor.anchored_at\n            for anchor in anchors\n            if anchor.last_seen_at is None and anchor.event_count > covered\n        ]\n"
+        replace: "        or [anchor.anchored_at for anchor in anchors]\n"
+    tests:
+      - "test_evidence_retention.py::test_a_ledger_that_went_after_its_year_is_not_reported_as_missing"
+    rationale: "What came to a chain after its last line of this release is not looked at, so its deletion counts as due."

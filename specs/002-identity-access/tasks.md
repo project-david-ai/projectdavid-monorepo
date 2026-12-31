@@ -178,6 +178,10 @@ From `dev` at 4607329a.
   administrator's account is left alone, with an invariant (INV-IAM-18), its tests and required mutants. [done
   2026-12-31: `services/account_access.py`, three routes of `admin_router.py`, `account_erasure.py::cancel_runs`;
   `test_iam.py`, M-IAM-95 to M-IAM-108]
+- [X] T045 MEDIUM [US5] Tell a key that ended from one that waits for the access to open: a key that is
+  revoked, or replaced by an administrator, expires as well, also while the access is closed, and opening
+  passes over what has expired [done 2026-12-31: `api_key_service.py::revoke_key`,
+  `admin_provisioning_service.py::ensure_user_api_key`; `test_iam.py`, M-IAM-109 to M-IAM-114] (001: T240)
 
 **Checkpoint (2026-12-31)**: INV-IAM-18 is new and GAP-263 is closed. The context's 20 invariants are proved by
-78 test functions, and its 117 mutants are killed; GAP-223 stays open in part. No table changed.
+80 test functions, and its 123 mutants are killed; GAP-223 stays open in part. No table changed.

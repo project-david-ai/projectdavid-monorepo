@@ -13,8 +13,9 @@ account that asked and of the one that the path names, and the request itself, i
 and body, which name what was deleted. It holds no account's id and no content. Deletions that an
 agent makes for its user (a memory) and the erasure of an account are noted too.
 
-What stands outside the database is not noted, since a restore does not bring it back: the workspace of
-a thread and the notes of a scratchpad.
+What stands outside the database is not deleted again, since a restore does not bring it back: the files
+of a workspace and the notes of a scratchpad. Of a deleted workspace the command below forgets the
+repository that it was cloned from, which the database held.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -58,7 +59,8 @@ files and the backups, or they are lost with the disk that you restore the datab
 - **What was changed.** Everything else that happened since the backup is lost, as with any
   restore: new conversations, new keys, a tool that was taken from an assistant by an update.
 - **An access that was closed or opened since.** The keys of such an account work, or do not, as they
-  did when the backup was made. Close or open the access once more before you start the proxy.
+  did when the backup was made. Close or open the access once more before you start the proxy. Opening it
+  needs the keys that closing it answered, which Core does not keep.
 - **The training service.** Its API is a program of its own and notes nothing. Delete the datasets,
   models and deployments again that were deleted since.
 - **A backup older than the journal.** The command says so and ends with status 1. Do not open the

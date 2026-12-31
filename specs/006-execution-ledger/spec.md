@@ -194,7 +194,7 @@ go in the middle of a case.
 5. **Given** audit records and the monthly files of anchors, **When** they are older than the period,
    **Then** the records go by their own date and a file goes only once every ledger that it could
    still prove is gone (INV-LED-09).
-6. **Given** an epoch that is gone, **When** its last anchor says that it was last alive longer ago
+6. **Given** an epoch that is gone, **When** its anchors last saw it alive longer ago
    than the period, **Then** the verifier counts it as expired; **When** it was alive since, **Then** it
    reports `epoch_missing` (INV-LED-09).
 7. **Given** a Run that never told its end, **When** its ledger goes after a year, **Then** the Run
@@ -320,7 +320,7 @@ Full model: [data-model.md](data-model.md).
 
 - **SC-001**: All 12 invariants of this context (9 aggregate, 3 process) are proved by at least one test
   (63 test functions, some of them on a MySQL server); checked by `test_registry.py`.
-- **SC-002**: All 117 required ledger mutants are killed; checked by
+- **SC-002**: All 127 required ledger mutants are killed; checked by
   `python mutation/run_kill_list.py --context ledger`, and with `--mysql`
   for M-PI22-33 to M-PI22-37, M-PI22-60 and M-LED-74.
 - **SC-003**: GAP-17 is closed (2026-12-12): the latest digest of each epoch is anchored

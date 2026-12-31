@@ -84,7 +84,7 @@ erasure waits for outside the database; it passes.*
 | V Secrets never leave, errors say nothing | Passes | hash-only key storage (INV-IAM-01); protected keys never revealed (INV-IAM-03); a process remembers of one key alone, the service's own, which its environment holds in the clear, that it matched its hash, and of no other key anything (INV-IAM-12) |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes | every route is mounted once, so the published schema has no duplicate operation id |
-| VIII Invariants are executable | Passes | 20 of 20 catalogued invariants proved, 117 required mutants |
+| VIII Invariants are executable | Passes | 20 of 20 catalogued invariants proved, 123 required mutants |
 | IX to XI | Not applicable | no untrusted code, agent loop or tool authority in this context |
 
 The baseline was allowed to fail principles I and III here because it described existing

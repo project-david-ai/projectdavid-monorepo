@@ -440,7 +440,7 @@ The platform CLI validates an offline license signed by Project David.
   itself, its packages and who signed in to it, is not among them. The deployment MUST set these limits
   itself, after each release that is live, each by itself; it MUST leave a limit alone that is there. One
   that did not take effect MUST be said, MUST be tried again by the next release and MUST NOT fail this one,
-  and so MUST another rule of the host for the same logs be said, which would win. The tracing service of a shipped stack MUST
+  and so MUST another rule that logrotate reads for the same logs be said, which would win. The tracing service of a shipped stack MUST
   forget a trace after three days, also in a stack that was installed before. The anchors of the execution
   ledger are evidence and no log: they last as long as what they prove (INV-LED-05, INV-LED-09). A container's
   log in a stack that an operator runs is limited by that operator. Invariant: INV-ARC-15
@@ -450,8 +450,9 @@ The platform CLI validates an offline license signed by Project David.
   user and each account erasure MUST be noted in the file storage before it is answered, with its time, a
   hash of the account and the request, and MUST NOT name an account or hold content. It MUST be noted too
   where the answer is an error although the deletion stands. What stands outside the database MUST NOT be
-  noted, since its repetition would take what was made since; a route that deletes is in one of the two lists
-  of `test_deletion_journal.py`. One command MUST repeat what was deleted since the backup, accounts first and
+  deleted again, since that would take what was made since: of a deleted workspace only the repository that
+  it was cloned from, which the database held, MUST go once more. A route that deletes is in one of the two
+  lists of `test_deletion_journal.py`. One command MUST repeat what was deleted since the backup, accounts first and
   each deletion once, through the same route and as the account that did it, or as the owner whom the path
   names where the backup does not know that account or its rights, and MUST say what waits, what it cannot
   read and what it cannot know. An entry MUST last as long as routine backups are kept, and no longer. A
@@ -492,7 +493,7 @@ Full model: [data-model.md](data-model.md).
 
 - **SC-001**: 100% of catalogued invariants (335) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (4121, 49 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (4168, 49 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
 - **SC-003**: Every registered gap (238) is either open, and then encoded as a strict expected
   failure or documented, or closed (235), and then guarded by its regression tests and at least one

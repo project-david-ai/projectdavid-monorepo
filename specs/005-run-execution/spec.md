@@ -788,9 +788,10 @@ private part of it.
   thread went another way, MUST be emptied by a pass that looks every hour, at the latest a day after the
   run's last sign of life. A thread that only a killed engine left MUST go with it, and before the run is
   empty, since nothing leads to it afterwards. What the engine still writes into an emptied run, and a
-  message that is stored after its thread went, MUST go with the next pass; a client's write to such a run
-  MUST be refused (409). An open evidence hold MUST keep all of it, and MUST be looked for while nobody can
-  place one. A run that cannot be emptied now MUST stop neither the deletion nor the other runs.
+  message that is stored after its thread went, MUST go with the next pass; a client's write to such a run,
+  its fields, its metadata, a call or the answer to one, MUST be refused (409). An open evidence hold MUST
+  keep all of it, and MUST be looked for while nobody can place one; one that is placed once the deletion
+  has begun comes too late. A run that cannot be emptied now MUST stop neither the deletion nor the other runs.
   Invariant: INV-RUN-24 (GAP-260, closed 2026-12-31).
 
 ### Key Entities *(include if feature involves data)*
@@ -811,7 +812,7 @@ Full model: [data-model.md](data-model.md).
   one test (159 test functions, some of them on a MySQL server); checked by
   `test_registry.py`. PI-19 is partial: its proofs for coding runs pass and its proof for ordinary
   runs is the strict expected failure of GAP-53.
-- **SC-002**: All 345 required run mutants are killed; checked by
+- **SC-002**: All 355 required run mutants are killed; checked by
   `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45, M-RUN13-10 and
   M-RUN23-21.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected

@@ -18,7 +18,8 @@ LEDGER_ANCHOR {"anchored_at":1800000000,"epoch_id":"…","event_count":12,"head_
 
 An anchor says that at `anchored_at` the epoch's chain held `event_count` events, that the last one had
 `head_digest` and that the epoch was last alive at `last_seen_at`. It holds no owner, run, assistant or
-payload. Earlier releases wrote `"v":1`, without `last_seen_at`; the verifier reads both.
+payload. Earlier releases wrote `"v":1`, without `last_seen_at`. The verifier reads both, but the one of an
+earlier release refuses a file that holds a line of version 2: check it with this release.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -59,7 +60,7 @@ repeated. `--epoch <id>` checks one epoch. Without `--anchors` it recomputes eve
 removed from the middle. With anchors it also finds a chain that was rewritten consistently
 (`anchor_mismatch`), one that lost its newest events (`anchor_ahead`) and an anchored epoch that
 is gone (`epoch_missing`). An epoch that is gone and that was last alive longer ago than the period, as
-its last anchor says, is not a problem: `EPOCHS EXPIRED` counts it. Exit status: `0` when every chain verifies, `1` when it found a
+its anchors say, is not a problem: `EPOCHS EXPIRED` counts it. Exit status: `0` when every chain verifies, `1` when it found a
 problem, `2` when an anchor file cannot be read or holds a damaged anchor.
 
 A chain that kept growing after its anchor was published still verifies.
@@ -87,7 +88,7 @@ python -m src.api.entities_api.daemons.evidence_holds list
 python -m src.api.entities_api.daemons.evidence_holds release <hold id>
 ```
 
-A hold has no end of its own. Review the open ones and release each as soon as its reason is gone:
+A hold keeps what is there when it is placed. It has no end of its own. Review the open ones and release each as soon as its reason is gone:
 the next pass then deletes what is due.
 
 ## What it does not cover
@@ -96,6 +97,10 @@ the next pass then deletes what is due.
   open for longer than the overlap, are not covered until the epoch is anchored again.
 - An erased account removes its epochs, so their anchors report `epoch_missing`. The command
   cannot tell erasure from deletion: read its report next to the erasure receipts.
+- An anchor of version 1 says only when it was published. Where `--once --all` anchored old epochs with
+  an earlier release, each of them is reported as `epoch_missing` once its evidence has gone, for a year
+  after that command. Run it once with this release before the first pass deletes them, and the newer
+  anchors count.
 - An epoch that a hold should have kept past its period counts as expired when somebody deletes it
   after all. Compare the open holds with what is there.
 - The product does not protect the anchors; see "Keeping the anchors".

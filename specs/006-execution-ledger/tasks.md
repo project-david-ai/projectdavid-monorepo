@@ -118,7 +118,13 @@ duty needs it for longer. Every event carried its date, and no program read it (
   would stop at a sink that it does not know [done 2026-12-31: `generate_docker_compose.py`,
   `runtime_reconcile.py`; `test_log_retention.py`, `packages/platform/tests/test_runtime_reconcile.py`;
   INV-LED-05 restated, M-LED-75 to M-LED-77] (001: T234)
+- [X] T025 MEDIUM [US6] Judge what is gone by when it was last alive, which an anchor says now, and not by when
+  its last anchor was published; delete what only the ledger of a Run without an end leads to before the
+  ledger; leave such a Run to its conversation; and keep the anchors in the volume because it is there,
+  without a setting that an earlier API would stop at [done 2026-12-31: `execution_ledger_integrity.py`,
+  `evidence_retention.py`, `research_cleanup.py`, `purge_expired_runs.py`, both compose files;
+  `test_evidence_retention.py`, `test_execution_ledger.py`, M-LED-78 to M-LED-87] (001: T240)
 
 **Checkpoint (2026-12-31)**: INV-LED-09 is new, INV-LED-05 and INV-LED-06 are restated and GAP-261 is closed; the
-context has no open gap. Its 12 invariants are proved by 63 test functions, and its 117 mutants are killed.
+context has no open gap. Its 12 invariants are proved by 68 test functions, and its 127 mutants are killed.
 No table changed: the holds had one, which nothing had used.

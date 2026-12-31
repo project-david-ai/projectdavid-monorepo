@@ -128,7 +128,7 @@ and INV-LED-06 restated, GAP-260 to GAP-264 registered and closed; amendment 8.6
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 4121 required mutants is killed by the suite. The
+enforced in code, and each of its 4168 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 

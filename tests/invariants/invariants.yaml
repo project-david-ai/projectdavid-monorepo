@@ -319,9 +319,9 @@ invariants:
       holds stops working and its Runs that have not ended are cancelled, while nothing that it
       owns changes and the protected key of its Portal, which reads what the account still owes,
       goes on. The answer names the keys, and opening the account makes exactly those that the
-      administrator names among its owner's work again, but none that was revoked or that expired
-      meanwhile. The account of an administrator is not closed, and one that is being deleted is
-      neither closed nor opened.
+      administrator names among its owner's work again, but none that was revoked or replaced or
+      that expired meanwhile. The account of an administrator is not closed, and one that is being
+      deleted is neither closed nor opened.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/account_access.py::suspend
@@ -329,6 +329,7 @@ invariants:
       - apps/core/src/api/entities_api/services/account_access.py::look
       - apps/core/src/api/entities_api/services/account_erasure.py::cancel_runs
       - apps/core/src/api/entities_api/services/api_key_service.py::revoke_key
+      - apps/core/src/api/entities_api/services/admin_provisioning_service.py::ensure_user_api_key
       - apps/core/src/api/entities_api/routers/admin_router.py::_administrator
   - id: INV-IAM-16
     kind: aggregate
@@ -1174,9 +1175,9 @@ invariants:
       that finds the Runs of every conversation that is gone, however it went. The thread of a
       worker or an explorer that a killed engine left behind goes too. What the engine still writes
       afterwards, a tool's answer, an error or a message that was being saved, goes with the next
-      pass, and a client writes nothing more into such a Run. The Runs of workers and explorers keep
-      what they hold while the conversation that they worked for is there, and an open evidence hold
-      keeps all of it. The Run's metadata says when it was emptied, and no client writes that.
+      pass, and a client writes nothing more into such a Run, no call and no answer either. The Runs
+      of workers and explorers keep what they hold while the conversation that they worked for is
+      there, and an open evidence hold keeps all of it. The Run's metadata says when it was emptied, and no client writes that.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/conversation_cleanup.py::forget_conversation
@@ -1187,6 +1188,7 @@ invariants:
       - apps/core/src/api/entities_api/services/threads_service.py::delete_thread
       - apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata
       - apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_deleted_conversation
+      - apps/core/src/api/entities_api/services/actions_service.py::_refuse_after_its_conversation
       - apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_deleted_conversations
   - id: INV-LED-01
     kind: aggregate
@@ -1287,7 +1289,8 @@ invariants:
       that never told its end stays with its conversation as any other does, and one that cannot go
       stops no other. An open hold on a Run keeps all of that for the Run and everything it
       delegated, until a person releases it. The verifier counts an epoch that is gone as expired
-      only where its last anchor says that it was last alive longer ago than the period.
+      only where its anchors last saw it alive longer ago than the period. An anchor of an earlier
+      release, which holds only when it was published, counts for what no newer one covers.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/evidence_retention.py::expire_evidence
@@ -6518,7 +6521,8 @@ invariants:
       is an error although the deletion stands: the time, a hash of the account that asked and of
       the one that the path names, and the request's method, path, query and body, never an
       account's id and never the content. What stands outside the database stays deleted by itself
-      and is not noted: asked for again, its deletion would take what was made since. One command
+      and is never deleted again, since that would take what was made since: of a deleted workspace
+      only the repository that it was cloned from is forgotten once more. One command
       repeats what was deleted since the moment at which the backup was begun: the erased accounts
       first, then every other deletion once, as the account that asked for it and through the same
       route, or as the owner whom the path names where the backup does not know who asked or their
@@ -6533,6 +6537,7 @@ invariants:
       - apps/core/src/api/entities_api/services/deletion_journal.py::forget_old
       - apps/core/src/api/entities_api/daemons/replay_deletions.py::main
       - apps/core/src/api/entities_api/daemons/replay_deletions.py::_ask
+      - apps/core/src/api/entities_api/daemons/replay_deletions.py::_forget_repository
       - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
       - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
       - apps/core/src/api/entities_api/services/agent_memory.py::delete_note
@@ -6548,14 +6553,15 @@ invariants:
       of itself, its packages and who signed in to it, stays with the system's own rotation. The
       deployment sets these limits after each release that is live, each by itself: it leaves alone
       one that is there and takes back one that its program did not take, so that the next release
-      tries it again. It says that, and any other rule of the host for the same logs, and neither
-      fails the release. The tracing service of every stack that the repository ships forgets a
+      tries it again. It says that, and any other rule that logrotate reads for the same logs, and
+      neither fails the release. The tracing service of every stack that the repository ships forgets a
       trace after three days.
     status: enforced
     code:
       - tools/deploy/core-production.py::limit_logs
       - tools/deploy/core-production.py::put_limit
       - tools/deploy/core-production.py::require_one_rotation
+      - tools/deploy/core-production.py::names_the_containers
       - tools/deploy/core-production.py::deploy
       - packages/platform/docker-compose.yml
       - apps/core/src/api/entities_api/cli/generate_docker_compose.py

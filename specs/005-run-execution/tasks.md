@@ -518,6 +518,12 @@ invariants, 77 test functions and 210 required mutants for this context, and one
 - [X] T102 [US13] Take the thread of a worker that a killed engine left with the conversation that it worked
   for, and before the ledger that alone says whose it is [done 2026-12-31: `left_by_worker`;
   `test_evidence_retention.py`]
+- [X] T103 MEDIUM [US13] Let nothing come back into an emptied run and nothing be left beside it: a client's
+  write to one is refused, also of a call and of its answer; what the engine or a message brought after the
+  deletion goes with the next pass; the thread that only the run leads to goes before the run is empty; and
+  a hold is looked for under the lock of the run's row [done 2026-12-31: `conversation_cleanup.py`,
+  `run_metadata_policy.py::reject_deleted_conversation`, `actions_service.py`; `test_evidence_retention.py`,
+  `test_run_record_locks.py`, M-RUN24-25 to M-RUN24-34] (001: T240)
 
 **Checkpoint (2026-12-31)**: INV-RUN-24 is new and GAP-260 is closed. The context's 29 invariants are proved by
-159 test functions, and its 345 mutants are killed; GAP-53 stays open by decision. No table changed.
+165 test functions, and its 355 mutants are killed; GAP-53 stays open by decision. No table changed.

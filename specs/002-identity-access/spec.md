@@ -427,9 +427,10 @@ covers provisioning.
   protected key of a Portal MUST go on working: only the Portal holds it, which refuses the person itself
   and reads with it what the account still owes. Core keeps no record of the suspension: closing MUST
   answer which keys it turned off, and opening MUST turn on the named ones alone, of the keys that the
-  owner holds, and none that was revoked or that expired meanwhile: revoking a key sets its expiry too. A
-  signed link to a file is no key and lasts its 24 hours. The access of an administrator MUST NOT be closed, since the platform's services work with
-  such keys. What the account stores goes on being kept, and charged where storage is. Invariant:
+  owner holds, and none that was revoked or replaced or that expired meanwhile: revoking a key sets its
+  expiry too, and so does an administrator who issues a new one of the same name. A signed link to a file is
+  no key and lasts its 24 hours. The access of an administrator MUST NOT be closed, since the platform's
+  services work with such keys. What the account stores goes on being kept, and charged where storage is. Invariant:
   INV-IAM-18 (GAP-263, closed 2026-12-31).
 
 ### Key Entities *(include if feature involves data)*
@@ -447,7 +448,7 @@ Full model: [data-model.md](data-model.md).
 - **SC-001**: All 20 invariants of this context (18 aggregate, 2 process) are proved by at least one test
   (78 test functions, some of them on a MySQL server); checked by `test_registry.py`. INV-IAM-17 is proved as far
   as it is kept (GAP-223).
-- **SC-002**: All 117 required identity mutants are killed; checked by
+- **SC-002**: All 123 required identity mutants are killed; checked by
   `python mutation/run_kill_list.py --context identity`, and with `--mysql`
   for M-IAM-44, M-IAM-45, M-PI02-03, M-PI02-04 and M-PI18-08.
 - **SC-003**: After remediation, the 6 gaps of this context (GAP-05, GAP-10, GAP-50, GAP-77, GAP-78

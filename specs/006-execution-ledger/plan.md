@@ -10,7 +10,7 @@ Specify the Execution ledger bounded context as it exists on `dev` and make its 
 executable: 9 aggregate invariants on ExecutionEpoch, ExecutionActor, ExecutionEvent,
 RunDelegation and EvidenceRetentionHold, and the process invariants PI-05 (conservative reconciliation), PI-07
 (lineage privacy) and PI-22 (the writers of one Run take turns), proved by 63 test functions and
-guarded by 117 required mutants. Every rule is enforced; GAP-17 (an external anchor and a verifier
+guarded by 127 required mutants. Every rule is enforced; GAP-17 (an external anchor and a verifier
 for the hash chain) was closed on 2026-12-12 with a new integrity service, an anchor daemon and a
 verify command, and GAP-73 to GAP-75 and a share of GAP-78 (what the writers of one Run did to each
 other on MySQL) on 2026-12-22. A pass of 2026-12-26 added what deep research writes (from dev at e0e16e4)
@@ -63,7 +63,7 @@ v8.3.0 (2026-12-30).*
 | V Secrets never leave, errors say nothing | Passes | events refuse URLs and signed references (INV-LED-06) |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes | terminal states match the run vocabulary (INV-ARC-02 in [001](../001-platform-baseline/spec.md)) |
-| VIII Invariants are executable | Passes | 12 of 12 invariants proved, 117 required mutants |
+| VIII Invariants are executable | Passes | 12 of 12 invariants proved, 127 required mutants |
 | IX, XI | Not applicable | no untrusted code and no tool authority in this context |
 | X Agent execution explicit, bounded, durable | Passes | an attempt is the ledger's epoch and its number the generation; what an engine writes under it is [014](../014-agent-harness/spec.md)'s |
 | XII What a caller sizes is bounded | Passes | an event holds allow-listed scalars, never a text that a caller sized (INV-LED-06) |
