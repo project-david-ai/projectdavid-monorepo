@@ -91,6 +91,82 @@ def test_compose_overlay_only_new_keys_without_mutating_runtime(tmp_path):
     assert local.read_bytes() == original
 
 
+def test_a_volume_that_a_release_brings_is_mounted_where_the_release_mounts_it(tmp_path):
+    local = tmp_path / "docker-compose.yml"
+    overlay = tmp_path / ".projectdavid-reconciled.yml"
+    packaged = """
+services:
+  api:
+    image: api:v2
+    environment: [KEEP_AT=/app/kept]
+    volumes:
+      - ${SHARED:-./shared}:/app/shared
+      - old:/app/old
+      - kept:/app/kept
+      - read:/app/read:ro
+      - moved:/app/moved
+  db:
+    image: mysql:8
+    volumes: [old:/var/lib/mysql]
+volumes: {old: , kept: , read: , moved: }
+"""
+    local.write_text(
+        """
+services:
+  api:
+    image: api:v2
+    volumes:
+      - type: volume
+        source: mine
+        target: /app/moved
+  db:
+    image: mysql:8
+volumes: {old: , mine: }
+"""
+    )
+    for _ in range(2):  # the second start changes nothing
+        assert module.reconcile_compose(
+            packaged_compose=packaged, local_compose=local, overlay_path=overlay
+        )
+        added = yaml.safe_load(overlay.read_text())
+        # Without the mount the API would keep it in its container. A bind of the host, a volume
+        # that the runtime knows and a place that its operator has filled stay as they are.
+        assert added["services"] == {
+            "api": {
+                "environment": ["KEEP_AT=/app/kept"],
+                "volumes": ["kept:/app/kept", "read:/app/read:ro"],
+            },
+            "db": {"volumes": ["old:/var/lib/mysql"]},
+        }
+        assert added["volumes"] == {"kept": None, "read": None, "moved": None}
+
+
+@pytest.mark.parametrize("image", ["image: core-api:v1", "build: ."])
+def test_an_api_of_another_release_is_not_told_where_this_one_keeps_the_anchors(
+    tmp_path, image
+):
+    local = tmp_path / "docker-compose.yml"
+    overlay = tmp_path / ".projectdavid-reconciled.yml"
+    packaged = (
+        "services:\n  api:\n    image: core-api:v2\n    environment:\n"
+        "      - NEW=1\n      - LEDGER_ANCHOR_SINK=dir:/app/ledger_anchors\n"
+    )
+
+    def added(of_the_api):
+        local.write_text(f"services:\n  api:\n    {of_the_api}\n    environment: []\n")
+        assert module.reconcile_compose(
+            packaged_compose=packaged, local_compose=local, overlay_path=overlay
+        )
+        return yaml.safe_load(overlay.read_text())["services"]["api"]["environment"]
+
+    assert added(image) == ["NEW=1"]
+    # Once the operator has moved the image, the next start brings it.
+    assert added("image: core-api:v2") == [
+        "NEW=1",
+        "LEDGER_ANCHOR_SINK=dir:/app/ledger_anchors",
+    ]
+
+
 def test_compose_overlay_cleans_up_when_base_has_been_upgraded(tmp_path):
     base = tmp_path / "docker-compose.yml"
     overlay = tmp_path / ".projectdavid-reconciled.yml"

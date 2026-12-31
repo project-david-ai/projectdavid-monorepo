@@ -135,6 +135,9 @@ services:
     restart: always
     environment:
       - COLLECTOR_OTLP_ENABLED=true
+      # A trace goes after three days. Its memory, the default, keeps every one until it restarts.
+      - SPAN_STORAGE_TYPE=badger
+      - BADGER_SPAN_STORE_TTL=72h
     ports:
       - "127.0.0.1:16686:16686"  # UI
       - "127.0.0.1:14250:14250"  # gRPC collector

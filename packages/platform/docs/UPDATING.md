@@ -144,6 +144,22 @@ that they make there. This is off until you name the AWS role or user that the A
 it. `LOG_LEVEL` in `.env` takes `INFO`, `WARNING`, `ERROR` or `CRITICAL`; it changed nothing before. A
 lower level counts as `INFO`, since below it libraries write the requests and answers that they carry.
 
+**What goes by itself.** Core now deletes the records of what agents did (the execution ledger, audit
+records and the Runs of deleted conversations) 365 days after they were made. Nothing did before, so the first
+pass after the update deletes all that is older. To see it first, set `DRY_RUN=true` in `.env` for the update: every
+purge then only says in the API's log what it would delete (`docker logs fastapi_cosmic_catalyst | grep DRY_RUN`).
+Keep a Run that you need for longer with a hold ("What goes after a year" in Core's
+`docs/execution-ledger-anchors.md`), then take the line out and start the stack again. What proves that nobody
+changed these records is kept in a volume of its own, `ledger_anchors`, which an existing install gets at the next
+`pdavid --mode up` once its API image is this release's. Jaeger forgets a trace after three days.
+
+**Deleted conversations.** Deleting a thread now also empties its Runs of what was said: instructions, metadata, tool
+definitions, and what each tool was asked and answered. The Runs stay, with their times and counts. Those of threads
+that were deleted before are emptied within the first hour.
+
+**Restoring a backup.** Each deletion is noted beside the files, and one command repeats them after you restore a
+backup of the database. Read Core's `docs/restoring-a-backup.md` before you need it.
+
 **GPU nodes.** Inference images before 1.93 let one fixed key log in as root over SSH; later ones run
 no SSH server. Upgrade every node: on the head as above, and on each other node with the new package
 and `pdavid worker --join` again. Where others could reach port 22 of such a container (another
