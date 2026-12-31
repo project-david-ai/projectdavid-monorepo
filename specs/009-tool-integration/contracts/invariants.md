@@ -15,7 +15,7 @@ Aggregates: McpServerRegistration, OutboundOrigin, McpConnection, ToolInvocation
 | process | 1 | 0 | 0 | 1 |
 | **all** | 21 | 0 | 0 | 21 |
 
-65 test functions prove them, 0 open gaps touch them (16 closed) and 134 mutants are required to be killed.
+67 test functions prove them, 0 open gaps touch them (17 closed) and 140 mutants are required to be killed.
 
 ## Verify
 
@@ -81,12 +81,12 @@ No log line of Core says what a Run searched the web for, which page it opened o
 
 ### INV-TOL-07: aggregate McpConnection, enforced
 
-The session that a Run opened with an MCP server ends with the Run, whether the Run completed, failed or was cancelled, also when its client went away. A Run that waits for its caller keeps the session, until it has had no call for an hour; a call that comes later opens a new one. The end of a session takes 30 seconds at most and holds up no Run. A connection that breaks, or a session that the server no longer knows, fails the calls that it has and not the Run: the model is told what went wrong, and the Run's next call opens a new session. Once a session has ended nothing of it is kept, and its account no longer counts as active for it, so that it can be erased.
+The session that a Run opened with an MCP server ends with the Run, whether the Run completed, failed or was cancelled, also when its client went away. A Run that waits for its caller keeps the session, until it has had no call for an hour; a call that comes later opens a new one. The end of a session takes 30 seconds at most and holds up no Run that ends by itself. The server has five of them to answer the goodbye: a Run that is cancelled, a look at the server's tools and a call that finds the session gone wait no longer for it. A connection that breaks, or a session that the server no longer knows, fails the calls that it has and not the Run: the model is told what went wrong, and a call that comes from then on opens a new session. Once a session has ended nothing of it is kept, and its account no longer counts as active for it, so that it can be erased.
 
-- Code: `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::McpRunSessionManager`, `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::_on_done`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::execute_connected`, `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpSessionEnded`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_end_mcp_run_sessions`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
-- Tests: `test_coding_outside.py`: `test_a_call_that_comes_as_the_time_is_up_is_still_served`, `test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`, `test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while`, `test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`, `test_a_server_that_fails_during_a_call_does_not_end_the_run`, `test_a_session_with_a_server_ends_with_the_run_that_opened_it`; `test_tooling.py`: `test_a_server_that_fails_fails_its_calls_and_not_the_next`
-- Closed gaps: GAP-120 (medium), GAP-270 (high)
-- Mutants: M-TOL07-01 to M-TOL07-15
+- Code: `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::McpRunSessionManager`, `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::_on_done`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::execute_connected`, `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpSessionEnded`, `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::handle_async_request`, `apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_end_mcp_run_sessions`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
+- Tests: `test_coding_outside.py`: `test_a_call_that_comes_as_the_time_is_up_is_still_served`, `test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`, `test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while`, `test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`, `test_a_server_that_fails_during_a_call_does_not_end_the_run`, `test_a_session_with_a_server_ends_with_the_run_that_opened_it`; `test_tooling.py`: `test_a_goodbye_that_nobody_answers_is_waited_for_a_moment`, `test_a_server_that_fails_fails_its_calls_and_not_the_next`
+- Closed gaps: GAP-120 (medium), GAP-270 (high), GAP-271 (medium)
+- Mutants: M-TOL07-01 to M-TOL07-18
 
 ### INV-TOL-08: aggregate ToolInvocationAttempt, enforced
 
@@ -194,11 +194,11 @@ A registration takes an AWS role only from its owner, only where it names AWS's 
 
 ### INV-TOL-19: aggregate McpConnection, enforced
 
-Every request to AWS's MCP server for a registration with an AWS role is signed with a session of that role, which can only read, whatever the role allows, and lasts a quarter of an hour. A connection that needs the next one reads the role again, so what its owner replaced or took back ends with the session. Where AWS cannot be asked for the next one, the last is used until a minute before its end. Where AWS gives no session, no request is sent, and the model or the owner is told one of the platform's fixed reasons; neither it nor the log names the account or the role.
+Every request to AWS's MCP server for a registration with an AWS role is signed with a session of that role, which can only read, whatever the role allows, and lasts a quarter of an hour. A connection that needs the next one reads the role again, so what its owner replaced or took back ends with the session. AWS is asked for the next one once for all the requests that need it. Where it cannot be asked, or does not answer within a second, the last session is used until a minute before its end. Where AWS gives no session, no request is sent, and the model or the owner is told one of the platform's fixed reasons; neither it nor the log names the account or the role.
 
 - Code: `apps/core/src/api/entities_api/services/aws_account_access.py::take`, `apps/core/src/api/entities_api/services/aws_account_access.py::RoleSigner`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_remote_client_context`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::discover_tools`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::McpToolExecutor`
-- Tests: `test_aws_account.py`: `test_a_role_that_is_replaced_or_taken_back_ends_with_its_session`, `test_a_session_is_used_to_its_end_where_aws_cannot_give_the_next`, `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads`, `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told`
-- Mutants: M-TOL19-01 to M-TOL19-16
+- Tests: `test_aws_account.py`: `test_a_role_that_is_replaced_or_taken_back_ends_with_its_session`, `test_a_session_is_used_to_its_end_where_aws_cannot_give_the_next`, `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads`, `test_no_call_waits_for_a_slow_aws_while_its_session_still_works`, `test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told`
+- Mutants: M-TOL19-01 to M-TOL19-19
 
 ### INV-TOL-20: aggregate McpConnection, enforced
 
@@ -235,6 +235,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-230 | low | INV-TOL-14 | A tenant server's malformed tool list answered 500 | Closed 2026-12-27 (spec 009 T034). Both paths answer 502 with a fixed detail. | `test_tooling.py::test_a_tool_list_that_cannot_be_used_is_the_servers_fault` |
 | GAP-256 | medium | INV-TOL-20 | A server that speaks MCP 2026-07-28 refused the calls of its tools | Closed 2026-12-30: the client reads the server's list until it has the tool, within the bounds of a list and the time of one request, where the server speaks a version that asks for the headers. An agent read an issue and the log of a CI job with GitHub's server, built from its source. | `test_tooling.py::test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks`, `test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway`, `test_tooling.py::test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call` |
 | GAP-270 | high | INV-TOL-07 | An MCP server that failed during a call cancelled the whole Run | Closed 2026-12-31: what ends a session answers its calls. The model reads what went wrong, the Run goes on, and its next call opens a new session. | `test_tooling.py::test_a_server_that_fails_fails_its_calls_and_not_the_next`, `test_coding_outside.py::test_a_server_that_fails_during_a_call_does_not_end_the_run` |
+| GAP-271 | medium | INV-TOL-07 | An MCP server that never answered the goodbye held up whoever left it | Closed 2026-12-31: the request that ends a session is given up after five seconds, and what the server says to it is not read. | `test_tooling.py::test_a_goodbye_that_nobody_answers_is_waited_for_a_moment` |
 
 ## Required mutants
 
@@ -338,6 +339,9 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL19-14 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A role that its owner deleted in AWS is used to the end of its session. | `test_a_session_is_used_to_its_end_where_aws_cannot_give_the_next` |
 | M-TOL19-15 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | Requests go out with a session that has ended, and AWS refuses them for a reason that nobody reads. | `test_a_session_is_used_to_its_end_where_aws_cannot_give_the_next` |
 | M-TOL19-16 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | While AWS is slow, whatever else Core does on its threads waits for it. | `test_every_request_is_signed_with_the_role_in_a_session_that_only_reads` |
+| M-TOL19-17 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | AWS is slow, and every call waits until its own time is up, although its session still works. | `test_no_call_waits_for_a_slow_aws_while_its_session_still_works` |
+| M-TOL19-18 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | Each request that waits asks AWS once more, on the few threads that every owner's roles share. | `test_no_call_waits_for_a_slow_aws_while_its_session_still_works` |
+| M-TOL19-19 | INV-TOL-19 | `apps/core/src/api/entities_api/services/aws_account_access.py` | A slow AWS is asked anew for every request, and its answer is never used. | `test_no_call_waits_for_a_slow_aws_while_its_session_still_works` |
 | M-TOL20-01 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | GitHub's server refuses every call that names a repository. | `test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks` |
 | M-TOL20-02 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | Every older server is asked for its whole list before the first call of a tool. | `test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call` |
 | M-TOL20-03 | INV-TOL-20 | `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py` | Each further tool of a server has its whole list read again. | `test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks` |
@@ -376,3 +380,6 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-TOL07-13 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py` | What broke the connection is lost, and the Run is cancelled in its place. | `test_a_server_that_fails_fails_its_calls_and_not_the_next[refuses]` |
 | M-TOL07-14 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py` | The model reads that an ExceptionGroup failed, which says nothing. | `test_a_server_that_fails_fails_its_calls_and_not_the_next[refuses]` |
 | M-TOL07-15 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | Once a server was started again, every later call of the Run fails. | `test_a_server_that_fails_fails_its_calls_and_not_the_next[restarted]` |
+| M-TOL07-16 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | A Run whose MCP server stalls ends minutes after it was cancelled. | `test_a_goodbye_that_nobody_answers_is_waited_for_a_moment[cancelled]` |
+| M-TOL07-17 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py` | The look at a server's tools waits for the end of an answer that nobody reads. | `test_a_goodbye_that_nobody_answers_is_waited_for_a_moment[looked up]` |
+| M-TOL07-18 | INV-TOL-07 | `apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py` | A call that comes while a dead session goes is failed with it. | `test_a_goodbye_that_nobody_answers_is_waited_for_a_moment[restarted]` |

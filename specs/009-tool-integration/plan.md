@@ -31,7 +31,7 @@ The same day, when the whole platform had run and its connections were counted: 
 server had outlived the Run, unless that failed or was cancelled during a call (GAP-120, medium). INV-TOL-07 is
 new. The engine ends a Run's sessions in the last step of its work, once the Run stands in the store as ended,
 in the part that also runs to its end when the client has gone (INV-HRN-08, GAP-121). A session ends by itself after an
-hour without a call, says goodbye within 30 seconds or is cut off, and is forgotten once it has ended, so that a
+hour without a call, is cut off where it has not ended after 30 seconds, and is forgotten once it has ended, so that a
 later call opens a new one. Not taken: closing the session after each answer of the engine, because a Run that
 waits for its caller would lose what the server keeps for it; and leaving such sessions out of the count that an
 erasure waits for, because a server could then still be asked in the name of an erased account.
@@ -147,7 +147,7 @@ v1.0.0 at the baseline; rechecked on 2026-12-26 against v8.0.0 for the parts add
 | V Secrets never leave, errors say nothing | Passes | credentialed endpoints are rejected (INV-TOL-02); MCP secrets live in encrypted credentials ([007](../007-inference-accounting/spec.md)); the log names a server by its origin, whatever its owner put behind it (INV-TOL-06); the key of the search provider goes to its host alone (INV-TOL-17); an owner's AWS account is opened with a role that they can take back, to read, minutes at a time, and no key of it is kept (INV-TOL-18, INV-TOL-19) |
 | VI Outbound access policy-gated | Passes | MCP traffic, favicons and, since GAP-04 (critical) was closed on 2026-12-11, every request of a web read pass the policy; a search goes to a host that the deployment named, never to an address built from a model's words (INV-TOL-15); AWS's sign-in service is the operator's destination, and AWS's MCP server passes the policy as every other |
 | VII One published language | Passes | a call of an MCP server's tool carries what the server's version of the protocol asks (INV-TOL-20; GAP-256 closed) |
-| VIII Invariants are executable | Passes | 21 of 21 invariants proved, 134 required mutants; the research budgets of FR-020 are proved mainly by Core unit tests |
+| VIII Invariants are executable | Passes | 21 of 21 invariants proved, 140 required mutants; the research budgets of FR-020 are proved mainly by Core unit tests |
 | X Agent execution is explicit, bounded and durable | Passes | a research tree's retrieval is budgeted (FR-020); the reading of one page, one page search and one MCP result are bounded (INV-TOL-10, INV-TOL-11) |
 | XI Authority | Passes | the gate is [015](../015-execution-authority/spec.md); the billing decision is the operator's service, never the model's |
 | XII What a caller sizes has a bound | Passes | an owner's browser sessions, a page, a page search, an MCP answer and a list of tools (INV-TOL-10, INV-TOL-11); what searches may cost a deployment in a month (INV-TOL-17) |
@@ -204,7 +204,7 @@ tests/invariants/test_tooling.py             # the proofs (new)
 tests/invariants/test_coding_outside.py      # T020, T021, T051 (INV-TOL-06, INV-TOL-07), over the platform's real web tools and MCP client
 tests/invariants/test_aws_account.py         # T037, T038, T052 (INV-TOL-18, INV-TOL-19), over Core's routes and its real MCP client
 tests/invariants/mutation/kill_list.yaml     # M-TOL-01 to M-TOL-10 (new), M-TOL-11 to M-TOL-22 (convergence)
-tests/invariants/mutation/kill_list_outside.yaml  # M-TOL06-01 to -16, M-TOL07-01 to -15 (T020, T021, T051)
+tests/invariants/mutation/kill_list_outside.yaml  # M-TOL06-01 to -16, M-TOL07-01 to -18 (T020, T021, T051, T054)
 tests/invariants/mutation/kill_list_knowledge_tools.yaml  # M-TOL08 to M-TOL12 and M-TOL17 to M-TOL20
 apps/core/tests/unit/test_web_egress.py      # Core unit tests for PinnedWebEgress (T007)
 apps/core/tests/unit/test_web_reader_egress.py   # Core unit tests for the reader's routing (T007)

@@ -103,7 +103,7 @@ outlives its Run holds a connection for nobody and its owner's account as active
 being erased (GAP-120 was medium; closed 2026-12-23).
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_tooling.py -k mcp`, and for the sessions
-`python -m pytest test_coding_outside.py -k "session or goodbye or time_is_up"`.
+`python -m pytest test_coding_outside.py test_tooling.py -k "session or goodbye or time_is_up or fails_its_calls"`.
 
 **Acceptance Scenarios**:
 
@@ -123,8 +123,9 @@ being erased (GAP-120 was medium; closed 2026-12-23).
    (INV-TOL-05).
 5. **Given** a Run that called a tool of an MCP server, **When** the Run has completed, failed or been
    cancelled, or its client went away in the middle of it, **Then** its session with the server has ended,
-   within 30 seconds also where the server does not answer the goodbye, no Run waited for that, and the
-   owner's account can be erased (INV-TOL-07; GAP-120, closed).
+   within 30 seconds also where the server does not answer the goodbye, no Run that ended by itself waited for
+   that, and the owner's account can be erased (INV-TOL-07; GAP-120, closed). A Run that its owner cancels waits
+   for the server's answer, five seconds at most, and so does the look at a server's tools (GAP-271, closed).
 6. **Given** a Run that waits for a tool of its caller's, **When** its answer comes within an hour, **Then** the
    Run goes on in the session that it had; an hour without a call ends the session, and a call that comes
    later opens a new one (INV-TOL-07).
@@ -278,7 +279,8 @@ agent that reads the account, or a model that changes something in it.
 5. **Given** a role that was deleted in AWS, or a sign-in service of AWS's that does not answer, **When** the
    tools are looked up or called, **Then** no request is sent to the server, and the owner or the model reads
    which of the two it was, without the account or the role. A connection whose session has not ended goes on with
-   it while the sign-in service does not answer, until a minute before its end (INV-TOL-19).
+   it while the sign-in service does not answer, until a minute before its end, and its calls do not wait for
+   that service longer than a second (INV-TOL-19).
 
 ---
 
@@ -359,8 +361,9 @@ agent that reads the account, or a model that changes something in it.
   however the Run ended, and MUST hold up neither the Run nor the erasure of its account. A Run that waits for
   its caller MUST keep it, for an hour without a call at most. A connection that breaks, or a session that its
   server no longer knows, MUST fail the calls that it has and not the Run: the model MUST be told what went wrong,
-  and the Run's next call MUST open a new session. Invariant: INV-TOL-07 (since 2026-12-23, when GAP-120 was
-  closed; what a failing server costs since 2026-12-31, when GAP-270 was closed).
+  and a call that comes from then on MUST open a new session. Whoever leaves a session MUST NOT wait longer than five
+  seconds for the server's answer to the goodbye. Invariant: INV-TOL-07 (since 2026-12-23, when GAP-120 was
+  closed; what a failing server costs since 2026-12-31, when GAP-270 and GAP-271 were closed).
 - **FR-009** (billing is the operator's and off by default, from dev at e0e16e4): Core MUST meter a
   platform tool only when `PLATFORM_TOOL_BILLING_TRANSPORT_ENABLED=true`. The billing service's URL MUST
   be HTTPS (HTTP only with `PLATFORM_TOOL_BILLING_ALLOW_DEV_HTTP=true`), its secret a file of 64 hex
@@ -446,8 +449,8 @@ agent that reads the account, or a model that changes something in it.
   right but to read, for 15 minutes at a time, and sign every request of the connection with it (AWS Signature
   Version 4); and without the role it MUST send nothing and say why in one of its own texts. A role that was
   replaced or taken back MUST count from the next session on, also in a Run that is going on. Asking AWS MUST hold up
-  nothing but the calls that wait for the role. Every other registration MUST stay as it is. Invariants: INV-TOL-18,
-  INV-TOL-19.
+  nothing but the calls that wait for the role, and those for a second at most while their session still works. Every
+  other registration MUST stay as it is. Invariants: INV-TOL-18, INV-TOL-19.
 - **FR-023** (what the protocol asks of a call, 2026-12-30): Core MUST call a tool as the version of MCP asks that
   the server speaks. From 2026-07-28 on that means the headers `Mcp-Param-*`, which repeat the arguments that the
   tool's schema marks (`x-mcp-header`); so on such a connection Core MUST read the server's list until it has the
@@ -476,8 +479,8 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 21 invariants of this context (20 aggregate, 1 process) are proved by at least one test
-  (65 test functions); checked by `test_registry.py`.
-- **SC-002**: All 134 required tooling mutants are killed; checked by
+  (67 test functions); checked by `test_registry.py`.
+- **SC-002**: All 140 required tooling mutants are killed; checked by
   `python mutation/run_kill_list.py --context tooling`.
 - **SC-003**: After remediation, GAP-04 (critical) is closed and detected by its strict expected
   failure turning into an unexpected pass, and the web reader has its own required mutants.

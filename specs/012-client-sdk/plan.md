@@ -16,15 +16,17 @@ Five aggregate invariants followed: the settings of the command-line client (INV
 published package asks for (INV-SDK-02, 2026-12-26), that a reply's words are never an event (INV-SDK-03,
 2026-12-29), that a call has one answer (INV-SDK-04, 2026-12-30, with GAP-257 of
 [005](../005-run-execution/spec.md)) and that the log belongs to the program that uses the package (INV-SDK-05,
-2026-12-30, GAP-258). The context has 6 invariants, 26 test functions (113 cases) and 63 required mutants.
+2026-12-30, GAP-258). The context has 6 invariants, 30 test functions (140 cases) and 76 required mutants.
 
-The last two were read once more on 2026-12-31, by another model and with a fresh context (T041, T042). The four helpers of
-`clients/runs.py` that run a function for a call had each said by itself what becomes of a claim or an answer that Core
-refuses, or to which no reply comes. They go one way now: claim, run, hand in. An answer that nobody confirmed stays in the
-memory of the client until it is handed in, because Core cannot tell the program what the function returned, and to run it
-again is what the rule forbids. It is not written to a file: it is the application's data. For the log, the lines about a
-value that was refused had been left as they were, since they are no ordinary ones; Python shows them on standard error by
-default, so they name the place and the fault now and never the value.
+The last two were read twice more on 2026-12-31, by another model and with a fresh context (T041 to T044). The four helpers
+of `clients/runs.py` that run a function for a call had each said by itself what becomes of a claim or an answer that Core
+refuses, or to which no reply comes. They go one way now: claim, run, hand in. A call that is not brought to its end stays
+in the memory of the client, with the answer once there is one, because Core names a claimed call to nobody and cannot tell
+the program what the function returned, and to run it again is what the rule forbids. It is not written to a file: it is the
+application's data. For the log, the lines about a value that does not fit had been left as they were, since they are no
+ordinary ones; Python shows them on standard error by default, so they name the place and the fault now and never the value.
+An error whose kind is not known goes through one function (`clients/base_client.py::loggable`), and a proof reads every
+line of the SDK for one that does not.
 
 ## Technical Context
 
@@ -71,7 +73,7 @@ v8.0.0, and v8.3.0 on 2026-12-30.*
 | V Secrets never leave, errors say nothing | Passes | the command sends its user's key to the platform that its user named (INV-SDK-01, GAP-108 closed on 2026-12-23); no line of the package's log above DEBUG quotes a conversation, and it prints nothing (INV-SDK-05, GAP-258 closed on 2026-12-30) |
 | VI Outbound access policy-gated | Not applicable | |
 | VII One published language | Passes | the monitor compares the strings the server publishes, taken from the values of `StatusEnum` (GAP-09 closed) |
-| VIII Invariants are executable | Passes | 6 of 6 invariants proved, 63 required mutants |
+| VIII Invariants are executable | Passes | 6 of 6 invariants proved, 76 required mutants |
 
 The baseline failed principle VII here because it described existing behaviour (the monitor
 compared against tuples instead of the published strings); the failure was GAP-09, closed by task
@@ -106,14 +108,15 @@ packages/sdk/tests/unit/test_code_cli.py             # the command as pip instal
 packages/sdk/src/projectdavid/events.py              # the typed events (INV-SDK-03)
 packages/sdk/src/projectdavid/clients/runs.py        # the helpers that run a function for a call (INV-SDK-04)
 packages/sdk/src/projectdavid/clients/               # one client for each group of Core's routes, memories_client.py the newest
+packages/sdk/src/projectdavid/clients/base_client.py # what they share, and what a line of the log says of an error (INV-SDK-05)
 packages/sdk/src/projectdavid/cli/code.py            # the command, which shows the SDK's log (INV-SDK-05)
 packages/common/src/projectdavid_common/schemas/enums.py   # StatusEnum, the published values
 packages/common/src/projectdavid_common/utilities/logging_service.py   # the logger that older SDK releases import
 tests/invariants/test_sdk.py             # the proofs
 tests/invariants/test_coding_cli.py      # the proofs of INV-SDK-01
 tests/invariants/mutation/kill_list.yaml # M-PI11-01 to M-PI11-10
-tests/invariants/mutation/kill_list_answers.yaml # M-SDK04-01 to M-SDK04-18
-tests/invariants/mutation/kill_list_sdk_log.yaml # M-SDK05-01 to M-SDK05-23
+tests/invariants/mutation/kill_list_answers.yaml # M-SDK04-01 to M-SDK04-23
+tests/invariants/mutation/kill_list_sdk_log.yaml # M-SDK05-01 to M-SDK05-31
 ```
 
 **Structure Decision**: the suite reads production code and never edits it; the context's tests

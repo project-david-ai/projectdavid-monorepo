@@ -1556,9 +1556,11 @@ owner                          Core                                AWS
 
 From then on Core signs every request to the server with a session of that role. A session lasts 15 minutes and can
 only read, whatever the role allows, and Core reads the role again for each one: a `PUT` of another role counts from
-the next session on, also in a Run that is going on. `DELETE` takes the role back; so does deleting it in AWS. Where
-AWS cannot be asked for the next session, the last one is used until a minute before its end. Core stores the role's
-name, encrypted, and no key.
+the next session on, also in a Run that is going on. `DELETE` takes the role back; so does deleting it in AWS. The
+connections that are open then use it for ten minutes at most, and refuse their calls from there on until their Run
+ends, also where a role is set again: that one counts for the next Run. Where AWS cannot be asked for the next session,
+or does not answer within a second, the last one is used until a minute before its end. Core stores the role's name,
+encrypted, and no key.
 
 What to know before connecting an account:
 

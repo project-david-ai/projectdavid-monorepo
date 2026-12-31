@@ -250,13 +250,17 @@ the event is not marked executed by that call. Around the steps it does more:
 | Core refuses the claim, with 409 where the call has its result | Raises. The handler does not run, and nothing is submitted. |
 | Core refuses the result, for example one that is too long | Submits a JSON error result with the reason, so that the model knows and the Run goes on. The Action ends as `failed`. |
 | Core refuses the result with 409, because the call has another one | Raises. The first result counts. |
-| No reply comes to the claim or to the result, or a proxy in front of Core answers 502, 503 or 504 | Sends the same request once more, which changes nothing where Core has it already. Where no reply comes again, raises an `httpx.TransportError` that names the Action and submits nothing else: Core may have the result, so the tool must not be reported as failed. |
+| Core does not confirm the claim or the result: no reply comes, or Core or a proxy in front of it fails (a status of 5xx) | Sends the same request once more, which changes nothing where Core has it already. Where it is not confirmed again, raises an `httpx.TransportError` that names the Action and submits nothing else: Core may have the result, so the tool must not be reported as failed. |
+| Core takes no result now: the key is no longer valid (401), or there are too many requests (429) | Raises, and submits nothing in the result's place. |
 | The final status cannot be recorded | Logs a warning. The event counts as handled: Core has the result, and the Run goes on with it. |
 
-After such an `httpx.TransportError` call `execute()` again. The `RunsClient` has kept a
-result that nobody confirmed and submits it again; the handler does not run a second
-time. A program that was started again in between has no such copy: Core refuses its
-claim where it has the result, and the handler runs once more where it has none.
+In the last two cases call `execute()` again. The `RunsClient` has kept the call: a result
+that Core has not confirmed is submitted again, and the handler does not run a second time.
+`poll_and_execute_action` and `watch_run_events` go on with such a call of their Run by
+themselves, before they look for the next one; where the handler had not run yet, it does
+not run once the Run is over. A program that was started again in between has no such copy:
+Core refuses its claim where it has the result, and the handler runs once more where it has
+none.
 
 ### One result for a call
 

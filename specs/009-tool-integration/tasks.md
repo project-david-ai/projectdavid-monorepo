@@ -200,5 +200,19 @@ An independent reading of Phases 15 and 16, by another model and with a fresh co
   drops, because their marks are wrong, did not count, so a list without end was read to the hundredth page. 1 test
   extended; 1 required mutant (M-TOL20-07), 2 re-anchored [done 2026-12-31]
 
-**Checkpoint (2026-12-31)**: INV-TOL-07 and INV-TOL-18 to INV-TOL-20 are restated and enforced; GAP-270 is closed. T040,
-a whole call with a real AWS account, stays open.
+These repairs were read in the same way before their release, and the next two tasks are what that found.
+
+- [X] T054 MEDIUM [US3] Wait no longer than five seconds for a server's answer to the goodbye, per FR-008 (GAP-271;
+  INV-TOL-07 restated): whoever left a connection waited for that answer five minutes and more. That was a Run which its
+  owner had cancelled and the look at a server's tools, in the released Core too, and since T051 also a call that found its
+  session gone. `orchestration/mcp_outbound_transport.py` gives the request up and does not read what the server says to
+  it; while a session goes, the Run's next call opens another one (`orchestration/mcp_run_session_manager.py`). 1 test
+  function of 3 cases; 3 required mutants (M-TOL07-16 to -18) [done 2026-12-31]
+- [X] T055 LOW [US7] Let no call wait for a slow AWS while its session still works, per FR-022 (INV-TOL-19 restated; no
+  gap, nothing of it was released): from five minutes before the end of a session every request waited for the next one, up
+  to half a minute, and its call failed with its own time limit. A request waits for a second now, AWS is asked once
+  for all of them, and what it answers is used from then on (`services/aws_account_access.py`). 1 test function; 3 required
+  mutants (M-TOL19-17 to -19), 2 re-anchored [done 2026-12-31]
+
+**Checkpoint (2026-12-31)**: INV-TOL-07 and INV-TOL-18 to INV-TOL-20 are restated and enforced; GAP-270 and GAP-271 are
+closed. T040, a whole call with a real AWS account, stays open.

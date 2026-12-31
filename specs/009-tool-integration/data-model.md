@@ -141,7 +141,7 @@ the Run (INV-TOL-07):
 | the Run is cancelled during a call | it ends at once, and its calls with it |
 | the server answers a call with a failure | it stays |
 | no call came for an hour (`IDLE_SECONDS`) | it ends by itself; a call that is queued at that moment is served first |
-| the server does not answer the goodbye | it is cut off after 30 seconds (`GOODBYE_SECONDS`); the Run does not wait for that |
+| the server does not answer the goodbye | that request is given up after five seconds (`mcp_outbound_transport.py::GOODBYE_SECONDS`), and whatever else keeps the session is cut off after 30 (`mcp_run_session_manager.py::GOODBYE_SECONDS`); a Run that ends by itself does not wait for either |
 
 Once it has ended, nothing of it is kept.
 

@@ -117,16 +117,16 @@ answer to a call of the client's own function: INV-RUN-23 and INV-SDK-04 new, GA
 the SDK's log is: INV-SDK-05 new, INV-ARC-12 restated, GAP-258 registered and closed; two older ways of the SDK to
 answer a call: GAP-259 registered and closed; what Kimi's host is asked to keep: INV-RUN-08 restated, GAP-175 registered
 and closed after a measurement; amendment 8.5.0), 2026-12-31 (those parts read with a fresh context: what a failing MCP
-server costs: GAP-270 registered and closed with INV-TOL-07 restated; INV-TOL-18, INV-TOL-19, INV-TOL-20, INV-RUN-23,
-INV-SDK-04 and INV-SDK-05 restated, no amendment) |
+server costs: GAP-270 and GAP-271 registered and closed with INV-TOL-07 restated; INV-TOL-18, INV-TOL-19, INV-TOL-20,
+INV-RUN-23, INV-SDK-04 and INV-SDK-05 restated, no amendment) |
 **Constitution**: v8.5.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (330 invariants, 232 gaps: 3 open, 229 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (330 invariants, 233 gaps: 3 open, 230 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 3991 required mutants is killed by the suite. The
+enforced in code, and each of its 4010 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -177,11 +177,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117). One came on 2026-12-31: an MCP
   server that failed in the middle of a call, which cancelled the whole Run (GAP-270).
-- **127 medium** and **39 low**, all closed but three medium: GAP-223, on a versioned bucket a file
+- **128 medium** and **39 low**, all closed but three medium: GAP-223, on a versioned bucket a file
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
-  completed on its model's word). The others were closed (GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
+  completed on its model's word). The others were closed (GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
   2026-12-29, GAP-241 and GAP-242 on 2026-12-28, those of GAP-150 to GAP-240 on 2026-12-26 and 27, GAP-126 on 2026-12-24, GAP-80 to GAP-94,
   GAP-98 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to GAP-123, GAP-125 and GAP-127 on
   2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and GAP-75 to GAP-79 on 2026-12-22, GAP-68 to
@@ -479,11 +479,12 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
 - **1 that the reading of 2026-12-26 had left for a measurement, closed** (2026-12-30): a Run's requests had Kimi's host
   keep the instructions alone, so each call paid in full for all that had been said and done before it (GAP-175, medium,
   run execution context).
-- **1 found when the work of 2026-12-30 was read with a fresh context before its release, closed** (2026-12-31): a server
-  that failed during a call of a Run cancelled the whole Run, in the released Core too (GAP-270, high, tool integration
-  context).
+- **2 found when the work of 2026-12-30, and then its repairs, were read with a fresh context before their release, both
+  closed** (2026-12-31), both in the released Core too: a server that failed during a call of a Run cancelled the whole Run
+  (GAP-270, high, tool integration context), and one that never answered the goodbye held up whoever left it (GAP-271,
+  medium, tool integration context).
 
-All 232 gaps are registered: 229 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
+All 233 gaps are registered: 230 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
 expected failures, and GAP-97 is open and accepted, described in `gaps.yaml`. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -493,7 +494,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 229 closed ones keep their entries
+catalogue is updated. The 230 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -643,6 +644,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-259 | low | closed 2026-12-30 | III | INV-SDK-04 | Two of the SDK's ways to answer a call never did |
 | GAP-175 | medium | closed 2026-12-30 | X | INV-RUN-08 | Each call of a Kimi Run paid in full for all that was said and done before it |
 | GAP-270 | high | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that failed during a call cancelled the whole Run |
+| GAP-271 | medium | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that never answered the goodbye held up whoever left it |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
 | GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
@@ -3816,7 +3818,7 @@ GAP-120.
   `::test_a_server_that_does_not_answer_the_goodbye_holds_up_no_run`,
   `::test_a_run_that_waits_for_its_caller_keeps_its_session_for_a_while` and
   `::test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions`.
-- **Guard**: M-TOL07-01 to M-TOL07-10. The rule was restated on 2026-12-31 (GAP-270).
+- **Guard**: M-TOL07-01 to M-TOL07-10. The rule was restated on 2026-12-31 (GAP-270, GAP-271).
 - **For an operator**: an erasure that was refused with 409 goes through after Core has been started again, which an
   update does. Ask for it once more then.
 
@@ -4518,17 +4520,20 @@ compared with a text that an enum member never has.
   answer with both names of the call, gives the stored message to whoever sends the same again and refuses another
   one with 409; `services/actions_service.py::_repeats_the_end` holds an owner's writes of an answered or completed
   call to one end. A call that was given up without an answer can be taken again, as before. The SDK's helpers
-  (`clients/runs.py`) send the same answer once more where no reply came, hand in nothing else where none comes again,
-  and go on where only the end could not be recorded (INV-RUN-23, INV-SDK-04).
+  (`clients/runs.py`) send the same answer once more where Core did not confirm it, hand in nothing else where it is not
+  confirmed again, and go on where only the end could not be recorded (INV-RUN-23, INV-SDK-04).
 - **Proof**: the tests of both rules in `test_run_execution.py` and `test_sdk.py`, the latter with the SDK's helpers
   against Core's own routes and a reply that gets lost, and in `test_mysql_meetings.py` two answers, and an end and a
   claim, at the same moment on a MySQL server.
-- **Read once more** (2026-12-31), before its release: a call whose client had handed in the answer and recorded no end
+- **Read twice more** (2026-12-31), before its release: a call whose client had handed in the answer and recorded no end
   still counted as waiting, so a program that asked for the waiting calls was given it again and again and never came to
   the next one; and a program that had lost the reply to its answer twice could not finish the call without running the
   function a second time. `services/actions_service.py::get_pending_actions` leaves an answered call out, and the SDK keeps
-  an answer that nobody confirmed and hands it in again (005: T121, 012: T041).
-- **Guard**: M-RUN23-01 to M-RUN23-22, M-SDK04-01 to M-SDK04-11 and M-SDK04-15 to M-SDK04-18.
+  an answer that nobody confirmed and hands it in again (005: T121, 012: T041). The second time: a call whose claim got no
+  reply was named to nobody any more, and an answer that Core did not take for a moment (an error of its own, a key that was
+  no longer valid, too many requests) was followed by an error for the model. The SDK keeps the whole call until it is
+  brought to its end (012: T043).
+- **Guard**: M-RUN23-01 to M-RUN23-22, M-SDK04-01 to M-SDK04-11 and M-SDK04-15 to M-SDK04-23.
 
 ### GAP-258: the SDK wrote its log into the program that used it, conversations included (medium, closed)
 
@@ -4552,10 +4557,12 @@ had been shielded from it; the rest was found when the helper was to be taken ou
   holds a percent sign among it; runs the command with and without `--verbose`; and reads the lines that the calls which
   handle messages, tools and searches write. `test_process_start.py` looks for a handler or a level on every logger that
   Core's API has when it starts.
-- **Read once more** (2026-12-31), before its release: the lines at INFO quoted nobody, and those about a value that was
+- **Read twice more** (2026-12-31), before its release: the lines at INFO quoted nobody, and those about a value that was
   refused still did: a tool's message without its call, arguments that were no JSON, an entry that a schema refused, a page
-  in place of a reply. They name the place and the fault now (012: T042).
-- **Guard**: M-SDK05-01 to M-SDK05-23, M-ARC12-05 and M-ARC12-06.
+  in place of a reply. They name the place and the fault now (012: T042). The second time it was the replies of Core that
+  did not fit what the SDK expects: the error quotes the value, and 21 lines wrote the error. One function says what such a
+  line may hold, and a proof reads every line of the SDK for one that does without it (012: T044).
+- **Guard**: M-SDK05-01 to M-SDK05-31, M-ARC12-05 and M-ARC12-06.
 
 ### GAP-259: two of the SDK's ways to answer a call never did (low, closed)
 
@@ -4614,6 +4621,25 @@ before with a fresh context and played it against servers that fail, and were sh
   `test_coding_outside.py::test_a_server_that_fails_during_a_call_does_not_end_the_run`, with a whole Run, a coding one and an
   ordinary one, that reads of the failure and calls the same server again.
 - **Guard**: M-TOL07-11 to M-TOL07-15.
+
+### GAP-271: an MCP server that never answered the goodbye held up whoever left it (medium, closed)
+
+When the client leaves an MCP server it asks the server to end the session, and the MCP SDK waits for the answer as for any
+other: up to five minutes, and longer where a part of it comes now and then. A Run that ends by itself does not wait for
+its goodbyes (GAP-120). A Run that its owner cancels ends with them, so it stayed cancelling for minutes where one server
+accepted the request and said nothing, and its thread took no other Run for as long. The look at a server's tools when its
+owner registers or refreshes it was held up in the same way after it had read them. The repair of GAP-270 then gave the same
+wait to a call that found its session gone. It was found on the same day, when another model read that repair, and shown
+on the released Core as well.
+
+- **Fix**: `orchestration/mcp_outbound_transport.py` gives the request that ends a session five seconds, and does not read
+  what the server says to it; a session that ends by itself is out of the Run's way at once, so that a call which comes
+  during the goodbye opens a new one (`orchestration/mcp_run_session_manager.py`). The whole end of a session is still cut
+  off after 30 seconds (INV-TOL-07).
+- **Proof**: `test_tooling.py::test_a_goodbye_that_nobody_answers_is_waited_for_a_moment`, over the MCP SDK's own client, with a
+  server that starts its answer and never ends it: a Run whose server was started again, a Run that is cancelled, and the look
+  at a server's tools.
+- **Guard**: M-TOL07-16 to M-TOL07-18.
 
 ## Other observations (not invariant violations)
 
@@ -4775,11 +4801,11 @@ before with a fresh context and played it against servers that fail, and were sh
 
 ## What was verified and what was not
 
-- **Verified offline** (2026-12-31): 5500 invariant test cases against the real production code (330
+- **Verified offline** (2026-12-31): 5534 invariant test cases against the real production code (330
   invariants, 19 contexts), registry checks for catalogue, markers, kill list, closed gaps and rendered
-  contracts, and 50 of the 3991 required mutants, all killed: those of the code and the tests that the
-  last change touched, after 532 on the day before; the nightly run plays the whole list. 229 of the cases and 48 of
-  the mutants need a MySQL server on the same machine. On 4 cores the 5271 cases that need none took 16
+  contracts, and 205 of the 4010 required mutants, all killed: those of the code and the tests that the
+  last changes touched, after 532 on the day before; the nightly run plays the whole list. 229 of the cases and 48 of
+  the mutants need a MySQL server on the same machine. On 4 cores the 5305 cases that need none took 15
   minutes in three parts beside each other, with other checks beside them, and the 229 on MySQL 8 minutes
   the same way. One case does not pass in the container that this was measured in, with or without the
   change, and passes in CI: that git leaves no lock behind when it is stopped

@@ -155,3 +155,18 @@ Another model read both with a fresh context before their release; nothing of wh
   page, per FR-006: a tool's message without its call, arguments that were no JSON, a value that a schema refused and a page
   in place of a reply stood there in their own words, which Python shows on standard error by default. INV-SDK-05 restated;
   1 new test function of 6 cases; 6 required mutants (M-SDK05-18 to -23) [done 2026-12-31]
+
+These repairs were read in the same way before their release, and the next two tasks are what that found.
+
+- [X] T043 MEDIUM [US4] Finish a call wherever it stopped, per FR-005: a call whose claim got no reply was named to nobody any
+  more by Core, so `poll_and_execute_action` and `watch_run_events` never came back to it, and its Run waited until its end;
+  and where Core failed once (500), or refused the answer for the key (401) or for too many requests (429), the model was told
+  that the result had been refused, though the function had done its work. The SDK keeps the whole call now, with its answer
+  or without one, and goes on with it at the program's next try, unless the Run is over; every status of 5xx counts as no
+  confirmation. INV-SDK-04 restated; 2 new test functions and 3 extended; 5 required mutants (M-SDK04-19 to -23), 11
+  written anew [done 2026-12-31]
+- [X] T044 LOW [US5] No line of the log quotes a reply that does not fit its schema, per FR-006: 21 lines wrote an error as
+  it says itself, or with the place where it was raised, and the error of a value that does not fit quotes the value, a
+  message for one. `clients/base_client.py::loggable` says of it what stood where; the name of a new user went from an
+  ordinary line. INV-SDK-05 restated; 2 new test functions and 1 extended, one of which reads the code for a line that
+  does without the function; 8 required mutants (M-SDK05-24 to -31) [done 2026-12-31]
