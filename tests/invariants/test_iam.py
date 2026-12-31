@@ -74,7 +74,7 @@ def _authenticate(db, header):
 @pytest.mark.invariant("INV-IAM-02")
 @pytest.mark.parametrize(
     "scenario",
-    ["missing", "too_short", "unknown", "revoked", "expired", "erasure_pending"],
+    ["missing", "too_short", "unknown", "revoked", "off", "expired", "erasure_pending"],
 )
 def test_authentication_admits_only_active_unexpired_unquarantined_keys(
     db, make, scenario
@@ -91,6 +91,9 @@ def test_authentication_admits_only_active_unexpired_unquarantined_keys(
         header = plain[:8] + "Z" * (len(plain) - 8)
     elif scenario == "revoked":
         assert ApiKeyService(db).revoke_key(user.id, key.prefix) is True
+    elif scenario == "off":  # not expired: how a closed account leaves its keys
+        key.is_active = False
+        db.commit()
     elif scenario == "expired":
         key.expires_at = datetime.utcnow() - timedelta(seconds=1)
         db.commit()

@@ -507,16 +507,18 @@ def test_no_call_waits_for_a_slow_aws_while_its_session_still_works(
     server = awss_server(monkeypatch, aws, db, server_id)
     aws.roles[role("Second")] = owner.id
     aws.lasting = access.RENEWED_BEFORE - timedelta(seconds=5)  # each request needs the next
+    asked, ask = [], access._ASKING.submit
+    monkeypatch.setattr(access._ASKING, "submit", lambda *a: asked.append(a) or ask(*a))
 
     def becomes_slow():
         api(owner, "PUT", f"/{server_id}/aws-role", role_arn=role("Second"))
         monkeypatch.setattr(access, "MOMENT", 0.05)
         aws.answers.clear()
-        del server.signed[:], aws.asked[:]
+        del server.signed[:], asked[:]
 
     def answers():
         assert {taken for _, taken in server.signed} == {role("Reader")}
-        assert len(aws.sessions()) == 1  # for all the requests that need it
+        assert len(asked) == 1  # for all the requests that need it
         monkeypatch.setattr(access, "MOMENT", 30.0)
         aws.answers.set()
         del server.signed[:]
