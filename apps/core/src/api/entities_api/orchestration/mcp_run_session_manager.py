@@ -138,9 +138,9 @@ class _McpSessionActor:
                             progress_callback=invocation.progress_callback,
                         )
                     except Exception as exc:  # noqa: BLE001
-                        # The session is of no more use, and there is nobody to say goodbye to.
+                        # The session is of no more use: a call that comes now opens the next.
                         self._fault = exc
-                        self._task.cancel()
+                        self._leave()
                         return
                     # A cancellation is not caught, because it does not say whose it is. The MCP
                     # SDK ends the calls of a connection that broke in the same way, and says

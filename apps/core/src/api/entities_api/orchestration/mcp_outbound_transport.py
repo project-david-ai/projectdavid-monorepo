@@ -28,6 +28,8 @@ from src.api.entities_api.services.outbound_network_policy import (
 # together. A server that sends events has each of them bounded at 1 MiB by the HTTP library too.
 DEFAULT_MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 DEFAULT_MAX_TOOL_LIST_BYTES = 4 * 1024 * 1024
+#: How long a server may take to end a session (a DELETE). Some call may be waiting for it.
+GOODBYE_SECONDS = 5.0
 TOO_LARGE = "The MCP server sent more than the platform accepts"
 SESSION_ENDED = (
     "The MCP server no longer knows the session, and the next call opens a new one"
@@ -171,8 +173,14 @@ class McpOutboundTransport(httpx2.AsyncHTTPTransport):
             stream=request.stream,
             extensions={**request.extensions, "sni_hostname": host},
         )
+        goodbye = request.method == "DELETE"
         try:
-            response = await super().handle_async_request(pinned)
+            async with asyncio.timeout(GOODBYE_SECONDS if goodbye else None):
+                response = await super().handle_async_request(pinned)
+                if goodbye:
+                    # What the server says to it changes nothing, and is not read.
+                    await response.aclose()
+                    response.stream = httpx2.ByteStream(b"")
         except OutboundBoundReached:
             note(BOUND_TEXT)
             raise
