@@ -87,7 +87,7 @@ The log of the SDK is the program's that uses it. The SDK prints nothing, and no
 
 What an application installs with the SDK is what the SDK works with. Neither the SDK nor the shared package asks for a part of the server: its tables, the toolkit and the driver of its database, its hashing of passwords or its storage; and every module of the two loads where none of these is installed. What only the server needs stands in the server: each of its two applications says by its own code whether the owner of a key is an administrator.
 
-- Code: `packages/sdk/pyproject.toml`, `packages/common/pyproject.toml`, `apps/core/src/api/entities_api/utilities/check_admin_status.py::_is_admin`, `apps/core/src/api/entities_api/routers/tools_router.py::verify_admin_privileges`, `apps/core/src/api/training/dependencies.py::_is_admin`
+- Code: `packages/sdk/pyproject.toml`, `packages/common/pyproject.toml`, `apps/core/src/api/entities_api/utilities/check_admin_status.py::_is_admin`, `apps/core/src/api/entities_api/routers/tools_router.py::verify_admin_privileges`, `apps/core/src/api/training/utilities/check_admin_status.py::_is_admin`
 - Tests: `test_package_floors.py`: `test_each_application_of_the_server_says_itself_who_is_an_administrator`, `test_every_module_of_the_sdk_loads_without_the_servers_packages`, `test_nothing_that_only_the_server_needs_comes_with_the_sdk`, `test_the_web_tools_own_routes_are_an_administrators`
 - Closed gaps: GAP-265 (low)
 - Mutants: M-SDK06-01 to M-SDK06-07
@@ -161,7 +161,7 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SDK06-03 | INV-SDK-06 | `packages/common/src/projectdavid_common/utilities/tool_validator.py` | A module of the shared package needs the server's database again, and an application that uses it fails. | `test_every_module_of_the_sdk_loads_without_the_servers_packages` |
 | M-SDK06-04 | INV-SDK-06 | `packages/sdk/src/projectdavid/clients/threads_client.py` | A client of the SDK reads the server's tables, so that the SDK does not load without them. | `test_every_module_of_the_sdk_loads_without_the_servers_packages` |
 | M-SDK06-05 | INV-SDK-06 | `apps/core/src/api/entities_api/utilities/check_admin_status.py` | Everybody with a key is an administrator to the API. | `test_each_application_of_the_server_says_itself_who_is_an_administrator`, `test_the_web_tools_own_routes_are_an_administrators` |
-| M-SDK06-06 | INV-SDK-06 | `apps/core/src/api/training/dependencies.py` | Everybody with a key is an administrator to the training application. | `test_each_application_of_the_server_says_itself_who_is_an_administrator` |
+| M-SDK06-06 | INV-SDK-06 | `apps/core/src/api/training/utilities/check_admin_status.py` | Everybody with a key is an administrator to the training application. | `test_each_application_of_the_server_says_itself_who_is_an_administrator` |
 | M-SDK06-07 | INV-SDK-06 | `apps/core/src/api/entities_api/routers/tools_router.py` | Any key uses the platform's own way to the web, past the rules of a Run. | `test_the_web_tools_own_routes_are_an_administrators` |
 | M-SDK05-01 | INV-SDK-05 | `packages/common/src/projectdavid_common/utilities/logging_service.py` | Older releases of the SDK write every line to the program's standard error again. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |
 | M-SDK05-02 | INV-SDK-05 | `packages/common/src/projectdavid_common/utilities/logging_service.py` | Older releases of the SDK write their DEBUG lines wherever the program's log goes. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |

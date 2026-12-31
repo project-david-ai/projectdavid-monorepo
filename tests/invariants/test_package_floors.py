@@ -249,7 +249,7 @@ def test_every_module_of_the_sdk_loads_without_the_servers_packages(tmp_path):
     "module",
     [
         "src.api.entities_api.utilities.check_admin_status",
-        "src.api.training.dependencies",
+        "src.api.training.utilities.check_admin_status",
     ],
 )
 def test_each_application_of_the_server_says_itself_who_is_an_administrator(

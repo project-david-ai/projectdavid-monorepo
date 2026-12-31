@@ -1654,7 +1654,7 @@ The log of the SDK is the program's that uses it. The SDK prints nothing, and no
 
 What an application installs with the SDK is what the SDK works with. Neither the SDK nor the shared package asks for a part of the server: its tables, the toolkit and the driver of its database, its hashing of passwords or its storage; and every module of the two loads where none of these is installed. What only the server needs stands in the server: each of its two applications says by its own code whether the owner of a key is an administrator.
 
-- Code: `packages/sdk/pyproject.toml`, `packages/common/pyproject.toml`, `apps/core/src/api/entities_api/utilities/check_admin_status.py::_is_admin`, `apps/core/src/api/entities_api/routers/tools_router.py::verify_admin_privileges`, `apps/core/src/api/training/dependencies.py::_is_admin`
+- Code: `packages/sdk/pyproject.toml`, `packages/common/pyproject.toml`, `apps/core/src/api/entities_api/utilities/check_admin_status.py::_is_admin`, `apps/core/src/api/entities_api/routers/tools_router.py::verify_admin_privileges`, `apps/core/src/api/training/utilities/check_admin_status.py::_is_admin`
 - Tests: `test_package_floors.py`: `test_each_application_of_the_server_says_itself_who_is_an_administrator`, `test_every_module_of_the_sdk_loads_without_the_servers_packages`, `test_nothing_that_only_the_server_needs_comes_with_the_sdk`, `test_the_web_tools_own_routes_are_an_administrators`
 - Closed gaps: GAP-265 (low)
 - Mutants: M-SDK06-01 to M-SDK06-07

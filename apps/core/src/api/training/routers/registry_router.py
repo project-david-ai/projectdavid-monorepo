@@ -24,8 +24,9 @@ from pydantic import BaseModel as PydanticBaseModel
 from sqlalchemy.orm import Session
 
 from src.api.training.db.database import get_db
-from src.api.training.dependencies import _is_admin, get_current_user_id
+from src.api.training.dependencies import get_current_user_id
 from src.api.training.services.registry_service import RegistryService
+from src.api.training.utilities.check_admin_status import _is_admin
 
 router = APIRouter()
 

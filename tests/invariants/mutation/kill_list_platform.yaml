@@ -303,7 +303,7 @@ mutants:
 
   - id: M-SDK06-06
     invariant: INV-SDK-06
-    file: apps/core/src/api/training/dependencies.py
+    file: apps/core/src/api/training/utilities/check_admin_status.py
     edits:
       - find: "return bool(user and user.is_admin)"
         replace: "return bool(user)"

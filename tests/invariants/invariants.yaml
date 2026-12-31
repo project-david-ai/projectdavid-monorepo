@@ -2910,7 +2910,7 @@ invariants:
       - packages/common/pyproject.toml
       - apps/core/src/api/entities_api/utilities/check_admin_status.py::_is_admin
       - apps/core/src/api/entities_api/routers/tools_router.py::verify_admin_privileges
-      - apps/core/src/api/training/dependencies.py::_is_admin
+      - apps/core/src/api/training/utilities/check_admin_status.py::_is_admin
   # ------------------------------------------------------------------ sandbox
   - id: INV-SBX-01
     kind: aggregate
