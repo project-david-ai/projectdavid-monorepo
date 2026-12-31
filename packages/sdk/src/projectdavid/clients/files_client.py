@@ -97,7 +97,9 @@ class FileClient(BaseAPIClient):
                 return validated_response
 
         except ValidationError as e:
-            logging_utility.error("Response validation error: %s", e.json())
+            logging_utility.error(
+                "Response validation error: %s", e.json(include_input=False)
+            )
             # Adapt error message if needed
             raise ValueError(f"Response validation error: {e}")
         except httpx.HTTPStatusError as e:
@@ -171,7 +173,9 @@ class FileClient(BaseAPIClient):
             return validated_response
 
         except ValidationError as e:
-            logging_utility.error("Response validation error: %s", e.json())
+            logging_utility.error(
+                "Response validation error: %s", e.json(include_input=False)
+            )
             raise ValueError(f"Response validation error: {e}")
         except httpx.HTTPStatusError as e:
             logging_utility.error(
@@ -214,7 +218,9 @@ class FileClient(BaseAPIClient):
             return validated_response
 
         except ValidationError as e:
-            logging_utility.error("Response validation error: %s", e.json())
+            logging_utility.error(
+                "Response validation error: %s", e.json(include_input=False)
+            )
             raise ValueError(f"Response validation error: {e}")
         except httpx.HTTPStatusError as e:
             # Handle 404 specifically

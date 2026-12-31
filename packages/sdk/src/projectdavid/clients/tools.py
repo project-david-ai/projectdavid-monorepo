@@ -45,7 +45,11 @@ class ToolsClient(BaseAPIClient):
             return response.json()
         except (httpx.DecodingError, ValueError) as e:
             # Catching both covers almost all JSON parsing failures
-            LOG.error("Failed to decode JSON response: %s", response.text)
+            LOG.error(
+                "HTTP %d with %d characters that are no JSON",
+                response.status_code,
+                len(response.text),
+            )
             raise ToolsClientError(f"Invalid JSON response from API: {e}")
         except Exception as e:
             # Catching any other unexpected error to ensure we never "fall through"

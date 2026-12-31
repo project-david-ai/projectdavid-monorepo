@@ -203,7 +203,7 @@ class MessagesClient(BaseAPIClient):
             return ent_validator.MessageRead(**created_message)
 
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}")
         except httpx.HTTPStatusError as e:
             logging_utility.error(
@@ -225,7 +225,7 @@ class MessagesClient(BaseAPIClient):
             logging_utility.info("Message retrieved successfully")
             return ent_validator.MessageRead(**message)
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}")
         except httpx.HTTPStatusError as e:
             logging_utility.error(
@@ -251,7 +251,7 @@ class MessagesClient(BaseAPIClient):
             logging_utility.info("Message updated successfully")
             return ent_validator.MessageRead(**updated_message)
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}")
         except httpx.HTTPStatusError as e:
             logging_utility.error(
@@ -293,7 +293,7 @@ class MessagesClient(BaseAPIClient):
             return envelope
 
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}") from e
         except httpx.HTTPStatusError as e:
             logging_utility.error("HTTP error while listing messages: %s", str(e))
@@ -316,10 +316,9 @@ class MessagesClient(BaseAPIClient):
             for msg in formatted_messages:
                 if msg.get("role") == "tool":
                     if "tool_call_id" not in msg or "content" not in msg:
-                        logging_utility.warning(
-                            "Malformed tool message detected: %s", msg
+                        raise ValueError(
+                            f"Malformed tool message: it has only {sorted(msg)}"
                         )
-                        raise ValueError(f"Malformed tool message: {msg}")
             if formatted_messages and formatted_messages[0].get("role") == "system":
                 formatted_messages[0]["content"] = system_message
                 logging_utility.debug(
@@ -493,7 +492,7 @@ class MessagesClient(BaseAPIClient):
             return created_message
 
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}")
         except httpx.HTTPStatusError as e:
             logging_utility.error(

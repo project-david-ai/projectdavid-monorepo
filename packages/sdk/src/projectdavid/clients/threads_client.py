@@ -30,7 +30,7 @@ class ThreadsClient(BaseAPIClient):
             created_user = response.json()
             return validator.UserRead(**created_user)
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}")
         except httpx.HTTPStatusError as e:
             logging_utility.error("HTTP error occurred while creating user: %s", str(e))
@@ -83,7 +83,9 @@ class ThreadsClient(BaseAPIClient):
             return validator.ThreadRead.model_validate(resp.json())
 
         except ValidationError as ve:
-            logging_utility.error("ThreadCreate validation failed: %s", ve.json())
+            logging_utility.error(
+                "ThreadCreate validation failed: %s", ve.json(include_input=False)
+            )
             raise ValueError(f"Validation error when creating thread: {ve}") from ve
 
         except httpx.HTTPStatusError as he:
@@ -106,7 +108,7 @@ class ThreadsClient(BaseAPIClient):
             thread = response.json()
             return validator.ThreadRead(**thread)
         except ValidationError as e:
-            logging_utility.error("Validation error: %s", e.json())
+            logging_utility.error("Validation error: %s", e.json(include_input=False))
             raise ValueError(f"Validation error: {e}")
         except httpx.HTTPStatusError as e:
             logging_utility.error("HTTP error retrieving thread: %s", str(e))

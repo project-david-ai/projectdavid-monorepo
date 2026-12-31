@@ -46,7 +46,11 @@ class ComputerClient(BaseAPIClient):
         try:
             return response.json()
         except httpx.DecodingError:
-            logging_utility.error("Failed to decode JSON response: %s", response.text)
+            logging_utility.error(
+                "HTTP %d with %d characters that are no JSON",
+                response.status_code,
+                len(response.text),
+            )
             raise ComputerClientError("Invalid JSON response from API.")
 
     def _request_with_retries(self, method: str, url: str, **kwargs) -> httpx.Response:

@@ -64,7 +64,8 @@ class UsersClient(BaseAPIClient):
             )
         except ValidationError as e:
             logging_utility.error(
-                "Validation error for user creation input: %s", e.json()
+                "Validation error for user creation input: %s",
+                e.json(include_input=False),
             )
             raise ValueError(f"Invalid user data provided: {e}") from e
 
@@ -138,7 +139,7 @@ class UsersClient(BaseAPIClient):
             raise
         except ValidationError as e:
             logging_utility.error(
-                f"Server response validation error for retrieved user {user_id}: {e.json()}"
+                f"Server response validation error for retrieved user {user_id}: {e.json(include_input=False)}"
             )
             raise ValueError(f"Invalid user data received from server: {e}") from e
         except Exception as e:
@@ -197,7 +198,8 @@ class UsersClient(BaseAPIClient):
 
         except ValidationError as e:
             logging_utility.error(
-                "Validation error for user update input: %s", e.json()
+                "Validation error for user update input: %s",
+                e.json(include_input=False),
             )
             raise ValueError(
                 f"Invalid update data provided for user {user_id}: {e}"
@@ -243,7 +245,7 @@ class UsersClient(BaseAPIClient):
         except ValidationError as e:
 
             logging_utility.error(
-                f"Server response validation error for deleted user {user_id}: {e.json()}"
+                f"Server response validation error for deleted user {user_id}: {e.json(include_input=False)}"
             )
 
             raise ValueError(
@@ -296,7 +298,7 @@ class UsersClient(BaseAPIClient):
 
         except ValidationError as e:
             logging_utility.error(
-                f"Server response validation error for deleted user {user_id}: {e.json()}"
+                f"Server response validation error for deleted user {user_id}: {e.json(include_input=False)}"
             )
             raise ValueError(
                 f"Invalid delete confirmation received from server: {e}"
@@ -328,7 +330,7 @@ class UsersClient(BaseAPIClient):
             if not isinstance(assistants_json, list):
                 logging_utility.error(
                     "API response for user assistants is not a list: %s",
-                    assistants_json,
+                    type(assistants_json).__name__,
                 )
                 raise ValueError(
                     "Invalid response format received from server: expected a list."
@@ -365,7 +367,7 @@ class UsersClient(BaseAPIClient):
 
         except ValidationError as e:
             logging_utility.error(
-                f"Server response validation error for user assistants {user_id}: {e.json()}"
+                f"Server response validation error for user assistants {user_id}: {e.json(include_input=False)}"
             )
             raise ValueError(f"Invalid assistant data received from server: {e}") from e
 

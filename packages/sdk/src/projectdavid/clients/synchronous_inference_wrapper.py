@@ -559,7 +559,10 @@ class SynchronousInferenceStream:
                     if match:
                         raw_args = json.loads(match.group(1))
                 except Exception:
-                    LOG.warning(f"[SDK] Stage 1 Healing failed for args: {raw_args}")
+                    LOG.warning(
+                        "[SDK] The arguments of call %s are no JSON",
+                        chunk.get("action_id"),
+                    )
 
             return ToolCallRequestEvent(
                 run_id=str(self.run_id or ""),
