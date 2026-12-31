@@ -96,6 +96,8 @@ CODE_FILES = (
     "tools/ci/floors.py",
     "tools/ci/packages.json",
     "tools/ci/registry.py",
+    # what a deployment leaves on its host: how long its logs last (INV-ARC-15)
+    "tools/deploy/core-production.py",
     "packages/common/pyproject.toml",
     "packages/orm/pyproject.toml",
     # the other copy of the platform stack: its ingestion worker reads the uploads (INV-KNW-18)

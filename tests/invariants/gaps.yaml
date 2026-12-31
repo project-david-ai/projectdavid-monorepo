@@ -6136,6 +6136,148 @@ gaps:
     regression_tests:
       - test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer
       - test_sdk.py::test_an_answer_handed_in_by_the_program_itself_is_its_calls
+  - id: GAP-260
+    severity: medium
+    status: closed
+    title: A deleted conversation left its content in the records of its Runs
+    invariants: [INV-RUN-24]
+    observed:
+      - apps/core/src/api/entities_api/services/threads_service.py::delete_thread
+      - apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py
+    impact: >-
+      The deletion of a thread took its messages, its workspace and its copy in Redis. Its Runs kept
+      the instructions and the metadata that the owner had given them and the definitions of their
+      tools, and their Actions kept what each tool was asked and what it answered: pages, files,
+      results of the client's own functions. The Runs of research workers and explorers kept the same,
+      and where an engine had been killed the worker's whole thread stayed. The owner was told that
+      the conversation was deleted, and `GET /v1/runs/{run_id}` still answered with parts of it.
+    remediation: >-
+      Empty the Runs of a conversation when it is deleted, and those that were still at work later.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-31: the deletion of a thread empties its Runs that have ended and those that
+      worked for them; an hourly pass finds the others, and those of the time before. What a Run was
+      stays: ids, model, status, times, counts and the names of the tools. An open evidence hold keeps
+      all of it.
+    regression_tests:
+      - test_evidence_retention.py::test_a_deleted_conversation_leaves_its_runs_without_its_content
+      - test_evidence_retention.py::test_a_workers_run_keeps_its_content_while_the_conversation_is_there
+      - test_evidence_retention.py::test_the_thread_that_a_killed_worker_left_goes_with_the_conversation
+      - test_evidence_retention.py::test_the_hourly_pass_empties_what_was_still_at_work
+      - test_evidence_retention.py::test_a_run_that_never_told_its_end_is_emptied_a_day_after_its_last_sign
+      - test_evidence_retention.py::test_a_hold_keeps_what_a_deleted_conversation_left
+  - id: GAP-261
+    severity: medium
+    status: closed
+    title: No evidence ever went, and nobody could hold any
+    invariants: [INV-LED-09]
+    observed:
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event
+      - apps/core/src/api/entities_api/services/execution_ledger_service.py::create_retention_hold
+      - apps/core/src/api/entities_api/services/execution_ledger_integrity.py::build_anchor_sink
+    impact: >-
+      Every event of the ledger carried the date from which it may go, at most a year after it was made,
+      and no program looked at it. Ledgers and the Runs of deleted conversations stayed until their account
+      was erased, and audit records for good. Evidence holds, which should keep what an investigation
+      needs, had a table and no way to place or release one. And the anchors, which prove that nobody
+      changed a ledger, stood by default in the container's log, which goes with the container: long
+      before the evidence that they prove.
+    remediation: >-
+      Delete what is older than the period, a ledger as a whole; give operators a command for holds; keep
+      the anchors as long as the evidence.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-31: an hourly program deletes ledgers, Runs whose conversation is gone, audit
+      records and months of anchors that are older than 365 days, and says beforehand what would go; a
+      command places, lists and releases holds, which it honours; the platform's compose file keeps the
+      anchors in a volume, a file a month, and the verifier tells an epoch that went after its period
+      from one that went before.
+    regression_tests:
+      - test_evidence_retention.py::test_a_ledger_goes_as_a_whole_once_all_of_it_is_older_than_a_year
+      - test_evidence_retention.py::test_what_one_part_of_a_ledger_still_needs_keeps_all_of_it
+      - test_evidence_retention.py::test_a_ledger_goes_after_its_hold_is_released
+      - test_evidence_retention.py::test_a_run_goes_a_year_after_it_once_its_conversation_is_gone
+      - test_evidence_retention.py::test_audit_records_go_by_their_own_date
+      - test_evidence_retention.py::test_the_anchors_go_after_the_ledgers_that_they_prove
+      - test_evidence_retention.py::test_an_operator_holds_a_run_and_lets_it_go
+      - test_evidence_retention.py::test_the_evidence_purge_starts_with_the_api_and_outlives_a_failed_pass
+  - id: GAP-262
+    severity: medium
+    status: closed
+    title: A restored backup brought back what had been deleted, and nothing said what that was
+    invariants: [INV-ARC-14]
+    observed:
+      - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
+      - apps/core/src/api/entities_api/services/threads_service.py::delete_thread
+    impact: >-
+      The record that an account was erased stands in the database that the erasure changed, and of any
+      other deletion there was none. A database that is restored from a backup therefore holds again every
+      account, conversation, file and note that was deleted since the backup was made, with keys that work,
+      and the receipts that would have said so are gone with the rest.
+    remediation: >-
+      Note each deletion outside the database, without content, and repeat the notes after a restore.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-31: each deletion through the API, by an agent for its user and of an account is noted
+      in the file storage before it is answered, for as long as backups are kept; one command repeats those
+      since the backup, accounts first, through the same routes and as the account that asked, and says what
+      still waits. The operator guide says in which order to restore.
+    regression_tests:
+      - test_deletion_journal.py::test_a_deletion_is_noted_before_it_is_answered_without_its_account_or_content
+      - test_deletion_journal.py::test_after_a_restore_what_was_deleted_since_the_backup_goes_again_and_nothing_else
+      - test_deletion_journal.py::test_an_erased_account_is_erased_again_after_a_restore
+      - test_deletion_journal.py::test_what_an_agent_forgets_for_its_user_is_noted_like_the_owners_own_deletion
+      - test_deletion_journal.py::test_an_entry_goes_when_no_kept_backup_needs_it
+  - id: GAP-263
+    severity: medium
+    status: closed
+    title: Nothing stopped the access of one account but its erasure
+    invariants: [INV-IAM-18]
+    observed:
+      - apps/core/src/api/entities_api/routers/admin_router.py
+      - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
+    impact: >-
+      An account that is misused, or whose key has leaked, has to be stopped at once and may have to be
+      given back. An administrator could revoke its keys one after the other, while new ones could be made
+      and its Runs went on spending, or erase it, which deletes everything. No route gave a revoked key
+      back, so a suspension that ended well cost the owner every key, and nothing told the keys that the
+      suspension had turned off from those that the owner had revoked before.
+    remediation: >-
+      Close the access of an account in one call, answer what was turned off, and open it with that list.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-31: an administrator closes the access of an account, which turns off the keys that
+      its owner holds and cancels its Runs, and opens it with the keys that closing had named. Nothing that
+      the account owns changes. An administrator's account and one under erasure are refused.
+    regression_tests:
+      - test_iam.py::test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back
+      - test_iam.py::test_only_an_administrator_closes_and_opens_and_never_an_administrators_account
+      - test_iam.py::test_an_account_that_is_deleted_or_unknown_is_told_from_one_that_exists
+  - id: GAP-264
+    severity: medium
+    status: closed
+    title: Logs and traces had no end
+    invariants: [INV-ARC-15]
+    observed:
+      - tools/deploy/core-production.py::deploy
+      - packages/platform/docker-compose.yml
+    impact: >-
+      On a host that the release workflow deploys to, a container's log was limited by its size alone, so
+      on a quiet service it went back to the container's start; the journal kept what the disk had room
+      for, and the system's rotated files stood for five weeks. The tracing service of the shipped stack
+      kept every trace in its memory for as long as it ran. A line of a log or a trace names accounts, Runs
+      and addresses.
+    remediation: >-
+      Let the deployment limit the logs of its host by their age, and the shipped stacks their traces.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-31: the deployment puts the three limits in place after a release that is live, and the
+      tracing service of every shipped stack keeps a trace for three days, also in a stack that was
+      installed before.
+    regression_tests:
+      - test_log_retention.py::test_a_deployed_host_lets_go_of_a_log_after_thirty_days
+      - test_log_retention.py::test_every_deployment_that_is_live_looks_at_the_limits
+      - test_log_retention.py::test_every_shipped_stack_forgets_a_trace_after_three_days
   - id: GAP-270
     severity: high
     status: closed

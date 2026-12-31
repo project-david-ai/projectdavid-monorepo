@@ -40,7 +40,7 @@ contexts:
     spec: specs/005-run-execution
   ledger:
     name: Execution ledger
-    aggregates: [ExecutionEpoch, ExecutionActor, ExecutionEvent, RunDelegation]
+    aggregates: [ExecutionEpoch, ExecutionActor, ExecutionEvent, RunDelegation, EvidenceRetentionHold]
     spec: specs/006-execution-ledger
   accounting:
     name: Inference accounting and credentials
@@ -1087,7 +1087,8 @@ invariants:
       their research trees has ended some time ago, also where the Run ended away from its engine,
       and unless an evidence retention hold names the tree or the owner used the thread. A
       temporary actor is retired in the ledger before its Assistant goes. The Runs, their Actions
-      and the ledger stay: what the Runs hold goes with the conversation (INV-RUN-24).
+      and the ledger stay: what the Runs hold goes with the conversation (INV-RUN-24), and the
+      ledger after a year (INV-LED-09).
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/research_cleanup.py::remove_research_leftovers
@@ -1168,10 +1169,10 @@ invariants:
       what each tool was asked and what it answered. What stays is that the Run took place: ids,
       model, status, times, counts and the names of the tools that were called. A Run that is still
       at work is emptied once it has ended, or a day after its last sign of life, by an hourly pass
-      that finds the Runs of every conversation that is gone, however it went. The thread of an
-      explorer that a killed engine left behind goes too. A worker's Run keeps what it holds while the
-      conversation that it worked for is there, and an open evidence hold keeps all of it. The Run's
-      metadata says when it was emptied, and no client writes that.
+      that finds the Runs of every conversation that is gone, however it went. The thread of a
+      worker or an explorer that a killed engine left behind goes too. Their Runs keep what they
+      hold while the conversation that they worked for is there, and an open evidence hold keeps
+      all of it. The Run's metadata says when it was emptied, and no client writes that.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/conversation_cleanup.py::forget_conversation
@@ -1179,7 +1180,7 @@ invariants:
       - apps/core/src/api/entities_api/services/conversation_cleanup.py::_forget
       - apps/core/src/api/entities_api/services/conversation_cleanup.py::_empty
       - apps/core/src/api/entities_api/services/threads_service.py::delete_thread
-      - apps/core/src/api/entities_api/services/run_metadata_policy.py::ENGINE_OWNED_RUN_METADATA
+      - apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_engine_owned_metadata
       - apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_deleted_conversations
   - id: INV-LED-01
     kind: aggregate
@@ -1222,8 +1223,9 @@ invariants:
     rule: >-
       Events of an epoch form a hash chain: each record digest covers the event and its
       predecessor's digest, so any alteration is detectable against a trusted anchor. The
-      product publishes the head of every active chain outside the database and ships a
-      verifier that recomputes a chain and compares it with the anchors it collected.
+      product publishes the head of every active chain outside the database, in a stack that the
+      repository ships into a volume that outlives the container, and ships a verifier that
+      recomputes a chain and compares it with the anchors it collected.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event
@@ -1233,13 +1235,16 @@ invariants:
       - apps/core/src/api/entities_api/daemons/anchor_execution_ledger.py
       - apps/core/src/api/entities_api/daemons/verify_execution_ledger.py
       - apps/core/docker/api/supervisord.conf
+      - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/runtime_reconcile.py::reconcile_compose
   - id: INV-LED-06
     kind: aggregate
     context: ledger
     aggregate: ExecutionEvent
     rule: >-
       Events carry only allow-listed scalar details and opaque evidence references (no URLs or
-      signed tokens), normalised and retained by evidence class.
+      signed tokens), normalised, and the date from which their evidence class lets them go
+      (INV-LED-09).
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/execution_ledger_service.py::append_event
@@ -1268,12 +1273,13 @@ invariants:
     rule: >-
       Evidence goes a year after it was made, unless somebody holds it. The ledger of a root Run
       goes as a whole with that of everything it delegated, once nothing in it is younger than the
-      period; a Run whose conversation is gone goes with its Actions once the ledger has let go of
-      it; an audit record goes by its own date; the anchors kept a file a month go after the ledgers
-      that they could still prove. Age decides, never a status, and one that cannot go stops no
-      other. An open hold on a Run keeps all of that for the Run and everything it delegated, until
-      a person releases it. The verifier counts an epoch that is gone as expired only where its last
-      anchor is older than the period.
+      period, and after the threads and the Assistants that only it can find. A Run whose
+      conversation is gone goes with its Actions once the ledger has let go of it, a worker's before
+      the one that it worked for; an audit record goes by its own date; the anchors kept a file a
+      month go after the ledgers that they could still prove. Age decides, never a status, and one
+      that cannot go stops no other. An open hold on a Run keeps all of that for the Run and
+      everything it delegated, until a person releases it. The verifier counts an epoch that is gone
+      as expired only where its last anchor is older than the period.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/evidence_retention.py::expire_evidence
@@ -6515,3 +6521,19 @@ invariants:
       - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
       - apps/core/src/api/entities_api/services/agent_memory.py::delete_note
       - apps/core/src/api/entities_api/daemons/purge_expired_evidence.py::run_cycle
+  - id: INV-ARC-15
+    kind: architecture
+    context: platform
+    rule: >-
+      A log lasts 30 days and a trace three. A host that the release workflow deploys to keeps no
+      line for longer: what a container writes is rotated every week and goes with the third file
+      after it, the journal keeps 30 days, and a rotated file of the system goes once its first line
+      could be that old. The deployment itself sets these limits after each release that is live,
+      leaves alone one that is there, and says which one it could not set, which fails no release.
+      The tracing service of every stack that the repository ships forgets a trace after three days.
+    status: enforced
+    code:
+      - tools/deploy/core-production.py::limit_logs
+      - tools/deploy/core-production.py::deploy
+      - packages/platform/docker-compose.yml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py

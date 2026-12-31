@@ -1,9 +1,10 @@
 # Required mutation kill list: what is kept of a Run and for how long. The evidence of Runs and accounts
 # goes a year after it was made unless somebody holds it (spec 006, INV-LED-09), and what a conversation
 # put into the records of its Runs goes with the conversation (spec 005, INV-RUN-24). What was deleted stays
-# deleted when a backup is restored (spec 001, INV-ARC-14), and an administrator closes and opens an account
-# without touching what it owns (spec 002, INV-IAM-18). What only a MySQL server shows of the first is in
-# kill_list_mysql.yaml. Same schema as kill_list.yaml, whose header describes it.
+# deleted when a backup is restored (spec 001, INV-ARC-14), an administrator closes and opens an account
+# without touching what it owns (spec 002, INV-IAM-18), a log lasts 30 days and a trace three (spec 001,
+# INV-ARC-15), and what proves the evidence is kept as long as it is (spec 006, INV-LED-05). What only a
+# MySQL server shows of the first is in kill_list_mysql.yaml. Same schema as kill_list.yaml, whose header describes it.
 version: 1
 mutants:
   # ---------------------------------------------------------------- INV-LED-09
@@ -959,5 +960,114 @@ mutants:
         replace: "            unfinished = [run.id for run in runs if not wanted(run)]\n"
     tests:
       - "test_iam.py::test_closing_an_account_turns_off_its_keys_and_work_and_opening_gives_them_back"
-      - "test_coding_capabilities.py::test_an_accounts_quarantine_cancels_its_coding_runs_that_have_not_ended"
     rationale: "The Runs that were to stop go on, and the others are cancelled."
+
+  # ---------------------------------------------------------------- INV-ARC-15
+  - id: M-ARC15-01
+    invariant: INV-ARC-15
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    rotate 3\n"
+        replace: "    rotate 12\n"
+    tests: ["test_log_retention.py::test_a_deployed_host_lets_go_of_a_log_after_thirty_days"]
+    rationale: "A container's log is kept for three months."
+
+  - id: M-ARC15-02
+    invariant: INV-ARC-15
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "MaxRetentionSec=30day\n"
+        replace: ""
+    tests: ["test_log_retention.py::test_a_deployed_host_lets_go_of_a_log_after_thirty_days"]
+    rationale: "The journal keeps what the disk has room for."
+
+  - id: M-ARC15-03
+    invariant: INV-ARC-15
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "MaxFileSec=1day\n"
+        replace: ""
+    tests: ["test_log_retention.py::test_a_deployed_host_lets_go_of_a_log_after_thirty_days"]
+    rationale: "A file of the journal spans a month, and goes as a whole."
+
+  - id: M-ARC15-04
+    invariant: INV-ARC-15
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "-mtime +22"
+        replace: "-mtime +30"
+    tests: ["test_log_retention.py::test_a_deployed_host_lets_go_of_a_log_after_thirty_days"]
+    rationale: "The first line of a rotated file is five weeks old before the file goes."
+
+  - id: M-ARC15-05
+    invariant: INV-ARC-15
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    print(f'Core {version} deployed; readiness passed', flush=True)\n    limit_logs()\n"
+        replace: "    print(f'Core {version} deployed; readiness passed', flush=True)\n"
+    tests: ["test_log_retention.py::test_every_deployment_that_is_live_looks_at_the_limits"]
+    rationale: "No deployment sets a limit."
+
+  - id: M-ARC15-06
+    invariant: INV-ARC-15
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "                    path.unlink()  # one bad file spoils every rotation of the host\n"
+        replace: ""
+    tests: ["test_log_retention.py::test_a_limit_is_set_once_and_fails_no_release"]
+    rationale: "A file that logrotate cannot read stays and stops every rotation of the host."
+
+  - id: M-ARC15-07
+    invariant: INV-ARC-15
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "        print(f'The limits of the logs are not all in place: {error}', flush=True)\n"
+        replace: "        raise\n"
+    tests: ["test_log_retention.py::test_a_limit_is_set_once_and_fails_no_release"]
+    rationale: "A limit that cannot be set fails a release that is live."
+
+  - id: M-ARC15-08
+    invariant: INV-ARC-15
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "      - BADGER_SPAN_STORE_TTL=72h\n"
+        replace: ""
+    tests: ["test_log_retention.py::test_every_shipped_stack_forgets_a_trace_after_three_days"]
+    rationale: "The stack that the platform package starts keeps its traces."
+
+  - id: M-ARC15-09
+    invariant: INV-ARC-15
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - SPAN_STORAGE_TYPE=badger\n"
+        replace: ""
+    tests: ["test_log_retention.py::test_every_shipped_stack_forgets_a_trace_after_three_days"]
+    rationale: "The stack that Core's generator writes keeps every trace in memory."
+
+  # ---------------------------------------------------------------- INV-LED-05
+  - id: M-LED-75
+    invariant: INV-LED-05
+    file: packages/platform/docker-compose.yml
+    edits:
+      - find: "${LEDGER_ANCHOR_SINK:-dir:/app/ledger_anchors}"
+        replace: "${LEDGER_ANCHOR_SINK:-log}"
+    tests: ["test_log_retention.py::test_every_shipped_stack_keeps_the_ledgers_anchors_in_a_volume"]
+    rationale: "The anchors stand in the container's log, which goes with the container."
+
+  - id: M-LED-76
+    invariant: INV-LED-05
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "      - ledger_anchors:/app/ledger_anchors\n"
+        replace: ""
+    tests: ["test_log_retention.py::test_every_shipped_stack_keeps_the_ledgers_anchors_in_a_volume"]
+    rationale: "The anchors stand in the container itself."
+
+  - id: M-LED-77
+    invariant: INV-LED-05
+    file: packages/platform/projectdavid_platform/runtime_reconcile.py
+    edits:
+      - find: "    _mount_new_volumes(desired, current, additions)\n"
+        replace: ""
+    tests: ["test_log_retention.py::test_a_stack_that_was_there_before_gets_the_volume_too"]
+    rationale: "A stack that was there before is told to keep the anchors where nothing keeps them."

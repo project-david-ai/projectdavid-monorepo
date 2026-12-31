@@ -766,7 +766,7 @@ def test_a_directory_keeps_a_file_a_month_and_drops_whole_months(tmp_path):
     assert left == ["ledger-anchors-2027-02.log", "ledger-anchors.log"]
 
 
-@pytest.mark.invariant("INV-LED-05")
+@pytest.mark.invariant("INV-LED-05", "INV-LED-09")
 def test_the_verify_command_reports_what_it_finds_and_exits_accordingly(
     db, make, lineage, ledger, session_factory, tmp_path
 ):
