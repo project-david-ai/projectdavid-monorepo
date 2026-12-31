@@ -148,6 +148,7 @@ OUTBOUND_CLIENTS = {
     "orchestration/mixins/web_search_mixin.py": "stack",
     "services/sandbox_drain.py": "stack",
     "daemons/reconcile_sandbox_billing.py": "stack",  # the sandbox's list of billed sessions
+    "daemons/replay_deletions.py": "stack",  # Core's own routes, inside the process
     "services/coding_tool.py": "stack",
     "services/coding_workspaces.py": "stack",
     "services/ingestion/query_client.py": "stack",

@@ -3594,7 +3594,7 @@ invariants:
       The engine's bookkeeping in a Run's metadata belongs to the engine. The keys it keeps its own
       facts in (the owner a delegation acts for, the scratchpad shared with the parent, the place in
       a delegation tree, the delegated model, the Run and the call that an explorer of a coding
-      Run reads for) cannot be written by a client: creating a Run,
+      Run reads for, when its conversation was deleted) cannot be written by a client: creating a Run,
       replacing its metadata and patching its fields each refuse a Run that names one (422, naming
       the key) and change nothing. Nor can a client clear them: a patch merges an object into the
       metadata and refuses anything else in its place, a null too. The engine writes them through
