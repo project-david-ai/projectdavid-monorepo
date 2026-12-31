@@ -155,3 +155,57 @@ mutants:
         replace: ""
     tests: ["test_sdk.py::test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked[verbose]"]
     rationale: "Nothing writes the lines that --verbose asks for."
+
+  - id: M-SDK05-18
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/messages_client.py
+    edits:
+      - find: "it has only {sorted(msg)}"
+        replace: "it is {msg}"
+    tests: ["test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value[a message without its call]"]
+    rationale: "A tool's answer without its call stands in the log, word for word."
+
+  - id: M-SDK05-19
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py
+    edits:
+      - find: "                        \"[SDK] The arguments of call %s are no JSON\",\n                        chunk.get(\"action_id\"),\n"
+        replace: "                        \"[SDK] The arguments of call %s are no JSON\",\n                        chunk,\n"
+    tests: ["test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value[arguments that are no JSON]"]
+    rationale: "What a model wrote as the arguments of a call stands in the log."
+
+  - id: M-SDK05-20
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/messages_client.py
+    edits:
+      - find: "            return ent_validator.MessageRead(**created_message)\n\n        except ValidationError as e:\n            logging_utility.error(\"Validation error: %s\", e.json(include_input=False))\n"
+        replace: "            return ent_validator.MessageRead(**created_message)\n\n        except ValidationError as e:\n            logging_utility.error(\"Validation error: %s\", e.json())\n"
+    tests: ["test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value[a message with a wrong part]"]
+    rationale: "The part of a message that the SDK refuses stands in the log."
+
+  - id: M-SDK05-21
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/actions_client.py
+    edits:
+      - find: "                \"[UpdateAction] Not an update of action %s: %s\",\n                action_id,\n                e.json(include_input=False),\n"
+        replace: "                \"[UpdateAction] Not an update of action %s: %s\",\n                action_id,\n                e.json(),\n"
+    tests: ["test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value[a result that is text]"]
+    rationale: "The result of a function stands in the log because it is no dictionary."
+
+  - id: M-SDK05-22
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/actions_client.py
+    edits:
+      - find: "                \"[CreateAction] Not an action of run %s: %s\",\n                run_id,\n                e.json(include_input=False),\n"
+        replace: "                \"[CreateAction] Not an action of run %s: %s\",\n                run_id,\n                e.json(),\n"
+    tests: ["test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value[arguments that are text]"]
+    rationale: "The arguments of a call stand in the log because they are no dictionary."
+
+  - id: M-SDK05-23
+    invariant: INV-SDK-05
+    file: packages/sdk/src/projectdavid/clients/tools.py
+    edits:
+      - find: "                \"HTTP %d with %d characters that are no JSON\",\n                response.status_code,\n                len(response.text),\n"
+        replace: "                \"HTTP %d with characters that are no JSON: %s\",\n                response.status_code,\n                response.text,\n"
+    tests: ["test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value[a page in place of JSON]"]
+    rationale: "A page that comes in place of a reply stands in the log."

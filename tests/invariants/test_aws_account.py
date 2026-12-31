@@ -7,13 +7,12 @@ role and with which external ID, and the signature of every request. Nothing lea
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import fnmatch
 import importlib
 import logging
 import re
+import threading
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 from urllib.parse import parse_qsl
 
 import httpx2
@@ -42,7 +41,9 @@ from src.api.entities_api.services.mcp_registration_service import (
 from invariant_support import principal
 from test_tooling import (  # noqa: F401 - dns is a fixture, used by its name
     _call_tool,
+    _executor,
     _mcp_server,
+    _remote_call,
     dns,
 )
 
@@ -64,6 +65,7 @@ class Aws:
         self.roles: dict = {}  # the external ID, or its pattern, that each trust policy asks for
         self.lasting = timedelta(minutes=15)
         self.failure = None
+        self.threads: set = set()  # that asked for a role
         self.asked: list = []
         self.given: dict = {}  # by access key: the secret, the token and the role
 
@@ -81,6 +83,7 @@ class Aws:
         if Action == "GetCallerIdentity":
             return 200, self._result(Action, f"<Arn>{self.core_runs_as}</Arn>")
         assert Action == "AssumeRole"
+        self.threads.add(threading.current_thread().name.partition("_")[0])
         if not fnmatch.fnmatchcase(ExternalId, self.roles.get(RoleArn, "nobody's")):
             return self._refusal("AccessDenied")
         key = f"ASIA{len(self.given):016d}"
@@ -215,6 +218,7 @@ def test_a_role_is_kept_only_when_it_is_kept_for_its_owner(api, aws, db, make):
         role("Theirs"): other.id,  # of somebody else on this deployment
         role("Anybodys"): "*",  # its trust policy asks for no external ID
         role("Everybodys"): "user_*",
+        role("Shaped"): "user_" + "?" * len(owner.id.removeprefix("user_")),
         role("Loose"): f"{owner.id}*",
     }
     for arn, code in (
@@ -222,6 +226,7 @@ def test_a_role_is_kept_only_when_it_is_kept_for_its_owner(api, aws, db, make):
         (role("Gone"), "refused"),
         (role("Anybodys"), "open"),
         (role("Everybodys"), "open"),
+        (role("Shaped"), "open"),
         (role("Loose"), "open"),
         (f"arn:aws:iam::{OWNERS_ACCOUNT}:user/ann", "not_a_role"),
         ("arn:aws:iam::2222:role/Mine", "not_a_role"),
@@ -239,9 +244,9 @@ def test_a_role_is_kept_only_when_it_is_kept_for_its_owner(api, aws, db, make):
     assert answer.json()["role_arn"] == role("path/Mine")
     (kept,) = credentials(db)
     assert kept.owner_id == owner.id and OWNERS_ACCOUNT not in kept.encrypted_payload
-    # The last role was first asked for as somebody else, whose id AWS has to refuse.
-    first, second = aws.sessions()[-2:]
-    assert first["ExternalId"] != owner.id and second["ExternalId"] == owner.id
+    # The last role was first asked for as others, whose ids AWS has to refuse.
+    *others, last = (asked["ExternalId"] for asked in aws.sessions()[-3:])
+    assert owner.id not in others and last == owner.id
 
 
 @pytest.mark.invariant("INV-TOL-18")
@@ -323,14 +328,34 @@ def test_owners_trust_only_the_identity_that_core_runs_with(
 
 
 @pytest.mark.invariant("INV-TOL-18")
+def test_an_owner_is_not_told_that_no_account_is_connected_while_aws_cannot_say_so(
+    api, aws, db, dns, make, monkeypatch  # noqa: F811 - the fixture
+):
+    dns.table[HOST] = ["93.184.215.14"]
+    owner = make.user()
+    server_id = connected(api, aws, owner)
+    server = awss_server(monkeypatch, aws, db, server_id)
+    access._confirmed.clear()  # another worker, that AWS has not told yet
+    aws.failure = "Throttling"
+    unavailable = {"detail": access.TEXTS["unavailable"], "code": "unavailable"}
+    for method, body in (("GET", {}), ("PUT", {"role_arn": role("Reader")})):
+        answer = api(owner, method, f"/{server_id}/aws-role", **body)
+        assert (answer.status_code, answer.json()) == (503, unavailable), method
+    assert access.TEXTS["unavailable"] in _call_tool(server).content
+    aws.failure = None
+    assert api(owner, "GET", f"/{server_id}/aws-role").json()["available"] is True
+    assert _call_tool(server).content == "done"
+
+
+@pytest.mark.invariant("INV-TOL-18")
 def test_a_role_that_is_replaced_or_taken_back_is_gone(api, aws, db, make):
     owner = make.user()
     server = connected(api, aws, owner, "First")
     aws.roles[role("Second")] = owner.id
-    (first,) = [row.id for row in credentials(db)]
+    (first,) = [row.encrypted_payload for row in credentials(db)]
     assert api(owner, "PUT", f"/{server}/aws-role", role_arn=role("Second")).status_code == 200
-    (second,) = credentials(db)
-    assert second.id != first
+    (second,) = [row.encrypted_payload for row in credentials(db)]
+    assert second != first
     assert api(owner, "GET", f"/{server}/aws-role").json()["role_arn"] == role("Second")
 
     assert api(owner, "DELETE", f"/{server}/aws-role").status_code == 204
@@ -388,34 +413,83 @@ def test_every_request_is_signed_with_the_role_in_a_session_that_only_reads(
     assert asked["DurationSeconds"] == "900"
     policies = {name: value for name, value in asked.items() if name.startswith("Polic")}
     assert policies == {"PolicyArns.member.1.arn": "arn:aws:iam::aws:policy/ReadOnlyAccess"}
+    # On a thread that nothing else needs: AWS may be slow to answer.
+    assert "aws-role" in aws.threads
+
+
+def in_a_run(server, *steps) -> list:
+    """What the model reads: one call before the first step and one after each of them, in one
+    Run, that is over one connection for as long as it holds."""
+    from src.api.entities_api.orchestration.mcp_run_session_manager import (
+        McpRunSessionManager,
+    )
+
+    manager, executor, told = McpRunSessionManager(), _executor(server), []
+
+    async def play():
+        for step in (None, *steps):
+            if step is not None:
+                await asyncio.to_thread(step)
+            answer = await manager.execute(
+                owner_scope=server.registration["owner_id"],
+                executor=executor,
+                call=_remote_call(),
+            )
+            told.append(answer.content)
+        await manager.close_all(cancel=True)
+
+    asyncio.run(play())
+    return told
+
+
+def failed(code) -> str:
+    return f"ERROR: MCP tool 'remote_tool' failed: {access.TEXTS[code]}."
 
 
 @pytest.mark.invariant("INV-TOL-19")
-def test_a_role_that_is_taken_back_ends_with_its_session(
+def test_a_role_that_is_replaced_or_taken_back_ends_with_its_session(
     api, aws, db, dns, make, monkeypatch  # noqa: F811
 ):
     dns.table[HOST] = ["93.184.215.14"]
     owner = make.user()
     server_id = connected(api, aws, owner)
     server = awss_server(monkeypatch, aws, db, server_id)
+    aws.roles[role("Second")] = owner.id
     aws.lasting = access.RENEWED_BEFORE - timedelta(seconds=5)  # each request needs the next
-    counted = []
+    signed = []
 
-    async def play():
-        async with server.service._remote_client_context(**server.registration) as client:
-            await client.list_tools()
-            counted.append((len(aws.sessions()), len(server.signed)))
-            await asyncio.to_thread(api, owner, "DELETE", f"/{server_id}/aws-role")
-            try:
-                await client.list_tools()
-                counted.append("a tool list without a role")
-            finally:
-                counted.append((len(aws.sessions()), len(server.signed)))
+    def replaced():
+        signed.extend(server.signed)
+        assert {taken for _, taken in signed} == {role("Reader")}
+        api(owner, "PUT", f"/{server_id}/aws-role", role_arn=role("Second"))
+        del server.signed[:]
 
-    with contextlib.suppress(Exception):  # the goodbye to the server cannot be signed either
-        asyncio.run(play())
-    before, after = counted
-    assert before == after and before[0] == before[1] > 1
+    def taken_back():
+        assert {taken for _, taken in server.signed} == {role("Second")}
+        api(owner, "DELETE", f"/{server_id}/aws-role")
+        del server.signed[:]
+
+    told = in_a_run(server, replaced, taken_back)
+    assert told == ["done", "done", failed("gone")]
+    assert server.signed == []
+
+
+@pytest.mark.invariant("INV-TOL-19")
+def test_a_session_is_used_to_its_end_where_aws_cannot_give_the_next(
+    api, aws, db, dns, make, monkeypatch  # noqa: F811
+):
+    dns.table[HOST] = ["93.184.215.14"]
+    owner = make.user()
+    server = awss_server(monkeypatch, aws, db, connected(api, aws, owner))
+    aws.lasting = access.RENEWED_BEFORE - timedelta(seconds=5)  # each request needs the next
+
+    def fails(code):
+        return lambda: setattr(aws, "failure", code)
+
+    told = in_a_run(server, fails("Throttling"), fails("AccessDenied"))
+    assert told == ["done", "done", failed("refused")]
+    aws.failure, aws.lasting = None, timedelta(seconds=30)  # it ends before it is of use
+    assert in_a_run(server, fails("Throttling")) == ["done", failed("unavailable")]
 
 
 @pytest.mark.invariant("INV-TOL-19")
@@ -423,30 +497,15 @@ def test_a_role_that_is_taken_back_ends_with_its_session(
 def test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told(
     api, aws, db, dns, make, monkeypatch, caplog, failure, code  # noqa: F811
 ):
-    from src.api.entities_api.orchestration.mcp_run_session_manager import (
-        McpRunSessionManager,
-    )
-    from src.api.entities_api.orchestration.mcp_tool_executor import McpToolExecutor
-    from src.api.entities_api.orchestration.tool_abi import ToolCallEnvelope
-
     caplog.set_level(logging.INFO)
     dns.table[HOST] = ["93.184.215.14"]
     owner = make.user()
     server_id = connected(api, aws, owner)
     server = awss_server(monkeypatch, aws, db, server_id)
     aws.failure = failure
-    text = f"ERROR: MCP tool 'remote_tool' failed: {access.TEXTS[code]}."
-    assert _call_tool(server).content == text
-
-    executor = McpToolExecutor(
-        SimpleNamespace(provider_name="remote_tool", remote_name="tool", server_id=server_id),
-        lambda: server.service._remote_client_context(**server.registration),
-    )
-    call = ToolCallEnvelope("remote_tool", {}, "run_a", "thread_a", "asst_a", "call_a")
-    kept = asyncio.run(
-        McpRunSessionManager().execute(owner_scope=owner.id, executor=executor, call=call)
-    )
-    assert kept.is_error and kept.content == text
+    told = _call_tool(server)
+    assert told.is_error and told.content == failed(code)
+    assert in_a_run(server) == [failed(code)]
 
     looked_up = api(owner, "GET", f"/{server_id}/tools")
     assert looked_up.status_code == 502
@@ -462,4 +521,4 @@ def test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told(
         )
     assert attached.value.detail.endswith(access.TEXTS[code])
     assert server.signed == []
-    assert OWNERS_ACCOUNT not in caplog.text + looked_up.text + text
+    assert OWNERS_ACCOUNT not in caplog.text + looked_up.text + told.content

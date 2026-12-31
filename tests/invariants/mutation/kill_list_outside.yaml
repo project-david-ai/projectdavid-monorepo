@@ -964,3 +964,48 @@ mutants:
         replace: "            raise\n"
     tests: [test_coding_outside.py::test_a_run_ends_well_when_its_state_cannot_be_read_for_its_sessions]
     rationale: "A database that is away for a moment as a Run ends makes the end of the Run fail."
+
+  - id: M-TOL07-11
+    invariant: INV-TOL-07
+    file: apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py
+    edits:
+      - find: "                    except Exception as exc:  # noqa: BLE001\n                        # The session is of no more use"
+        replace: "                    except asyncio.CancelledError:\n                        invocation.future.cancel()\n                        raise\n                    except Exception as exc:  # noqa: BLE001\n                        # The session is of no more use"
+    tests: ["test_coding_outside.py::test_a_server_that_fails_during_a_call_does_not_end_the_run[ordinary]"]
+    rationale: "An MCP server that breaks off during a call cancels the whole Run."
+
+  - id: M-TOL07-12
+    invariant: INV-TOL-07
+    file: apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py
+    edits:
+      - find: "        waiting = [self._serving]\n"
+        replace: "        waiting: list = []\n"
+    tests: ["test_tooling.py::test_a_server_that_fails_fails_its_calls_and_not_the_next[refuses]"]
+    rationale: "The Run waits for ever for the call whose connection broke."
+
+  - id: M-TOL07-13
+    invariant: INV-TOL-07
+    file: apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py
+    edits:
+      - find: "        except Exception as exc:  # noqa: BLE001\n            self._fault = exc\n"
+        replace: "        except Exception:  # noqa: BLE001\n            pass\n"
+    tests: ["test_tooling.py::test_a_server_that_fails_fails_its_calls_and_not_the_next[refuses]"]
+    rationale: "What broke the connection is lost, and the Run is cancelled in its place."
+
+  - id: M-TOL07-14
+    invariant: INV-TOL-07
+    file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
+    edits:
+      - find: "        while isinstance(exc, ExceptionGroup) and len(exc.exceptions) == 1:\n            exc = exc.exceptions[0]\n"
+        replace: ""
+    tests: ["test_tooling.py::test_a_server_that_fails_fails_its_calls_and_not_the_next[refuses]"]
+    rationale: "The model reads that an ExceptionGroup failed, which says nothing."
+
+  - id: M-TOL07-15
+    invariant: INV-TOL-07
+    file: apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py
+    edits:
+      - find: "            note(SESSION_ENDED)\n"
+        replace: "            pass\n"
+    tests: ["test_tooling.py::test_a_server_that_fails_fails_its_calls_and_not_the_next[restarted]"]
+    rationale: "Once a server was started again, every later call of the Run fails."

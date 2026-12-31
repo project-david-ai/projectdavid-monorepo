@@ -6131,3 +6131,29 @@ gaps:
     regression_tests:
       - test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer
       - test_sdk.py::test_an_answer_handed_in_by_the_program_itself_is_its_calls
+  - id: GAP-270
+    severity: high
+    status: closed
+    title: An MCP server that failed during a call cancelled the whole Run
+    invariants: [INV-TOL-07]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::_McpSessionActor
+      - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::execute_connected
+    impact: >-
+      A Run keeps one connection to each MCP server that it uses. Where such a connection broke while a
+      call was on its way (the server refused it, did not answer in time or went away), the client
+      library cancelled the call, and Core took that for the end of the Run: the Run ended as cancelled,
+      with no word to the model or to the owner, and what it had done until then led to nothing. A
+      server that had been started again no longer knew the session, and answered 404 to each later call:
+      Core kept the dead session for the rest of the Run, and every further call of a tool of that
+      server failed.
+    remediation: >-
+      Let the end of a connection answer the calls that it has with what broke it, tell a cancellation of
+      the Run from one of the connection, and drop a session that its server no longer knows.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-31: what ends a session answers its calls. The model reads what went wrong, the Run
+      goes on, and its next call opens a new session.
+    regression_tests:
+      - test_tooling.py::test_a_server_that_fails_fails_its_calls_and_not_the_next
+      - test_coding_outside.py::test_a_server_that_fails_during_a_call_does_not_end_the_run

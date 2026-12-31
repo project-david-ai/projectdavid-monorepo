@@ -8,6 +8,7 @@ import logging
 import os
 import subprocess
 import sys
+from contextlib import suppress
 from types import SimpleNamespace
 
 import httpx
@@ -170,14 +171,25 @@ class _Line:
 
     ``lost`` names what becomes of the answers that go down the line, one after the other: the
     ``answer`` is lost, or Core's ``reply`` to it, or a proxy says that it got none (a status of 5xx)
-    or that the answer is too long for it (413). Or the ``end`` of every call is lost.
+    or that the answer is too long for it (413). Of a ``claim`` the reply is lost. Or the ``end`` of
+    every call is lost. ``meanwhile`` happens once Core has said which calls wait.
     """
 
-    def __init__(self, http, lost=""):
+    def __init__(self, http, lost="", meanwhile=None):
         self.http, self.lost, self.headers = http, lost.split(), {}
+        self.meanwhile = [meanwhile] if meanwhile else []
+
+    def _asks(self, method, path, **request):
+        """Core's reply to a request, as the SDK's own HTTP client gives it."""
+        reply = self.http.request(method, path, **request)
+        asked = httpx.Request(method, f"https://core.example{path}")
+        return httpx.Response(reply.status_code, content=reply.content, request=asked)
 
     def get(self, path, **request):
-        return self.http.get(path, **request)
+        reply = self._asks("GET", path, **request)
+        if self.meanwhile and "/pending" in path:
+            self.meanwhile.pop()()
+        return reply
 
     def stream(self, method, path, timeout):
         return self.http.stream(method, path)
@@ -186,7 +198,7 @@ class _Line:
         lost = self.lost.pop(0) if self.lost and self.lost != ["end"] else None
         if lost == "answer":
             raise httpx.ConnectError("nobody is there")
-        reply = self.http.post(path, **request) if lost != "413" else None
+        reply = self._asks("POST", path, **request) if lost != "413" else None
         if lost == "reply":
             raise httpx.ReadTimeout("no reply came")
         if lost:
@@ -195,9 +207,14 @@ class _Line:
         return reply
 
     def put(self, path, *, json, **request):
-        if self.lost == ["end"] and json["status"] != "processing":
+        claims = json["status"] == "processing"
+        if self.lost == ["end"] and not claims:
             raise httpx.ConnectError("nobody is there")
-        return self.http.put(path, json=json, **request)
+        reply = self._asks("PUT", path, json=json, **request)
+        if claims and self.lost[:1] == ["claim"]:
+            self.lost.pop(0)
+            raise httpx.ReadTimeout("no reply came")
+        return reply
 
 
 def _parts(line, *names):
@@ -213,11 +230,12 @@ def _parts(line, *names):
     return parts
 
 
-def _program(client, action, helper, lost=""):
+def _program(client, action, helper, lost="", meanwhile=None):
     """A program of ``client`` that lets the SDK run its function; how often that ran."""
     ran: list = []
+    line = _Line(client.http, lost, meanwhile)
     runs, actions, messages = _parts(
-        _Line(client.http, lost), "RunsClient", "ActionsClient", "MessagesClient"
+        line, "RunsClient", "ActionsClient", "MessagesClient"
     )
     of = dict(
         thread_id=client.thread.id,
@@ -236,7 +254,9 @@ def _program(client, action, helper, lost=""):
 
         of["tool_executor"] = lookup
         if helper == "poll_and_execute_action":
-            return runs.poll_and_execute_action(action.run_id, interval=0.01, **of)
+            return runs.poll_and_execute_action(
+                action.run_id, timeout=5, interval=0.01, **of
+            )
         if helper == "watch_run_events":
             runs.watch_run_events(action.run_id, **of)
             return True  # it says nothing of how that went
@@ -261,7 +281,7 @@ HELPERS = [
 
 @pytest.mark.invariant("INV-SDK-04")
 @pytest.mark.parametrize("helper", HELPERS)
-@pytest.mark.parametrize("lost", ["", "answer", "reply", "504", "end"])
+@pytest.mark.parametrize("lost", ["", "claim", "answer", "reply", "504", "end"])
 def test_a_call_that_the_sdk_runs_has_one_answer(db, make, helper, lost):
     """Where a reply of Core got lost the SDK answered again, with an error of its own."""
     client = _Client(make)
@@ -282,7 +302,8 @@ def test_a_call_that_the_sdk_runs_has_one_answer(db, make, helper, lost):
 def test_where_no_reply_comes_again_the_program_is_told_and_not_the_model(
     db, make, helper, lost
 ):
-    """The model was told that a function had failed which had done its work."""
+    """The model was told that a function had failed which had done its work. And whoever tried
+    again was refused where Core had the answer, and ran the function twice where it had none."""
     client = _Client(make)
     action = client.call()
     handles, ran = _program(client, action, helper, lost)
@@ -293,6 +314,37 @@ def test_where_no_reply_comes_again_the_program_is_told_and_not_the_model(
     arrived = lost != "answer answer"
     assert [message.content for message in client.stored(db)] == ["sunny"] * arrived
     assert client.record(action)[0] == "processing"
+
+    # The program tries again: the same answer is handed in, and the function does not run.
+    assert handles(lambda: "rainy") is True
+    assert len(ran) == 1
+    assert [message.content for message in client.stored(db)] == ["sunny"]
+    ends = helper != "poll_and_execute_action"
+    assert client.record(action)[0] == ("completed" if ends else "processing")
+    if helper in HELPERS[2:]:  # and the helper that looks for calls comes to the next one
+        client.call("call_2", run_id=action.run_id)
+        assert handles(lambda: "rainy") is True
+        assert len(ran) == len(client.stored(db)) == 2
+
+
+@pytest.mark.invariant("INV-SDK-04")
+@pytest.mark.parametrize("helper", HELPERS)
+def test_a_call_that_is_not_claimed_is_neither_run_nor_answered(db, make, helper):
+    """An error was handed in for a call that the function had never been run for."""
+    client = _Client(make)
+    action = client.call()
+    handles, ran = _program(client, action, helper, "claim claim")
+
+    with pytest.raises(httpx.TransportError, match=action.id):
+        handles(lambda: "sunny")
+    assert (ran, client.stored(db)) == ([], [])
+
+    # Core refuses the claim of a call whose client kept the result with the record.
+    if helper in HELPERS[:2]:
+        assert client.writes(action, "completed", {"degrees": 21}).status_code == 200
+        with pytest.raises(ValueError, match="409"):
+            handles(lambda: "sunny")
+        assert (ran, client.stored(db)) == ([], [])
 
 
 @pytest.mark.invariant("INV-SDK-04")
@@ -346,15 +398,11 @@ def test_an_answer_handed_in_by_the_program_itself_is_its_calls(db, make, monkey
 
 
 @pytest.mark.invariant("INV-SDK-04", "INV-RUN-23")
-@pytest.mark.parametrize(
-    "helper, first",
-    [(helper, "the SDK") for helper in HELPERS[:2]]
-    + [(helper, "an answer alone") for helper in HELPERS],
-)
+@pytest.mark.parametrize("helper", HELPERS[:2])
+@pytest.mark.parametrize("first", ["the SDK", "an answer alone"])
 def test_a_second_program_does_not_run_an_answered_call(db, make, helper, first):
     """A function may send a letter: it ran once more, and its program was told that all went
-    well. Whoever hands in an answer alone leaves the call in the list of those that wait.
-    """
+    well."""
     client = _Client(make)
     action = client.call()
     if first == "the SDK":
@@ -363,13 +411,42 @@ def test_a_second_program_does_not_run_an_answered_call(db, make, helper, first)
         assert client.answers("sunny", tool_id=action.id).status_code == 200
     second, ran = _program(client, action, helper)
 
-    with pytest.raises(Exception, match="409"):
+    with pytest.raises(ValueError, match="409"):
         second(lambda: "rainy")
     assert ran == []
     assert [message.content for message in client.stored(db)] == ["sunny"]
     assert client.record(action)[0] == (
         "completed" if first == "the SDK" else "pending"
     )
+
+
+@pytest.mark.invariant("INV-SDK-04", "INV-RUN-23")
+@pytest.mark.parametrize(
+    "helper, when",
+    [(helper, "before") for helper in HELPERS[2:]]
+    + [("poll_and_execute_action", "meanwhile")],
+)
+def test_an_answered_call_does_not_stand_before_the_next(db, make, helper, when):
+    """Whoever hands in an answer and says no more leaves the call open. It was handed out again
+    and again, each claim of it was refused, and the next call of the Run was never run."""
+    client = _Client(make)
+    first = client.call()
+    city = {"city": "Lagos"}
+    second = client.call("call_2", run_id=first.run_id, function_args=city)
+
+    def answers():
+        assert client.answers("sunny", tool_id=first.id).status_code == 200
+
+    if when == "before":
+        answers()
+    handles, ran = _program(
+        client, second, helper, meanwhile=answers if when == "meanwhile" else None
+    )
+
+    assert handles(lambda: "rainy") is True
+    assert ran == [("lookup", city)]
+    kept = [(message.tool_id, message.content) for message in client.stored(db)]
+    assert kept == [(first.id, "sunny"), (second.id, "rainy")]
 
 
 # --- INV-SDK-03: what a model writes is not a platform event ----------------------------------
@@ -577,4 +654,71 @@ def test_an_ordinary_line_of_the_sdk_quotes_nobody(make, caplog, work):
 
     lines = [one for one in caplog.records if one.name.startswith("projectdavid.")]
     assert any(done in one.getMessage() for one in lines), "the log says what was done"
+    assert WORDS not in caplog.text
+
+
+def _a_message_without_its_call(line):
+    (messages,) = _parts(line, "MessagesClient")
+    messages.get_formatted_messages("thread_1")
+
+
+def _arguments_that_are_no_json(_line):
+    call = {"type": "tool_call_manifest", "action_id": "act_1", "tool": "lookup"}
+    _events([{**call, "args": f"{{city: {WORDS}}}"}])
+
+
+def _a_message_with_a_wrong_part(line):
+    (messages,) = _parts(line, "MessagesClient")
+    messages.create_message("thread_1", "hello", "asst_1", meta_data=WORDS)
+
+
+def _a_result_that_is_text(line):
+    (actions,) = _parts(line, "ActionsClient")
+    actions.update_action("act_1", "completed", result=WORDS)
+
+
+def _arguments_that_are_text(line):
+    (actions,) = _parts(line, "ActionsClient")
+    actions.create_action(tool_name="lookup", run_id="run_1", function_args=WORDS)
+
+
+def _a_page_in_place_of_json(line):
+    (tools,) = _parts(line, "ToolsClient")
+    tools.web_read("https://page.example")
+
+
+@pytest.mark.invariant("INV-SDK-05")
+@pytest.mark.parametrize(
+    "work, said",
+    [
+        (_a_message_without_its_call, "it has only ['content', 'role']"),
+        (_arguments_that_are_no_json, "The arguments of call act_1 are no JSON"),
+        (_a_message_with_a_wrong_part, "meta_data"),
+        (_a_result_that_is_text, "Not an update of action act_1"),
+        (_arguments_that_are_text, "Not an action of run run_1"),
+        (_a_page_in_place_of_json, "characters that are no JSON"),
+    ],
+    ids=[
+        "a message without its call",
+        "arguments that are no JSON",
+        "a message with a wrong part",
+        "a result that is text",
+        "arguments that are text",
+        "a page in place of JSON",
+    ],
+)
+def test_a_line_about_an_error_does_not_quote_the_value(caplog, work, said):
+    """A program that shows warnings alone, as Python does by default, had them on its screen."""
+    odd = json.dumps([{"role": "tool", "content": WORDS}])
+    replies = httpx.MockTransport(
+        lambda asked: httpx.Response(
+            200, text=odd if "formatted" in asked.url.path else f"<p>{WORDS}"
+        )
+    )
+    line = httpx.Client(base_url="https://core.example", transport=replies)
+    with caplog.at_level(logging.WARNING, logger="projectdavid"):
+        with suppress(Exception):  # what the program is told is not in the log's hands
+            work(line)
+
+    assert said in caplog.text
     assert WORDS not in caplog.text

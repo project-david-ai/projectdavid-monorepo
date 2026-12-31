@@ -1128,9 +1128,11 @@ invariants:
       say how it ended, once: a claim, another end and another result get that 409 too, and the end
       said again changes nothing. A call that was given up without an answer can be claimed again.
       An answer is stored with both names of its call, the Action's and the model's, whichever the
-      client gave, and a call of another thread is no call of this one.
+      client gave, and a call of another thread is no call of this one. A call that has its answer is
+      not among those that Core says are waiting.
     status: enforced
     code:
+      - apps/core/src/api/entities_api/services/actions_service.py::get_pending_actions
       - apps/core/src/api/entities_api/services/message_service.py::submit_tool_output
       - apps/core/src/api/entities_api/services/message_service.py::_answered_call
       - apps/core/src/api/entities_api/services/actions_service.py::answer_to
@@ -2239,11 +2241,16 @@ invariants:
       The session that a Run opened with an MCP server ends with the Run, whether the Run completed,
       failed or was cancelled, also when its client went away. A Run that waits for its caller keeps the
       session, until it has had no call for an hour; a call that comes later opens a new one. The end of a
-      session takes 30 seconds at most and holds up no Run. Once a session has ended nothing of it is
+      session takes 30 seconds at most and holds up no Run. A connection that breaks, or a session that
+      the server no longer knows, fails the calls that it has and not the Run: the model is told what
+      went wrong, and the Run's next call opens a new session. Once a session has ended nothing of it is
       kept, and its account no longer counts as active for it, so that it can be erased.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::McpRunSessionManager
+      - apps/core/src/api/entities_api/orchestration/mcp_run_session_manager.py::_on_done
+      - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::execute_connected
+      - apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py::McpSessionEnded
       - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::_end_mcp_run_sessions
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation
   - id: INV-TOL-08
@@ -2401,9 +2408,11 @@ invariants:
     rule: >-
       A registration takes an AWS role only from its owner, only where it names AWS's own MCP
       server and has no token, and only a role that is kept for that owner: AWS lets Core take it
-      with the owner's id as the external ID, and refuses an external ID that only begins like it.
-      An owner is asked to trust the identity that the operator named, once AWS has confirmed that
-      Core runs with it, and no other; without one no role is kept or used. The role is stored
+      with the owner's id as the external ID, and refuses an external ID that only begins like it
+      and one that is made like it, as every other owner's is. An owner is asked to trust the
+      identity that the operator named, once AWS has confirmed that Core runs with it, and no other;
+      without one no role is kept or used. While AWS cannot be asked who Core is, owners are told
+      that, and not that this deployment connects no account. The role is stored
       encrypted, and Core does not start without the key that opens it; it is gone when it is
       replaced or taken back, and with the registration.
     status: enforced
@@ -2421,8 +2430,9 @@ invariants:
     rule: >-
       Every request to AWS's MCP server for a registration with an AWS role is signed with a
       session of that role, which can only read, whatever the role allows, and lasts a quarter of
-      an hour. A connection that needs the next one reads the role again, so what its owner took
-      back ends with the session. Where AWS gives no session, no request is sent, and the model or
+      an hour. A connection that needs the next one reads the role again, so what its owner replaced
+      or took back ends with the session. Where AWS cannot be asked for the next one, the last is
+      used until a minute before its end. Where AWS gives no session, no request is sent, and the model or
       the owner is told one of the platform's fixed reasons; neither it nor the log names the
       account or the role.
     status: enforced
@@ -2441,7 +2451,8 @@ invariants:
       connection that speaks MCP 2026-07-28 or later the platform reads the server's list until it
       has the tool, once and before the first call of it, and a call repeats in its headers the
       arguments that the tool's schema marks. That reading ends at a hundred pages, at the size
-      that a list may have, and with the time of one request; a tool that it did not find is
+      that a list may have, which counts what is read and not what is kept of it, and with the time
+      of one request; a tool that it did not find is
       called all the same, and the server answers for it. An older server is asked for nothing
       before the call.
     status: enforced
@@ -2742,19 +2753,24 @@ invariants:
     context: sdk
     aggregate: RunsClient
     rule: >-
-      A function that the SDK runs for a call gives Core one answer: what it returned, or its error
-      where it failed. Where no reply of Core's came to the answer, the same one is sent once more;
-      where none comes again, the program is told and nothing else is handed in, since Core may have
-      the answer. Where the end of the call could not be recorded, the Run goes on with the answer. A
-      call that another program has answered is not run, and the caller is told. An answer that the
-      program hands in by itself is the answer of the call that it names.
+      A function that the SDK runs for a call gives Core one answer: what it returned, its error where
+      it failed, or the reason where Core refused what it returned. Where no reply of Core's came to a
+      claim or to an answer, the same one is sent once more; where none comes again, the program is
+      told and nothing else is handed in, since Core may have it. An answer that nobody confirmed is
+      kept: the program's next try hands it in again and does not run the function. Where the end of
+      the call could not be recorded, the Run goes on with the answer. A call that is not claimed,
+      because another program has answered it for one, is neither run nor answered: the caller is told,
+      and a helper that looks for calls by itself goes on to the next. An answer that the program hands
+      in by itself is the answer of the call that it names.
     status: enforced
     code:
       - packages/sdk/src/projectdavid/clients/runs.py::execute_pending_action
       - packages/sdk/src/projectdavid/clients/runs.py::execute_delegated_action
       - packages/sdk/src/projectdavid/clients/runs.py::poll_and_execute_action
       - packages/sdk/src/projectdavid/clients/runs.py::watch_run_events
+      - packages/sdk/src/projectdavid/clients/runs.py::_claim
       - packages/sdk/src/projectdavid/clients/runs.py::_hand_in
+      - packages/sdk/src/projectdavid/clients/runs.py::_left_over
       - packages/sdk/src/projectdavid/clients/runs.py::_record_end
       - packages/sdk/src/projectdavid/entity.py::submit_function_call_output
   - id: INV-SDK-05
@@ -2765,15 +2781,18 @@ invariants:
       The log of the SDK is the program's that uses it. The SDK prints nothing, and no logger of the
       SDK or of the shared package has a handler or a level of its own: a line goes to Python's
       logging under its module's name, `projectdavid.…`, and the program decides which lines it keeps
-      and where. A line of ordinary work (INFO) says what was done and for which id; it quotes no
-      message, no system message, no argument of a call, no page and no search. Writing a line about
+      and where. A line of ordinary work (INFO) says what was done and for which id. No line above
+      DEBUG quotes a message, a system message, an argument or a result of a call, a page or a search:
+      one about a wrong value says where it stood and what was wrong with it. Writing a line about
       an error does not replace that error by another. The command-line client is such a program: it
       shows the SDK's warnings on standard error, and every line with `--verbose`.
     status: enforced
     code:
       - packages/sdk/src/projectdavid/clients/base_client.py::logging_utility
       - packages/sdk/src/projectdavid/clients/messages_client.py::MessagesClient
+      - packages/sdk/src/projectdavid/clients/actions_client.py::ActionsClient
       - packages/sdk/src/projectdavid/clients/tools.py::ToolsClient
+      - packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py::_map_chunk_to_event
       - packages/sdk/src/projectdavid/utils/monitor_launcher.py::MonitorLauncher
       - packages/sdk/src/projectdavid/cli/code.py::_show_log
       - packages/common/src/projectdavid_common/utilities/logging_service.py::LoggingUtility

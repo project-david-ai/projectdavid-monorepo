@@ -1674,16 +1674,23 @@ def _mcp_server(
     )
 
 
-async def _tool_called(server, **arguments):
+def _executor(server):
     from src.api.entities_api.orchestration.mcp_tool_executor import McpToolExecutor
-    from src.api.entities_api.orchestration.tool_abi import ToolCallEnvelope
 
-    executor = McpToolExecutor(
+    return McpToolExecutor(
         SimpleNamespace(provider_name="remote_tool", remote_name="tool", server_id="mcpreg_a"),
         lambda: server.service._remote_client_context(**server.registration),
     )
-    call = ToolCallEnvelope("remote_tool", arguments, "run_a", "thread_a", "asst_a", "call_a")
-    return await executor.execute(call)
+
+
+def _remote_call(**arguments):
+    from src.api.entities_api.orchestration.tool_abi import ToolCallEnvelope
+
+    return ToolCallEnvelope("remote_tool", arguments, "run_a", "thread_a", "asst_a", "call_a")
+
+
+async def _tool_called(server, **arguments):
+    return await _executor(server).execute(_remote_call(**arguments))
 
 
 def _call_tool(server):
@@ -1760,6 +1767,62 @@ def test_a_tool_list_is_bounded_page_by_page_and_as_a_whole(dns, monkeypatch):
     assert refused.value.status_code == 502
     assert "more tools than" in refused.value.detail
     assert sum(server.served) < 80_000  # no page after the one that did not fit
+
+
+# ------------------------------------------------- a server that fails during a Run (INV-TOL-07)
+@pytest.mark.invariant("INV-TOL-07")
+@pytest.mark.parametrize(
+    "way, told",
+    [
+        ("refuses", "failed: ConnectError. The details are in the server log."),
+        ("hangs", "timed out"),
+        (
+            "restarted",
+            "failed: The MCP server no longer knows the session, and the next call opens a new one.",
+        ),
+    ],
+    ids=["refuses", "hangs", "restarted"],
+)
+def test_a_server_that_fails_fails_its_calls_and_not_the_next(dns, monkeypatch, way, told):
+    """The client is the MCP SDK's own: it cancels the calls of a connection that broke."""
+    from src.api.entities_api.orchestration.mcp_run_session_manager import (
+        McpRunSessionManager,
+    )
+
+    dns.table["mcp.example"] = ["93.184.215.14"]
+    server = _mcp_server(monkeypatch)
+    answer, opened, lost = httpx2.AsyncHTTPTransport.handle_async_request, [], []
+
+    async def send(self, request):
+        session = request.headers.get("mcp-session-id")
+        if session in lost and way == "restarted":
+            return httpx2.Response(404, request=request)
+        if session in lost:
+            raise (httpx2.ConnectError if way == "refuses" else httpx2.ReadTimeout)("gone")
+        answered = await answer(self, request)
+        if session is None and server.methods[-1] == "initialize":
+            opened.append(f"session-{len(opened)}")
+            answered.headers["mcp-session-id"] = opened[-1]
+        return answered
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
+    manager, executor = McpRunSessionManager(), _executor(server)
+
+    def ask():
+        return manager.execute(owner_scope="user_a", executor=executor, call=_remote_call())
+
+    async def play():
+        async with asyncio.timeout(20):
+            assert (await ask()).content == "done"
+            lost.extend(opened)
+            for failed in await asyncio.gather(ask(), ask(), ask()):
+                assert failed.is_error
+                assert failed.content == f"ERROR: MCP tool 'remote_tool' {told}"
+            assert (await ask()).content == "done"
+            await manager.close_all()
+
+    asyncio.run(play())
+    assert len(opened) == 2
 
 
 # ------------------------------------------ what a server's protocol asks of a call (INV-TOL-20)
@@ -1845,6 +1908,13 @@ def test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway(dns, monke
     server = _mcp_server(monkeypatch, pages=many, speaks="2026-07-28")
     assert _call_tool(server).content == "done"
     assert looked_up(server) == 5  # no page after the one that did not fit
+
+    # What the MCP SDK drops, a tool whose marks are wrong, was read as well.
+    wrong = {"type": "object", "properties": {"a": {"type": "string", "x-mcp-header": "a b"}}}
+    dropped = [[tool(n, described=12_000) | {"inputSchema": wrong}] for n in range(20)]
+    server = _mcp_server(monkeypatch, pages=dropped, speaks="2026-07-28")
+    assert _call_tool(server).content == "done"
+    assert looked_up(server) == 5
 
     endless = [[tool(n)] for n in range(150)]
     server = _mcp_server(monkeypatch, pages=endless, speaks="2026-07-28")

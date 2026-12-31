@@ -24,6 +24,7 @@ import json
 import logging
 import re
 from contextlib import asynccontextmanager
+from functools import partial
 from types import SimpleNamespace
 
 import httpx
@@ -1105,7 +1106,7 @@ def test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address(
         asyncio.run(call())
     told = executor.failure_result(failed.value)
 
-    assert told.content.startswith(f"ERROR: MCP tool '{ALIAS}' failed: ExceptionGroup.")
+    assert told.content.startswith(f"ERROR: MCP tool '{ALIAS}' failed: MCPError.")
     logged = "\n".join(logging.Formatter().format(record) for record in caplog.records)
     assert f"HTTP Request: POST https://mcp.example:8443 \"HTTP/1.1 {status}" in logged
     assert "Traceback" in logged and key not in logged
@@ -1282,6 +1283,41 @@ def test_a_session_with_a_server_ends_with_the_run_that_opened_it(
     ended = {"completes": "completed", "fails": "failed"}.get(way, "cancelled")
     assert model_calls._run(db, seen).status == ended
     assert server.sessions == len(server.calls) == 1
+
+
+@pytest.mark.invariant("INV-TOL-07")
+@pytest.mark.parametrize("coding", [True, False], ids=["coding", "ordinary"])
+def test_a_server_that_fails_during_a_call_does_not_end_the_run(
+    db, make, managed, monkeypatch, web, coding
+):
+    """The connection is the MCP SDK's own, over the platform's transport."""
+    from src.api.entities_api.services.mcp_registration_service import (
+        McpRegistrationService,
+    )
+
+    outside = tooling._mcp_server(monkeypatch, result=TOLD)
+    answer = httpx2.AsyncHTTPTransport.handle_async_request
+    connect = McpRegistrationService._remote_client_context
+    server = SimpleNamespace(session=partial(connect, McpRegistrationService()))
+    calls = []
+
+    async def send(self, request):
+        if b'"tools/call"' in await request.aread():
+            calls.append(request)
+            if len(calls) == 2:
+                raise httpx2.ConnectError("gone")
+        return await answer(self, request)
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
+    script = [whole(None, FILE)] * 3
+    seen = _play(db, make, monkeypatch, managed, script, server=server)
+    if not coding:
+        _without_coding(db, seen)
+    _finished(db, seen)
+    first, failed, after = (message.content for message in _answers(db, seen))
+    assert TOLD in first and TOLD in after
+    assert f"MCP tool '{ALIAS}' failed: ConnectError" in failed
+    assert outside.methods.count("initialize") == 2
 
 
 @pytest.mark.invariant("INV-TOL-07")

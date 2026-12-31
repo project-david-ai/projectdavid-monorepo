@@ -4918,7 +4918,7 @@ mutants:
       - find: "        current == recorder.status_text(previous)\n        or current not in v.TERMINAL_ACTION_STATUSES\n"
         replace: "        current not in v.TERMINAL_ACTION_STATUSES\n"
     tests: [test_agent_harness.py::test_an_action_that_a_client_completes_is_recorded_like_one_a_handler_completes]
-    rationale: A client that sends the same answer twice has the end of the Action recorded twice.
+    rationale: A second write of the same end, as after a lost answer, is recorded as another end.
 
   - id: M-HRN03-03
     invariant: INV-HRN-03

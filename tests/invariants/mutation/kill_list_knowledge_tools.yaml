@@ -935,30 +935,27 @@ mutants:
     invariant: INV-TOL-18
     file: apps/core/src/api/entities_api/services/aws_account_access.py
     edits:
-      - find: "    else:\n        raise AwsAccessRefused(\"open\")\n"
+      - find: "        else:\n            raise AwsAccessRefused(\"open\")\n"
         replace: ""
-    tests:
-      - "test_aws_account.py::test_a_role_is_kept_only_when_it_is_kept_for_its_owner"
+    tests: ["test_aws_account.py::test_a_role_is_kept_only_when_it_is_kept_for_its_owner"]
     rationale: "A role whose trust policy asks for no external ID is kept: everybody here can use it."
 
   - id: M-TOL18-02
     invariant: INV-TOL-18
     file: apps/core/src/api/entities_api/services/aws_account_access.py
     edits:
-      - find: "        take(role_arn, owner_id + secrets.token_hex(16))\n"
-        replace: "        take(role_arn, secrets.token_hex(16))\n"
-    tests:
-      - "test_aws_account.py::test_a_role_is_kept_only_when_it_is_kept_for_its_owner"
-    rationale: "A role that trusts every id of this deployment passes as its owner's."
+      - find: "    return owner_id + secrets.token_hex(16), kind + other\n"
+        replace: "    return secrets.token_hex(16), kind + other\n"
+    tests: ["test_aws_account.py::test_a_role_is_kept_only_when_it_is_kept_for_its_owner"]
+    rationale: "A role that also trusts every id that only begins like its owner's passes as its owner's alone."
 
   - id: M-TOL18-03
     invariant: INV-TOL-18
     file: apps/core/src/api/entities_api/services/aws_account_access.py
     edits:
-      - find: "        raise AwsAccessRefused(\"open\")\n    take(role_arn, owner_id)\n"
-        replace: "        raise AwsAccessRefused(\"open\")\n"
-    tests:
-      - "test_aws_account.py::test_a_role_is_kept_only_when_it_is_kept_for_its_owner"
+      - find: "            raise AwsAccessRefused(\"open\")\n    take(role_arn, owner_id)\n"
+        replace: "            raise AwsAccessRefused(\"open\")\n"
+    tests: ["test_aws_account.py::test_a_role_is_kept_only_when_it_is_kept_for_its_owner"]
     rationale: "Another owner's role is kept, or one that does not exist."
 
   - id: M-TOL18-04
@@ -1025,20 +1022,18 @@ mutants:
     invariant: INV-TOL-18
     file: apps/core/src/api/entities_api/services/mcp_registration_service.py
     edits:
-      - find: "            if former is not None:\n                db.query(Credential).filter(\n                    Credential.id == former, Credential.owner_id == user_id\n"
-        replace: "            if False:\n                db.query(Credential).filter(\n                    Credential.id == former, Credential.owner_id == user_id\n"
-    tests:
-      - "test_aws_account.py::test_a_role_that_is_replaced_or_taken_back_is_gone"
-    rationale: "A role that was replaced or taken back stays in the store."
+      - find: "                    db.flush()\n                    db.query(Credential).filter(\n                        Credential.id == former, Credential.owner_id == user_id\n                    ).delete()\n"
+        replace: "                    db.flush()\n"
+    tests: ["test_aws_account.py::test_a_role_that_is_replaced_or_taken_back_is_gone"]
+    rationale: "A role that was taken back stays in the store."
 
   - id: M-TOL18-11
     invariant: INV-TOL-18
     file: apps/core/src/api/entities_api/services/mcp_registration_service.py
     edits:
-      - find: "            self._assert_registration_mutation_allowed(\n                db,\n                assistant_ids={assistant_id for (assistant_id,) in attached},\n                user_id=user_id,\n                is_protected_key=is_protected_key,\n            )\n            former, row.credential_id"
-        replace: "            former, row.credential_id"
-    tests:
-      - "test_aws_account.py::test_a_role_that_is_replaced_or_taken_back_is_gone"
+      - find: "            self._assert_registration_mutation_allowed(\n                db,\n                assistant_ids={assistant_id for (assistant_id,) in attached},\n                user_id=user_id,\n                is_protected_key=is_protected_key,\n            )\n            former, payload"
+        replace: "            former, payload"
+    tests: ["test_aws_account.py::test_a_role_that_is_replaced_or_taken_back_is_gone"]
     rationale: "Any key of the owner changes what a protected Assistant's tools reach."
 
   - id: M-TOL18-12
@@ -1060,6 +1055,33 @@ mutants:
     tests:
       - "test_aws_account.py::test_a_role_is_kept_only_when_it_is_kept_for_its_owner"
     rationale: "The name of a user passes as that of a role."
+
+  - id: M-TOL18-14
+    invariant: INV-TOL-18
+    file: apps/core/src/api/entities_api/services/aws_account_access.py
+    edits:
+      - find: "    return owner_id + secrets.token_hex(16), kind + other\n"
+        replace: "    return (owner_id + secrets.token_hex(16),)\n"
+    tests: ["test_aws_account.py::test_a_role_is_kept_only_when_it_is_kept_for_its_owner"]
+    rationale: "A role that trusts every id of the form that this deployment gives passes as its owner's alone."
+
+  - id: M-TOL18-15
+    invariant: INV-TOL-18
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "                elif former is None:\n"
+        replace: "                elif True:\n"
+    tests: ["test_aws_account.py::test_a_role_that_is_replaced_or_taken_back_is_gone"]
+    rationale: "A role that was replaced stays in the store."
+
+  - id: M-TOL18-16
+    invariant: INV-TOL-18
+    file: apps/core/src/api/entities_api/services/aws_account_access.py
+    edits:
+      - find: "            raise AwsAccessRefused(\"unavailable\") from None\n        account, kind, name"
+        replace: "            return None\n        account, kind, name"
+    tests: ["test_aws_account.py::test_an_owner_is_not_told_that_no_account_is_connected_while_aws_cannot_say_so"]
+    rationale: "While AWS is away for a moment, owners read that this deployment connects no accounts."
 
   - id: M-TOL19-01
     invariant: INV-TOL-19
@@ -1105,10 +1127,9 @@ mutants:
     invariant: INV-TOL-19
     file: apps/core/src/api/entities_api/services/aws_account_access.py
     edits:
-      - find: "            if self._session is None or self._session.ends_soon():\n"
+      - find: "            if self._session is None or self._session.ends_within(RENEWED_BEFORE):\n"
         replace: "            if self._session is None:\n"
-    tests:
-      - "test_aws_account.py::test_a_role_that_is_taken_back_ends_with_its_session"
+    tests: ["test_aws_account.py::test_a_role_that_is_replaced_or_taken_back_ends_with_its_session"]
     rationale: "A connection goes on with a session that has ended."
 
   - id: M-TOL19-06
@@ -1117,18 +1138,16 @@ mutants:
     edits:
       - find: "            signer = RoleSigner(\n                url,\n                lambda: aws_account_access.take(\n                    self._aws_role(credential_id=credential_id, owner_id=owner_id),\n                    owner_id,\n                ),\n            )\n"
         replace: "            role_arn = self._aws_role(credential_id=credential_id, owner_id=owner_id)\n            signer = RoleSigner(\n                url, lambda: aws_account_access.take(role_arn, owner_id)\n            )\n"
-    tests:
-      - "test_aws_account.py::test_a_role_that_is_taken_back_ends_with_its_session"
+    tests: ["test_aws_account.py::test_a_role_that_is_replaced_or_taken_back_ends_with_its_session"]
     rationale: "An open connection keeps a role that its owner took back."
 
   - id: M-TOL19-07
     invariant: INV-TOL-19
     file: apps/core/src/api/entities_api/services/aws_account_access.py
     edits:
-      - find: "                    note(TEXTS[refused.code])\n"
-        replace: ""
-    tests:
-      - "test_aws_account.py::test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told"
+      - find: "            note(TEXTS[refused.code])\n            raise\n"
+        replace: "            raise\n"
+    tests: ["test_aws_account.py::test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told"]
     rationale: "An owner who looks up the tools reads the name of an exception."
 
   - id: M-TOL19-08
@@ -1145,10 +1164,9 @@ mutants:
     invariant: INV-TOL-19
     file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
     edits:
-      - find: "            if isinstance(current, AwsAccessRefused):\n                return str(current)\n"
-        replace: ""
-    tests:
-      - "test_aws_account.py::test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told"
+      - find: "            if isinstance(current, (AwsAccessRefused, McpSessionEnded)):\n"
+        replace: "            if isinstance(current, McpSessionEnded):\n"
+    tests: ["test_aws_account.py::test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told"]
     rationale: "A Run's call reads the name of an exception where AWS gave no session."
 
   - id: M-TOL19-10
@@ -1170,6 +1188,51 @@ mutants:
     tests:
       - "test_aws_account.py::test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told"
     rationale: "The log names the owner's account in AWS's own words."
+
+  - id: M-TOL19-12
+    invariant: INV-TOL-19
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "        except CredentialResolutionError:\n            raise AwsAccessRefused(\"gone\") from None\n"
+        replace: "        except CredentialResolutionError:\n            raise\n"
+    tests: ["test_aws_account.py::test_a_role_that_is_replaced_or_taken_back_ends_with_its_session"]
+    rationale: "A model whose Run loses the role reads the name of an exception."
+
+  - id: M-TOL19-13
+    invariant: INV-TOL-19
+    file: apps/core/src/api/entities_api/services/aws_account_access.py
+    edits:
+      - find: "            if refused.code == \"unavailable\" and usable:\n                return\n"
+        replace: ""
+    tests: ["test_aws_account.py::test_a_session_is_used_to_its_end_where_aws_cannot_give_the_next"]
+    rationale: "AWS is away for a moment, and every call fails although the session has minutes left."
+
+  - id: M-TOL19-14
+    invariant: INV-TOL-19
+    file: apps/core/src/api/entities_api/services/aws_account_access.py
+    edits:
+      - find: "            if refused.code == \"unavailable\" and usable:\n"
+        replace: "            if usable:\n"
+    tests: ["test_aws_account.py::test_a_session_is_used_to_its_end_where_aws_cannot_give_the_next"]
+    rationale: "A role that its owner deleted in AWS is used to the end of its session."
+
+  - id: M-TOL19-15
+    invariant: INV-TOL-19
+    file: apps/core/src/api/entities_api/services/aws_account_access.py
+    edits:
+      - find: "            usable = last is not None and not last.ends_within(timedelta(minutes=1))\n"
+        replace: "            usable = last is not None\n"
+    tests: ["test_aws_account.py::test_a_session_is_used_to_its_end_where_aws_cannot_give_the_next"]
+    rationale: "Requests go out with a session that has ended, and AWS refuses them for a reason that nobody reads."
+
+  - id: M-TOL19-16
+    invariant: INV-TOL-19
+    file: apps/core/src/api/entities_api/services/aws_account_access.py
+    edits:
+      - find: "                _ASKING, context.run, self._take_role\n"
+        replace: "                None, context.run, self._take_role\n"
+    tests: ["test_aws_account.py::test_every_request_is_signed_with_the_role_in_a_session_that_only_reads"]
+    rationale: "While AWS is slow, whatever else Core does on its threads waits for it."
 
   - id: M-TOL20-01
     invariant: INV-TOL-20
@@ -1205,20 +1268,18 @@ mutants:
     invariant: INV-TOL-20
     file: apps/core/src/api/entities_api/orchestration/mcp_remote_client.py
     edits:
-      - find: " or cursor is None or room < 0:\n"
-        replace: " or cursor is None:\n"
-    tests:
-      - "test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway"
+      - find: "                    if read.size > max_tool_list_bytes():\n                        break\n"
+        replace: ""
+    tests: ["test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway"]
     rationale: "A server's list without end is read, page after page, into the process of everybody."
 
   - id: M-TOL20-05
     invariant: INV-TOL-20
     file: apps/core/src/api/entities_api/orchestration/mcp_remote_client.py
     edits:
-      - find: "            for _ in range(MAX_TOOL_PAGES):\n                page = await self.list_tools"
-        replace: "            for _ in range(10**6):\n                page = await self.list_tools"
-    tests:
-      - "test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway"
+      - find: "                for _ in range(MAX_TOOL_PAGES):\n                    page = await self.list_tools"
+        replace: "                for _ in range(10**6):\n                    page = await self.list_tools"
+    tests: ["test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway"]
     rationale: "A Run asks a server for pages as long as it has some."
 
   - id: M-TOL20-06
@@ -1230,3 +1291,12 @@ mutants:
     tests:
       - "test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway"
     rationale: "A server that takes its time for each page holds a Run for a hundred times as long."
+
+  - id: M-TOL20-07
+    invariant: INV-TOL-20
+    file: apps/core/src/api/entities_api/orchestration/mcp_remote_client.py
+    edits:
+      - find: "                    if read.size > max_tool_list_bytes():\n"
+        replace: "                    if page.tools and read.size > max_tool_list_bytes():\n"
+    tests: ["test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway"]
+    rationale: "Tools that the MCP SDK drops, because their marks are wrong, are read without a bound."
