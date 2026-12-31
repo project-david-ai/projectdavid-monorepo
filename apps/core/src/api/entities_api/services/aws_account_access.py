@@ -48,6 +48,8 @@ SESSION_SECONDS = 900
 RENEWED_BEFORE = timedelta(minutes=5)
 #: AWS is asked on threads of its own: where it is slow, only other roles wait.
 _ASKING = ThreadPoolExecutor(max_workers=4, thread_name_prefix="aws-role")
+#: Seconds that a call waits for the next session while the last one still does.
+MOMENT = 1.0
 
 _SERVER = re.compile(r"https://aws-mcp\.([a-z]{2}(?:-[a-z]+)+-\d)\.api\.aws/mcp")
 _IDENTITY = re.compile(
@@ -96,7 +98,7 @@ def _sts() -> Any:
         "sts",
         region_name=os.getenv("AWS_REGION") or "us-east-1",
         config=Config(
-            connect_timeout=5, read_timeout=10, retries={"total_max_attempts": 2}
+            connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 2}
         ),
     )
 
@@ -218,18 +220,34 @@ class RoleSigner(httpx2.Auth):
         self._region = server[1]
         self._take_role = take_role
         self._session: RoleSession | None = None
-        self._lock = asyncio.Lock()
+        self._asking: asyncio.Future[RoleSession] | None = None
 
-    async def _renew(self) -> None:
-        """Take the role for the next session. Where AWS cannot be asked, the last one is used
-        until a minute before its end."""
-        context, last = contextvars.copy_context(), self._session
-        try:
-            self._session = await asyncio.get_running_loop().run_in_executor(
+    def _ask(self) -> asyncio.Future[RoleSession]:
+        """Ask AWS for the next session, once at a time."""
+        if self._asking is None:
+            context = contextvars.copy_context()
+            self._asking = asyncio.get_running_loop().run_in_executor(
                 _ASKING, context.run, self._take_role
             )
+            self._asking.add_done_callback(self._answered)
+        return self._asking
+
+    def _answered(self, asked: asyncio.Future[RoleSession]) -> None:
+        self._asking = None
+        if not asked.cancelled() and asked.exception() is None:
+            self._session = asked.result()
+
+    async def _renew(self) -> None:
+        """Take the role for the next session. Where AWS is slow or cannot be asked, the last one
+        is used until a minute before its end."""
+        last, asked = self._session, self._ask()
+        usable = last is not None and not last.ends_within(timedelta(minutes=1))
+        await asyncio.wait({asked}, timeout=MOMENT if usable else None)
+        if not asked.done():
+            return
+        try:
+            asked.result()
         except AwsAccessRefused as refused:
-            usable = last is not None and not last.ends_within(timedelta(minutes=1))
             if refused.code == "unavailable" and usable:
                 return
             note(TEXTS[refused.code])
@@ -238,10 +256,9 @@ class RoleSigner(httpx2.Auth):
     async def async_auth_flow(
         self, request: httpx2.Request
     ) -> AsyncGenerator[httpx2.Request, httpx2.Response]:
-        async with self._lock:
-            if self._session is None or self._session.ends_within(RENEWED_BEFORE):
-                await self._renew()
-            credentials = self._session.credentials
+        if self._session is None or self._session.ends_within(RENEWED_BEFORE):
+            await self._renew()
+        credentials = self._session.credentials
         # Signed are the host, the type of the body and what the signature adds. The transport
         # still changes other headers, and a signature over those would not hold.
         content_type = request.headers.get("content-type")
