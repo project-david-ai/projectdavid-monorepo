@@ -128,9 +128,21 @@ def test_a_second_rule_for_the_same_logs_is_said_at_every_deployment(deployment,
         for _ in range(2):
             deployment.limit_logs(tmp_path)
             assert f"not all in place: {other} has a rule" in capsys.readouterr().out
-        other.write_text("/var/log/dpkg.log {\n  monthly\n}\n")
+        # A rule for another log, and a line that is none.
+        other.write_text(
+            "# /var/lib/docker/containers/*/*.log is limited elsewhere\n"
+            "/var/log/dpkg.log {\n  monthly\n}\n"
+        )
+    # logrotate passes over a file of this name.
+    (tmp_path / "etc/logrotate.d/docker.dpkg-old").write_text(
+        "/var/lib/docker/containers/*/*.log {\n  monthly\n}\n"
+    )
     deployment.limit_logs(tmp_path)
     assert "not all in place" not in capsys.readouterr().out
+    # It reads a pattern as well.
+    other.write_text("/var/lib/docker/*/*/*.log {\n  monthly\n}\n")
+    deployment.limit_logs(tmp_path)
+    assert f"not all in place: {other} has a rule" in capsys.readouterr().out
 
 
 @pytest.mark.invariant("INV-ARC-15")

@@ -1,9 +1,11 @@
 """Idempotent Project Black Bird user and API-key provisioning."""
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from fastapi import HTTPException, status
 from projectdavid_common import UtilsInterface
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -171,13 +173,16 @@ class AdminProvisioningService:
 
             # Rotate only ordinary keys.
             # Protected service credentials must survive provisioning.
+            # A key that is off while the account's access is closed is replaced as well: like
+            # each revoked key it expires, and opening the access leaves it off (INV-IAM-18).
+            now = datetime.utcnow().replace(microsecond=0)
             stale_keys = (
                 self.db.query(ApiKey)
                 .filter(
                     ApiKey.user_id == user.id,
                     ApiKey.key_name == key_name,
-                    ApiKey.is_active.is_(True),
                     ApiKey.is_protected.is_(False),
+                    or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > now),
                 )
                 .with_for_update()
                 .all()
@@ -189,9 +194,10 @@ class AdminProvisioningService:
                 if stale_key.is_protected:
                     continue
 
+                revoked_count += bool(stale_key.is_active)
                 stale_key.is_active = False
+                stale_key.expires_at = now
                 stale_key.last_used_at = None
-                revoked_count += 1
 
             plain_key, prefix = self._new_unique_key()
 

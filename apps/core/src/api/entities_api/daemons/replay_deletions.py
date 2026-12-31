@@ -11,7 +11,8 @@ erased are erased first. Every other deletion is sent again as the same account 
 route, so that it does what it did then, and nothing is deleted that this account may not delete.
 Where that account may not, or is not there yet (an administrator of after the backup), a deletion
 in somebody else's account is asked for as its owner. What the backup does not hold is passed
-over. Run it before anybody can use the restored system, and again until nothing waits.
+over. A thread's workspace is not in the database and may have been made again since: only the
+repository that it was cloned from is forgotten once more. Run it before anybody can use the restored system, and again until nothing waits.
 
 Usage (inside the API container)
 ────────────────────────────────
@@ -32,6 +33,7 @@ import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence, TextIO
+from urllib.parse import unquote
 
 import httpx
 from fastapi import HTTPException
@@ -41,8 +43,10 @@ from src.api.entities_api.app import app
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.dependencies import get_api_key
 from src.api.entities_api.models.models import ApiKey, User
+from src.api.entities_api.services import coding_git
 from src.api.entities_api.services.deletion_journal import (
     ACCOUNT,
+    WORKSPACE,
     Entry,
     entries,
     keep_days,
@@ -71,10 +75,21 @@ async def _erase(user_id: str) -> tuple[str, str]:
     return DONE, ""
 
 
+def _forget_repository(user_id: str, thread_id: str) -> tuple[str, str]:
+    with SessionLocal() as db:
+        there = coding_git.delete_binding(db, thread_id, user_id)
+        db.commit()
+    return (DONE if there else GONE), ""
+
+
 async def _send(
     client: httpx.AsyncClient, user_id: str, entry: Entry, target: str
 ) -> tuple[str, str]:
     """The entry's request, sent again as this account."""
+    workspace = WORKSPACE.fullmatch(target.split("?", 1)[0])
+    if workspace:
+        thread_id = unquote(workspace.group(1))
+        return await asyncio.to_thread(_forget_repository, user_id, thread_id)
 
     async def caller() -> ApiKey:
         track_authenticated_request(user_id)

@@ -487,14 +487,17 @@ def binding_of(db: Any, thread_id: str, owner_id: str, host: Optional[str]) -> A
     return binding
 
 
-def delete_binding(db: Any, thread_id: str) -> None:
-    """In the caller's transaction: the binding goes with its workspace and its thread."""
-    if tables_present():
-        db.execute(
-            sql_delete(CodingWorkspaceRepository).where(
-                CodingWorkspaceRepository.thread_id == thread_id
-            )
-        )
+def delete_binding(db: Any, thread_id: str, owner_id: Optional[str] = None) -> bool:
+    """In the caller's transaction: the binding goes with its workspace and its thread. With an
+    owner only theirs does. Whether there was one."""
+    if not tables_present():
+        return False
+    named = [CodingWorkspaceRepository.thread_id == thread_id]
+    if owner_id is not None:
+        named.append(CodingWorkspaceRepository.owner_id == owner_id)
+    return bool(
+        db.execute(sql_delete(CodingWorkspaceRepository).where(*named)).rowcount
+    )
 
 
 def delete_owner_facts(db: Any, owner_id: str) -> None:

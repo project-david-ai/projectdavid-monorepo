@@ -1419,6 +1419,37 @@ def test_a_key_that_ends_while_the_access_is_closed_does_not_come_back(
 
 
 @pytest.mark.invariant("INV-IAM-18")
+def test_a_key_that_is_replaced_while_the_access_is_closed_does_not_come_back(
+    db, administration
+):
+    """An administrator replaces a key that others may know, and the access is opened after it."""
+
+    def provision():
+        made = AdminProvisioningService(db).ensure_user_api_key(
+            email="replaced@example.com",
+            full_name="Replaced",
+            external_reference="reference",
+            key_name="the key",
+        )
+        db.expire_all()
+        return made
+
+    known = provision()
+    user_id, ask = known.user.id, administration()
+    closed = ask("POST", user_id, "/close").json()["keys"]
+    assert closed == [known.api_key.prefix]
+
+    fresh = provision()
+    # It was off already, so this call turned none off.
+    assert fresh.keys_revoked == 0
+    assert known.api_key.expires_at.microsecond == 0
+
+    assert ask("POST", user_id, "/open", json={"keys": closed}).json()["keys"] == []
+    assert http_status(_authenticate, db, known.plain_key) == 401
+    assert _authenticate(db, fresh.plain_key).user_id == user_id
+
+
+@pytest.mark.invariant("INV-IAM-18")
 def test_only_an_administrator_closes_and_opens_and_never_an_administrators_account(
     db, make, administration
 ):

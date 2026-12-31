@@ -5,7 +5,7 @@ A restored backup brings back what was deleted after it was made. So every delet
 API, every note that an agent deletes for its user and every account erasure leaves an entry in
 the file storage, which no backup of the database holds and no restore of it touches:
 ``daemons/replay_deletions.py`` repeats them (docs/restoring-a-backup.md). What is deleted
-outside the database (a thread's workspace, working notes in Redis) stays deleted by itself.
+outside the database (working notes in Redis) stays deleted by itself.
 
 An entry holds the time, a hash of the account and the request's method, path, query and body,
 which name what was deleted: never an account's id, and never the content. It goes after
@@ -53,9 +53,10 @@ ACCOUNT = "{account}"
 #: An account's erasure notes itself.
 _ERASURE = re.compile(r"/v1/users/[^/]+/?")
 #: What no restore of the database brings back. Deleted again, it would take what was made since.
-_ELSEWHERE = re.compile(
-    r"/v1/(threads/[^/]+/workspace|scratchpads/[^/]+/(content|entries))/?"
-)
+_ELSEWHERE = re.compile(r"/v1/scratchpads/[^/]+/(content|entries)/?")
+#: A workspace is elsewhere too, but what it was cloned from stands in the database: that alone
+#: is deleted again.
+WORKSPACE = re.compile(r"/v1/threads/([^/?]+)/workspace/?")
 #: The one deletion that is asked for with another method.
 _SOFT = re.compile(r"/v1/files/[^/]+/soft-delete/?")
 _writers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="deletion-journal")

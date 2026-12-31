@@ -396,6 +396,24 @@ def _stored_record(event: ExecutionEvent) -> Dict[str, object]:
     return {name: getattr(event, name) for name in EVENT_RECORD_FIELDS}
 
 
+def _last_sign(anchors: List[LedgerAnchor]) -> int:
+    """When these anchors of one epoch last saw it alive.
+
+    One of version 1 holds only when it was published, which was long after the epoch's end where
+    somebody anchored everything. It counts for the events that no newer anchor covers.
+    """
+    dated = [anchor for anchor in anchors if anchor.last_seen_at is not None]
+    covered = max((anchor.event_count for anchor in dated), default=0)
+    return max(
+        [anchor.last_seen_at for anchor in dated]
+        + [
+            anchor.anchored_at
+            for anchor in anchors
+            if anchor.last_seen_at is None and anchor.event_count > covered
+        ]
+    )
+
+
 def verify_epoch_chain(
     db: Session,
     epoch_id: str,
@@ -414,8 +432,7 @@ def verify_epoch_chain(
         now = int(time.time()) if now is None else now
         # Evidence goes after its period, so an epoch that no anchor saw alive since then is
         # gone as it should be. One with a younger sign of life went before its time.
-        signs = [anchor.last_seen_at or anchor.anchored_at for anchor in mine]
-        expired = bool(signs) and max(signs) < now - EVIDENCE_PERIOD_SECONDS
+        expired = bool(mine) and _last_sign(mine) < now - EVIDENCE_PERIOD_SECONDS
         missing = ChainProblem(
             "epoch_missing",
             None,

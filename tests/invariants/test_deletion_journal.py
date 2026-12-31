@@ -17,16 +17,25 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from projectdavid_orm import ApiKey, File, Thread, User, VectorStore
+from projectdavid_orm import (
+    ApiKey,
+    CodingWorkspaceRepository,
+    File,
+    Thread,
+    User,
+    VectorStore,
+)
 from sqlalchemy import inspect
 from src.api.entities_api.daemons import purge_expired_evidence, replay_deletions
 from src.api.entities_api.services import (
     agent_memory,
+    coding_git,
     coding_workspaces,
     deletion_journal,
 )
 from src.api.entities_api.services.deletion_journal import entries, forget_old, note
 from src.api.entities_api.services.erasure_state import erasures, subject_hash
+from src.api.entities_api.services.github_app import Repository
 from starlette.requests import Request
 from starlette.testclient import TestClient
 
@@ -355,6 +364,7 @@ IN_THE_DATABASE = {
     "DELETE /v1/provider-keys/{provider_key_id}",
     "DELETE /v1/scratchpads/{scratchpad_id}",
     "DELETE /v1/threads/{thread_id}",
+    "DELETE /v1/threads/{thread_id}/workspace",  # the repository that it was cloned from
     "DELETE /v1/users/{user_id}/apikeys/{key_prefix}",
     "DELETE /v1/users/{user_id}/assistants/{assistant_id}",
     "DELETE /v1/vector-stores/{vector_store_id}",
@@ -366,7 +376,6 @@ ELSEWHERE = {
     "DELETE /v1/scratchpads/{scratchpad_id}/content",  # working notes in Redis
     "DELETE /v1/scratchpads/{scratchpad_id}/entries",
     "POST /v1/scratchpads/{scratchpad_id}/clear",
-    "DELETE /v1/threads/{thread_id}/workspace",  # the files of a coding task
     "DELETE /v1/users/{user_id}",  # an erasure notes itself, when it begins and when it ends
 }
 
@@ -392,16 +401,37 @@ def test_every_route_that_deletes_is_noted_or_known_to_need_no_note():
 @pytest.mark.invariant("INV-ARC-14")
 def test_what_no_restore_brings_back_is_not_deleted_again(db, make, ask, monkeypatch):
     """The files of a coding task are not in the database, so whoever deleted them and worked on
-    has new ones."""
-    owner = make.user()
-    thread = make.thread(owner)
+    has new ones. The repository that they came from is in it, and comes back."""
+    owner, stranger = make.user(), make.user()
+    dump, ids = [], []
+    for user in (owner, stranger):
+        thread = make.thread(user)
+        repository = Repository(7, "an-owner/a-repository", True, "main")
+        dump.append(
+            _copy(
+                coding_git.store_binding(
+                    db, user.id, thread.id, repository, "a-branch", "0" * 40, host="a.host"
+                )
+            )
+        )
+        ids.append(thread.id)
     asked = []
     monkeypatch.setattr(
         coding_workspaces, "delete", lambda *of: bool(asked.append(of)) or True
     )
-    assert ask(owner.id, "DELETE", f"/v1/threads/{thread.id}/workspace").status_code == 204
+    assert ask(owner.id, "DELETE", f"/v1/threads/{ids[0]}/workspace").status_code == 204
     assert len(asked) == 1
-    assert _replay() == (0, "Nothing was deleted since.\n")
+    db.query(CodingWorkspaceRepository).delete()
+    db.expunge_all()
+    _restore(db, *dump)
+    # Nobody forgets what another account has cloned.
+    note(owner.id, f"/v1/threads/{ids[1]}/workspace")
+
+    status, said = _replay()
+
+    assert status == 0 and said.endswith("repeated: 1, not in the backup: 1\n"), said
+    db.expire_all()
+    assert [kept.thread_id for kept in db.query(CodingWorkspaceRepository)] == [ids[1]]
     assert len(asked) == 1
 
 

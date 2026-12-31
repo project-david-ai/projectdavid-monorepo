@@ -18,6 +18,9 @@ from src.api.entities_api.harness.errors import HarnessError
 from src.api.entities_api.models.models import Action, Message, Run
 from src.api.entities_api.services import coding_explore, coding_outside
 from src.api.entities_api.services.run_claim import ENDED_STATUSES
+from src.api.entities_api.services.run_metadata_policy import (
+    reject_deleted_conversation,
+)
 from src.api.entities_api.services.storable_values import refuse_unstorable
 from src.api.entities_api.utilities.conversion_utils import datetime_to_iso
 from src.api.entities_api.utilities.safe_errors import internal_error
@@ -113,6 +116,14 @@ class ActionService:
         run = db.query(Run).filter(Run.id == run_id, Run.user_id == user_id).first()
         if run is None:
             raise HTTPException(status_code=404, detail="Run not found")
+
+    @staticmethod
+    def _refuse_after_its_conversation(db, run_id: str) -> None:
+        """A client puts nothing more into a Run whose conversation was deleted (INV-RUN-24). The
+        Run's row stays locked, as when it is emptied, so nothing comes in while that goes on.
+        """
+        run = db.query(Run).filter(Run.id == run_id).populate_existing()
+        reject_deleted_conversation(run.with_for_update().one())
 
     @staticmethod
     def _refuse_an_owners_coding_call(action: Action, user_id: Optional[str]) -> None:
@@ -255,6 +266,7 @@ class ActionService:
             read_committed(db)
             if user_id is not None:
                 self._assert_run_owner(db, action_data.run_id, user_id)
+                self._refuse_after_its_conversation(db, action_data.run_id)
                 kept = ("tool_name", "tool_call_id", "status", "turn_index")
                 kept += ("function_args", "decision")
                 refuse_unstorable(Action, {k: getattr(action_data, k) for k in kept})
@@ -352,6 +364,8 @@ class ActionService:
             action = self._get_action_or_404(db, action_id, user_id)
             self._refuse_an_owners_coding_call(action, user_id)
             self._refuse_a_write_of_what_core_runs(db, action, user_id)
+            if user_id is not None:
+                self._refuse_after_its_conversation(db, action.run_id)
 
             harness_hooks.lock_action(db, action)
             if user_id is not None and _repeats_the_end(db, action, action_update):

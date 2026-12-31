@@ -11,6 +11,7 @@ import configparser
 import importlib
 import io
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -508,6 +509,14 @@ def test_a_ledger_that_went_after_its_year_is_not_reported_as_missing(
     # Before that nobody had a right to delete it.
     assert not verify_ledger(db, anchors=anchors, now=DUE - 1).ok
 
+    # A line of an earlier release holds only when it was published, here for every epoch at once.
+    # It counts for what no newer one covers: what came to the chain after it.
+    old = [replace(anchor, last_seen_at=None) for anchor in anchors]
+    assert verify_ledger(db, anchors=old + anchors, now=DUE).expired == 2
+    assert not verify_ledger(db, anchors=old, now=DUE).ok
+    more = [replace(anchor, event_count=anchor.event_count + 1) for anchor in old]
+    assert not verify_ledger(db, anchors=more + anchors, now=DUE).ok
+
 
 # --- INV-LED-09: the programs ------------------------------------------------------------------------
 
@@ -896,14 +905,23 @@ def test_what_is_written_after_a_conversation_went_goes_within_the_hour(db, tree
 
 @pytest.mark.invariant("INV-RUN-24")
 def test_a_client_writes_nothing_into_the_run_of_a_deleted_conversation(db, tree):
-    runs = RunService()
+    runs, actions = RunService(), ActionService()
     runs.update_run(tree.root_id, {"note": "mine"}, user_id=tree.owner_id)
     tree.delete()
+    call = schemas.ActionCreate(
+        run_id=tree.root_id, tool_name="a function", function_args={"q": "x"}
+    )
+    answer = schemas.ActionUpdate(status="completed", result={"r": "x"})
 
     for write in (
         lambda: runs.update_run(tree.root_id, {"note": "x"}, user_id=tree.owner_id),
         lambda: runs.update_run_fields(
             tree.root_id, user_id=tree.owner_id, last_error="x"
+        ),
+        # a program of the owner that still answers a call of its function
+        lambda: actions.create_action(call, user_id=tree.owner_id),
+        lambda: actions.update_action_status(
+            tree.action.id, answer, user_id=tree.owner_id
         ),
     ):
         assert http_status(write) == 409
