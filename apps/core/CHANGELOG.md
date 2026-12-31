@@ -30,6 +30,44 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.98.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.97.1...core-v1.98.0) (2026-12-31)
+
+
+### Features
+
+* **core:** an AWS account for agents, one answer per tool call, safer defaults, and specs that match the code ([2a9b956](https://github.com/project-david-ai/projectdavid-monorepo/commit/2a9b956448e73f28126d19c93156f665431de203))
+* **core:** let an administrator close and reopen an account's access ([f5697bb](https://github.com/project-david-ai/projectdavid-monorepo/commit/f5697bbbdf47242addd7ac513d3d52cf6eb60ccd))
+* **core:** let execution records go after a year and a deleted conversation take its content ([5827f5f](https://github.com/project-david-ai/projectdavid-monorepo/commit/5827f5f4d47235f7de0053883b9da4b4bde4c0fd))
+* **core:** repeat what was deleted when a backup is restored ([ad55d87](https://github.com/project-david-ai/projectdavid-monorepo/commit/ad55d8749cdc17d0dab014c9f30fe674919e2f8d))
+
+
+### Bug Fixes
+
+* **common:** install no part of the server with the SDK ([d579f44](https://github.com/project-david-ai/projectdavid-monorepo/commit/d579f44157ab6d14d948e301064c167823fa0d8e))
+* **core:** close five gaps that the repairs of how data is kept and deleted had left ([641aabd](https://github.com/project-david-ai/projectdavid-monorepo/commit/641aabd0a2df846bc015ff0a275a7e85480ea1b8))
+* **core:** do not hand out a call that has its answer ([3c8f3ad](https://github.com/project-david-ai/projectdavid-monorepo/commit/3c8f3addc3464799c561c40bd2ee0a6150926434))
+* **core:** keep a key off that was revoked while its account was closed ([1680025](https://github.com/project-david-ai/projectdavid-monorepo/commit/168002571fd1d765787221a6aa6cebb3eecf63cb))
+* **core:** keep an owner's AWS account open, and to them alone ([9a1e127](https://github.com/project-david-ai/projectdavid-monorepo/commit/9a1e127286cb55082664a3ef74f5e6da00c88061))
+* **core:** keep SQLAlchemy for the programs that agents run in the sandbox ([6ca79a3](https://github.com/project-david-ai/projectdavid-monorepo/commit/6ca79a397a133e3ea9b60667dd0ebe0b26f1d086))
+* **core:** leave nothing of a conversation behind and no Run without its own ([7dacea3](https://github.com/project-david-ai/projectdavid-monorepo/commit/7dacea3a625d408d5cb6d06f6c22660a19a644bf))
+* **core:** let a failing MCP server end its calls and not the Run ([253cb0a](https://github.com/project-david-ai/projectdavid-monorepo/commit/253cb0ac414d34f6acd261145be71a806b6849c4))
+* **core:** let Kimi's host keep the whole conversation ([a7517b1](https://github.com/project-david-ai/projectdavid-monorepo/commit/a7517b1d37ada49a8e56e0ffaa9e7c33f4fe3587))
+* **core:** let no call wait for a slow AWS while its session still works ([1564675](https://github.com/project-david-ai/projectdavid-monorepo/commit/15646750c6abb43ea5787f4526f398341ff40e87))
+* **core:** repeat a deletion only where a restore undid it, and miss none ([d95d155](https://github.com/project-david-ai/projectdavid-monorepo/commit/d95d1555538844b7261a9f065adab448b5d476e3))
+* **core:** say in an anchor when its epoch was last alive, and find their volume ([0bfa0fc](https://github.com/project-david-ai/projectdavid-monorepo/commit/0bfa0fc70e28de5f6f1e892972141b96ff838eb4))
+* **core:** wait five seconds at most for an MCP server's goodbye ([d00409d](https://github.com/project-david-ai/projectdavid-monorepo/commit/d00409d4932b4e4f312a45993d960df7b962dde3))
+* **platform:** keep the limits and the anchors of every shipped stack ([9deefd9](https://github.com/project-david-ai/projectdavid-monorepo/commit/9deefd92c24b457e6ef1ff1a052af2fec476b9e7))
+* **training:** keep the key check on the key model alone ([2adbf5c](https://github.com/project-david-ai/projectdavid-monorepo/commit/2adbf5cc50eb4f8523956c493355e3d02448c131))
+
+
+### Documentation
+
+* bring the specs up to the second repairs ([803371d](https://github.com/project-david-ai/projectdavid-monorepo/commit/803371d64ff93b2e62736a351362b6a3c36428d2))
+* hold the repairs of how data is kept and deleted to rules ([18fcfdb](https://github.com/project-david-ai/projectdavid-monorepo/commit/18fcfdbc04cf2c0e6eb22d1ea8a8484bcea5124a))
+* put the step for old anchors before the update, and prove one more lock ([3c3b084](https://github.com/project-david-ai/projectdavid-monorepo/commit/3c3b084360eefb4f54aabffa3e23b4dae3dd8139))
+* restate the rules on deleted data after the second reading ([9dfd408](https://github.com/project-david-ai/projectdavid-monorepo/commit/9dfd4084d5373e6361e85ced1587e8fdf6a80788))
+* say that the hosted service needs no commercial licence ([f81ff8a](https://github.com/project-david-ai/projectdavid-monorepo/commit/f81ff8a945f984ec7fa13fe2d966e0a4b3f560f0))
+
 ## [1.97.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.97.0...core-v1.97.1) (2026-12-30)
 
 

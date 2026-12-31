@@ -34,6 +34,24 @@
 
 * add public execution ledger response contracts ([df4377b](https://github.com/project-david-ai/entities-common/commit/df4377bef1ac334c3b45debc0d8993c897a3bfac))
 
+## [0.87.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/common-v0.86.1...common-v0.87.0) (2026-12-31)
+
+
+### Features
+
+* **core:** an AWS account for agents, one answer per tool call, safer defaults, and specs that match the code ([2a9b956](https://github.com/project-david-ai/projectdavid-monorepo/commit/2a9b956448e73f28126d19c93156f665431de203))
+
+
+### Bug Fixes
+
+* **common:** install no part of the server with the SDK ([d579f44](https://github.com/project-david-ai/projectdavid-monorepo/commit/d579f44157ab6d14d948e301064c167823fa0d8e))
+
+
+### Documentation
+
+* hold the repairs of how data is kept and deleted to rules ([18fcfdb](https://github.com/project-david-ai/projectdavid-monorepo/commit/18fcfdbc04cf2c0e6eb22d1ea8a8484bcea5124a))
+* say that the hosted service needs no commercial licence ([f81ff8a](https://github.com/project-david-ai/projectdavid-monorepo/commit/f81ff8a945f984ec7fa13fe2d966e0a4b3f560f0))
+
 ## [0.86.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/common-v0.86.0...common-v0.86.1) (2026-12-30)
 
 

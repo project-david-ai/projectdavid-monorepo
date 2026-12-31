@@ -53,6 +53,27 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.135.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.134.1...sdk-v1.135.0) (2026-12-31)
+
+
+### Features
+
+* **core:** an AWS account for agents, one answer per tool call, safer defaults, and specs that match the code ([2a9b956](https://github.com/project-david-ai/projectdavid-monorepo/commit/2a9b956448e73f28126d19c93156f665431de203))
+
+
+### Bug Fixes
+
+* **sdk:** finish a call wherever it stopped ([7e73363](https://github.com/project-david-ai/projectdavid-monorepo/commit/7e73363e870ceb088c8490b70027e3a0a95d03cb))
+* **sdk:** hand a lost answer in again without running its function ([1d15376](https://github.com/project-david-ai/projectdavid-monorepo/commit/1d153769325c38a99b6b71ee07da3fc826fb57ce))
+* **sdk:** quote no reply in the log that does not fit its schema ([8d7de6b](https://github.com/project-david-ai/projectdavid-monorepo/commit/8d7de6b8764434fba05585e3a2810221b13ebc4c))
+* **sdk:** quote no value in a warning or an error ([22bed83](https://github.com/project-david-ai/projectdavid-monorepo/commit/22bed830dab5a2b345a3427d6ed7c31f7df0de37))
+
+
+### Documentation
+
+* hold the repairs of how data is kept and deleted to rules ([18fcfdb](https://github.com/project-david-ai/projectdavid-monorepo/commit/18fcfdbc04cf2c0e6eb22d1ea8a8484bcea5124a))
+* say that the hosted service needs no commercial licence ([f81ff8a](https://github.com/project-david-ai/projectdavid-monorepo/commit/f81ff8a945f984ec7fa13fe2d966e0a4b3f560f0))
+
 ## [1.134.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.134.0...sdk-v1.134.1) (2026-12-30)
 
 

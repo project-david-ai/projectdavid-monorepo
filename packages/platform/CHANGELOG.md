@@ -4,6 +4,32 @@
 
 * **platform:** pin Core images to :1.95 (Core 1.95.0)
 
+## [1.64.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.63.1...platform-v1.64.0) (2026-12-31)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.98 (Core 1.98.0)
+
+
+### Features
+
+* **core:** an AWS account for agents, one answer per tool call, safer defaults, and specs that match the code ([2a9b956](https://github.com/project-david-ai/projectdavid-monorepo/commit/2a9b956448e73f28126d19c93156f665431de203))
+* **core:** let execution records go after a year and a deleted conversation take its content ([5827f5f](https://github.com/project-david-ai/projectdavid-monorepo/commit/5827f5f4d47235f7de0053883b9da4b4bde4c0fd))
+
+
+### Bug Fixes
+
+* **core:** say in an anchor when its epoch was last alive, and find their volume ([0bfa0fc](https://github.com/project-david-ai/projectdavid-monorepo/commit/0bfa0fc70e28de5f6f1e892972141b96ff838eb4))
+* **platform:** keep the limits and the anchors of every shipped stack ([9deefd9](https://github.com/project-david-ai/projectdavid-monorepo/commit/9deefd92c24b457e6ef1ff1a052af2fec476b9e7))
+
+
+### Documentation
+
+* hold the repairs of how data is kept and deleted to rules ([18fcfdb](https://github.com/project-david-ai/projectdavid-monorepo/commit/18fcfdbc04cf2c0e6eb22d1ea8a8484bcea5124a))
+* put the step for old anchors before the update, and prove one more lock ([3c3b084](https://github.com/project-david-ai/projectdavid-monorepo/commit/3c3b084360eefb4f54aabffa3e23b4dae3dd8139))
+* restate the rules on deleted data after the second reading ([9dfd408](https://github.com/project-david-ai/projectdavid-monorepo/commit/9dfd4084d5373e6361e85ced1587e8fdf6a80788))
+* say that the hosted service needs no commercial licence ([f81ff8a](https://github.com/project-david-ai/projectdavid-monorepo/commit/f81ff8a945f984ec7fa13fe2d966e0a4b3f560f0))
+
 ## [1.63.1](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.63.0...platform-v1.63.1) (2026-12-30)
 
 
