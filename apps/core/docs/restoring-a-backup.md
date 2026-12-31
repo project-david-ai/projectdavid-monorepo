@@ -7,10 +7,14 @@ in `specs/001-platform-baseline`.
 
 ## What Core notes
 
-Each deletion leaves an entry in the file storage (`STORAGE_BACKEND`), beside the files and outside
-the database: `pd-del-<time>-<number>.json`. It holds the time, a hash of the account and the
-request's path, which names what was deleted. It holds neither the account's id nor the content.
-Deletions that an agent makes for its user (a memory) and the erasure of an account are noted too.
+Each deletion that a restore would undo leaves an entry in the file storage (`STORAGE_BACKEND`), beside
+the files and outside the database: `pd-del-<time>-<number>.json`. It holds the time, a hash of the
+account that asked and of the one that the path names, and the request itself, its method, path, query
+and body, which name what was deleted. It holds no account's id and no content. Deletions that an
+agent makes for its user (a memory) and the erasure of an account are noted too.
+
+What stands outside the database is not noted, since a restore does not bring it back: the workspace of
+a thread and the notes of a scratchpad.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -38,10 +42,14 @@ files and the backups, or they are lost with the disk that you restore the datab
        --since 2026-12-30T03:00:00Z
    ```
 
-   It erases the accounts first, then sends every other deletion again as the account that asked
-   for it. `waiting` means that something is not ready, a Run that has not ended or a service that
-   does not answer: repeat the command until it ends with status 0. Repeating it does no harm.
-6. Start the proxy and `ingestion-worker`.
+   It erases the accounts first, then sends every other deletion again, each one once, as the account
+   that asked for it. Where the backup does not know that account or its rights, an administrator of
+   after the backup, it asks as the owner of what is deleted. `waiting` means that something is not
+   ready, a Run that has not ended or a service that does not answer: repeat the command until it ends
+   with status 0. `cannot be read` names a damaged entry. Something was deleted at the time in its name,
+   and nobody can say what, so the status stays 1 and whether to open the service is your decision.
+6. Start the proxy and `ingestion-worker`. Do not run the command again after that: "delete all my
+   memories" would take those that were made since.
 
 ## What this does not cover
 
@@ -49,6 +57,10 @@ files and the backups, or they are lost with the disk that you restore the datab
   the hour.
 - **What was changed.** Everything else that happened since the backup is lost, as with any
   restore: new conversations, new keys, a tool that was taken from an assistant by an update.
+- **An access that was closed or opened since.** The keys of such an account work, or do not, as they
+  did when the backup was made. Close or open the access once more before you start the proxy.
+- **The training service.** Its API is a program of its own and notes nothing. Delete the datasets,
+  models and deployments again that were deleted since.
 - **A backup older than the journal.** The command says so and ends with status 1. Do not open the
   service on such a backup without another way to know what was deleted.
 - **A copy of a whole disk** that also holds the file storage brings back an older journal. Take the

@@ -11,14 +11,20 @@ import importlib
 import io
 import json
 import logging
+import re
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from projectdavid_orm import Thread, User
+from projectdavid_orm import ApiKey, File, Thread, User, VectorStore
 from sqlalchemy import inspect
 from src.api.entities_api.daemons import purge_expired_evidence, replay_deletions
-from src.api.entities_api.services import agent_memory, deletion_journal
+from src.api.entities_api.services import (
+    agent_memory,
+    coding_workspaces,
+    deletion_journal,
+)
 from src.api.entities_api.services.deletion_journal import entries, forget_old, note
 from src.api.entities_api.services.erasure_state import erasures, subject_hash
 from starlette.requests import Request
@@ -83,6 +89,14 @@ def _replay(*arguments, since=None):
     out = io.StringIO()
     status = replay_deletions.main(["--since", since.isoformat(), *arguments], out=out)
     return status, out.getvalue()
+
+
+def _key(db, owner):
+    """The secret of a new key of ``owner``, and its prefix."""
+    from src.api.entities_api.services.api_key_service import ApiKeyService
+
+    plain, row = ApiKeyService(db).create_key(owner.id, key_name="a key")
+    return plain, row.prefix
 
 
 def _threads(db):
@@ -196,10 +210,10 @@ def test_after_a_restore_what_was_deleted_since_the_backup_goes_again_and_nothin
     assert _threads(db) == {ids["kept"]}
 
     # What it repeated is noted again: a backup made before that needs it. A second run finds
-    # nothing that is still there.
+    # nothing that is still there, and asks for each of the two once.
     assert len(entries(backup_made)) == 4
     status, said = _replay(since=backup_made)
-    assert (status, said) == (0, "not in the backup: 4\n")
+    assert (status, said) == (0, "not in the backup: 2\n")
 
 
 @pytest.mark.invariant("INV-ARC-14")
@@ -213,6 +227,218 @@ def test_a_repeated_deletion_has_only_the_rights_of_the_account_that_asked_for_i
 
     assert _replay() == (0, "not in the backup: 2\n")
     assert _threads(db) == {thread.id}
+
+
+@pytest.mark.invariant("INV-ARC-14")
+def test_what_the_backup_does_not_know_an_administrator_of_is_repeated_as_its_owner(
+    db, make, ask, journal
+):
+    """An administrator revokes somebody's leaked key. The backup is older than that administrator."""
+    owner, stranger, administrator = make.user(), make.user(), make.user(is_admin=True)
+    ids = [each.id for each in (owner, stranger, administrator)]
+    _, prefix = _key(db, owner)
+    _, kept = _key(db, stranger)
+    since = datetime.now(timezone.utc)
+    path = f"/v1/users/{owner.id}/apikeys/{prefix}"
+    assert ask(administrator.id, "DELETE", path).status_code == 204
+    (file,) = journal.iterdir()
+    # Neither whose key it was nor who asked: the path names the first one.
+    assert not [each for each in ids if each in file.read_text() + file.name]
+
+    leaked = {"is_active": True, "expires_at": None}
+    db.query(ApiKey).filter_by(prefix=prefix).update(leaked)
+    db.delete(administrator)
+    db.commit()
+    status, said = _replay("--dry-run", since=since)
+    assert status == 0 and said.endswith("found: 1\n")
+    status, said = _replay(since=since)
+    assert status == 0 and said.endswith("repeated: 1\n") and owner.id in said
+    db.expire_all()
+    assert not db.query(ApiKey).filter_by(prefix=prefix).one().is_active
+    assert db.query(ApiKey).filter_by(prefix=kept).one().is_active
+
+    # As its owner, and as nobody else: without that account there is nothing to repeat.
+    note(stranger.id, f"/v1/users/user_gone/apikeys/{kept}")
+    assert _replay(since=datetime.now(timezone.utc) - timedelta(seconds=1))[0] == 0
+    db.expire_all()
+    assert db.query(ApiKey).filter_by(prefix=kept).one().is_active
+
+
+@pytest.mark.invariant("INV-ARC-14")
+def test_a_file_that_is_deleted_softly_is_deleted_again(db, make, ask):
+    owner = make.user()
+    file = make.file(owner)
+    file_id = file.id
+    asked = f"/v1/files/{file_id}/soft-delete"
+    assert ask(owner.id, "PATCH", asked).status_code == 200
+    (entry,) = entries(EVER)
+    assert (entry.method, entry.target) == ("PATCH", asked)
+
+    db.query(File).filter_by(id=file_id).update({"deleted_at": None})
+    db.commit()
+    status, said = _replay()
+    assert status == 0 and said.endswith("repeated: 1\n"), said
+    db.expire_all()
+    assert db.query(File).filter_by(id=file_id).one().deleted_at is not None
+    assert _replay() == (0, "not in the backup: 1\n")
+
+
+@pytest.mark.invariant("INV-ARC-14")
+def test_a_deletion_that_stands_is_noted_although_its_answer_is_an_error(
+    db, make, ask, monkeypatch
+):
+    """A knowledge base is hidden and its end decided before anything outside is asked to go."""
+    routes = importlib.import_module("src.api.entities_api.routers.vectors_router")
+    owner = make.user()
+
+    def store():
+        name = f"vect_{uuid.uuid4().hex[:12]}"
+        db.add(
+            VectorStore(
+                **{"id": name, "user_id": owner.id, "name": "n", "collection_name": name},
+                **{"vector_size": 4, "distance_metric": "COSINE", "status": "active"},
+                **{"created_at": int(time.time()), "config": {}, "file_count": 0},
+            )
+        )
+        db.commit()
+        return name
+
+    def begin(session, owner_id, store_id, collection, *, permanent):
+        session.get(VectorStore, store_id).deleted_at = int(time.time())  # SQLite locks no row
+        return True
+
+    def down(*_, **__):
+        raise RuntimeError("the vector database is down")
+
+    monkeypatch.setattr(routes, "get_vector_runtime", lambda: object())
+    monkeypatch.setattr(routes, "finish_store_deletion", down)
+    monkeypatch.setattr(routes, "begin_store_deletion", down)
+    undecided = store()
+    answer = ask(owner.id, "DELETE", f"/v1/vector-stores/{undecided}?permanent=true")
+    assert answer.status_code >= 500 and entries(EVER) == []
+
+    monkeypatch.setattr(routes, "begin_store_deletion", begin)
+    decided = store()
+    asked = f"/v1/vector-stores/{decided}?permanent=true"
+    assert ask(owner.id, "DELETE", asked).status_code >= 500
+    db.expire_all()
+    assert db.get(VectorStore, decided).deleted_at is not None
+    (entry,) = entries(EVER)
+    assert (entry.subject, entry.target) == (subject_hash(owner.id), asked)
+
+    # What was put into it as a raw text is hidden by the commit, while older points wait.
+    kept = store()
+    asked = f"/v1/vector-stores/{kept}/files?file_path=a.txt"
+    monkeypatch.setattr(routes, "get_vector_runtime", down)
+    for detached, noted in (([], 1), (["point_1"], 2)):
+        monkeypatch.setattr(routes, "detach_raw_inventory", lambda *_, **__: detached)
+        assert ask(owner.id, "DELETE", asked).status_code >= 500
+        assert len(entries(EVER)) == noted
+    assert entries(EVER)[1].target == asked
+
+
+#: Every route of the API that takes something away, and whether a restore of the database brings
+#: it back. A route that is new belongs in one of the two: repeated without need, it would take
+#: what was made since, and without a note what it deleted would come back.
+IN_THE_DATABASE = {
+    "DELETE /v1/actions/{action_id}",
+    "DELETE /v1/assistants/{assistant_id}",
+    "DELETE /v1/assistants/{assistant_id}/mcp-tools",
+    "DELETE /v1/coding/network-credentials/{host}",
+    "DELETE /v1/files/{file_id}",
+    "DELETE /v1/git/links/github",
+    "DELETE /v1/mcp/servers/{server_id}",
+    "DELETE /v1/mcp/servers/{server_id}/aws-role",
+    "DELETE /v1/memories",
+    "DELETE /v1/memories/{memory_id}",
+    "DELETE /v1/messages/{message_id}",
+    "DELETE /v1/provider-keys/{provider_key_id}",
+    "DELETE /v1/scratchpads/{scratchpad_id}",
+    "DELETE /v1/threads/{thread_id}",
+    "DELETE /v1/users/{user_id}/apikeys/{key_prefix}",
+    "DELETE /v1/users/{user_id}/assistants/{assistant_id}",
+    "DELETE /v1/vector-stores/{vector_store_id}",
+    "DELETE /v1/vector-stores/{vector_store_id}/files",
+    "DELETE /v1/vector-stores/{vector_store_id}/files/{file_id}",
+    "PATCH /v1/files/{file_id}/soft-delete",
+}
+ELSEWHERE = {
+    "DELETE /v1/scratchpads/{scratchpad_id}/content",  # working notes in Redis
+    "DELETE /v1/scratchpads/{scratchpad_id}/entries",
+    "POST /v1/scratchpads/{scratchpad_id}/clear",
+    "DELETE /v1/threads/{thread_id}/workspace",  # the files of a coding task
+    "DELETE /v1/users/{user_id}",  # an erasure notes itself, when it begins and when it ends
+}
+
+
+@pytest.mark.invariant("INV-ARC-14")
+def test_every_route_that_deletes_is_noted_or_known_to_need_no_note():
+    paths = importlib.import_module("src.api.entities_api.app").app.openapi()["paths"]
+    deleting = {
+        f"{method.upper()} {path}"
+        for path, methods in paths.items()
+        for method in methods
+        if method == "delete"
+        or method != "get" and re.search("delet|remov|revok|clear|purge|eras|detach", path)
+    }
+    assert deleting == IN_THE_DATABASE | ELSEWHERE
+    for route in deleting:
+        method, path = route.split(" ")
+        path = re.sub(r"{\w+}", "x_1", path)
+        scope = {"type": "http", "method": method, "path": path}
+        assert deletion_journal._deletes(scope) == (route in IN_THE_DATABASE), route
+
+
+@pytest.mark.invariant("INV-ARC-14")
+def test_what_no_restore_brings_back_is_not_deleted_again(db, make, ask, monkeypatch):
+    """The files of a coding task are not in the database, so whoever deleted them and worked on
+    has new ones."""
+    owner = make.user()
+    thread = make.thread(owner)
+    asked = []
+    monkeypatch.setattr(
+        coding_workspaces, "delete", lambda *of: bool(asked.append(of)) or True
+    )
+    assert ask(owner.id, "DELETE", f"/v1/threads/{thread.id}/workspace").status_code == 204
+    assert len(asked) == 1
+    assert _replay() == (0, "Nothing was deleted since.\n")
+    assert len(asked) == 1
+
+
+@pytest.mark.invariant("INV-ARC-14")
+def test_an_entry_that_cannot_be_read_is_said_and_hides_no_other(
+    db, make, ask, journal, caplog
+):
+    owner = make.user()
+    thread = make.thread(owner)
+    dump = _copy(thread)
+    damaged = [
+        f"pd-del-{datetime.now(timezone.utc):%Y%m%dT%H%M%S%f}-{digit * 32}.json"
+        for digit in "0123"
+    ]
+    texts = ("", "[]", '{"subject": "a"', '{"subject": "a", "what": "a customer\'s"}')
+    for name, text in zip(damaged, texts):
+        (journal / name).write_text(text)
+    assert ask(owner.id, "DELETE", f"/v1/threads/{thread.id}").status_code == 200
+    _restore(db, dump)
+
+    status, said = _replay()
+    assert _threads(db) == set()
+    # Something was deleted that nobody can repeat: whoever restores has to know when.
+    assert status == 1 and said.endswith("cannot be read: 4, repeated: 1\n"), said
+    assert all(f"cannot be read: {name}\n" in said for name in damaged)
+    assert "customer" not in said + caplog.text
+
+
+@pytest.mark.invariant("INV-ARC-14")
+def test_repeating_a_deletion_again_and_again_does_not_multiply_it(db, make, ask):
+    owner = make.user()
+    since = datetime.now(timezone.utc)
+    # This one answers "deleted" even where nothing is there.
+    assert ask(owner.id, "DELETE", "/v1/memories?all=true").status_code == 200
+    for repeated in range(1, 4):
+        assert _replay(since=since)[1].endswith("repeated: 1\n")
+        assert len(entries(since)) == 1 + repeated
 
 
 @pytest.mark.invariant("INV-ARC-14")
@@ -349,6 +575,8 @@ def test_the_journal_works_on_every_file_storage(monkeypatch, system):
     (entry,) = entries(EVER)
     assert json.loads(store.objects[entry.key]) == {
         "subject": subject_hash("user_1"),
+        "owner": None,
+        "method": "DELETE",
         "target": "/v1/threads/thread_1",
         "body": None,
     }
