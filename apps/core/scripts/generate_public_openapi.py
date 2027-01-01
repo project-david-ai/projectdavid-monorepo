@@ -12,12 +12,18 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
 HTTP_METHODS = frozenset(
     ("get", "post", "put", "patch", "delete", "head", "options", "trace")
 )
+
+# How Core's own reference writes its address and the links between its parts
+# (src/api/entities_api/reference/describe.py).
+REFERENCE_ADDRESS = "https://api.example.com"
+REFERENCE_LINK = re.compile(r"\[([^\]]+)\]\((/mydocs#[^)]*)\)")
 
 # Explicit method + path policy; never publish by tag or path prefix alone.
 PUBLIC_GROUPS = {
@@ -208,6 +214,22 @@ def retain_components(source, public):
     }
 
 
+def addressed(node, server):
+    """Every text with the server's own address. A link to a part of the reference leads to the
+    page that this server serves; without a server only its words stay."""
+    if isinstance(node, dict):
+        return {key: addressed(value, server) for key, value in node.items()}
+    if isinstance(node, list):
+        return [addressed(value, server) for value in node]
+    if not isinstance(node, str):
+        return node
+    if server is None:
+        return REFERENCE_LINK.sub(r"\1", node)
+    for mark in (REFERENCE_ADDRESS, "$ENTITIES_BASE_URL"):
+        node = node.replace(mark, server)
+    return REFERENCE_LINK.sub(rf"[\1]({server}\2)", node)
+
+
 def build_public_openapi(source, *, server=None):
     if source.get("openapi") != "3.1.0":
         raise ValueError("Expected Core OpenAPI 3.1.0; review generator on upgrade")
@@ -230,10 +252,13 @@ def build_public_openapi(source, *, server=None):
     if missing:
         raise ValueError("Missing approved operations:\n" + "\n".join(missing))
 
+    words = {tag["name"]: tag for tag in source.get("tags", [])}
     public = {
         "openapi": source["openapi"],
         "info": copy.deepcopy(source["info"]),
-        "tags": [{"name": group} for group in PUBLIC_GROUPS],
+        "tags": [
+            copy.deepcopy(words.get(group, {"name": group})) for group in PUBLIC_GROUPS
+        ],
         "paths": {},
     }
     if server is not None:
@@ -247,7 +272,8 @@ def build_public_openapi(source, *, server=None):
             or parsed.fragment
         ):
             raise ValueError("Server must be an explicit HTTP(S) API base URL")
-        public["servers"] = [{"url": server.rstrip("/")}]
+        server = server.rstrip("/")
+        public["servers"] = [{"url": server}]
 
     for operation, group in approved.items():
         method, path = operation.split(" ", 1)
@@ -267,9 +293,6 @@ def build_public_openapi(source, *, server=None):
             ]
             if not selected["parameters"]:
                 selected.pop("parameters")
-            selected["description"] = (
-                "Creates a vector store for the authenticated user."
-            )
         if group == "API Keys":
             selected["description"] = (
                 selected.get("description", "")
@@ -287,6 +310,7 @@ def build_public_openapi(source, *, server=None):
             if example.get("key_name") != "Permanent Admin Key"
         ]
 
+    public = addressed(public, server)
     validate_public_contract(public, approved)
     return public
 
@@ -303,7 +327,7 @@ def validate_public_contract(public, approved):
         ids.add(operation_id)
         if operation.get("tags") != [approved[name]]:
             raise ValueError(f"Invalid public tag: {name}")
-        if name not in ("GET /v1/health", "POST /v1/completions"):
+        if name != "GET /v1/health":
             if operation.get("security") != [{"APIKeyHeader": []}]:
                 raise ValueError(f"Authentication contract changed: {name}")
         if not operation.get("responses"):

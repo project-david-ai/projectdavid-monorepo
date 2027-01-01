@@ -96,7 +96,7 @@ class ThreadsClient(BaseAPIClient):
             )
             raise
 
-        except Exception as exc:
+        except Exception:
             logging_utility.exception("Unexpected error creating thread")
             raise
 

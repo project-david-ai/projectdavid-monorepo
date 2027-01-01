@@ -61,7 +61,12 @@ from src.api.entities_api.clients.managed_vision import (
     message_size,
 )
 from src.api.entities_api.harness import vocabulary as v
-from src.api.entities_api.services import coding_outside, coding_tasks, coding_tool
+from src.api.entities_api.services import (
+    coding_outside,
+    coding_tasks,
+    coding_tool,
+    reply_reasoning,
+)
 from src.api.entities_api.utilities.safe_errors import (
     ACTION_OUTCOME_UNKNOWN,
     CONTEXT_EXHAUSTED,
@@ -318,14 +323,16 @@ def context_window(
 ) -> int:
     """The window ``W`` of the Run's model (section 1).
 
-    A managed model's from the registry; one of the deployment's own models (``vllm/`` and
-    ``ollama/``) from its deployment's record, else from the operator's ``MODEL_LIMITS``; any
-    other model, or one with none of these, gets ``CODING_DEFAULT_CONTEXT_WINDOW``.
+    A managed model's from the registry; that of a model of DeepSeek's own API as DeepSeek
+    documents it; one of the deployment's own models (``vllm/`` and ``ollama/``) from its
+    deployment's record, else from the operator's ``MODEL_LIMITS``; any other model, or one
+    with none of these, gets ``CODING_DEFAULT_CONTEXT_WINDOW``.
     """
     from src.api.entities_api.clients.bedrock_models import (
         MODELS,
         resolve_managed_model_id,
     )
+    from src.api.entities_api.clients.deepseek_models import deepseek_model
     from src.api.entities_api.services.model_limits import (
         LOCAL_PROVIDERS,
         load_model_limits,
@@ -334,7 +341,7 @@ def context_window(
     config = config or settings()
     name = model.strip() if isinstance(model, str) else ""
     internal_name = (resolve_managed_model_id(name) or name) if name else ""
-    spec = MODELS.get(internal_name.removeprefix("bedrock/")) if internal_name else None
+    spec = MODELS.get(internal_name.removeprefix("bedrock/")) or deepseek_model(name)
     if spec is not None and spec.context_window:
         return int(spec.context_window)
     if name.split("/", 1)[0] in LOCAL_PROVIDERS:
@@ -930,12 +937,14 @@ def _masked_calls(payload: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def masked_unit(items: Sequence[Item], unit: Unit) -> List[Dict[str, Any]]:
-    """A tool exchange in its masked form: the calls stay, so the exchange stays whole."""
+    """A tool exchange in its masked form: the calls stay, so the exchange stays whole. What the
+    model thought before them does not (``reply_reasoning``)."""
     payloads = [dict(items[i].payload) for i in range(unit.start, unit.end)]
     if not unit.tool:
         return payloads
     names = _call_names(payloads[0])
     payloads[0] = _masked_calls(payloads[0])
+    payloads[0].pop(reply_reasoning.KEY, None)
     for payload in payloads[1:]:
         tool = names.get(payload.get("tool_call_id"), "the tool")
         content = payload.get("content")

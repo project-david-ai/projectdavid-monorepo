@@ -1,12 +1,11 @@
 # src/projectdavid/clients/assistants.py
 import logging
 import time
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 
 import httpx
 from dotenv import load_dotenv
 from projectdavid_common import ValidationInterface
-from projectdavid_common.constants.platform import TOOLS_ID_MAP
 from projectdavid_common.constants.timeouts import DEFAULT_TIMEOUT  # noqa: F401
 from pydantic import ValidationError
 
@@ -86,18 +85,23 @@ class AssistantsClient(BaseAPIClient):
     #  CRUD
     # ------------------------------------------------------------------ #
     def bootstrap_playground_assistant(
-        self, *, model: str
+        self, *, model: str, kind: Literal["chat", "coding"] = "chat"
     ) -> ent_validator.AssistantRead:
         """Return Core's protected Playground Assistant for the authenticated owner.
 
-        Requires a protected service credential. Core owns identity and idempotency;
-        authorization failures propagate without falling back to ordinary creation.
+        ``kind`` says which of the owner's two: the one of the Playground's chat, or the
+        one of its coding tasks. Requires a protected service credential. Core owns
+        identity and idempotency; authorization failures propagate without falling back
+        to ordinary creation.
         """
-        request = ent_validator.PlaygroundBootstrapRequest(model=model)
+        # A Core or a projectdavid_common from before there were two kinds refuses the
+        # field, and needs none for the chat's.
+        named = {} if kind == "chat" else {"kind": kind}
+        request = ent_validator.PlaygroundBootstrapRequest(model=model, **named)
         response = self._request_with_retries(
             "POST",
             "/v1/assistants/playground/bootstrap",
-            json=request.model_dump(),
+            json=request.model_dump(exclude_defaults=True),
         )
         return ent_validator.AssistantRead(**self._parse_response(response))
 

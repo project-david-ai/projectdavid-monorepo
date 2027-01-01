@@ -55,7 +55,9 @@ them; a stranger who could change them would steer the owner's runs.
    Playground one; **When** A calls `GET /v1/assistants/summaries`, **Then** it returns a page
    (`limit` 1 to 100, 50 by default, newest first, with a cursor and filters for the id, a name
    prefix read literally, the model and the mode) without the ephemeral research and
-   coding-explorer assistants, and with A's Playground assistant only for A's protected key.
+   coding-explorer assistants, and with A's Playground assistant only for A's protected key. Each
+   summary says whether the assistant has the coding tool (`coding`), and holds neither its
+   instructions nor its tools (INV-AGT-01).
 5. **Given** an assistant without an owner, **Then** nobody may read, change, share or delete it
    through the management API and it is in nobody's list; the users it is shared with may still
    use it in runs (INV-AGT-01). An erasure deletes the assistants of the erased account, shared or
@@ -63,11 +65,12 @@ them; a stranger who could change them would steer the owner's runs.
 
 ---
 
-### User Story 2 - The playground assistant belongs to its owner's protected key (Priority: P2)
+### User Story 2 - The playground assistants belong to their owner's protected key (Priority: P2)
 
-Each user can bootstrap one protected playground assistant whose id is derived from the user's
-id. Only the owner's protected key reaches it, ordinary user APIs cannot manage it, and nobody
-can claim an id in the playground namespace.
+Each user can bootstrap two protected playground assistants, one for the Playground's chat and
+one for its coding tasks, whose ids are derived from the user's id. Only the owner's protected key
+reaches them, ordinary user APIs cannot manage them, and nobody can claim an id in the playground
+namespace.
 
 **Why this priority**: the playground is a platform surface; a hijacked playground id would let
 one tenant intercept another tenant's playground runs.
@@ -89,6 +92,13 @@ one tenant intercept another tenant's playground runs.
 4. **Given** a user whose playground assistant does not exist yet, **When** it is bootstrapped,
    **Then** it is stored on Auto max tokens (SQL NULL), not on the column's default of 2048, and
    its owner can set a cap through the protected key and go back to Auto (INV-AGT-05).
+5. **Given** a user, **When** the assistant for coding tasks is bootstrapped beside the chat's,
+   **Then** it is another assistant with an id of its own, without instructions and tools until
+   the protected key gives it them, and the chat's keeps the id and the settings that it has
+   (INV-AGT-02).
+6. **Given** both, **When** the assistants are listed with the protected key, **Then** the one for
+   coding tasks is in the list only if the request asks for it (`include_playground_coding`), and
+   an ordinary key lists neither (INV-AGT-02).
 
 ---
 
@@ -185,7 +195,8 @@ covers 4 and 5, and no invariant test covers this story).
   soft-deleted assistant MUST be gone for every user API. Invariant: INV-AGT-01.
 - **FR-002** (playground): A protected assistant MUST carry its owner's derived id, MUST be
   reachable only through its owner's protected key and MUST NOT be manageable through ordinary
-  user APIs. Invariant: INV-AGT-02.
+  user APIs. An owner MUST have at most one for the Playground's chat and one for its coding
+  tasks, and the second MUST be listed only for a client that asks for it. Invariant: INV-AGT-02.
 - **FR-003** (ids): Assistant ids MUST be unique and the playground id namespace
   (`asst_playground_`) MUST be reserved, also for requests that arrive together. Invariant:
   INV-AGT-03.
@@ -207,6 +218,9 @@ covers 4 and 5, and no invariant test covers this story).
 - **FR-010** (nobody inherits an assistant, from dev at e0e16e4): An assistant whose owner was
   erased MUST NOT be read, changed, shared or deleted through the management API by anyone.
   Invariant: INV-AGT-01.
+- **FR-011** (summaries): The list of summaries MUST say of each assistant whether it has the
+  coding tool, and MUST NOT read an assistant's instructions or tools for it. Invariant:
+  INV-AGT-01.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -220,10 +234,10 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 7 invariants of this context (all aggregate) are proved by at least one test
-  (19 test functions); checked by `test_registry.py`.
-- **SC-002**: All 17 required agent mutants are killed; checked by
+  (26 test functions); checked by `test_registry.py`.
+- **SC-002**: All 35 required agent mutants are killed; checked by
   `python mutation/run_kill_list.py --context agent`, and with `--mysql`
-  for M-AGT03-01 and M-AGT03-02.
+  for M-AGT01-05, M-AGT01-06, M-AGT03-01 and M-AGT03-02.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is
   catalogued with a test.
 - **SC-004**: After any accepted create or update, the assistant and its owner's list are

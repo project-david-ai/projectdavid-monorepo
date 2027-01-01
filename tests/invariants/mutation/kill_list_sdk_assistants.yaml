@@ -1,0 +1,194 @@
+# Required mutation kill list: the command-line client keeps one Assistant for each coding declaration
+# in its user's account, tells its own by a mark and leaves every other one alone (spec 012,
+# INV-SDK-07). Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-SDK-07
+  - id: M-SDK07-01
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "found = self._serving(known, declaration) or self._made_before(declaration)\n"
+        replace: "found = self._serving(known, declaration)\n"
+    tests: [test_sdk.py::test_every_machine_of_a_user_works_with_the_same_assistant]
+    rationale: "A machine that remembers nothing makes another Assistant with the same name and tool."
+
+  - id: M-SDK07-02
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "                    meta_data=dict(MADE_BY),\n"
+        replace: ""
+    tests: [test_sdk.py::test_every_machine_of_a_user_works_with_the_same_assistant]
+    rationale: "The command's Assistants are told by their name again, which their owner may change."
+
+  - id: M-SDK07-03
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "                    name=f\"{AGENT_NAME} ({declaration.kind})\",\n"
+        replace: "                    name=f\"{PROG} ({declaration.kind})\",\n"
+    tests: [test_sdk.py::test_every_machine_of_a_user_works_with_the_same_assistant]
+    rationale: "A new Assistant has the program's name and not the agent's."
+
+  - id: M-SDK07-04
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "        return metadata[\"created_by\"] == PROG\n"
+        replace: "        return True\n"
+    tests: [test_sdk.py::test_the_users_other_assistants_are_neither_used_nor_changed]
+    rationale: "An Assistant that another program made is taken for the command's own."
+
+  - id: M-SDK07-05
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    return assistant.instructions == INSTRUCTIONS and len(assistant.tools or []) == 1\n"
+        replace: "    return len(assistant.tools or []) == 1\n"
+    tests: [test_sdk.py::test_the_users_other_assistants_are_neither_used_nor_changed]
+    rationale: "A coding agent with its owner's own instructions works as the command's and is marked."
+
+  - id: M-SDK07-06
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    return assistant.instructions == INSTRUCTIONS and len(assistant.tools or []) == 1\n"
+        replace: "    return assistant.instructions == INSTRUCTIONS\n"
+    tests: [test_sdk.py::test_the_users_other_assistants_are_neither_used_nor_changed]
+    rationale: "An Assistant to which its owner gave tools of their own serves the command's Runs."
+
+  - id: M-SDK07-07
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    return assistant.instructions == INSTRUCTIONS and len(assistant.tools or []) == 1\n"
+        replace: "    return False\n"
+    tests: [test_sdk.py::test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark]
+    rationale: "An upgrade of the SDK leaves the Assistant of the earlier version behind and makes a twin."
+
+  - id: M-SDK07-08
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "    return bool(assistant.agent_mode) and declaration.declared_by(assistant.tools)\n"
+        replace: "    return bool(assistant.agent_mode)\n"
+    tests: [test_sdk.py::test_every_machine_of_a_user_works_with_the_same_assistant]
+    rationale: "A plan is asked for and the Assistant that changes files serves."
+
+  - id: M-SDK07-09
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "        return max(\n            (one for one in owned"
+        replace: "        return min(\n            (one for one in owned"
+    tests: [test_sdk.py::test_of_two_alike_the_newest_serves_and_the_other_stays]
+    rationale: "Of two alike the oldest serves, which is not the one that the last machine worked with."
+
+  - id: M-SDK07-10
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "key=lambda one: (one.created_at, one.id),"
+        replace: "key=lambda one: one.id,"
+    tests: [test_sdk.py::test_of_two_alike_the_newest_serves_and_the_other_stays]
+    rationale: "Which of two alike serves follows from their random ids."
+
+  - id: M-SDK07-11
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "            updates[\"meta_data\"] = {**metadata, **MADE_BY}\n"
+        replace: "            updates[\"meta_data\"] = dict(MADE_BY)\n"
+    tests: [test_sdk.py::test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark]
+    rationale: "The mark takes the place of what the owner keeps in the Assistant's metadata."
+
+  - id: M-SDK07-12
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "        if \"created_by\" not in metadata:\n"
+        replace: "        if False:\n"
+    tests: [test_sdk.py::test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark]
+    rationale: "An Assistant of an earlier version never gets the mark."
+
+  - id: M-SDK07-13
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "        if found.name == f\"{PROG} ({declaration.kind})\":\n"
+        replace: "        if found.name != f\"{AGENT_NAME} ({declaration.kind})\":\n"
+    tests: [test_sdk.py::test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark]
+    rationale: "The name that the owner gave to an Assistant is overwritten at the next start."
+
+  - id: M-SDK07-14
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "        if found.name == f\"{PROG} ({declaration.kind})\":\n"
+        replace: "        if False:\n"
+    tests: [test_sdk.py::test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark]
+    rationale: "The Assistants that are there keep the program's name."
+
+  - id: M-SDK07-15
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "            else:\n                self._bring_up_to_date(found, declaration)\n"
+        replace: "            elif not known:\n                self._bring_up_to_date(found, declaration)\n"
+    tests: [test_sdk.py::test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark]
+    rationale: "The Assistant that a machine remembers is never marked, so the next machine has to guess."
+
+  - id: M-SDK07-16
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "            with contextlib.suppress(Exception):\n                self.client.assistants.update_assistant(found.id, **updates)\n"
+        replace: "            self.client.assistants.update_assistant(found.id, **updates)\n"
+    tests: [test_sdk.py::test_what_cannot_be_read_or_marked_does_not_stop_the_command]
+    rationale: "An Assistant that could not be marked stops the command, though it would have served."
+
+  - id: M-SDK07-17
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "            owned = self.client.assistants.list()\n        except ValueError:\n"
+        replace: "            owned = self.client.assistants.list()\n        except KeyError:\n"
+    tests: [test_sdk.py::test_what_cannot_be_read_or_marked_does_not_stop_the_command]
+    rationale: "One Assistant with a value from a newer platform stops every start of the command."
+
+  - id: M-SDK07-18
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "            if found.id != known:\n                self.state.remember_assistant(declaration.kind, found.id)\n"
+        replace: ""
+    tests: [test_sdk.py::test_what_cannot_be_read_or_marked_does_not_stop_the_command]
+    rationale: "Nothing is remembered: every start asks for the whole list, and a list that fails makes a twin each time."
+
+  - id: M-SDK07-19
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "        with self._choosing:  # an editor's sessions may begin at the same moment\n"
+        replace: "        with contextlib.nullcontext():\n"
+    tests: [test_sdk.py::test_two_sessions_that_begin_at_once_share_one_assistant]
+    rationale: "Two sessions that begin at the same moment make an Assistant each."
+
+  - id: M-SDK07-20
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "            if exc.response.status_code != 404:\n                raise\n            return None\n        return found if"
+        replace: "            raise\n        return found if"
+    tests: [test_sdk.py::test_every_machine_of_a_user_works_with_the_same_assistant]
+    rationale: "An Assistant that its owner deleted stops the command for good."
+
+  - id: M-SDK07-21
+    invariant: INV-SDK-07
+    file: packages/sdk/src/projectdavid/cli/code.py
+    edits:
+      - find: "            and tool.get(\"environment\") in (None, \"standard\")\n"
+        replace: "            and tool.get(\"environment\") in (None, \"default\")\n"
+    tests: [test_sdk.py::test_of_two_alike_the_newest_serves_and_the_other_stays]
+    rationale: "A declaration that names the default tool set counts as another one."

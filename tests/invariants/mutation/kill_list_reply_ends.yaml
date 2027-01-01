@@ -401,8 +401,8 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
-      - find: "                                    if cls._is_a_lost_call(xml_tool_buffer):\n"
-        replace: "                                    if False:\n"
+      - find: "        if DeltaNormalizer._is_a_lost_call(block):\n            self._lose()\n"
+        replace: ""
     tests:
       - "test_coding_reply_ends.py::test_the_end_of_a_reply_says_how_many_calls_it_began"
     rationale: "A block of a call that cannot be read is dropped without a word."
@@ -411,21 +411,21 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
-      - find: "                        if cls._is_a_lost_call(ev[\"content\"]):\n"
-        replace: "                        if False:\n"
+      - find: "            if kind == \"tool_call_raw_xml\":\n"
+        replace: "            if False:\n"
     tests:
-      - "test_coding_reply_ends.py::test_the_compiled_reader_counts_the_calls_too"
-    rationale: "A block of a call that cannot be read is dropped without a word in Core's image."
+      - "test_coding_reply_ends.py::test_the_end_of_a_reply_says_how_many_calls_it_began"
+    rationale: "Nobody reads what a block of a call holds, so a call that cannot be read is dropped without a word and a whole one is made twice."
 
   - id: M-COD39-42
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
-      - find: "                        begun.add(**ev[\"content\"])\n"
-        replace: "                        pass\n"
+      - find: "                self._begun.add(**event[\"content\"], in_text=True)\n"
+        replace: "                pass\n"
     tests:
-      - "test_coding_reply_ends.py::test_the_compiled_reader_counts_the_calls_too"
-    rationale: "In Core's image only the calls that cannot be read are counted, so one beside a whole one goes unseen."
+      - "test_coding_reply_ends.py::test_the_end_of_a_reply_says_how_many_calls_it_began"
+    rationale: "Only the calls that cannot be read are counted, so one beside a whole one goes unseen."
 
   - id: M-COD39-43
     invariant: INV-COD-39
@@ -444,7 +444,7 @@ mutants:
       - find: "            return any(mark in block for mark in \"{[<\")\n"
         replace: "            return True\n"
     tests:
-      - "test_coding_reply_ends.py::test_a_reply_that_only_speaks_of_calls_ends_its_run[names the tags]"
+      - "test_coding_reply_ends.py::test_a_reply_that_only_speaks_of_calls_ends_its_run[names Core's own tags]"
     rationale: "A reply that names both tags in its words is asked for again."
 
   - id: M-COD39-45
@@ -475,7 +475,7 @@ mutants:
         replace: "        if False:\n"
     tests:
       - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[JSON behind words]"
-      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[Kimi]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_block_of_code_that_ends_the_reply_is_asked_for_again[Kimi]"
     rationale: "A call in a form that Core does not read ends the Run as done."
 
   - id: M-COD39-48
@@ -505,9 +505,9 @@ mutants:
       - find: "    r\"|<\\|tool_call_argument_begin\\|>|<\\|channel\\|>commentary[^{]*<\\|message\\|>\\s*\\{\"\n"
         replace: ""
     tests:
-      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[Kimi]"
-      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[GPT-OSS]"
-    rationale: "The calls that Kimi and GPT-OSS models write in their own form end the Run as done."
+      - "test_coding_reply_ends.py::test_a_call_in_a_block_of_code_that_ends_the_reply_is_asked_for_again[Kimi]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_block_of_code_that_ends_the_reply_is_asked_for_again[GPT-OSS]"
+    rationale: "The calls that Kimi and GPT-OSS models write in their own form, in a block of code, end the Run as done."
 
   - id: M-COD39-71
     invariant: INV-COD-39
@@ -547,18 +547,18 @@ mutants:
       - find: "        rest = _beside_its_values(_PARAMETER.sub(\" \", text[begins:]))\n"
         replace: "        rest = _beside_its_values(text[begins:])\n"
     tests:
-      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[Qwen Coder without its outer tags]"
-      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[DeepSeek, newer, a long command]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_block_of_code_that_ends_the_reply_is_asked_for_again[Qwen Coder without its outer tags]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_block_of_code_that_ends_the_reply_is_asked_for_again[DeepSeek, newer]"
     rationale: "A call whose parameters are tags and hold more than a few words ends the Run as done."
 
   - id: M-COD39-75
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
-      - find: "            begins = last.end() - 1\n"
+      - find: "            begins = last.end() - 1  # GPT-OSS: the brace that opens the arguments\n"
         replace: "            begins = last.start()\n"
     tests:
-      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[GPT-OSS]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_block_of_code_that_ends_the_reply_is_asked_for_again[GPT-OSS]"
     rationale: "GPT-OSS's mark of a call is read as words, so its lost call ends the Run as done."
 
   - id: M-COD39-76
@@ -575,17 +575,19 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
-      - find: "        if asks_for_its_result and mark == \"<|python_tag|>\":\n            return True\n"
+      - find: "    r\"|</arg_key>\\s*<arg_value>|<\\|open\\|>call\\s|<\\|tool_call>call:\"\n"
         replace: ""
     tests:
-      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[Llama, in Python]"
-    rationale: "A Llama call written as Python ends the Run as done."
+      - "test_coding_reply_ends.py::test_a_call_in_a_block_of_code_that_ends_the_reply_is_asked_for_again[GLM]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_block_of_code_that_ends_the_reply_is_asked_for_again[Kimi K3]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_block_of_code_that_ends_the_reply_is_asked_for_again[Gemma]"
+    rationale: "The calls that GLM, Kimi K3 and Gemma write in their own form, in a block of code, end the Run as done."
 
   - id: M-COD39-78
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
-      - find: "        if mark == \"<function=\" and text.endswith(\"</function>\"):\n            return True\n"
+      - find: "        if mark == \"<function=\" and text.endswith(\"</function>\"):\n            return True  # an end that only a call has, whatever it holds\n"
         replace: ""
     tests:
       - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[a function with tags of its own]"
@@ -598,11 +600,11 @@ mutants:
       - find: "    r\"|<｜tool▁call▁begin｜>|<｜DSML｜|<\\|python_tag\\|>|\\[TOOL_CALLS\\]|<function=\"\n"
         replace: ""
     tests:
-      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[DeepSeek]"
-      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[DeepSeek, newer]"
-      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[Llama]"
-      - "test_coding_reply_ends.py::test_a_call_in_a_form_that_nobody_reads_is_asked_for_again[Mistral]"
-    rationale: "The calls that DeepSeek, Llama and Mistral models write in their own form end the Run as done."
+      - "test_coding_reply_ends.py::test_a_call_in_a_block_of_code_that_ends_the_reply_is_asked_for_again[DeepSeek]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_block_of_code_that_ends_the_reply_is_asked_for_again[DeepSeek, newer]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_block_of_code_that_ends_the_reply_is_asked_for_again[Llama]"
+      - "test_coding_reply_ends.py::test_a_call_in_a_block_of_code_that_ends_the_reply_is_asked_for_again[Mistral]"
+    rationale: "The calls that DeepSeek, Llama and Mistral models write in their own form, in a block of code, end the Run as done."
 
   - id: M-COD39-52
     invariant: INV-COD-39
@@ -618,42 +620,22 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
-      - find: "                    if name or args.strip() not in (\"\", \"{}\"):\n                        begun.add(name, args)\n"
-        replace: "                    if True:\n                        begun.add(name, args)\n"
+      - find: "        if name or args.strip() not in (\"\", \"{}\"):\n            begun.add(name, args)\n"
+        replace: "        if True:\n            begun.add(name, args)\n"
     tests:
       - "test_coding_reply_ends.py::test_the_end_of_a_reply_says_how_many_calls_it_began"
     rationale: "An empty slot that a server leaves beside its calls counts as a call that was lost."
-
-  - id: M-COD39-54
-    invariant: INV-COD-39
-    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
-    edits:
-      - find: "                args = data[\"function\"][\"arguments\"]\n                if name or args.strip() not in (\"\", \"{}\"):\n"
-        replace: "                args = data[\"function\"][\"arguments\"]\n                if True:\n"
-    tests:
-      - "test_coding_reply_ends.py::test_the_end_of_a_reply_says_how_many_calls_it_began"
-    rationale: "An empty slot counts as a lost call where the provider does not name the calls as its reason."
 
   - id: M-COD39-55
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
-      - find: "                    if name or args.strip() not in (\"\", \"{}\"):\n                        begun.add(name, args)\n"
+      - find: "        if name or args.strip() not in (\"\", \"{}\"):\n            begun.add(name, args)\n"
         replace: ""
     tests:
       - "test_coding_reply_ends.py::test_the_end_of_a_reply_says_how_many_calls_it_began"
       - "test_coding_reply_ends.py::test_only_a_whole_reply_ends_a_coding_run[kimi_data]"
     rationale: "A call that came as data and cannot be read is dropped without a word."
-
-  - id: M-COD39-56
-    invariant: INV-COD-39
-    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
-    edits:
-      - find: "                    raise UnreadCall(\"G97_TEXT_TOOL_CALL_IN_NATIVE_MODE\")\n"
-        replace: "                    raise RuntimeError(\"G97_TEXT_TOOL_CALL_IN_NATIVE_MODE\")\n"
-    tests:
-      - "test_coding_reply_ends.py::test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more[in DeepSeek's form]"
-    rationale: "A coding Run fails at once when its model writes a call in a form of its own as text, where calls are due as data."
 
   - id: M-COD39-57
     invariant: INV-COD-39
@@ -1091,8 +1073,8 @@ mutants:
     invariant: INV-RUN-11
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
-      - find: "                                        len(xml_tool_buffer),\n"
-        replace: "                                        len(logger.info(xml_tool_buffer) or xml_tool_buffer),\n"
+      - find: "            len(block),\n"
+        replace: "            len(logger.info(block) or block),\n"
     tests:
       - "test_coding_reply_ends.py::test_the_log_holds_nothing_of_what_a_run_says_or_is_told[vllm]"
     rationale: "A call whose JSON is broken stands in the log, with the command or the file that it would have written."

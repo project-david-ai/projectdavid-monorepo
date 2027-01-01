@@ -1118,6 +1118,26 @@ mutants:
     tests: ["test_deletion_journal.py::test_what_no_restore_brings_back_is_not_deleted_again"]
     rationale: "A request that was made for somebody else's thread forgets what that account has cloned."
 
+  - id: M-ARC14-38
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/services/deletion_journal.py
+    edits:
+      - find: "_ACCOUNT = re.compile(r\"(?:(?<=^/v1/users/)|(?<=^/v1/admin/users/))[^/?]+\")\n"
+        replace: "_ACCOUNT = re.compile(r\"(?<=^/v1/users/)[^/?]+\")\n"
+    tests:
+      - "test_deletion_journal.py::test_what_the_backup_does_not_know_an_administrator_of_is_repeated_as_its_owner"
+    rationale: "The note of a portal's key that was ended says in clear whose account it was."
+
+  - id: M-ARC14-39
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/daemons/replay_deletions.py
+    edits:
+      - find: "    app.dependency_overrides[_administrator] = lambda: user_id\n"
+        replace: "    app.dependency_overrides[_administrator] = _administrator\n"
+    tests:
+      - "test_deletion_journal.py::test_what_the_backup_does_not_know_an_administrator_of_is_repeated_as_its_owner"
+    rationale: "A portal's key that was replaced works again after a restore, and the command waits for ever."
+
   # ---------------------------------------------------------------- INV-IAM-18
   - id: M-IAM-95
     invariant: INV-IAM-18
@@ -1530,3 +1550,23 @@ mutants:
     tests:
       - "test_evidence_retention.py::test_a_ledger_that_went_after_its_year_is_not_reported_as_missing"
     rationale: "What came to a chain after its last line of this release is not looked at, so its deletion counts as due."
+
+  - id: M-ARC14-40
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/daemons/replay_deletions.py
+    edits:
+      - find: "    if service_key:\n        await asyncio.to_thread(_protect, *map(unquote, service_key.groups()))\n"
+        replace: ""
+    tests:
+      - "test_deletion_journal.py::test_what_the_backup_does_not_know_an_administrator_of_is_repeated_as_its_owner[a_key_that_a_portal_took_since]"
+    rationale: "A key that a portal took and replaced after the backup works again after a restore, and the command says that the backup does not hold it."
+
+  - id: M-ARC14-41
+    invariant: INV-ARC-14
+    file: apps/core/src/api/entities_api/daemons/replay_deletions.py
+    edits:
+      - find: "        db.query(ApiKey).filter_by(user_id=user_id, prefix=prefix).update(\n"
+        replace: "        db.query(ApiKey).filter_by().update(\n"
+    tests:
+      - "test_deletion_journal.py::test_what_the_backup_does_not_know_an_administrator_of_is_repeated_as_its_owner[a_key_that_a_portal_took_since]"
+    rationale: "The owners of ordinary keys find theirs gone from their lists after a restore."

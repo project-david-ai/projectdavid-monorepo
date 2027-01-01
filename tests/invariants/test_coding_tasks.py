@@ -25,7 +25,7 @@ from projectdavid.clients.synchronous_inference_wrapper import (
     SynchronousInferenceStream,
 )
 from projectdavid.events import CodingTasksEvent
-from projectdavid_orm import Action, Message
+from projectdavid_orm import Action
 
 from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.services import coding_condensation as condensation

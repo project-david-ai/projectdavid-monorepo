@@ -86,7 +86,10 @@ class QwenBaseWorker(
     # False = leave tools embedded in system prompt text.
     USE_NATIVE_TOOLS: bool = True
     MANAGED_BEDROCK = False
+    # True = the provider sends every call as data, and the model is told of no other form.
     NATIVE_STREAM_ONLY = False
+    # True = the provider wants a reply's reasoning back with the thread, so it is kept.
+    KEEPS_REASONING = False
 
     def __init__(
         self,
@@ -173,6 +176,14 @@ class QwenBaseWorker(
         """Provider-specific sampling hook; default preserves the request."""
         return top_p
 
+    def _byok_request_options(self, options, model, efforts, ctx):
+        """What a call on the caller's own key asks for beside its messages and functions.
+
+        ``model`` is Core's name for it, and ``efforts`` who asked for which effort
+        (``resolve_reasoning_effort``). A provider that cannot take ``ctx`` is not asked.
+        """
+        return options
+
     async def stream(
         self,
         thread_id: str,
@@ -232,6 +243,7 @@ class QwenBaseWorker(
         self._current_tool_call_id = None
         self._decision_payload = None
         self._tool_queue = []
+        self._turn_reasoning = []
         accumulated: str = ""
         assistant_reply: str = ""
         decision_buffer: str = ""
@@ -425,7 +437,7 @@ class QwenBaseWorker(
                         "structured_tool_call": True,
                         "native_research_tool_protocol": True,
                     }
-                    if self.MANAGED_BEDROCK
+                    if self.NATIVE_STREAM_ONLY
                     else {}
                 ),
                 force_refresh=force_refresh,
@@ -494,7 +506,7 @@ class QwenBaseWorker(
             # ------------------------------------------------------------------
             # 8. THE STREAM LOOP
             # ------------------------------------------------------------------
-            _max_tokens = self._completion_budget(model)
+            _max_tokens = self._completion_budget(pre_mapped_model)
             _temperature = sampling(self, "temperature", kwargs.get("temperature", 0.6))
             _top_p = sampling(self, "top_p")
             if not self.MANAGED_BEDROCK:
@@ -507,16 +519,18 @@ class QwenBaseWorker(
                 _top_p,
             )
 
+            efforts = {
+                "request_effort": kwargs.get("reasoning_effort"),
+                "run_effort": (
+                    run_reasoning_effort
+                    if self.assistant_id == _original_assistant_id
+                    else None
+                ),
+                "assistant_effort": self.assistant_config.get("reasoning_effort"),
+            }
             if self.MANAGED_BEDROCK:
                 effective_reasoning_effort = resolve_reasoning_effort(
-                    pre_mapped_model,
-                    request_effort=kwargs.get("reasoning_effort"),
-                    run_effort=(
-                        run_reasoning_effort
-                        if self.assistant_id == _original_assistant_id
-                        else None
-                    ),
-                    assistant_effort=self.assistant_config.get("reasoning_effort"),
+                    pre_mapped_model, **efforts
                 )
                 request_options = (
                     self._managed_request_options(
@@ -531,12 +545,21 @@ class QwenBaseWorker(
                     request_options["sampling"] = sampled
                 ctx = self._apply_managed_prompt_cache(ctx, request_options, run=run)
             else:
-                request_options = {
-                    **({"max_tokens": _max_tokens} if _max_tokens is not None else {}),
-                    **({"top_p": _top_p} if _top_p is not None else {}),
-                    "temperature": _temperature,
-                    "stream": True,
-                }
+                request_options = self._byok_request_options(
+                    {
+                        **(
+                            {"max_tokens": _max_tokens}
+                            if _max_tokens is not None
+                            else {}
+                        ),
+                        **({"top_p": _top_p} if _top_p is not None else {}),
+                        "temperature": _temperature,
+                        "stream": True,
+                    },
+                    pre_mapped_model,
+                    efforts,
+                    ctx,
+                )
             raw_stream = client.stream_chat_completion(
                 messages=ctx,
                 model=model,
@@ -562,6 +585,8 @@ class QwenBaseWorker(
                     structured_call = chunk.get("content")
                     if isinstance(structured_call, dict):
                         structured_tool_calls.append(structured_call)
+                elif self.KEEPS_REASONING and chunk.get("type") == "reasoning":
+                    self._turn_reasoning.append(chunk["content"])
 
                 (
                     current_block,

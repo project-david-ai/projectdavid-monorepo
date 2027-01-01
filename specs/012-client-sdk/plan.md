@@ -16,8 +16,9 @@ Five aggregate invariants followed: the settings of the command-line client (INV
 published package asks for (INV-SDK-02, 2026-12-26), that a reply's words are never an event (INV-SDK-03,
 2026-12-29), that a call has one answer (INV-SDK-04, 2026-12-30, with GAP-257 of
 [005](../005-run-execution/spec.md)) and that the log belongs to the program that uses the package (INV-SDK-05,
-2026-12-30, GAP-258). A sixth says what an application gets with the package (INV-SDK-06, 2026-12-31, GAP-265). The context
-has 7 invariants, 34 test functions (145 cases) and 83 required mutants.
+2026-12-30, GAP-258). A sixth says what an application gets with the package (INV-SDK-06, 2026-12-31, GAP-265), and a
+seventh which Assistants of an account are the command's (INV-SDK-07, 2027-01-01, GAP-272). The context
+has 8 invariants, 40 test functions (155 cases) and 104 required mutants.
 
 INV-SDK-04 and INV-SDK-05 were read twice more on 2026-12-31, by another model and with a fresh context (T041 to T044). The four helpers
 of `clients/runs.py` that run a function for a call had each said by itself what becomes of a claim or an answer that Core
@@ -28,6 +29,14 @@ application's data. For the log, the lines about a value that does not fit had b
 ordinary ones; Python shows them on standard error by default, so they name the place and the fault now and never the value.
 An error whose kind is not known goes through one function (`clients/base_client.py::loggable`), and a proof reads every
 line of the SDK for one that does not.
+
+INV-SDK-07 came from a user's question: why does my account hold two agents of the same name? What the command remembers is
+in a file on one machine, so another machine, or a file that was gone, made another Assistant with the same name and the same
+tool (T046). The account itself is the place that every machine shares, so the command looks there first. It needs a sign of
+its own for that: a name is for people, who change it, and an application that lists agents wants to tell the command's from
+its user's too. The sign is in the metadata, which Core keeps and never reads. To recognise what earlier versions made there
+was only their text, which no version has changed. Not built: a lock across machines, since two first starts in the same
+second make at most one more Assistant, which serves as well.
 
 The shared package holds what a client and the server have to agree on: schemas, constants and identifiers. One function
 in it was the server's alone, the look-up of an administrator, and it alone asked for the database (T045). It is short, so
@@ -74,12 +83,12 @@ v8.0.0, v8.3.0 on 2026-12-30, and v8.6.0 on 2026-12-31, which says what a client
 |---|---|---|
 | I Tenant isolation | Not applicable | the SDK authenticates as the tenant; isolation is the server's |
 | II Erasure fenced and durable | Not applicable | |
-| III Aggregates own their invariants | Not applicable | |
+| III Aggregates own their invariants | Passes | the command changes only the Assistants that it made, and nothing in them that their owner chose (INV-SDK-07, GAP-272 closed on 2027-01-01) |
 | IV Evidence append-only and verifiable | Not applicable | |
 | V Secrets never leave, errors say nothing | Passes | the command sends its user's key to the platform that its user named (INV-SDK-01, GAP-108 closed on 2026-12-23); no line of the package's log above DEBUG quotes a conversation, and it prints nothing (INV-SDK-05, GAP-258 closed on 2026-12-30) |
 | VI Outbound access policy-gated | Not applicable | |
 | VII One published language | Passes | the monitor compares the strings the server publishes, taken from the values of `StatusEnum` (GAP-09 closed); what a client installs with that language holds nothing of the server (INV-SDK-06, GAP-265 closed on 2026-12-31) |
-| VIII Invariants are executable | Passes | 7 of 7 invariants proved, 83 required mutants |
+| VIII Invariants are executable | Passes | 8 of 8 invariants proved, 104 required mutants |
 
 The baseline failed principle VII here because it described existing behaviour (the monitor
 compared against tuples instead of the published strings); the failure was GAP-09, closed by task
@@ -115,7 +124,7 @@ packages/sdk/src/projectdavid/events.py              # the typed events (INV-SDK
 packages/sdk/src/projectdavid/clients/runs.py        # the helpers that run a function for a call (INV-SDK-04)
 packages/sdk/src/projectdavid/clients/               # one client for each group of Core's routes, memories_client.py the newest
 packages/sdk/src/projectdavid/clients/base_client.py # what they share, and what a line of the log says of an error (INV-SDK-05)
-packages/sdk/src/projectdavid/cli/code.py            # the command, which shows the SDK's log (INV-SDK-05)
+packages/sdk/src/projectdavid/cli/code.py            # the command, which shows the SDK's log (INV-SDK-05) and finds its own Assistants (INV-SDK-07)
 packages/common/src/projectdavid_common/schemas/enums.py   # StatusEnum, the published values
 packages/common/src/projectdavid_common/utilities/logging_service.py   # the logger that older SDK releases import
 packages/sdk/pyproject.toml, packages/common/pyproject.toml   # what an installation brings (INV-SDK-02, INV-SDK-06)
@@ -125,6 +134,7 @@ tests/invariants/test_coding_cli.py      # the proofs of INV-SDK-01
 tests/invariants/mutation/kill_list.yaml # M-PI11-01 to M-PI11-10
 tests/invariants/mutation/kill_list_answers.yaml # M-SDK04-01 to M-SDK04-23
 tests/invariants/mutation/kill_list_sdk_log.yaml # M-SDK05-01 to M-SDK05-31
+tests/invariants/mutation/kill_list_sdk_assistants.yaml # M-SDK07-01 to M-SDK07-21
 tests/invariants/mutation/kill_list_platform.yaml # M-SDK02-01 to -04, M-SDK03-01 to -03 and M-SDK06-01 to -07, among others
 ```
 

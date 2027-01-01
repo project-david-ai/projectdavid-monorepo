@@ -66,8 +66,10 @@ def test_no_image_that_the_repository_builds_accepts_a_login(code_root):
 
 
 INFERENCE = "apps/core/docker/inference/Dockerfile"
-#: Whose versions the inference image installs: the API's, whose database the worker reads, and
-#: for Ray the training image's, whose cluster it joins.
+#: What the inference image installs beside this repository's own packages (INV-ARC-16), and whose
+#: versions that has to be: the API's, whose database the worker reads, and for Ray the training
+#: image's, whose cluster it joins.
+REQUIREMENTS = "apps/core/docker/inference/requirements.txt"
 API_LOCKS = ("apps/core/api_unhashed_reqs.txt", "apps/core/api_reqs_hashed.txt")
 RAY_LOCKS = ("apps/core/training_reqs_hashed.txt",)
 REMOTE_SCRIPT = re.compile(
@@ -116,7 +118,7 @@ def test_the_inference_image_is_built_from_stated_inputs(code_root):
     ), "Tailscale comes from its official image, at a stated version"
     assert not REMOTE_SCRIPT.search(joined), "a script from the network is run"
 
-    packages, requirements = [], []
+    packages, by_pip = [], []
     for words in instructions:
         if words[0] != "RUN":
             continue
@@ -126,8 +128,12 @@ def test_the_inference_image_is_built_from_stated_inputs(code_root):
                 continue
             at = args.index("install")
             found = [word for word in args[at + 1 :] if not word.startswith("-")]
-            (requirements if {"pip", "pip3"} & set(args[:at]) else packages).extend(found)
+            (by_pip if {"pip", "pip3"} & set(args[:at]) else packages).extend(found)
     assert "tailscale" not in packages
+    assert not by_pip, "the file names every package and its version"
+    assert f"COPY {REQUIREMENTS.removeprefix('apps/core/')} " in joined
+    lines = (code_root / REQUIREMENTS).read_text("utf-8").splitlines()
+    requirements = [line for line in lines if line and not line.startswith("#")]
     unpinned = [
         r
         for r in requirements

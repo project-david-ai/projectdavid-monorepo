@@ -15,7 +15,8 @@ a publication: no job merges anything into `main`.
 
 1. After CI passes on `dev` (or after the Release run of the current `main` succeeds), the
    `prepare-candidate` job of `promote.yml` builds one release candidate: the `dev` commit plus the
-   versions and changelogs that release-please computes (`tools/release/prepare_release.cjs`) and,
+   versions and changelogs that release-please computes (`tools/release/prepare_release.cjs`), what
+   a release of one of our packages brings about ([Our own packages](#our-own-packages)) and,
    when Core is released, the platform's Compose files pinned to the new Core minor
    (`tools/release/reconcile_platform.py`), which releases the platform too. The job pushes it as
    `release-candidate/<dev commit>`, opens the pull request into `main`, requests a review from the
@@ -25,17 +26,26 @@ a publication: no job merges anything into `main`.
    pull request with a merge commit.
 3. The push to `main` runs `release.yml`. `plan` reads which versions the approved commit raises
    (`tools/release/approved_release.py`), and `release` creates tags and GitHub releases for those
-   versions only. Then:
-   - **core**: `core-images` rebuilds and pushes the images that changed since the previous Core
-     release, `core-retag` re-tags the unchanged ones from that release's version, and
-     `core-verified` checks that each of the seven repositories has the same digest under the exact
-     and the minor tag and keeps that record (`core-deploy-manifest`);
-   - **libraries** (orm, common, services, sdk, platform): `publish-python` builds each tag with
-     `tools/ci/build_check.py`, uploads it to PyPI and checks that the files are there. When Core is
-     released in the same run, it waits for `core-verified`, so the platform is not published before
-     the images it pins;
-   - `sync-dev` merges `main` back into `dev`, and `release-gate` fails the run if anything that was
-     planned did not happen.
+   versions only. Then each step takes what the one before it published:
+   1. `publish-libraries` uploads orm, common, services and sdk to PyPI, as far as they are released:
+      `tools/ci/build_check.py` builds the tag, a package waits for the siblings that it asks for,
+      and PyPI has to serve the file that was built;
+   2. `core-packages` looks up the wheels that the images contain, compares each with the source of
+      this commit and writes the lists with their hashes (`tools/release/siblings.py`);
+   3. `core-images` rebuilds the images that changed since the previous Core release and pushes them
+      under the commit's tag alone (`sha-<7 chars>`);
+   4. `core-started` pulls each of them by its digest, compares its packages with the list and starts
+      its service, the API with an empty database that it migrates (`tools/release/start_image.py`);
+   5. `core-retag` gives the images that started, and the unchanged ones of the previous release, the
+      tags of the version, and `core-verified` checks that each of the seven repositories has the
+      same digest under the exact and the minor tag, that a changed image is the one that started,
+      and keeps that record (`core-deploy-manifest`);
+   6. `publish-platform` uploads the platform, whose Compose files name those images;
+   7. `sync-dev` merges `main` back into `dev`, and `release-gate` fails the run if anything that was
+      planned did not happen.
+
+   A person approves the environments in that order: first PyPI's for the libraries, then Docker
+   Hub's for the images, once more for their tags, and last PyPI's for the platform.
 
 ### Release pull requests (`AUTONOMOUS_RELEASES_ENABLED` is not `true`)
 
@@ -46,14 +56,36 @@ a publication: no job merges anything into `main`.
    (`chore(main): release orm 1.21.1`). It holds the version bump in `pyproject.toml` and the
    changelog entry.
 3. A person merges the release pull request. That push to `main` makes the `release` job create the
-   package's tag and GitHub release, and the jobs that follow publish: `publish-python` for a
-   library; for core, `core-images`, `core-retag` (which re-tags the unchanged images from
-   `:latest`) and `pin-platform`, which opens a pull request into `dev` that points the platform's
-   Compose files at the new minor tag.
+   package's tag and GitHub release, and the jobs that follow publish, in the order above;
+   `core-retag` takes the unchanged images from `:latest`, and `pin-platform` opens a pull request
+   into `dev` that points the platform's Compose files at the new minor tag. This flow knows nothing
+   of [our own packages](#our-own-packages): release a library first, and Core after it.
 4. `sync-dev` merges `main` back into `dev`, because release commits only land on `main`.
 
 Which package a commit belongs to is decided by the files it touches, not by its scope. A commit
 that touches `packages/orm` and `packages/services` releases both.
+
+## Our own packages
+
+Core's images contain orm, common, services and sdk, and these ask for each other. A release
+candidate carries a new version of one of them everywhere it belongs
+(`tools/release/propagate_internal.py`), so nobody edits one by hand:
+
+- a package that an image contains and whose code moved since its last release is released as well,
+  whatever its commits were called: an image can only contain what was published;
+- a library that is released asks for its siblings at the versions of the same candidate, with which
+  CI tested it. Another library is not released for that: its older release allows the newer sibling;
+- Core is released with the packages that its images contain, and its changelog names them. Its
+  lists (`apps/core/docker/siblings/*.txt`) and the lowest versions in its metadata follow.
+
+The same commit always gives the same plan, and a plan that is completed twice stays as it is. It
+stops on what it cannot carry on: a requirement on one of ours without a lowest version, or a release
+without its tag. A release stops on a wheel on PyPI that is not the source of its commit. Which images
+are rebuilt follows from what they contain (`siblings` in `tools/ci/core_components.json`): a release
+of the SDK rebuilds the API's and the sandbox's, not the router's.
+
+A list that lags behind the manifest is no fault: CI and a release write their own. To bring the
+committed ones up to date by hand, run `python tools/release/siblings.py pins --write`.
 
 ## Branches
 
@@ -130,16 +162,16 @@ would be opened, with versions and changelog entries. It reads only.
 |---|---|---|
 | `release` | variable `RELEASE_APP_ID`, secret `RELEASE_APP_PRIVATE_KEY`: a GitHub App with contents, issues and pull requests write on this repository, allowed to bypass the `dev` branch ruleset and the tag ruleset | `release`, `pin-platform`, `sync-dev`, `prepare-candidate` |
 | `automation` | variable `AUTOMATION_APP_ID`, secret `AUTOMATION_APP_PRIVATE_KEY`: an App with pull requests write | `create-pr` in `promote.yml` |
-| `pypi-orm`, `pypi-common`, `pypi-services`, `pypi-sdk`, `pypi-platform` | optionally secret `PYPI_API_TOKEN` scoped to that project | `publish-python` |
+| `pypi-orm`, `pypi-common`, `pypi-services`, `pypi-sdk`, `pypi-platform` | optionally secret `PYPI_API_TOKEN` scoped to that project | `publish-libraries`, `publish-platform` |
 | `dockerhub-production` | variable `DOCKERHUB_USERNAME`, secret `DOCKERHUB_TOKEN` | `core-images`, `core-retag` |
 
-`core-verified` and Core's image builds in CI also read `DOCKERHUB_CI_USERNAME` and
+`core-started`, `core-verified` and Core's image builds in CI also read `DOCKERHUB_CI_USERNAME` and
 `DOCKERHUB_CI_TOKEN`, a pull-only account.
 
 Environments should allow deployments from `main` only and, for the `pypi-*` and `dockerhub-*`
 ones, require a reviewer (`.github/settings/`). PyPI trusted publishing is preferred over tokens:
 on each project's PyPI page add a publisher for this repository, workflow `release.yml` and the
-matching environment name; `publish-python` already requests `id-token: write`. If
+matching environment name; both publishing jobs already request `id-token: write`. If
 `PYPI_API_TOKEN` is set it is used instead.
 
 ## Core images
@@ -148,7 +180,9 @@ Image repositories and tags: `X.Y.Z`, `X.Y`, `X`, `latest` and `sha-<7 chars>` f
 `projectdavid-core-api`, `-sandbox`, `-training-api`, `-training-worker`, `-inference-worker`,
 `-router` and `-ingestion-worker` under `thanosprime/`. Which images are rebuilt comes from
 `tools/ci/core_components.json` applied to the diff between the previous `core-v*` tag and the new
-one; the rest are re-tagged (`docker buildx imagetools create`). The platform pin rules are in
+one, and to the packages that an image contains; the rest are re-tagged (`docker buildx imagetools
+create`). An image that was pushed but did not start has its `sha-` tag and no other. The platform pin
+rules are in
 `tools/release/pin_core_images.py` (unit tested): the Compose files follow the rolling minor tag, a
 patch release changes nothing, and nothing moves until the base Compose files provision the
 `ingestion-worker` service.
@@ -165,8 +199,36 @@ it goes on either way.
 ## If something goes wrong
 
 - **A publish job failed**: re-run it from the Actions tab. The tag exists, the build is
-  rebuilt from the tag, and PyPI uploads skip files that are already there. In the release
-  candidate flow the publishing jobs refuse to run once `main` has moved past the release's commit.
+  rebuilt from the tag (the same commit gives the same wheel), and PyPI uploads skip files that are
+  already there. In the release candidate flow the publishing jobs refuse to run once `main` has
+  moved past the release's commit.
+- **A library waits for another one** and gives up after half an hour: approve the other one's
+  environment and re-run the job.
+- **`core-packages` says that a wheel is not the source of this commit**: a change of that package
+  was merged without a release of it. Production keeps its images. Merge a `fix:` commit that touches
+  the package, and go on as below.
+- **`core-started` failed**: nobody got that image, because its version has no tag yet. The job shows
+  the log of the service. Repair it on `dev`, and go on as below.
+- **Running the jobs again does not help**, because the fault is in the released commit: no candidate
+  is prepared while the last Release run of `main` has failed.
+  1. Merge the repair into `dev`.
+  2. Open one pull request into `main` by hand, from a branch of `dev` with `main` merged into it, and
+     without edits of versions or changelogs. Its `Repository checks` stay red, because it is no
+     candidate, and the ruleset of `main` demands them. The owner of the repository decides on that
+     exception: switch the ruleset off in the settings, merge with a merge commit, and switch it on
+     again at once.
+  3. Its Release run publishes nothing and succeeds, and `sync-dev` makes `dev` equal to `main`. No
+     candidate is prepared before `dev` is ahead again, so merge one more change into `dev`. It holds a
+     `fix:` commit for each package whose version in `.release-please-manifest.json` is not on PyPI,
+     with a change in that package's folder: a version that never went out is passed over, and nothing
+     else gives the package a new one.
+     - After a stop at the images that is the platform. Without it, whoever installs it keeps the
+       images of the release before.
+     - After a stop at a library it is also every package that waited for that one. Without them
+       `core-packages` stops the next release as well.
+  4. The next candidate carries the repair and these packages in new versions.
+     `tools/release/tagged_images.py` finds the last release whose images have their version, and every
+     image that changed since then is built.
 - **A release candidate is wrong**: close it and fix `dev`; the next successful CI run on `dev`
   prepares a new one. A candidate branch is never rewritten.
 - **A release pull request is wrong**: close it, fix the commit history or add a `Release-As:`

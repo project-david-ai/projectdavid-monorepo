@@ -87,7 +87,7 @@ Each is named in the response header `X-ProjectDavid-Ignored-Params`, in sorted 
 As chat-completions.md, section 4, with the dialect's own ends: the Response body (not streamed) or
 the `response.completed` or `response.incomplete` event (streamed) takes the place of the chat
 completion's body or `[DONE]`, and is sent only after the provider's final usage and, for a managed
-model, settlement (INV-INF-09). The table of outcomes holds unchanged, a client that leaves does
+model, the request to settle (INV-INF-09). The table of outcomes holds unchanged, a client that leaves does
 not cut a managed call short (INV-INF-14), a caller who leaves a Response that is sent whole ends a
 call to a model of the `local` source and gives its slot back, as in chat-completions.md, section 4
 (INV-INF-14), and a model of the `local` source is served without admission or settlement
@@ -95,7 +95,7 @@ call to a model of the `local` source and gives its slot back, as in chat-comple
 
 ## 4. Response, not streamed
 
-`200` with a Response object, sent only after settlement:
+`200` with a Response object, sent after the request to settle:
 
 - `id` (`resp_` and a random part), `object` `response`, `created_at`, `model` (the model's id);
 - `status` `completed`, or `incomplete` with `incomplete_details.reason` `max_output_tokens` (the
@@ -134,7 +134,7 @@ its `sequence_number` counts from 0:
    `response.function_call_arguments.delta` with all its arguments,
    `response.function_call_arguments.done` and `response.output_item.done`. Calls are not streamed
    piece by piece, since a provider's deltas of several calls may interleave.
-4. Only after the final usage and, for a managed model, settlement: `response.completed` or
+4. Only after the final usage and, for a managed model, the request to settle: `response.completed` or
    `response.incomplete`, with the whole Response, usage included.
 
 `: keepalive` comment lines come every `OPENAI_COMPAT_KEEPALIVE_SECONDS` while no event is due. On a

@@ -13,7 +13,7 @@ refer to [contracts/invariants.md](contracts/invariants.md).
 | `id` | client-chosen or server-assigned | unique; ids starting with `asst_playground_` are reserved (INV-AGT-03) |
 | `owner_id` | the creator | only the owner reads, changes, shares or deletes (INV-AGT-01); one without an owner (from before the column, where the owner was not certain) is managed by nobody, and an erasure deletes the account's assistants |
 | shares (`user_assistants`) | users the owner shared it with | use, never management (INV-AGT-01) |
-| `is_protected` | the owner's playground assistant | only with the owner's derived id and protected key (INV-AGT-02) |
+| `is_protected` | the owner's playground assistants, one for the chat and one for coding tasks | only with one of the owner's two derived ids and the protected key (INV-AGT-02) |
 | `deleted_at` | soft deletion | a soft-deleted assistant answers 404 everywhere (INV-AGT-01) |
 | `max_tokens` | cap on one model turn, hidden reasoning included; SQL NULL is Auto (the provider's own limit) | the playground assistant starts on Auto; an explicit Auto is stored as NULL, never as the column default of 2048; a cap the owner sets is kept (INV-AGT-05) |
 | `tool_configs`, `tool_resources` | ordinary tools and resources | replaced by generic updates |
@@ -39,10 +39,15 @@ update (INV-AGT-04).
 
 ### Playground id (value)
 
-`playground_assistant_id(user_id) = "asst_playground_" + sha256(user_id)[:48]`. The protected
-assistant of a user must carry exactly this id; any other protected assistant answers 404 on
-the protected path (INV-AGT-02). Bootstrapping returns the existing playground assistant when
-there is one, and creates a new one on Auto max tokens (INV-AGT-05).
+`playground_assistant_id(user_id) = "asst_playground_" + sha256(user_id)[:48]` for the chat, and
+`"asst_playground_" + sha256("coding\n" + user_id)[:48]` for the coding tasks. A protected
+assistant of a user must carry exactly one of these two ids; any other protected assistant answers
+404 on the protected path (INV-AGT-02). Bootstrapping (`POST /v1/assistants/playground/bootstrap`,
+with `kind: "chat"`, which is the default, or `"coding"`) returns the existing playground
+assistant of that kind when there is one, and creates a new one on Auto max tokens (INV-AGT-05),
+without instructions and tools. What an assistant for coding tasks may do is its definition, which
+the protected key writes with an ordinary update: the same checks judge it as for any assistant
+(what the deployment and the owner allow, [016](../016-coding-agent-workbench/spec.md)).
 
 ## Relationships to other contexts
 
@@ -56,6 +61,6 @@ there is one, and creates a new one on Auto max tokens (INV-AGT-05).
 ## State and lifecycle
 
 created -> configured by the owner (and, for MCP tools, by MCP management) -> soft-deleted
-(`deleted_at`) or permanently deleted by the owner. The playground assistant is created by
-bootstrap and is never deleted through ordinary user APIs. Shares are added and removed by the
+(`deleted_at`) or permanently deleted by the owner. The playground assistants are created by
+bootstrap and are never deleted through ordinary user APIs. Shares are added and removed by the
 owner (`POST`, `DELETE /v1/users/{user}/assistants/{id}`) and go with the user they name.

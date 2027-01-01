@@ -13,6 +13,8 @@ from .embeddings import VECTOR_SIZE
 QUERY_PATH = "/internal/v1/embeddings/query"
 MAX_QUERY_LENGTH = 4096
 MAX_QUERY_BYTES = 32768
+#: How long a caller waits for the vector: its question's turn at the encoder, and the encoding.
+ANSWER_SECONDS = 30.0
 
 
 class QueryRequest(BaseModel):
@@ -72,7 +74,7 @@ def encode_query(*, owner_id, embedding_model, text, transport=None):
         raise HTTPException(status_code=422, detail="Invalid query text.") from None
     try:
         with httpx.Client(
-            timeout=httpx.Timeout(30.0, connect=3.0),
+            timeout=httpx.Timeout(ANSWER_SECONDS, connect=3.0),
             trust_env=False,
             follow_redirects=False,
             transport=transport,

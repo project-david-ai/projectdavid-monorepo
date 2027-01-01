@@ -139,7 +139,7 @@ def _rotate_credentials(
                 continue
 
             try:
-                new_ciphertext = credential_service._encrypt_payload(payload)
+                new_ciphertext = credential_service.encrypt_payload(payload)
                 verified = credential_service.decrypt_payload(
                     new_ciphertext, allow_previous=False
                 )

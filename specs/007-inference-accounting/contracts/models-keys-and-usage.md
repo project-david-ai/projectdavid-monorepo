@@ -36,8 +36,10 @@ The Run route (`stateless: false`) and the stateless mode (`stateless: true`) re
 ## 3. Reasoning effort
 
 `reasoning_effort` may be given with a Run's completion request, with a Run and with an Assistant: one of
-`none`, `low`, `medium`, `high`, `xhigh`, `max`. Today Kimi K3.1 and K3 take it, by default `low`. An
-effort asked for a model that takes none is refused with 422. The first of the request's, the Run's and
+`none`, `low`, `medium`, `high`, `xhigh`, `max`. Today Kimi K3.1 and K3 take them all, by default `low`,
+and the models of DeepSeek's own API (`deepseek-ai/`) take `none`, `low`, `high` and `max`, by default what
+DeepSeek has them think with. An effort that the model does not take is refused with 422, except an
+Assistant's own, which a Run of another model goes without. The first of the request's, the Run's and
 the Assistant's effort is sent (FR-025). What the compatible routes accept is in
 [016](../../016-coding-agent/spec.md).
 
@@ -75,13 +77,15 @@ each key keeps its id and works, and the same secret registered again is still a
 - More than 1,000 groups, a bad filter or cursor: 422. Where `INFERENCE_USAGE_PERSISTENCE` is not `1`
   and `MANAGED_BILLING_TRANSPORT_ENABLED` is not `true`: 503, and a Run shows no `usage`.
 - A Run's `usage` (owner's read of a Run) sums its direct and delegated attempts.
-- Summaries carry input, output, total, cache read and reasoning tokens; attempts carry the written
-  cache tokens too (tasks T036).
+- Summaries and attempts carry the same six counts: input, output, total, read from the cache, written to
+  it, and reasoning.
 
 ## 6. Error codes of a failed Run
 
 An error event of a Run's stream holds fixed words and, where the cause is one of these, `code`:
 `insufficient_credit`, `output_limit_exceeded`, `context_window_exceeded`, `provider_config_error`
-(FR-027). `insufficient_credit` comes from the billing service's refusal; the next two are read off the
-failure's text; the last is declared and nothing raises it (tasks T039). A reply that is not streamed
-does not carry them yet (tasks T031).
+(FR-027). `insufficient_credit` comes from the billing service's refusal. The others follow from what failed: the
+provider's status, the machine code of its error, or the way in which its reply ended, and never from the words
+of a message (FR-025 of [005](../../005-run-execution/spec.md)). A reply that is not streamed carries the same words
+and the same code, with 402 for `insufficient_credit` and 500 for the others. What a caller reads and does in each
+case is in [the reference](../../../apps/core/docs/inference.md#8-when-a-call-fails).

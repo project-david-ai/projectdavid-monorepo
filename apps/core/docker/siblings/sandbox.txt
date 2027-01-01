@@ -1,0 +1,4 @@
+# This repository's own packages in the sandbox image, at the versions of
+# .release-please-manifest.json. Written by tools/release/siblings.py; do not edit.
+projectdavid==1.135.0
+projectdavid-common==0.87.0

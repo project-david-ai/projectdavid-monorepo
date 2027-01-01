@@ -180,9 +180,10 @@ cursor's run by then: the cursor only marks the place.
 
 `safe_errors.terminal_error_code` puts a `code` on the error frame from the type of the failure alone,
 never from the words of an exception (INV-RUN-17): `insufficient_credit` from the billing service's
-refusal; `output_limit_exceeded` where the Run ends on replies cut off at their limit of output tokens;
+refusal; `output_limit_exceeded` where the Run ends on replies that their limit of output tokens cut off in a call
+or before a word (one that it cut off in its words completes the Run);
 `context_window_exceeded` where its context no longer fits or a provider refuses it as too long;
-`provider_config_error` where a provider answers the caller's key or model with 401, 403 or 404. No code
+`provider_config_error` where a provider answers the caller's key or model with 401, 402, 403 or 404. No code
 is stored on the run. The buffered form of
 `/v1/completions` answers the frame's words (`content`) and its `code`, with 402 for
 `insufficient_credit` (FR-025).

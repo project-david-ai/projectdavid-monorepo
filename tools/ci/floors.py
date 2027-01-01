@@ -7,8 +7,11 @@ pip resolves against a package's metadata, so the floor that it declares for a s
 (``projectdavid_common>=X``) has to hold every name that it imports from it; otherwise an
 upgrade of the one package alone passes pip and fails at import. Each shared package of the
 closure is installed at the highest floor that any member declares: from PyPI, or from this
-checkout where the floor names a release that the tree has not made yet. Then every module of
-the package is imported.
+checkout where the floor names a release that is still to be made, which every release candidate
+does. Then every module of the package is imported.
+
+The packages that the registry marks with ``lowest`` prove their other floors as well: whatever
+they ask for of other people's packages is installed at the lowest version that they allow.
 
 Needs `uv` (pip install uv) and a Python 3.11+ to run this script itself.
 """
@@ -20,6 +23,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -73,16 +78,38 @@ def floors(registry: dict, key: str) -> dict[str, str]:
     return found
 
 
-def sources(registry: dict, key: str) -> dict[str, str]:
+def on_pypi(dist: str, version: str) -> bool:
+    """Whether a release exists, asked only for the version that this checkout has itself."""
+    try:
+        with urllib.request.urlopen(f"https://pypi.org/pypi/{dist}/{version}/json", timeout=60):
+            return True
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return False
+        raise
+
+
+def sources(registry: dict, key: str, published=on_pypi) -> dict[str, str]:
     """What to install for each shared package: its floor's release, or this checkout's."""
     result = {}
     for shared, floor in floors(registry, key).items():
         package = registry["packages"][shared]
-        if _version(floor) > _version(_project(registry, shared)["version"]):
+        here = _project(registry, shared)["version"]
+        ahead = _version(floor) > _version(here)
+        if ahead or (floor == here and not published(package["dist"], floor)):
             result[shared] = str(reg.ROOT / package["path"])
         else:
             result[shared] = f"{package['dist']}=={floor}"
     return result
+
+
+def lowest(registry: dict, key: str) -> list[str]:
+    """What a package asks for of other people's packages, where it proves those floors too."""
+    if not registry["packages"][key].get("lowest"):
+        return []
+    internal = reg.internal_dists(registry)
+    asked = _project(registry, key).get("dependencies", [])
+    return [r for r in asked if reg.requirement_name(r) not in internal]
 
 
 def run(command: list[str]) -> None:
@@ -106,6 +133,8 @@ def check(registry: dict, key: str, python: str) -> None:
             "--python",
             str(venv / "bin/python"),
         ]
+        if own := lowest(registry, key):
+            run([*install, "--resolution", "lowest-direct", *own])
         requirements = Path(work) / "requirements.txt"
         # The package's own extras as well: a module behind one has to import with it.
         extras = sorted(_project(registry, key).get("optional-dependencies", {}))

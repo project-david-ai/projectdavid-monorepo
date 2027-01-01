@@ -783,9 +783,6 @@ def test_a_coding_run_cannot_be_driven_by_a_route_that_cannot_call_tools(db, mak
     with pytest.raises(safe_errors.SafeError) as refused:
         _context(db, bundle, coding=coding, tools_enabled=False)
     assert str(refused.value) == coding_tool.TEXT_CHAT_ONLY
-    # the chat-only routes are named, and only they
-    assert coding_tool.is_chat_only("deepseek-ai/deepseek-flash")
-    assert not coding_tool.is_chat_only("deepseek-ai/deepseek-v4")
 
 
 def _provider_turn(*deltas, finish):
@@ -3989,6 +3986,11 @@ def _strict_worker(kind, *, coding, transcript=CUT_OFF_REPLY):
         def start_cancellation_monitor(self, run_id):
             return asyncio.Event()
 
+        def _provider_deltas(self, *args, **kwargs):
+            # no wallet here, so the loop is the plain one: the reply is read as a managed one's
+            self.MANAGED_BEDROCK = kind == "managed"
+            return super()._provider_deltas(*args, **kwargs)
+
         def _save_assistant_message(
             self, thread_id, assistant_id, run_id, content="", *, is_error, **kw
         ):
@@ -4057,9 +4059,13 @@ def test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run(
     worker, model = _strict_worker(kind, coding=coding, transcript=transcript)
 
     # only a reply that the provider says its budget cut off is handed over, and only a
-    # coding Run's
+    # coding Run's; what a managed Run's caller is told of the limit is INV-RUN-17's
+    limit = kind == "managed" and not coding
     with pytest.raises(
-        ValueError, match="without tool_calls finish|The model's answer broke off"
+        safe_errors.OutputLimitExceeded if limit else ValueError,
+        match="output token limit"
+        if limit
+        else "without tool_calls finish|The model's answer broke off",
     ):
         _strict_turn(worker, model)
 

@@ -914,7 +914,10 @@ def test_every_answer_that_the_stream_reader_refuses_may_be_asked_for_again():
     assert len(raised) >= 17
     # an error that the stream reports is an answer that broke off once a part of one had come
     either = "BrokenAnswer if answer.began else ProviderFault"
-    assert set(raised) == {"BrokenAnswer", "not_whole", either}
+    # a coding Run's reader hands a call that the limit cut off to the engine: the one refusal
+    # that says so is another Run's
+    another = "OutputLimitExceeded"
+    assert set(raised) == {"BrokenAnswer", "not_whole", either, another}
     for reason in (*call_faults.BROKEN_OFF, "a word that nobody knows"):
         assert isinstance(call_faults.not_whole(reason), call_faults.BrokenAnswer)
 

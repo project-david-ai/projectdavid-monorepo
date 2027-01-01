@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Optional, Union
+from typing import Optional
 
 
 def datetime_to_iso(value: Optional[datetime]) -> Optional[str]:

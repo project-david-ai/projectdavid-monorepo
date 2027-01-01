@@ -1,0 +1,1011 @@
+# Required mutation kill list: an owner's sign-in to an MCP server (spec 009, User Story 8). Same schema
+# as kill_list.yaml, whose header describes it. M-TOL22-01, which only a MySQL server shows, is in
+# kill_list_mysql.yaml.
+version: 1
+mutants:
+  - id: M-TOL21-01
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        if server in one.servers and issuers_match(one.issuer, issuer):\n"
+        replace: "        if issuers_match(one.issuer, issuer):\n"
+      - find: "    offered = platform.servers[server] if platform else service.scopes\n"
+        replace: "    offered = platform and next(iter(platform.servers.values())) or service.scopes\n"
+    tests:
+      - test_mcp_sign_in.py::test_the_operators_client_serves_only_the_servers_and_rights_that_are_listed_with_it
+    rationale: "A server that only names Google's service is sent a token that opens its owner's mail."
+
+  - id: M-TOL21-02
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        if server in one.servers and issuers_match(one.issuer, issuer):\n"
+        replace: "        if server in one.servers:\n"
+    tests:
+      - test_mcp_sign_in.py::test_the_operators_client_serves_only_the_servers_and_rights_that_are_listed_with_it
+    rationale: "The operator's client, and its secret, are taken to a service that a server made up."
+
+  - id: M-TOL21-03
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    if platform and redirect_uri not in platform.redirect_uris:\n"
+        replace: "    if False:\n"
+    tests:
+      - test_mcp_sign_in.py::test_the_operators_client_serves_only_the_servers_and_rights_that_are_listed_with_it
+    rationale: "A browser comes back from the operator's client to an address that the operator never named."
+
+  - id: M-TOL21-04
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    if platform and not set(scopes or ()) <= set(offered):\n"
+        replace: "    if False:\n"
+    tests:
+      - test_mcp_sign_in.py::test_the_operators_client_serves_only_the_servers_and_rights_that_are_listed_with_it
+    rationale: "An owner asks with the operator's client for rights that the operator never listed."
+
+  - id: M-TOL21-05
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            type(exc).__name__,\n"
+        replace: "            exc,\n"
+    tests:
+      - test_mcp_sign_in.py::test_the_operators_client_serves_only_the_servers_and_rights_that_are_listed_with_it
+    rationale: "The secret in a file of the operator's that cannot be read is written to the log."
+
+  - id: M-TOL21-06
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    asked = list(offered if scopes is None else scopes)\n"
+        replace: "    asked = list(offered)\n"
+    tests:
+      - test_mcp_sign_in.py::test_an_owner_signs_in_to_google_and_agents_call_its_server_with_it
+    rationale: "An owner who allows agents to read is asked to allow everything."
+
+  - id: M-TOL21-07
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    extra = dict(LASTING.get(service.issuer, {}))\n"
+        replace: "    extra = {}\n"
+    tests:
+      - test_mcp_sign_in.py::test_an_owner_signs_in_to_google_and_agents_call_its_server_with_it
+    rationale: "A sign-in at Google lasts an hour."
+
+  - id: M-TOL21-08
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        \"resource\": service.resource,\n        **({\"scope\""
+        replace: "        **({\"scope\""
+    tests:
+      - test_mcp_sign_in.py::test_an_owner_signs_in_to_google_and_agents_call_its_server_with_it
+    rationale: "A token is not made for the one server, so another of the same service takes it too."
+
+  - id: M-TOL21-09
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    if service.offline and \"offline_access\" not in asked:\n"
+        replace: "    if False:\n"
+    tests:
+      - test_mcp_sign_in.py::test_core_registers_a_client_for_the_owner_where_the_service_offers_it
+    rationale: "A service gives no token to renew with, because nobody asked for one."
+
+  - id: M-TOL21-10
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        or \"S256\" not in _texts(said.get(\"code_challenge_methods_supported\"))\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_no_browser_is_sent_to_a_service_that_contradicts_itself
+    rationale: "A service without PKCE is used: whoever reads the browser's address can use the code."
+
+  - id: M-TOL21-11
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        or not issuers_match(named, issuer)\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_no_browser_is_sent_to_a_service_that_contradicts_itself
+    rationale: "A service passes itself off as another."
+
+  - id: M-TOL21-12
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        or not all(map(_safe, needed))\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_no_browser_is_sent_to_a_service_that_contradicts_itself
+    rationale: "An owner's browser is sent to whatever a service writes, a script included."
+
+  - id: M-TOL21-13
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        or not all(one is None or _safe(one) for one in offered)\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_no_browser_is_sent_to_a_service_that_contradicts_itself
+    rationale: "A client and its secret are made over a connection that anybody can read."
+
+  - id: M-TOL21-14
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    return target[0] == \"https\" or target in dict(operator_origins())\n"
+        replace: "    return True\n"
+    tests:
+      - test_mcp_sign_in.py::test_no_browser_is_sent_to_a_service_that_contradicts_itself
+    rationale: "A code is changed into tokens over a connection that anybody can read."
+
+  - id: M-TOL21-15
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            or not check_resource_allowed(asked, resource)\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_no_browser_is_sent_to_a_service_that_contradicts_itself
+    rationale: "A server has a token made that is meant for another server."
+
+  - id: M-TOL21-16
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    if iss != sign_in.issuer and (iss is not None or record[\"names_itself\"]):\n"
+        replace: "    if iss is not None and iss != sign_in.issuer:\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_is_completed_once_in_time_and_only_by_the_owner_who_began_it
+    rationale: "An answer that does not say who gave it is taken for one of a service that always says so."
+
+  - id: M-TOL21-17
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    if iss != sign_in.issuer and (iss is not None or record[\"names_itself\"]):\n"
+        replace: "    if False:\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_is_completed_once_in_time_and_only_by_the_owner_who_began_it
+    rationale: "The code of one service is sent to another."
+
+  - id: M-TOL21-18
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        or record[\"owner_id\"] != owner_id\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_is_completed_once_in_time_and_only_by_the_owner_who_began_it
+    rationale: "Somebody else's account is connected to an owner's agents, or the owner's to somebody else's."
+
+  - id: M-TOL21-19
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        or record[\"expires_at\"] <= time.time()\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_is_completed_once_in_time_and_only_by_the_owner_who_began_it
+    rationale: "A sign-in that was left open can be completed for as long as its record is kept."
+
+  - id: M-TOL21-20
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    return STATE_PREFIX + hashlib.sha256(state.encode()).hexdigest()\n"
+        replace: "    return STATE_PREFIX + state\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_is_completed_once_in_time_and_only_by_the_owner_who_began_it
+    rationale: "Who can read Redis can complete the sign-ins that wait there."
+
+  - id: M-TOL21-21
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/routers/mcp_router.py
+    edits:
+      - find: "        record = CredentialService().encrypt_payload(started.record)\n"
+        replace: "        record = __import__(\"json\").dumps(started.record)\n"
+      - find: "        record = CredentialService().decrypt_payload(kept) if kept else None\n"
+        replace: "        record = __import__(\"json\").loads(kept) if kept else None\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_is_completed_once_in_time_and_only_by_the_owner_who_began_it
+    rationale: "The verifier and an owner's client secret are readable in Redis."
+
+  - id: M-TOL21-22
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/routers/mcp_router.py
+    edits:
+      - find: "        await redis.set(started.key, record, ex=mcp_sign_in.SIGN_IN_SECONDS)\n"
+        replace: "        await redis.set(started.key, record)\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_is_completed_once_in_time_and_only_by_the_owner_who_began_it
+    rationale: "Sign-ins that nobody completes stay in Redis for ever."
+
+  - id: M-TOL21-23
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/routers/mcp_router.py
+    edits:
+      - find: "        kept = await redis.getdel(mcp_sign_in.state_key(request.state))\n"
+        replace: "        kept = await redis.get(mcp_sign_in.state_key(request.state))\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_is_completed_once_in_time_and_only_by_the_owner_who_began_it
+    rationale: "A state is usable more than once."
+
+  - id: M-TOL21-24
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    transport = McpOutboundTransport(url, owner_id=owner_id, max_bytes=MAX_ANSWER_BYTES)\n"
+        replace: "    transport = httpx2.AsyncHTTPTransport()\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_service_is_asked_as_any_server_is_and_its_silence_is_not_a_no
+    rationale: "A server names a service in the private network, and Core asks there."
+
+  - id: M-TOL21-25
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py
+    edits:
+      - find: "        self._max_response_bytes = max_bytes or max_response_bytes()\n"
+        replace: "        self._max_response_bytes = max_response_bytes()\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_service_is_asked_as_any_server_is_and_its_silence_is_not_a_no
+    rationale: "A service's description of any length is read into the process of everybody."
+
+  - id: M-TOL21-26
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        asyncio.timeout(REQUEST_SECONDS),\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_a_service_is_asked_as_any_server_is_and_its_silence_is_not_a_no[REQUEST_SECONDS]
+    rationale: "A service that answers a byte at a time holds a request of an owner."
+
+  - id: M-TOL21-27
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        async with asyncio.timeout(SEARCH_SECONDS):\n"
+        replace: "        async with asyncio.timeout(None):\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_service_is_asked_as_any_server_is_and_its_silence_is_not_a_no[SEARCH_SECONDS]
+    rationale: "Every address where a service might describe itself takes its full time."
+
+  - id: M-TOL21-28
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            unknown = unavailable\n            continue\n"
+        replace: "            continue\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_service_is_asked_as_any_server_is_and_its_silence_is_not_a_no
+    rationale: "While a service cannot be reached, its owner reads that it cannot be used."
+
+  - id: M-TOL21-29
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        if _silent(response):\n            unknown = SignInRefused(\"unavailable\")\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_a_service_is_asked_as_any_server_is_and_its_silence_is_not_a_no
+      - test_mcp_sign_in.py::test_core_registers_a_client_for_the_owner_where_the_service_offers_it
+    rationale: "While a service is out of order, its owner reads that it cannot be used."
+
+  - id: M-TOL21-30
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    if _silent(response):\n        raise SignInRefused(\"unavailable\")\n    made = "
+        replace: "    made = "
+    tests:
+      - test_mcp_sign_in.py::test_a_service_is_asked_as_any_server_is_and_its_silence_is_not_a_no
+    rationale: "While a service is out of order, its owner reads that it refused them."
+
+  - id: M-TOL21-31
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    if _silent(response):\n        raise SignInRefused(\"unavailable\")\n    try:\n        client = "
+        replace: "    try:\n        client = "
+    tests:
+      - test_mcp_sign_in.py::test_core_registers_a_client_for_the_owner_where_the_service_offers_it
+    rationale: "While a service is out of order, its owner reads that they need a client of their own."
+
+  - id: M-TOL21-32
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        or (\"client_secret_basic\",),\n"
+        replace: "        or (\"client_secret_post\",),\n"
+    tests:
+      - test_mcp_sign_in.py::test_core_registers_a_client_for_the_owner_where_the_service_offers_it[None]
+    rationale: "A service that says nothing of it is sent the secret where it does not look for it."
+
+  - id: M-TOL21-33
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            if wanted\n            else _texts(described.get(\"scopes_supported\"))\n"
+        replace: "            if False\n            else _texts(described.get(\"scopes_supported\"))\n"
+    tests:
+      - test_mcp_sign_in.py::test_core_registers_a_client_for_the_owner_where_the_service_offers_it
+    rationale: "An owner is asked for every right that a server knows, and not for those that it wants."
+
+  - id: M-TOL21-34
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        pair = f\"{quote(sign_in.client_id, safe='')}:{quote(secret or '', safe='')}\"\n"
+        replace: "        pair = f\"{sign_in.client_id}:{secret}\"\n"
+    tests:
+      - test_mcp_sign_in.py::test_an_owner_can_bring_a_client_of_their_own[client_secret_basic-a secret:/%]
+    rationale: "A client whose id holds a colon proves itself as another."
+
+  - id: M-TOL21-35
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    if not given.access_token or not all(\n        33 <= ord(c) <= 126 for c in given.access_token\n    ):\n        return None\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_a_service_that_gives_no_usable_token_signs_nobody_in
+    rationale: "A token that is none is kept, and every request with it fails where nobody can tell why."
+
+  - id: M-TOL21-36
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        issuer, described = urlunsplit(urlsplit(server)[:2] + (\"\", \"\", \"\")), {}\n"
+        replace: "        raise SignInRefused(\"not_offered\")\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_server_of_the_protocols_first_version_is_its_own_service
+    rationale: "Nobody can sign in to a server of the protocol's first version."
+
+  - id: M-TOL21-37
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "        if row.auth_type != \"none\" or aws_account_access.is_aws_server(row.url):\n            raise SignInRefused"
+        replace: "        if aws_account_access.is_aws_server(row.url):\n            raise SignInRefused"
+    tests:
+      - test_mcp_sign_in.py::test_only_the_owner_signs_in_and_only_to_a_server_that_lets_nobody_in_another_way
+    rationale: "A sign-in takes the place of a registration's token."
+
+  - id: M-TOL21-38
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "        if row.auth_type != \"none\" or aws_account_access.is_aws_server(row.url):\n            raise SignInRefused"
+        replace: "        if row.auth_type != \"none\":\n            raise SignInRefused"
+    tests:
+      - test_mcp_sign_in.py::test_only_the_owner_signs_in_and_only_to_a_server_that_lets_nobody_in_another_way
+    rationale: "A sign-in takes the place of an owner's AWS role."
+
+  - id: M-TOL21-39
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "            row = self._sign_in_registration(db, server_id=server_id, user_id=user_id)\n            self._assert_registration_changeable(\n                db, row, is_protected_key=is_protected_key\n            )\n"
+        replace: "            row = self._sign_in_registration(db, server_id=server_id, user_id=user_id)\n"
+    tests:
+      - test_mcp_sign_in.py::test_only_the_owner_signs_in_and_only_to_a_server_that_lets_nobody_in_another_way
+    rationale: "Any key of the owner begins to change what the Playground's agent reaches."
+
+  - id: M-TOL21-40
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/routers/mcp_router.py
+    edits:
+      - find: "    await run_in_threadpool(service.sign_in_server, **whose)\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_only_the_owner_signs_in_and_only_to_a_server_that_lets_nobody_in_another_way
+    rationale: "A code is spent for a sign-in that is not kept."
+
+  - id: M-TOL21-41
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/routers/mcp_router.py
+    edits:
+      - find: "    if \"#\" in address or not (\n"
+        replace: "    if not (\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_ends_at_an_address_that_only_its_owner_can_read
+    rationale: "A code comes back behind a mark that no server is sent."
+
+  - id: M-TOL21-42
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/routers/mcp_router.py
+    edits:
+      - find: "        scheme == \"https\" or host in (\"localhost\", \"127.0.0.1\", \"::1\")\n"
+        replace: "        scheme\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_ends_at_an_address_that_only_its_owner_can_read
+    rationale: "A code comes back over a connection that anybody can read."
+
+  - id: M-TOL21-43
+    invariant: INV-TOL-21
+    file: apps/core/src/api/entities_api/routers/mcp_router.py
+    edits:
+      - find: "            Field(min_length=1, max_length=50),\n"
+        replace: "            Field(max_length=50),\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_ends_at_an_address_that_only_its_owner_can_read
+    rationale: "An owner who allows nothing is asked for whatever the service gives then."
+
+  - id: M-TOL22-02
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "RENEWED_BEFORE = 60.0\n"
+        replace: "RENEWED_BEFORE = 0.0\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_token_is_renewed_a_minute_before_its_end_and_once_for_all_who_need_it
+    rationale: "A token ends on its way to the server."
+
+  - id: M-TOL22-03
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        refresh_token=given.refresh_token or sign_in.refresh_token,\n"
+        replace: "        refresh_token=given.refresh_token,\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_token_is_renewed_a_minute_before_its_end_and_once_for_all_who_need_it
+    rationale: "A sign-in at Google is renewed once, and then never again."
+
+  - id: M-TOL22-04
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        scope=sign_in.scope if given.scope is None else given.scope,\n"
+        replace: "        scope=given.scope or \"\",\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_server_of_the_protocols_first_version_is_its_own_service
+    rationale: "Nobody can read which rights an owner gave, where the service did not repeat them."
+
+  - id: M-TOL22-05
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        ends=None if given.expires_in is None else time.time() + given.expires_in,\n"
+        replace: "        ends=time.time() + (given.expires_in or 0),\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_server_of_the_protocols_first_version_is_its_own_service
+    rationale: "A token whose end is not told is thrown away after one request."
+
+  - id: M-TOL22-06
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            if kept.renewing > time.time():\n"
+        replace: "            if False:\n"
+    tests:
+      - test_mcp_sign_in.py::test_one_call_renews_the_token_and_the_others_use_what_there_is
+    rationale: "Two calls send the same token to renew with, and the service ends the sign-in."
+
+  - id: M-TOL22-07
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "                if usable:\n                    return kept.access_token\n                await asyncio.sleep(MOMENT)\n"
+        replace: "                await asyncio.sleep(MOMENT)\n"
+    tests:
+      - test_mcp_sign_in.py::test_one_call_renews_the_token_and_the_others_use_what_there_is[30]
+    rationale: "Every call waits for a renewal although the token that there is still works."
+
+  - id: M-TOL22-08
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        if not await asyncio.to_thread(self._change, kept, mine):\n            return None\n"
+        replace: "        await asyncio.to_thread(self._change, kept, mine)\n"
+    tests:
+      - test_mcp_sign_in.py::test_two_calls_that_find_the_same_token_over_renew_it_once
+    rationale: "Two calls that find the same token over at the same moment both renew it."
+
+  - id: M-TOL22-09
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "            unchanged=lambda kept: SignIn(**kept) == former,\n"
+        replace: "            unchanged=lambda kept: True,\n"
+    tests:
+      - test_mcp_sign_in.py::test_two_calls_that_find_the_same_token_over_renew_it_once
+      - test_mcp_sign_in.py::test_a_renewal_does_not_undo_what_the_owner_does_meanwhile[signs in again]
+    rationale: "A renewal writes the former account back over the one that its owner has just signed in to."
+
+  - id: M-TOL22-10
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        return new if await asyncio.to_thread(self._change, mine, new) else None\n"
+        replace: "        await asyncio.to_thread(self._change, mine, new)\n        return new\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_renewal_does_not_undo_what_the_owner_does_meanwhile
+    rationale: "A call that was renewing acts in the account that its owner has just taken back."
+
+  - id: M-TOL22-11
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "RENEWAL_SECONDS = 30.0\n"
+        replace: "RENEWAL_SECONDS = 30000.0\n"
+      - find: "            if kept.renewing > time.time():\n"
+        replace: "            if kept.renewing:\n                if kept.renewing < time.time():\n                    raise SignInRefused(\"unavailable\")\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_worker_that_was_lost_while_it_renewed_holds_up_nobody_for_long
+    rationale: "A worker that was lost while it renewed a token leaves the sign-in unusable."
+
+  - id: M-TOL22-12
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            await asyncio.to_thread(self._change, mine, left)\n            raise\n"
+        replace: "            raise\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_outlives_a_service_that_cannot_be_asked
+    rationale: "After a renewal that failed, every call waits half a minute for it."
+
+  - id: M-TOL22-13
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            token = await self._sign(request, refused=token)\n            response = yield request\n"
+        replace: "            pass\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_token_that_the_server_refuses_early_is_renewed_and_the_request_repeated
+    rationale: "A token that the server no longer takes is sent until its end."
+
+  - id: M-TOL22-14
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            usable = kept.access_token not in (None, refused) and left > 0\n"
+        replace: "            usable = kept.access_token is not None and left > 0\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_token_that_the_server_refuses_early_is_renewed_and_the_request_repeated
+    rationale: "The token that the server has just refused is sent once more."
+
+  - id: M-TOL22-15
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        if response.status_code == 401:\n            note(REFUSALS[\"needed\"][1] if token is None else TOKEN_REFUSED)\n        elif ("
+        replace: "        if ("
+    tests:
+      - test_mcp_sign_in.py::test_a_token_that_the_server_refuses_early_is_renewed_and_the_request_repeated
+    rationale: "Nobody learns that a server takes none of its owner's tokens."
+
+  - id: M-TOL22-16
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "                if failed.code == \"unavailable\" and usable:\n                    return kept.access_token\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_outlives_a_service_that_cannot_be_asked
+    rationale: "While a service is out of order, a token that still works is not used."
+
+  - id: M-TOL22-17
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    over = error in (\"invalid_grant\", \"invalid_client\", \"unauthorized_client\")\n"
+        replace: "    over = True\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_outlives_a_service_that_cannot_be_asked
+    rationale: "A service that is out of order for a minute signs every owner out."
+
+  - id: M-TOL22-18
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            raise SignInRefused(\"unavailable\")\n        if client.client_id"
+        replace: "            raise SignInRefused(\"ended\")\n        if client.client_id"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_outlives_a_service_that_cannot_be_asked
+    rationale: "An operator who moves the file of the clients signs every owner out."
+
+  - id: M-TOL22-19
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "                CLIENTS_SETTING,\n            )\n            raise SignInRefused(\"unavailable\")\n"
+        replace: "                CLIENTS_SETTING,\n            )\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_outlives_a_service_that_cannot_be_asked
+    rationale: "An operator who mistypes the secret signs every owner out."
+
+  - id: M-TOL22-20
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        if client.client_id != sign_in.client_id:\n"
+        replace: "        if False:\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_that_its_service_ends_is_asked_for_again[another client]
+    rationale: "After the operator has made another client, no owner learns that they have to sign in again."
+
+  - id: M-TOL22-21
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            if refused.code == \"ended\":\n"
+        replace: "            if False:\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_that_its_service_ends_is_asked_for_again
+    rationale: "A service is asked again by every call for a sign-in that it has ended, and the tokens stay."
+
+  - id: M-TOL22-22
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        over = self.ended or (\n            not self.refresh_token\n            and self.ends is not None\n            and self.ends <= time.time()\n        )\n"
+        replace: "        over = self.ended\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_that_cannot_be_renewed_lasts_as_long_as_its_token
+    rationale: "An owner reads that they are signed in, and no call of their agents works."
+
+  - id: M-TOL22-23
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            if usable and (left > RENEWED_BEFORE or not kept.refresh_token):\n"
+        replace: "            if usable and left > RENEWED_BEFORE:\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_that_cannot_be_renewed_lasts_as_long_as_its_token
+    rationale: "A token that cannot be renewed is not used in its last minute."
+
+  - id: M-TOL22-24
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            if not kept.refresh_token:\n                raise SignInRefused(\"ended\")\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_that_cannot_be_renewed_lasts_as_long_as_its_token
+    rationale: "A service is asked to renew what it gave nothing to renew with."
+
+  - id: M-TOL22-25
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            note(REFUSALS[\"needed\"][1] if token is None else TOKEN_REFUSED)\n"
+        replace: "            note(TOKEN_REFUSED)\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_call_learns_what_its_owner_has_to_do
+      - test_mcp_sign_in.py::test_a_run_learns_why_a_server_does_not_open_a_connection[none]
+    rationale: "An owner who never signed in reads that a token of theirs was refused."
+
+  - id: M-TOL22-26
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "            hooks = mcp_sign_in.explain_401(mcp_sign_in.TOKEN_REFUSED)\n"
+        replace: "            hooks = {}\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_call_learns_what_its_owner_has_to_do
+      - test_mcp_sign_in.py::test_a_run_learns_why_a_server_does_not_open_a_connection[bearer]
+    rationale: "Nobody learns that a registration's token is out of date."
+
+  - id: M-TOL22-27
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "    return mcp_sign_in.refusal(reason) or HTTPException(\n"
+        replace: "    return HTTPException(\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_call_learns_what_its_owner_has_to_do
+    rationale: "A page cannot tell a server that wants a sign-in from one that is out of order."
+
+  - id: M-TOL22-28
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            and extract_field_from_www_auth(response, \"error\") == \"insufficient_scope\"\n"
+        replace: "            and False\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_call_learns_what_its_owner_has_to_do
+    rationale: "Nobody learns that an owner did not allow what an agent tries."
+
+  - id: M-TOL22-29
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "        except CredentialResolutionError:\n            return None\n        return SignIn(**payload)\n"
+        replace: "        except CredentialResolutionError:\n            raise RuntimeError(\"gone\") from None\n        return SignIn(**payload)\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_that_cannot_be_read_is_none
+    rationale: "Where Core's key for a sign-in is lost, a Run reads the name of an exception, and its owner an error."
+
+  - id: M-TOL22-30
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            kept = await asyncio.to_thread(self._read)\n"
+        replace: "            kept = self.__dict__.setdefault(\"kept\", None) or await asyncio.to_thread(self._read)\n            self.kept = kept\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_out_counts_at_once_in_a_run_that_goes_on
+    rationale: "A Run goes on in the account that its owner has signed out of."
+
+  - id: M-TOL22-31
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/orchestration/mcp_remote_client.py
+    edits:
+      - find: "            raise McpNotOpened(refused[0]) from exc\n"
+        replace: "            raise\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_run_learns_why_a_server_does_not_open_a_connection
+    rationale: "A Run reads the name of an exception where a server does not open a connection."
+
+  - id: M-TOL22-32
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/orchestration/mcp_remote_client.py
+    edits:
+      - find: "            note(refused[0])\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_a_call_learns_what_its_owner_has_to_do
+    rationale: "An owner who looks up the tools does not learn that the server wants a sign-in."
+
+  - id: M-TOL22-33
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
+    edits:
+      - find: "                (AwsAccessRefused, SignInRefused, McpNotOpened, McpSessionEnded),\n"
+        replace: "                (AwsAccessRefused, McpNotOpened, McpSessionEnded),\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_run_that_goes_on_learns_that_a_sign_in_has_ended
+    rationale: "A Run whose owner's sign-in has ended reads the name of an exception, and not what to do."
+
+  - id: M-TOL22-34
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
+    edits:
+      - find: "                (AwsAccessRefused, SignInRefused, McpNotOpened, McpSessionEnded),\n"
+        replace: "                (AwsAccessRefused, SignInRefused, McpSessionEnded),\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_run_learns_why_a_server_does_not_open_a_connection
+    rationale: "What a server said as it refused a connection does not reach the model."
+
+  - id: M-TOL22-35
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "                renewed = await asyncio.shield(renewal)\n"
+        replace: "                renewed = await renewal\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_token_that_was_made_for_a_cancelled_call_is_kept
+    rationale: "A call is cancelled, and the only token to renew with is lost with it."
+
+  - id: M-TOL22-36
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    client_secret: str | None = field(default=None, repr=False)\n    access_token: str | None = field(default=None, repr=False)\n"
+        replace: "    client_secret: str | None = field(default=None, repr=False)\n    access_token: str | None = None\n"
+      - find: "        except SignInRefused as why:\n            note(REFUSALS[why.code][1])\n"
+        replace: "        except SignInRefused as why:\n            logger.info(\"No token: %s\", self._read())\n            note(REFUSALS[why.code][1])\n"
+      - find: "                left = replace(kept, access_token=None, refresh_token=None, ended=True)\n"
+        replace: "                left = replace(kept, ended=True)\n"
+    tests:
+      - test_mcp_sign_in.py::test_no_secret_of_a_sign_in_reaches_the_log_or_an_answer
+    rationale: "A token is written to the log with the sign-in that it belongs to."
+
+  - id: M-TOL23-01
+    invariant: INV-TOL-23
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "        return self.end_sign_in(former, user_id)\n"
+        replace: "        return False\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_ends_at_its_service_too[signs out]
+      - test_mcp_sign_in.py::test_a_sign_in_that_another_takes_the_place_of_ends
+    rationale: "An owner signs out, and the tokens still open their account."
+
+  - id: M-TOL23-02
+    invariant: INV-TOL-23
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "            self._invalidate_assistant_cache(assistant_id)\n        self.end_sign_in(former, user_id)\n"
+        replace: "            self._invalidate_assistant_cache(assistant_id)\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_ends_at_its_service_too[deletes the server]
+    rationale: "A server is deleted, and the tokens for it still open its owner's account."
+
+  - id: M-TOL23-03
+    invariant: INV-TOL-23
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "    return response.status_code == 200\n"
+        replace: "    return True\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_ends_here_where_its_service_cannot_be_asked
+    rationale: "An owner reads that a sign-in has ended that its service still keeps."
+
+  - id: M-TOL23-04
+    invariant: INV-TOL-23
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "            if not other.ended and (other.issuer, other.client_id) == (\n                former.issuer,\n                former.client_id,\n            ):\n                return False\n"
+        replace: "            pass\n"
+    tests:
+      - test_mcp_sign_in.py::test_signing_out_of_one_server_leaves_the_others_signed_in
+      - test_mcp_sign_in.py::test_a_sign_in_that_another_takes_the_place_of_ends
+    rationale: "Who signs out of Gmail is signed out of Drive and Calendar too, and learns it from a failed call."
+
+  - id: M-TOL23-05
+    invariant: INV-TOL-23
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "            if not other.ended and (other.issuer, other.client_id) == (\n                former.issuer,\n                former.client_id,\n            ):\n"
+        replace: "            if not other.ended and other.issuer == former.issuer:\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_that_another_takes_the_place_of_ends
+    rationale: "A sign-in is left standing for the sake of one that does not depend on it."
+
+  - id: M-TOL23-06
+    invariant: INV-TOL-23
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "            if not other.ended and (other.issuer, other.client_id) == (\n"
+        replace: "            if (other.issuer, other.client_id) == (\n"
+    tests:
+      - test_mcp_sign_in.py::test_signing_out_of_one_server_leaves_the_others_signed_in
+    rationale: "A sign-in is left standing for the sake of one that is over."
+
+  - id: M-TOL23-07
+    invariant: INV-TOL-23
+    file: apps/core/src/api/entities_api/routers/mcp_router.py
+    edits:
+      - find: "    except Exception:\n        await run_in_threadpool(service.end_sign_in, sign_in, auth_key.user_id)\n        raise\n"
+        replace: "    except Exception:\n        raise\n"
+    tests:
+      - test_mcp_sign_in.py::test_what_cannot_be_kept_is_given_back[alone]
+    rationale: "Tokens that Core could not keep open an account, and nobody knows of them."
+
+  - id: M-TOL23-08
+    invariant: INV-TOL-23
+    file: apps/core/src/api/entities_api/services/account_erasure.py
+    edits:
+      - find: "    mcp_sign_in.end_later(user_id)\n"
+        replace: "    if _notify_later:\n        mcp_sign_in.end_later(user_id)\n"
+    tests:
+      - test_mcp_sign_in.py::test_the_sign_ins_of_an_account_that_is_erased_end_at_their_services
+    rationale: "An account is erased, and the tokens of its sign-ins are good for ever."
+
+  - id: M-TOL23-09
+    invariant: INV-TOL-23
+    file: apps/core/src/api/entities_api/services/credential_service.py
+    edits:
+      - find: "                    Credential.owner_id == user_id,\n                    Credential.kind == self._validate_kind(expected_kind),\n"
+        replace: "                    Credential.kind == self._validate_kind(expected_kind),\n"
+    tests:
+      - test_mcp_sign_in.py::test_the_sign_ins_of_an_account_that_is_erased_end_at_their_services
+      - test_mcp_sign_in.py::test_signing_out_of_one_server_leaves_the_others_signed_in
+    rationale: "The end of one account signs every other owner out."
+
+  - id: M-TOL23-10
+    invariant: INV-TOL-23
+    file: apps/core/src/api/entities_api/services/credential_service.py
+    edits:
+      - find: "                held.append(self.decrypt_payload(ciphertext))\n            except CredentialResolutionError:\n                continue\n"
+        replace: "                held.append(self.decrypt_payload(ciphertext))\n            except CredentialResolutionError:\n                return []\n"
+    tests:
+      - test_mcp_sign_in.py::test_the_sign_ins_of_an_account_that_is_erased_end_at_their_services
+    rationale: "One credential that cannot be read keeps all the others of its owner from their end."
+
+  - id: M-TOL23-11
+    invariant: INV-TOL-23
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        threading.Thread(target=lambda: asyncio.run(end()), daemon=True).start()\n"
+        replace: "        threading.Thread(target=lambda: asyncio.run(end())).start()\n"
+    tests:
+      - test_mcp_sign_in.py::test_the_sign_ins_of_an_account_that_is_erased_end_at_their_services
+    rationale: "A service that does not answer holds up the end of Core's process."
+
+  - id: M-TOL22-37
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "                partial(self._sign_in, **whose),\n"
+        replace: "                (lambda kept: lambda: kept)(self._sign_in(**whose)),\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_counts_at_once_in_a_run_that_goes_on
+    rationale: "Who signs in while a Run is going on, as the Run has asked them to, is asked again until it ends."
+
+  - id: M-TOL22-38
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "            if kept is None:\n                return None\n"
+        replace: "            if kept is None:\n                raise SignInRefused(\"needed\")\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_counts_at_once_in_a_run_that_goes_on
+    rationale: "A server that lets everybody in cannot be used by an owner who is not signed in to it."
+
+  - id: M-TOL22-39
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        request.headers.pop(\"Authorization\", None)\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_out_counts_at_once_in_a_run_that_goes_on
+    rationale: "A request is repeated with the token of a sign-in that its owner has ended meanwhile."
+
+  - id: M-TOL22-40
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/services/mcp_sign_in.py
+    edits:
+      - find: "        if response.status_code == 401 and token is not None:\n"
+        replace: "        if response.status_code == 401:\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_counts_at_once_in_a_run_that_goes_on
+    rationale: "A request that a server refuses to anybody is sent twice."
+
+  - id: M-TOL22-41
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
+    edits:
+      - find: "            if wants_approval(current):\n                return WANTS_APPROVAL\n"
+        replace: ""
+    tests:
+      - test_mcp_sign_in.py::test_a_call_that_a_person_has_to_approve_first_says_so
+    rationale: "Google wants the person's approval for a mail, and the model reads that the platform has failed."
+
+  - id: M-TOL22-42
+    invariant: INV-TOL-22
+    file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
+    edits:
+      - find: "    return \"elicitation\" in (exc.data.get(\"requiredCapabilities\") or ())\n"
+        replace: "    return True\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_call_that_a_person_has_to_approve_first_says_so
+    rationale: "A server wants a model of its client, and the owner is told to approve something."
+
+  - id: M-TOL23-12
+    invariant: INV-TOL-23
+    file: apps/core/src/api/entities_api/routers/mcp_router.py
+    edits:
+      - find: "        await run_in_threadpool(service.end_sign_in, sign_in, auth_key.user_id)\n"
+        replace: "        await mcp_sign_in.revoke(sign_in, auth_key.user_id)\n"
+    tests:
+      - test_mcp_sign_in.py::test_what_cannot_be_kept_is_given_back[beside another]
+    rationale: "Where a sign-in to Gmail cannot be kept, the owner is signed out of Drive and Calendar."
+
+  - id: M-TOL23-13
+    invariant: INV-TOL-23
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "        except (CredentialConfigurationError, SQLAlchemyError) as exc:\n            logger.warning(\"A sign-in"
+        replace: "        except CredentialConfigurationError as exc:\n            logger.warning(\"A sign-in"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_is_left_at_its_service_where_the_others_are_not_known
+    rationale: "An owner who signs out reads that it failed, although it did not."
+
+  - id: M-TOL23-14
+    invariant: INV-TOL-23
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "        except (CredentialConfigurationError, SQLAlchemyError) as exc:\n            logger.warning(\"A sign-in"
+        replace: "        except SQLAlchemyError as exc:\n            logger.warning(\"A sign-in"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_is_left_at_its_service_where_the_others_are_not_known
+    rationale: "An owner reads the name of an exception, and not that the key for what Core stores is missing."
+
+  - id: M-TOL23-15
+    invariant: INV-TOL-23
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "            logger.warning(\"A sign-in is left at its service (%s).\", type(exc).__name__)\n            return False\n"
+        replace: "            logger.warning(\"A sign-in is left at its service (%s).\", type(exc).__name__)\n            others = []\n"
+    tests:
+      - test_mcp_sign_in.py::test_a_sign_in_is_left_at_its_service_where_the_others_are_not_known
+    rationale: "While the database fails for a moment, a sign-out of Gmail ends the sign-in to Drive."

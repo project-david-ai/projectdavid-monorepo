@@ -12,6 +12,7 @@ import importlib
 import logging
 import re
 import threading
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qsl
 
@@ -33,9 +34,6 @@ from src.api.entities_api.services import aws_account_access as access
 from src.api.entities_api.services.credential_service import (
     CredentialConfigurationError,
     CredentialService,
-)
-from src.api.entities_api.services.mcp_registration_service import (
-    McpRegistrationService,
 )
 
 from invariant_support import principal
@@ -207,7 +205,7 @@ def awss_server(monkeypatch, aws, db, server):
     monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
     db.expire_all()
     row = db.get(McpServerRegistration, server)
-    stand_in.registration |= {"url": row.url, "owner_id": row.owner_id}
+    stand_in.registration |= {"url": row.url, "owner_id": row.owner_id, "server_id": server}
     stand_in.registration["credential_id"] = row.credential_id
     return stand_in
 
@@ -421,14 +419,16 @@ def test_every_request_is_signed_with_the_role_in_a_session_that_only_reads(
     assert "aws-role" in aws.threads
 
 
-def in_a_run(server, *steps) -> list:
+def in_a_run(server, *steps, executor=None) -> list:
     """What the model reads: one call before the first step and one after each of them, in one
-    Run, that is over one connection for as long as it holds."""
+    Run, that is over one connection for as long as it holds. ``executor`` is the tool where it
+    is Core's own, and not the stand-in's."""
     from src.api.entities_api.orchestration.mcp_run_session_manager import (
         McpRunSessionManager,
     )
 
-    manager, executor, told = McpRunSessionManager(), _executor(server), []
+    manager, executor, told = McpRunSessionManager(), executor or _executor(server), []
+    call = replace(_remote_call(), name=executor.provider_name)
 
     async def play():
         for step in (None, *steps):
@@ -437,7 +437,7 @@ def in_a_run(server, *steps) -> list:
             answer = await manager.execute(
                 owner_scope=server.registration["owner_id"],
                 executor=executor,
-                call=_remote_call(),
+                call=call,
             )
             told.append(answer.content)
         await manager.close_all(cancel=True)
@@ -549,7 +549,6 @@ def test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told(
         asyncio.run(
             server.service._discover_all_tools(
                 **server.registration,
-                server_id=server_id,
                 provider_namespace="aws",
                 reserved_provider_names=(),
             )
@@ -557,3 +556,19 @@ def test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told(
     assert attached.value.detail.endswith(access.TEXTS[code])
     assert server.signed == []
     assert OWNERS_ACCOUNT not in caplog.text + looked_up.text + told.content
+
+
+@pytest.mark.invariant("INV-TOL-19")
+def test_a_call_learns_that_the_owner_has_to_connect_a_role(dns, monkeypatch):  # noqa: F811
+    """AWS's server takes a role: an owner who reads of a sign-in finds none there."""
+    dns.table[HOST] = ["93.184.215.14"]
+    server = _mcp_server(monkeypatch)
+    server.registration |= {"url": SERVER}
+    answer = httpx2.AsyncHTTPTransport.handle_async_request
+
+    async def refuses_calls(self, request):
+        called = b'"tools/call"' in await request.aread()
+        return httpx2.Response(401, request=request) if called else await answer(self, request)
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", refuses_calls)
+    assert _call_tool(server).content == failed("none")

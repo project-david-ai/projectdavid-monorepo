@@ -1181,8 +1181,9 @@ PUBLIC_ROUTES = {
     ("GET", "/"): "greeting of the root; no data",
     ("GET", "/v1/health"): "liveness probe for the orchestrator of the containers",
     ("GET", "/openapi.json"): "the published API description (FastAPI)",
-    ("GET", "/mydocs"): "interactive documentation page (FastAPI)",
-    ("GET", "/altredoc"): "interactive documentation page (FastAPI)",
+    ("GET", "/mydocs"): "the reference of the API, a page of Core's own (INV-ARC-17)",
+    ("GET", "/mydocs/try"): "where the reference's calls can be tried (FastAPI)",
+    ("GET", "/altredoc"): "leads to the reference",
     ("GET", "/docs/oauth2-redirect"): "documentation page helper (FastAPI)",
     (
         "GET",

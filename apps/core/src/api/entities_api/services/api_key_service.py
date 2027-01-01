@@ -205,11 +205,14 @@ class ApiKeyService:
                 detail="Unable to protect service credential.",
             ) from exc
 
-    def revoke_key(self, user_id: str, key_prefix: str) -> bool:
+    def revoke_key(
+        self, user_id: str, key_prefix: str, *, protected: bool = False
+    ) -> bool:
         """
-        Revoke an ordinary API key.
+        Revoke an ordinary API key, or with ``protected`` the protected one of a Portal.
 
-        Protected keys behave as nonexistent through this interface.
+        Protected keys behave as nonexistent through self-service, which never asks for one:
+        an administrator's route does, when the Portal that holds the key replaces it.
         The guard applies to both active and already-inactive keys.
 
         The user's row comes first, as when a key is issued and in an erasure. `is_active` is
@@ -232,12 +235,12 @@ class ApiKeyService:
             .filter(
                 ApiKey.user_id == user_id,
                 ApiKey.prefix == key_prefix,
-                ApiKey.is_protected.is_(False),
+                ApiKey.is_protected.is_(protected),
             )
             .first()
         )
 
-        if not api_key or api_key.is_protected:
+        if not api_key or api_key.is_protected != protected:
             logger.warning(
                 f"Attempted to revoke unavailable key prefix "
                 f"{key_prefix} for user {user_id}"

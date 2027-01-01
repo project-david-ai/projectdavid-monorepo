@@ -116,7 +116,7 @@ class SambaClient:
         self, remote_path: str, *, max_bytes: int
     ) -> bytes:
         """Read at most max_bytes + 1; the extra byte detects overflow."""
-        if type(max_bytes) is not int or max_bytes <= 0:
+        if type(max_bytes) is not int or max_bytes <= 0:  # noqa: E721
             raise ValueError("Invalid storage read limit")
         with io.BytesIO() as file_obj:
             self.conn.retrieveFileFromOffset(

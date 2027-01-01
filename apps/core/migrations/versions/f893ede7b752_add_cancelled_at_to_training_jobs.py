@@ -13,7 +13,6 @@ of in_progress due to a user-initiated cancel.
 from typing import Sequence, Union
 
 import sqlalchemy as sa
-from alembic import op
 
 from migrations.utils.safe_ddl import add_column_if_missing, drop_column_if_exists
 

@@ -34,6 +34,9 @@ dropped the account's access (scenario 7 of story 2, FR-021), and an account's o
 **Updated 2026-12-31**: an administrator can close the access of one account and open it again (scenarios 6
 and 7 of story 5, FR-022, INV-IAM-18; GAP-263, Phase 16 of [tasks.md](tasks.md)).
 
+**Updated 2027-01-01**: an administrator can end the protected key that a Portal holds for an account (scenario
+8 of story 5, FR-003, INV-IAM-03; Phase 17 of [tasks.md](tasks.md)).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Only valid keys get in (Priority: P1)
@@ -238,6 +241,16 @@ covers provisioning.
 7. (since 2026-12-31) **Given** the account of an administrator, **Then** its access is not closed
    (409); **Given** an account under erasure or an unknown one, **Then** both routes refuse it, and
    `GET .../access` says which of the two it is (INV-IAM-18).
+8. (since 2027-01-01) **Given** a Portal whose own keys may have been read, **When** it makes and protects a
+   new key for an account and an administrator calls `DELETE /v1/admin/users/{id}/keys/{prefix}/protection`
+   for the old one, **Then** the old key is refused from the next request on (204, also when it is said again),
+   its owner still sees nothing of it, the account's other keys go on working, and the old one no longer
+   counts in `other_protected_keys`; an ordinary key, another account's or an unknown one answers 404
+   (INV-IAM-03).
+9. (since 2027-01-01) **Given** a Portal whose database was restored from a backup, **When** an administrator calls
+   `GET /v1/admin/users/{id}/keys/protection`, **Then** the prefixes of the account's protected keys that work are
+   answered, also of those that the Portal made after the backup, and of no other key, so that each can be ended; anybody
+   else is refused (403; INV-IAM-03).
 
 ### Edge Cases
 
@@ -348,7 +361,9 @@ covers provisioning.
   secret verifies and whose owner has no erasure receipt, and MUST resolve exactly that key's
   owner. Invariant: INV-IAM-02.
 - **FR-003** (protected keys): Self-service key management MUST NOT create, list, reveal or
-  revoke protected keys. Invariant: INV-IAM-03.
+  revoke protected keys. Since 2027-01-01 an administrator, and nobody else, MUST be able to end one, for the
+  Portal that replaces it: for good, and without a word to the account's owner. To find one that the Portal no
+  longer knows, an administrator alone MUST be able to ask for the prefixes of those that work. Invariant: INV-IAM-03.
 - **FR-004** (mutation fence): A user with an erasure receipt MUST admit no mutation (409), an
   unknown user MUST be not found (404), and every mutation path MUST take this fence in its own
   transaction; the end of work admitted before the quarantine (an ingestion worker's
@@ -446,9 +461,9 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 20 invariants of this context (18 aggregate, 2 process) are proved by at least one test
-  (78 test functions, some of them on a MySQL server); checked by `test_registry.py`. INV-IAM-17 is proved as far
+  (82 test functions, some of them on a MySQL server); checked by `test_registry.py`. INV-IAM-17 is proved as far
   as it is kept (GAP-223).
-- **SC-002**: All 123 required identity mutants are killed; checked by
+- **SC-002**: All 134 required identity mutants are killed; checked by
   `python mutation/run_kill_list.py --context identity`, and with `--mysql`
   for M-IAM-44, M-IAM-45, M-PI02-03, M-PI02-04 and M-PI18-08.
 - **SC-003**: After remediation, the 6 gaps of this context (GAP-05, GAP-10, GAP-50, GAP-77, GAP-78

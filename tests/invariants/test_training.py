@@ -664,7 +664,7 @@ def test_a_job_that_is_worked_on_keeps_its_heartbeat(db, make, training, monkeyp
 
 @pytest.mark.invariant("INV-TRN-06")
 def test_a_preparation_that_stops_fails_and_can_be_started_again(db, make, training):
-    from src.api.training.services.liveness import STALE_AFTER_SECONDS, sweep
+    from src.api.training.services.liveness import sweep
 
     owner = make.user()
     dataset = _dataset(make, owner, _file(make, owner), status="processing")
@@ -740,7 +740,7 @@ def test_erasure_removes_every_trace_of_an_accounts_training(db, make, training,
     db.commit()
     training.exit_code = 1
     training.run(_queued_job(make, binned))
-    waiting = _queued_job(make, binned)
+    _queued_job(make, binned)
     kept = [training.shared / theirs.storage_path]
     gone = [training.shared / model.storage_path, training.shared / deleted.storage_path]
     assert all(path.exists() for path in kept + gone)
@@ -1283,13 +1283,22 @@ def test_an_instance_that_loses_the_master_lease_stops(monkeypatch):
 @pytest.mark.invariant("INV-AUT-21")
 def test_the_training_image_runs_the_schema_and_hashing_of_the_api_image(code_root):
     """The fences that the training API applies read what the main API writes: with an older
-    ORM or another bcrypt it would not see it (spec 015 T043)."""
+    ORM or another bcrypt it would not see it (spec 015 T043). Both images get this repository's
+    packages of one release (INV-ARC-16), here in the lists for an image that is built by hand."""
 
     def pins(*names):
         text = "\n".join((code_root / "apps/core" / n).read_text() for n in names)
-        wanted = r"^(projectdavid-orm|projectdavid-common|bcrypt)==([^\s\\]+)"
-        return dict(re.findall(wanted, text, re.M))
+        found = re.findall(r"^([\w.-]+)(?:\[[^\]]*\])?==([^\s\\]+)", text, re.M)
+        return {name.lower(): version for name, version in found}
 
-    api = pins("api_unhashed_reqs.txt", "api_reqs_hashed.txt")
-    assert set(api) == {"projectdavid-orm", "projectdavid-common", "bcrypt"}
-    assert pins("training_reqs_unhashed.txt") == api
+    api = pins(
+        "docker/siblings/api.txt", "api_unhashed_reqs.txt", "api_reqs_hashed.txt"
+    )
+    training = pins(
+        "docker/siblings/training.txt",
+        "training_reqs_unhashed.txt",
+        "training_reqs_hashed.txt",
+    )
+    shared = {"projectdavid-orm", "projectdavid-common", "projectdavid-services"}
+    for name in shared | {"bcrypt", "fastapi", "sqlalchemy", "pymysql"}:
+        assert training[name] == api[name], name

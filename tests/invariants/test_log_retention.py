@@ -220,7 +220,7 @@ def test_a_stack_that_was_there_before_gets_the_volume_too(code_root, tmp_path):
         code_root / "packages/platform/projectdavid_platform/docker-compose.yml"
     ).read_text("utf-8")
     local, overlay = tmp_path / "docker-compose.yml", tmp_path / "overlay.yml"
-    local.write_text("\n".join(l for l in shipped.splitlines() if "ledger_anchors" not in l))
+    local.write_text("\n".join(s for s in shipped.splitlines() if "ledger_anchors" not in s))
     assert reconcile_compose(packaged_compose=shipped, local_compose=local, overlay_path=overlay)
     added = load_compose(overlay.read_text())
     assert added["services"]["api"] == {"volumes": ["ledger_anchors:/app/ledger_anchors"]}

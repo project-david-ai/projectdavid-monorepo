@@ -1071,11 +1071,13 @@ def test_the_log_holds_nothing_that_a_research_worker_looked_up_or_handed_back(c
 
 
 @pytest.mark.invariant("INV-TOL-06")
-@pytest.mark.parametrize("status", [401, 307])
+@pytest.mark.parametrize("status", [500, 401, 307])
+@pytest.mark.usefixtures("engine")
 def test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address(
     monkeypatch, caplog, status
 ):
     """An owner can have the key to their server in its address: in the path, in the query."""
+    from src.api.entities_api.orchestration.mcp_outbound_transport import McpNotOpened
     from src.api.entities_api.orchestration.mcp_tool_executor import McpToolExecutor
     from src.api.entities_api.services import mcp_registration_service as service
 
@@ -1092,7 +1094,7 @@ def test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address(
         service, "McpOutboundTransport", lambda *_, **__: httpx2.MockTransport(answer)
     )
     registration = {"url": address, "timeout_seconds": 5.0, "owner_id": "user_a"}
-    registration |= {"auth_type": "none", "credential_id": None}
+    registration |= {"auth_type": "none", "credential_id": None, "server_id": "mcpreg_a"}
     executor = McpToolExecutor(
         SimpleNamespace(provider_name=ALIAS, server_id="mcpreg_a"),
         lambda: service.McpRegistrationService()._remote_client_context(**registration),
@@ -1102,14 +1104,19 @@ def test_the_log_names_a_server_by_its_origin_and_not_a_key_in_its_address(
         async with executor.client_context() as client:
             await client.list_tools()
 
-    with pytest.raises(BaseExceptionGroup) as failed:
+    with pytest.raises(McpNotOpened if status == 401 else BaseExceptionGroup) as failed:
         asyncio.run(call())
-    told = executor.failure_result(failed.value)
+    told = executor.failure_result(failed.value).content
 
-    assert told.content.startswith(f"ERROR: MCP tool '{ALIAS}' failed: MCPError.")
     logged = "\n".join(logging.Formatter().format(record) for record in caplog.records)
     assert f"HTTP Request: POST https://mcp.example:8443 \"HTTP/1.1 {status}" in logged
-    assert "Traceback" in logged and key not in logged
+    assert key not in logged and key not in told
+    if status == 401:  # the platform has words of its own for it, and needs no trace
+        assert told == f"ERROR: MCP tool '{ALIAS}' failed: {failed.value}."
+        assert "asks for a sign-in" in told and "Traceback" not in logged
+    else:
+        assert told.startswith(f"ERROR: MCP tool '{ALIAS}' failed: MCPError.")
+        assert "Traceback" in logged
 
 
 @pytest.mark.invariant("INV-COD-50")

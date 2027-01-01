@@ -60,6 +60,8 @@ _IDENTITY = re.compile(
 TEXTS = {
     "off": "This deployment does not connect AWS accounts",
     "not_aws": "Only AWS's own MCP server, registered without a token, takes a role",
+    "none": "AWS's MCP server asks for a role of an AWS account: the owner of this agent has to "
+    "connect one",
     "not_a_role": "This is not the ARN of a role in an AWS account",
     "refused": "AWS did not let the platform take the role: it is gone, or it does not trust "
     "this deployment with your external ID",

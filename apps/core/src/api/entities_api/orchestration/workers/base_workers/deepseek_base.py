@@ -141,14 +141,6 @@ class DeepSeekBaseWorker(
         pass
 
     @staticmethod
-    def _normalise_dsml_calls(text: str) -> str:
-        # Existing Rust routing, tool permissions and action lifecycle
-        # remain authoritative.
-        from src.api.entities_api.clients.dsml_tool_calls import normalise_dsml_calls
-
-        return normalise_dsml_calls(text)
-
-    @staticmethod
     def _merge_legacy_and_structured_calls(legacy, structured):
         """Keep the Rust parser's calls; recover additional normalized calls.
 
@@ -502,10 +494,6 @@ class DeepSeekBaseWorker(
                 {"type": "status", "status": "processing", "run_id": run_id}
             )
 
-            # DeepSeek V4.1 may emit DSML calls as text rather than native
-            # provider tool_calls; convert only complete calls to the existing
-            # <fc> ABI so routing and legacy split-save remain unchanged.
-            state.accumulated = self._normalise_dsml_calls(state.accumulated)
             # Restore the original parser as the primary path. Structured
             # events are recovery input, not a reason to skip legacy parsing.
             legacy_calls = self.parse_and_set_function_calls(

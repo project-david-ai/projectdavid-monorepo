@@ -8,7 +8,6 @@ Create Date: 2026-04-12 14:43:42.860517
 from typing import Sequence, Union
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import mysql
 
 from migrations.utils.safe_ddl import (

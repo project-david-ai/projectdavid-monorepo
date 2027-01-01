@@ -71,7 +71,6 @@ def delete_store(db, permanent=False):
 
 @pytest.mark.invariant("INV-KNW-19")
 def test_a_soft_deleted_store_is_paused_and_its_purge_detaches_it(api):
-    from src.api.entities_api.services.ingestion import inventory
     from src.api.entities_api.services.ingestion.store_deletion import (
         finish_store_deletion,
     )

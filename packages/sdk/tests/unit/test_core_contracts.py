@@ -7,9 +7,10 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from projectdavid import Entity, FileSearchStatusEvent
+from projectdavid.clients import assistants_client
 from projectdavid.clients.assistants_client import AssistantsClient
 from projectdavid.clients.inference_client import InferenceClient
 from projectdavid.clients.runs import RunsClient
@@ -94,6 +95,46 @@ def test_bootstrap_is_idempotent_and_uses_core_identity():
         assert request.url.path == "/v1/assistants/playground/bootstrap"
         assert json.loads(request.content) == {"model": MODEL}
         assert request.headers["X-API-Key"] == "platform-test-key"
+
+
+def test_bootstrap_names_the_kind_only_where_it_is_not_the_chats():
+    """A Core from before there was a second kind refuses a field that it does not know."""
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=ASSISTANT)
+
+    with client_with_transport(AssistantsClient, handler) as client:
+        client.bootstrap_playground_assistant(model=MODEL, kind="chat")
+        client.bootstrap_playground_assistant(model=MODEL, kind="coding")
+        with pytest.raises(ValidationError):
+            client.bootstrap_playground_assistant(model=MODEL, kind="research")
+    assert bodies == [{"model": MODEL}, {"model": MODEL, "kind": "coding"}]
+
+
+def test_the_chats_assistant_needs_no_projectdavid_common_that_knows_of_kinds(
+    monkeypatch,
+):
+    """An update of the SDK alone may find one beside it that refuses the field."""
+
+    class Earlier(BaseModel):
+        model: str
+        model_config = ConfigDict(extra="forbid")
+
+    monkeypatch.setattr(
+        assistants_client.ent_validator, "PlaygroundBootstrapRequest", Earlier
+    )
+
+    def answer(_request):
+        return httpx.Response(200, json=ASSISTANT)
+
+    with client_with_transport(AssistantsClient, answer) as client:
+        assert client.bootstrap_playground_assistant(model=MODEL).id == "asst_core"
+        assert (
+            client.bootstrap_playground_assistant(model=MODEL, kind="chat").id
+            == "asst_core"
+        )
 
 
 @pytest.mark.parametrize("status", [401, 403])

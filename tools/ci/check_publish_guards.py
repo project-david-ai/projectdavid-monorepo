@@ -22,7 +22,7 @@ The rules:
 
 What counts as writing is listed in REPO_USES / REPO_RUN and REGISTRY_USES / REGISTRY_RUN below.
 A dry run of release-please (`--dry-run`) is allowed everywhere because it only reads.
-The two explicitly named pull-only Docker Hub login steps use a separate read-only token;
+The three explicitly named pull-only Docker Hub login steps use a separate read-only token;
 all other registry logins still count as publishing authority.
 
 Needs PyYAML (`pip install pyyaml`). Usage: python tools/ci/check_publish_guards.py [workflow...]
@@ -102,8 +102,8 @@ def step_level(step: dict) -> tuple[str, str] | None:
 
 
 def pull_only_login(name: str, job_id: str, step: dict) -> bool:
-    """Exempt only the dedicated pull credential in the two known read-only jobs."""
-    if (name, job_id) not in {("_core.yml", "images"), ("release.yml", "core-verified")}:
+    """Exempt only the dedicated pull credential in the three known read-only jobs."""
+    if (name, job_id) not in {("_core.yml", "images"), ("release.yml", "core-started"), ("release.yml", "core-verified")}:
         return False
     expected = {
         "name": "Authenticate Docker Hub for pulls only",

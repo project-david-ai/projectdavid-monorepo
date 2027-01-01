@@ -18,6 +18,7 @@ from starlette.requests import ClientDisconnect
 from .activity import ProcessLock, acknowledge_activity, register_activity
 from .embeddings import EmbeddingRuntime
 from .query_client import (
+    ANSWER_SECONDS,
     MAX_QUERY_BYTES,
     QUERY_PATH,
     QueryRequest,
@@ -26,6 +27,12 @@ from .query_client import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: How long a question waits for its turn at the encoder. The rest of the time that its caller waits
+#: for the answer is for the work itself.
+TURN_SECONDS = ANSWER_SECONDS - 10.0
+#: The requests that the service takes at once; each waits in a thread of its own.
+WAITING = 16
 
 
 class QueryEncoder:
@@ -57,7 +64,9 @@ class QueryEncoder:
             raise HTTPException(status_code=503, detail="Embedding model unavailable.")
         if not request.text.strip():
             raise HTTPException(status_code=422, detail="Invalid query text.")
-        if not self._busy.acquire(blocking=False):
+        # The encoder takes one question at a time, and the others wait for their turn. None has an
+        # activity while it waits: an erasure of its owner would wait for it.
+        if not self._busy.acquire(timeout=TURN_SECONDS):
             raise HTTPException(status_code=503, detail="Native query service busy.")
         try:
             if self.lock is not None and not self.lock.held():
@@ -157,7 +166,7 @@ def main():
             port=9011,
             workers=1,
             access_log=False,
-            limit_concurrency=16,
+            limit_concurrency=WAITING,
         )
     finally:
         lock.release()

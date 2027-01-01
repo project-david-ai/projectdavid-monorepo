@@ -13,7 +13,12 @@ INV-COD-16):
    sends something: a negotiation (``negotiation``) with a repository whose host has just offered
    it to this session (``discovery``, ``offers``);
 4. no credential, in a header or in the query. Of the other headers only those that a download
-   uses go upstream (``upstream_headers``), whatever the guest sent.
+   uses go upstream (``upstream_headers``), whatever the guest sent. 4b. A host that hands on
+   what it is asked learns which download it is and nothing beside it (INV-COD-60): every host is
+   told the client by a name of a fixed list, without a version, and a range as one plain range; a
+   host that publishes records of its downloads gets no range, no query (``less_query``) and the
+   address in one spelling (``as_sent``); and Go's module services are asked only for what they
+   hold (``go_modules.py``).
 
 The bounds, the address policy (principle VI) and the upstream's certificate are checked by the
 proxy after these (``proxy.py``).
@@ -28,12 +33,16 @@ from urllib.parse import unquote, unquote_plus, urlsplit
 
 from src.api.entities_api.outbound.hosts import HostList, exact_name
 
+from . import go_modules
+
 #: A refusal's code (the log line's outcome) -> its status and its fixed text (section 7).
 NOT_LISTED = "not_listed"
 NOT_PERMITTED = "not_permitted"
 NOT_DOWNLOAD = "not_download"
 CREDENTIAL = "credential"
 NOT_ALLOWED = "not_allowed"
+RELAYED = "relayed"
+NOT_PASSED_ON = "not_passed_on"
 TOO_MANY = "too_many"
 BUDGET = "budget"
 UNREACHABLE = "unreachable"
@@ -44,6 +53,9 @@ ANSWERS: dict[str, tuple[int, str]] = {
     NOT_DOWNLOAD: (403, "Only downloads are allowed from a coding session."),
     CREDENTIAL: (403, "Credentials cannot be sent from a coding session."),
     NOT_ALLOWED: (403, "This request is not allowed from a coding session."),
+    RELAYED: (403, "This host is asked by a coding session only for what it holds."),
+    # No refusal: the answer that sends ``go`` to the checksum database itself.
+    NOT_PASSED_ON: (404, "Ask the checksum database itself, under its own name."),
     TOO_MANY: (429, "Too many requests from this coding session; wait and retry."),
     BUDGET: (403, "The coding session's network budget is spent."),
     UNREACHABLE: (502, "The host could not be reached from the coding session."),
@@ -56,6 +68,7 @@ REASONS: dict[str, str] = {
     NOT_DOWNLOAD: "not a download",
     CREDENTIAL: "credential refused",
     NOT_ALLOWED: "request not allowed",
+    RELAYED: "asked for more than it holds",
     TOO_MANY: "too many requests",
     BUDGET: "network budget spent",
 }
@@ -127,11 +140,71 @@ _CREDENTIAL_FIELD = re.compile(
     r"(?:^|[&;])\s*(?:access_token|job_token|private_token)\s*(?:$|[&;=\[])",
     re.IGNORECASE,
 )
-#: A client's name and version number at the head of a ``User-Agent``.
-_CLIENT = re.compile(
-    r"([A-Za-z][A-Za-z0-9._-]{0,31})(?![A-Za-z0-9._-])"
-    r"(?:/(v?[0-9]{1,6}(?:\.[0-9]{1,6}){0,3})(?![0-9]))?"
+#: A client's name at the head of a ``User-Agent``.
+_CLIENT = re.compile(r"[A-Za-z][A-Za-z0-9._-]{0,31}(?![A-Za-z0-9._-])")
+#: The clients that a host is told of, each as it writes its name. Some hosts answer one client in
+#: another way than the next, none by its version, so none goes upstream (INV-COD-60).
+CLIENTS = (
+    "Apache-HttpClient",
+    "Apache-Maven",
+    "Composer",
+    "Deno",
+    "Go-http-client",
+    "GoCommand",
+    "Gradle",
+    "JGit",
+    "Java",
+    "Java-http-client",
+    "Python-urllib",
+    "Ruby",
+    "RubyGems",
+    "Wget",
+    "aria2",
+    "axios",
+    "bun",
+    "bundler",
+    "cargo",
+    "conda",
+    "coursier",
+    "curl",
+    "git",
+    "go-getter",
+    "got",
+    "mamba",
+    "node",
+    "node-fetch",
+    "npm",
+    "nuget",
+    "pdm",
+    "pip",
+    "pipenv",
+    "pnpm",
+    "poetry",
+    "python-httpx",
+    "python-requests",
+    "rustup",
+    "undici",
+    "uv",
+    "yarn",
 )
+_CLIENTS = {name.lower(): name for name in CLIENTS}
+#: git hosts tell git by ``git/``, so it is the one client that is named with a number, always the
+#: same one.
+GIT_CLIENT = "git/2"
+#: Every other client.
+OTHER_CLIENT = "coding-session"
+
+# -- hosts that hand on what they are asked (INV-COD-60) ------------------------------------------
+
+#: The hosts of the default list that publish records of their downloads. A session tells them which
+#: file it asks for, and nothing beside it.
+OPEN_RECORDS = frozenset({"files.pythonhosted.org", "pypi.org"})
+#: A character of a path that is written as its number, and the characters that need not be: an
+#: address with one of these so written is the same address (RFC 3986, section 6.2.2.2).
+_ENCODED = re.compile(r"%([0-9A-Fa-f]{2})")
+_PLAIN = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+#: One range of bytes, as a client writes it.
+_RANGE = re.compile(r"\s*bytes\s*=\s*([0-9]{0,15})\s*-\s*([0-9]{0,15})\s*", re.I)
 
 
 def split_target(target: str) -> tuple[str, Optional[int]]:
@@ -245,34 +318,96 @@ def negotiation(headers: Iterable[tuple[str, str]], body: bytes) -> bool:
     return False
 
 
-def client_name(user_agent: str) -> Optional[str]:
-    """The client's name and version number, all that goes upstream of its ``User-Agent``; None
-    when it does not begin with a name. git hosts tell git by ``git/``, so it always has one.
-    """
+def client_name(user_agent: str) -> str:
+    """All that goes upstream of a ``User-Agent``: the client's name when it is one of ``CLIENTS``,
+    in the client's own spelling, and one name for every other client. No version, nothing about the
+    machine, and nothing that the guest could have made up."""
     match = _CLIENT.match(user_agent.strip())
+    name = _CLIENTS.get(match.group().lower(), "") if match is not None else ""
+    if name == "git":
+        return GIT_CLIENT
+    return name or OTHER_CLIENT
+
+
+def one_range(value: str) -> Optional[str]:
+    """A ``Range`` of one range of bytes in its one spelling. None for anything else: a host may
+    answer a request for a range with the whole file (RFC 9110, section 14.2), so a request goes on
+    without it."""
+    match = _RANGE.fullmatch(value)
     if match is None:
         return None
-    name, version = match.groups()
-    if version is None:
-        return f"{name}/2" if name == "git" else name
-    return f"{name}/{version}"
+    first, last = (int(number) if number else None for number in match.groups())
+    if first is None:
+        return f"bytes=-{last}" if last else None
+    if last is None:
+        return f"bytes={first}-"
+    return f"bytes={first}-{last}" if first <= last else None
+
+
+def one_spelling(path: str) -> str:
+    """A path in the one spelling that RFC 3986 calls its normal form (section 6.2.2): no plain
+    character written as its number, and the numbers in capital letters."""
+
+    def spelled(match: re.Match[str]) -> str:
+        character = chr(int(match[1], 16))
+        return character if character in _PLAIN else match[0].upper()
+
+    return _ENCODED.sub(spelled, path)
+
+
+def as_sent(tunnel_host: str, form: str) -> str:
+    """The path and the query as ``tunnel_host`` is sent them, and as every later step reads them.
+
+    One file has many addresses that differ in their spelling alone. A host that publishes records
+    of its downloads is sent one of them. Go's module mirror is asked at its address for what it
+    holds."""
+    path, question, query = form.partition("?")
+    if tunnel_host in OPEN_RECORDS:
+        path = one_spelling(path)
+    if tunnel_host == go_modules.MIRROR:
+        path = go_modules.held_only(path)
+    return path + question + query
 
 
 def upstream_headers(
-    headers: Iterable[tuple[str, str]], dropped: Container[str], *, fetch: bool
+    headers: Iterable[tuple[str, str]],
+    dropped: Container[str],
+    *,
+    fetch: bool,
+    tunnel_host: str = "",
 ) -> list[tuple[str, str]]:
     """What goes upstream of the guest's headers: those that a download uses, with what describes
     the body of a ``fetch``, less the ones that the request's ``Connection`` names (``dropped``).
-    """
+    The client's name and a range are written anew, each once at most, and a host that publishes
+    records of its downloads gets no range (INV-COD-60)."""
     allowed = DOWNLOAD_HEADERS | BODY_HEADERS if fetch else DOWNLOAD_HEADERS
     forwarded: list[tuple[str, str]] = []
+    rewritten: set[str] = set()
     for name, value in headers:
-        if name not in allowed or name in dropped:
+        if name not in allowed or name in dropped or name in rewritten:
             continue
-        kept = client_name(value) if name == "user-agent" else value
+        kept: Optional[str] = value
+        if name == "user-agent":
+            rewritten.add(name)
+            kept = client_name(value)
+        elif name == "range":
+            rewritten.add(name)
+            kept = None if tunnel_host in OPEN_RECORDS else one_range(value)
         if kept is not None:
             forwarded.append((name, kept))
     return forwarded
+
+
+def less_query(tunnel_host: str, form: str) -> str:
+    """What goes out of a ``form`` that the rules let through: a host that publishes records of its
+    downloads gets no query, which none of its files needs (INV-COD-60)."""
+    return form.partition("?")[0] if tunnel_host in OPEN_RECORDS else form
+
+
+def withheld(tunnel_host: str) -> frozenset[str]:
+    """The headers of ``tunnel_host``'s answers that the guest is not shown: one that is sent no
+    range is not said to answer one, and a client then takes the whole file."""
+    return frozenset({"accept-ranges"} if tunnel_host in OPEN_RECORDS else ())
 
 
 def origin_form(target: str, tunnel_host: str) -> Optional[str]:

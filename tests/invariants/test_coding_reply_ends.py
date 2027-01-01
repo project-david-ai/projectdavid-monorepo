@@ -27,6 +27,7 @@ import json
 import logging
 import re
 import sys
+import time
 import types
 import uuid
 from pathlib import Path
@@ -42,6 +43,7 @@ from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.orchestration.engine import orchestrator_core
 from src.api.entities_api.services import coding_condensation as condensation
 from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services.runs_service import RunService
 from src.api.entities_api.utilities import safe_errors
 
 from invariant_support import SharedRedis
@@ -74,8 +76,10 @@ WORKERS = sorted(MODELS)
 #: are played once more like that, for a model may still write its calls as it is told to.
 AS_DATA = {f"{kind}_data": kind for kind in ("gpt_oss", "kimi", "llama", "qwen")}
 MODELS |= {name: MODELS[kind] for name, kind in AS_DATA.items()}
-#: Beside them the default worker's other mode, which reads its calls as data alone.
-CALLS_ARE_DATA = {"bonsai", *AS_DATA}
+#: The worker of DeepSeek's own API reads its calls as data alone.
+MODELS["deepseek_own"] = "deepseek-ai/deepseek-flash"
+#: So does the default worker in its other mode.
+CALLS_ARE_DATA = {"bonsai", "deepseek_own", *AS_DATA}
 #: Those whose worker keeps a turn in the thread as it was written, its calls inside the text.
 KEEP_THE_TEXT = {"default", "deepseek", "nvidia", "servicenow"}
 #: Those that run on the operator's own servers, without a provider's key.
@@ -87,10 +91,12 @@ LOCAL = {"ollama", "vllm"}
 
 def said(text=None, *, thinks=None, finish="stop", done=True, **more):
     """One answer of the server. ``more``: ``status`` (an HTTP error, of which it says the text),
-    ``raises`` (no answer), ``broken`` (what ends the stream), ``garbage`` (a frame that is no
-    JSON), ``error`` (one that reports a failure) and ``as_text`` (its calls stay text where they
-    are due as data)."""
-    fields = dict(status=200, raises=None, broken=None, garbage="", error=None, as_text=False)
+    ``raises`` (no answer), ``broken`` (what ends the stream), ``silent`` (the rest never comes, and
+    this is called with the Run), ``garbage`` (a frame that is no JSON), ``error`` (one that reports
+    a failure), ``as_text`` (its calls stay text where they are due as data) and ``signs`` (its texts
+    come sign by sign)."""
+    fields = dict(status=200, raises=None, broken=None, silent=None, garbage="", error=None)
+    fields |= dict(as_text=False, signs=False)
     return SimpleNamespace(
         **{**fields, **more}, text=text, thinks=thinks, finish=finish, done=done
     )
@@ -118,12 +124,20 @@ def _as_data(text):
 
 def _frames(path, answer, calls_are_data=False):
     """The body of an answer in the protocol of the endpoint that was asked."""
-    words = [("reasoning_content", answer.thinks), ("content", answer.text)]
+
+    def pieces(text):
+        return list(text or "") if answer.signs else [text] if text else []
+
+    words = [("reasoning_content", text) for text in pieces(answer.thinks)]
+    words += [("content", text) for text in pieces(answer.text)]
     if path.endswith("/api/chat"):  # Ollama
+        names = {"reasoning_content": "thinking", "content": "content"}
         lines = [
-            {"message": {"role": "assistant", "content": "", name: text}, "done": False}
-            for name, text in (("thinking", answer.thinks), ("content", answer.text))
-            if text
+            {
+                "message": {"role": "assistant", "content": "", names[name]: text},
+                "done": False,
+            }
+            for name, text in words
         ]
         last = {"message": {"role": "assistant", "content": ""}, "done": True}
         end = [{**last, "done_reason": answer.finish} if answer.finish else last]
@@ -131,7 +145,7 @@ def _frames(path, answer, calls_are_data=False):
         finish = answer.finish
         if calls_are_data and not answer.as_text:
             text, calls = _as_data(answer.text)
-            words = [words[0], ("content", text), *calls]
+            words = [("reasoning_content", answer.thinks), ("content", text), *calls]
             finish = "tool_calls" if calls and finish == "stop" else finish
         lines = [
             {"choices": [{"index": 0, "delta": {name: text}, "finish_reason": None}]}
@@ -142,9 +156,10 @@ def _frames(path, answer, calls_are_data=False):
     else:  # vLLM's text completions, where a model's thoughts are text between tags
         thought = f"<think>{answer.thinks}" if answer.thinks else ""
         thought += "</think>" if answer.thinks and answer.text else ""
-        text = thought + (answer.text or "")
-        lines = [{"choices": [{"index": 0, "text": text, "finish_reason": None}]}]
-        lines = lines if text else []
+        lines = [
+            {"choices": [{"index": 0, "text": text, "finish_reason": None}]}
+            for text in pieces(thought + (answer.text or ""))
+        ]
         end = [{"choices": [{"index": 0, "text": "", "finish_reason": answer.finish}]}]
     rendered = [json.dumps(line) for line in lines]
     rendered += ["{" + answer.garbage] if answer.garbage else []
@@ -155,14 +170,6 @@ def _frames(path, answer, calls_are_data=False):
     rendered += [json.dumps(line) for line in end] if answer.finish else []
     rendered += ["[DONE]"] if answer.done else []
     return "".join(f"data: {line}\n\n" for line in rendered)
-
-
-def _parse_function_calls(accumulated, reply):
-    """``fc_parser``: the calls that a text holds in ``<fc>`` blocks."""
-    return [
-        {"id": f"call_{uuid.uuid4().hex[:8]}", **payload}
-        for payload in text_calls.calls_in(accumulated)
-    ]
 
 
 def _output_of(tool, arguments):
@@ -185,7 +192,7 @@ def play(db, make, monkeypatch, kind, script, *, coding=True, key="k", steps=Non
     condensing._store(db, bundle, "user", TASK)
     db.commit()
     if kind == "vllm":
-        where = {"endpoint": "test-org/coder", "url": condensing.DEPLOYED}
+        where = {"endpoint": model.removeprefix("vllm/"), "url": condensing.DEPLOYED}
         condensing._deploy(db, **where, max_model_len=65_536)
     owner_key = ApiKeyService(db).create_key(bundle.owner.id)[0]
     # ``waits``: how long the engine had waited in all when it made each call
@@ -205,6 +212,10 @@ def play(db, make, monkeypatch, kind, script, *, coding=True, key="k", steps=Non
         class Body(httpx.AsyncByteStream):
             async def __aiter__(self):
                 yield text.encode()
+                if answer.silent is not None:
+                    run = bundle.run.id, bundle.owner.id
+                    asyncio.get_running_loop().call_later(0.1, answer.silent, *run)
+                    await asyncio.wait_for(asyncio.Event().wait(), 8)
                 if answer.broken is not None:
                     raise answer.broken
 
@@ -224,11 +235,7 @@ def play(db, make, monkeypatch, kind, script, *, coding=True, key="k", steps=Non
     monkeypatch.setattr(httpx, "AsyncClient", Client)
     monkeypatch.setattr(unified_async_client, "_ACTIVE_CLIENTS", {})
     monkeypatch.setenv("TOGETHER_BASE_URL", "https://together.example.invalid/v1")
-    monkeypatch.setitem(
-        sys.modules,
-        "fc_parser",
-        SimpleNamespace(parse_function_calls=_parse_function_calls),
-    )
+    monkeypatch.setitem(sys.modules, "fc_parser", text_calls.FC_PARSER)
     monkeypatch.setattr("asyncio.sleep", at_once)
     seen.sandbox = agent._Sandbox(answer=_output_of)
     monkeypatch.setenv("SANDBOX_AUTH_SECRET", agent.SECRET)
@@ -450,7 +457,7 @@ def test_a_coding_run_asks_for_one_reply_more_in_a_row(db, make, monkeypatch, fi
     assert [m.role for m in seen.thread] == ["user"] + ["assistant", "tool"] * (refused + 1)
 
 
-@pytest.mark.invariant("INV-COD-36", "INV-COD-39")
+@pytest.mark.invariant("INV-COD-36", "INV-COD-39", "INV-RUN-26")
 @pytest.mark.parametrize("last", ["cut off", "broken off"])
 @pytest.mark.parametrize("kind", sorted(MODELS))
 def test_every_worker_leaves_it_to_the_engine_how_often_it_asks(db, make, monkeypatch, kind, last):
@@ -619,6 +626,32 @@ def test_a_run_whose_model_call_failed_is_never_completed(
     assert '"status": "complete"' not in seen.said
 
 
+#: The workers that keep the words of a reply that a cancel ended. The others keep none of them.
+KEEP_THE_WORDS = {"default", "hermes", "llama", "nvidia", "ollama", "servicenow", "vllm"}
+
+
+@pytest.mark.invariant("INV-RUN-04", "INV-RUN-21", "INV-RUN-26")
+@pytest.mark.parametrize("kind", [*WORKERS, "deepseek_own"])
+def test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more(db, make, monkeypatch, kind):
+    """GAP-269: a server can be silent for minutes, and a worker looked at the cancel only when the
+    next part of the reply came. What it does with the words that it has is the same either way, and
+    its reply ends as a cancelled one: the status that it writes behind them is refused."""
+
+    def cancels(run_id, owner_id):
+        began.append(time.monotonic())
+        RunService().cancel_run(run_id, user_id=owner_id)
+
+    began, silent = [], said(TALK, finish=None, done=False, silent=cancels)
+    seen = play(db, make, monkeypatch, kind, [silent], coding=False)
+    assert time.monotonic() - began[0] < 5
+    assert (seen.run.status, len(seen.calls)) == ("cancelled", 1)
+    kept = [message.content for message in seen.thread if message.role != "user"]
+    assert kept == [TALK] * (kind in KEEP_THE_WORDS)
+    *_, end, done = [line[6:] for line in seen.said.split("\n") if line.startswith("data: ")]
+    assert (json.loads(end)["status"], done) == ("cancelled", "[DONE]")
+    assert '"type": "error"' not in seen.said
+
+
 @pytest.mark.invariant("INV-RUN-10", "INV-COD-36")
 @pytest.mark.parametrize("kind", WORKERS)
 def test_a_refusal_ends_a_coding_run_at_once(db, make, monkeypatch, kind):
@@ -671,12 +704,20 @@ def test_a_call_with_a_brace_too_many_is_run_or_asked_for_again(
 
 
 BARE = '{"name": "terminal", "arguments": {"command": "echo never"}}'
-#: Calls in forms that Core reads from no reply. Open-weight models write them, above all where
-#: their own server was to read them and is not set up for it.
+#: Calls that are in a form of no model family, or not whole. Open-weight models write them, above
+#: all where their own server was to read them and is not set up for it.
 FORMS = {
     "JSON behind words": f"{TALK}\n{BARE}",
     "JSON in a fence behind words": f"{TALK}\n```json\n{BARE}\n```",
     "JSON that is not whole": BARE.replace("}}", "}"),
+    "a tag that is never closed": f"{TALK} <tool_call>{BARE[:-2]}",
+    "a tag that is never closed, and words": f"{TALK} <fc>{BARE} is what I ran.",
+    "shown, then made": f"A call like {BARE} is read now, as here:\n{BARE}",
+    "Llama, in Python": '<|python_tag|>brave_search.call(query="weather in Paris today")<|eom_id|>',
+    "a function with tags of its own": "<function=terminal><command>ls -la /tmp</command></function>",
+}
+#: Calls as the template of a model family has them. Core reads them (INV-RUN-25).
+NATIVE = {
     "Kimi": "<|tool_calls_section_begin|><|tool_call_begin|>functions.terminal:0"
     '<|tool_call_argument_begin|>{"command": "echo never"}<|tool_call_end|>'
     "<|tool_calls_section_end|>",
@@ -691,17 +732,32 @@ FORMS = {
     "Mistral": f"[TOOL_CALLS][{BARE}]",
     "Qwen Coder": "<tool_call>\n<function=terminal>\n<parameter=command>\necho never\n"
     "</parameter>\n</function>\n</tool_call>",
-    "a tag that is never closed": f"{TALK} <tool_call>{BARE[:-2]}",
-    "a tag that is never closed, and words": f"{TALK} <fc>{BARE} is what I ran.",
-    "shown, then made": f"A call like {BARE} is read now, as here:\n{BARE}",
     "Qwen Coder without its outer tags": "<function=terminal>\n<parameter=command>\n"
-    "cd src && python -m pytest -q tests\n</parameter>\n</function>",
-    "Llama, in Python": '<|python_tag|>brave_search.call(query="weather in Paris today")<|eom_id|>',
-    "a function with tags of its own": "<function=terminal><command>ls -la /tmp</command></function>",
-    "DeepSeek, newer, a long command": '<｜DSML｜function_calls>\n<｜DSML｜invoke name="terminal">\n'
-    '<｜DSML｜parameter name="command" string="true">cd src && python -m pytest -q tests'
-    "</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜function_calls>",
+    "echo never\n</parameter>\n</function>",
+    "GLM": "<tool_call>terminal\n<arg_key>command</arg_key>\n<arg_value>echo never</arg_value>\n"
+    "</tool_call>",
+    "Kimi K3": '<|open|>tools<|sep|><|open|>call tool="terminal" index="1"<|sep|><|open|>argument '
+    'key="command" type="string"<|sep|>echo never<|close|>argument<|sep|><|close|>call<|sep|>'
+    "<|close|>tools<|sep|>",
+    "Gemma": '<|tool_call>call:terminal{command:<|"|>echo never<|"|>}<tool_call|>',
+    "Nemotron": f"<TOOLCALL>[{BARE}]</TOOLCALL>",
+    "Apriel": f"<tool_calls>[{BARE}]</tool_calls>",
 }
+#: Every form on a worker whose model has a name of its operator's choice, and each other worker that
+#: reads its calls from the text with the form of its own models.
+WRITTEN_BY = [
+    *[("vllm", form) for form in NATIVE],
+    ("deepseek", "DeepSeek, newer"),
+    ("default", "Mistral"),
+    ("gpt_oss", "GPT-OSS"),
+    ("hermes", "GLM"),
+    ("kimi", "Kimi"),
+    ("llama", "Llama"),
+    ("nvidia", "Nemotron"),
+    ("ollama", "Qwen Coder"),
+    ("qwen", "Qwen Coder"),
+    ("servicenow", "Apriel"),
+]
 
 
 @pytest.mark.invariant("INV-COD-39")
@@ -714,10 +770,103 @@ def test_a_call_in_a_form_that_nobody_reads_is_asked_for_again(
     assert _what_followed(seen, 0) == "told of its call, at once"
 
 
+@pytest.mark.invariant("INV-RUN-25", "INV-COD-39")
+@pytest.mark.parametrize("kind, form", WRITTEN_BY)
+def test_calls_in_the_form_of_a_model_family_are_run(db, make, monkeypatch, kind, form):
+    """Their model was told that its call could not be read, and wrote the next one the same way."""
+    one = NATIVE[form]
+    written = f"{TALK}\n{one}{one.replace('never', 'ever')}"
+    script = [said(written), said(written[: written.index("never") + 2])]
+    seen = play(db, make, monkeypatch, kind, script)
+
+    assert (seen.run.status, sorted(seen.ran)) == ("completed", ["echo ever", "echo never"])
+    # one that is not whole is never carried out
+    followed = [_what_followed(seen, n) for n in range(2)]
+    assert followed == ["gone on", "told of its call, at once"]
+    # and the client is shown the words of both replies, without a tag of the calls
+    frames = [f[6:] for f in seen.said.split("\n") if f.startswith("data: {")]
+    shown = [f["content"] for f in map(json.loads, frames) if f["type"] == "content"]
+    assert "".join(shown).split() == [*TALK.split(), *TALK.split(), "Done."]
+
+
+#: What a call holds behind its command where it says how long to wait, in the forms that name no type.
+WAITS = {
+    "DeepSeek, newer": (
+        "</｜DSML｜parameter>\n",
+        '<｜DSML｜parameter name="timeout">30</｜DSML｜parameter>\n',
+    ),
+    "GLM": (
+        "</arg_value>\n",
+        "<arg_key>timeout</arg_key>\n<arg_value>30</arg_value>\n",
+    ),
+    "Qwen Coder": ("</parameter>\n", "<parameter=timeout>\n30\n</parameter>\n"),
+}
+
+
+@pytest.mark.invariant("INV-RUN-25", "INV-AUT-24")
+@pytest.mark.parametrize(
+    "kind",
+    ["deepseek", "default", "hermes", "llama", "nvidia", "ollama", "qwen", "vllm"],
+)
+def test_a_value_written_without_its_type_reaches_the_tool_as_its_function_declares_it(
+    db, make, monkeypatch, kind
+):
+    """A worker knows the functions that it has shown to its model. Without them the number would
+    arrive as a text, and the call would be refused for it."""
+    form = {"deepseek": "DeepSeek, newer", "hermes": "GLM"}.get(kind, "Qwen Coder")
+    ends, more = WAITS[form]
+    script = [said(NATIVE[form].replace(ends, ends + more))]
+    seen = play(db, make, monkeypatch, kind, script)
+    sent = [call.arguments for call in seen.sandbox.calls]
+    assert sent == [{"command": "echo never", "timeout": 30}]
+
+
+@pytest.mark.invariant("INV-RUN-25")
+@pytest.mark.parametrize("kind, form", [("vllm", "Kimi"), *WRITTEN_BY[len(NATIVE) :]])
+def test_a_person_s_reply_ends_with_the_words_before_a_call_that_breaks_off(
+    db, make, monkeypatch, kind, form
+):
+    """Nothing of such a call is kept, and no empty one in its place."""
+    written = f"{TALK}\n{NATIVE[form]}"
+    cut = said(written[: written.index("never") + 2], signs=True)
+    seen = play(db, make, monkeypatch, kind, [cut], coding=False)
+    assert (seen.run.status, len(seen.calls)) == ("completed", 1)
+    assert seen.thread[-1].content.removeprefix("<think></think>").strip() == TALK
+
+
+@pytest.mark.invariant("INV-RUN-25")
+@pytest.mark.parametrize("kind", sorted({*WORKERS} - {"bonsai", "deepseek"}))
+def test_a_person_is_shown_what_a_model_writes_of_another_family_s_form(
+    db, make, monkeypatch, kind
+):
+    """A worker says which model it asks. One that speaks of DeepSeek's markup calls nothing."""
+    if kind in ("default", "vllm"):  # whose model above has a name that says of no family
+        known = f"{MODELS[kind].partition('/')[0]}/mistralai/Mistral-Small-24B-Instruct"
+        monkeypatch.setitem(MODELS, kind, known)
+    written = f"DeepSeek writes {NATIVE['DeepSeek, newer']} there."
+    seen = play(db, make, monkeypatch, kind, [said(written)], coding=False)
+    assert (seen.run.status, len(seen.calls)) == ("completed", 1)
+    assert written in seen.thread[-1].content
+
+
+@pytest.mark.invariant("INV-COD-39")
+@pytest.mark.parametrize("form", NATIVE)
+def test_a_call_in_a_block_of_code_that_ends_the_reply_is_asked_for_again(
+    db, make, monkeypatch, form
+):
+    """A form that stands in code is shown and not read. Where a reply ends with it, whatever it
+    holds, its model meant the call."""
+    call_made = NATIVE[form].replace("echo never", "cd src && python -m pytest -q tests")
+    script = [said(f"{TALK}\n```\n{call_made}\n```"), said(shell("ls"))]
+    seen = play(db, make, monkeypatch, "vllm", script)
+    assert (seen.run.status, seen.ran) == ("completed", ["ls"])
+    assert _what_followed(seen, 0) == "told of its call, at once"
+
+
 @pytest.mark.invariant("INV-COD-36", "INV-COD-39")
 @pytest.mark.parametrize(
     "written",
-    [shell("echo never"), FORMS["DeepSeek, newer"], WITH_A_LINE_BREAK],
+    [shell("echo never"), NATIVE["DeepSeek, newer"], WITH_A_LINE_BREAK],
     ids=["whole", "in DeepSeek's form", "with a line break"],
 )
 def test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more(
@@ -734,6 +883,7 @@ def test_a_model_that_writes_its_call_where_data_is_due_is_asked_once_more(
 #: Replies that speak of calls and make none, as those about the code of an agent do.
 SPEAK_OF_CALLS = {
     "names the tags": "I read <tool_call> and </tool_call> now, and a lone <fc> as well.",
+    "names Core's own tags": "I read <fc> and </fc> now, and a lone <tool_call> as well.",
     "names a form": "The reader knows [TOOL_CALLS] and <|python_tag|> now.",
     "shows a call and goes on": f"A call like {BARE} is read now.",
     "ends with other JSON": 'It prints this: {"name": "Ada", "total": 3}',
@@ -742,6 +892,8 @@ SPEAK_OF_CALLS = {
     "names a form and ends with a bracket": "Qwen writes <function=name> blocks; the reader "
     "handles them now. [done]",
     "shows a call, in Chinese": f"解析器现在接受 {BARE}。现在可以了[1]",
+    "names other forms and ends with a mark": "GLM writes a key, then </arg_key><arg_value>, and "
+    'Kimi K3 begins with <|open|>call tool="x"<|sep|> and ends each part with <|sep|>',
 }
 
 
@@ -756,10 +908,8 @@ def test_a_reply_that_only_speaks_of_calls_ends_its_run(db, make, monkeypatch, w
 #: of it, its own and those of the text protocol.
 IN_THE_WORDS = {
     "whole": shell("echo never"),
-    **{
-        form: FORMS[form]
-        for form in ("JSON behind words", "Kimi", "GPT-OSS", "Qwen Coder")
-    },
+    "JSON behind words": FORMS["JSON behind words"],
+    **{form: NATIVE[form] for form in ("Kimi", "Kimi K3", "GPT-OSS", "Qwen Coder", "GLM")},
 }
 
 
@@ -912,9 +1062,10 @@ def _part(index, name=None, arguments=""):
         ([{"content": "Done."}], None, 0),
         ([_part(0, "ls"), _part(1, "ls", '{"a": 1}')], 2, 2),
         ([_part(0, "ls", '{"a": '), _part(0, None, "1}")], 1, 1),
-        # the same call twice, and as data and in the text: a worker runs it once
+        # the same call twice: a worker runs it once
         ([_part(0, "ls", '{"a": 1}'), _part(1, "ls", '{"a":1}')], 1, 2),
-        ([_part(0, "ls", '{"a": 1}'), {"content": call("ls", a=1)}], 1, 2),
+        # one that came as data and stands in the text as well is one, and is handed on once
+        ([_part(0, "ls", '{"a": 1}'), {"content": call("ls", a=1)}], 1, 1),
         # no JSON, no object, and no name
         ([_part(0, "ls", '{"a": 1'), _part(1, "ls", '{"b": 1')], 2, 2),
         ([_part(0, "ls", "[1]"), _part(1, None, '{"a": 1}')], 2, 1),

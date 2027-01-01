@@ -41,6 +41,7 @@ from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_ma
 )
 from src.api.entities_api.services.coding_condensation import turn_note
 from src.api.entities_api.services.run_settings import sampling
+from src.api.entities_api.utilities.deadlines import before_deadline
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
@@ -404,13 +405,16 @@ class DefaultBaseWorker(
                 stream=True,
             )
 
-            async for chunk in DeltaNormalizer.async_iter_deltas(
+            deltas = DeltaNormalizer.async_iter_deltas(
                 raw_stream,
                 run_id,
                 strict_native_tool_calls=g97_native_mode,
                 # a coding Run's cut-off reply is answered, not refused (INV-COD-11)
                 cut_off_calls=bool(getattr(self, "_coding", None)),
-            ):
+                model=model,
+                functions=getattr(self, "_shown_functions", None),
+            )
+            async for chunk in before_deadline(deltas, None, stop_event, ends=True):
                 if stop_event.is_set():
                     break
 
@@ -475,8 +479,6 @@ class DefaultBaseWorker(
                     if len(tool_calls_batch) != len(calls):
                         raise UnreadCall("G97_NATIVE_TOOL_CALL_VALIDATION_FAILED")
                     message_to_save = to_native_assistant_envelope(tool_calls_batch)
-                elif "<fc>" in state.accumulated or "<｜DSML｜" in state.accumulated:
-                    raise UnreadCall("G97_TEXT_TOOL_CALL_IN_NATIVE_MODE")
             else:
                 tool_calls_batch = self.parse_and_set_function_calls(
                     state.accumulated, state.assistant_reply

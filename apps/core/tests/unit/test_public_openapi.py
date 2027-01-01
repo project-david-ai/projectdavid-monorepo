@@ -7,9 +7,12 @@ import pytest
 
 from scripts.generate_public_openapi import (
     PUBLIC_GROUPS,
+    REFERENCE_ADDRESS,
     build_public_openapi,
     operation_inventory,
 )
+from src.api.entities_api.app import create_app
+from src.api.entities_api.reference import describe
 
 
 @pytest.fixture
@@ -136,3 +139,43 @@ def test_public_vector_store_creation_omits_admin_delegation(source):
     public = build_public_openapi(source)
     assert "parameters" not in public["paths"]["/v1/vector-stores"]["post"]
     assert source["paths"]["/v1/vector-stores"]["post"]["parameters"]
+
+
+def test_groups_keep_their_words(source):
+    words = {"name": "Runs", "x-displayName": "Runs", "description": "One answer."}
+    source["tags"] = [words, {"name": "Internal", "description": "Not published."}]
+    tags = build_public_openapi(source)["tags"]
+    assert [tag["name"] for tag in tags] == list(PUBLIC_GROUPS)
+    assert words in tags and {"name": "Files"} in tags
+
+
+def test_words_and_samples_name_the_published_server(source):
+    create = source["paths"]["/v1/runs"]["post"]
+    create["description"] = f"See [Runs](/mydocs#runs) at {REFERENCE_ADDRESS}/v1."
+    create["x-codeSamples"] = [
+        {"lang": "Shell", "source": "curl $ENTITIES_BASE_URL/v1"}
+    ]
+
+    def published(server):
+        call = build_public_openapi(source, server=server)["paths"]["/v1/runs"]["post"]
+        return call["description"], call["x-codeSamples"][0]["source"]
+
+    assert published("https://core.example/") == (
+        "See [Runs](https://core.example/mydocs#runs) at https://core.example/v1.",
+        "curl https://core.example/v1",
+    )
+    assert published(None) == (
+        f"See Runs at {REFERENCE_ADDRESS}/v1.",
+        "curl $ENTITIES_BASE_URL/v1",
+    )
+
+
+def test_core_s_own_description_is_published_with_its_words():
+    assert REFERENCE_ADDRESS == describe.ADDRESS
+    source = create_app(init_db=False).openapi()
+    public = build_public_openapi(source, server="https://core.example")
+    said = json.dumps(public)
+    assert f"]({describe.PAGE}#" not in said and REFERENCE_ADDRESS not in said
+    for name, operation in operation_inventory(public).items():
+        assert operation["description"] and operation["x-codeSamples"], name
+        assert operation["summary"] == operation_inventory(source)[name]["summary"]

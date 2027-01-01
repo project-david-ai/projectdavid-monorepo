@@ -99,3 +99,64 @@ def test_a_completion_needs_the_code_and_the_state():
         for code, state in (("", "s"), ("c", ""), (None, "s"), ("c", None)):
             with pytest.raises(ValueError):
                 client.complete_github_link(code, state)
+
+
+def test_the_repositories_and_branches_that_the_link_reaches_are_listed():
+    listed = {
+        "host": "github.com",
+        "accounts": ["octocat"],
+        "repositories": [
+            {
+                "repository": "github.com/octocat/hello.world",
+                "private": True,
+                "default_branch": "main",
+                "can_push": True,
+                "pushed_at": "2026-12-31T10:00:00Z",
+            }
+        ],
+        "complete": True,
+    }
+    branches = {
+        "repository": "github.com/octocat/hello.world",
+        "default_branch": "main",
+        "branches": ["main", "next"],
+        "branch_prefix": "projectdavid/",
+        "complete": True,
+    }
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path, dict(request.url.params)))
+        named = request.url.path.endswith("/branches")
+        return httpx.Response(200, json=branches if named else listed)
+
+    with _client(handler) as client:
+        assert client.list_repositories() == listed
+        assert client.list_repositories("acme") == listed
+        (choice,) = listed["repositories"]
+        assert client.list_branches(choice["repository"]) == branches
+        assert client.list_branches("octocat/hello.world") == branches
+    lists = "/v1/git/repositories"
+    assert seen == [
+        ("GET", lists, {}),
+        ("GET", lists, {"account": "acme"}),
+        ("GET", f"{lists}/octocat/hello.world/branches", {}),
+        ("GET", f"{lists}/octocat/hello.world/branches", {}),
+    ]
+
+
+@pytest.mark.parametrize(
+    "name", ["", "octocat", "octocat/", "../links", "octocat/..", "a/b/c/d", "a/b?c=d"]
+)
+def test_a_name_that_is_no_repository_asks_for_nothing(name):
+    with _client(lambda request: pytest.fail(f"asked {request.url}")) as client:
+        with pytest.raises(ValueError):
+            client.list_branches(name)
+
+
+def test_a_refused_list_raises_with_cores_answer():
+    refused = {"detail": "Link a GitHub account first."}
+    with _client(lambda request: httpx.Response(409, json=refused)) as client:
+        with pytest.raises(httpx.HTTPStatusError) as caught:
+            client.list_repositories()
+    assert caught.value.response.json() == refused

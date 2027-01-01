@@ -55,6 +55,8 @@ section 10):
 | `client.git.complete_github_link(code, state)` | `POST /v1/git/links/github/complete`, with the code and the state that the client's callback page received | the link |
 | `client.git.retrieve_github_link()` | `GET /v1/git/links/github` | the link, or `None` |
 | `client.git.delete_github_link()` | `DELETE /v1/git/links/github` | `None` |
+| `client.git.list_repositories(account=None)` | `GET /v1/git/repositories` (T256; git-push.md, section 12) | the repositories that a workspace can be made from, for a client that offers them to choose from, and whether these are all |
+| `client.git.list_branches(repository)` | `GET /v1/git/repositories/{owner}/{name}/branches`, for a repository as a list names it | its default branch, its branches, the prefix of a session's own branch, and whether these are all |
 | `client.workspaces.create_from_repository(thread_id, repository, branch=None, base=None)` | `PUT .../workspace` with `{"repository": ..., "branch": ..., "base": ...}` | the status, with the repository, the branch and the base commit |
 | `client.workspaces.open_pull_request(thread_id, title, body=None, base=None, draft=False)` | `POST .../workspace/pull-request` with the title, and the text, the base and `draft` when given; Core opens it from the workspace's branch (no argument names the head), into the repository's default branch when `base` is left out; a blank title is refused before any request | the pull request's `number`, `url`, `head`, `base` and `draft`, and `created`, false when one from that branch into that base was open already |
 
@@ -179,8 +181,8 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 | The OpenAI-compatible route (phase 1; the Responses API since T048, the Anthropic Messages API since T076) | managed models only | managed models where present, plus the deployment's own open models when the operator turns them on (below), in every dialect |
 | Condensation (phase 3, built 2026-12-19) | windows from the managed registry | windows from the record of the deployment that serves the call, then the operator's map of model limits, else a default (below); the summary call goes to the same server as the Run's calls |
 
-A Run that declares the coding tool with a chat-only route (today the direct DeepSeek Flash route,
-research E32) is refused when its stream is requested, with a fixed text (INV-COD-01).
+A Run that declares the coding tool with a model that cannot call tools (today a deployment's own model
+whose family has no form for them) fails with a fixed text before the model is asked (INV-COD-01).
 
 ### Route sources (phase 1; INV-INF-13)
 
@@ -545,8 +547,14 @@ As built (research D77):
   and key; no key is stored. Each thing is written as soon as it is known, on top of what the file
   holds by then, so runs that overlap keep what the others remembered, and one whose terminal
   closes loses nothing (tasks T103).
-- One Assistant for each kind of declaration (build or plan, with or without `network` and
-  `git`), created on first use and reused; a Run takes its model from its request.
+- One Assistant for each kind of declaration (build, approve or plan, with or without `network`, `git`, explorers and
+  named hosts), created on first use and reused; a Run takes its model from its request. Since 2027-01-01 it is called
+  `Weaver-SDK (<kind>)`, as in `Weaver-SDK (build+network)`, and its metadata says who made it
+  (`"created_by": "projectdavid-code"`), so that an application can leave these out of its own lists whatever their names
+  are. A machine that remembers none, because it is new or its file is gone, looks for it among the owner's Assistants
+  before it makes one; of several alike it takes the newest. An Assistant that an earlier version made is recognised by the
+  CLI's own instructions and its only tool, and gets the mark, and the new name where it still has the old one. The
+  owner's other Assistants are neither used nor changed (INV-SDK-07 of [012](../../012-client-sdk/contracts/invariants.md)).
 - The transcript goes to standard output: the model's text, `$ <command>` with its output,
   `[<operation>] <path>` for a file_editor call, each edit's diff, and what is worth saying of a
   call's end (`[exit 1]`, `[refused]`, `[output cut]`, `[network refused: <host>]`,

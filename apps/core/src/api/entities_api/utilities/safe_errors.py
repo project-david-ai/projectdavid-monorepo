@@ -116,6 +116,26 @@ TASK_LOOPING = "The task kept repeating the same steps without new results."
 TOOL_FAILED = (
     "The tool failed because of an internal error. The details are in the server log."
 )
+# What a call on the caller's own key says of a provider that failed it. First: the account of the
+# key has nothing left to pay the call with (HTTP 402).
+PROVIDER_UNPAID = (
+    "The account of your provider key has no balance left. Add credit with the provider, "
+    "or choose another model."
+)
+# It did not answer, or it was too busy.
+PROVIDER_AWAY = (
+    "The model's provider did not answer or was too busy. Try again in a moment, "
+    "or choose another model."
+)
+# The reply broke off on its way, or was no whole one.
+PROVIDER_BROKE_OFF = (
+    "The model's reply did not arrive whole. Try again, or choose another model."
+)
+# The provider says that it held the reply or a part of it back.
+PROVIDER_WITHHELD = (
+    "The model's provider withheld its reply or a part of it. Word the request in another way, "
+    "or choose another model."
+)
 # Stored on a training job or a dataset whose background work failed.
 JOB_FAILED = (
     "The job failed because of an internal error. The details are in the server log."
@@ -189,9 +209,10 @@ class ProviderConfigError(SafeError):
 
     code = "provider_config_error"
 
-    def __init__(self):
+    def __init__(self, public_message: Optional[str] = None):
         super().__init__(
-            "Provider configuration error. Check your provider credential and model settings."
+            public_message
+            or "Provider configuration error. Check your provider credential and model settings."
         )
 
 

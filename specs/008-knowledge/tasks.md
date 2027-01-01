@@ -126,3 +126,12 @@ test guards today.
   so that earlier links stay valid; the SDK takes it too. Done when: tests show every type saved,
   the choice neither added, turned round nor removed by a holder, and a doubled or misspelled value
   refused, with required mutants. Per FR-021, US2/AC7 [done 2026-12-29: INV-KNW-08; M-KNW08-03 to 06]
+
+## Phase 8: searches at the same moment (2027-01-01, no amendment)
+
+- [X] T044 MEDIUM [US5] GAP-273, FR-022: a search must not fail because another one is at work. The encoder's service
+  (`services/ingestion/query_runtime.py`) answered a question with 503 while it had another, and `query_client.py` asks
+  once. Let it wait for its turn, for less time than its caller waits for the answer, and record its activity only when its
+  turn has come, so that a question that waits holds up no erasure. Done when: as many questions as the service takes at
+  once are all answered, one after the other, through its real HTTP server. [done 2027-01-01: INV-KNW-23, a new invariant;
+  4 test functions in `test_knowledge_search_turns.py`; M-KNW23-01 to -07] (001: T250)

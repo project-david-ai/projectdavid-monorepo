@@ -18,6 +18,7 @@ declaration names, never a value that the model wrote.
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from typing import Any, Mapping, Optional
@@ -72,6 +73,21 @@ def declared_parameters(tools: Any) -> dict[str, Mapping[str, Any]]:
             parameters if isinstance(parameters, Mapping) else {}
         )
     return declared
+
+
+def shown_functions(system_message: Any) -> dict[str, Mapping[str, Any]]:
+    """Function name -> ``parameters`` of each function that a system message lists.
+
+    The builders end a message with ``tools:`` and a JSON list on one line. A message without that
+    list shows the model no function.
+    """
+    _, found, listed = str(system_message or "").rpartition("tools:\n")
+    try:
+        return declared_parameters(
+            json.loads(listed.partition("\n")[0]) if found else []
+        )
+    except ValueError:
+        return {}
 
 
 def _types(schema: Any) -> tuple[str, ...]:

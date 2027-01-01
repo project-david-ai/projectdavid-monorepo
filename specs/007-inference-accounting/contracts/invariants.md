@@ -11,17 +11,17 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 31 | 0 | 0 | 31 |
+| aggregate | 32 | 0 | 0 | 32 |
 | process | 3 | 0 | 0 | 3 |
-| **all** | 34 | 0 | 0 | 34 |
+| **all** | 35 | 0 | 0 | 35 |
 
-136 test functions prove them, 0 open gaps touch them (22 closed) and 256 mutants are required to be killed.
+150 test functions prove them, 0 open gaps touch them (22 closed) and 268 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_condensation.py test_coding_model_calls.py test_coding_reply_ends.py test_credentials.py test_inference_accounting.py test_managed_bridge_policy.py test_managed_hold.py test_mysql_meetings.py test_openai_compat.py test_prompt_cache.py test_provider_clients.py
+python -m pytest test_coding_condensation.py test_coding_model_calls.py test_coding_reply_ends.py test_credentials.py test_deepseek_provider.py test_inference_accounting.py test_inference_docs.py test_managed_bridge_policy.py test_managed_hold.py test_mysql_meetings.py test_openai_compat.py test_prompt_cache.py test_provider_clients.py
 python mutation/run_kill_list.py --context accounting
 python -m pytest test_registry.py
 ```
@@ -43,7 +43,7 @@ Usage evidence is never self-contradictory (total = input + output, components w
 An attempt belongs to one owner, its identity is immutable (an exact replay returns it, any difference conflicts) and its lineage is verified against live rows the owner owns. A call of a Run that executes under an attempt of its own (an Agent Mode Run) is verified under the live root actor of that attempt that its accounting is bound to: the harness's actor, which the engine binds when it opens the attempt and before any call, or a supervisor that a role activates, which replaces it for its turn.
 
 - Code: `apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt`, `apps/core/src/api/entities_api/services/inference_usage_service.py::_validate_lineage`, `apps/core/src/api/entities_api/services/inference_usage_service.py::resolve_execution_lineage`, `apps/core/src/api/entities_api/clients/inference_accounting_context.py::bind_accounting_harness`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
-- Tests: `test_coding_condensation.py`: `test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_an_agent_mode_run_asked_for_at_the_route_is_accounted_on_every_managed_family`, `test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`; `test_coding_model_calls.py`: `test_each_family_is_asked_for_a_summary_as_for_its_other_replies`; `test_inference_accounting.py`: `test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to`, `test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_attempt_lineage_is_verified_against_live_owned_rows`; `test_mysql_meetings.py`: `test_a_model_call_is_recorded_once`
+- Tests: `test_coding_condensation.py`: `test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_an_agent_mode_run_asked_for_at_the_route_is_accounted_on_every_managed_family`, `test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`; `test_coding_model_calls.py`: `test_each_family_is_asked_for_a_summary_as_for_its_other_replies`; `test_deepseek_provider.py`: `test_the_tokens_of_a_call_are_recorded_with_their_parts`; `test_inference_accounting.py`: `test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to`, `test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_attempt_lineage_is_verified_against_live_owned_rows`; `test_mysql_meetings.py`: `test_a_model_call_is_recorded_once`
 - Closed gaps: GAP-54 (high)
 - Mutants: M-INF-04, M-INF-05, M-INF02-01 to M-INF02-04
 
@@ -137,7 +137,7 @@ The body size, the message and tool counts, the completion budget (at most the m
 The route serves the deployment's own open models only when the operator turns `local` on: base models with an active deployment, fine-tuned models with an active deployment (to their owner only, INV-TRN-03) and models of the deployment's own servers that `MODEL_LIMITS` names. Such a call goes only to the deployment's own inference, never to an address the caller names; it is accounted as the Run path accounts a call to the deployment's own inference (nothing is recorded) and never reaches the managed billing service. A provider that the owner's keys reach is never a source of the route.
 
 - Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::_local_entries`, `apps/core/src/api/entities_api/services/openai_compat_service.py::local_events`, `apps/core/src/api/entities_api/services/model_limits.py::parse_model_limits`
-- Tests: `test_openai_compat.py`: `test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back`, `test_a_caller_who_stays_gets_the_whole_reply_of_a_model_slower_than_the_route_looks`, `test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once`, `test_a_local_models_message_is_served_without_billing`, `test_a_local_models_response_is_served_without_billing`, `test_a_local_models_tool_call_is_returned_to_the_caller`, `test_a_local_servers_error_text_never_reaches_the_caller`, `test_a_providers_model_is_never_a_source_whatever_the_operator_names`, `test_local_sources_serve_active_deployments_and_named_models_without_billing`, `test_the_default_source_serves_no_local_model`
+- Tests: `test_openai_compat.py`: `test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back`, `test_a_caller_who_stays_gets_the_whole_reply_of_a_model_slower_than_the_route_looks`, `test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once`, `test_a_local_models_call_in_its_own_form_is_returned_to_the_caller_as_data`, `test_a_local_models_message_is_served_without_billing`, `test_a_local_models_response_is_served_without_billing`, `test_a_local_models_tool_call_is_returned_to_the_caller`, `test_a_local_servers_error_text_never_reaches_the_caller`, `test_a_providers_model_is_never_a_source_whatever_the_operator_names`, `test_local_sources_serve_active_deployments_and_named_models_without_billing`, `test_the_default_source_serves_no_local_model`
 - Mutants: M-INF13-01 to M-INF13-04
 
 ### INV-INF-14: aggregate InferenceUsageAttempt, enforced
@@ -243,7 +243,7 @@ A provider's model is called with a credential of the caller's own or with none:
 
 ### INV-INF-22: aggregate InferenceUsageAttempt, enforced
 
-Only a model that lists efforts is sent a caller's: a Run sends such a model the first of the efforts that its request, itself and its Assistant name (its own no longer once it was handed to another Assistant), else `low`. An effort asked for a model that takes none is refused (422) before anything is claimed, an Assistant's stored one that the Run's model cannot take is left out, and Ergo and GPT-OSS are sent `medium`, Qwen none.
+Only a model that lists efforts is sent a caller's: a Run sends such a model the first of the efforts that its request, itself and its Assistant name (its own no longer once it was handed to another Assistant), else `low`, and none to DeepSeek's own API, which has a default of its own. An effort that its model does not take is refused (422) before anything is claimed, an Assistant's stored one that the Run's model cannot take is left out, and Ergo and GPT-OSS are sent `medium`, Qwen none.
 
 - Code: `apps/core/src/api/entities_api/clients/bedrock_models.py::resolve_reasoning_effort`, `apps/core/src/api/entities_api/clients/bedrock_models.py::validate_reasoning_effort`, `apps/core/src/api/entities_api/services/runs_service.py::create_run`, `apps/core/src/api/entities_api/routers/inference_router.py::completions`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::stream`
 - Tests: `test_inference_accounting.py`: `test_a_run_sends_kimi_the_first_effort_of_its_request_run_and_assistant`, `test_a_run_sends_the_other_managed_models_no_effort_of_a_callers`, `test_a_run_that_was_handed_over_takes_the_other_assistants_effort`, `test_an_effort_that_a_runs_model_does_not_take_is_refused_before_anything`
@@ -314,6 +314,14 @@ The operator can replace the key that encrypts stored credentials and the key th
 - Code: `apps/core/src/api/entities_api/services/credential_service.py::CredentialService`, `apps/core/src/api/entities_api/services/provider_key_service.py::ProviderKeyService`, `apps/core/src/api/entities_api/cli/rotate_credential_keys.py::rotate_keys`
 - Tests: `test_credentials.py`: `test_a_rotation_leaves_what_it_cannot_read_and_stops_at_a_key_that_is_not_one`, `test_credential_and_hmac_key_rotation_lifecycle_and_sanitisation`, `test_rotation_refuses_hmac_collision_without_corrupting_rows`
 - Mutants: M-INF31-01 to M-INF31-08
+
+### INV-INF-32: aggregate InferenceUsageAttempt, enforced
+
+The documents that tell how to run inference say what Core does: the reference in `apps/core/docs/inference.md`, the guide to DeepSeek and the READMEs of the SDK, the platform package and Core. Their examples run as they stand, with the SDK and without it. What the reference says of the models and their limits, of keys, refusals, failures and the stream, and of the operator's settings is what the code does, every kind of model that Core serves is in it, and no shipped document names a model, a tool or an event that does not exist.
+
+- Code: `apps/core/src/api/entities_api/clients/bedrock_models.py::MODELS`, `apps/core/src/api/entities_api/clients/managed_vision.py`, `apps/core/src/api/entities_api/clients/unified_async_client.py::_refusal_cause`, `apps/core/src/api/entities_api/constants/tools.py::PLATFORM_TOOL_MAP`, `apps/core/src/api/entities_api/orchestration/engine/inference_provider_selector.py::InferenceProviderSelector`, `apps/core/src/api/entities_api/routers/inference_router.py`, `packages/sdk/src/projectdavid/entity.py::Entity`, `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py`
+- Tests: `test_inference_docs.py`: `test_a_failed_run_says_what_the_table_says`, `test_a_failure_before_the_run_begins_looks_the_same`, `test_a_model_takes_the_keys_that_the_table_says`, `test_a_reply_that_reaches_its_limit_ends_with_the_words_it_has`, `test_a_request_that_is_refused_gets_the_status_of_the_table`, `test_no_document_names_a_model_a_tool_or_an_event_that_does_not_exist`, `test_the_examples_run_as_they_stand`, `test_the_links_lead_somewhere`, `test_the_numbers_are_the_ones_in_the_code`, `test_the_settings_are_the_ones_that_the_code_reads`, `test_the_stream_and_the_sdk_say_what_the_table_says`, `test_the_tables_of_models_are_the_registry`
+- Mutants: M-INF32-01 to M-INF32-12
 
 ## Process invariants owned by other contexts
 
@@ -484,6 +492,18 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-INF26-09 | INV-INF-26 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A caller asks for a service tier that the provider bills above the price that is held for. | `test_nothing_is_sent_that_the_hold_does_not_price` |
 | M-INF26-10 | INV-INF-26 | `apps/core/src/api/entities_api/clients/bedrock_models.py` | A cache is asked to keep a prompt longer than the price that is held for covers. | `test_nothing_is_sent_that_the_hold_does_not_price` |
 | M-INF26-11 | INV-INF-26 | `apps/core/src/api/entities_api/clients/managed_vision.py` | The bytes are replaced by the count of a tokenizer that is not the model's own, which can be half of what the model counts. | `test_the_input_held_for_is_no_less_than_the_request_sent_can_count`, `test_a_request_longer_than_the_window_is_held_for_the_whole_window` |
+| M-INF32-01 | INV-INF-32 | `apps/core/src/api/entities_api/clients/bedrock_models.py` | The longest reply of a model is another one than its table says. | `test_the_tables_of_models_are_the_registry` |
+| M-INF32-02 | INV-INF-32 | `apps/core/src/api/entities_api/orchestration/engine/inference_provider_selector.py` | Core serves a kind of model that the reference does not name. | `test_a_model_takes_the_keys_that_the_table_says` |
+| M-INF32-03 | INV-INF-32 | `apps/core/src/api/entities_api/routers/inference_router.py` | A managed model takes a key that the table says is refused. | `test_a_model_takes_the_keys_that_the_table_says` |
+| M-INF32-04 | INV-INF-32 | `apps/core/src/api/entities_api/routers/inference_router.py` | A refusal has a status that the table does not give it. | `test_a_request_that_is_refused_gets_the_status_of_the_table` |
+| M-INF32-05 | INV-INF-32 | `apps/core/src/api/entities_api/clients/unified_async_client.py` | A busy provider looks like a wrong key, and not as the table says. | `test_a_failed_run_says_what_the_table_says` |
+| M-INF32-06 | INV-INF-32 | `apps/core/src/api/entities_api/clients/managed_vision.py` | A request may hold fewer images than the reference says. | `test_the_numbers_are_the_ones_in_the_code` |
+| M-INF32-07 | INV-INF-32 | `apps/core/src/api/entities_api/clients/bedrock_runtime_config.py` | An operator sets a name that nothing reads. | `test_the_settings_are_the_ones_that_the_code_reads` |
+| M-INF32-08 | INV-INF-32 | `apps/core/src/api/entities_api/constants/tools.py` | A README declares a tool under a name that Core does not have. | `test_no_document_names_a_model_a_tool_or_an_event_that_does_not_exist`, `test_the_examples_run_as_they_stand` |
+| M-INF32-09 | INV-INF-32 | `packages/sdk/src/projectdavid/entity.py` | The client of every example has no key. | `test_the_examples_run_as_they_stand` |
+| M-INF32-10 | INV-INF-32 | `packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py` | A function call never reaches the program that the reference shows. | `test_the_stream_and_the_sdk_say_what_the_table_says` |
+| M-INF32-11 | INV-INF-32 | `apps/core/src/api/entities_api/routers/inference_router.py` | A program that reads the words of an error where the reference says finds none. | `test_a_failure_before_the_run_begins_looks_the_same` |
+| M-INF32-12 | INV-INF-32 | `apps/core/src/api/entities_api/routers/inference_router.py` | A stream ends without the end that the reference names. | `test_a_failure_before_the_run_begins_looks_the_same` |
 | M-INF17-01 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Ergo is below Core's cap, so the billing service refuses every coding call on Auto. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-02 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped ceiling for Kimi K3.1 is above Core's cap, so the billing service would admit a call that Core never sends. | `test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it` |
 | M-INF17-03 | INV-INF-17 | `packages/platform/projectdavid_platform/managed_bridge_policy.dev.json` | The shipped prompt ceiling for Ergo is below its window, so the hold of a long prompt is smaller than its cost. | `test_each_models_input_ceiling_covers_its_context_window` |

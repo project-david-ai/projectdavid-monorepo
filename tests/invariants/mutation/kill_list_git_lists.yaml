@@ -1,0 +1,671 @@
+# Required mutation kill list: the repositories and branches that an owner can start a coding
+# workspace from (spec 016, FR-121, INV-COD-61). Same schema as kill_list.yaml, whose header
+# describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-COD-61
+  - id: M-COD61-01
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            if answer.get(\"suspended_at\") is not None or (\n                account_id is not None and holder.get(\"id\") != account_id\n            ):\n"
+        replace: "            if answer.get(\"suspended_at\") is not None:\n"
+    tests: [test_coding_repositories.py::test_an_account_that_took_over_the_login_or_has_no_app_shows_nothing]
+    rationale: "Whoever took over the linked login has their private repositories listed to the earlier holder."
+
+  - id: M-COD61-02
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            if answer.get(\"suspended_at\") is not None or (\n                account_id is not None and holder.get(\"id\") != account_id\n            ):\n"
+        replace: "            if account_id is not None and holder.get(\"id\") != account_id:\n"
+    tests: [test_coding_repositories.py::test_an_account_that_took_over_the_login_or_has_no_app_shows_nothing]
+    rationale: "An installation that its account suspended is used for a list."
+
+  - id: M-COD61-03
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            body={\"permissions\": {\"metadata\": \"read\"}},\n        )\n        if response.status_code in (404, 422):\n"
+        replace: "            body={\"permissions\": {\"metadata\": \"read\", \"contents\": \"read\"}},\n        )\n        if response.status_code in (404, 422):\n"
+    tests: [test_coding_repositories.py::test_a_list_is_asked_for_with_a_token_for_metadata_alone_that_is_gone_before_the_answer]
+    rationale: "A token that reads the contents of all of an installation's repositories is minted for a list of names."
+
+  - id: M-COD61-04
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            body={\"permissions\": {\"metadata\": \"read\"}},\n        )\n        if response.status_code in (404, 422):\n"
+        replace: "            body={},\n        )\n        if response.status_code in (404, 422):\n"
+    tests: [test_coding_repositories.py::test_a_list_is_asked_for_with_a_token_for_metadata_alone_that_is_gone_before_the_answer]
+    rationale: "The list's token has everything that the app was granted, writing included."
+
+  - id: M-COD61-05
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            if answer.get(\"permissions\") != {\"metadata\": \"read\"}:\n                # A token wider than asked is never used.\n"
+        replace: "            if False:\n                # A token wider than asked is never used.\n"
+    tests: [test_coding_repositories.py::test_a_list_is_asked_for_with_a_token_for_metadata_alone_that_is_gone_before_the_answer]
+    rationale: "A list is asked for with a token that is wider than asked."
+
+  - id: M-COD61-06
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            yield token\n        finally:\n            self.revoke(token)\n"
+        replace: "            yield token\n        finally:\n            pass\n"
+    tests: [test_coding_repositories.py::test_a_list_is_asked_for_with_a_token_for_metadata_alone_that_is_gone_before_the_answer]
+    rationale: "A token for a whole installation stays valid for an hour after the list was shown."
+
+  - id: M-COD61-07
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            if not rows or page * REPOSITORIES_PER_PAGE >= total:\n                return found, True\n        return found, False\n"
+        replace: "            if not rows or page * REPOSITORIES_PER_PAGE >= total:\n                return found, True\n        return found, True\n"
+    tests: [test_coding_repositories.py::test_a_long_list_ends_at_its_pages_and_says_that_there_are_more]
+    rationale: "A list that ends at its bound says that it is whole."
+
+  - id: M-COD61-08
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            if not rows or page * REPOSITORIES_PER_PAGE >= total:\n"
+        replace: "            if page * REPOSITORIES_PER_PAGE >= total:\n"
+    tests: [test_coding_repositories.py::test_a_long_list_ends_at_its_pages_and_says_that_there_are_more]
+    rationale: "A count that is too high costs every page of the bound, and the list says that there are more."
+
+  - id: M-COD61-09
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            if len(rows) < BRANCHES_PER_PAGE:\n                return found, True\n        return found, False\n"
+        replace: "            if len(rows) < BRANCHES_PER_PAGE:\n                return found, True\n        return found, True\n"
+    tests: [test_coding_repositories.py::test_a_repositorys_branches_begin_with_the_default_one]
+    rationale: "A list of branches that ends at its bound says that it is whole."
+
+  - id: M-COD61-10
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "            elif permission in READ_LEVELS and row.repository.private:\n"
+        replace: "            elif permission in READ_LEVELS:\n"
+    tests: [test_coding_repositories.py::test_another_accounts_repositories_show_only_what_the_linked_account_can_work_with]
+    rationale: "The list says of an account that is not the user's on which public repositories it has the app."
+
+  - id: M-COD61-11
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "            elif permission in WRITE_LEVELS:\n"
+        replace: "            elif permission is not None:\n"
+    tests: [test_coding_repositories.py::test_another_accounts_repositories_show_only_what_the_linked_account_can_work_with]
+    rationale: "Every repository of another account's installation is listed, whoever asks."
+
+  - id: M-COD61-12
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "                shown.append((row, False))\n"
+        replace: "                shown.append((row, True))\n"
+    tests: [test_coding_repositories.py::test_another_accounts_repositories_show_only_what_the_linked_account_can_work_with]
+    rationale: "A repository that the linked account can only read is offered for a push."
+
+  - id: M-COD61-13
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "        if shown:\n            self.accounts.append(account)\n"
+        replace: "        if True:\n            self.accounts.append(account)\n"
+    tests: [test_coding_repositories.py::test_another_accounts_repositories_show_only_what_the_linked_account_can_work_with, test_coding_repositories.py::test_the_organisations_that_the_account_shows_are_looked_at_without_being_named]
+    rationale: "The answer tells an account with the app, of which nothing may be shown, from one without it."
+
+  - id: M-COD61-14
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "        names = [name for name in names if _ACCOUNT.fullmatch(name)]\n"
+        replace: ""
+    tests: [test_coding_repositories.py::test_the_organisations_that_the_account_shows_are_looked_at_without_being_named]
+    rationale: "A name from GitHub's answer becomes part of a request's path as it is."
+
+  - id: M-COD61-15
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "        except GitHubUnavailable:\n            self.complete = False\n            return []\n"
+        replace: "        except GitHubUnavailable:\n            return []\n"
+    tests: [test_coding_repositories.py::test_the_organisations_that_the_account_shows_are_looked_at_without_being_named]
+    rationale: "Organisations that could not be read are left out and the list says that it is whole."
+
+  - id: M-COD61-16
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "            if account is not None:\n                raise GitFailure(503, coding_git.TEXT_UNAVAILABLE) from None\n            survey.complete = False\n"
+        replace: "            raise GitFailure(503, coding_git.TEXT_UNAVAILABLE) from None\n"
+    tests: [test_coding_repositories.py::test_one_organisation_that_fails_does_not_take_the_list_with_it]
+    rationale: "One organisation that GitHub does not answer for takes the whole list with it."
+
+  - id: M-COD61-17
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "            if account is not None:\n                raise GitFailure(503, coding_git.TEXT_UNAVAILABLE) from None\n            survey.complete = False\n"
+        replace: "            if account is not None:\n                raise GitFailure(503, coding_git.TEXT_UNAVAILABLE) from None\n"
+    tests: [test_coding_repositories.py::test_one_organisation_that_fails_does_not_take_the_list_with_it]
+    rationale: "An organisation that could not be read is left out and the list says that it is whole."
+
+  - id: M-COD61-18
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "                if len(rows) > MAX_CHECKS:\n                    rows, whole = rows[:MAX_CHECKS], False\n"
+        replace: ""
+    tests: [test_coding_repositories.py::test_another_accounts_access_is_asked_for_a_bounded_number_of_repositories]
+    rationale: "One list asks GitHub about every repository of a large organisation and spends the app's limits."
+
+  - id: M-COD61-19
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "                rows, whole = rows[:MAX_CHECKS], False\n"
+        replace: "                rows = rows[:MAX_CHECKS]\n"
+    tests: [test_coding_repositories.py::test_another_accounts_access_is_asked_for_a_bounded_number_of_repositories]
+    rationale: "Repositories that were not looked at are missing and the list says that it is whole."
+
+  - id: M-COD61-20
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "            if self.late() or not self.client.spares(installation):\n"
+        replace: "            if not self.client.spares(installation):\n"
+    tests: [test_coding_repositories.py::test_a_list_ends_with_what_it_has_when_its_time_is_over]
+    rationale: "A list goes on asking about one repository after the other when its time is over."
+
+  - id: M-COD61-21
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "        if survey.late():\n            survey.complete = False\n            break\n"
+        replace: ""
+    tests: [test_coding_repositories.py::test_a_list_ends_with_what_it_has_when_its_time_is_over]
+    rationale: "A list goes on to the next organisation when its time is over."
+
+  - id: M-COD61-22
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "            if permission is None:\n                whole = False\n            elif"
+        replace: "            if permission is None:\n                pass\n            elif"
+    tests: [test_coding_repositories.py::test_a_list_ends_with_what_it_has_when_its_time_is_over]
+    rationale: "A repository that there was no time to look at is missing and the list says that it is whole."
+
+  - id: M-COD61-23
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "    login, account_id = link.login, int(link.account_id)\n    db.rollback()\n"
+        replace: "    login, account_id = link.login, int(link.account_id)\n"
+    tests: [test_coding_repositories.py::test_nothing_of_the_database_is_held_while_github_answers]
+    rationale: "A connection of the database is held for as long as GitHub takes to answer."
+
+  - id: M-COD61-24
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "        not listed.archived\n        and "
+        replace: "        True\n        and "
+    tests: [test_coding_repositories.py::test_the_linked_accounts_own_repositories_are_listed_the_last_pushed_to_first]
+    rationale: "An archived repository is offered, and the first push fails."
+
+  - id: M-COD61-25
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "    return (-(listed.pushed_at or 0.0), listed.repository.full_name.lower())\n"
+        replace: "    return (0.0, listed.repository.full_name.lower())\n"
+    tests: [test_coding_repositories.py::test_the_linked_accounts_own_repositories_are_listed_the_last_pushed_to_first]
+    rationale: "The repository that was worked on last stands somewhere in the alphabet."
+
+  - id: M-COD61-26
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "    if account is None or account.lower() == login.lower():\n"
+        replace: "    if account is None:\n"
+    tests: [test_coding_repositories.py::test_the_linked_accounts_own_repositories_are_listed_the_last_pushed_to_first]
+    rationale: "The linked account's own name is looked up like a stranger's."
+
+  - id: M-COD61-27
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "@content_free()\ndef repositories(\n"
+        replace: "def repositories(\n"
+    tests: [test_coding_repositories.py::test_a_list_is_asked_for_with_a_token_for_metadata_alone_that_is_gone_before_the_answer]
+    rationale: "The names of private repositories and of organisations stand in the API's log."
+
+  - id: M-COD61-28
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "            with content_free():  # a thread of the pool does not take it over\n"
+        replace: "            if True:\n"
+    tests: [test_coding_repositories.py::test_a_list_is_asked_for_with_a_token_for_metadata_alone_that_is_gone_before_the_answer]
+    rationale: "The names of an organisation's private repositories stand in the API's log."
+
+  - id: M-COD61-29
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "@content_free()\ndef branches(\n"
+        replace: "def branches(\n"
+    tests: [test_coding_repositories.py::test_a_list_is_asked_for_with_a_token_for_metadata_alone_that_is_gone_before_the_answer]
+    rationale: "The name of a private repository stands in the API's log when its branches are read."
+
+  - id: M-COD61-30
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "        if not access.allows(coding_git.FETCH):\n            raise NotAvailable()\n"
+        replace: ""
+    tests: [test_coding_repositories.py::test_branches_are_read_only_where_the_linked_account_could_clone]
+    rationale: "The branches of a private repository are shown to an account that cannot read it."
+
+  - id: M-COD61-31
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "        token = client.mint(\n            installation, {\"contents\": \"read\"}, repository_id=access.repository.id\n        )\n"
+        replace: "        token = client.mint(\n            installation, {\"contents\": \"write\"}, repository_id=access.repository.id\n        )\n"
+    tests: [test_coding_repositories.py::test_a_repositorys_branches_begin_with_the_default_one]
+    rationale: "Branches are read with a token that could push."
+
+  - id: M-COD61-32
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "        finally:\n            client.revoke(token.token)\n"
+        replace: "        finally:\n            pass\n"
+    tests: [test_coding_repositories.py::test_a_repositorys_branches_begin_with_the_default_one]
+    rationale: "The token that reads a repository's contents stays valid for an hour after its branches were shown."
+
+  - id: M-COD61-33
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "        \"branches\": [default, *others],\n"
+        replace: "        \"branches\": others,\n"
+    tests: [test_coding_repositories.py::test_a_repositorys_branches_begin_with_the_default_one]
+    rationale: "The branch that most people start from is missing in the list."
+
+  - id: M-COD61-34
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/routers/git_repositories_router.py
+    edits:
+      - find: "        coding_git.require_enabled(owner_id)\n        await _counted(redis, owner_id)\n        return await run_in_threadpool(\n            coding_repositories.repositories, db, owner_id, account\n"
+        replace: "        coding_git.require_enabled(owner_id)\n        return await run_in_threadpool(\n            coding_repositories.repositories, db, owner_id, account\n"
+    tests: [test_coding_repositories.py::test_an_owners_lists_are_counted_before_github_is_asked]
+    rationale: "One owner's lists can spend the limits that every owner of the deployment shares."
+
+  - id: M-COD61-35
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/routers/git_repositories_router.py
+    edits:
+      - find: "        coding_git.require_enabled(owner_id)\n        await _counted(redis, owner_id)\n        return await run_in_threadpool(\n            coding_repositories.branches, db,"
+        replace: "        coding_git.require_enabled(owner_id)\n        return await run_in_threadpool(\n            coding_repositories.branches, db,"
+    tests: [test_coding_repositories.py::test_an_owners_lists_are_counted_before_github_is_asked]
+    rationale: "An owner's lists of branches are not counted."
+
+  - id: M-COD61-36
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/routers/git_repositories_router.py
+    edits:
+      - find: "    except RedisError:\n        raise GitFailure(503, coding_git.TEXT_UNAVAILABLE) from None\n"
+        replace: "    except RedisError:\n        return\n"
+    tests: [test_coding_repositories.py::test_an_owners_lists_are_counted_before_github_is_asked]
+    rationale: "Nothing bounds the lists while they cannot be counted."
+
+  - id: M-COD61-37
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/routers/git_repositories_router.py
+    edits:
+      - find: "    key = f\"coding_git_lists:{coding_git.owner_hash(owner_id)}:{minute}\"\n"
+        replace: "    key = f\"coding_git_lists:{owner_id}:{minute}\"\n"
+    tests: [test_coding_repositories.py::test_an_owners_lists_are_counted_before_github_is_asked]
+    rationale: "Redis names the owners who look for their repositories."
+
+  - id: M-COD61-38
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/routers/git_repositories_router.py
+    edits:
+      - find: "    key = f\"coding_git_lists:{coding_git.owner_hash(owner_id)}:{minute}\"\n"
+        replace: "    key = f\"coding_git_lists:{coding_git.owner_hash(owner_id)}\"\n"
+    tests: [test_coding_repositories.py::test_an_owners_lists_are_counted_before_github_is_asked]
+    rationale: "An owner who asked for thirty lists gets no other one while they go on trying."
+
+  - id: M-COD61-39
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/routers/git_repositories_router.py
+    edits:
+      - find: "        coding_git.require_enabled(owner_id)\n        await _counted(redis, owner_id)\n        return await run_in_threadpool(\n            coding_repositories.repositories, db, owner_id, account\n"
+        replace: "        await _counted(redis, owner_id)\n        return await run_in_threadpool(\n            coding_repositories.repositories, db, owner_id, account\n"
+    tests: [test_coding_repositories.py::test_a_list_needs_gits_switch_a_link_and_a_valid_name]
+    rationale: "An owner for whom git is off writes into Redis with every request."
+
+  - id: M-COD61-40
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "            return self._organizations(None) if organizations else []\n"
+        replace: "            return []\n"
+    tests:
+      - test_coding_repositories.py::test_the_organisations_are_looked_at_although_the_app_is_not_on_the_account_itself
+    rationale: "Who has the app on their organisation and not on their account is told that there is nothing, and that this is all."
+
+  - id: M-COD61-41
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "            return self._organizations(None) if organizations else []\n"
+        replace: "            return self._organizations(None)\n"
+    tests:
+      - test_coding_repositories.py::test_the_organisations_are_looked_at_although_the_app_is_not_on_the_account_itself
+    rationale: "One account asked for by its name is looked up with all of its organisations."
+
+  - id: M-COD61-42
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "                names = self._organizations(token) if organizations else []\n"
+        replace: "                names = self._organizations(token)\n"
+    tests:
+      - test_coding_repositories.py::test_the_linked_accounts_own_repositories_are_listed_the_last_pushed_to_first
+    rationale: "The linked account, asked for by its name, is answered with its organisations."
+
+  - id: M-COD61-43
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "        if bearer is not None:\n            headers[\"Authorization\"] = f\"Bearer {bearer}\"\n"
+        replace: "        headers[\"Authorization\"] = f\"Bearer {bearer}\"\n"
+    tests:
+      - test_coding_repositories.py::test_the_organisations_are_looked_at_although_the_app_is_not_on_the_account_itself
+    rationale: "What everybody may read is asked for with a token that is none, and GitHub refuses it."
+
+  - id: M-COD61-44
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "            self.found.extend(shown)\n            self.complete = self.complete and whole\n        elif None in levels:\n            self.complete = False\n"
+        replace: "            self.found.extend(shown)\n        self.complete = self.complete and whole\n"
+    tests:
+      - test_coding_repositories.py::test_another_accounts_access_is_asked_for_a_bounded_number_of_repositories
+    rationale: "The answer tells an account with the app, of which nothing may be shown, from one without it: its list is not whole."
+
+  - id: M-COD61-45
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "            self.found.extend(shown)\n            self.complete = self.complete and whole\n"
+        replace: "            self.found.extend(shown)\n"
+    tests:
+      - test_coding_repositories.py::test_another_accounts_access_is_asked_for_a_bounded_number_of_repositories
+    rationale: "An organisation has more than was looked at, and the list says that it is whole."
+
+  - id: M-COD61-46
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "    if response.status_code != 403:\n        return response.status_code == 429\n"
+        replace: "    if response.status_code != 429 or response.status_code == 429:\n        return response.status_code == 429\n"
+    tests:
+      - test_coding_repositories.py::test_a_refusal_because_too_much_was_asked_is_no_answer_about_a_repository
+      - test_coding_git.py::test_github_is_reached_over_its_own_hosts_without_redirects_or_the_proxy_settings
+    rationale: "GitHub's refusal because too much was asked is read as its answer that the account has no right."
+
+  - id: M-COD61-47
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "        headers.get(\"x-ratelimit-remaining\") == \"0\"\n        or \"retry-after\" in headers\n"
+        replace: "        \"retry-after\" in headers\n"
+    tests:
+      - test_coding_repositories.py::test_a_refusal_because_too_much_was_asked_is_no_answer_about_a_repository
+      - test_coding_git.py::test_github_is_reached_over_its_own_hosts_without_redirects_or_the_proxy_settings
+    rationale: "The end of an hour's requests reads as the end of a right."
+
+  - id: M-COD61-48
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "        or \"retry-after\" in headers\n"
+        replace: ""
+    tests:
+      - test_coding_repositories.py::test_a_refusal_because_too_much_was_asked_is_no_answer_about_a_repository
+      - test_coding_git.py::test_github_is_reached_over_its_own_hosts_without_redirects_or_the_proxy_settings
+    rationale: "The request to wait reads as the end of a right."
+
+  - id: M-COD61-49
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "        or \"rate limit\" in response.text.lower()\n"
+        replace: ""
+    tests:
+      - test_coding_repositories.py::test_a_refusal_because_too_much_was_asked_is_no_answer_about_a_repository
+      - test_coding_git.py::test_github_is_reached_over_its_own_hosts_without_redirects_or_the_proxy_settings
+    rationale: "GitHub says in words alone that too much was asked at once, and a right is taken to have ended."
+
+  - id: M-COD61-50
+    invariant: INV-COD-23
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "    if response.status_code != 403:\n        return response.status_code == 429\n"
+        replace: "    if response.status_code == 403:\n        return True\n"
+    tests:
+      - test_coding_git.py::test_github_is_reached_over_its_own_hosts_without_redirects_or_the_proxy_settings
+    rationale: "A right that GitHub refuses reads as a GitHub that cannot be reached, and a session keeps its access."
+
+  - id: M-COD61-51
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "        if int(left) < int(limit) // 2:\n"
+        replace: "        if int(left) < 1:\n"
+    tests:
+      - test_coding_repositories.py::test_lists_leave_half_of_an_hour_to_clones_pushes_and_pull_requests
+    rationale: "Lists of an account, which anybody can ask for, use up the hour in which its owner clones and pushes."
+
+  - id: M-COD61-52
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            _HALF_GONE.get(asked, 0.0) <= now for asked in (THE_APP, installation_id)\n"
+        replace: "            _HALF_GONE.get(asked, 0.0) <= now for asked in (THE_APP,)\n"
+    tests:
+      - test_coding_repositories.py::test_lists_leave_half_of_an_hour_to_clones_pushes_and_pull_requests
+    rationale: "Lists go on with an installation of whose hour half is gone."
+
+  - id: M-COD61-53
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            _HALF_GONE.get(asked, 0.0) <= now for asked in (THE_APP, installation_id)\n"
+        replace: "            _HALF_GONE.get(asked, 0.0) <= now for asked in (installation_id,)\n"
+    tests:
+      - test_coding_repositories.py::test_lists_leave_half_of_an_hour_to_clones_pushes_and_pull_requests
+    rationale: "One owner's lists use up the hour of the app, and no owner of the deployment can clone or push."
+
+  - id: M-COD61-54
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            _HALF_GONE[asked] = float(anew)\n"
+        replace: "            _HALF_GONE[asked] = float(\"inf\")\n"
+    tests:
+      - test_coding_repositories.py::test_lists_leave_half_of_an_hour_to_clones_pushes_and_pull_requests
+    rationale: "An account whose hour was half gone once has no list again until Core starts anew."
+
+  - id: M-COD61-55
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "        self._asking[token] = installation_id\n        return InstallationToken(\n"
+        replace: "        return InstallationToken(\n"
+    tests:
+      - test_coding_repositories.py::test_lists_leave_half_of_an_hour_to_clones_pushes_and_pull_requests
+    rationale: "What a clone hears of an account's hour is not kept, and a list takes the rest of it."
+
+  - id: M-COD61-56
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "        if not self.spares(installation_id):\n            raise GitHubUnavailable(\"limit\")\n        response = self._api(\n"
+        replace: "        response = self._api(\n"
+    tests:
+      - test_coding_repositories.py::test_lists_leave_half_of_an_hour_to_clones_pushes_and_pull_requests
+    rationale: "Each list of an account whose hour is half gone takes some more of the other half."
+
+  - id: M-COD61-57
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            if page > 1 and not self.spares(self._asking[token]):\n                break\n"
+        replace: ""
+    tests:
+      - test_coding_repositories.py::test_a_long_list_stops_between_its_pages_where_half_of_the_hour_is_gone
+    rationale: "A long list goes on through its pages with what clones and pushes need."
+
+  - id: M-COD61-58
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "            if self.late() or not self.client.spares(installation):\n"
+        replace: "            if self.late():\n"
+    tests:
+      - test_coding_repositories.py::test_lists_leave_half_of_an_hour_to_clones_pushes_and_pull_requests
+    rationale: "One list asks about every repository of an account whose hour is half gone."
+
+  - id: M-COD61-59
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "        if not client.spares(installation):\n            raise GitHubUnavailable(\"limit\")\n        access"
+        replace: "        access"
+    tests:
+      - test_coding_repositories.py::test_lists_leave_half_of_an_hour_to_clones_pushes_and_pull_requests
+    rationale: "Who may not read a repository still uses up its installation's hour by asking for its branches."
+
+  - id: M-COD61-60
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "            _HALF_GONE[asked] = float(anew)\n        else:\n            _HALF_GONE.pop(asked, None)\n"
+        replace: "            _HALF_GONE[asked] = float(anew)\n"
+    tests:
+      - test_coding_repositories.py::test_lists_leave_half_of_an_hour_to_clones_pushes_and_pull_requests
+    rationale: "An account has no list for the rest of an hour although GitHub takes its requests again."
+
+  - id: M-COD61-61
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "        asked = self._asking.get(bearer)\n"
+        replace: "        asked = self._asking.get(bearer, THE_APP)\n"
+    tests:
+      - test_coding_repositories.py::test_lists_look_at_the_hour_of_the_app_and_of_an_installation_alone
+    rationale: "Somebody who links an account of which much was asked elsewhere takes every owner's lists away for an hour."
+
+  - id: M-COD61-62
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/github_app.py
+    edits:
+      - find: "        self._asking[token] = THE_APP\n        return token\n"
+        replace: "        return token\n"
+    tests:
+      - test_coding_repositories.py::test_lists_leave_half_of_an_hour_to_clones_pushes_and_pull_requests
+    rationale: "The app's own hour is not looked at, and lists take what clones and pushes of everybody need."
+
+  - id: M-COD61-63
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "            _ORGANIZATIONS[asked] = (now + ORGANIZATIONS_SECONDS, names)\n"
+        replace: "            pass\n"
+    tests:
+      - test_coding_repositories.py::test_organisations_asked_for_without_a_token_are_asked_for_seldom
+    rationale: "One owner who opens the list again and again uses up what GitHub answers the whole server without a token."
+
+  - id: M-COD61-64
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "                if until <= now:\n                    _ORGANIZATIONS.pop(other, None)\n                elif other == asked:\n"
+        replace: "                if other == asked:\n"
+    tests:
+      - test_coding_repositories.py::test_organisations_asked_for_without_a_token_are_asked_for_seldom
+    rationale: "An organisation that an owner joins is not in their list until the process starts anew."
+
+  - id: M-COD61-65
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "                elif other == asked:\n"
+        replace: "                else:\n"
+    tests:
+      - test_coding_repositories.py::test_organisations_asked_for_without_a_token_are_asked_for_seldom
+    rationale: "An owner reads the organisations of whoever asked before."
+
+  - id: M-COD61-66
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "        if token is None:\n            _ORGANIZATIONS[asked]"
+        replace: "        if True:\n            _ORGANIZATIONS[asked]"
+    tests:
+      - test_coding_repositories.py::test_organisations_asked_for_without_a_token_are_asked_for_seldom
+    rationale: "What was asked for with a token takes up memory although nobody reads it again."
+
+  - id: M-COD61-67
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "    if account is not None and others and not survey.found:\n"
+        replace: "    if False:\n"
+    tests:
+      - test_coding_repositories.py::test_lists_leave_half_of_an_hour_to_clones_pushes_and_pull_requests
+      - test_coding_repositories.py::test_another_accounts_repositories_show_only_what_the_linked_account_can_work_with
+    rationale: "A list that could not be read says something else than one of an account without the app."
+
+  - id: M-COD61-68
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "        except GitHubUnavailable:\n            self.complete = False\n            return\n        shown = []\n"
+        replace: "        except ZeroDivisionError:\n            return\n        shown = []\n"
+    tests:
+      - test_coding_repositories.py::test_lists_leave_half_of_an_hour_to_clones_pushes_and_pull_requests
+    rationale: "An account whose hour is half gone answers 503, and so tells everybody that the app is there."
+
+  - id: M-COD61-69
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "                except GitHubUnavailable:\n                    return None\n"
+        replace: "                except ZeroDivisionError:\n                    return None\n"
+    tests:
+      - test_coding_repositories.py::test_one_check_that_fails_does_not_take_the_others_with_it
+    rationale: "One repository whose check fails takes the whole organisation's list with it."
+
+  - id: M-COD61-70
+    invariant: INV-COD-61
+    file: apps/core/src/api/entities_api/services/coding_repositories.py
+    edits:
+      - find: "    except (NotAvailable, GitHubUnavailable):\n        # The app is on the repository: who cannot read it is not told that by another answer.\n        raise GitFailure(422, TEXT_BRANCHES) from None\n"
+        replace: "    except NotAvailable:\n        raise GitFailure(422, TEXT_BRANCHES) from None\n    except GitHubUnavailable:\n        raise GitFailure(503, coding_git.TEXT_UNAVAILABLE) from None\n"
+    tests:
+      - test_coding_repositories.py::test_lists_leave_half_of_an_hour_to_clones_pushes_and_pull_requests
+    rationale: "Somebody who may not read a private repository learns that it exists, once its account's hour is half gone."

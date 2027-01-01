@@ -10,6 +10,8 @@ from dotenv import load_dotenv
 from projectdavid_common import UtilsInterface, ValidationInterface
 from pydantic import ValidationError
 
+from projectdavid.clients.base_client import BaseAPIClient, loggable
+
 # --- Setup ---
 validation = ValidationInterface()
 logging_utility = logging.getLogger(__name__)
@@ -18,9 +20,6 @@ load_dotenv()
 # --- Constants for Timeout ---
 DEFAULT_HTTP_TIMEOUT_SECONDS = 30.0
 DEFAULT_CONNECT_TIMEOUT_SECONDS = 5.0
-
-
-from projectdavid.clients.base_client import BaseAPIClient, loggable
 
 
 class ActionsClient(BaseAPIClient):

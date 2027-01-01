@@ -35,22 +35,15 @@ A Project David API key
 Create an SDK client with `Entity`:
 
 ```python
-import os
-
 from dotenv import load_dotenv
 from projectdavid import Entity
 
 load_dotenv()
 
-client = Entity(
-    base_url=os.getenv("BASE_URL"),
-    api_key=os.getenv("PROJECTDAVID_API_KEY"),
-)
+client = Entity()
 ```
 
-`PROJECTDAVID_API_KEY` authenticates the SDK client against the Project David platform.
-
-`BASE_URL` identifies the Project David API endpoint.
+`Entity` reads your Project David API key from `ENTITIES_API_KEY` and the address of the Project David API from `ENTITIES_BASE_URL`. Both can also be given to it: `Entity(base_url=..., api_key=...)`.
 
 A local platform deployment commonly exposes the API at:
 
@@ -72,10 +65,12 @@ client.threads
 client.messages
 client.runs
 client.files
-client.vector_stores
+client.vectors
 client.scratchpads
 client.tools
 client.synchronous_inference_stream
+client.provider_keys
+client.usage
 ```
 
 These clients provide Python methods over the corresponding platform resources.
@@ -85,17 +80,14 @@ These clients provide Python methods over the corresponding platform resources.
 ## Quick Start
 
 ```python
-import os
-
 from dotenv import load_dotenv
-from projectdavid import Entity
+from projectdavid import ContentEvent, Entity
 
 load_dotenv()
 
-client = Entity(
-    base_url=os.getenv("BASE_URL"),
-    api_key=os.getenv("PROJECTDAVID_API_KEY"),
-)
+client = Entity()
+
+MODEL = "projectdavid/ergo-1.0"
 
 # ------------------------------------------------------------------
 # Create an assistant
@@ -103,6 +95,7 @@ client = Entity(
 
 assistant = client.assistants.create_assistant(
     name="my_assistant",
+    model=MODEL,
     instructions="You are a helpful AI assistant.",
 )
 
@@ -139,27 +132,22 @@ run = client.runs.create_run(
 stream = client.synchronous_inference_stream
 
 stream.setup(
-    user_id=os.getenv("ENTITIES_USER_ID"),
     thread_id=thread.id,
     assistant_id=assistant.id,
     message_id=message.id,
     run_id=run.id,
-    api_key=os.getenv("PROVIDER_API_KEY"),
 )
 
 # ------------------------------------------------------------------
 # Stream the response
 # ------------------------------------------------------------------
 
-for chunk in stream.stream_chunks(
-    model="hyperbolic/deepseek-ai/DeepSeek-V3-0324",
-    timeout_per_chunk=15.0,
-):
-    content = chunk.get("content", "")
-
-    if content:
-        print(content, end="", flush=True)
+for event in stream.stream_events(model=MODEL):
+    if isinstance(event, ContentEvent):
+        print(event.content, end="", flush=True)
 ```
+
+`projectdavid/ergo-1.0` is a managed model: the operator of the platform serves it and charges your credit. A model on your own account at a provider needs the provider's key as well, see [Authentication](#authentication).
 
 See the [Quick Start guide](https://docs.projectdavid.co.uk/docs/sdk-quick-start) for the event-driven interface, tool calling, and additional usage examples.
 
@@ -169,36 +157,47 @@ See the [Quick Start guide](https://docs.projectdavid.co.uk/docs/sdk-quick-start
 
 Project David distinguishes between platform authentication and model-provider authentication.
 
-```text
-PROJECTDAVID_API_KEY
-    → authenticates the SDK against Project David
+Your Project David API key says who you are. The client sends it with every request, and it is no key of a model provider.
 
-PROVIDER_API_KEY
-    → authenticates inference against the configured model provider
-```
-
-For example:
+A provider key pays a model provider for the models that you use on your own account there. Managed models need none and refuse one. Register a provider key once; Project David stores it encrypted and never shows it again:
 
 ```python
-client = Entity(
-    api_key=os.getenv("PROJECTDAVID_API_KEY"),
+import os
+
+key = client.provider_keys.create(
+    provider="together-ai",
+    api_key=os.environ["TOGETHER_API_KEY"],
+    name="Together",
 )
 ```
 
-and separately:
+and name it by its id when you run a model of that provider:
 
 ```python
+OWN_MODEL = "together-ai/openai/gpt-oss-120b"
+
+message = client.messages.create_message(
+    thread_id=thread.id,
+    role="user",
+    content="And what is new in robotics?",
+    assistant_id=assistant.id,
+)
+run = client.runs.create_run(
+    assistant_id=assistant.id,
+    thread_id=thread.id,
+    model=OWN_MODEL,
+)
 stream.setup(
-    user_id=os.getenv("ENTITIES_USER_ID"),
     thread_id=thread.id,
     assistant_id=assistant.id,
     message_id=message.id,
     run_id=run.id,
-    api_key=os.getenv("PROVIDER_API_KEY"),
+    provider_key_id=key.id,
 )
+for event in stream.stream_events(model=OWN_MODEL):
+    if isinstance(event, ContentEvent):
+        print(event.content, end="", flush=True)
 ```
-
-These credentials serve different roles and should not be treated as interchangeable.
 
 ---
 
@@ -224,7 +223,7 @@ Assistants define model configuration, instructions, and available tools.
 ```python
 assistant = client.assistants.create_assistant(
     name="research_assistant",
-    model="gpt-oss-120b",
+    model="projectdavid/ergo-1.0",
     instructions="Research the requested topic and report your findings.",
 )
 ```
@@ -236,11 +235,11 @@ For example:
 ```python
 assistant = client.assistants.create_assistant(
     name="research_assistant",
-    model="gpt-oss-120b",
+    model="projectdavid/ergo-1.0",
     instructions="Research the requested topic and record useful findings.",
     tools=[
         {"type": "web_search"},
-        {"type": "scratch_pad"},
+        {"type": "scratchpad"},
     ],
 )
 ```
@@ -305,24 +304,21 @@ A stream is configured with:
 stream = client.synchronous_inference_stream
 
 stream.setup(
-    user_id=os.getenv("ENTITIES_USER_ID"),
     thread_id=thread.id,
     assistant_id=assistant.id,
     message_id=message.id,
     run_id=run.id,
-    api_key=os.getenv("PROVIDER_API_KEY"),
 )
 ```
 
-Chunk-based consumption:
+with `provider_key_id` besides where the model is on your own provider key. Chunk-based consumption:
 
 ```python
-for chunk in stream.stream_chunks(
-    model="hyperbolic/deepseek-ai/DeepSeek-V3-0324",
-    timeout_per_chunk=15.0,
-):
+for chunk in stream.stream_chunks(model=MODEL):
     print(chunk)
 ```
+
+A failed run ends its stream with a chunk of the type `error`, whose `code` says what failed where that is known.
 
 The event-driven interface exposes structured events for different parts of the inference lifecycle.
 
@@ -331,12 +327,12 @@ Depending on the run, these can include:
 ```text
 ContentEvent
 ReasoningEvent
-StatusEvent
-ResearchStatusEvent
-WebStatusEvent
-ScratchpadEvent
 ToolCallRequestEvent
-GeneratedFileEvent
+WebStatusEvent
+ResearchStatusEvent
+ScratchpadEvent
+CodeExecutionOutputEvent
+CodeExecutionGeneratedFileEvent
 ```
 
 See the [Stream Contract](https://docs.projectdavid.co.uk/docs/sdk-stream-contract) for the current wire and SDK event definitions.
@@ -347,23 +343,22 @@ See the [Stream Contract](https://docs.projectdavid.co.uk/docs/sdk-stream-contra
 
 Project David includes runtime-managed tools that can be attached to assistants.
 
-Examples include:
+They are:
 
 ```text
-web_search
-scratch_pad
 code_interpreter
 computer
 file_search
-deep_research
+web_search
+scratchpad
 ```
 
-A tool can be declared using its placeholder definition:
+A tool is declared using its placeholder definition:
 
 ```python
 assistant = client.assistants.create_assistant(
     name="tool_assistant",
-    model="gpt-oss-120b",
+    model="projectdavid/ergo-1.0",
     instructions="Use the available tools when required.",
     tools=[
         {"type": "code_interpreter"},
@@ -392,6 +387,27 @@ Project David supports MCP-backed tools through the SDK and orchestration runtim
 MCP tools are discovered and executed through the platform tool infrastructure while preserving the normal Project David run and streaming model.
 
 See the SDK MCP documentation for the current registration and execution interfaces.
+
+Some MCP servers act for a person, such as Google's for Gmail, Drive and Calendar. The person signs in, in a browser:
+
+```python
+server = client.mcp.create_server(name="Gmail", url="https://gmailmcp.googleapis.com/mcp/v1self")
+start = client.mcp.start_sign_in(
+    server,
+    redirect_uri="https://app.example/back",
+    scopes=["https://www.googleapis.com/auth/gmail.readonly"],
+)
+print(start.authorization_url)  # open it in the person's browser
+```
+
+The browser then comes to your `redirect_uri` with `code`, `state` and `iss` in its address:
+
+```python
+signed_in = client.mcp.complete_sign_in(code=code, state=state, iss=iss)
+```
+
+From then on the person's agents use the server with that sign-in, and Core renews it. `client.mcp.retrieve_sign_in(server)`
+says whether it still holds, and `client.mcp.sign_out(server)` ends it.
 
 ---
 
@@ -428,7 +444,7 @@ clear_entries
 clear_scratchpad
 ```
 
-Scratchpads are also exposed to assistants through the `scratch_pad` platform tool.
+Scratchpads are also exposed to assistants through the `scratchpad` platform tool.
 
 The model-facing runtime operations are:
 
@@ -444,7 +460,7 @@ These two interfaces serve different purposes:
 ScratchpadsClient
     → application-facing resource API
 
-scratch_pad platform tool
+scratchpad platform tool
     → model-facing runtime API
 ```
 
@@ -452,7 +468,7 @@ scratch_pad platform tool
 
 ## Deep Research
 
-Deep Research uses Project David's delegated-worker orchestration.
+Deep Research uses Project David's delegated-worker orchestration. It is a setting of the assistant and not a platform tool: create the assistant with `deep_research=True`.
 
 A supervisor can delegate research tasks to ephemeral workers, while shared Scratchpad state provides coordination between the supervisor and workers.
 
@@ -511,7 +527,7 @@ Attach it to an assistant with:
 ```python
 assistant = client.assistants.create_assistant(
     name="analysis_assistant",
-    model="gpt-oss-120b",
+    model="projectdavid/ergo-1.0",
     instructions="Use Python when useful.",
     tools=[
         {"type": "code_interpreter"},
@@ -586,24 +602,24 @@ See the [Vector Store documentation](https://docs.projectdavid.co.uk/docs/11_sdk
 
 ## Inference Providers
 
-Project David separates orchestration from provider-specific inference.
+Project David separates orchestration from provider-specific inference. The first part of a model's name says who serves it:
 
-The provider and model used by a run are supplied through the inference configuration.
+| Model | Served by | Key |
+|---|---|---|
+| `projectdavid/…` | the operator of the platform, who charges your credit | none |
+| `together-ai/…`, `hyperbolic/…`, `deepseek-ai/…` | the provider, who charges you | `provider_key_id` |
+| `ollama/…`, `vllm/…` | the platform's own servers | none |
 
-For example:
+A run takes its model from the assistant, or from `create_run(model=...)`. Give the same name to `stream_events` or `stream_chunks`.
+
+What you used is under `client.usage`:
 
 ```python
-for event in stream.stream_events(
-    model="hyperbolic/deepseek-ai/DeepSeek-V3-0324",
-):
-    print(event)
+for group in client.usage.summary(group_by="model").groups:
+    print(group.key, group.input_tokens, group.output_tokens)
 ```
 
-Supported provider integrations depend on the Project David runtime configuration.
-
-The current provider documentation is maintained here:
-
-[Supported inference providers](https://github.com/project-david-ai/projectdavid_docs/blob/master/src/pages/providers/providers.md)
+The reference is [Inference: which model, whose key, who pays](https://github.com/project-david-ai/projectdavid-monorepo/blob/main/apps/core/docs/inference.md): the managed models and their limits, images, effort, what a call costs, failures and what to do about them, and the routes for programs that speak OpenAI's or Anthropic's API.
 
 ---
 
@@ -611,18 +627,14 @@ The current provider documentation is maintained here:
 
 | Variable | Description |
 |---|---|
-| `PROJECTDAVID_API_KEY` | Project David API credential used by the SDK |
-| `ENTITIES_USER_ID` | Project David user identifier used by inference setup |
-| `BASE_URL` | Project David API base URL |
-| `PROVIDER_API_KEY` | Credential for the configured inference provider |
+| `ENTITIES_API_KEY` | your Project David API key |
+| `ENTITIES_BASE_URL` | the address of the Project David API; `http://localhost:80/` where it is not set |
 
 Example:
 
 ```env
-PROJECTDAVID_API_KEY=<project_david_api_key>
-ENTITIES_USER_ID=<user_id>
-BASE_URL=http://localhost:80
-PROVIDER_API_KEY=<provider_api_key>
+ENTITIES_API_KEY=<project_david_api_key>
+ENTITIES_BASE_URL=http://localhost:80
 ```
 
 ---

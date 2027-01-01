@@ -75,6 +75,8 @@ def bootstrap_playground_assistant(
     return AssistantService().bootstrap_playground_assistant(
         user_id=auth_key.user_id,
         model=request.model,
+        # An image that is built by hand can hold a projectdavid_common that knows one kind.
+        kind=getattr(request, "kind", "chat"),
     )
 
 

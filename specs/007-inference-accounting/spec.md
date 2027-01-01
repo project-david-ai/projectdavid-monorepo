@@ -31,14 +31,15 @@ Messages API, as a third dialect under a prefix and a switch of its own (INV-INF
 managed models' hosts: why they matter, which models have one and what a request must look like to be
 served from it are in [contracts/prompt-caching.md](contracts/prompt-caching.md), and INV-INF-18 keeps
 the owners apart who share such a cache and counts what it served and stored. Since 2026-12-26 a
-managed call is held to buy nothing that its hold does not cover (INV-INF-26), and since 2026-12-30 the
-operator can replace the keys that protect stored secrets without losing one (INV-INF-31). Its rules
-are the invariants `INV-INF-01` to `INV-INF-31` and the process invariants `PI-03`,
+managed call is held to buy nothing that its hold does not cover (INV-INF-26), since 2026-12-30 the
+operator can replace the keys that protect stored secrets without losing one (INV-INF-31), and since 2027-01-01
+the documents that tell how to run inference are held to what Core does (INV-INF-32). Its rules
+are the invariants `INV-INF-01` to `INV-INF-32` and the process invariants `PI-03`,
 `PI-04` and `PI-09` in [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py`,
 `tests/invariants/test_openai_compat.py`, `tests/invariants/test_managed_bridge_policy.py`,
-`tests/invariants/test_prompt_cache.py`, `tests/invariants/test_provider_clients.py` and
-`tests/invariants/test_managed_hold.py`.
+`tests/invariants/test_prompt_cache.py`, `tests/invariants/test_provider_clients.py`,
+`tests/invariants/test_managed_hold.py` and `tests/invariants/test_inference_docs.py`.
 
 The code was read again on 2026-12-26 (`dev` at `e0e16e4`), with what has been added since the baseline:
 the managed model families and their public names, images, reasoning effort, the owner's own provider
@@ -488,12 +489,13 @@ that it is not met, the task it names closes the difference.
   and is given the request's `api_key`. A key id that is not the caller's active key of that provider
   MUST be answered with one 404 (`Provider key unavailable`), missing key configuration with 503. A
   provider's model MUST never be called with a credential of the operator, and the platform bills none
-  of these calls. Calls to Hyperbolic and Together AI are recorded as usage attempts only while
-  `INFERENCE_USAGE_PERSISTENCE=1` (otherwise one log line), calls to DeepSeek not at all, and the
-  stateless mode does not serve DeepSeek. Proofs: `apps/core/tests/unit/test_hyperbolic_byok_resolution.py`,
+  of these calls. Calls to Hyperbolic, Together AI and DeepSeek are recorded as usage attempts only while
+  `INFERENCE_USAGE_PERSISTENCE=1` (otherwise one log line). Proofs:
+  `apps/core/tests/unit/test_hyperbolic_byok_resolution.py`,
   `test_provider_key_routing_contract.py`; PI-09, INV-INF-21.
 - **FR-025** (reasoning effort): Of the managed models only Kimi K3.1 and K3 take a caller's effort,
-  one of `none`, `low`, `medium`, `high`, `xhigh` and `max`, by default `low`. On the Run route the
+  one of `none`, `low`, `medium`, `high`, `xhigh` and `max`, by default `low`. The models of DeepSeek's own
+  API take `none`, `low`, `high` and `max`, and think as DeepSeek has them where nobody named one. On the Run route the
   first of the request's, the Run's and the Assistant's effort MUST be sent (the Run's no longer once
   the Run has handed over to another Assistant), an effort asked for a model that takes none MUST be
   refused (422; creating or updating a Run or an Assistant refuses it too), and an Assistant's stored
@@ -598,6 +600,13 @@ that it is not met, the task it names closes the difference.
   retired key. A setting that holds no valid key MUST stop every use before a row is touched. No output and
   no log MAY hold a key, a secret or a fingerprint. The order of the steps, with the way back, is in
   `apps/core/SECURITY.md`. Invariant: INV-INF-31.
+- **FR-038** (the documents say what Core does, 2027-01-01): One page, [inference.md](../../apps/core/docs/inference.md),
+  MUST tell a caller and an operator how inference runs: which model is whose, which key a call takes, what each
+  model can do, what the stream says, how a managed call is held for and charged, how a call fails and what to do
+  then, and the settings. Each contract MUST have one place, which the page names and does not repeat. Every example
+  of the page, of the guide to DeepSeek and of the READMEs of the SDK, the platform package and Core MUST run as it
+  stands. The page's tables MUST be the code's, and no shipped document MAY name a model, a tool or an event that
+  does not exist. Invariant: INV-INF-32.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -617,9 +626,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 34 invariants of this context (31 aggregate, 3 process) are proved by at least one test
-  (136 test functions, some of them on a MySQL server); checked by `test_registry.py`.
-- **SC-002**: All 256 required accounting mutants are killed; checked by
+- **SC-001**: All 35 invariants of this context (32 aggregate, 3 process) are proved by at least one test
+  (150 test functions, some of them on a MySQL server); checked by `test_registry.py`.
+- **SC-002**: All 268 required accounting mutants are killed; checked by
   `python mutation/run_kill_list.py --context accounting`, and with `--mysql`
   for M-INF-13 and M-INF02-04.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is

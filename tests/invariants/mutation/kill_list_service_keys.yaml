@@ -1,0 +1,107 @@
+# Required mutants of the end of a Portal's protected key (see run_kill_list.py; part of one list with
+# kill_list.yaml).
+mutants:
+  - id: M-IAM-115
+    invariant: INV-IAM-03
+    file: apps/core/src/api/entities_api/routers/admin_router.py
+    edits:
+      - find: "    if not ApiKeyService(db).revoke_key(target_user_id, key_prefix, protected=True):\n        raise HTTPException(404, \"Key not found.\")\n"
+        replace: "    ApiKeyService(db).protect_existing_key(target_user_id, key_prefix)\n"
+    tests:
+      - test_iam.py::test_an_administrator_ends_a_protected_key_for_good_and_no_other_key
+    rationale: "The route says that the key has ended, and it goes on working."
+  - id: M-IAM-116
+    invariant: INV-IAM-03
+    file: apps/core/src/api/entities_api/routers/admin_router.py
+    edits:
+      - find: "target_user_id, key_prefix, protected=True)"
+        replace: "target_user_id, key_prefix, protected=False)"
+    tests:
+      - test_iam.py::test_an_administrator_ends_a_protected_key_for_good_and_no_other_key
+    rationale: "The route ends a key of the account's owner in its place."
+  - id: M-IAM-117
+    invariant: INV-IAM-03
+    file: apps/core/src/api/entities_api/routers/admin_router.py
+    edits:
+      - find: "    db: Session = Depends(get_db, scope=\"function\"),\n    admin: str = Depends(_administrator),\n):\n    \"\"\"End a protected"
+        replace: "    db: Session = Depends(get_db, scope=\"function\"),\n    admin: str = \"anybody\",\n):\n    \"\"\"End a protected"
+    tests:
+      - test_iam.py::test_an_administrator_ends_a_protected_key_for_good_and_no_other_key
+    rationale: "Anybody ends the key with which a Portal works for an account."
+  - id: M-IAM-118
+    invariant: INV-IAM-03
+    file: apps/core/src/api/entities_api/routers/admin_router.py
+    edits:
+      - find: "        raise HTTPException(404, \"Key not found.\")\n    logger.info(\"Admin %s ended"
+        replace: "        pass\n    logger.info(\"Admin %s ended"
+    tests:
+      - test_iam.py::test_an_administrator_ends_a_protected_key_for_good_and_no_other_key
+    rationale: "A Portal is told that a key has ended which Core never found."
+  - id: M-IAM-119
+    invariant: INV-IAM-03
+    file: apps/core/src/api/entities_api/routers/admin_router.py
+    edits:
+      - find: "            ApiKeyModel.is_active.is_(True),\n            ApiKeyModel.prefix != key_prefix,\n"
+        replace: "            ApiKeyModel.prefix != key_prefix,\n"
+    tests:
+      - test_iam.py::test_an_administrator_ends_a_protected_key_for_good_and_no_other_key
+    rationale: "A replaced key counts as a second one, and its Portal stops at the account for good."
+  - id: M-IAM-120
+    invariant: INV-IAM-03
+    file: apps/core/src/api/entities_api/services/api_key_service.py
+    edits:
+      - find: "            api_key.is_active = False\n            if not expired:\n"
+        replace: "            api_key.is_active = False\n            api_key.is_protected = False\n            if not expired:\n"
+    tests:
+      - test_iam.py::test_an_administrator_ends_a_protected_key_for_good_and_no_other_key
+    rationale: "The key that a Portal held turns up among the keys of the account's owner."
+
+  - id: M-IAM-121
+    invariant: INV-IAM-03
+    file: apps/core/src/api/entities_api/routers/admin_router.py
+    edits:
+      - find: "        select(ApiKeyModel.prefix)\n        .where(\n            ApiKeyModel.user_id == target_user_id,\n            ApiKeyModel.is_protected.is_(True),\n            ApiKeyModel.is_active.is_(True),\n"
+        replace: "        select(ApiKeyModel.prefix)\n        .where(\n            ApiKeyModel.user_id == target_user_id,\n            ApiKeyModel.is_active.is_(True),\n"
+    tests:
+      - test_iam.py::test_an_administrator_alone_learns_which_protected_keys_of_an_account_work
+    rationale: "The keys that the account's owner made stand among the Portal's, which then ends them too."
+
+  - id: M-IAM-122
+    invariant: INV-IAM-03
+    file: apps/core/src/api/entities_api/routers/admin_router.py
+    edits:
+      - find: "        select(ApiKeyModel.prefix)\n        .where(\n            ApiKeyModel.user_id == target_user_id,\n            ApiKeyModel.is_protected.is_(True),\n            ApiKeyModel.is_active.is_(True),\n"
+        replace: "        select(ApiKeyModel.prefix)\n        .where(\n            ApiKeyModel.user_id == target_user_id,\n            ApiKeyModel.is_protected.is_(True),\n"
+    tests:
+      - test_iam.py::test_an_administrator_alone_learns_which_protected_keys_of_an_account_work
+    rationale: "A protected key that was ended long ago is named as one that works."
+
+  - id: M-IAM-123
+    invariant: INV-IAM-03
+    file: apps/core/src/api/entities_api/routers/admin_router.py
+    edits:
+      - find: "        select(ApiKeyModel.prefix)\n        .where(\n            ApiKeyModel.user_id == target_user_id,\n            ApiKeyModel.is_protected.is_(True),\n            ApiKeyModel.is_active.is_(True),\n"
+        replace: "        select(ApiKeyModel.prefix)\n        .where(\n            ApiKeyModel.is_protected.is_(True),\n            ApiKeyModel.is_active.is_(True),\n"
+    tests:
+      - test_iam.py::test_an_administrator_alone_learns_which_protected_keys_of_an_account_work
+    rationale: "The protected keys of every account are named for one."
+
+  - id: M-IAM-124
+    invariant: INV-IAM-03
+    file: apps/core/src/api/entities_api/routers/admin_router.py
+    edits:
+      - find: "def list_service_keys(\n    target_user_id: str,\n    db: Session = Depends(get_db, scope=\"function\"),\n    _admin: str = Depends(_administrator),\n"
+        replace: "def list_service_keys(\n    target_user_id: str,\n    db: Session = Depends(get_db, scope=\"function\"),\n    _admin=Depends(get_api_key),\n"
+    tests:
+      - test_iam.py::test_an_administrator_alone_learns_which_protected_keys_of_an_account_work
+    rationale: "Every user can ask for the names of every account's protected keys."
+
+  - id: M-IAM-125
+    invariant: INV-IAM-03
+    file: apps/core/src/api/entities_api/routers/admin_router.py
+    edits:
+      - find: "            or_(\n                ApiKeyModel.expires_at.is_(None),\n                ApiKeyModel.expires_at > datetime.utcnow(),\n            ),\n"
+        replace: ""
+    tests:
+      - test_iam.py::test_an_administrator_alone_learns_which_protected_keys_of_an_account_work
+    rationale: "A protected key that expired is named as one that works."

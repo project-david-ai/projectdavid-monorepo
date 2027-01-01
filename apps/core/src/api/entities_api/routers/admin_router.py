@@ -10,7 +10,7 @@ from projectdavid_common.schemas.api_key_schemas import (
     ApiKeyDetails,
 )
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from src.api.entities_api.dependencies import get_api_key, get_db
@@ -22,7 +22,10 @@ from src.api.entities_api.services.admin_provisioning_service import (
     AdminProvisioningService,
 )
 from src.api.entities_api.services.api_key_service import ApiKeyService
-from src.api.entities_api.services.assistants_service import playground_assistant_id
+from src.api.entities_api.services.assistants_service import (
+    playground_assistant_id,
+    playground_assistant_ids,
+)
 from src.api.entities_api.services.erasure_state import erasure_state
 
 admin_router = APIRouter(
@@ -252,6 +255,8 @@ def inspect_protected_resources(
         .where(
             ApiKeyModel.user_id == target_user_id,
             ApiKeyModel.is_protected.is_(True),
+            # One that was ended stays hidden and opens nothing: a replaced key is no second one.
+            ApiKeyModel.is_active.is_(True),
             ApiKeyModel.prefix != key_prefix,
         )
     )
@@ -279,7 +284,7 @@ def inspect_protected_resources(
         .where(
             Assistant.owner_id == target_user_id,
             Assistant.is_protected.is_(True),
-            Assistant.id != assistant_id,
+            Assistant.id.not_in(playground_assistant_ids(target_user_id)),
         )
     )
 
@@ -302,6 +307,59 @@ def _administrator(
     if requester is None or not requester.is_admin:
         raise HTTPException(403, "Admin privileges required.")
     return requester.id
+
+
+class ServiceKeys(BaseModel):
+    user_id: str
+    keys: list[str]
+
+
+@admin_router.get("/users/{target_user_id}/keys/protection", response_model=ServiceKeys)
+def list_service_keys(
+    target_user_id: str,
+    db: Session = Depends(get_db, scope="function"),
+    _admin: str = Depends(_administrator),
+):
+    """Which protected credentials of an account work, by their prefixes.
+
+    A Portal that was restored from a backup knows nothing of one that it made after it, and can
+    end only what it can name.
+    """
+    keys = db.scalars(
+        select(ApiKeyModel.prefix)
+        .where(
+            ApiKeyModel.user_id == target_user_id,
+            ApiKeyModel.is_protected.is_(True),
+            ApiKeyModel.is_active.is_(True),
+            or_(
+                ApiKeyModel.expires_at.is_(None),
+                ApiKeyModel.expires_at > datetime.utcnow(),
+            ),
+        )
+        .order_by(ApiKeyModel.id)
+    )
+    return ServiceKeys(user_id=target_user_id, keys=list(keys))
+
+
+@admin_router.delete(
+    "/users/{target_user_id}/keys/{key_prefix}/protection",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def end_service_key(
+    target_user_id: str,
+    key_prefix: str,
+    db: Session = Depends(get_db, scope="function"),
+    admin: str = Depends(_administrator),
+):
+    """End a protected service credential for good, as the Portal that holds it replaces it.
+
+    Repeatable. It never becomes an ordinary key: its owner sees nothing of it, and it opens
+    nothing any more.
+    """
+    if not ApiKeyService(db).revoke_key(target_user_id, key_prefix, protected=True):
+        raise HTTPException(404, "Key not found.")
+    logger.info("Admin %s ended the service key of user %s", admin, target_user_id)
+    return Response(status_code=204)
 
 
 class AccountAccess(BaseModel):

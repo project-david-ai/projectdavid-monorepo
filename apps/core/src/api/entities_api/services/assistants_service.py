@@ -12,8 +12,10 @@ from projectdavid import Entity
 from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_orm.projectdavid_orm.models import AssistantMcpTool
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, not_, null, or_, select
+from sqlalchemy import Boolean, and_, func, not_, null, or_, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.sql.functions import FunctionElement
 
 from src.api.entities_api.clients.bedrock_models import (
     resolve_managed_model_id,
@@ -111,14 +113,33 @@ def _taken(assistant_id: str) -> HTTPException:
 
 PLAYGROUND_ASSISTANT_PREFIX = "asst_playground_"
 
+#: A user has at most one protected assistant of each kind: the one that the Playground's chat
+#: uses, and the one that its coding tasks use.
+PLAYGROUND_CHAT = "chat"
+PLAYGROUND_CODING = "coding"
+PLAYGROUND_KINDS = (PLAYGROUND_CHAT, PLAYGROUND_CODING)
 
-def playground_assistant_id(user_id: str) -> str:
-    digest = hashlib.sha256(user_id.encode("utf-8")).hexdigest()[:48]
+
+def playground_assistant_id(user_id: str, kind: str = PLAYGROUND_CHAT) -> str:
+    """The derived id of a user's protected assistant. The chat's is the one that it had
+    before there was a second kind."""
+    source = user_id if kind == PLAYGROUND_CHAT else f"{kind}\n{user_id}"
+    digest = hashlib.sha256(source.encode("utf-8")).hexdigest()[:48]
     return f"{PLAYGROUND_ASSISTANT_PREFIX}{digest}"
+
+
+def playground_assistant_ids(user_id: str) -> frozenset[str]:
+    """The ids that a user's protected assistants may have, and no others."""
+    return frozenset(
+        playground_assistant_id(user_id, kind) for kind in PLAYGROUND_KINDS
+    )
 
 
 class SummaryFilters(BaseModel):
     include_playground: bool = True
+    #: The protected assistant of the Playground's coding tasks is listed for who asks for it:
+    #: a client from before there was one expects the chat's alone.
+    include_playground_coding: bool = False
     limit: int = Field(default=50, ge=1, le=100)
     cursor: str | None = Field(
         default=None,
@@ -154,6 +175,8 @@ class AssistantSummary(BaseModel):
     deep_research: bool
     engineer: bool
     decision_telemetry: bool
+    #: Whether it has the coding tool: its tools themselves are not in a summary.
+    coding: bool
 
 
 class SummaryPage(BaseModel):
@@ -243,6 +266,32 @@ def research_inventory_exclusion():
     return not_(or_(marked, legacy_supervisor))
 
 
+class _HasCodingTool(FunctionElement):
+    """Whether a column of tools has the coding tool's entry.
+
+    The database is asked, so that a page of summaries reads no tool's schema."""
+
+    name = "has_coding_tool"
+    type = Boolean()
+    inherit_cache = True
+
+
+@compiles(_HasCodingTool)
+def _has_coding_tool(element, compiler, **kw):
+    tools = compiler.process(element.clauses, **kw)
+    return f"""COALESCE(JSON_CONTAINS({tools}, '{{"type": "coding"}}'), 0)"""
+
+
+# SQLite, which is used for tests only, has no JSON_CONTAINS.
+@compiles(_HasCodingTool, "sqlite")
+def _has_coding_tool_in_sqlite(element, compiler, **kw):
+    tools = compiler.process(element.clauses, **kw)
+    return (
+        f"EXISTS (SELECT 1 FROM json_each({tools}) AS tool WHERE "  # nosec B608
+        f"json_extract({tools}, '$[' || tool.key || '].type') = 'coding')"
+    )
+
+
 def summary_query(
     user_id: str,
     filters: SummaryFilters,
@@ -255,15 +304,27 @@ def summary_query(
     """
     a = Assistant.__table__
 
-    columns = [a.c[name] for name in AssistantSummary.model_fields]
+    computed = {"coding": _HasCodingTool(a.c.tool_configs).label("coding")}
+    columns = [
+        computed[name] if name in computed else a.c[name]
+        for name in AssistantSummary.model_fields
+    ]
     visibility = a.c.is_protected.is_(False)
-    if is_protected_key and filters.include_playground:
+    wanted = [
+        playground_assistant_id(user_id, kind)
+        for kind, asked in (
+            (PLAYGROUND_CHAT, filters.include_playground),
+            (PLAYGROUND_CODING, filters.include_playground_coding),
+        )
+        if asked
+    ]
+    if is_protected_key and wanted:
         visibility = or_(
             visibility,
             and_(
                 a.c.is_protected.is_(True),
                 a.c.owner_id == user_id,
-                a.c.id == playground_assistant_id(user_id),
+                a.c.id.in_(wanted),
             ),
         )
 
@@ -514,10 +575,12 @@ class AssistantService:
         self,
         user_id: str,
         model: str,
+        kind: str = PLAYGROUND_CHAT,
     ) -> validator.AssistantRead:
         """
         Create or retrieve the single protected Playground assistant
-        belonging to this Core user.
+        of this kind belonging to this Core user. It starts without
+        instructions and tools: its owner's protected key gives it them.
 
         The reserved deterministic ID and database primary key make
         concurrent bootstrap requests converge on one record.
@@ -532,7 +595,8 @@ class AssistantService:
             )
         refuse_unstorable(Assistant, {"model": model.strip()})
 
-        assistant_id = playground_assistant_id(user_id)
+        assistant_id = playground_assistant_id(user_id, kind)
+        coding = kind == PLAYGROUND_CODING
 
         with SessionLocal() as db:
             require_mutable_user(db, user_id)
@@ -545,8 +609,12 @@ class AssistantService:
                 id=assistant_id,
                 object="assistant",
                 created_at=int(time.time()),
-                name="Playground",
-                description="Internal Playground assistant",
+                name="Playground coding" if coding else "Playground",
+                description=(
+                    "Internal Playground assistant for coding tasks"
+                    if coding
+                    else "Internal Playground assistant"
+                ),
                 model=resolve_managed_model_id(model.strip()) or model.strip(),
                 instructions="",
                 tool_configs=[],
@@ -628,7 +696,7 @@ class AssistantService:
                 if (
                     not is_protected_key
                     or db_asst.owner_id != user_id
-                    or db_asst.id != playground_assistant_id(user_id)
+                    or db_asst.id not in playground_assistant_ids(user_id)
                 ):
                     raise HTTPException(404, "Assistant not found")
             else:
@@ -689,13 +757,13 @@ class AssistantService:
                 raise HTTPException(404, "Assistant not found")
 
             # The user's protected service key may configure their protected
-            # Playground assistant. Ordinary API keys cannot access it.
+            # Playground assistants. Ordinary API keys cannot access them.
             # Deletion remains blocked independently by _assert_owner.
             if db_asst.is_protected:
                 if (
                     not is_protected_key
                     or db_asst.owner_id != user_id
-                    or db_asst.id != playground_assistant_id(user_id)
+                    or db_asst.id not in playground_assistant_ids(user_id)
                 ):
                     raise HTTPException(404, "Assistant not found")
             else:

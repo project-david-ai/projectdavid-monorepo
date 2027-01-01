@@ -14,6 +14,7 @@ from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.harness import hooks as harness_hooks
 from src.api.entities_api.harness.errors import HarnessFenced
 from src.api.entities_api.models.models import Action, Assistant, Message, Run, Thread
+from src.api.entities_api.services import reply_reasoning
 from src.api.entities_api.services.assistant_access import assert_assistant_access
 from src.api.entities_api.services.erasure_state import fence_write
 from src.api.entities_api.services.storable_values import refuse_unstorable
@@ -338,6 +339,7 @@ class MessageService:
         *,
         user_id: Optional[str] = None,
         strict_images: bool = False,
+        with_reasoning: bool = False,
     ) -> List[Dict[str, Any]]:
         """
         Shared formatting loop used by all three paths:
@@ -354,6 +356,9 @@ class MessageService:
             → file_ids resolved to base64 Qwen content arrays
             → LLM PATH — called at LLM consumption time only
             → db and authoritative thread owner must be provided
+
+        with_reasoning: the engine's contexts get a reply's kept reasoning as a key of its
+        own, which a worker passes on only to the provider that wants it back.
         """
         from src.api.entities_api.services.generated_artifact_history import (
             is_artifact_recovery_message,
@@ -437,6 +442,14 @@ class MessageService:
             else:
                 # Plain text — no attachments or not needed
                 formatted_messages.append({"role": role, "content": db_message.content})
+
+        if with_reasoning:
+            for db_message, formatted in zip(messages, formatted_messages):
+                kept = reply_reasoning.reasoning_of(
+                    db_message.role, db_message.run_id, db_message.meta_data
+                )
+                if kept:
+                    formatted[reply_reasoning.KEY] = kept
 
         return formatted_messages
 
@@ -524,6 +537,7 @@ class MessageService:
                 messages,
                 hydrate_images=False,
                 include_attachments=True,  # ← preserve file_id refs for mixin
+                with_reasoning=True,
             )
 
     def get_formatted_messages_internal(
@@ -561,6 +575,7 @@ class MessageService:
                 db=db,
                 user_id=db_thread.owner_id,
                 strict_images=strict_images,
+                with_reasoning=True,
             )
 
     def get_identified_messages_internal(
@@ -646,6 +661,7 @@ class MessageService:
                 db=db,
                 user_id=db_thread.owner_id,
                 strict_images=strict_images,
+                with_reasoning=True,
             )
             return [
                 (
@@ -951,6 +967,7 @@ class MessageService:
         harness_epoch_id: Optional[str] = None,
         bind_generated_artifacts: bool = False,
         note: Optional[Dict[str, Any]] = None,
+        reasoning: Optional[str] = None,
         client: Optional[validator.MessageCreate] = None,
     ) -> Optional[validator.MessageRead]:
         """``client``: the body of a request over HTTP (with ``user_id``). Its metadata,
@@ -960,6 +977,9 @@ class MessageService:
         ``note``: what a coding Run's model wrote beside the calls that ``content`` holds, and
         which turn of the Run it was (INV-COD-35, INV-COD-38, ``coding_condensation.turn_note``);
         kept in the message's metadata, which only the engine can reach here.
+
+        ``reasoning``: what the reply's provider wants back with the thread; kept in the same
+        place (``reply_reasoning``).
 
         What the engine saves (no ``user_id``) is a reply that a model was paid for. After a fault
         of the database that passes it is written again, at most twice, under the same id, so that
@@ -972,8 +992,12 @@ class MessageService:
             raise ValueError(
                 "Generated artifact binding is internal assistant output only"
             )
-        if note and (not run_id or user_id is not None or role != "assistant"):
-            raise ValueError("A turn's note is internal assistant output only")
+        if (note or reasoning) and (
+            not run_id or user_id is not None or role != "assistant"
+        ):
+            raise ValueError(
+                "A turn's note and its reasoning are internal assistant output only"
+            )
         if client is not None and user_id is None:
             raise ValueError("A request's fields come with its caller")
         reply = {
@@ -998,6 +1022,7 @@ class MessageService:
                     harness_epoch_id=harness_epoch_id,
                     bind_generated_artifacts=bind_generated_artifacts,
                     note=note,
+                    reasoning=reasoning,
                     client=client,
                 )
             except DBAPIError as exc:
@@ -1024,6 +1049,7 @@ class MessageService:
         harness_epoch_id: Optional[str],
         bind_generated_artifacts: bool,
         note: Optional[Dict[str, Any]],
+        reasoning: Optional[str],
         client: Optional[validator.MessageCreate],
     ) -> Optional[validator.MessageRead]:
         """One try of ``save_assistant_message_chunk``. ``again``: another try follows a fault
@@ -1097,6 +1123,8 @@ class MessageService:
                 from src.api.entities_api.services.coding_condensation import NOTE_KEY
 
                 metadata = {**metadata, NOTE_KEY: note}
+            if reasoning:
+                metadata = {**metadata, reply_reasoning.KEY: reasoning}
             if client is not None:
                 metadata = {**(client.meta_data or {}), **metadata}
             db_message = Message(

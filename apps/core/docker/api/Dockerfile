@@ -70,18 +70,15 @@ deb http://security.debian.org/debian-security bookworm-security main contrib no
     rm -rf /var/lib/apt/lists/*
 
 
-# Install both requirement sets into one Python environment. The hashed lock
-# owns overlapping dependencies; pip resolves the remainder against those pins.
-# Never merge independently populated site-packages directories.
+# One environment, filled in one order, and checked: docker/siblings/image_packages.py.
 ARG TORCH_CHANNEL
+COPY docker/siblings /opt/projectdavid/siblings
 COPY api_reqs_hashed.txt api_unhashed_reqs.txt /tmp/api-dependencies/
-RUN python -c "from pathlib import Path; p = Path('/tmp/api-dependencies/api_reqs_hashed.txt'); p.with_name('constraints.txt').write_text(chr(10).join(line.rstrip().removesuffix(chr(92)).rstrip() for line in p.read_text().splitlines() if line and not line[0].isspace() and not line.startswith('#')) + chr(10))" && \
-    export PIP_EXTRA_INDEX_URL=https://download.pytorch.org/whl/${TORCH_CHANNEL} && \
-    python -m pip install --require-hashes --no-cache-dir --default-timeout=100 --retries 10 \
-        -r /tmp/api-dependencies/api_reqs_hashed.txt && \
-    python -m pip install --no-cache-dir --default-timeout=100 --retries 10 \
-        -c /tmp/api-dependencies/constraints.txt \
-        -r /tmp/api-dependencies/api_unhashed_reqs.txt opencv-python-headless
+RUN PIP_EXTRA_INDEX_URL=https://download.pytorch.org/whl/${TORCH_CHANNEL} \
+    PIP_NO_CACHE_DIR=1 PIP_DEFAULT_TIMEOUT=100 PIP_RETRIES=10 \
+    python /opt/projectdavid/siblings/image_packages.py install api \
+        --lock /tmp/api-dependencies/api_reqs_hashed.txt \
+        --open /tmp/api-dependencies/api_unhashed_reqs.txt
 
 # html2text and playwright are already installed by api_unhashed_reqs.txt.
 RUN playwright install --with-deps chromium
@@ -90,17 +87,14 @@ RUN playwright install --with-deps chromium
 COPY --from=rust_builder /build/delta_normalizer/target/wheels/ /tmp/rs_wheels/
 COPY --from=rust_builder /build/request_router/target/wheels/   /tmp/rs_wheels/
 COPY --from=rust_builder /build/fc_parser/target/wheels/        /tmp/rs_wheels/
-RUN python -m pip install --no-cache-dir -c /tmp/api-dependencies/constraints.txt /tmp/rs_wheels/*.whl && \
+RUN python -m pip install --no-cache-dir --no-deps /tmp/rs_wheels/*.whl && \
     rm -rf /tmp/rs_wheels /tmp/api-dependencies
 
-# Validate the installed distributions, not just the checked-out source.
-RUN python -m pip check && \
-    python -c "from importlib.metadata import version; from projectdavid_orm.projectdavid_orm import models; assert version('projectdavid-orm') == '1.29.0'; assert {'pd_native_bytes', 'pd_native_events', 'pd_raw_bytes', 'pd_raw_receipts', 'pd_inventory_pauses', 'pd_vector_erasure_cutoffs', 'pd_storage_billing_owners', 'pd_storage_billing_intents', 'coding_git_links', 'coding_workspace_repositories'} <= set(models.Base.metadata.tables); assert 'reasoning_effort' in models.Assistant.__table__.columns; assert 'reasoning_effort' in models.Run.__table__.columns" && \
+# The installed packages, not the checked-out source: ours at the versions of the list, one of each,
+# one package behind `import jwt`, and what the API starts with.
+RUN python /opt/projectdavid/siblings/image_packages.py check api && \
     python -c "import jwt; from importlib.metadata import packages_distributions; assert {name.lower() for name in packages_distributions().get('jwt', [])} == {'pyjwt'}; token = jwt.encode({'sub': 'build-smoke'}, 'build-only-test-key-not-a-secret-32', algorithm='HS256'); assert jwt.decode(token, 'build-only-test-key-not-a-secret-32', algorithms=['HS256'])['sub'] == 'build-smoke'" && \
-    python -c "from importlib.metadata import version; from fastapi import FastAPI; from fastapi.routing import APIRoute; from projectdavid_common.schemas.enums import ReasoningEffort; assert version('fastapi') == '0.162.4'; assert version('starlette') == '1.10.0'; assert version('projectdavid-common') == '0.86.0'; assert ReasoningEffort.high.value == 'high'; FastAPI()" && \
-    python -c "import boto3; from importlib.metadata import version; from packaging.version import Version; from projectdavid_services.storage import validate_storage_configuration; assert Version(version('projectdavid-services')) >= Version('1.6.0')" && \
-    python -c "from projectdavid_common.schemas.usage_schema import UsageAttempt; field = UsageAttempt.model_fields['cache_write_input_tokens']; assert field.default is None and not field.is_required(); assert UsageAttempt.model_construct().cache_write_input_tokens is None; assert UsageAttempt.model_construct(cache_write_input_tokens=0).model_dump(include={'cache_write_input_tokens'}) == {'cache_write_input_tokens': 0}" && \
-    python -c "from projectdavid_common.constants.ai_model_map import translate_model_id; models = ('global.amazon.ergo-1.0', 'openai.gpt-oss-120b-1:0', 'openai.gpt-oss-20b-1:0', 'global.moonshotai.kimi-k3.1', 'global.moonshotai.kimi-k3', 'qwen.qwen3-next-80b-a3b', 'qwen.qwen3-coder-next', 'qwen.qwen3-vl-235b-a22b'); assert all(translate_model_id('bedrock/' + model) == model for model in models)"
+    python -c "import boto3; from fastapi import FastAPI; from projectdavid_services.storage import validate_storage_configuration; FastAPI()"
 
 COPY src /app/src
 COPY docker/api/init_and_run_api.sh /app/init_and_run_api.sh

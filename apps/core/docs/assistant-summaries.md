@@ -3,11 +3,11 @@
 ## Contract
 
 `GET /v1/assistants/summaries` authenticates with the caller's Core API key. It selects
-active assistants whose `owner_id` is the caller, plus ownerless assistants associated
-with the caller. An association to a canonically owned assistant does not grant access.
-The legacy `GET /v1/assistants` retains its array of full `AssistantRead` records and
-uses the same ownerless fallback. `GET /v1/assistants/{assistant_id}` and the SDK detail
-method retain their existing contracts. The static summary route is registered first.
+active assistants whose `owner_id` is the caller, and no others: an association to
+somebody else's assistant does not grant access, and an assistant without an owner is in
+nobody's list. The legacy `GET /v1/assistants` retains its array of full `AssistantRead`
+records. `GET /v1/assistants/{assistant_id}` and the SDK detail method retain their
+existing contracts. The static summary route is registered first.
 
 | Query parameter | Meaning |
 | --- | --- |
@@ -17,6 +17,8 @@ method retain their existing contracts. The static summary route is registered f
 | `name_prefix` | Prefix of the name, up to 128 characters |
 | `model` | Full model identifier, up to 64 characters |
 | `mode` | `standard` or `autonomous`, based on `agent_mode` |
+| `include_playground` | The caller's own assistant of the Playground's chat too, default `true`; only for the owner's protected key |
+| `include_playground_coding` | The caller's own assistant of the Playground's coding tasks too, default `false`; only for the owner's protected key |
 
 Filters combine with AND. Name matching follows the database's name collation. The
 prefix starts at the first character, with no substring or fuzzy matching. `%`, `_`
@@ -24,11 +26,13 @@ and `/` in the supplied prefix are literal characters; only the implicit trailin
 wildcard is added. ID and model use database equality (no wildcard matching).
 Reuse the cursor with the same filters, and omit it to restart the collection.
 
-The response is `{items, next_cursor, has_more}`. Order is `created_at DESC, id DESC`,
-with a strict keyset boundary. One query returns at most `limit + 1` rows. Its two
-disjoint ownership branches each contribute at most that many candidates to the
-database's final merge. No total count or ORM relationship fetch occurs. The SQL
-projection excludes instructions, tool schemas, tool resources, and raw metadata.
+The response is `{items, next_cursor, has_more}`. An item has the assistant's `id`, `name`,
+`description`, `model` and `created_at`, the switches `agent_mode`, `web_access`,
+`deep_research`, `engineer` and `decision_telemetry`, and `coding`, which is true where the
+assistant has the coding tool. Order is `created_at DESC, id DESC`, with a strict keyset
+boundary. One query returns at most `limit + 1` rows. No total count or ORM relationship
+fetch occurs. The SQL projection excludes instructions, tool schemas, tool resources, and
+raw metadata; the database itself looks for the coding tool.
 Paging is not a historical snapshot; refresh to include newly created records.
 
 The portal exposes `GET /api/agents` and `GET /api/agents/{assistant_id}`. Both use the

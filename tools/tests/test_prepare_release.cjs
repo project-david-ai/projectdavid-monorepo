@@ -97,3 +97,17 @@ test('Python reconciliation bridge adds a Platform release on Core minor', t => 
   assert.ok(result.changes.get('packages/platform/pyproject.toml').includes('1.49.3'));
   assert.equal(fs.readFileSync(path.join(root, 'packages/platform/docker-compose.yml'), 'utf8'), compose);
 });
+
+test('Python propagation bridge leaves a plan alone in which no image contains a package', t => {
+  const root = fixture(t);
+  fs.mkdirSync(path.join(root, 'tools/ci'), {recursive: true});
+  const packages = Object.fromEntries(Object.keys(original).map(key => [key.split('/')[1],
+    {path: key, kind: 'app', dist: key.split('/')[1], internal: []}]));
+  fs.writeFileSync(path.join(root, 'tools/ci/packages.json'), JSON.stringify({packages}));
+  fs.writeFileSync(path.join(root, 'tools/ci/core_components.json'), JSON.stringify({components: {router: {}}}));
+  const prepared = collect(root, [candidate('packages/platform', '1.49.3')]);
+  const {propagateInternal} = require('../release/prepare_release.cjs');
+  assert.deepEqual(propagateInternal(root, prepared, '2026-12-10'), prepared);
+  prepared.releases[0].version = '1.50.0';
+  assert.throws(() => propagateInternal(root, prepared, '2026-12-10'), /does not agree with its manifest/);
+});

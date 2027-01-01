@@ -549,7 +549,6 @@ class SynchronousInferenceStream:
                 chunk = payload
 
         c_type = chunk.get("type")
-        run_id = chunk.get("run_id")
 
         # ── 2. Type dispatch ──────────────────────────────────────────────────
 

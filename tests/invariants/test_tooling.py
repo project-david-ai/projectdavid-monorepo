@@ -49,7 +49,6 @@ from src.api.entities_api.services.outbound_network_policy import (
     public_address,
     resolve_mcp_destination,
 )
-from src.api.entities_api.utilities.safe_errors import SafeError
 
 from invariant_support import http_status, outcome
 
@@ -177,19 +176,22 @@ def test_a_tool_list_that_cannot_be_used_is_the_servers_fault(
         yield _Server()
 
     monkeypatch.setattr(McpRegistrationService, "_remote_client_context", connected)
-    look_up = lambda: service.discover_tools(
-        server_id=registered.id, user_id=owner.id
-    )
-    attach = lambda: service._discover_all_tools(
-        url=registered.url,
-        timeout_seconds=1,
-        server_id=registered.id,
-        provider_namespace="tools",
-        reserved_provider_names=(),
-        owner_id=owner.id,
-        auth_type="none",
-        credential_id=None,
-    )
+
+    def look_up():
+        return service.discover_tools(server_id=registered.id, user_id=owner.id)
+
+    def attach():
+        return service._discover_all_tools(
+            url=registered.url,
+            timeout_seconds=1,
+            server_id=registered.id,
+            provider_namespace="tools",
+            reserved_provider_names=(),
+            owner_id=owner.id,
+            auth_type="none",
+            credential_id=None,
+        )
+
     for ask in (look_up, attach):
         with pytest.raises(HTTPException) as answered:
             asyncio.run(ask())
@@ -1665,6 +1667,7 @@ def _mcp_server(
     monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
     registration = {"url": "https://mcp.example/mcp", "timeout_seconds": 5.0}
     registration |= {"owner_id": "user_a", "auth_type": "none", "credential_id": None}
+    registration["server_id"] = "mcpreg_a"
     return SimpleNamespace(
         served=served,
         asked=asked,
@@ -1699,6 +1702,7 @@ def _call_tool(server):
 
 @pytest.mark.invariant("INV-TOL-11")
 @pytest.mark.parametrize("events", [False, True], ids=["json", "events"])
+@pytest.mark.usefixtures("engine")
 def test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so(
     dns, monkeypatch, events
 ):
@@ -1721,6 +1725,7 @@ def test_a_result_past_the_bound_is_not_read_and_the_model_is_told_so(
 
 
 @pytest.mark.invariant("INV-TOL-11")
+@pytest.mark.usefixtures("engine")
 def test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read(dns, monkeypatch):
     dns.table["mcp.example"] = ["93.184.215.14"]
     server = _mcp_server(monkeypatch, result="kept", encoding="gzip")
@@ -1729,6 +1734,7 @@ def test_a_server_that_compresses_what_it_was_asked_not_to_is_not_read(dns, monk
 
 
 @pytest.mark.invariant("INV-TOL-11")
+@pytest.mark.usefixtures("engine")
 def test_a_tool_list_is_bounded_page_by_page_and_as_a_whole(dns, monkeypatch):
     dns.table["mcp.example"] = ["93.184.215.14"]
     monkeypatch.setenv("MCP_MAX_RESPONSE_BYTES", "20000")
@@ -1745,7 +1751,6 @@ def test_a_tool_list_is_bounded_page_by_page_and_as_a_whole(dns, monkeypatch):
         return asyncio.run(
             server.service._discover_all_tools(
                 **server.registration,
-                server_id="mcpreg_a",
                 provider_namespace="srv",
                 reserved_provider_names=(),
             )
@@ -1803,6 +1808,7 @@ def _with_sessions(monkeypatch, server, meets):
     ],
     ids=["refuses", "hangs", "restarted"],
 )
+@pytest.mark.usefixtures("engine")
 def test_a_server_that_fails_fails_its_calls_and_not_the_next(dns, monkeypatch, way, told):
     """The client is the MCP SDK's own: it cancels the calls of a connection that broke."""
     from src.api.entities_api.orchestration.mcp_run_session_manager import (
@@ -1839,6 +1845,7 @@ def test_a_server_that_fails_fails_its_calls_and_not_the_next(dns, monkeypatch, 
 
 @pytest.mark.invariant("INV-TOL-07")
 @pytest.mark.parametrize("way", ["restarted", "cancelled", "looked up"])
+@pytest.mark.usefixtures("engine")
 def test_a_goodbye_that_nobody_answers_is_waited_for_a_moment(dns, monkeypatch, way):
     """Whoever leaves a connection waits for it. A cancelled Run did not end for minutes, nor did
     the look at a server's tools, and a call to a server that had been started again waited too."""
@@ -1903,6 +1910,7 @@ Owner = Annotated[str, Field(json_schema_extra={"x-mcp-header": "owner"})]
 
 
 @pytest.mark.invariant("INV-TOL-20")
+@pytest.mark.usefixtures("engine")
 def test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks(dns, monkeypatch):
     """The other side is the MCP SDK's own server, which refuses a call without them."""
     from mcp.server import MCPServer
@@ -1954,6 +1962,7 @@ def test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks(dns, monkey
 
 
 @pytest.mark.invariant("INV-TOL-20")
+@pytest.mark.usefixtures("engine")
 def test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call(dns, monkeypatch):
     dns.table["mcp.example"] = ["93.184.215.14"]
     server = _mcp_server(monkeypatch)
@@ -1963,6 +1972,7 @@ def test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call(dns,
 
 
 @pytest.mark.invariant("INV-TOL-20")
+@pytest.mark.usefixtures("engine")
 def test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway(dns, monkeypatch):
     """A server whose list never comes to the tool: it is one tenant's, and the process everybody's."""
     dns.table["mcp.example"] = ["93.184.215.14"]
@@ -2083,6 +2093,7 @@ def test_one_tenants_reads_cannot_hold_every_browser_session(monkeypatch):
 
 # ------------------------------------------------ a bound of the egress plane (INV-GWY-04)
 @pytest.mark.invariant("INV-GWY-04")
+@pytest.mark.usefixtures("engine")
 def test_a_bound_of_the_plane_reaches_the_model_in_one_text(dns, monkeypatch):
     """The plane refuses a tunnel over a bound: the model is told that, and not that the address
     is not permitted."""
@@ -2120,7 +2131,7 @@ def test_a_bound_of_the_plane_reaches_the_model_in_one_text(dns, monkeypatch):
             read = await reader.read("https://docs.example/page")
 
             registration = {"url": "https://mcp.example/mcp", "timeout_seconds": 5.0}
-            registration |= {"owner_id": "user_a", "auth_type": "none"}
+            registration |= {"owner_id": "user_a", "auth_type": "none", "server_id": "mcpreg_a"}
             executor = service.McpToolExecutor(
                 SimpleNamespace(
                     provider_name="remote_tool", remote_name="tool", server_id="mcpreg_a"
@@ -2153,9 +2164,10 @@ def test_a_bound_of_the_plane_reaches_the_model_in_one_text(dns, monkeypatch):
 def test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file(code_root):
     """An operator finds them without reading the source: a new one of the bridge fails this."""
     names = {"PROJECTDAVID_SEC_CONTACT", "SEARXNG_TIMEOUT", "MCP_AWS_PRINCIPAL_ARN"}
+    names.add("MCP_SIGN_IN_CLIENTS_FILE")
     for source in (code_root / "apps/core/src").rglob("*.py"):
         names |= set(re.findall(r'"(PLATFORM_TOOL_BILLING_[A-Z_]+)"', source.read_text()))
-    assert len(names) >= 6, names
+    assert len(names) >= 7, names
     checked = []
     for example in (
         "packages/platform/projectdavid_platform/.env.example",

@@ -156,10 +156,10 @@ class Run(BaseModel):
 
 # --------------------------------------------------------------------------- #
 #  Payload used by SDK / tests when creating runs
-#  user_id is optional - server overwrites it from auth context
+#  user_id, id and the times are optional - the server sets its own
 # --------------------------------------------------------------------------- #
 class RunCreate(BaseModel):
-    id: str
+    id: Optional[str] = None
     assistant_id: str
     user_id: Optional[str] = Field(
         default=None,
@@ -167,8 +167,8 @@ class RunCreate(BaseModel):
     )
     cancelled_at: Optional[int] = None
     completed_at: Optional[int] = None
-    created_at: int
-    expires_at: int
+    created_at: Optional[int] = None
+    expires_at: Optional[int] = None
     failed_at: Optional[int] = None
     incomplete_details: Optional[Dict[str, Any]] = None
     instructions: Optional[str] = None

@@ -140,6 +140,12 @@ with no value, in `.env`; where everything uses HTTPS, raise it in stages (see `
 that they make there. This is off until you name the AWS role or user that the API runs with in
 `MCP_AWS_PRINCIPAL_ARN` (see `.env.example`, and section 30 of Core's `MCP.md` for what a user does).
 
+**Signing in to MCP servers.** Users can sign in, in their browser, to MCP servers that act for a person. Nothing is
+needed for services that register a client by themselves. Google's servers for Gmail, Drive and Calendar need a client
+that you make at Google: name its file in `MCP_SIGN_IN_CLIENTS_FILE` (see `.env.example`, and Core's
+`docs/mcp-sign-in-clients.md`, which also says what Google asks of you before everybody can use it). Looking up the
+tools of a server that wants a sign-in now answers 409 with a code, where it answered 502.
+
 **Log.** Every line of the API's log now has its time, its level and the name of the part that wrote
 it. `LOG_LEVEL` in `.env` takes `INFO`, `WARNING`, `ERROR` or `CRITICAL`; it changed nothing before. A
 lower level counts as `INFO`, since below it libraries write the requests and answers that they carry.

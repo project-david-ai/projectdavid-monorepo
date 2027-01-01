@@ -80,8 +80,8 @@ link, and a live session whose GitPolicy changed closes with `git_changed` (git-
 
 The model is the one the request that drives the Run names, as for every Run: a managed model, a
 provider's model with the owner's own key, or a self-hosted deployment's own model (research D36).
-A request that drives a coding Run with a chat-only route (today the direct DeepSeek Flash route,
-research E32) is refused with the fixed text `The coding tool needs a model that can call tools.`
+A coding Run on a model that cannot call tools (today a deployment's own model whose family has no form for
+them) fails with the fixed text `The coding tool needs a model that can call tools.` before the model is asked
 (INV-COD-01).
 
 ## 2. What the model is offered
@@ -337,8 +337,8 @@ model's own word: an owner who decides about a call decides about what the call 
   most five host names and the reason, for example
   `[network: 2 requests refused: example.org (not on the allow-list)]` (`and others` when there were
   more), so that the model does not retry blindly. The reasons are `not on the allow-list`,
-  `destination not permitted`, `not a download`, `credential refused`, `request not allowed`, `too
-  many requests` and `network budget spent`. A session whose Run asks for network but that has
+  `destination not permitted`, `not a download`, `credential refused`, `request not allowed`, `asked
+  for more than it holds`, `too many requests` and `network budget spent`. A session whose Run asks for network but that has
   none, because the deployment has no proxy or the proxy did not open its socket, says
   `[network: not available]` after each `terminal` result. The hosts named reach the client in the
   `coding_result` frame's `refused_hosts`.
@@ -426,8 +426,9 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   the finish reason whatever the worker: from the managed transport's own path, or from the last
   frame of the stream normaliser that a worker passes on (research E52). A stream that requires
   native tool calls hands a coding Run's cut-off reply to the engine, with each call's arguments
-  only when they are a complete JSON object, and still refuses the cut-off reply of every other
-  Run (research E42 and D74, tasks T055). The reply is one of no use (next rule but one): when it is the
+  only when they are a complete JSON object, and still refuses every other Run's reply that was cut
+  off in a call (research E42 and D74, tasks T055; one cut off in its words ends with them,
+  INV-RUN-17). The reply of a coding Run is one of no use (next rule but one): when it is the
   second in a row its calls get the same text, and the Run fails with the words that the next rule names.
 - **A reply that was cut off before it called a tool (INV-COD-39, tasks T116, research D104).** A reply
   without a tool call ends the task, so one that the completion budget cut off, in its words or in its
@@ -447,7 +448,7 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   left nothing open is a whole one, because some servers name none. Every other Run ends with a cut-off
   reply, as before.
 - **A call that cannot be read (INV-COD-39, tasks T150 and T156, research D126 and D127).** A tool call whose JSON is broken, one
-  that the reply never closed and one with which the reply ends in a form that Core does not read is no reply
+  that the reply never closed and one with which the reply ends where Core reads no call is no reply
   in words alone, so it must not end the task, and the model must not take the call for done. Such a reply is
   treated as one that was cut off before it called a tool: nothing of it is stored, none of its other calls is
   run, and the model is asked again at once and told, in the second message of section 5, how to write the
@@ -455,8 +456,9 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   the last step, the Run fails with the words and the reason code of a reply that did not arrive whole (below). The reader of the
   stream counts the calls that a reply began, each once, however often it came, and names their number in its
   last frame (`provider_finish`, `calls`); the engine compares it with the calls that the worker found. The
-  forms that Core knows and does not read are those of Kimi, DeepSeek, GPT-OSS, Llama, Mistral and Qwen Coder
-  models, and a bare JSON object with `name` and `arguments`; each counts only where the reply ends with it. A
+  calls that models write in the form of their own family are read like any other since 2027-01-01 (INV-RUN-25,
+  [005](../../005-run-execution/spec.md) FR-031). What is left are such a form in a block of code, and a bare JSON object
+  with `name` and `arguments` behind words; each counts only where the reply ends with it. A
   reply that names the tags of a call, or shows one and goes on, is a whole one. The streams that take calls as
   data alone (the managed models, the default worker's native mode) refuse data that cannot be read themselves
   (`UnreadCall`), and what follows is the same: a whole reply, paid for, whose model is told. What such a model

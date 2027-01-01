@@ -113,7 +113,7 @@ mutants:
     invariant: INV-IAM-03
     file: apps/core/src/api/entities_api/services/api_key_service.py
     edits:
-      - find: "                ApiKey.is_protected.is_(False),\n            )\n            .first()\n        )\n\n        if not api_key or api_key.is_protected:\n            logger.warning("
+      - find: "                ApiKey.is_protected.is_(protected),\n            )\n            .first()\n        )\n\n        if not api_key or api_key.is_protected != protected:\n            logger.warning("
         replace: "            )\n            .first()\n        )\n\n        if not api_key:\n            logger.warning("
     tests: [test_iam.py::test_user_key_management_never_creates_lists_reveals_or_revokes_protected_keys]
     rationale: A user can revoke a protected service key.
@@ -1371,6 +1371,40 @@ mutants:
         replace: "                        await raw.aclose()\n"
     tests: ["test_run_execution.py::test_the_provider_stream_that_a_cancel_cuts_is_closed_once"]
     rationale: A stream that its collection closes skips the scope's turn and meets its close.
+  - id: M-RUN-52
+    invariant: INV-RUN-21
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                    if await self._was_cancelled(run_id):\n                        # No failure:"
+        replace: "                    if False:\n                        # No failure:"
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[default]"
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[servicenow]"
+    rationale: A person who stops a reply is told that it failed, on every worker that keeps its words.
+  - id: M-RUN-53
+    invariant: INV-RUN-21
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "                        if await self._was_cancelled(run_id):\n"
+        replace: "                        if False:\n"
+    tests: ["test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[bonsai]"]
+    rationale: The reply of a cancelled Run ends without a word of it, on the worker that says nothing itself.
+  - id: M-RUN-54
+    invariant: INV-RUN-21
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            run = await self._native_exec.retrieve_run(run_id)\n        except Exception:\n            return False\n"
+        replace: "            run = await self._native_exec.retrieve_run(run_id)\n        except Exception:\n            raise\n"
+    tests: ["test_error_text.py::test_a_failure_is_told_where_nobody_can_say_whether_its_run_was_cancelled"]
+    rationale: While the database is away, a reply that failed says another reason than its own.
+  - id: M-RUN-55
+    invariant: INV-RUN-21
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "        return run.status == StatusEnum.cancelled.value\n"
+        replace: "        return True\n"
+    tests: ["test_error_text.py::test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words"]
+    rationale: Every failure of a model call is told as a cancel that nobody asked for.
   - id: M-PI01-01
     invariant: PI-01
     file: apps/core/src/api/entities_api/services/runs_service.py
@@ -2403,8 +2437,8 @@ mutants:
     invariant: INV-INF-06
     file: apps/core/src/api/entities_api/services/credential_service.py
     edits:
-      - find: "                Credential.id == credential_id,\n                Credential.owner_id == user_id,\n            )\n            .first()"
-        replace: "                Credential.id == credential_id,\n            )\n            .first()"
+      - find: "            Credential.id == credential_id,\n            Credential.owner_id == user_id,\n        )\n        row = (query"
+        replace: "            Credential.id == credential_id,\n        )\n        row = (query"
     tests: [test_credentials.py::test_credentials_are_encrypted_at_rest_and_resolved_only_for_their_owner]
     rationale: Any user may resolve another user's credential.
 
@@ -2868,15 +2902,6 @@ mutants:
     tests: [test_error_text.py::test_a_failure_that_is_logged_is_not_returned]
     rationale: The helper every route uses no longer logs the failure it hides.
 
-  - id: M-ARC03-18
-    invariant: INV-ARC-03
-    file: apps/core/src/api/entities_api/orchestration/workers/deepseek/deepseek_chat_inference.py
-    edits:
-      - find: "            err = {\"type\": \"error\", \"content\": STREAM_FAILED}\n"
-        replace: "            err = {\"type\": \"error\", \"content\": f\"Stream error: {exc}\"}\n"
-    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
-    rationale: A worker streams the raw text of the provider error to the caller.
-
   - id: M-ARC03-19
     invariant: INV-ARC-03
     file: apps/core/src/api/entities_api/orchestration/mixins/scratchpad_mixin.py
@@ -2962,8 +2987,8 @@ mutants:
     invariant: INV-ARC-03
     file: apps/core/src/api/entities_api/routers/inference_router.py
     edits:
-      - find: "{\"type\": \"error\", \"run_id\": run_id, \"message\": STREAM_FAILED},"
-        replace: "{\"type\": \"error\", \"run_id\": run_id, \"message\": str(e)},"
+      - find: "words = {\"content\": STREAM_FAILED, \"message\": STREAM_FAILED}"
+        replace: "words = {\"content\": str(e), \"message\": str(e)}"
     tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
     rationale: The error frame of an inference stream carries the raw text of the failure.
 
@@ -6549,8 +6574,8 @@ mutants:
     invariant: INV-AUT-17
     file: apps/core/src/api/entities_api/services/mcp_registration_service.py
     edits:
-      - find: "                credential_id = registration.credential_id\n                service = self\n"
-        replace: "                credential_id = None\n                service = self\n"
+      - find: "                credential_id = registration.credential_id\n                server_id = registration.id\n"
+        replace: "                credential_id = None\n                server_id = registration.id\n"
     tests: [test_execution_authority_boundaries.py::test_a_share_lets_the_sharee_use_the_assistant_and_never_shows_its_credential]
     rationale: The executor of a shared Assistant is built without the registration's credential.
 

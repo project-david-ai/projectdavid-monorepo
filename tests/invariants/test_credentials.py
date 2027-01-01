@@ -363,7 +363,7 @@ def _provider_workers():
     """Every worker that calls a provider with a client of its own."""
     base = "src.api.entities_api.orchestration.workers"
     found = []
-    for provider in ("hyperbolic", "togeterai"):
+    for provider in ("deepseek", "hyperbolic", "togeterai"):
         package = importlib.import_module(f"{base}.{provider}")
         for module in pkgutil.iter_modules(package.__path__):
             loaded = importlib.import_module(f"{package.__name__}.{module.name}")
@@ -387,7 +387,7 @@ def test_a_provider_worker_calls_with_the_key_of_the_request_or_not_at_all(
     monkeypatch.setattr(client, "_ACTIVE_CLIENTS", {})
     for name in OPERATOR_KEYS:
         monkeypatch.setenv(name, "operator-key")
-    for name in ("TOGETHER_BASE_URL", "HYPERBOLIC_BASE_URL"):
+    for name in ("TOGETHER_BASE_URL", "HYPERBOLIC_BASE_URL", "DEEPSEEK_BASE_URL"):
         monkeypatch.setenv(name, "https://provider.example.invalid/v1")
     workers = _provider_workers()
     assert len(workers) > 10

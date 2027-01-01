@@ -1,4 +1,35 @@
 <!--
+Sync Impact Report (8.7.0)
+- Version change: 8.6.0 -> 8.7.0 (MINOR: principles V, VI and VII and the workflow section gain a requirement each;
+  nothing is weakened or removed). It takes effect when the pull request that carries it merges.
+- Why: on 2026-12-31 the maintainer asked for the open work that could be finished in one change. Five parts of it had
+  no rule that judged them: what a host learns of a download (GAP-266), which of this repository's packages an
+  image contains (GAP-267), how an owner's account at a service such as Google's is opened to agents, and whether what
+  the documents say of inference, and the reference of the API says of its calls, is so.
+- Principles modified: V (an owner lets agents into their account at a service by signing in there, and what the service
+  gives ends here and there), VI (a host of a coding session's list learns which download the session asks for, and
+  nothing beside it), VII (the documents for callers and operators of inference, and the reference of the API, tell
+  what the code does).
+- Section modified: Development workflow and repository boundaries (an image contains this repository's packages at the
+  versions of the release that it belongs to, and gets its version only once it was started).
+- Invariants: INV-COD-60, INV-COD-61, INV-ARC-16, INV-ARC-17, INV-RUN-25, INV-RUN-26, INV-SDK-07, INV-KNW-23,
+  INV-INF-32 and INV-TOL-21 to INV-TOL-23 are new; INV-COD-11, INV-COD-16, INV-COD-23, INV-TOL-16, INV-RUN-21, INV-RUN-22, INV-COD-39,
+  PI-13, INV-RUN-17, INV-INF-22, INV-AGT-02 and INV-IAM-03 are restated. That a call in the form of its model's own family
+  is one (GAP-268) follows from principle XI as it stands, what a Run on DeepSeek's own API owes its caller (GAP-269) from
+  principles II, V and X, what an owner is shown of other accounts' repositories from I and V, that a client changes
+  only the Assistants that it made (GAP-272) from III, that an administrator can end a Portal's key from V, that a
+  managed reply at its limit is no internal error (GAP-274) from V, that a cancelled reply ends as one (GAP-275) from X,
+  and that one search does not fail for another (GAP-273) from XII.
+- Sections unchanged: the other principles; Domain model and invariant catalogue; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
+  this file).
+- Dependent documents: the spec, plan, data model, research, contracts and tasks of 016, the spec, plan, data model and
+  tasks of 005, of 008 and of 012, the spec, plan, data model and tasks of 002, the spec, data model and tasks of 004,
+  the spec, data model and a contract of 007, a line each in 014, the spec, plan, data model, tasks and gap report of 001, and `ARCHITECTURE.md`, `RELEASING.md` and
+  `MIGRATION.md`.
+-->
+
+<!--
 Sync Impact Report (8.6.0)
 - Version change: 8.5.0 -> 8.6.0 (MINOR: principles II, IV, V and VII and the workflow section gain a requirement each;
   nothing is weakened or removed). It takes effect when the pull request that carries it merges.
@@ -870,7 +901,7 @@ Invariants: INV-IAM-02, INV-IAM-07, INV-IAM-08, INV-IAM-14, INV-IAM-15, INV-CNV-
 INV-CNV-09, INV-CNV-14, INV-AGT-01, INV-RUN-02, INV-RUN-06, INV-INF-02, INV-INF-05, INV-INF-06,
 INV-INF-08, INV-INF-13, INV-INF-18, INV-INF-20, INV-INF-21, INV-KNW-01 to 05, INV-KNW-15, INV-TOL-03,
 INV-TRN-01, INV-TRN-03, INV-TRN-04, INV-TRN-09, INV-AUT-04, INV-AUT-06, INV-AUT-15 to 17, INV-COD-04,
-INV-COD-18, INV-COD-22, INV-COD-31, INV-COD-32, INV-MEM-01, INV-MEM-02, INV-MEM-04, PI-07, PI-20.
+INV-COD-18, INV-COD-22, INV-COD-31, INV-COD-32, INV-COD-61, INV-MEM-01, INV-MEM-02, INV-MEM-04, PI-07, PI-20.
 
 ### II. Erasure is fenced and durable
 
@@ -913,7 +944,7 @@ on when they act concurrently.
 Invariants: INV-RUN-01 to 07, INV-RUN-10, INV-RUN-14, INV-RUN-15, INV-RUN-18, INV-RUN-23, INV-CNV-06, INV-CNV-08,
 INV-CNV-11, INV-CNV-13, INV-AGT-02 to 07, INV-IAM-06, INV-IAM-09, INV-TRN-02, INV-TRN-06, INV-TRN-10,
 INV-TRN-11, INV-LED-01 to 04, INV-LED-07, INV-AUT-03, INV-AUT-14, INV-ARC-13, INV-COD-08, INV-INF-11,
-INV-INF-22, INV-KNW-21, INV-TOL-12, INV-SDK-04, PI-08, PI-13, PI-22.
+INV-INF-22, INV-KNW-21, INV-TOL-12, INV-SDK-04, INV-SDK-07, PI-08, PI-13, PI-22.
 
 ### IV. Evidence is append-only and verifiable
 
@@ -956,11 +987,13 @@ neither the level nor the place of its lines, and quotes nobody in a line of ord
 the rights of its own work alone, for a short time and from the host, and no container reaches the
 cloud's metadata service. An owner lets the platform into their own account of a cloud with a role that
 the platform is given for that owner alone, that only reads, for minutes at a time and until they take
-it back; no key of that account is kept. Rationale: a leak through a log line, an error message or a default
+it back; no key of that account is kept. An owner lets agents into their own account at a service by signing in there
+themselves, for the rights that they allow; what the service gives is kept encrypted, is sent to the one server that it
+was made for, and ends here and at the service when the owner takes it back, replaces it or leaves. Rationale: a leak through a log line, an error message or a default
 secret is still a leak, and so is a secret that outlives the decision to withdraw it.
 Invariants: INV-IAM-01, INV-IAM-03, INV-IAM-10, INV-IAM-12, INV-IAM-18, INV-INF-04, INV-INF-06, INV-INF-07,
 INV-INF-10, INV-INF-27, INV-INF-29 to 31, INV-KNW-08 to 10, INV-KNW-18, INV-RUN-11, INV-RUN-17,
-INV-TOL-06, INV-TOL-14, INV-TOL-18, INV-TOL-19, INV-ARC-03, INV-ARC-06, INV-ARC-10, INV-ARC-12,
+INV-TOL-06, INV-TOL-14, INV-TOL-18, INV-TOL-19, INV-TOL-21 to 23, INV-ARC-03, INV-ARC-06, INV-ARC-10, INV-ARC-12,
 INV-DST-01 to 03, INV-SDK-01, INV-SDK-05, INV-AUT-07, INV-AUT-18, INV-COD-23, INV-COD-29, INV-COD-30, INV-COD-59,
 INV-WLD-01 to 04, PI-09, PI-10.
 
@@ -991,11 +1024,12 @@ Code that a model wrote has no network of its own (principle IX). The requests t
 session makes through the platform's egress proxy are outbound fetches of the platform: each
 passes this policy and the session's allow-list, and an owner can never add a private address:
 only the operator's allow-list for an exact origin opens one to them, for every session with
-network.
+network. A host of that list that hands on what it is asked learns which download the session
+wants, in the platform's own words, and nothing beside it, wherever the host was listed.
 The requests that the platform's git proxy makes for a coding session go only to the operator's
 git host, over HTTPS, and each passes this policy too.
 Invariants: INV-TOL-01 to 05, INV-TOL-07, INV-TOL-13, INV-TOL-15, INV-AUT-05, INV-COD-15, INV-COD-20,
-INV-COD-26, INV-COD-51, INV-GWY-01 to 06, INV-ARC-04, PI-06.
+INV-COD-26, INV-COD-51, INV-COD-60, INV-GWY-01 to 06, INV-ARC-04, PI-06.
 
 ### VII. One published language
 
@@ -1004,11 +1038,16 @@ statuses; the SDK recognises every status the server publishes. A client install
 nothing that only the server works with: neither its tables nor what its database and its passwords need.
 Core imports its own modules under one canonical package name so each module and singleton exists once
 per process.
+What the published documents tell callers and operators of inference is what the same version of the code does:
+their examples run, and their tables are the code's. So does the reference of the API, which a deployment serves for
+itself: it has words for all that is offered, and the answers that it shows are the ones that its calls get.
 With a server outside of the platform Core does what the version of the protocol asks that both have agreed on.
 Rationale: two spellings of a status or a module silently split behaviour, a server that misses what its
-protocol asks refuses the call, whose reason the model never learns, and whoever installs a package has to keep
-it free of known flaws, of use or not.
-Invariants: INV-ARC-01, INV-ARC-02, INV-SDK-02, INV-SDK-03, INV-SDK-06, INV-INF-25, INV-RUN-21, INV-TOL-20, PI-11.
+protocol asks refuses the call, whose reason the model never learns, whoever installs a package has to keep
+it free of known flaws, of use or not, and a document that says what the code does not do costs its reader a failed
+call.
+Invariants: INV-ARC-01, INV-ARC-02, INV-ARC-17, INV-SDK-02, INV-SDK-03, INV-SDK-06, INV-INF-25, INV-INF-32, INV-RUN-21,
+INV-TOL-20, PI-11.
 
 ### VIII. Invariants are executable
 
@@ -1118,7 +1157,7 @@ run them and to say what it ran, its calls show what it ran, and a reader that d
 at it once. A long Run pays for its whole context again with each call, so its size is the platform's to bound. A
 Run that only repeats itself pays at every step and gets nowhere, while a long one that moves on must not be cut
 short.
-Invariants: INV-HRN-01 to 10, INV-RUN-08, INV-RUN-12, INV-RUN-13, INV-RUN-20, INV-CNV-10, INV-INF-18,
+Invariants: INV-HRN-01 to 10, INV-RUN-08, INV-RUN-12, INV-RUN-13, INV-RUN-20, INV-RUN-26, INV-CNV-10, INV-INF-18,
 INV-COD-07, INV-COD-10 to 13, INV-COD-28, INV-COD-35 to 44, INV-COD-46 to 48, INV-COD-50,
 INV-COD-52 to 55, PI-15 to 17, PI-19, PI-21.
 
@@ -1153,7 +1192,7 @@ gates that make that safe must be independent of both and must not depend on whi
 running. Where a rule needs a new check it extends the existing gate; it does not add a second
 authorisation system.
 Invariants: INV-AUT-01 to 25, INV-TRN-05, INV-COD-01, INV-COD-09, INV-COD-25, INV-COD-27, INV-COD-49,
-INV-MEM-03, INV-RUN-09, INV-RUN-22.
+INV-MEM-03, INV-RUN-09, INV-RUN-22, INV-RUN-25.
 
 ### XII. What a caller sizes has a bound that the platform sets
 
@@ -1166,7 +1205,7 @@ still served. A bound that an operator may raise has a default. Rationale: one t
 able to stall or exhaust the service for the others, and a single request that is large enough does
 that without any other fault.
 Invariants: INV-IAM-11, INV-CNV-12, INV-RUN-16, INV-INF-12, INV-INF-19, INV-INF-24, INV-KNW-11 to 13,
-INV-KNW-22, INV-TOL-10, INV-TOL-11, INV-TOL-17, INV-TRN-08, INV-SBX-05, INV-SBX-06, INV-SBX-14,
+INV-KNW-22, INV-KNW-23, INV-TOL-10, INV-TOL-11, INV-TOL-17, INV-TRN-08, INV-SBX-05, INV-SBX-06, INV-SBX-14,
 INV-SBX-16, INV-SBX-19, INV-SBX-20, INV-COD-06, INV-COD-33, INV-COD-45, INV-GWY-04, INV-MEM-05.
 
 ## Domain model and invariant catalogue
@@ -1221,6 +1260,10 @@ INV-SBX-16, INV-SBX-19, INV-SBX-20, INV-COD-06, INV-COD-33, INV-COD-45, INV-GWY-
   names people, so it does not stay for good (INV-ARC-15).
 - An upgrade of the web framework keeps what Core does for its callers, whatever the new version does by
   itself, and Core's package asks for the versions that its images install (INV-ARC-09).
+- An image of Core contains this repository's packages at the versions of the release that it belongs to,
+  each once. No person writes such a version into a requirement file: a release publishes its packages first,
+  installs what it published, and gives an image its version only once the image was started. CI builds the
+  images with the packages of the change that it checks (INV-ARC-16).
 - What the platform package generates for an operator works without a change: every address in it is one that
   the stack answers, its share can store files, and each example of the settings lists those that turn charging
   for platform tools on (INV-DST-04, INV-DST-05, INV-TOL-16).
@@ -1241,4 +1284,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 8.6.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-31
+**Version**: 8.7.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-31

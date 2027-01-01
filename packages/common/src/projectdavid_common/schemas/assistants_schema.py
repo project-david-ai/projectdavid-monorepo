@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -183,5 +183,8 @@ class AssistantUpdate(BaseModel):
 
 class PlaygroundBootstrapRequest(BaseModel):
     model: str = Field(min_length=1, max_length=128)
+    #: Which of the user's two protected assistants: the Playground's chat uses one, its coding
+    #: tasks the other.
+    kind: Literal["chat", "coding"] = "chat"
 
     model_config = ConfigDict(extra="forbid")

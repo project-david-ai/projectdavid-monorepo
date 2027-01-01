@@ -1,5 +1,3 @@
-from projectdavid_common.schemas.enums import StatusEnum
-
 """
 projectdavid_common.validation
 ------------------------------
@@ -13,10 +11,11 @@ Key 0.4-series change
 """
 
 import time
-from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from projectdavid_common.schemas.enums import StatusEnum
 
 
 # --------------------------------------------------------------------------- #

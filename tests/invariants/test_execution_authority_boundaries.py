@@ -18,7 +18,6 @@ import importlib
 import json
 import re
 import time
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -139,7 +138,6 @@ def test_a_read_only_key_is_made_on_request_and_may_read_but_not_change(
 
 
 def _unsafe_routes():
-    from src.api.entities_api import dependencies
 
     def dependants(dependant, seen=None):
         seen = seen if seen is not None else set()

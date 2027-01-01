@@ -23,6 +23,7 @@ Reverse-engineered from `packages/sdk` (`utils/run_monitor.py`) and `packages/co
 |---|---|---|
 | options, environment | the platform's address, the key, the model and what the session may do | the only sources of its settings beside its own record; no `.env` file is opened (INV-SDK-01) |
 | its record | the model last used, the Assistants, the thread of each directory and the diffs, per deployment | in a file of the user's own, without a key ([016](../016-coding-agent/contracts/clients-and-self-hosting.md), section 5) |
+| its Assistants | `Weaver-SDK (<declaration>)` in the user's account, one for each declaration; the metadata `created_by: projectdavid-code` says whose they are | looked for before one is made; the user's other Assistants, and a name that the user chose, are left as they are (INV-SDK-07) |
 | its start | `projectdavid_code.main`, a package beside the SDK's | turns off the SDK's reading of a `.env` file before it imports the SDK; the command's module in the SDK's own package can't be started |
 
 ### RunsClient (the helpers that run an application's function)

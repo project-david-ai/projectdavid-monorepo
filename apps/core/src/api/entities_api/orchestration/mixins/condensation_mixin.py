@@ -641,7 +641,11 @@ class CondensationMixin:
         if not model or not callable(getattr(client, "stream_chat_completion", None)):
             raise RuntimeError("The summary call has no client.")
         if managed is None:
-            options = {"max_tokens": max_tokens, "stream": True}
+            options = {
+                "max_tokens": max_tokens,
+                "stream": True,
+                **getattr(self, "PLAIN_CALL_OPTIONS", {}),
+            }
         else:
             # What the managed transport takes, for each family as the registry has it.
             options = {"max_completion_tokens": max_tokens}

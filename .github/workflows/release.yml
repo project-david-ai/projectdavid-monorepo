@@ -11,6 +11,16 @@ name: Release
 #   PUBLISH_ENABLED   upload to PyPI and push images to Docker Hub (needs RELEASES_ENABLED too)
 #
 # Setting only RELEASES_ENABLED rehearses the whole flow without being able to reach a registry.
+#
+# The order of a publication, in which each step takes only what the one before it published:
+#
+#   publish-libraries  orm, common, services, sdk to PyPI, each after those that it asks for
+#   core-packages      looks them up and writes, with their hashes, what Core's images install
+#   core-images        builds the images that changed and pushes them under their commit alone
+#   core-started       pulls each of them, reads its packages and starts its service
+#   core-retag         only then gives them, and the unchanged images, the version's tags
+#   core-verified      the digests, for the deployment
+#   publish-platform   the platform, which starts those images
 
 on:
   push:
@@ -87,6 +97,8 @@ jobs:
     outputs:
       has_libraries: ${{ steps.released.outputs.has_libraries }}
       libraries: ${{ steps.released.outputs.libraries }}
+      has_platform: ${{ steps.released.outputs.has_platform }}
+      platform: ${{ steps.released.outputs.platform }}
       core_version: ${{ steps.released.outputs.core_version }}
       core_tag: ${{ steps.released.outputs.core_tag }}
       core_any_image: ${{ steps.core.outputs.any }}
@@ -175,7 +187,8 @@ jobs:
             python tools/release/released.py --commit "$GITHUB_SHA" --github-output
           fi
 
-      # Compare against the previous component release. Autonomous retags use its exact version.
+      # Compare against the previous component release. Autonomous retags use its exact version, so
+      # it is the last one whose images have their version: a release can stop before that.
       - name: Which core images changed since the previous core release
         id: core
         if: steps.released.outputs.core_tag != ''
@@ -186,9 +199,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$AUTONOMOUS" == true ]]; then
-            version="$(git show "$BEFORE:.release-please-manifest.json" | jq -er '.["apps/core"]')"
-            previous="core-v$version"
-            git merge-base --is-ancestor "$previous" "$BEFORE"
+            previous="$(python tools/release/tagged_images.py --before "$BEFORE")"
           else
             previous="$(git describe --tags --abbrev=0 --match 'core-v[0-9]*' "${CORE_TAG}^" 2>/dev/null || true)"
           fi
@@ -196,15 +207,12 @@ jobs:
           echo "previous core release: ${previous:-none (every image is rebuilt)}"
           python tools/ci/core_components.py --base "$previous" --head "$CORE_TAG" --github-output
 
-  publish-python:
+  publish-libraries:
     name: PyPI ${{ matrix.package }} ${{ matrix.version }}
-    needs: [release, core-verified]
+    needs: release
     if: >-
-      !cancelled() && vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
-      needs.release.result == 'success' && needs.release.outputs.has_libraries == 'true' &&
-      (vars.AUTONOMOUS_RELEASES_ENABLED != 'true' ||
-      (needs.release.outputs.core_version == '' && needs.core-verified.result == 'skipped') ||
-      needs.core-verified.result == 'success')
+      vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
+      needs.release.outputs.has_libraries == 'true'
     runs-on: ubuntu-latest
     environment: pypi-${{ matrix.package }}
     permissions:
@@ -236,6 +244,11 @@ jobs:
       - name: Build and check the release tag
         run: python tools/ci/build_check.py ${{ matrix.package }} --outdir dist --expect-version ${{ matrix.version }}
 
+      # The jobs of this matrix run side by side, and a person approves each environment. A package
+      # that is on PyPI can be installed at once, so one that asks for another of them waits for it.
+      - name: Wait for the packages that ${{ matrix.package }} asks for
+        run: python tools/release/siblings.py wait ${{ matrix.package }}
+
       - name: Publish ${{ matrix.package }} ${{ matrix.version }}
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
@@ -243,44 +256,65 @@ jobs:
           password: ${{ secrets.PYPI_API_TOKEN }}
           skip-existing: true
 
-      - name: Verify published distributions
-        if: vars.AUTONOMOUS_RELEASES_ENABLED == 'true'
-        env:
-          PACKAGE: ${{ matrix.package }}
-          VERSION: ${{ matrix.version }}
+      - name: PyPI serves what was built here
+        run: python tools/release/siblings.py published ${{ matrix.package }} --dist dist --out published
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: published-${{ matrix.package }}
+          path: published
+          if-no-files-found: error
+          overwrite: true
+
+  core-packages:
+    name: Packages of Core's images
+    needs: [release, publish-libraries]
+    if: >-
+      !cancelled() && vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
+      needs.release.result == 'success' && needs.release.outputs.core_any_image == 'true' &&
+      ((needs.release.outputs.has_libraries == 'true' && needs.publish-libraries.result == 'success') ||
+      (needs.release.outputs.has_libraries == 'false' && needs.publish-libraries.result == 'skipped'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.release.outputs.core_tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: needs.release.outputs.has_libraries == 'true'
+        with:
+          pattern: published-*
+          path: published
+          merge-multiple: true
+
+      # The versions are those of the approved manifest. Each wheel has to be the source of this
+      # commit, and where this release published it, the very file that was built above.
+      - name: Write what each image installs, with hashes
         run: |
-          python - <<'PYTHON'
-          import json, os, time, urllib.request
-          from pathlib import Path
-          registry = json.loads(Path('tools/ci/packages.json').read_text())
-          name = registry['packages'][os.environ['PACKAGE']]['dist']
-          version = os.environ['VERSION']
-          expected = {
-              p.name for p in Path('dist').iterdir()
-              if p.is_file() and p.name.endswith(('.whl', '.tar.gz'))
-          }
-          assert expected and any(p.endswith('.whl') for p in expected) and any(p.endswith('.tar.gz') for p in expected)
-          for attempt in range(6):
-              try:
-                  with urllib.request.urlopen(f'https://pypi.org/pypi/{name}/{version}/json', timeout=20) as response:
-                      data = json.load(response)
-                  actual = {f['filename'] for f in data['urls'] if not f.get('yanked', False)}
-                  if data['info']['version'] == version and expected <= actual:
-                      print(f'{name} {version}: verified {sorted(expected)}')
-                      break
-              except OSError:
-                  pass
-              if attempt == 5:
-                  raise SystemExit(f'PyPI verification failed for {name} {version}')
-              time.sleep(10)
-          PYTHON
+          set -euo pipefail
+          mkdir -p published
+          python tools/release/siblings.py lock --from pypi --published published \
+            --record apps/core/docker/siblings/locked/record.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: core-packages
+          path: apps/core/docker/siblings/locked
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
 
   core-images:
     name: Image ${{ matrix.component }}
-    needs: release
+    needs: [release, core-packages]
     if: >-
-      vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
-      needs.release.outputs.core_any_image == 'true'
+      !cancelled() && vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
+      needs.release.outputs.core_any_image == 'true' && needs.core-packages.result == 'success'
     runs-on: ubuntu-latest
     environment: dockerhub-production
     permissions:
@@ -314,19 +348,24 @@ jobs:
           set -euo pipefail
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
 
+      # This repository's packages, as the job above wrote them down: the image installs these files
+      # or none.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: core-packages
+          path: apps/core/docker/siblings/locked
+
+      # The commit's tag alone. The version, and `latest`, follow in core-retag for an image that
+      # starts.
       - name: Tags for ${{ matrix.component }}
         id: tags
         env:
-          VERSION: ${{ needs.release.outputs.core_version }}
           REPOSITORIES: ${{ toJSON(matrix.repositories) }}
         run: |
           set -euo pipefail
-          minor="${VERSION%.*}"; major="${VERSION%%.*}"; short="${GITHUB_SHA::7}"
           {
             echo 'list<<EOF'
-            for repo in $(jq -r '.[]' <<<"$REPOSITORIES"); do
-              for tag in "$VERSION" "$minor" "$major" latest "sha-$short"; do echo "$repo:$tag"; done
-            done
+            jq -r --arg short "${GITHUB_SHA::7}" '.[] + ":sha-" + $short' <<<"$REPOSITORIES"
             echo EOF
           } >> "$GITHUB_OUTPUT"
 
@@ -341,14 +380,75 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.component }}
           cache-to: type=gha,mode=max,scope=${{ matrix.component }}
 
+  core-started:
+    name: Start image ${{ matrix.component }}
+    needs: [release, core-packages, core-images]
+    if: >-
+      !cancelled() && vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
+      needs.release.outputs.core_any_image == 'true' && needs.core-images.result == 'success'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.release.outputs.core_matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.release.outputs.core_tag }}
+          persist-credentials: false
+
+      - name: Free disk space
+        uses: ./.github/actions/free-disk-space
+        with:
+          docker-to-mnt: ${{ matrix.component == 'inference' }}
+
+      - name: Authenticate Docker Hub for pulls only
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: ${{ vars.DOCKERHUB_CI_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_CI_TOKEN }}
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: core-packages
+          path: core-packages
+
+      # Pulled by its digest, which goes on to the next job: the image that starts here is the one
+      # that gets the version.
+      - name: Start what was published
+        env:
+          COMPONENT: ${{ matrix.component }}
+          REPOSITORIES: ${{ toJSON(matrix.repositories) }}
+        run: |
+          set -euo pipefail
+          mkdir -p started
+          list=()
+          if [[ -f "core-packages/$COMPONENT.txt" ]]; then list=(--list "core-packages/$COMPONENT.txt"); fi
+          for repo in $(jq -r '.[]' <<<"$REPOSITORIES"); do
+            digest="$(docker buildx imagetools inspect "$repo:sha-${GITHUB_SHA::7}" |
+              awk '$1 == "Digest:" && !found { print $2; found=1 }')"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            docker pull --quiet "$repo@$digest"
+            python3 tools/release/start_image.py "$COMPONENT" "$repo@$digest" "${list[@]}"
+            jq -n --arg repo "$repo" --arg digest "$digest" '{($repo): $digest}' > "started/${repo//\//-}.json"
+          done
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: started-${{ matrix.component }}
+          path: started
+          if-no-files-found: error
+          overwrite: true
+
   core-retag:
-    name: Re-tag unchanged images
-    needs: [release, core-images]
+    name: Tag Core's images
+    needs: [release, core-started]
     if: >-
       ${{ !cancelled() && vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
       needs.release.result == 'success' && needs.release.outputs.core_version != '' &&
-      ((needs.release.outputs.core_any_image == 'true' && needs.core-images.result == 'success') ||
-      (needs.release.outputs.core_any_image == 'false' && needs.core-images.result == 'skipped')) }}
+      ((needs.release.outputs.core_any_image == 'true' && needs.core-started.result == 'success') ||
+      (needs.release.outputs.core_any_image == 'false' && needs.core-started.result == 'skipped')) }}
     runs-on: ubuntu-latest
     environment: dockerhub-production
     permissions:
@@ -369,7 +469,14 @@ jobs:
           set -euo pipefail
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
 
-      - name: Re-tag unchanged images from the previous release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: needs.release.outputs.core_any_image == 'true'
+        with:
+          pattern: started-*
+          path: started
+          merge-multiple: true
+
+      - name: Tag the images that started, and the unchanged ones of the previous release
         env:
           VERSION: ${{ needs.release.outputs.core_version }}
           UNCHANGED: ${{ needs.release.outputs.core_unchanged }}
@@ -383,22 +490,30 @@ jobs:
             [[ "$PREVIOUS" =~ ^core-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
             source="${PREVIOUS#core-v}"
           fi
+          tag() {
+            docker buildx imagetools create \
+              --tag "$1:$VERSION" --tag "$1:$minor" --tag "$1:$major" --tag "$1:latest" --tag "$1:sha-$short" "$2"
+          }
+          mkdir -p started
+          started="$(find started -name '*.json' -exec cat {} + | jq -s 'add // {}')"
+          for repo in $(jq -r 'keys[]' <<<"$started"); do
+            echo "tagging $repo"
+            tag "$repo" "$repo@$(jq -r --arg repo "$repo" '.[$repo]' <<<"$started")"
+          done
           for repo in $(jq -r '.[]' <<<"$UNCHANGED"); do
             echo "re-tagging $repo"
-            docker buildx imagetools create \
-              --tag "$repo:$VERSION" --tag "$repo:$minor" --tag "$repo:$major" --tag "$repo:latest" --tag "$repo:sha-$short" \
-              "$repo:$source"
+            tag "$repo" "$repo:$source"
           done
 
   core-verified:
     name: Verify Core images before dependent publication
-    needs: [release, core-images, core-retag]
+    needs: [release, core-started, core-retag]
     if: >-
       !cancelled() && vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
       vars.AUTONOMOUS_RELEASES_ENABLED == 'true' && needs.release.result == 'success' &&
       needs.release.outputs.core_version != '' && needs.core-retag.result == 'success' &&
-      ((needs.release.outputs.core_any_image == 'true' && needs.core-images.result == 'success') ||
-      (needs.release.outputs.core_any_image == 'false' && needs.core-images.result == 'skipped'))
+      ((needs.release.outputs.core_any_image == 'true' && needs.core-started.result == 'success') ||
+      (needs.release.outputs.core_any_image == 'false' && needs.core-started.result == 'skipped'))
     runs-on: ubuntu-latest
     steps:
       - name: Authenticate Docker Hub for pulls only
@@ -408,6 +523,13 @@ jobs:
           password: ${{ secrets.DOCKERHUB_CI_TOKEN }}
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: needs.release.outputs.core_any_image == 'true'
+        with:
+          pattern: started-*
+          path: started
+          merge-multiple: true
 
       - name: Verify every exact and rolling minor tag
         env:
@@ -422,11 +544,17 @@ jobs:
           digest() {
             docker buildx imagetools inspect "$1" | awk '$1 == "Digest:" && !found { print $2; found=1 }'
           }
+          mkdir -p started
+          started="$(find started -name '*.json' -exec cat {} + | jq -s 'add // {}')"
+          changed="$(jq -c '[.include[].repositories[]] | unique' <<<"$MATRIX")"
+          [[ "$(jq -c 'keys' <<<"$started")" == "$changed" ]]
           images='{}'
           for repo in $(jq -r '.[]' <<<"$repos"); do
             exact="$(digest "$repo:$VERSION")"
             rolling="$(digest "$repo:$minor")"
             [[ "$exact" =~ ^sha256:[0-9a-f]{64}$ && "$exact" == "$rolling" ]]
+            # What gets deployed is what started.
+            [[ "$(jq -r --arg repo "$repo" --arg exact "$exact" '.[$repo] // $exact' <<<"$started")" == "$exact" ]]
             echo "$repo:$VERSION and :$minor verified at $exact"
             images="$(jq -c --arg repo "$repo" --arg digest "$exact" '. + {($repo): $digest}' <<<"$images")"
           done
@@ -442,14 +570,74 @@ jobs:
           overwrite: true
           retention-days: 90
 
+  publish-platform:
+    name: PyPI ${{ matrix.package }} ${{ matrix.version }}
+    needs: [release, publish-libraries, core-verified]
+    if: >-
+      !cancelled() && vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
+      needs.release.result == 'success' && needs.release.outputs.has_platform == 'true' &&
+      (needs.publish-libraries.result == 'success' || needs.publish-libraries.result == 'skipped') &&
+      (vars.AUTONOMOUS_RELEASES_ENABLED != 'true' ||
+      (needs.release.outputs.core_version == '' && needs.core-verified.result == 'skipped') ||
+      needs.core-verified.result == 'success')
+    runs-on: ubuntu-latest
+    environment: pypi-${{ matrix.package }}
+    permissions:
+      contents: read
+      id-token: write   # PyPI trusted publishing; PYPI_API_TOKEN in the environment is the fallback
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.release.outputs.platform) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ matrix.tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+
+      - name: Reject a stale autonomous publication
+        if: vars.AUTONOMOUS_RELEASES_ENABLED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
+
+      - name: Build and check the release tag
+        run: python tools/ci/build_check.py ${{ matrix.package }} --outdir dist --expect-version ${{ matrix.version }}
+
+      - name: Wait for the packages that ${{ matrix.package }} asks for
+        run: python tools/release/siblings.py wait ${{ matrix.package }}
+
+      - name: Publish ${{ matrix.package }} ${{ matrix.version }}
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          packages-dir: dist/
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          skip-existing: true
+
+      - name: PyPI serves what was built here
+        run: python tools/release/siblings.py published ${{ matrix.package }} --dist dist --out published
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: published-${{ matrix.package }}
+          path: published
+          if-no-files-found: error
+          overwrite: true
+
   pin-platform:
     name: Pin core images in the platform (pull request)
-    needs: [release, core-images, core-retag]
+    needs: [release, core-retag]
     if: >-
       ${{ !cancelled() && vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' &&
       vars.AUTONOMOUS_RELEASES_ENABLED != 'true' && needs.release.result == 'success' &&
-      needs.release.outputs.core_version != '' && needs.core-retag.result == 'success' &&
-      (needs.core-images.result == 'success' || needs.core-images.result == 'skipped') }}
+      needs.release.outputs.core_version != '' && needs.core-retag.result == 'success' }}
     runs-on: ubuntu-latest
     environment: release
     steps:
@@ -501,14 +689,16 @@ jobs:
 
   sync-dev:
     name: Merge main back into dev
-    needs: [release, publish-python, core-verified]
+    needs: [release, publish-libraries, publish-platform, core-verified]
     if: >-
       !cancelled() && vars.RELEASES_ENABLED == 'true' && github.event_name == 'push' &&
       needs.release.result == 'success' &&
       (vars.AUTONOMOUS_RELEASES_ENABLED != 'true' ||
       (vars.PUBLISH_ENABLED == 'true' &&
-      ((needs.release.outputs.has_libraries == 'true' && needs.publish-python.result == 'success') ||
-      (needs.release.outputs.has_libraries == 'false' && needs.publish-python.result == 'skipped')) &&
+      ((needs.release.outputs.has_libraries == 'true' && needs.publish-libraries.result == 'success') ||
+      (needs.release.outputs.has_libraries == 'false' && needs.publish-libraries.result == 'skipped')) &&
+      ((needs.release.outputs.has_platform == 'true' && needs.publish-platform.result == 'success') ||
+      (needs.release.outputs.has_platform == 'false' && needs.publish-platform.result == 'skipped')) &&
       ((needs.release.outputs.core_version != '' && needs.core-verified.result == 'success') ||
       (needs.release.outputs.core_version == '' && needs.core-verified.result == 'skipped'))))
     runs-on: ubuntu-latest
@@ -573,7 +763,17 @@ jobs:
 
   release-gate:
     name: Autonomous release complete
-    needs: [plan, release, core-images, core-retag, core-verified, publish-python, sync-dev]
+    needs:
+      - plan
+      - release
+      - publish-libraries
+      - core-packages
+      - core-images
+      - core-started
+      - core-retag
+      - core-verified
+      - publish-platform
+      - sync-dev
     if: >-
       always() && github.event_name == 'push' &&
       vars.AUTONOMOUS_RELEASES_ENABLED == 'true'
@@ -589,9 +789,11 @@ jobs:
           outputs = jobs['release'].get('outputs', {})
           expected = {'plan': 'success', 'release': 'success', 'sync-dev': 'success'}
           core = bool(outputs.get('core_version'))
-          expected['core-images'] = 'success' if core and outputs.get('core_any_image') == 'true' else 'skipped'
+          images = 'success' if core and outputs.get('core_any_image') == 'true' else 'skipped'
+          expected['core-packages'] = expected['core-images'] = expected['core-started'] = images
           expected['core-retag'] = expected['core-verified'] = 'success' if core else 'skipped'
-          expected['publish-python'] = 'success' if outputs.get('has_libraries') == 'true' else 'skipped'
+          for job, output in (('publish-libraries', 'has_libraries'), ('publish-platform', 'has_platform')):
+              expected[job] = 'success' if outputs.get(output) == 'true' else 'skipped'
           bad = [f"{name}: {jobs[name]['result']} (expected {result})"
                  for name, result in expected.items() if jobs[name]['result'] != result]
           if bad:

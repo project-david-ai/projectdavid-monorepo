@@ -40,6 +40,10 @@ order of the steps in `account_erasure.py` (FR-021, Phase 15 of [tasks.md](tasks
 Since 2026-12-31 an administrator can close the access of one account and open it again without deleting
 anything (FR-022, INV-IAM-18, Phase 16 of [tasks.md](tasks.md)), which closes GAP-263 (medium).
 
+Since 2027-01-01 an administrator can also end the protected key that a Portal holds for an account (FR-003,
+INV-IAM-03, Phase 17). A Portal that has to replace such a key could make a new one before, and the old one went on
+working for good.
+
 ## Technical Context
 
 **Language/Version**: Python 3.12 for the suite; Core runs on Python 3.11 and 3.12
@@ -81,10 +85,10 @@ erasure waits for outside the database; it passes.*
 | II Erasure fenced and durable | Passes | PI-02, INV-IAM-04, INV-IAM-05, INV-IAM-13, INV-IAM-16 and PI-18 enforced (GAP-50, GAP-78, GAP-150, GAP-157 and GAP-159 closed); an erasure waits for the proxies that hold the account's access (INV-COD-59 of 016) |
 | III Aggregates own their invariants | Passes | INV-IAM-07 and INV-IAM-09 enforced; GAP-05 (medium, profile updates acknowledged and dropped) closed 2026-12-12 |
 | IV Evidence append-only and verifiable | Not applicable | the receipt is state, not evidence |
-| V Secrets never leave, errors say nothing | Passes | hash-only key storage (INV-IAM-01); protected keys never revealed (INV-IAM-03); a process remembers of one key alone, the service's own, which its environment holds in the clear, that it matched its hash, and of no other key anything (INV-IAM-12) |
+| V Secrets never leave, errors say nothing | Passes | hash-only key storage (INV-IAM-01); protected keys never revealed, and ended by an administrator alone (INV-IAM-03); a process remembers of one key alone, the service's own, which its environment holds in the clear, that it matched its hash, and of no other key anything (INV-IAM-12) |
 | VI Outbound access policy-gated | Not applicable | no outbound access |
 | VII One published language | Passes | every route is mounted once, so the published schema has no duplicate operation id |
-| VIII Invariants are executable | Passes | 20 of 20 catalogued invariants proved, 123 required mutants |
+| VIII Invariants are executable | Passes | 20 of 20 catalogued invariants proved, 134 required mutants |
 | IX to XI | Not applicable | no untrusted code, agent loop or tool authority in this context |
 
 The baseline was allowed to fail principles I and III here because it described existing

@@ -35,6 +35,7 @@ validator = ValidationInterface()
 OWNER = "user_mcp_protection"
 OTHER = "user_mcp_other"
 PLAYGROUND = playground_assistant_id(OWNER)
+PLAYGROUND_CODING = playground_assistant_id(OWNER, "coding")
 NORMAL = "asst_mcp_normal"
 OTHER_PROTECTED = "asst_mcp_other_protected"
 
@@ -63,6 +64,7 @@ def state(monkeypatch, tmp_path):
             db.flush()
         for identifier, protected in (
             (PLAYGROUND, True),
+            (PLAYGROUND_CODING, True),
             (NORMAL, False),
             (OTHER_PROTECTED, True),
         ):
@@ -137,36 +139,40 @@ def _attach(state, assistant_id):
     return response.json()
 
 
+@pytest.mark.parametrize("playground", [PLAYGROUND, PLAYGROUND_CODING])
 @pytest.mark.parametrize("method", ["GET", "POST", "DELETE"])
-def test_ordinary_key_cannot_access_playground(state, method):
+def test_ordinary_key_cannot_access_playground(state, method, playground):
     kwargs = {} if method == "GET" else {"json": state.selection}
-    response = state.client.request(method, _path(PLAYGROUND), **kwargs)
+    response = state.client.request(method, _path(playground), **kwargs)
     assert response.status_code == 404
     assert response.json()["detail"] == "Assistant not found"
     state.discovery.assert_not_awaited()
     assert state.invalidated == []
 
 
-def test_protected_key_can_manage_own_playground(state):
+@pytest.mark.parametrize("playground", [PLAYGROUND, PLAYGROUND_CODING])
+def test_protected_key_can_manage_own_playground(state, playground):
     state.key.is_protected = True
-    attached = _attach(state, PLAYGROUND)
+    attached = _attach(state, playground)
     assert len(attached) == 1
-    assert state.client.get(_path(PLAYGROUND)).json() == attached
+    assert state.client.get(_path(playground)).json() == attached
     assert (
         state.client.request(
-            "DELETE", _path(PLAYGROUND), json=state.selection
+            "DELETE", _path(playground), json=state.selection
         ).status_code
         == 204
     )
-    assert state.client.get(_path(PLAYGROUND)).json() == []
+    assert state.client.get(_path(playground)).json() == []
     with state.factory() as db:
-        assert db.get(Assistant, PLAYGROUND).tool_configs == []
+        assert db.get(Assistant, playground).tool_configs == []
 
 
-@pytest.mark.parametrize("assistant_id", [PLAYGROUND, OTHER_PROTECTED])
+@pytest.mark.parametrize(
+    "assistant_id", [PLAYGROUND, PLAYGROUND_CODING, OTHER_PROTECTED]
+)
 def test_protected_key_is_not_a_global_bypass(state, assistant_id):
     state.key.is_protected = True
-    if assistant_id == PLAYGROUND:
+    if assistant_id != OTHER_PROTECTED:
         state.key.user_id = OTHER
     assert state.client.get(_path(assistant_id)).status_code == 404
     assert (

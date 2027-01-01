@@ -27,6 +27,7 @@ from src.api.entities_api.clients.inference_accounting_context import (  # noqa:
 )
 from src.api.entities_api.harness.errors import HarnessBusy, HarnessFenced  # noqa: F401
 from src.api.entities_api.services import coding_progress, coding_tool  # noqa: F401
+from src.api.entities_api.services.tool_arguments import shown_functions  # noqa: F401
 from src.api.entities_api.services.tool_exchanges import (  # noqa: F401
     complete_tool_exchanges,
 )
@@ -60,6 +61,7 @@ class StatusEnum(Enum):
     in_progress = "in_progress"
     completed = "completed"
     failed = "failed"
+    cancelled = "cancelled"
 
 
 class ToolValidator:
@@ -127,6 +129,7 @@ Core = extracted_class(
     {
         "process_conversation",
         "_note_provider_finish",
+        "_was_cancelled",
         "_wait_before_asking_again",
         "_bounded_tool_calls",
         "_research_citation_failure",

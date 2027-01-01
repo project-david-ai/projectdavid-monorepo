@@ -11,6 +11,9 @@ contract from an authoritative Core OpenAPI snapshot.
 - Operations are grouped into consistent documentation categories.
 - Unused component schemas are removed.
 - References, operation IDs and authentication declarations are validated.
+- The words, examples and code samples are those of Core's own reference (`/mydocs`), with the
+  address given by `--server`. Links between its parts lead to the page that this server serves;
+  without `--server` only their words stay.
 - Identical inputs produce deterministic output.
 
 Publication filtering is not an authorization mechanism.
@@ -77,7 +80,5 @@ the API reference.
 ## Current Limitations
 
 - Execution Accounting response schemas require further typing.
-- Inference authentication is not fully represented in the source
-  OpenAPI security declaration.
 - Full OpenAPI standards validation remains outstanding.
 - Automated CI publication remains outstanding.

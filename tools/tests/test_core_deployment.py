@@ -594,7 +594,6 @@ class DeploymentTests(unittest.TestCase):
             root = Path(directory)
             base = root / 'docker-compose.yml'
             base.write_bytes(WITH_PLANE.encode())
-            moving = host.SERVICES + COMPANIONS
             targets = host.refs('1.74.1', DIGESTS)
             before = {'services': {**{s: {'image': f'{host.REPO}{s}:1.72.0'} for s in host.SERVICES},
                                    **{s: {'image': f'{host.REPO}api:1.72.0'} for s in COMPANIONS}}}

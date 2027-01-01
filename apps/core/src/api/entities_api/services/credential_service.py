@@ -136,7 +136,8 @@ class CredentialService:
 
         return payload
 
-    def _encrypt_payload(self, payload: dict[str, Any]) -> str:
+    def encrypt_payload(self, payload: dict[str, Any]) -> str:
+        """Encrypt one payload with the active key."""
         normalized_payload = self._validate_payload(payload)
         serialized = json.dumps(
             normalized_payload,
@@ -172,8 +173,35 @@ class CredentialService:
             raise CredentialResolutionError("Unsupported credential encryption version")
 
         # Encrypt before changing the row; the caller owns commit/rollback.
-        row.encrypted_payload = self._encrypt_payload(payload)
+        row.encrypted_payload = self.encrypt_payload(payload)
         db.flush()
+
+    def replace_if(
+        self,
+        *,
+        credential_id: str,
+        user_id: str,
+        expected_kind: str,
+        unchanged: Callable[[dict[str, Any]], bool],
+        payload: dict[str, Any],
+    ) -> bool:
+        """Replace an owned credential if it still is what the caller read of it: another worker
+        can have replaced it meanwhile, or its owner have removed it."""
+        owned = {
+            "credential_id": credential_id,
+            "user_id": user_id,
+            "expected_kind": expected_kind,
+        }
+        with self._session_factory() as db:
+            try:
+                kept = self.resolve_in_session(db=db, lock=True, **owned)
+            except CredentialResolutionError:
+                return False
+            if not unchanged(kept):
+                return False
+            self.replace_in_session(db=db, payload=payload, **owned)
+            db.commit()
+        return True
 
     def create_in_session(
         self,
@@ -193,7 +221,7 @@ class CredentialService:
             raise ValueError("Credential owner is required")
 
         normalized_kind = self._validate_kind(kind)
-        ciphertext = self._encrypt_payload(payload)
+        ciphertext = self.encrypt_payload(payload)
 
         if credential_id is None:
             credential_id = UtilsInterface.IdentifierService.generate_prefixed_id(
@@ -257,7 +285,7 @@ class CredentialService:
                     "a credential reference"
                 )
 
-            # A bearer token, or the AWS role of a registration that has no token.
+            # A bearer token, or the AWS role or the sign-in of a registration without one.
             authenticated_registration = (
                 db.query(McpServerRegistration.id)
                 .filter(McpServerRegistration.credential_id.is_not(None))
@@ -291,17 +319,15 @@ class CredentialService:
         credential_id: str,
         user_id: str,
         expected_kind: str | None = None,
+        lock: bool = False,
     ) -> dict[str, Any]:
         """Resolve an owned credential inside the caller's existing transaction."""
 
-        row = (
-            db.query(Credential)
-            .filter(
-                Credential.id == credential_id,
-                Credential.owner_id == user_id,
-            )
-            .first()
+        query = db.query(Credential).filter(
+            Credential.id == credential_id,
+            Credential.owner_id == user_id,
         )
+        row = (query.with_for_update() if lock else query).first()
 
         if row is None:
             raise CredentialResolutionError("Credential not found")
@@ -337,6 +363,25 @@ class CredentialService:
                 user_id=user_id,
                 expected_kind=expected_kind,
             )
+
+    def resolve_all(self, *, user_id: str, expected_kind: str) -> list[dict[str, Any]]:
+        """What a tenant's credentials of one kind hold, without those that cannot be read."""
+        with self._session_factory() as db:
+            rows = (
+                db.query(Credential.encrypted_payload)
+                .filter(
+                    Credential.owner_id == user_id,
+                    Credential.kind == self._validate_kind(expected_kind),
+                )
+                .all()
+            )
+        held = []
+        for (ciphertext,) in rows:
+            try:
+                held.append(self.decrypt_payload(ciphertext))
+            except CredentialResolutionError:
+                continue
+        return held
 
 
 __all__ = [

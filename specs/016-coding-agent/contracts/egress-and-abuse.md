@@ -112,7 +112,7 @@ egress proxy (Core's code in a container of its own, on a network that reaches t
   A setting, the CA or a rule that is not right stops it with a fixed message, and then no session
   has network (it fails closed).
 
-## 3. What the proxy forwards (INV-COD-15, INV-COD-16)
+## 3. What the proxy forwards (INV-COD-15, INV-COD-16, INV-COD-60)
 
 Each request is checked in this order; the first failure refuses it with a fixed text (section 7),
 and nothing after that step is done. Before each answer the request bound of section 4 is counted
@@ -135,7 +135,7 @@ that repeats a refused request slows itself down (research D47).
    refused. A request that HTTP/1.1 cannot read (two `Host` headers, a bad header line) is refused
    as not allowed. A client may write the whole address where the path stands (RFC 9112, section 3.2.2);
    it must be the tunnel's, with `https` and its port or none. The path and the query are read out of
-   it once: steps 3 and 4 and the cache read them in the form in which the host is sent them, and in no
+   it once: steps 3 to 4b and the cache read them in the form in which the host is sent them, and in no
    other (tasks T160).
 3. **Downloads only.** `GET` and `HEAD` without a body, and git's fetch, the one request that sends
    something. A git client first asks what a repository has
@@ -170,9 +170,7 @@ that repeats a refused request slows itself down (research D47).
    `If-Range`, `If-Match`, `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since`,
    `Git-Protocol`, `Cargo-Protocol` and `User-Agent`, and for a git fetch the two that describe its
    body. Any other one, `Cookie` among them, is left out without a word, so that a client's own
-   header costs no download. `User-Agent` goes on as the client's name and version number (`pip/25.0`;
-   a `git` without a number as `git/2`, because git hosts tell git by it), without what clients write
-   behind it about the machine; one that begins with no name is left out. The fields of an address
+   header costs no download. `User-Agent` and `Range` go on as step 4b says. The fields of an address
    that a host signed for a download (`X-Amz-Signature`, `sig`, `jwt`, `token`) are the host's own
    and pass. `Set-Cookie` is removed from responses, and so is every
    hop-by-hop header (what `Connection` names is read once, so that a request of thousands of
@@ -182,6 +180,36 @@ that repeats a refused request slows itself down (research D47).
    tunnel that the request arrived in: the owner's stored credential for that exact host, as one
    header, when the Run's snapshot names the host (network-credentials.md, section 5). The log
    line says that a request carried one, never what it was.
+
+   4b. **Which download, and nothing beside it** (tasks T255, research D154, INV-COD-60). Some hosts
+   hand on what they are asked: they publish records of their downloads, or they ask other hosts for
+   whoever asks them. What a session tells such a host is which download it wants, in words that the
+   proxy writes.
+   - *The client.* Every host is told the client once, by a name of the proxy's own list (`pip`, `npm`,
+     `cargo`; `rules.py::CLIENTS`) in the client's own spelling and without a version. git is `git/2`,
+     because git hosts tell git by it, and a client that is not on the list is `coding-session`. A
+     request that names no client goes on without one.
+   - *A range.* One range of bytes goes on in one spelling (`bytes=0-1023`). A range that says anything
+     else is left out, and a host that is asked without one answers with the whole file (RFC 9110,
+     section 14.2).
+   - *Hosts that publish records of their downloads*, of the default list `pypi.org` and
+     `files.pythonhosted.org`: they are sent no range, no query, which none of their files needs, and the
+     address in its normal spelling (RFC 3986, section 6.2.2: no plain character written as its number,
+     and the numbers in capitals). The steps above read the query before it goes, so a credential in one
+     is refused here too. Their answers come without `Accept-Ranges`, so that a client takes whole files.
+     A download from them that was cut off begins again, without an option to go on such as curl's `-C`.
+   - *Go's module mirror*, `proxy.golang.org`, is asked for what it holds, at its own address for that
+     (`/cached-only`), whatever address the guest's `go` asked, and only in the form of the module proxy
+     protocol: a module's versions, its newest one, and the `info`, `mod` and `zip` of one version. A
+     module that it does not hold gets the mirror's 404, after which `go` asks the module's own host, if
+     that host is on the list and `GOPROXY` says so. The mirror also passes the checksum database on
+     (`/sumdb/…`), and `go` asks for that first. The proxy answers it as the protocol does where there is
+     none, with 404, and `go` asks the database itself: a session that works with Go has both hosts on
+     its list, or says `GONOSUMDB` of the modules that it takes without their sums.
+   - *Go's checksum database*, `sum.golang.org`, is asked for its tree, for the sums of a module that the
+     mirror gave to this session in that version (200, or a hit of the cache), and for the sums of a
+     module whose own host is on the session's list. The proxy remembers the 1,024 modules that a session
+     was given last. Every other request to the two is refused with a text of its own (section 7).
 5. **The address.** The proxy resolves the name itself; every answer must pass principle VI's policy
    (`resolve_public_destination`): public only, never loopback, private, link-local (cloud metadata
    included), shared or reserved, and one bad answer refuses the name. The checked address is pinned
@@ -217,7 +245,7 @@ that repeats a refused request slows itself down (research D47).
    counted while a response streams and cut when the budget is spent, and each request has its time
    (section 4).
 
-**The cache (T083).** Where the operator turned it on, a request that passed steps 1 to 4 and the
+**The cache (T083).** Where the operator turned it on, a request that passed steps 1 to 4b and the
 request bound and byte budget of step 7 and may be answered from the cache (section 9) is answered
 at that point, instead of steps 5 and 6: no name is resolved and no host is asked. Every refusal
 above comes first, so the cache never answers what the proxy would have refused.
@@ -293,8 +321,11 @@ Exact names, no wildcard:
 | Ruby | `rubygems.org`, `index.rubygems.org` |
 | Git hosts | `github.com`, `codeload.github.com`, `raw.githubusercontent.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `gitlab.com`, `bitbucket.org` |
 
-Go's module proxy and checksum database are not on it (tasks T169, research D137): the owner or the operator who
-works with Go adds them by name.
+Go's module proxy and checksum database are not on it (tasks T169, research D137), because no image of the
+platform carries Go: the owner or the operator who works with Go adds `proxy.golang.org` and `sum.golang.org` by
+name, and step 4b of section 3 holds for them wherever they are listed. The mirror sends a large module on to
+`storage.googleapis.com`, which is not on the list and does not belong there (below); with
+`GOPROXY=https://proxy.golang.org|direct` in the session `go` then fetches it from the module's own host.
 
 Left out on purpose: hosts and wildcards on which anyone can create a site or a bucket and read its
 access logs (cloud storage such as `*.amazonaws.com` and `*.googleapis.com`, which Claude Code's
@@ -315,7 +346,7 @@ for any name under it, so only domains the operator trusts belong there.
 | **A credential used against its owner** (T047) | Exact names only (a subdomain that anyone can create gets none); the Run names its hosts, the owner stores the secret and the operator's switch is off by default; one header on downloads only, so nothing is uploaded or pushed with it; the session cannot set `Authorization`; a redirect carries none; it exists in the proxy's memory for the session's life and in no log; a replacement or deletion reaches live sessions at once. | A host that reflects the request's headers shows the credential to the session; a `GET` that a host treats as a change acts with the owner's rights; a compromise of the proxy exposes the live sessions' credentials (research R22). |
 | **A cache that gives one owner what another downloaded, or an answer that is no longer true** (T083) | The owner's hash opens every key, so no owner is given or can tell by timing what another's session downloaded; only anonymous downloads are kept (nothing for a host whose credential the session carries, nothing for a private origin, nothing for a request that asks something of a cache), and only what the host made fit to keep, for the lifetime it named and an hour at most; a hit passes every check and counts its bytes; memory alone, bounded and off by default; an erasure drops the owner's answers. | An answer can be stale for up to an hour; a host that the owner listed can put a wrong answer in the owner's own cache, which only that owner's sessions are given; the proxy's container needs memory for the size, and answers still arriving count again (research R23). |
 | **Theft of the platform's or another tenant's data** | No credential of the platform in the guest; only the owner's workspace is mounted; nothing internal is reachable (row above). | Nothing of the platform's is reachable to take. |
-| **Exfiltration of the owner's own code** by injected instructions (a README, a package, a page) | Network is off by default; the list comes from the Run's snapshot, so the model cannot add a host; names off the list are refused before any DNS query; downloads only, with no request body but git's fetch, to a repository that its host offered to the session, whose path, type and body are checked (section 3, T131); no header but those of a download; credentials from the guest refused, so an attacker's token cannot authorise an upload (the owner's own credential, T047, is added to downloads only); git push refused here (the git proxy of phase 2c pushes only to the session's own branch of the repository that the owner bound, git-push.md section 7); `Host` must be the tunnel's name; the default list leaves out hosts whose access logs anyone can read; request and byte bounds. | Data placed in a download's URL, or in the object names of a fetch, to a listed host whose request records an attacker can read (research R8): low bandwidth, and only through hosts that the operator or the owner chose to list. Beside this proxy, the web tools and MCP servers that an owner gave the Assistant (tasks T141): the words of a search and what a call sends to a server, which wait for the owner in approve mode ([coding-tools.md](coding-tools.md), section 13). |
+| **Exfiltration of the owner's own code** by injected instructions (a README, a package, a page) | Network is off by default; the list comes from the Run's snapshot, so the model cannot add a host; names off the list are refused before any DNS query; downloads only, with no request body but git's fetch, to a repository that its host offered to the session, whose path, type and body are checked (section 3, T131); no header but those of a download; credentials from the guest refused, so an attacker's token cannot authorise an upload (the owner's own credential, T047, is added to downloads only); git push refused here (the git proxy of phase 2c pushes only to the session's own branch of the repository that the owner bound, git-push.md section 7); `Host` must be the tunnel's name; the default list leaves out hosts whose access logs anyone can read, and a host that hands on what it is asked learns which download it is and nothing beside it (section 3, step 4b); request and byte bounds. | Data placed in a download's URL, or in the object names of a fetch, to a listed host whose request records an attacker can read (research R8): low bandwidth, and only through hosts that the operator or the owner chose to list. Beside this proxy, the web tools and MCP servers that an owner gave the Assistant (tasks T141): the words of a search and what a call sends to a server, which wait for the owner in approve mode ([coding-tools.md](coding-tools.md), section 13). |
 | **Malicious downloads** (typosquatted or compromised packages) | They run inside gVisor with no credential, beside the owner's workspace only; changes reach the owner as a diff to review, or, with git (phase 2c), as commits on the session's own branch, which the owner reviews before merging. | The owner's review of the diff or the branch (research R5). |
 | **Cost** (bandwidth and compute paid by the operator) | Byte bounds, the CPU budget, sessions per owner, the record, and billing (M14). | Until compute is billed, the budgets are the bound (M14). |
 | **The proxy as a target** | Its own container and network, the CA key only in its own volume, no capability and no root once it serves, rules in its own namespace, per-session sockets, no content logged or stored, fail closed (research R9). | A compromise of the CA key lets an attacker impersonate hosts to the platform's own guests only; the key is rotated by removing the `coding_egress_ca` volume (or replacing the operator's files) and restarting the proxy. |
@@ -332,12 +363,15 @@ the model sees what its tool prints):
 | a method, a push or a body that is not a download | 403 | `Only downloads are allowed from a coding session.` |
 | a credential from the guest, in a header or in the query | 403 | `Credentials cannot be sent from a coding session.` |
 | a `Host` that differs from the tunnel's name, or an upgrade | 403 | `This request is not allowed from a coding session.` |
+| a request to Go's module mirror or checksum database that step 4b does not name | 403 | `This host is asked by a coding session only for what it holds.` |
+| Go's module mirror asked for a checksum database (step 4b) | 404 | `Ask the checksum database itself, under its own name.` |
 | too many requests or connections | 429 | `Too many requests from this coding session; wait and retry.` |
 | bytes spent | 403 | `The coding session's network budget is spent.` |
 | the name does not resolve, the host cannot be reached, or its certificate fails | 502 | `The host could not be reached from the coding session.` |
 
-Each answer carries its status's own reason phrase (`Forbidden`, `Too Many Requests`, `Bad
-Gateway`), `Content-Type: text/plain` and `Connection: close`. A download cut by the byte budget or
+Each answer carries its status's own reason phrase (`Forbidden`, `Not Found`, `Too Many Requests`, `Bad
+Gateway`), `Content-Type: text/plain` and `Connection: close`. The 404 is an answer of Go's protocol and
+no refusal: no fact line counts it. A download cut by the byte budget or
 by its time ends the connection; the client sees a short read.
 
 The sandbox service adds a fact line to a `terminal` result when the proxy refused requests during
@@ -377,6 +411,12 @@ declaration are listed in coding-tools.md, section 1.
   hosts only; the entry point excepts exactly the origins' networks and reads the CA file as root,
   failing closed on one it cannot use; the rules' netlink messages put the exceptions ahead of the
   refusing rules, and the check after them finds an exception wider than the operator's network.
+- Offline as well, for step 4b (T255, INV-COD-60; the same file): what a stand-in for a registry's record
+  holds of a request is the file that was asked for, however the guest wrote the address, the range and its
+  own name; a table of clients and one of ranges; stand-ins for Go's two services that note every host
+  that they would have asked for a session, and note none; a Go project that gets its modules and their
+  sums; and the machine's own `go`, where there is one, that downloads a module through the proxy and
+  checks it.
 - On a real kernel (`apps/core/tests/sandbox_isolation/test_egress_rules.py`, the probes job of
   the sandbox-isolation workflow): in a network namespace of the test's own, the rules with the
   operator's networks as exceptions let through exactly those networks, refuse their neighbours,
@@ -455,7 +495,7 @@ mistake of a host is not kept for a year.
 **What a hit gives.** The kept headers of the host's answer (`Cache-Control`, `Content-Disposition`,
 `Content-Encoding`, `Content-Language`, `Content-Type`, `Date`, `ETag`, `Expires`, `Last-Modified`,
 `Vary`), then `Age` (the age that the host gave it plus the time that it has been here) and a
-`Content-Length`: a chunked answer is given with its length. It is answered after steps 1 to 4 of
+`Content-Length`: a chunked answer is given with its length. It is answered after steps 1 to 4b of
 section 3, the request bound and the byte budget, in place of steps 5 and 6: the answer counts
 against the session's bytes in, and a hit that would pass the bound is refused with the budget's
 text (section 7), as the download would have been. Its log line has the outcome `cached`, the

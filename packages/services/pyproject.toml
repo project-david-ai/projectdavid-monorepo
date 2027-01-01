@@ -19,14 +19,12 @@ keywords = ["services", "sqlalchemy", "projectdavid", "internal"]
 requires-python = ">=3.10"
 
 
+# What the package imports, each within the versions that it is known to work with: an unbounded
+# name would hand an image whatever its index has on the day of the build.
 dependencies = [
-  "sqlalchemy>=2.0.0",
-  "PyMySQL",
-  "pydantic>=2.0.0",
-  "python-dotenv",
-  "python-multipart",
-  "pysmb",
-  "fastapi",
+  "fastapi>=0.115,<1",
+  "pysmb>=1.2.10,<2",
+  "sqlalchemy>=2.0,<3",
   "projectdavid-common>=0.85.0",
   "projectdavid-orm>=1.27.0"
 ]

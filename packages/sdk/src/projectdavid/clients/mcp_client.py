@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from copy import deepcopy
+from datetime import datetime
 from typing import Any, Optional, overload
 
 import httpx
@@ -57,6 +58,40 @@ class McpToolDiscoveryPage(BaseModel):
 
     tools: list[McpDiscoveredTool]
     next_cursor: str | None = None
+
+
+class McpSignInServer(BaseModel):
+    """An MCP server to which owners sign in with the deployment's own client, and the rights
+    that they may be asked for there."""
+
+    model_config = ConfigDict(frozen=True)
+
+    url: str
+    scopes: list[str]
+
+
+class McpSignInStart(BaseModel):
+    """The address that the owner opens in their browser, and until when it can be used."""
+
+    model_config = ConfigDict(frozen=True)
+
+    authorization_url: str
+    expires_at: datetime
+
+
+class McpSignIn(BaseModel):
+    """The owner's sign-in to an MCP server: at which service, and with which rights.
+
+    ``ended`` says that there was one, and that the owner has to sign in again.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    signed_in: bool
+    ended: bool
+    issuer: str | None = None
+    scopes: list[str] = []
+    server_id: str | None = None
 
 
 class McpToolCollection(Sequence[McpDiscoveredTool]):
@@ -351,6 +386,81 @@ class McpClient(BaseAPIClient):
                 exc.response.status_code,
             )
             raise
+
+    def _sign_in(self, doing: str, method: str, path: str, **body: Any) -> Any:
+        """One request about a sign-in. What is sent and answered can open the owner's account,
+        so a line about a failure says neither."""
+        response = self.client.request(method, f"/v1/mcp{path}", json=body or None)
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            logging_utility.error("HTTP %d while %s", exc.response.status_code, doing)
+            raise
+        return response.json()
+
+    def sign_in_servers(self) -> list[McpSignInServer]:
+        """The MCP servers to which owners sign in with the deployment's own client."""
+        servers = self._sign_in("listing MCP sign-ins", "GET", "/sign-in")
+        return [McpSignInServer.model_validate(server) for server in servers]
+
+    def retrieve_sign_in(
+        self, server: str | validator.McpServerRegistrationRead
+    ) -> McpSignIn:
+        """Whether the owner is signed in to a server, where, and with which rights."""
+        path = f"/servers/{self._resolve_server_id(server)}/sign-in"
+        return McpSignIn.model_validate(
+            self._sign_in("reading an MCP sign-in", "GET", path)
+        )
+
+    def start_sign_in(
+        self,
+        server: str | validator.McpServerRegistrationRead,
+        *,
+        redirect_uri: str,
+        scopes: Sequence[str] | None = None,
+        client_id: str | None = None,
+        client_secret: str | None = None,
+    ) -> McpSignInStart:
+        """Begin the owner's sign-in to a server that they registered without a token.
+
+        Open ``authorization_url`` in the owner's browser. It comes back to ``redirect_uri``, an
+        HTTPS page or one of the owner's own computer, with what ``complete_sign_in`` takes.
+        ``scopes`` asks for less than the server names. ``client_id`` and ``client_secret`` name
+        a client that the owner made at the service.
+        """
+        asked = {
+            "redirect_uri": redirect_uri,
+            "scopes": None if scopes is None else list(scopes),
+            "client_id": client_id,
+            "client_secret": client_secret,
+        }
+        return McpSignInStart.model_validate(
+            self._sign_in(
+                "starting an MCP sign-in",
+                "POST",
+                f"/servers/{self._resolve_server_id(server)}/sign-in",
+                **{name: value for name, value in asked.items() if value is not None},
+            )
+        )
+
+    def complete_sign_in(
+        self, *, code: str, state: str, iss: str | None = None
+    ) -> McpSignIn:
+        """Keep the sign-in that the owner's browser came back from.
+
+        All three stand in the address to which it came; ``iss`` only where the service sends it.
+        """
+        brought = {"code": code, "state": state} | ({"iss": iss} if iss else {})
+        return McpSignIn.model_validate(
+            self._sign_in(
+                "completing an MCP sign-in", "POST", "/sign-in/complete", **brought
+            )
+        )
+
+    def sign_out(self, server: str | validator.McpServerRegistrationRead) -> bool:
+        """Forget the owner's sign-in to a server; says whether its service ended it too."""
+        path = f"/servers/{self._resolve_server_id(server)}/sign-in"
+        return self._sign_in("ending an MCP sign-in", "DELETE", path)["revoked"]
 
     def delete_server(self, server_id: str) -> None:
         """Delete an MCP server registration."""

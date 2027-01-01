@@ -33,7 +33,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -48,31 +47,13 @@ jobs:
       - name: Install linters
         run: uv pip install --system "ruff==0.4.0" "black==24.1.1" "isort==5.13.2" bandit mypy
 
-      # Same rule as the legacy pipeline: a pull request must be clean on the files it touches,
-      # while the existing ruff findings elsewhere (60 today, all auto-fixable) are reported
-      # but do not fail pushes. The legacy job rewrote files with `ruff --fix` on push; this one
-      # never modifies the checkout.
+      # One rule for a pull request and for a push: the whole application, migrations, scripts and
+      # tests included, and a finding fails the job. Nothing here modifies the checkout.
       - name: Ruff
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            git diff --relative --name-only --diff-filter=ACMR -z "$BASE_SHA" HEAD -- '*.py' |
-              xargs -0 -r ruff check --output-format=github --
-          else
-            ruff check . --output-format=github --exit-zero
-          fi
+        run: ruff check . --output-format=github
 
       - name: Black
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            git diff --relative --name-only --diff-filter=ACMR -z "$BASE_SHA" HEAD -- '*.py' |
-              xargs -0 -r black --check --
-          else
-            black --check .
-          fi
+        run: black --check .
 
       - name: isort
         run: isort --check . --skip-glob "tests/integration/*" --skip "tests/conftest.py" --skip "src/api/training/worker.py"
@@ -148,19 +129,25 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             apps/core/rust/fc_parser/target
-          key: ${{ runner.os }}-rust-fc-parser-${{ matrix.python }}-${{ hashFiles('apps/core/rust/fc_parser/Cargo.toml', 'apps/core/rust/fc_parser/src/**') }}
+            apps/core/rust/delta_normalizer/target
+          key: ${{ runner.os }}-rust-extensions-${{ matrix.python }}-${{ hashFiles('apps/core/rust/*/Cargo.toml', 'apps/core/rust/*/src/**') }}
           restore-keys: |
-            ${{ runner.os }}-rust-fc-parser-${{ matrix.python }}-
+            ${{ runner.os }}-rust-extensions-${{ matrix.python }}-
 
-      - name: Build the fc_parser Rust extension
-        working-directory: apps/core/rust/fc_parser
+      - name: Build the Rust extensions
+        working-directory: apps/core/rust
         run: |
           uv pip install --system maturin
-          maturin build --release
-          uv pip install --system target/wheels/*.whl
+          for crate in fc_parser delta_normalizer; do
+            (cd "$crate" && maturin build --release && uv pip install --system target/wheels/*.whl)
+          done
 
       - name: Pytest
         working-directory: apps/core
+        env:
+          # The image reads a model's stream with the compiled reader and falls back to the one in
+          # Python. The tests play both, and fail where the compiled one is missing.
+          PD_REQUIRE_RUST_PARITY: "1"
         run: pytest tests/ --cov=src --cov-report=term-missing
 
   images:
@@ -168,6 +155,10 @@ jobs:
     needs: test
     if: inputs.any_image == 'true'
     runs-on: ubuntu-latest
+    env:
+      # Started after the build. The two GPU images are too large to be on the runner twice: their
+      # builds check their packages and imports, and a release starts them (release.yml).
+      STARTS: ${{ contains(fromJSON('["api", "sandbox", "ingestion", "router"]'), matrix.component) }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(inputs.components) }}
@@ -175,6 +166,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+
+      # The image contains orm, common, services and sdk as this change leaves them: they are built
+      # here, and the image installs those wheels by their hashes. A release writes the same lists
+      # from PyPI, after it has published them. (Before the next step, which deletes tools.)
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+
+      - name: Build this repository's packages for the image
+        run: python3 tools/release/siblings.py lock --from checkout ${{ matrix.component }}
 
       # The inference image starts from the vLLM image, which does not fit on the runner's root disk
       # (the first full run died with "no space left on device"), so its Docker storage moves to /mnt.
@@ -200,9 +199,23 @@ jobs:
           context: apps/core
           file: apps/core/${{ matrix.dockerfile }}
           push: false
+          load: ${{ env.STARTS }}
+          tags: core-check:${{ matrix.component }}
           platforms: linux/amd64
           cache-from: type=gha,scope=${{ matrix.component }}
           cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+
+      # Its own command, a database that it migrates, and the versions that were built above.
+      - name: Start ${{ matrix.component }}
+        if: env.STARTS == 'true'
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          set -euo pipefail
+          list=()
+          file="apps/core/docker/siblings/locked/$COMPONENT.txt"
+          if [[ -f "$file" ]]; then list=(--list "$file"); fi
+          python3 tools/release/start_image.py "$COMPONENT" "core-check:$COMPONENT" "${list[@]}"
 
       - name: Disk report
         if: failure()

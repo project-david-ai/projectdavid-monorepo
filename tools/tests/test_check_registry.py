@@ -28,6 +28,7 @@ class RegistryTests(unittest.TestCase):
             shutil.copy(root / pkg["path"] / "pyproject.toml", target / "pyproject.toml")
             shutil.copy(root / pkg["path"] / "LICENSE", target / "LICENSE")
             for name in pkg.get("dependency_files", []) + pkg.get("requirements_files", []):
+                (target / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(root / pkg["path"] / name, target / name)
             for extra in json.loads((root / "release-please-config.json").read_text())["packages"][pkg["path"]].get("extra-files", []):
                 (target / extra["path"]).parent.mkdir(parents=True, exist_ok=True)

@@ -4,6 +4,9 @@
 The manifest is prepared before promotion. Only version increases in the
 approved commit may become new release tags. Existing tags are accepted on
 retry only when they already resolve to that same commit.
+
+A package that Core's images contain is released only together with Core: the
+images would otherwise keep its older version, and nobody would learn it.
 """
 from __future__ import annotations
 
@@ -20,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ".release-please-manifest.json"
 CONFIG = "release-please-config.json"
 REGISTRY = "tools/ci/packages.json"
+RULES = "tools/ci/core_components.json"
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 
@@ -62,6 +66,8 @@ def plan(root: Path, before: str, head: str) -> dict:
     new = json.loads(read_at(root, commit, MANIFEST))
     config = json.loads(read_at(root, commit, CONFIG))["packages"]
     registry = json.loads(read_at(root, commit, REGISTRY))["packages"]
+    images = json.loads(read_at(root, commit, RULES))["components"].values()
+    contained = {key for image in images for key in image.get("siblings", [])}
     paths = {entry["path"]: key for key, entry in registry.items()}
     if len(paths) != len(registry) or set(paths) != set(new) or set(config) != set(new):
         raise ValueError("registry, manifest and release config disagree")
@@ -89,19 +95,30 @@ def plan(root: Path, before: str, head: str) -> dict:
         existing = git(root, "tag", "--list", tag)
         if existing and git(root, "rev-parse", "--verify", f"{ref}^{{commit}}") != commit:
             raise ValueError(f"release tag {tag} already belongs to another commit")
-        releases.append({"package": key, "kind": kind, "version": changes[path], "tag": tag})
+        releases.append({"package": key, "kind": kind, "version": changes[path], "tag": tag,
+                         "contained": key in contained})
+    alone = [r["package"] for r in releases if r["contained"]]
+    if alone and not any(r["package"] == "core" for r in releases):
+        raise ValueError(f"Core's images contain {', '.join(alone)}: release Core as well")
     return {"base": base, "commit": commit, "releases": releases}
 
 
 def outputs(result: dict) -> dict[str, str]:
+    """`libraries` are published before Core's images, which contain them, and `platform`, which
+    starts those images, after them."""
     releases = result["releases"]
-    libraries = [{k: r[k] for k in ("package", "version", "tag")}
-                 for r in releases if r["kind"] == "library"]
+    libraries, platform = (
+        [{k: r[k] for k in ("package", "version", "tag")}
+         for r in releases if r["kind"] == "library" and r["contained"] is contained]
+        for contained in (True, False)
+    )
     core = next((r for r in releases if r["package"] == "core"), {})
     return {
         "any": str(bool(releases)).lower(),
         "has_libraries": str(bool(libraries)).lower(),
         "libraries": json.dumps({"include": libraries}),
+        "has_platform": str(bool(platform)).lower(),
+        "platform": json.dumps({"include": platform}),
         "core_version": core.get("version", ""),
         "core_tag": core.get("tag", ""),
     }

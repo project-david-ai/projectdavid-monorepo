@@ -176,17 +176,19 @@ client = Entity(
 
 # Create a user
 user = client.users.create_user(
-    name="Sam Flynn",
+    full_name="Sam Flynn",
     email="sam@encom.com",
 )
-print(user.id)
 
 # Create an API key for that user
-api_key = client.keys.create_key(user_id=user.id)
-print(api_key)
+api_key = client.keys.create_key_for_user(
+    target_user_id=user.id,
+    key_name="First key",
+)
+print(api_key.plain_key)
 ```
 
-Store `user.id` and the printed API key — you will need both for SDK operations.
+Store the printed API key. It is shown exactly once.
 
 ---
 
@@ -206,16 +208,24 @@ from projectdavid import Entity, ContentEvent, ReasoningEvent
 from dotenv import load_dotenv
 load_dotenv()
 
+MODEL = "together-ai/openai/gpt-oss-120b"
+
 # Use the user key — not the admin key — for application operations.
 client = Entity(
     base_url=os.getenv("PROJECT_DAVID_PLATFORM_BASE_URL"),
     api_key=os.getenv("PROJECT_DAVID_PLATFORM_USER_KEY"),
 )
 
+# Bring your own account at a model provider: register its key once.
+provider_key = client.provider_keys.create(
+    provider="together-ai",
+    api_key=os.getenv("TOGETHER_API_KEY"),
+)
+
 # Create an assistant
 assistant = client.assistants.create_assistant(
     name="Test Assistant",
-    model="DeepSeek-V3",
+    model=MODEL,
     instructions="You are a helpful AI assistant named Nexa.",
     tools=[
         {"type": "web_search"},
@@ -229,6 +239,7 @@ thread = client.threads.create_thread()
 message = client.messages.create_message(
     thread_id=thread.id,
     assistant_id=assistant.id,
+    role="user",
     content="Find me a positive news story from today.",
 )
 
@@ -238,23 +249,27 @@ run = client.runs.create_run(
     thread_id=thread.id,
 )
 
-# Set up the inference stream — bring your own provider API key
+# Set up the inference stream
 stream = client.synchronous_inference_stream
 stream.setup(
     thread_id=thread.id,
     assistant_id=assistant.id,
     message_id=message.id,
     run_id=run.id,
-    api_key=os.getenv("HYPERBOLIC_API_KEY"),  # or TOGETHER_API_KEY etc.
+    provider_key_id=provider_key.id,
 )
 
 # Stream the response
-for event in stream.stream_events(model="hyperbolic/deepseek-ai/DeepSeek-V3"):
+for event in stream.stream_events(model=MODEL):
     if isinstance(event, ReasoningEvent):
         print(event.content, end="", flush=True)
     elif isinstance(event, ContentEvent):
         print(event.content, end="", flush=True)
 ```
+
+The first part of a model's name says who serves it: a provider on your key, as here, your own Ollama or vLLM
+(`ollama/…`, `vllm/…`, no key), or a managed model. Names, keys, failures and the settings of an operator are in
+[Inference: which model, whose key, who pays](https://github.com/project-david-ai/projectdavid-monorepo/blob/main/apps/core/docs/inference.md).
 
 **See the complete SDK reference at [docs.projectdavid.co.uk/docs/sdk-quick-start](https://docs.projectdavid.co.uk/docs/sdk-quick-start).**
 

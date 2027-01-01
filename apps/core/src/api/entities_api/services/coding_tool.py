@@ -155,20 +155,14 @@ DEFAULT_MAX_OUTPUT_CHARS = 30_000
 #: call timeout, the session's start and a margin.
 CALL_READ_SECONDS = 720
 
-#: Routes that answer with text only (research E32): a coding Run cannot be driven by them.
-CHAT_ONLY_MODELS = frozenset({"deepseek-ai/deepseek-flash"})
-
-
-def is_chat_only(model: Any) -> bool:
-    return isinstance(model, str) and model.strip().lower() in CHAT_ONLY_MODELS
-
 
 def completion_cap(model: Any) -> Optional[int]:
     """What a coding Run asks for when its Assistant leaves the maximum on Auto (FR-021).
 
-    A managed model's completion cap from the registry; for the deployment's own models
-    (``vllm/`` and ``ollama/``), the cap in the operator's ``MODEL_LIMITS`` or 4,096; for any
-    other model, nothing: the request leaves the maximum to the provider, as it does today.
+    A managed model's completion cap from the registry; for a model of DeepSeek's own API the
+    limit that DeepSeek documents; for the deployment's own models (``vllm/`` and
+    ``ollama/``), the cap in the operator's ``MODEL_LIMITS`` or 4,096; for any other model,
+    nothing: the request leaves the maximum to the provider, as it does today.
     """
     if not isinstance(model, str) or not model.strip():
         return None
@@ -176,6 +170,7 @@ def completion_cap(model: Any) -> Optional[int]:
         MODELS,
         resolve_managed_model_id,
     )
+    from src.api.entities_api.clients.deepseek_models import deepseek_model
     from src.api.entities_api.services.model_limits import (
         LOCAL_DEFAULT_COMPLETION_CAP,
         LOCAL_PROVIDERS,
@@ -184,7 +179,7 @@ def completion_cap(model: Any) -> Optional[int]:
 
     name = model.strip()
     internal_name = resolve_managed_model_id(name) or name
-    spec = MODELS.get(internal_name.removeprefix("bedrock/"))
+    spec = MODELS.get(internal_name.removeprefix("bedrock/")) or deepseek_model(name)
     if spec is not None:
         return spec.completion_cap
     if name.split("/", 1)[0] in LOCAL_PROVIDERS:

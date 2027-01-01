@@ -21,6 +21,7 @@ from src.api.entities_api.orchestration.tool_abi import (
     ToolCallEnvelope,
     ToolResultEnvelope,
 )
+from src.api.entities_api.services import reply_reasoning
 from src.api.entities_api.services.agent_egress_client import agent_egress_run
 from src.api.entities_api.services.mcp_registration_service import (
     McpRegistrationService,
@@ -729,9 +730,14 @@ class ConsumerToolHandlersMixin:
         ``note``: what a coding Run's model wrote beside the calls that ``assistant_reply``
         holds, and which turn of the Run it was; it is stored with them
         (``coding_condensation.turn_note``, INV-COD-35, INV-COD-38).
+
+        The reasoning of the turn, where its worker collected it, is stored once: with the
+        first message of the turn (``services/reply_reasoning.py``).
         """
         if not assistant_reply:
             return
+        reasoning = "".join(getattr(self, "_turn_reasoning", ()))
+        self._turn_reasoning = []
 
         assistant_id = await self._transcript_assistant_id(
             thread_id, assistant_id, run_id
@@ -760,6 +766,7 @@ class ConsumerToolHandlersMixin:
             **({"bind_generated_artifacts": True} if bind_artifacts else {}),
             **({"web_media_run_id": run_id} if select_media else {}),
             **({"note": note} if note else {}),
+            **({"reasoning": reasoning} if reasoning else {}),
         )
         if select_media and message is not None:
             # Queue only data returned by durable assistant-message persistence.
@@ -816,6 +823,7 @@ class ConsumerToolHandlersMixin:
         web_media_run_id: Optional[str] = None,
         bind_generated_artifacts: bool = False,
         note: Optional[Dict[str, Any]] = None,
+        reasoning: Optional[str] = None,
     ) -> Any:
         harness = getattr(self._native_exec, "harness", None)
         message = self._native_exec.message_svc.save_assistant_message_chunk(
@@ -830,6 +838,7 @@ class ConsumerToolHandlersMixin:
             **({"bind_generated_artifacts": True} if bind_generated_artifacts else {}),
             **({"web_media_run_id": web_media_run_id} if web_media_run_id else {}),
             **({"note": note} if note else {}),
+            **({"reasoning": reasoning} if reasoning else {}),
         )
 
         # Push to Redis cache so the next turn's context build sees this message.
@@ -841,7 +850,11 @@ class ConsumerToolHandlersMixin:
             cache = get_sync_message_cache()
             cache.append_message_sync(
                 thread_id,
-                {"role": "assistant", "content": content},
+                {
+                    "role": "assistant",
+                    "content": content,
+                    **({reply_reasoning.KEY: reasoning} if reasoning else {}),
+                },
             )
         except Exception as exc:
             logger.warning("Failed to append assistant message to cache: %s", exc)

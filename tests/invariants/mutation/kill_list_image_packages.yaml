@@ -1,0 +1,284 @@
+# Required mutation kill list, part 30: this repository's own packages in Core's images, and the order
+# of a release that puts them there (INV-ARC-16; apps/core/docker/siblings/image_packages.py and
+# .github/workflows/release.yml). Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-ARC-16
+  - id: M-ARC16-01
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "pip(\"install\", \"--require-hashes\", \"-r\", lock)"
+        replace: "pip(\"install\", \"-r\", lock)"
+    tests: [test_image_packages.py::test_one_environment_is_filled_in_one_order]
+    rationale: "Other people's packages are taken as the index serves them, without their hashes."
+
+  - id: M-ARC16-02
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "pip(\"install\", \"--no-deps\", \"--only-binary=:all:\", *wheels"
+        replace: "pip(\"install\", \"--only-binary=:all:\", *wheels"
+    tests: [test_image_packages.py::test_one_environment_is_filled_in_one_order]
+    rationale: "What one of ours asks for replaces a version of the lock."
+
+  - id: M-ARC16-03
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "pip(\"install\", \"--no-deps\", \"--only-binary=:all:\", *wheels"
+        replace: "pip(\"install\", \"--no-deps\", *wheels"
+    tests: [test_image_packages.py::test_one_environment_is_filled_in_one_order]
+    rationale: "A package of ours may be built from its source archive, which no list has looked at."
+
+  - id: M-ARC16-04
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "        constraints += pinned(lock.read_text(encoding=\"utf-8\"))\n"
+        replace: "        pinned(lock.read_text(encoding=\"utf-8\"))\n"
+    tests: [test_image_packages.py::test_one_environment_is_filled_in_one_order]
+    rationale: "The packages without hashes move versions of the lock."
+
+  - id: M-ARC16-05
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "    constraints += pinned(ours.read_text(encoding=\"utf-8\"))\n"
+        replace: "    pinned(ours.read_text(encoding=\"utf-8\"))\n"
+    tests: [test_image_packages.py::test_one_environment_is_filled_in_one_order]
+    rationale: "The last step may replace a package of ours by the newest release."
+
+  - id: M-ARC16-06
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "pip(\"install\", \"-c\", file, *rest, *listed(image))"
+        replace: "pip(\"install\", *rest, *listed(image))"
+    tests: [test_image_packages.py::test_one_environment_is_filled_in_one_order]
+    rationale: "The last step is bound by nothing that is there."
+
+  - id: M-ARC16-07
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "pip(\"install\", \"-c\", file, *rest, *listed(image))"
+        replace: "pip(\"install\", \"-c\", file, *rest)"
+    tests: [test_image_packages.py::test_one_environment_is_filled_in_one_order]
+    rationale: "What ours ask for is installed only where another list names it."
+
+  - id: M-ARC16-08
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "    if not base:\n        pip(\"check\")\n"
+        replace: ""
+    tests: [test_image_packages.py::test_one_environment_is_filled_in_one_order]
+    rationale: "Packages that contradict each other stay together."
+
+  - id: M-ARC16-09
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "        pip(\"check\")\n    check(image, base)\n"
+        replace: "        pip(\"check\")\n"
+    tests: [test_image_packages.py::test_one_environment_is_filled_in_one_order]
+    rationale: "The build looks at nothing that it installed."
+
+  - id: M-ARC16-10
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "    if not base:\n        pip(\"check\")\n"
+        replace: "    pip(\"check\")\n"
+    tests: [test_image_packages.py::test_an_image_on_a_foreign_base_is_checked_for_ours_alone]
+    rationale: "The packages of a foreign base stop the build."
+
+  - id: M-ARC16-11
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "    return locked if locked.exists() else HERE / f\"{image}.txt\"\n"
+        replace: "    return HERE / f\"{image}.txt\"\n"
+    tests: [test_image_packages.py::test_the_list_that_ci_or_a_release_wrote_comes_first]
+    rationale: "The image of a release contains the versions that somebody committed, not the release's."
+
+  - id: M-ARC16-12
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "[\"--no-index\", \"--find-links\", LOCKED]"
+        replace: "[\"--find-links\", LOCKED]"
+    tests: [test_image_packages.py::test_the_list_that_ci_or_a_release_wrote_comes_first]
+    rationale: "CI tests the published package in the place of the one that the change makes."
+
+  - id: M-ARC16-13
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "        if ours and name not in wanted:\n"
+        replace: "        if False:\n"
+    tests: [test_image_packages.py::test_the_listed_versions_are_there_once_and_whole]
+    rationale: "A package of ours that no list names stays in an image."
+
+  - id: M-ARC16-14
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "        if versions != [version]:\n"
+        replace: "        if version not in versions:\n"
+    tests: [test_image_packages.py::test_the_listed_versions_are_there_once_and_whole]
+    rationale: "A second version of ours, in another place that Python looks in, is not seen."
+
+  - id: M-ARC16-15
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "        if len(versions) > 1 and (not base or OURS.match(name)):\n"
+        replace: "        if len(versions) > 2 and (not base or OURS.match(name)):\n"
+    tests: [test_image_packages.py::test_a_second_copy_and_a_changed_file_are_found]
+    rationale: "Two versions of one package lie in one directory, and either may be imported."
+
+  - id: M-ARC16-16
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "        if len(versions) > 1 and (not base or OURS.match(name)):\n"
+        replace: "        if len(versions) > 1:\n"
+    tests: [test_image_packages.py::test_a_second_copy_and_a_changed_file_are_found]
+    rationale: "A foreign base with two versions of something stops the build."
+
+  - id: M-ARC16-17
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "        if base64.urlsafe_b64encode(digest).rstrip(b\"=\").decode() != file.hash.value:\n"
+        replace: "        if not digest:\n"
+    tests: [test_image_packages.py::test_a_second_copy_and_a_changed_file_are_found]
+    rationale: "A file that another package wrote over is not seen."
+
+  - id: M-ARC16-18
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "        if ours or not base:\n"
+        replace: "        if not base:\n"
+    tests: [test_image_packages.py::test_a_second_copy_and_a_changed_file_are_found]
+    rationale: "On a foreign base a changed file of ours is not seen."
+
+  - id: M-ARC16-19
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "            if all_there:\n"
+        replace: "            if False:\n"
+    tests: [test_image_packages.py::test_only_a_file_of_ours_has_to_be_there]
+    rationale: "A package of ours of which a part is missing passes."
+
+  - id: M-ARC16-20
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: " or file.suffix == \".pyc\":\n"
+        replace: ":\n"
+    tests: [test_image_packages.py::test_only_a_file_of_ours_has_to_be_there]
+    rationale: "What pip compiles anew stops every build."
+
+  - id: M-ARC16-21
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "        sys.exit(\n            f\"the packages of the {image} image are wrong:"
+        replace: "        print(\n            f\"the packages of the {image} image are wrong:"
+    tests: [test_image_packages.py::test_a_wrong_environment_ends_the_build]
+    rationale: "The build says what is wrong, and goes on."
+
+  - id: M-ARC16-22
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "    found = [f\"table {name}\" for name in tables if name not in there]\n"
+        replace: "    found = []\n"
+    tests: [test_image_packages.py::test_the_migrated_database_has_what_the_orm_names]
+    rationale: "A table that no migration makes is found by the first request that needs it."
+
+  - id: M-ARC16-23
+    invariant: INV-ARC-16
+    file: apps/core/docker/siblings/image_packages.py
+    edits:
+      - find: "        found += [\n            f\"column {name}.{c.name}\"\n            for c in table.columns\n            if name in there and c.name not in there[name]\n        ]\n"
+        replace: "        pass\n"
+    tests: [test_image_packages.py::test_the_migrated_database_has_what_the_orm_names]
+    rationale: "A column that no migration makes is found by the first request that needs it."
+
+  - id: M-ARC16-24
+    invariant: INV-ARC-16
+    file: apps/core/docker/training/Dockerfile
+    edits:
+      - find: "    && rm -rf /tmp/training-dependencies\n"
+        replace: "    && python -m pip install torch \\\n    && rm -rf /tmp/training-dependencies\n"
+    tests: [test_image_packages.py::test_nothing_else_installs_python_packages_into_an_image]
+    rationale: "A package that is installed after the check moves versions that it had looked at."
+
+  - id: M-ARC16-25
+    invariant: INV-ARC-16
+    file: apps/core/docker/api/Dockerfile
+    edits:
+      - find: "--no-deps /tmp/rs_wheels/*.whl"
+        replace: "/tmp/rs_wheels/*.whl"
+    tests: [test_image_packages.py::test_nothing_else_installs_python_packages_into_an_image]
+    rationale: "Core's own Rust modules bring packages that no list names."
+
+  - id: M-ARC16-26
+    invariant: INV-ARC-16
+    file: apps/core/docker/ingestion/Dockerfile
+    edits:
+      - find: "COPY src /app/src\n"
+        replace: "COPY src /app/src\nCOPY --from=builder /install /usr/local/lib/python3.11/site-packages\n"
+    tests: [test_image_packages.py::test_nothing_else_installs_python_packages_into_an_image]
+    rationale: "An environment that was filled elsewhere is copied over the one that was checked."
+
+  - id: M-ARC16-27
+    invariant: INV-ARC-16
+    file: .github/workflows/release.yml
+    edits:
+      - find: "siblings.py lock --from pypi"
+        replace: "siblings.py lock --from checkout"
+    tests: [test_image_packages.py::test_a_release_gives_an_image_its_version_after_it_has_started]
+    rationale: "The published images contain packages that nobody can download."
+
+  - id: M-ARC16-28
+    invariant: INV-ARC-16
+    file: .github/workflows/release.yml
+    edits:
+      - find: "'.[] + \":sha-\" + $short'"
+        replace: "'.[] + \":latest\"'"
+    tests: [test_image_packages.py::test_a_release_gives_an_image_its_version_after_it_has_started]
+    rationale: "An image that never started is what everybody gets."
+
+  - id: M-ARC16-29
+    invariant: INV-ARC-16
+    file: .github/workflows/release.yml
+    edits:
+      - find: "    needs: [release, core-started]\n"
+        replace: "    needs: [release, core-images]\n"
+    tests: [test_image_packages.py::test_a_release_gives_an_image_its_version_after_it_has_started]
+    rationale: "An image gets its version while it is still being started."
+
+  - id: M-ARC16-30
+    invariant: INV-ARC-16
+    file: .github/workflows/release.yml
+    edits:
+      - find: "start_image.py \"$COMPONENT\" \"$repo@$digest\""
+        replace: "start_image.py \"$COMPONENT\" \"$repo:latest\""
+    tests: [test_image_packages.py::test_a_release_gives_an_image_its_version_after_it_has_started]
+    rationale: "The image of the last release is started in the place of the new one."
+
+  - id: M-ARC16-31
+    invariant: INV-ARC-16
+    file: .github/workflows/release.yml
+    edits:
+      - find: "          [[ \"$(jq -c 'keys' <<<\"$started\")\" == \"$changed\" ]]\n"
+        replace: ""
+    tests: [test_image_packages.py::test_a_release_gives_an_image_its_version_after_it_has_started]
+    rationale: "An image that was not started is handed to the deployment."
