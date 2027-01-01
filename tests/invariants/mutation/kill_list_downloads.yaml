@@ -1,6 +1,7 @@
 # Required mutation kill list, part 10: what a coding session may send while it downloads (spec 016,
 # contracts/egress-and-abuse.md, section 3; GAP-107): a request with a body is a git fetch, and only the
-# headers of a download reach a host (INV-COD-16). Same schema as kill_list.yaml, whose header describes
+# headers of a download reach a host (INV-COD-16); a host that hands on what it is asked learns which
+# download it is and nothing beside it (INV-COD-60). Same schema as kill_list.yaml, whose header describes
 # it; read after kill_list_coding.yaml, which holds the older ones of INV-COD-16.
 version: 1
 mutants:
@@ -397,8 +398,8 @@ mutants:
     invariant: INV-COD-16
     file: apps/core/src/api/entities_api/egress/rules.py
     edits:
-      - find: "        if name not in allowed or name in dropped:\n"
-        replace: "        if name in {\"cookie\", \"host\", \"content-length\"} or name in dropped:\n"
+      - find: "        if name not in allowed or name in dropped or name in rewritten:\n"
+        replace: "        if name in {\"cookie\", \"host\", \"content-length\"} or name in dropped or name in rewritten:\n"
     tests: [test_coding_egress.py::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host]
     rationale: "The headers that must not go upstream are listed by name, and one that nobody thought of goes."
 
@@ -411,25 +412,6 @@ mutants:
     tests: [test_coding_egress.py::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host]
     rationale: "A download says that it has a body."
 
-  - id: M-COD16-50
-    invariant: INV-COD-16
-    file: apps/core/src/api/entities_api/egress/rules.py
-    edits:
-      - find: "        kept = client_name(value) if name == \"user-agent\" else value\n"
-        replace: "        kept = value\n"
-    tests: [test_coding_egress.py::test_a_client_is_named_to_the_host_by_its_name_and_version_alone]
-    rationale: "What a client says of its machine and its run goes to the host beside its name."
-
-  - id: M-COD16-51
-    invariant: INV-COD-16
-    file: apps/core/src/api/entities_api/egress/rules.py
-    edits:
-      - find: "        return f\"{name}/2\" if name == \"git\" else name\n"
-        replace: "        return name\n"
-    tests:
-      - "test_coding_egress.py::test_a_client_is_named_to_the_host_by_its_name_and_version_alone[git/oxide-0.66.0-git/2]"
-    rationale: "A git client that names no version number is not recognised by its host, which answers it with a page."
-
   - id: M-COD16-52
     invariant: INV-COD-16
     file: apps/core/src/api/entities_api/egress/rules.py
@@ -440,3 +422,331 @@ mutants:
       - test_coding_egress.py::test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host
       - "test_coding_egress.py::test_a_real_git_clones_and_fetches_through_the_proxy[2]"
     rationale: "Every clone falls back to git's oldest protocol."
+
+  # ---------------------------------------------------------------- INV-COD-60: what a host that hands on what it is asked learns
+  - id: M-COD60-01
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    match = _CLIENT.match(user_agent.strip())\n"
+        replace: "    return user_agent\n    match = _CLIENT.match(user_agent.strip())\n"
+    tests:
+      - "test_coding_egress.py::test_a_client_is_named_to_every_host_by_a_name_of_a_fixed_list"
+      - "test_coding_egress.py::test_a_registry_with_open_records_learns_which_file_and_nothing_beside_it[a version]"
+    rationale: "What a client says of itself, or a session in its place, goes to the host beside its name."
+
+  - id: M-COD60-02
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    return name or OTHER_CLIENT\n"
+        replace: "    return name or (match.group() if match else OTHER_CLIENT)\n"
+    tests: [test_coding_egress.py::test_a_client_is_named_to_every_host_by_a_name_of_a_fixed_list]
+    rationale: "A session makes up a client's name, and the host is told it."
+
+  - id: M-COD60-03
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        return GIT_CLIENT\n"
+        replace: "        return name\n"
+    tests:
+      - "test_coding_egress.py::test_a_client_is_named_to_every_host_by_a_name_of_a_fixed_list[git/oxide-0.66.0-git/2]"
+    rationale: "git is named without a number, by which its hosts tell it from a browser."
+
+  - id: M-COD60-04
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    name = _CLIENTS.get(match.group().lower(), \"\") if match is not None else \"\"\n"
+        replace: "    name = match.group() if match and match.group().lower() in _CLIENTS else \"\"\n"
+    tests:
+      - "test_coding_egress.py::test_a_client_is_named_to_every_host_by_a_name_of_a_fixed_list[NODE/v22.12.0-node]"
+    rationale: "A client's name goes in the spelling that the session gave it."
+
+  - id: M-COD60-05
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        if name == \"user-agent\":\n            rewritten.add(name)\n"
+        replace: "        if name == \"user-agent\":\n"
+    tests:
+      - "test_coding_egress.py::test_a_registry_with_open_records_learns_which_file_and_nothing_beside_it[several clients]"
+    rationale: "A request names as many clients as the session likes, one after another."
+
+  - id: M-COD60-06
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "            kept = None if tunnel_host in OPEN_RECORDS else one_range(value)\n"
+        replace: "            kept = one_range(value)\n"
+    tests:
+      - "test_coding_egress.py::test_a_registry_with_open_records_learns_which_file_and_nothing_beside_it[a range]"
+    rationale: "A registry with open records is told a range, and publishes it."
+
+  - id: M-COD60-07
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "            kept = None if tunnel_host in OPEN_RECORDS else one_range(value)\n"
+        replace: "            kept = None if tunnel_host in OPEN_RECORDS else value\n"
+    tests: [test_coding_egress.py::test_a_range_goes_to_a_host_as_one_plain_range_or_not_at_all]
+    rationale: "A range goes to a host as the session wrote it."
+
+  - id: M-COD60-08
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    return f\"bytes={first}-{last}\" if first <= last else None\n"
+        replace: "    return f\"bytes={first}-{last}\"\n"
+    tests:
+      - "test_coding_egress.py::test_a_range_goes_to_a_host_as_one_plain_range_or_not_at_all[bytes=6-5-None]"
+    rationale: "Two numbers that are no range go to the host as one."
+
+  - id: M-COD60-09
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "_RANGE = re.compile(r\"\\s*bytes\\s*=\\s*([0-9]{0,15})\\s*-\\s*([0-9]{0,15})\\s*\", re.I)\n"
+        replace: "_RANGE = re.compile(r\"\\s*bytes\\s*=\\s*([0-9]*)\\s*-\\s*([0-9]*)\\s*\", re.I)\n"
+    tests: [test_coding_egress.py::test_a_range_goes_to_a_host_as_one_plain_range_or_not_at_all]
+    rationale: "The numbers of a range are as long as the session likes."
+
+  - id: M-COD60-10
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "OPEN_RECORDS = frozenset({\"files.pythonhosted.org\", \"pypi.org\"})\n"
+        replace: "OPEN_RECORDS = frozenset({\"pypi.org\"})\n"
+    tests: [test_coding_egress.py::test_a_registry_with_open_records_learns_which_file_and_nothing_beside_it]
+    rationale: "The host that the registry's files come from is not known as one with open records."
+
+  - id: M-COD60-11
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        path = one_spelling(path)\n"
+        replace: "        pass\n"
+    tests:
+      - "test_coding_egress.py::test_a_registry_with_open_records_learns_which_file_and_nothing_beside_it[the address]"
+      - "test_coding_egress.py::test_an_address_in_one_spelling_still_names_the_same_file"
+    rationale: "A registry with open records publishes an address in the spelling that the session chose."
+
+  - id: M-COD60-12
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        return character if character in _PLAIN else match[0].upper()\n"
+        replace: "        return character\n"
+    tests: [test_coding_egress.py::test_an_address_in_one_spelling_still_names_the_same_file]
+    rationale: "A separator of an address is unpacked, and the address names another file."
+
+  - id: M-COD60-13
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        return character if character in _PLAIN else match[0].upper()\n"
+        replace: "        return character if character in _PLAIN else match[0]\n"
+    tests: [test_coding_egress.py::test_an_address_in_one_spelling_still_names_the_same_file]
+    rationale: "The numbers of an address keep the case that the session gave them."
+
+  - id: M-COD60-14
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            path = as_sent(host, path)\n"
+        replace: "            pass\n"
+    tests:
+      - "test_coding_egress.py::test_a_registry_with_open_records_learns_which_file_and_nothing_beside_it[the address]"
+      - "test_coding_egress.py::test_a_go_project_gets_its_modules_and_their_sums"
+    rationale: "The rules know how a host is to be asked, and the proxy asks in the session's way."
+
+  - id: M-COD60-15
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        path = go_modules.held_only(path)\n"
+        replace: "        pass\n"
+    tests: [test_coding_egress.py::test_a_go_project_gets_its_modules_and_their_sums]
+    rationale: "go's own way of asking the mirror is refused, and no module arrives."
+
+  - id: M-COD60-16
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/go_modules.py
+    edits:
+      - find: "    if host == MIRROR:\n        return _asked(form) is not None\n"
+        replace: "    if host == MIRROR:\n        return True\n"
+    tests: [test_coding_egress.py::test_gos_services_ask_no_other_host_on_a_sessions_behalf]
+    rationale: "A path that leaves the mirror's address for what it holds makes it ask another host."
+
+  - id: M-COD60-17
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/go_modules.py
+    edits:
+      - find: "CACHED_ONLY = \"/cached-only\"\n"
+        replace: "CACHED_ONLY = \"\"\n"
+    tests: [test_coding_egress.py::test_gos_services_ask_no_other_host_on_a_sessions_behalf]
+    rationale: "The mirror asks the host of a module's name for whatever a session writes behind it."
+
+  - id: M-COD60-18
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/go_modules.py
+    edits:
+      - find: "    if match is None:\n        return False\n    if f\""
+        replace: "    if match is None:\n        return True\n    if f\""
+    tests: [test_coding_egress.py::test_gos_services_ask_no_other_host_on_a_sessions_behalf]
+    rationale: "What is neither the tree nor a module's sums goes to the checksum database."
+
+  - id: M-COD60-19
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/go_modules.py
+    edits:
+      - find: "    return match[\"module\"].partition(\"/\")[0] in hosts\n"
+        replace: "    return True\n"
+    tests:
+      - "test_coding_egress.py::test_gos_services_ask_no_other_host_on_a_sessions_behalf"
+      - "test_coding_egress.py::test_a_go_project_gets_its_modules_and_their_sums"
+    rationale: "The checksum database is asked for any module, and asks the module's host for it."
+
+  - id: M-COD60-20
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/go_modules.py
+    edits:
+      - find: "    return match[\"module\"].partition(\"/\")[0] in hosts\n"
+        replace: "    return False\n"
+    tests: [test_coding_egress.py::test_a_go_project_gets_its_modules_and_their_sums]
+    rationale: "A module that comes from a host of the list has no sums unless the mirror holds it."
+
+  - id: M-COD60-21
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/go_modules.py
+    edits:
+      - find: "    if f\"{match['module']}@{match['version']}\" in held:\n        return True\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_a_go_project_gets_its_modules_and_their_sums]
+    rationale: "The sums of a module that the mirror gave are refused, and go gives the module up."
+
+  - id: M-COD60-22
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "            if module is not None and response.status_code == 200:\n"
+        replace: "            if module is not None:\n"
+    tests: [test_coding_egress.py::test_a_go_project_gets_its_modules_and_their_sums]
+    rationale: "A module that the mirror does not hold counts as given, and the database may be asked for it."
+
+  - id: M-COD60-23
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "                if module is not None:\n                    session.note_held(module)\n                return await self._serve_cached(\n"
+        replace: "                return await self._serve_cached(\n"
+    tests: [test_coding_egress.py::test_a_module_that_the_proxys_cache_gave_counts_as_given]
+    rationale: "With a cache, the sums of a module that it gave are refused."
+
+  - id: M-COD60-24
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        while len(self.held) > MAX_HELD:\n            self.held.popitem(last=False)\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_a_session_remembers_a_bounded_number_of_modules]
+    rationale: "A session fills the proxy's memory with modules."
+
+  - id: M-COD60-25
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/proxy.py
+    edits:
+      - find: "        self.held.move_to_end(module)\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_a_session_remembers_a_bounded_number_of_modules]
+    rationale: "A module that was given again a moment ago is forgotten first."
+
+  - id: M-COD60-26
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/go_modules.py
+    edits:
+      - find: "    if len(form) > MAX_NAME + len(CACHED_ONLY):\n        return None\n"
+        replace: ""
+    tests: [test_coding_egress.py::test_gos_services_ask_no_other_host_on_a_sessions_behalf]
+    rationale: "A module's name is as long as the session likes."
+
+  - id: M-COD60-27
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/go_modules.py
+    edits:
+      - find: "    if _TREE.fullmatch(form):\n"
+        replace: "    if _TREE.match(form):\n"
+    tests: [test_coding_egress.py::test_gos_services_ask_no_other_host_on_a_sessions_behalf]
+    rationale: "Something stands behind the address of the database's tree, and goes with it."
+
+  - id: M-COD60-28
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/go_modules.py
+    edits:
+      - find: "    return host == MIRROR and form.startswith(CACHED_ONLY + PASSED_ON)\n"
+        replace: "    return False\n"
+    tests:
+      - test_coding_egress.py::test_go_is_sent_to_the_checksum_database_itself
+    rationale: "go is refused where it asks for the checksum database first, and no module that is new to a project can be verified."
+
+  - id: M-COD60-29
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    NOT_PASSED_ON: (404, "
+        replace: "    NOT_PASSED_ON: (403, "
+    tests:
+      - test_coding_egress.py::test_go_is_sent_to_the_checksum_database_itself
+    rationale: "go takes any answer but \"not found\" for the end of it, and asks the database itself no more."
+
+  - id: M-COD60-30
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    return form.partition(\"?\")[0] if tunnel_host in OPEN_RECORDS else form\n"
+        replace: "    return form\n"
+    tests:
+      - test_coding_egress.py::test_a_registry_with_open_records_learns_which_file_and_nothing_beside_it
+    rationale: "A host that publishes records is sent whatever a session writes behind the address."
+
+  - id: M-COD60-31
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    return frozenset({\"accept-ranges\"} if tunnel_host in OPEN_RECORDS else ())\n"
+        replace: "    return frozenset()\n"
+    tests:
+      - test_coding_egress.py::test_a_client_is_not_told_of_ranges_that_a_host_is_never_asked
+    rationale: "A client asks for the rest of a download, and takes the whole file for it."
+
+  - id: M-COD60-32
+    invariant: INV-COD-60
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    return frozenset({\"accept-ranges\"} if tunnel_host in OPEN_RECORDS else ())\n"
+        replace: "    return frozenset({\"accept-ranges\"})\n"
+    tests:
+      - test_coding_egress.py::test_a_client_is_not_told_of_ranges_that_a_host_is_never_asked
+    rationale: "No download from a git host can be taken up again where it was cut off."
+
+  - id: M-COD16-57
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "    return form.partition(\"?\")[0] if tunnel_host in OPEN_RECORDS else form\n"
+        replace: "    return form.partition(\"?\")[0]\n"
+    tests:
+      - test_coding_egress.py::test_an_address_that_a_host_signed_is_a_download_like_any_other
+      - test_coding_egress.py::test_the_host_is_sent_the_target_that_the_rules_read
+    rationale: "A download that a host sends on to a signed address arrives there without its proof."
+
+  - id: M-COD16-58
+    invariant: INV-COD-16
+    file: apps/core/src/api/entities_api/egress/rules.py
+    edits:
+      - find: "        path = one_spelling(path)\n"
+        replace: "        return one_spelling(path)\n"
+    tests:
+      - test_coding_egress.py::test_only_downloads_reach_the_host_and_never_a_credential
+    rationale: "A credential in the query is dropped without a word, and whoever sent it does not read why it did not work."

@@ -337,8 +337,8 @@ model's own word: an owner who decides about a call decides about what the call 
   most five host names and the reason, for example
   `[network: 2 requests refused: example.org (not on the allow-list)]` (`and others` when there were
   more), so that the model does not retry blindly. The reasons are `not on the allow-list`,
-  `destination not permitted`, `not a download`, `credential refused`, `request not allowed`, `too
-  many requests` and `network budget spent`. A session whose Run asks for network but that has
+  `destination not permitted`, `not a download`, `credential refused`, `request not allowed`, `asked
+  for more than it holds`, `too many requests` and `network budget spent`. A session whose Run asks for network but that has
   none, because the deployment has no proxy or the proxy did not open its socket, says
   `[network: not available]` after each `terminal` result. The hosts named reach the client in the
   `coding_result` frame's `refused_hosts`.

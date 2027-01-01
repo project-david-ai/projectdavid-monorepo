@@ -750,3 +750,16 @@ network-credentials.md and git-push.md, section 6 of each) and completes it.
   that a git proxy that was away closes the sessions of the old account later (GAP-246); a record is deleted a
   day after its confirmation, and an erased account's with the erasure (GAP-247). M-COD59-17 to -20, and
   M-COD23-10, M-COD23-15 and M-COD26-32 follow the code. [done 2026-12-30]
+
+## Phase 42: which download, and nothing beside it (2026-12-31)
+
+The maintainer asked for a lasting rule in place of what T169 had done by the default list: the proxy holds a session's
+requests to it itself, wherever a host is listed.
+
+- [X] T255 [US8] A host that hands on what it is asked learns which download a session asks for, and nothing beside it
+  (FR-120, INV-COD-60; research D154, E133; contracts/egress-and-abuse.md, section 3, step 4b): the client by a name of a
+  fixed list and without a version, one plain range or none, the address in one spelling where records are published,
+  and Go's mirror and checksum database for what they hold. `egress/rules.py`, `egress/go_modules.py` (new) and
+  `egress/proxy.py`; 9 test functions in `tests/invariants/test_coding_egress.py`, 75 of whose cases fail on the code
+  before it; the required mutants M-COD60-01 to -27, and M-COD16-09 and M-COD16-48 follow the code (M-COD16-50 and
+  M-COD16-51 left with the version number) (GAP-266; INV-COD-16 restated). [done 2026-12-31]

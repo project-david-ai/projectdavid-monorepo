@@ -3587,6 +3587,22 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   not shown that it earns its cost. Alternatives: keep it on (T222; E130 is why not); take it out (the switch keeps it
   for an operator who wants it, and it can be measured again). The price: a fault that a fresh look would have named
   goes unnamed by the platform, and a file that the model left behind by mistake is not pointed out to it.
+- **D154 A host learns which download it is, in the proxy's own words (T255, 2026-12-31, E133).** D117 let through the
+  headers that a download uses, as the client wrote them, and D137 took Go's two hosts off the default list. Both
+  settled which hosts and which headers; neither said what a host may do with what it is told. Some hand it on: they
+  publish records of their downloads, or they ask another host for whoever asks them. So the proxy now writes these
+  parts itself. The client is named from a fixed list, without a version, which no host asked for (E133); a range is one
+  plain range; a host that publishes records gets no range and the address in one spelling; and Go's services are asked
+  for what they hold, which their own protocol has an address for. An owner who works with Go adds the two hosts as
+  before, and the rule holds for them wherever they are listed, so nothing depends any more on a list being right.
+  Alternatives: to leave the registries off the default list (a session's network is mostly for them); to fill a cache of
+  the platform's own from every registry (a service of its own, and it would ask the same hosts); to refuse a range or an
+  unknown client instead of leaving it out (it would cost the download, and the model would look for the fault in the
+  wrong place); to let Go's checksum database be asked for every module (it asks the module's host for one that it does
+  not know). The price: a download from PyPI that was cut off begins again; a client that is not on the list is not
+  known to the host by its name; a module that Go's mirror does not hold comes from its own host or not at all. What
+  stays is R8: which public files a session asks for, and when. Rules: INV-COD-60 is new, INV-COD-16 restated
+  (GAP-266).
 
 ## 5. Relation to each bounded context
 
@@ -3843,7 +3859,8 @@ Decided by the maintainer on 2026-12-23:
   attacker can read request records (the access logs of a site or bucket they own, the records of a
   token they supplied) receives it. Mitigations: network off by default, a default list without such
   hosts, exact names for owners, credentials refused, no header but those of a download and no body but
-  a git fetch's (T131, D117), request and byte bounds. What remains: low
+  a git fetch's (T131, D117), the client, the range and, where records are published, the address in words of the
+  proxy's own (T255, D154), request and byte bounds. What remains: low
   bandwidth, in an address or in the object names of a fetch, through hosts that the operator or the
   owner chose to list.
 - **R9 The proxy is a shared point of trust.** It sees every session's requests in the clear and
@@ -4119,3 +4136,20 @@ tasks. What they mean here:
   that a provider's error ends carries a `code` derived from that error's text
   (`utilities/safe_errors.terminal_error_code`); the coding endings `reply_cut_off`, `context_exhausted` and
   `looping` carry none.
+
+## 13. What the registries need and what they keep (read and tried on 2026-12-31)
+
+- **E133** What a registry needs to know of a client, and what it does with it.
+  - *No version is needed.* `pypi.org`, `registry.npmjs.org`, `registry.yarnpkg.com`, `index.crates.io`,
+    `static.crates.io`, `crates.io`, `repo.maven.apache.org`, `rubygems.org`, `index.rubygems.org`,
+    `raw.githubusercontent.com`, `gitlab.com` and `bitbucket.org` answered a client that gives its name alone like one that
+    gives its version too. git cloned from GitHub and GitLab as `git/2`, in protocol versions 0 and 2.
+    `repo1.maven.org` answered 429 with and without a version, to the address that was used for the trial.
+  - *PyPI's records* are described in the
+    [Python Packaging User Guide](https://packaging.python.org/guides/analyzing-pypi-package-downloads/), and the code
+    that makes them is public (`pypi/linehaul-cloud-function`).
+  - *Go's mirror* has an address for what it holds, `/cached-only` ([proxy.golang.org](https://proxy.golang.org/)): an
+    unknown module gets a 404 there. It sends the zip of a large module on to `storage.googleapis.com`. The checksum
+    database has no such address, and looks an unknown module up at the module's own host. `go` asks it only for a
+    module that it has just been given ([module reference](https://go.dev/ref/mod#checksum-database)).
+  - *`go` names itself* `GoCommand/1` or `Go-http-client/1.1`, by its version (1.27.5 tried).

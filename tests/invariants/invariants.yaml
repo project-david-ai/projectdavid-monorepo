@@ -4453,8 +4453,8 @@ invariants:
       a `Host` or an address that is not the tunnel's, a credential of the guest's, in a header or in the
       query, and a request that HTTP/1.1 does not read are refused in fixed words. All of this is asked
       of the path and the query in the one form in which the host is sent them. Of the guest's
-      other headers only those that a download uses reach the host, and of its `User-Agent` only the
-      client's name and version number. The proxy adds no credential of its own: the only one that it
+      other headers only those that a download uses reach the host, its `User-Agent` and its `Range` as
+      INV-COD-60 says. The proxy adds no credential of its own: the only one that it
       adds is the owner's, for the tunnel's own host (INV-COD-30). It passes no cookie either way and
       drops the hop-by-hop headers; a redirect goes back to the guest, whose next request is checked
       from the start. The guest writes the head and the body, and one event loop serves every
@@ -5969,6 +5969,36 @@ invariants:
       - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
       - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
       - apps/core/src/api/entities_api/daemons/reconcile_coding_revocations.py::run_once
+  - id: INV-COD-60
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      A host of a session's list that hands on what it is asked learns which download the session asks
+      for, and nothing that the session wrote beside it. Every host is told the client once, by a name
+      of a fixed list and without a version (git as `git/2`, by which git hosts know it, and a client
+      that is not on the list as `coding-session`), and a range as one plain range of bytes or not at
+      all. A host that publishes records of its downloads (of the default list `pypi.org` and
+      `files.pythonhosted.org`) gets no range, and the address in its normal spelling, in which the
+      rules read it as well. Go's module mirror is asked only at its own address for what it holds and
+      only in the form of the module proxy protocol. Go's checksum database is asked only for its tree,
+      for the sums of a module that the mirror gave to the same session in that version, and for those
+      of a module whose own host is on the session's list. So neither asks another host on a session's
+      behalf. A session is remembered at most 1,024 modules, and the one that was asked for longest ago
+      goes first.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/egress/rules.py::client_name
+      - apps/core/src/api/entities_api/egress/rules.py::CLIENTS
+      - apps/core/src/api/entities_api/egress/rules.py::one_range
+      - apps/core/src/api/entities_api/egress/rules.py::OPEN_RECORDS
+      - apps/core/src/api/entities_api/egress/rules.py::as_sent
+      - apps/core/src/api/entities_api/egress/rules.py::upstream_headers
+      - apps/core/src/api/entities_api/egress/go_modules.py::held_only
+      - apps/core/src/api/entities_api/egress/go_modules.py::module_version
+      - apps/core/src/api/entities_api/egress/go_modules.py::within
+      - apps/core/src/api/entities_api/egress/proxy.py::Session
+      - apps/core/src/api/entities_api/egress/proxy.py::_exchange
   - id: INV-GWY-01
     kind: aggregate
     context: gateway

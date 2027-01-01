@@ -1071,3 +1071,10 @@ reaches everybody who installs any release of the SDK with the next release of `
 release of that package that they name until its release flow moves it. The counts are 336 invariants in 19 contexts, 4231 invariant test cases, 5697 without
 the mutants (249 of them on MySQL), 9873 collected, 4176 mutants (49 of them on MySQL) and 239 gaps (3
 open, 236 closed).
+
+## Phase 77: open work, finished in one change (2026-12-31, constitution v8.7.0)
+
+The maintainer asked for the open work that could be finished here, in one change.
+
+- [X] T242 MEDIUM [US4] Tell a host of a coding session's list which download the session asks for, and nothing beside it (GAP-266; INV-COD-60, a new invariant, INV-COD-16 restated; principle VI; 016: T255). 9 test functions in `test_coding_egress.py`; 27 required mutants (M-COD60-01 to -27) [done 2026-12-31]
+- [X] T243 LOW Hold the whole repository to one lint rule: one `ruff.toml` at the root for every file, the findings that a run without a verdict had let pile up repaired, and the same check, with a verdict, before a commit, on a pull request and on a push. `tools/tests/test_lint_baseline.py` [done 2026-12-31]

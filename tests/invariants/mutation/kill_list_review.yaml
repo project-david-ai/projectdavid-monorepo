@@ -838,7 +838,7 @@ mutants:
     invariant: INV-COD-16
     file: apps/core/src/api/entities_api/egress/proxy.py
     edits:
-      - find: "        forwarded = upstream_headers(headers, dropped, fetch=method == \"POST\")\n"
+      - find: "        forwarded = upstream_headers(\n            headers, dropped, fetch=method == \"POST\", tunnel_host=host\n        )\n"
         replace: "        forwarded = [\n            kept\n            for header in headers\n            for kept in upstream_headers(\n                [header], _connection_tokens(headers), fetch=method == \"POST\"\n            )\n        ]\n"
     tests:
       - test_coding_egress.py::test_the_work_on_a_requests_headers_grows_with_their_number_and_no_faster

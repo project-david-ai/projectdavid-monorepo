@@ -991,11 +991,12 @@ Code that a model wrote has no network of its own (principle IX). The requests t
 session makes through the platform's egress proxy are outbound fetches of the platform: each
 passes this policy and the session's allow-list, and an owner can never add a private address:
 only the operator's allow-list for an exact origin opens one to them, for every session with
-network.
+network. A host of that list that hands on what it is asked learns which download the session
+wants, in the platform's own words, and nothing beside it, wherever the host was listed.
 The requests that the platform's git proxy makes for a coding session go only to the operator's
 git host, over HTTPS, and each passes this policy too.
 Invariants: INV-TOL-01 to 05, INV-TOL-07, INV-TOL-13, INV-TOL-15, INV-AUT-05, INV-COD-15, INV-COD-20,
-INV-COD-26, INV-COD-51, INV-GWY-01 to 06, INV-ARC-04, PI-06.
+INV-COD-26, INV-COD-51, INV-COD-60, INV-GWY-01 to 06, INV-ARC-04, PI-06.
 
 ### VII. One published language
 

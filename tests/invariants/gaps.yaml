@@ -6316,6 +6316,35 @@ gaps:
       - test_package_floors.py::test_every_module_of_the_sdk_loads_without_the_servers_packages
       - test_package_floors.py::test_each_application_of_the_server_says_itself_who_is_an_administrator
       - test_package_floors.py::test_the_web_tools_own_routes_are_an_administrators
+  - id: GAP-266
+    severity: medium
+    status: closed
+    title: What a host of a coding session's list may learn was left to the list alone
+    invariants: [INV-COD-16, INV-COD-60]
+    observed:
+      - apps/core/src/api/entities_api/egress/rules.py::upstream_headers
+      - apps/core/src/api/entities_api/egress/proxy.py::_exchange
+    impact: >-
+      INV-COD-15 and INV-COD-16 say which hosts a coding session reaches and that its requests are
+      downloads. What a host does with a request was not asked, and a host that was added later was
+      under no rule but these two. It concerns a deployment only where the operator turned network on for
+      coding sessions, an owner is permitted and an Assistant asks for it: all three are off by default,
+      and a session without network has no path to the proxy.
+    remediation: >-
+      Let the proxy write what a host is told beside the address, and hold the hosts that fetch for
+      others to what they hold.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-31 (spec 016 T255, research D154): the client is named from a fixed list, a range is
+      one plain range, a host that publishes records of its downloads gets the address in one spelling,
+      and Go's two services are asked only for what they hold. An operator who does not run this version
+      yet can keep network off for coding sessions (`CODING_EGRESS_ENABLED=false`).
+    regression_tests:
+      - test_coding_egress.py::test_a_registry_with_open_records_learns_which_file_and_nothing_beside_it
+      - test_coding_egress.py::test_a_client_is_named_to_every_host_by_a_name_of_a_fixed_list
+      - test_coding_egress.py::test_a_range_goes_to_a_host_as_one_plain_range_or_not_at_all
+      - test_coding_egress.py::test_gos_services_ask_no_other_host_on_a_sessions_behalf
+      - test_coding_egress.py::test_a_go_project_gets_its_modules_and_their_sums
   - id: GAP-270
     severity: high
     status: closed

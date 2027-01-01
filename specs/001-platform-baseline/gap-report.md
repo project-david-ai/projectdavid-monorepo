@@ -4757,6 +4757,21 @@ release flow publish, what clients install.
   26 packages and 16 MB instead of 31 and 38 MB.
 - **Guard**: M-SDK06-01 to M-SDK06-07.
 
+### GAP-266: what a host of a coding session's list may learn was left to the list alone (medium, closed)
+
+The rules of a coding session's network said which hosts it reaches and that it only downloads. They did not ask what a
+host does with a request, so what a host is told beside the address was the client's own text, and two hosts that fetch
+for whoever asks them were kept away by the default list alone (GAP-136).
+
+- **Fix**: the proxy writes those parts itself (INV-COD-60; [egress-and-abuse.md](../016-coding-agent/contracts/egress-and-abuse.md),
+  section 3, step 4b): the client's name from a fixed list and no version, one plain range or none, one spelling of the
+  address where a host publishes records of its downloads, and Go's module mirror and checksum database only for what
+  they hold, wherever they are listed. An operator who does not run this version yet can keep network off for coding
+  sessions (`CODING_EGRESS_ENABLED=false`, the default).
+- **Proof**: `test_coding_egress.py`, nine test functions over the real proxy; 75 of their cases fail on the code before.
+  A real `pip`, `git` and `go` still download through it.
+- **Guard**: M-COD60-01 to M-COD60-27.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` was included twice in `routers/__init__.py`: duplicate routes and OpenAPI

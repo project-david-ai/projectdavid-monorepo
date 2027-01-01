@@ -16,7 +16,7 @@ It listens only on Unix sockets, so nothing outside the platform can use it as a
 
 Each connection is a ``CONNECT`` tunnel to one listed host on port 443 (``rules.py``, step 1).
 The proxy ends the guest's TLS with a certificate of the deployment's CA, checks each request
-inside the tunnel (steps 2 to 4), applies the session's bounds, resolves the name itself and
+inside the tunnel (steps 2 to 4b), applies the session's bounds, resolves the name itself and
 checks every answer with principle VI's policy, pinning the checked address for the session
 (step 5), and forwards the request over TLS verified against public roots (step 6). A host that
 Core marked as one of the operator's private origins, and that the proxy's own setting lists too,
@@ -58,6 +58,7 @@ from src.api.entities_api.outbound.hosts import HostList, exact_name, operator_e
 from src.api.entities_api.outbound.private import IPNetwork, PrivateOrigins
 from src.api.entities_api.outbound.record import shown_host, shown_method
 
+from . import go_modules
 from .ca import EgressCA
 from .cache import Capture, EgressCache, Hit, request_key
 from .credentials import MAX_DECLARED, SessionCredential, session_credential
@@ -67,12 +68,16 @@ from .rules import (
     MAX_POST_BYTES,
     NOT_ALLOWED,
     NOT_DOWNLOAD,
+    NOT_PASSED_ON,
     NOT_PERMITTED,
     REASONS,
+    RELAYED,
     TOO_MANY,
     UNREACHABLE,
+    as_sent,
     discovery,
     fact_line,
+    less_query,
     negotiation,
     offers,
     origin_form,
@@ -80,6 +85,7 @@ from .rules import (
     target_host,
     tunnel_refusal,
     upstream_headers,
+    withheld,
 )
 from .settings import EgressBounds
 
@@ -120,6 +126,9 @@ MAX_PENDING = 64
 #: The most repositories that a session remembers as offered by their hosts. The oldest goes
 #: first: a git client asks again at the start of every fetch.
 MAX_OFFERED = 256
+#: The most modules, each with its version, that a session remembers as given by Go's mirror. The
+#: oldest goes first: ``go`` asks for a module's sums as soon as it has the module.
+MAX_HELD = 1024
 
 # Never handed to the guest: hop-by-hop headers and cookies. The framing headers stay: they
 # tell the guest's side how the body that follows is delimited.
@@ -184,6 +193,9 @@ class Session:
     #: The repositories, host and path, that a host of the list offered this session for a git
     #: fetch, the one asked about last at the end: only to these does a request with a body go.
     offered: collections.OrderedDict = field(default_factory=collections.OrderedDict)
+    #: The modules, with their versions, that Go's mirror gave this session: for these it may ask
+    #: the checksum database, whatever host they come from (INV-COD-60).
+    held: collections.OrderedDict = field(default_factory=collections.OrderedDict)
     closed: bool = False
     #: The owner's account is being erased: no download of the session's is kept any more.
     forgotten: bool = False
@@ -196,6 +208,12 @@ class Session:
         self.offered.move_to_end(repository)
         while len(self.offered) > MAX_OFFERED:
             self.offered.popitem(last=False)
+
+    def note_held(self, module: str) -> None:
+        self.held[module] = None
+        self.held.move_to_end(module)
+        while len(self.held) > MAX_HELD:
+            self.held.popitem(last=False)
 
     def totals(self) -> dict[str, int]:
         return {
@@ -836,6 +854,8 @@ class EgressProxy:
         head = method == "HEAD"
         # The one form of the target that the rules read and the host is sent.
         path = origin_form(target, host)
+        if path is not None:
+            path = as_sent(host, path)
         # The repository that git asks about here, before a fetch from it.
         asked = discovery(method, path) if path is not None else None
         code = self._rate(session)
@@ -849,7 +869,16 @@ class EgressProxy:
                 has_body=has_body,
                 offered=session.offered,
             )
+        # 4b. A host that fetches for whoever asks it is asked for what it holds (INV-COD-60).
+        module = None
         if code is None:
+            module = go_modules.module_version(host, path)
+            if go_modules.asks_for_sums(host, path):
+                code = NOT_PASSED_ON
+            elif not go_modules.within(host, path, session.hosts, session.held):
+                code = RELAYED
+        if code is None:
+            path = less_query(host, path)
             code = self._budget(session)
         body = b""
         if code is None and method == "POST":
@@ -871,6 +900,8 @@ class EgressProxy:
             key = request_key(session.owner, host, method, path, headers)
             hit = self.cache.get(key) if key is not None else None
             if hit is not None:
+                if module is not None:
+                    session.note_held(module)
                 return await self._serve_cached(
                     session, host, conn, writer, hit, started
                 )
@@ -890,7 +921,9 @@ class EgressProxy:
             return False
         # Read once: a head may hold thousands of headers, and every session waits meanwhile.
         dropped = _connection_tokens(headers)
-        forwarded = upstream_headers(headers, dropped, fetch=method == "POST")
+        forwarded = upstream_headers(
+            headers, dropped, fetch=method == "POST", tunnel_host=host
+        )
         forwarded.insert(0, ("host", host))
         credential = session.credentials.get(host)
         if credential is not None:
@@ -927,6 +960,7 @@ class EgressProxy:
                     counted,
                     capture,
                     host + asked if asked is not None else None,
+                    module,
                 )
         except _Cut as cut:
             self._record(
@@ -1122,10 +1156,12 @@ class EgressProxy:
         counted: dict[str, int],
         capture: Optional[Capture] = None,
         asked: Optional[str] = None,
+        module: Optional[str] = None,
     ) -> int:
         """6. The request upstream and its answer back; a redirect goes back as it is. An
-        anonymous download that its host made fit to keep is also kept (``capture``, T083), and
-        a repository that git asked about (``asked``) is noted when its host offers it.
+        anonymous download that its host made fit to keep is also kept (``capture``, T083), a
+        repository that git asked about (``asked``) is noted when its host offers it, and so is
+        a ``module`` that Go's mirror holds.
         """
         bounds = self.bounds
         for attempt in (0, 1):
@@ -1183,10 +1219,13 @@ class EgressProxy:
                 ],
             ):
                 session.note_offer(asked)
+            if module is not None and response.status_code == 200:
+                session.note_held(module)
+            kept_back = RESPONSE_DROPPED | withheld(host)
             headers = [
                 (name, value)
                 for name, value in response.headers
-                if name.decode("ascii", "replace").lower() not in RESPONSE_DROPPED
+                if name.decode("ascii", "replace").lower() not in kept_back
             ]
             writer.write(
                 conn.send(

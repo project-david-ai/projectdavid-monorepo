@@ -24,7 +24,9 @@ a coding Run ends (up to 8.0.0). The maintainer's decisions M1 to M24 are in
 2026-12-23), but the model data of M8 is still to come in part. Phase 3 leaves ordinary Runs on the
 legacy truncation, as FR-030 asks (M11), and GitLab and Bitbucket are not served (M20). Billed sandbox time (user story 14, FR-115 to FR-118) was added on
 2026-12-29, at the maintainer's request. Since the same day access that an owner takes away is on record
-until the proxy that holds it confirms that it is gone (FR-119, tasks.md, phase 41).
+until the proxy that holds it confirms that it is gone (FR-119, tasks.md, phase 41). Since 2026-12-31 a host that
+hands on what it is asked learns which download a session asks for and nothing beside it (FR-120, tasks.md,
+phase 42).
 
 **Input**: The request to turn a coding-agent design, agreed in discussion, into a Spec Kit design.
 The design builds a coding agent on Core's own agent loop, harness ([014](../014-agent-harness/spec.md))
@@ -75,7 +77,7 @@ section 2):
 
 This context specifies the coding agent in four phases, the second in three pull requests (2a, 2b
 and 2c), and later phases. The design proposed the rules `INV-COD-01` to `INV-COD-24` for the new
-context `coding` (this spec; later tasks added `INV-COD-25` to `INV-COD-59`), `INV-INF-08` to
+context `coding` (this spec; later tasks added `INV-COD-25` to `INV-COD-60`), `INV-INF-08` to
 `INV-INF-14` for `accounting`
 ([007](../007-inference-accounting/spec.md)), `INV-IAM-10` for `identity`
 ([002](../002-identity-access/spec.md)), `INV-TRN-03` for `training`
@@ -1331,7 +1333,7 @@ Phase 2b (network for sessions; contract: contracts/egress-and-abuse.md):
   sent, are those of a fetch; it MUST refuse a push, any other method or body, a protocol upgrade, a
   `Host` or an address that differs from the tunnel's and a credential of the guest's, in a header or in the
   query; it MUST ask all of this of the path and the query in the form in which it sends them (T160); it MUST send on, of the guest's other headers, only those that a download uses, named in the
-  contract, and of `User-Agent` only the client's name and version number; it MUST add no credential
+  contract, `User-Agent` and `Range` as FR-120 says; it MUST add no credential
   of its own, and since T047 only the owner's, for the tunnel's own host, under FR-057. A push leaves
   a session only through the git proxy of phase 2c (FR-042). Contract:
   contracts/egress-and-abuse.md, section 3. Invariant: INV-COD-16.
@@ -1765,6 +1767,13 @@ Access that is taken away (built 2026-12-29, outside Spec Kit; written down and 
   a day after its confirmation, and an erased account's with the erasure. Contracts:
   contracts/network-credentials.md and contracts/git-push.md, section 6 of each. Invariant INV-COD-59; INV-COD-23
   and INV-COD-29 restated.
+- **FR-120** (hosts that hand on what they are asked; task T255): Every host MUST be told a session's client once, by
+  a name of a fixed list and without a version, and a range as one plain range of bytes or not at all. A host that
+  publishes records of its downloads MUST get no range, and the address in one spelling. Go's module mirror MUST be
+  asked only for what it holds and in the form of its protocol, and Go's checksum database only for its tree and for
+  modules that the mirror gave to the session or whose own host is on the session's list; every other request to the
+  two MUST be refused. Contract: contracts/egress-and-abuse.md, section 3, step 4b. Invariant INV-COD-60; INV-COD-16
+  restated.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -2037,6 +2046,9 @@ the sandbox service nor a client can change (research D52). Full model:
   each leave a record, and the proxy is told again until it confirms; the pauses double from 15 seconds to 15
   minutes; the erasure deletes nothing until then and leaves no record behind; a confirmed record is gone after a
   day, and a waiting one is never deleted.
+- **SC-036** (FR-120): With stand-ins for a registry and for Go's two services, a session's downloads still work, with a
+  real `pip`, `git` and `go`; the registry's stand-in holds of each request which file it was and nothing beside it,
+  and Go's ask no other host for a session.
 
 ## Assumptions
 
