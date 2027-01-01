@@ -2319,6 +2319,19 @@ invariants:
       - apps/core/src/api/entities_api/services/ingestion/inventory.py::_store_tail
       - apps/core/src/api/entities_api/services/ingestion/inventory.py::_owner_tail
       - apps/core/migrations/versions/b3e7c1a9d204_index_files_by_owner_and_expiry.py::upgrade
+  - id: INV-KNW-23
+    kind: aggregate
+    context: knowledge
+    aggregate: VectorStore
+    rule: >-
+      Searches that meet at the query encoder are each answered: it encodes one question at a time,
+      and the others wait for their turn, for less time than their caller waits for the answer. Only
+      one that got no turn by then is refused, and one that comes while as many wait as the service
+      takes at once. A question that waits holds up no erasure.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/ingestion/query_runtime.py::QueryEncoder
+      - apps/core/src/api/entities_api/services/ingestion/query_client.py::encode_query
   # ------------------------------------------------------------------ tooling
   - id: INV-TOL-01
     kind: aggregate

@@ -43,7 +43,7 @@ mutants:
 | [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-26, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87, GAP-91, GAP-93, GAP-117, GAP-122, GAP-132, GAP-160 to GAP-165, GAP-167 to GAP-169, GAP-175, GAP-238, GAP-240, GAP-243, GAP-244, GAP-251, GAP-257, GAP-260, GAP-268 and GAP-269 closed) |
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-09, PI-05, PI-07, PI-22 | none (GAP-17, GAP-73 to GAP-75, GAP-78, GAP-166 and GAP-261 closed) |
 | [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-31, PI-03, PI-04, PI-09 | none (GAP-52, GAP-54, GAP-70, GAP-78, GAP-88, GAP-90, GAP-109, GAP-112, GAP-114 to GAP-116, GAP-133, GAP-134, GAP-170, GAP-171, GAP-173, GAP-174, GAP-176, GAP-178, GAP-179, GAP-241 and GAP-245 closed) |
-| [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-22, PI-08, PI-10 | none (GAP-06, GAP-07, GAP-14, GAP-180, GAP-182 to GAP-189 and GAP-239 closed) |
+| [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-23, PI-08, PI-10 | none (GAP-06, GAP-07, GAP-14, GAP-180, GAP-182 to GAP-189, GAP-239 and GAP-273 closed) |
 | [009-tool-integration](../009-tool-integration/spec.md) | Tool integration and outbound network | INV-TOL-01 to INV-TOL-20, PI-06 | none (GAP-04, GAP-118, GAP-120, GAP-181, GAP-190 to GAP-196, GAP-199, GAP-230, GAP-256, GAP-270 and GAP-271 closed; GAP-60 closed under PI-06 and INV-GWY-06) |
 | [010-training](../010-training/spec.md) | Training | INV-TRN-01 to INV-TRN-11 | none (GAP-45, GAP-210 to GAP-213 and GAP-219 closed) |
 | [011-distribution-licensing](../011-distribution-licensing/spec.md) | Distribution and licensing | INV-DST-01 to INV-DST-05 | none (GAP-08, GAP-216, GAP-217 and GAP-242 closed) |
@@ -307,7 +307,7 @@ The platform CLI validates an offline license signed by Project David.
   ingestion is fenced and retried with backoff; download links are owner-minted, unalterable,
   bounded and fail closed, and what they open runs nothing on the platform's origin; what one owner
   stores and one search reads is bounded, and what is purged is gone where it was written.
-  Invariants: INV-KNW-02 to 22, PI-08, PI-10.
+  Invariants: INV-KNW-02 to 23, PI-08, PI-10.
 - **FR-013** (outbound): Every tenant- or model-influenced outbound access passes the outbound
   policy and is pinned; the connections that Core opens for one leave only through the agent
   egress plane, which checks each pinned address again; the browser and SearxNG reach no network

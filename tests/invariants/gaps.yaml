@@ -6501,3 +6501,24 @@ gaps:
     regression_tests:
       - test_sdk.py::test_every_machine_of_a_user_works_with_the_same_assistant
       - test_sdk.py::test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark
+  - id: GAP-273
+    severity: medium
+    status: closed
+    title: A search was refused whenever another one was at the encoder
+    invariants: [INV-KNW-23]
+    observed:
+      - apps/core/src/api/entities_api/services/ingestion/query_runtime.py::QueryEncoder
+    impact: >-
+      One encoder turns the question of every file search into a vector, one question at a time. A question
+      that came while another was at work was answered with a 503 at once, and nothing asked again: of two
+      searches at the same moment one failed, whoever made them. An agent that searched twice in one turn
+      read that its file search had failed.
+    remediation: >-
+      Let a question wait for its turn, for less time than its caller waits for the answer.
+    encoded_by: []
+    resolution: >-
+      Closed 2027-01-01: a question waits up to 20 seconds for its turn, its caller 30 seconds for the
+      answer. It is refused only when that time is over.
+    regression_tests:
+      - test_knowledge_search_turns.py::test_searches_at_the_same_moment_are_each_answered
+      - test_knowledge_search_turns.py::test_a_question_that_gets_no_turn_is_refused_and_the_next_one_is_answered

@@ -171,7 +171,8 @@ def test_query_ack_failure_retains_activity(state, monkeypatch):
     assert count(state) == 1
 
 
-def test_query_busy_rejects_without_activity(state):
+def test_query_that_gets_no_turn_is_refused_without_activity(state, monkeypatch):
+    monkeypatch.setattr(query_runtime, "TURN_SECONDS", 0.05)
     with state.encoder._busy:
         assert post(state).status_code == 503
     assert count(state) == 0

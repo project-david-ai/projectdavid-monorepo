@@ -307,7 +307,7 @@ The same day the maintainer asked what somebody gets who installs the SDK. It wa
 one function of the shared package looked up an administrator in the database. Core asks by its own code now, the function
 and its requirements are gone, and a rule keeps it so (T241; GAP-265, INV-SDK-06; 012: T045).
 
-Then the maintainer asked for the open work that could be finished in one change (T242 to T248). A coding session's proxy
+Then the maintainer asked for the open work that could be finished in one change (T242 to T250). A coding session's proxy
 says itself what a host is told of a download (GAP-266, INV-COD-60; 016: T255). The whole repository is held to one lint
 rule. And the images of Core contain this repository's packages at the versions of their release (GAP-267, INV-ARC-16):
 one program fills and checks every image, a candidate moves the versions, and a release publishes the packages, builds the
@@ -316,6 +316,8 @@ a tool call in the form of its model's own family on every worker that reads a t
 and serves DeepSeek's own API on its caller's key, by a worker of the engine (INV-RUN-26, GAP-269; 005: T123).
 Core lists for an owner the repositories and branches that a coding workspace can start from (INV-COD-61; 016: T256), and
 the command-line client keeps one Assistant for each declaration in its user's account (INV-SDK-07, GAP-272; 012: T046).
+An owner's second protected assistant serves the Playground's coding tasks (INV-AGT-02; 004: T014). And searches that meet
+at the encoder take turns, where one of two was refused (INV-KNW-23, GAP-273; 008: T044).
 
 Each bounded context also has its own spec, `specs/002-identity-access` to
 `specs/020-agent-memory`, that narrows this baseline to one context with its own plan and

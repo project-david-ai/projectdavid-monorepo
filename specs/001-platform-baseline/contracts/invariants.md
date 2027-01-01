@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 303 | 1 | 0 | 304 |
+| aggregate | 304 | 1 | 0 | 305 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 16 | 0 | 0 | 16 |
-| **all** | 340 | 2 | 0 | 342 |
+| **all** | 341 | 2 | 0 | 343 |
 
-1976 test functions prove them, 244 gaps are registered (3 open, 241 closed) and 4430 mutants are required to be killed.
+1980 test functions prove them, 245 gaps are registered (3 open, 242 closed) and 4437 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1273,6 +1273,15 @@ What one search and one raw upload read does not grow with what the store alread
 - Tests: `test_mysql_vector_cost.py`: `test_an_upload_reads_the_end_of_the_ledger_while_its_statistics_are_stale`, `test_what_a_search_and_an_upload_read_does_not_grow_with_the_store`
 - Closed gaps: GAP-187 (medium)
 - Mutants: M-KNW22-01 to M-KNW22-06
+
+### INV-KNW-23: aggregate VectorStore, enforced
+
+Searches that meet at the query encoder are each answered: it encodes one question at a time, and the others wait for their turn, for less time than their caller waits for the answer. Only one that got no turn by then is refused, and one that comes while as many wait as the service takes at once. A question that waits holds up no erasure.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/query_runtime.py::QueryEncoder`, `apps/core/src/api/entities_api/services/ingestion/query_client.py::encode_query`
+- Tests: `test_knowledge_search_turns.py`: `test_a_question_that_gets_no_turn_is_refused_and_the_next_one_is_answered`, `test_a_question_that_waits_holds_up_no_erasure`, `test_a_question_waits_for_less_time_than_its_caller`, `test_searches_at_the_same_moment_are_each_answered`
+- Closed gaps: GAP-273 (medium)
+- Mutants: M-KNW23-01 to M-KNW23-07
 
 ## Tool integration and outbound network (`tooling`)
 
@@ -3075,4 +3084,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
-The 241 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 242 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

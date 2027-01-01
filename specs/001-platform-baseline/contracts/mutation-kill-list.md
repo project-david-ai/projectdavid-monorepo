@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 4430 mutants. The 2066 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 4437 mutants. The 2066 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -2144,6 +2144,13 @@ The list has 4430 mutants. The 2066 of the context `coding` stand in [lists of i
 | M-SDK05-29 | INV-SDK-05 | `packages/sdk/src/projectdavid/clients/training_client.py` | The next line of its kind quotes a value, in a place that no other proof reaches. | `test_no_line_of_the_sdk_writes_an_unknown_error_as_it_is` |
 | M-SDK05-30 | INV-SDK-05 | `packages/sdk/src/projectdavid/clients/mcp_client.py` | Where an error comes from is written with it, and ends with the value that it quotes. | `test_no_line_of_the_sdk_writes_an_unknown_error_as_it_is` |
 | M-SDK05-31 | INV-SDK-05 | `packages/sdk/src/projectdavid/clients/threads_client.py` | The name of each new user stands in the log. | `test_an_ordinary_line_of_the_sdk_quotes_nobody[_a_new_user]` |
+| M-KNW23-01 | INV-KNW-23 | `apps/core/src/api/entities_api/services/ingestion/query_runtime.py` | A search is refused whenever another one is at the encoder. | `test_searches_at_the_same_moment_are_each_answered` |
+| M-KNW23-02 | INV-KNW-23 | `apps/core/src/api/entities_api/services/ingestion/query_runtime.py` | Several questions are at the one encoder at once. | `test_searches_at_the_same_moment_are_each_answered` |
+| M-KNW23-03 | INV-KNW-23 | `apps/core/src/api/entities_api/services/ingestion/query_runtime.py` | The service takes one connection: a second search is refused before it can wait. | `test_searches_at_the_same_moment_are_each_answered` |
+| M-KNW23-04 | INV-KNW-23 | `apps/core/src/api/entities_api/services/ingestion/query_runtime.py` | A question that waits for its turn has an activity already, and an erasure of its owner is refused meanwhile. | `test_a_question_that_waits_holds_up_no_erasure` |
+| M-KNW23-05 | INV-KNW-23 | `apps/core/src/api/entities_api/services/ingestion/query_runtime.py` | A question waits for ever behind one that does not end, and its thread with it. | `test_a_question_that_gets_no_turn_is_refused_and_the_next_one_is_answered` |
+| M-KNW23-06 | INV-KNW-23 | `apps/core/src/api/entities_api/services/ingestion/query_runtime.py` | A question gets its turn after its caller has given up, and is encoded for nobody. | `test_a_question_waits_for_less_time_than_its_caller` |
+| M-KNW23-07 | INV-KNW-23 | `apps/core/src/api/entities_api/services/ingestion/query_client.py` | The caller gives up while its question still waits for its turn. | `test_a_question_waits_for_less_time_than_its_caller` |
 | M-RUN11-21 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that quotes the request which it refuses writes the owner's task into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-22 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A provider that names the key which it does not accept writes the owner's key into the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[gpt_oss]` |
 | M-RUN11-23 | INV-RUN-11 | `apps/core/src/api/entities_api/clients/call_faults.py` | A secret that a server names as one stands in the log. | `test_the_log_holds_the_beginning_of_what_a_server_says_of_its_refusal[vllm]` |

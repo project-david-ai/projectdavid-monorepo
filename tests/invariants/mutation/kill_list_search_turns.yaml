@@ -1,0 +1,67 @@
+# Required mutation kill list: questions that meet at the query encoder are answered in turn (spec 008,
+# INV-KNW-23). Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-KNW-23
+  - id: M-KNW23-01
+    invariant: INV-KNW-23
+    file: apps/core/src/api/entities_api/services/ingestion/query_runtime.py
+    edits:
+      - find: "        if not self._busy.acquire(timeout=TURN_SECONDS):\n"
+        replace: "        if not self._busy.acquire(blocking=False):\n"
+    tests: [test_knowledge_search_turns.py::test_searches_at_the_same_moment_are_each_answered]
+    rationale: "A search is refused whenever another one is at the encoder."
+
+  - id: M-KNW23-02
+    invariant: INV-KNW-23
+    file: apps/core/src/api/entities_api/services/ingestion/query_runtime.py
+    edits:
+      - find: "        self._busy = Lock()\n"
+        replace: "        self._busy = __import__(\"threading\").Semaphore(4)\n"
+    tests: [test_knowledge_search_turns.py::test_searches_at_the_same_moment_are_each_answered]
+    rationale: "Several questions are at the one encoder at once."
+
+  - id: M-KNW23-03
+    invariant: INV-KNW-23
+    file: apps/core/src/api/entities_api/services/ingestion/query_runtime.py
+    edits:
+      - find: "WAITING = 16\n"
+        replace: "WAITING = 2\n"
+    tests: [test_knowledge_search_turns.py::test_searches_at_the_same_moment_are_each_answered]
+    rationale: "The service takes one connection: a second search is refused before it can wait."
+
+  - id: M-KNW23-04
+    invariant: INV-KNW-23
+    file: apps/core/src/api/entities_api/services/ingestion/query_runtime.py
+    edits:
+      - find: "        if not self._busy.acquire(timeout=TURN_SECONDS):\n"
+        replace: "        register_activity(\n            self.sessions,\n            user_id=request.user_id,\n            worker_id=self.worker_id,\n            kind=\"query\",\n        )\n        if not self._busy.acquire(timeout=TURN_SECONDS):\n"
+    tests: [test_knowledge_search_turns.py::test_a_question_that_waits_holds_up_no_erasure]
+    rationale: "A question that waits for its turn has an activity already, and an erasure of its owner is refused meanwhile."
+
+  - id: M-KNW23-05
+    invariant: INV-KNW-23
+    file: apps/core/src/api/entities_api/services/ingestion/query_runtime.py
+    edits:
+      - find: "        if not self._busy.acquire(timeout=TURN_SECONDS):\n"
+        replace: "        if not self._busy.acquire():\n"
+    tests: [test_knowledge_search_turns.py::test_a_question_that_gets_no_turn_is_refused_and_the_next_one_is_answered]
+    rationale: "A question waits for ever behind one that does not end, and its thread with it."
+
+  - id: M-KNW23-06
+    invariant: INV-KNW-23
+    file: apps/core/src/api/entities_api/services/ingestion/query_runtime.py
+    edits:
+      - find: "TURN_SECONDS = ANSWER_SECONDS - 10.0\n"
+        replace: "TURN_SECONDS = ANSWER_SECONDS + 10.0\n"
+    tests: [test_knowledge_search_turns.py::test_a_question_waits_for_less_time_than_its_caller]
+    rationale: "A question gets its turn after its caller has given up, and is encoded for nobody."
+
+  - id: M-KNW23-07
+    invariant: INV-KNW-23
+    file: apps/core/src/api/entities_api/services/ingestion/query_client.py
+    edits:
+      - find: "            timeout=httpx.Timeout(ANSWER_SECONDS, connect=3.0),\n"
+        replace: "            timeout=httpx.Timeout(5.0, connect=3.0),\n"
+    tests: [test_knowledge_search_turns.py::test_a_question_waits_for_less_time_than_its_caller]
+    rationale: "The caller gives up while its question still waits for its turn."

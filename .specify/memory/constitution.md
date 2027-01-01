@@ -9,17 +9,18 @@ Sync Impact Report (8.7.0)
   beside it).
 - Section modified: Development workflow and repository boundaries (an image contains this repository's packages at the
   versions of the release that it belongs to, and gets its version only once it was started).
-- Invariants: INV-COD-60, INV-COD-61, INV-ARC-16, INV-RUN-25, INV-RUN-26 and INV-SDK-07 are new; INV-COD-16, INV-COD-23,
+- Invariants: INV-COD-60, INV-COD-61, INV-ARC-16, INV-RUN-25, INV-RUN-26, INV-SDK-07 and INV-KNW-23 are new; INV-COD-16, INV-COD-23,
   INV-RUN-22, INV-COD-39, PI-13, INV-RUN-17, INV-INF-22 and INV-AGT-02 are restated. That a call in the form of its model's own family
   is one (GAP-268) follows from principle XI as it stands, what a Run on DeepSeek's own API owes its caller (GAP-269) from
-  principles II, V and X, what an owner is shown of other accounts' repositories from I and V, and that a client changes
-  only the Assistants that it made (GAP-272) from III.
+  principles II, V and X, what an owner is shown of other accounts' repositories from I and V, that a client changes
+  only the Assistants that it made (GAP-272) from III, and that one search does not fail for another (GAP-273) from XII.
 - Sections unchanged: the other principles; Domain model and invariant catalogue; Governance.
 - Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
   this file).
 - Dependent documents: the spec, plan, data model, research, contracts and tasks of 016, the spec, plan, data model and
-  tasks of 005 and of 012, the spec, data model and tasks of 004, the spec, data model and a contract of 007, a line each in 014, the spec, plan, data model, tasks
-  and gap report of 001, and `ARCHITECTURE.md`, `RELEASING.md` and `MIGRATION.md`.
+  tasks of 005, of 008 and of 012, the spec, data model and tasks of 004, the spec, data model and a contract of 007, a
+  line each in 014, the spec, plan, data model, tasks and gap report of 001, and `ARCHITECTURE.md`, `RELEASING.md` and
+  `MIGRATION.md`.
 -->
 
 <!--
@@ -1191,7 +1192,7 @@ still served. A bound that an operator may raise has a default. Rationale: one t
 able to stall or exhaust the service for the others, and a single request that is large enough does
 that without any other fault.
 Invariants: INV-IAM-11, INV-CNV-12, INV-RUN-16, INV-INF-12, INV-INF-19, INV-INF-24, INV-KNW-11 to 13,
-INV-KNW-22, INV-TOL-10, INV-TOL-11, INV-TOL-17, INV-TRN-08, INV-SBX-05, INV-SBX-06, INV-SBX-14,
+INV-KNW-22, INV-KNW-23, INV-TOL-10, INV-TOL-11, INV-TOL-17, INV-TRN-08, INV-SBX-05, INV-SBX-06, INV-SBX-14,
 INV-SBX-16, INV-SBX-19, INV-SBX-20, INV-COD-06, INV-COD-33, INV-COD-45, INV-GWY-04, INV-MEM-05.
 
 ## Domain model and invariant catalogue

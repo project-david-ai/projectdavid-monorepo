@@ -11,17 +11,17 @@ Aggregates: File, VectorStore.
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 22 | 0 | 0 | 22 |
+| aggregate | 23 | 0 | 0 | 23 |
 | process | 2 | 0 | 0 | 2 |
-| **all** | 24 | 0 | 0 | 24 |
+| **all** | 25 | 0 | 0 | 25 |
 
-99 test functions prove them, 0 open gaps touch them (13 closed) and 103 mutants are required to be killed.
+103 test functions prove them, 0 open gaps touch them (14 closed) and 110 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_knowledge.py test_mysql_knowledge.py test_mysql_vector_billing.py test_mysql_vector_cost.py test_mysql_vector_lifecycle.py test_mysql_vector_publication.py test_mysql_vector_reconciliation.py test_tooling.py
+python -m pytest test_knowledge.py test_knowledge_search_turns.py test_mysql_knowledge.py test_mysql_vector_billing.py test_mysql_vector_cost.py test_mysql_vector_lifecycle.py test_mysql_vector_publication.py test_mysql_vector_reconciliation.py test_tooling.py
 python mutation/run_kill_list.py --context knowledge
 python -m pytest test_registry.py
 ```
@@ -236,6 +236,15 @@ What one search and one raw upload read does not grow with what the store alread
 - Closed gaps: GAP-187 (medium)
 - Mutants: M-KNW22-01 to M-KNW22-06
 
+### INV-KNW-23: aggregate VectorStore, enforced
+
+Searches that meet at the query encoder are each answered: it encodes one question at a time, and the others wait for their turn, for less time than their caller waits for the answer. Only one that got no turn by then is refused, and one that comes while as many wait as the service takes at once. A question that waits holds up no erasure.
+
+- Code: `apps/core/src/api/entities_api/services/ingestion/query_runtime.py::QueryEncoder`, `apps/core/src/api/entities_api/services/ingestion/query_client.py::encode_query`
+- Tests: `test_knowledge_search_turns.py`: `test_a_question_that_gets_no_turn_is_refused_and_the_next_one_is_answered`, `test_a_question_that_waits_holds_up_no_erasure`, `test_a_question_waits_for_less_time_than_its_caller`, `test_searches_at_the_same_moment_are_each_answered`
+- Closed gaps: GAP-273 (medium)
+- Mutants: M-KNW23-01 to M-KNW23-07
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -259,6 +268,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-187 | medium | INV-KNW-22 | One search and one raw upload read everything a store already held | Closed 2026-12-27 (spec 008 T033). A search reads one row for each hit that it checks and asks again past hidden points, the total is the ledger's last entry, and an index on files by owner and expiry finds the expired ones. The reads of the ledger's end name their index, so that stale table statistics cannot turn them into a locking scan of every payer's entries. | `test_mysql_vector_cost.py::test_what_a_search_and_an_upload_read_does_not_grow_with_the_store`, `test_mysql_vector_cost.py::test_an_upload_reads_the_end_of_the_ledger_while_its_statistics_are_stale` |
 | GAP-188 | low | INV-KNW-15 | A chosen store or record id said whether another tenant had it | The id of a new store and of a raw file's record is made by the server of the owner, or the store, and the name that the caller sent, without a schema change; records made before keep their ids and are reached as before. | `test_knowledge.py::test_a_chosen_id_says_nothing_about_another_tenant` |
 | GAP-239 | high | INV-KNW-18 | Uploads on local storage could not be indexed | Closed 2026-12-27, found by a run of the whole stack. Stored files are 0640, the platform compose files give the ingestion worker the group, and the update guide says how to open the uploads that an earlier release stored. | `test_knowledge.py::test_the_ingestion_worker_reads_what_the_api_stores_and_no_other_user_does` |
+| GAP-273 | medium | INV-KNW-23 | A search was refused whenever another one was at the encoder | Closed 2027-01-01: a question waits up to 20 seconds for its turn, its caller 30 seconds for the answer. It is refused only when that time is over. | `test_knowledge_search_turns.py::test_searches_at_the_same_moment_are_each_answered`, `test_knowledge_search_turns.py::test_a_question_that_gets_no_turn_is_refused_and_the_next_one_is_answered` |
 
 ## Required mutants
 
@@ -369,3 +379,10 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-KNW21-05 | INV-KNW-21 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | Points that a failed upload left behind take the places of published ones, and a search finds nothing. | `test_points_that_failed_uploads_left_take_no_place_from_published_ones` |
 | M-KNW04-01 | INV-KNW-04 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | A search shows points that no committed upload recorded. | `test_search_shows_published_and_legacy_points_and_no_orphan` |
 | M-KNW19-07 | INV-KNW-19 | `apps/core/src/api/entities_api/services/ingestion/visibility.py` | A search shows raw points that are suspended. | `test_each_pause_resumes_on_its_own_and_counts_once` |
+| M-KNW23-01 | INV-KNW-23 | `apps/core/src/api/entities_api/services/ingestion/query_runtime.py` | A search is refused whenever another one is at the encoder. | `test_searches_at_the_same_moment_are_each_answered` |
+| M-KNW23-02 | INV-KNW-23 | `apps/core/src/api/entities_api/services/ingestion/query_runtime.py` | Several questions are at the one encoder at once. | `test_searches_at_the_same_moment_are_each_answered` |
+| M-KNW23-03 | INV-KNW-23 | `apps/core/src/api/entities_api/services/ingestion/query_runtime.py` | The service takes one connection: a second search is refused before it can wait. | `test_searches_at_the_same_moment_are_each_answered` |
+| M-KNW23-04 | INV-KNW-23 | `apps/core/src/api/entities_api/services/ingestion/query_runtime.py` | A question that waits for its turn has an activity already, and an erasure of its owner is refused meanwhile. | `test_a_question_that_waits_holds_up_no_erasure` |
+| M-KNW23-05 | INV-KNW-23 | `apps/core/src/api/entities_api/services/ingestion/query_runtime.py` | A question waits for ever behind one that does not end, and its thread with it. | `test_a_question_that_gets_no_turn_is_refused_and_the_next_one_is_answered` |
+| M-KNW23-06 | INV-KNW-23 | `apps/core/src/api/entities_api/services/ingestion/query_runtime.py` | A question gets its turn after its caller has given up, and is encoded for nobody. | `test_a_question_waits_for_less_time_than_its_caller` |
+| M-KNW23-07 | INV-KNW-23 | `apps/core/src/api/entities_api/services/ingestion/query_client.py` | The caller gives up while its question still waits for its turn. | `test_a_question_waits_for_less_time_than_its_caller` |
