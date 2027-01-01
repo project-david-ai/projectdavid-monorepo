@@ -10,9 +10,11 @@ The deletions stand in the file storage (services/deletion_journal.py). Accounts
 erased are erased first. Every other deletion is sent again as the same account through the same
 route, so that it does what it did then, and nothing is deleted that this account may not delete.
 Where that account may not, or is not there yet (an administrator of after the backup), a deletion
-in somebody else's account is asked for as its owner. What the backup does not hold is passed
+in somebody else's account is asked for as its owner. What only an administrator can end, a
+portal's key, needs none here: one asked for it then. What the backup does not hold is passed
 over. A thread's workspace is not in the database and may have been made again since: only the
-repository that it was cloned from is forgotten once more. Run it before anybody can use the restored system, and again until nothing waits.
+repository that it was cloned from is forgotten once more. Run it before anybody can use the
+restored system, and again until nothing waits.
 
 Usage (inside the API container)
 ────────────────────────────────
@@ -29,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import re
 import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -43,6 +46,7 @@ from src.api.entities_api.app import app
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.dependencies import get_api_key
 from src.api.entities_api.models.models import ApiKey, User
+from src.api.entities_api.routers.admin_router import _administrator
 from src.api.entities_api.services import coding_git
 from src.api.entities_api.services.deletion_journal import (
     ACCOUNT,
@@ -57,6 +61,9 @@ from src.api.entities_api.services.user_service import UserService
 
 DONE, GONE, WAITS = "repeated", "not in the backup", "waiting"
 LOST = "cannot be read"
+
+#: The end of a Portal's key: whose it was and its first characters.
+SERVICE_KEY = re.compile(r"/v1/admin/users/([^/]+)/keys/([^/]+)/protection")
 
 
 def _accounts() -> dict[str, str]:
@@ -75,6 +82,16 @@ async def _erase(user_id: str) -> tuple[str, str]:
     return DONE, ""
 
 
+def _protect(user_id: str, prefix: str) -> None:
+    """A Portal's key as it was when it was ended. The backup can hold it from before the Portal
+    took it, as an ordinary key, which the route that ends a Portal's would not find."""
+    with SessionLocal() as db:
+        db.query(ApiKey).filter_by(user_id=user_id, prefix=prefix).update(
+            {"is_protected": True}
+        )
+        db.commit()
+
+
 def _forget_repository(user_id: str, thread_id: str) -> tuple[str, str]:
     with SessionLocal() as db:
         there = coding_git.delete_binding(db, thread_id, user_id)
@@ -90,6 +107,9 @@ async def _send(
     if workspace:
         thread_id = unquote(workspace.group(1))
         return await asyncio.to_thread(_forget_repository, user_id, thread_id)
+    service_key = SERVICE_KEY.fullmatch(target)
+    if service_key:
+        await asyncio.to_thread(_protect, *map(unquote, service_key.groups()))
 
     async def caller() -> ApiKey:
         track_authenticated_request(user_id)
@@ -97,6 +117,8 @@ async def _send(
         return ApiKey(user_id=user_id, is_protected=True)
 
     app.dependency_overrides[get_api_key] = caller
+    # And that of its administrator, whom the backup may not know.
+    app.dependency_overrides[_administrator] = lambda: user_id
     try:
         answer = await client.request(
             entry.method,
@@ -106,6 +128,7 @@ async def _send(
         )
     finally:
         del app.dependency_overrides[get_api_key]
+        del app.dependency_overrides[_administrator]
     if answer.is_success:
         return DONE, ""
     return (GONE, "") if answer.status_code == 404 else (WAITS, str(answer.status_code))

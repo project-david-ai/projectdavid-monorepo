@@ -39,7 +39,7 @@ for the check before a coding Run ends, `mutation-kill-list-check.md` beside it.
 
 ```bash
 python -m pytest -m "not mutation"   # invariants, gaps, registry (some 40 minutes; --part K/N splits it)
-python -m pytest                     # plus the 4176 required mutants (some hours on 4 cores)
+python -m pytest                     # plus the 4650 required mutants (some hours on 4 cores)
 ```
 
 The tests with the marker `mysql` let two requests meet, step by step, on a MySQL server

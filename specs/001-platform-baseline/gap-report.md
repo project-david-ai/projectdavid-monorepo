@@ -127,15 +127,17 @@ model's family: INV-RUN-25 new, INV-RUN-22 and INV-COD-39 restated, GAP-268 regi
 INV-RUN-26 new, PI-13, INV-RUN-17 and INV-INF-22 restated, GAP-269 registered and closed; lists of repositories and
 branches: INV-COD-61 new, INV-COD-23 restated, no gap registered; whose an Assistant is: INV-SDK-07 new, GAP-272
 registered and closed; an Assistant for the Playground's coding tasks: INV-AGT-02 restated, no gap registered; searches
-at the same moment: INV-KNW-23 new, GAP-273 registered and closed) |
+at the same moment: INV-KNW-23 new, GAP-273 registered and closed; what the documents say of inference: INV-INF-32 new,
+INV-RUN-17 and INV-COD-11 restated, GAP-274 registered and closed; what the reference of the API says: INV-ARC-17 new, no
+gap registered) |
 **Constitution**: v8.7.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (336 invariants, 239 gaps: 3 open, 236 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (348 invariants, 246 gaps: 3 open, 243 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 4176 required mutants is killed by the suite. The
+enforced in code, and each of its 4650 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -186,11 +188,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117). One came on 2026-12-31: an MCP
   server that failed in the middle of a call, which cancelled the whole Run (GAP-270).
-- **133 medium** and **40 low**, all closed but three medium: GAP-223, on a versioned bucket a file
+- **138 medium** and **42 low**, all closed but three medium: GAP-223, on a versioned bucket a file
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
-  completed on its model's word). The others were closed (GAP-268, GAP-269, GAP-272 and GAP-273 on 2027-01-01, GAP-260 to GAP-267 and GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
+  completed on its model's word). The others were closed (GAP-268, GAP-269 and GAP-272 to GAP-274 on 2027-01-01, GAP-260 to GAP-267 and GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
   2026-12-29, GAP-241 and GAP-242 on 2026-12-28, those of GAP-150 to GAP-240 on 2026-12-26 and 27, GAP-126 on 2026-12-24, GAP-80 to GAP-94,
   GAP-98 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to GAP-123, GAP-125 and GAP-127 on
   2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and GAP-75 to GAP-79 on 2026-12-22, GAP-68 to
@@ -510,8 +512,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   nothing made another Assistant of the command's (GAP-272, low, client SDK context).
 - **1 found when two searches were made at the same moment, closed** (2027-01-01): one of them was refused, because the
   other was at the encoder (GAP-273, medium, knowledge context).
+- **1 found when what the documents say of inference was held against the code, closed** (2027-01-01): a reply of some
+  managed models that reached its limit was called an internal error, and the thread lost it (GAP-274, medium, run
+  execution context).
 
-All 239 gaps are registered: 236 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
+All 246 gaps are registered: 243 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
 expected failures, and GAP-97 is open and accepted, described in `gaps.yaml`. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -521,7 +526,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 236 closed ones keep their entries
+catalogue is updated. The 243 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -684,6 +689,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-271 | medium | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that never answered the goodbye held up whoever left it |
 | GAP-272 | low | closed 2027-01-01 | III | INV-SDK-07 | A machine that remembered nothing made another Assistant of the command's, with the same name |
 | GAP-273 | medium | closed 2027-01-01 | XII | INV-KNW-23 | A search was refused whenever another one was at the encoder |
+| GAP-274 | medium | closed 2027-01-01 | V | INV-RUN-17 | A reply of some managed models that reached its limit was an internal error |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
 | GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
@@ -4844,8 +4850,10 @@ that read the Run's stream waited for its end.
 - **Fix**: the wait for the next part ends half a second after the cancel was seen, on every worker
   (`apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline`). A managed call still runs to its end for its
   bill (INV-INF-14), and nobody waits for it.
-- **Proof**: `test_deepseek_provider.py`, where a stand-in for a provider stays silent while the Run is cancelled.
-- **Guard**: M-RUN26-38 to M-RUN26-42.
+- **Proof**: `test_deepseek_provider.py`, where a stand-in for a provider stays silent while the Run is cancelled, and
+  `test_coding_reply_ends.py`, where the same happens to every worker.
+- **Guard**: M-RUN26-38 to M-RUN26-42 and M-RUN26-50 to M-RUN26-56, one for each worker that reads its model's stream
+  itself.
 
 ### GAP-272: a machine that remembered nothing made another Assistant of the command's, with the same name (low, closed)
 
@@ -4871,6 +4879,21 @@ made them. An agent that searched twice in one turn read that its file search ha
 - **Proof**: `test_knowledge_search_turns.py`, where the real client asks the service's real HTTP server many questions at
   once; only the embedding model is a stand-in.
 - **Guard**: M-KNW23-01 to M-KNW23-07.
+
+### GAP-274: a reply of some managed models that reached its limit was an internal error (medium, closed)
+
+An ordinary Run on a managed Kimi, Qwen or GPT-OSS model whose reply ended at its limit of output tokens showed the whole
+reply and then failed, with the words of an internal error and no code. The reply was not kept in the thread, so the next
+question was answered without it. Every other model ended such a Run as completed, with the words that it had. A reply that
+the limit cut off in the middle of a call failed with the same words, which said nothing of the limit. It was found when the
+inference reference was held against the code (FR-038 of [007](../007-inference-accounting/spec.md)).
+
+- **Fix**: the limit ends a managed reply as every other one
+  (`apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas`). A function call that the limit
+  cut off still fails the Run, now with words of its own and the code `output_limit_exceeded`. INV-COD-11, which keeps such a
+  call from being run, is restated for the one case that it still speaks of.
+- **Proof**: `test_inference_docs.py`, where every managed model answers up to its limit, over the real route and engine.
+- **Guard**: M-RUN17-07; M-RUN26-35 is re-anchored.
 
 ## Other observations (not invariant violations)
 

@@ -214,11 +214,13 @@ A model therefore receives the callable tool schema necessary to decide whether 
 
 #### Authentication Schemes
 
-The currently implemented authenticated remote MCP transport supports bearer-token credentials.
+A registration of a remote MCP server has at most one of these. Each belongs to the registration's owner, is used in Core alone, and none is ever returned by the API:
 
-The authentication model is deliberately separated from MCP server registration and tool execution so that additional authentication schemes can be introduced without requiring provider-specific execution paths.
+- **A bearer token** that the owner supplies. Core encrypts it as described above.
+- **A role in the owner's AWS account**, for AWS's own MCP servers. Core assumes the role for a short time and signs the requests; no AWS key of the owner is stored. See section 30 of `MCP.md`.
+- **The owner's sign-in** at the service that the server names, with OAuth 2.1 and PKCE, for servers that act for a person. Core keeps the refresh token encrypted, renews the access token by itself, sends it to that one server, and drops both when the owner signs out, deletes the registration or deletes the account. See section 31 of `MCP.md`; services that want a registered client, Google among them, need the operator's file of [`docs/mcp-sign-in-clients.md`](docs/mcp-sign-in-clients.md), which holds a secret.
 
-OAuth, interactive authorization flows, certificate authentication, and other credential mechanisms should not be assumed to be supported unless explicitly documented by the release in use.
+The authentication model is deliberately separated from MCP server registration and tool execution, so none of the three needs provider-specific execution paths. Certificate authentication and other credential mechanisms are not supported.
 
 #### Failure Behaviour
 
@@ -289,7 +291,7 @@ Both services support optional comma-separated transition keys without requiring
 #### Emergency rotation (suspected compromise)
 
 1. Complete steps 1–6 above immediately to replace Core's keys and evict the compromised keys from runtime memory.
-2. **Rotate or revoke upstream external credentials** (provider API keys, MCP bearer tokens, coding network credentials). Re-encrypting database rows does **not** invalidate plaintext secrets that an attacker could have decrypted offline using a compromised key and database dump.
+2. **Rotate or revoke upstream external credentials** (provider API keys, MCP bearer tokens and sign-ins, coding network credentials). Re-encrypting database rows does **not** invalidate plaintext secrets that an attacker could have decrypted offline using a compromised key and database dump.
 
 ### Dependency Scanning
 
@@ -309,7 +311,7 @@ All repos run Bandit, Ruff, and mypy in CI. Known suppressions are documented in
 | The sandbox service holds an admin key (`ADMIN_API_KEY`) | Addressable | It calls the API's internal sandbox routes with it; generated code and the computer shell never see it. A credential that reaches only those routes is follow-up T027 in `specs/013-execution-sandbox/tasks.md` |
 | `SANDBOX_RUNTIME=none` or `firejail` (behind `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE`) does not separate tenants and leaves host files readable | By design | Development only; the default `gvisor` separates them, see `specs/013-execution-sandbox/` |
 | Rate limiting at nginx layer only | By design | No application-layer rate limiting — nginx is the enforcement point |
-| Authenticated MCP transport currently bearer-token based | Current scope | Authentication is isolated behind tenant-owned credential references so additional schemes can be added without provider-specific tool execution paths |
+| An MCP server that wants a client certificate, or a sign-in without OAuth 2.1 and PKCE, cannot be used | Current scope | Bearer tokens, AWS roles and OAuth sign-ins are supported; each is isolated behind the registration's owner, so another scheme needs no provider-specific tool execution path |
 
 ---
 

@@ -48,7 +48,7 @@ MAX_BODY = 64 * 1024
 
 _KEY = re.compile(re.escape(PREFIX) + r"(\d{8})T(\d{12})-[0-9a-f]{32}\.json")
 #: The beginning of a path that holds the id of an account, and what an entry holds in its place.
-_ACCOUNT = re.compile(r"(?<=^/v1/users/)[^/?]+")
+_ACCOUNT = re.compile(r"(?:(?<=^/v1/users/)|(?<=^/v1/admin/users/))[^/?]+")
 ACCOUNT = "{account}"
 #: An account's erasure notes itself.
 _ERASURE = re.compile(r"/v1/users/[^/]+/?")

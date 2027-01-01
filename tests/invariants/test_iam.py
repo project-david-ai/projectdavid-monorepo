@@ -137,6 +137,74 @@ def test_user_key_management_never_creates_lists_reveals_or_revokes_protected_ke
     assert protected.is_active is True
 
 
+@pytest.mark.invariant("INV-IAM-03")
+def test_an_administrator_ends_a_protected_key_for_good_and_no_other_key(
+    db, make, administration
+):
+    user, other = make.user(), make.user()
+    plain, prefix = _keys(db, user, protect=True)
+    own_plain, own = _keys(db, user)
+    _, foreign = _keys(db, other, protect=True)
+    ask = administration()
+
+    def end(caller, account, key):
+        return caller("DELETE", account.id, step=f"/keys/{key}/protection").status_code
+
+    # Nobody but an administrator, who names the account and its protected key.
+    assert end(administration(is_admin=False), user, prefix) == 403
+    for account, key in (
+        (user, own),
+        (user, foreign),
+        (other, prefix),
+        (user, "ea_none1"),
+    ):
+        assert end(ask, account, key) == 404
+    assert _working_keys(db, user) == {prefix, own}
+    assert _working_keys(db, other) == {foreign}
+
+    # It is over at the next request, can be said again, and does not become a key of its owner.
+    assert (end(ask, user, prefix), end(ask, user, prefix)) == (204, 204)
+    assert http_status(_authenticate, db, plain) == 401
+    assert _authenticate(db, own_plain).user_id == user.id
+    assert _working_keys(db, user) == {own}
+    listed = ApiKeyService(db).list_keys_for_user(user.id, include_inactive=True)
+    assert [key.prefix for key in listed] == [own]
+
+    # The Portal protects its next key, and the one that ended does not count as a second.
+    _, renewed = _keys(db, user, protect=True)
+    for key, state, others in ((renewed, "protected", 0), (prefix, "inactive", 1)):
+        seen = ask("GET", user.id, step=f"/protected-resources?key_prefix={key}").json()
+        assert (seen["key_state"], seen["other_protected_keys"]) == (state, others)
+
+
+@pytest.mark.invariant("INV-IAM-03")
+def test_an_administrator_alone_learns_which_protected_keys_of_an_account_work(
+    db, make, administration
+):
+    """A Portal of a restored backup cannot name the keys that it made after the backup."""
+    user, other = make.user(), make.user()
+    (_, ended), (_, first), (_, off), (_, expired), (_, second) = (
+        _keys(db, user, protect=True) for _ in range(5)
+    )
+    _, own = _keys(db, user)
+    _keys(db, other, protect=True)
+    ask = administration()
+    assert ApiKeyService(db).revoke_key(user.id, ended, protected=True)
+    stored = {key.prefix: key for key in db.scalars(select(ApiKey))}
+    stored[off].is_active = False
+    stored[expired].expires_at = datetime.utcnow() - timedelta(seconds=1)
+    db.commit()
+
+    def seen(caller, account):
+        answer = caller("GET", account, step="/keys/protection")
+        return answer.status_code, answer.json()
+
+    assert seen(ask, user.id) == (200, {"user_id": user.id, "keys": [first, second]})
+    assert seen(ask, "user_none") == (200, {"user_id": "user_none", "keys": []})
+    assert seen(administration(is_admin=False), user.id)[0] == 403
+    assert _working_keys(db, user) == {first, expired, second, own}
+
+
 @pytest.mark.invariant("INV-IAM-04")
 @pytest.mark.parametrize("state", ["pending", "complete"])
 def test_a_user_with_an_erasure_receipt_admits_no_mutation(db, make, state):
@@ -492,6 +560,7 @@ UNWALKED_ROUTES = {
     "/v1/mcp/servers/{server_id}/credential": _MCP,
     "/v1/mcp/servers/{server_id}/tools": _MCP,
     "/v1/mcp/servers/{server_id}/aws-role": "the AWS role of an MCP registration: INV-TOL-18",
+    "/v1/mcp/servers/{server_id}/sign-in": "a sign-in to an MCP registration: INV-TOL-21",
     "/v1/provider-keys/{provider_key_id}": _PROVIDER_KEY,
     "/v1/coding/network-credentials/{host}": (
         "a network credential, found by its owner and host (no identifier to guess): INV-COD-29"
@@ -1286,12 +1355,12 @@ def _administration(db, make, *, is_admin=True):
 
     caller = make.user(is_admin=is_admin)
     app = _core()
-    app.dependency_overrides[get_api_key] = lambda: principal(caller.id)
 
-    def ask(method, user_id, path="", **kwargs):
+    def ask(method, user_id, path="", *, step="/access", **kwargs):
+        app.dependency_overrides[get_api_key] = lambda: principal(caller.id)
         with TestClient(app) as client:
             reply = client.request(
-                method, f"/v1/admin/users/{user_id}/access{path}", **kwargs
+                method, f"/v1/admin/users/{user_id}{step}{path}", **kwargs
             )
         db.expire_all()
         return reply

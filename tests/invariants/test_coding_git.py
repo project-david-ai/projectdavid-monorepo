@@ -2002,6 +2002,14 @@ def _github_time(moment: float) -> str:
     )
 
 
+#: How GitHub says that too much was asked, in the hour or at once: in its headers or its words.
+LIMITED = (
+    ({"x-ratelimit-remaining": "0"}, "API refused"),
+    ({"retry-after": "60"}, "API refused"),
+    ({}, "You have exceeded a secondary rate limit. Please wait a few minutes."),
+)
+
+
 class ScriptedGitHub:
     """api.github.com and github.com's sign-in as the operator's app meets them. The app's JSON
     Web Token is verified with the app's public key; installation tokens are live until revoked
@@ -2039,6 +2047,9 @@ class ScriptedGitHub:
         self.deleted_user_tokens: list[str] = []
         self.requests: list[httpx.Request] = []
         self.down = False
+        #: GitHub's answer where too much was asked with an installation's token: its headers and
+        #: its words.
+        self.limited: tuple[dict, str] | None = None
         self.wider = False
         self.redirect: str | None = None
         self.on_mint = None
@@ -2199,6 +2210,9 @@ class ScriptedGitHub:
         if path.startswith("/repos/") and path.endswith("/pulls"):
             return self._pulls(request, bearer, path)
         if method == "GET" and path.startswith("/repos/"):
+            if self.limited is not None:
+                headers, words = self.limited
+                return httpx.Response(403, headers=headers, json={"message": words})
             if self.redirect is not None:
                 return httpx.Response(301, headers={"location": self.redirect})
             live = self.live.get(bearer)
@@ -2620,7 +2634,7 @@ def test_an_answer_for_another_account_than_the_linked_one_is_no_access(app_key)
     assert public.allows("fetch") and not public.allows("push")
 
 
-@pytest.mark.invariant("INV-COD-23")
+@pytest.mark.invariant("INV-COD-23", "INV-COD-61")
 def test_github_is_reached_over_its_own_hosts_without_redirects_or_the_proxy_settings(
     app_key, monkeypatch
 ):
@@ -2655,7 +2669,21 @@ def test_github_is_reached_over_its_own_hosts_without_redirects_or_the_proxy_set
         assert built.follow_redirects is False and built._trust_env is False
     finally:
         built.close()
-    # GitHub down or limiting: unavailable, never a guess.
+    # GitHub down or limiting: unavailable, never a guess. It says with the status of a refused
+    # right, too, that too much was asked.
+    for limited in LIMITED:
+        scripted.limited = limited
+        for asked in (
+            lambda: client.repository(REPOSITORY, token.token),
+            lambda: client.permission(REPOSITORY, ACCOUNT_ID, LOGIN, token.token),
+        ):
+            with pytest.raises(github_app.GitHubUnavailable):
+                asked()
+    scripted.limited = ({}, "Resource not accessible by integration")
+    with pytest.raises(github_app.NotAvailable):
+        client.repository(REPOSITORY, token.token)
+    assert client.permission(REPOSITORY, ACCOUNT_ID, LOGIN, token.token) == "none"
+    scripted.limited = None
     scripted.down = True
     with pytest.raises(github_app.GitHubUnavailable):
         client.installation_id(REPOSITORY)
