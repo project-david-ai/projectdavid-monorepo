@@ -116,6 +116,13 @@ Training jobs are dispatched via Redis queue. The training worker consumes jobs 
 
 All platform secrets are generated locally at first run using Python's `secrets` module. No secrets are hardcoded in source code or container images. Secrets are stored in a `.env` file on the operator's machine and explicitly excluded from Docker build contexts via `.dockerignore`. `HF_TOKEN`, when set, is passed to containers as an environment variable — operators in classified environments should apply appropriate host-level access controls on the Docker socket.
 
+### Inference Credentials
+
+Two kinds of credential call models, and neither stands in for the other ([`docs/inference.md`](docs/inference.md)):
+
+- **A caller's provider key**, for models on the caller's own account at a provider. It is encrypted before it is stored, resolved only for its owner and its provider, for the call that names it, and no answer, listing or log carries it. A caller without one is refused: no worker falls back to a credential of the operator's (INV-INF-05 to INV-INF-07, INV-INF-21).
+- **The operator's Bedrock key**, for managed models alone. It is read from a file (`BEDROCK_API_KEY_FILE`), like the secret that Core shares with the operator's billing service (`MANAGED_BILLING_BRIDGE_SECRET_FILE`). Keep both files out of the checkout, `.env`, the image, command lines and logs, and mount them read-only into the `api` service and no other. A request that brings a key of its own for a managed model is refused. Core reads no cloud metadata and creates no credential (INV-INF-27, INV-INF-28).
+
 ### Model Context Protocol (MCP) Security
 
 Project David supports remote Model Context Protocol (MCP) servers as first-class tool providers. MCP registration, credential ownership, discovery, attachment, and execution are handled by Project David Core rather than delegated to the end-user SDK.
@@ -310,7 +317,7 @@ All repos run Bandit, Ruff, and mypy in CI. Known suppressions are documented in
 | The computer shell has no network | By design | Downloads in the shell wait for the allow-listed egress of `specs/016-coding-agent/` |
 | The sandbox service holds an admin key (`ADMIN_API_KEY`) | Addressable | It calls the API's internal sandbox routes with it; generated code and the computer shell never see it. A credential that reaches only those routes is follow-up T027 in `specs/013-execution-sandbox/tasks.md` |
 | `SANDBOX_RUNTIME=none` or `firejail` (behind `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE`) does not separate tenants and leaves host files readable | By design | Development only; the default `gvisor` separates them, see `specs/013-execution-sandbox/` |
-| Rate limiting at nginx layer only | By design | No application-layer rate limiting — nginx is the enforcement point |
+| Requests per minute are limited at the nginx layer only | By design | nginx is the enforcement point. Core itself bounds work and not requests: for example the completions that one owner has in flight on the compatible routes (`OPENAI_COMPAT_MAX_IN_FLIGHT`, 8) |
 | An MCP server that wants a client certificate, or a sign-in without OAuth 2.1 and PKCE, cannot be used | Current scope | Bearer tokens, AWS roles and OAuth sign-ins are supported; each is isolated behind the registration's owner, so another scheme needs no provider-specific tool execution path |
 
 ---

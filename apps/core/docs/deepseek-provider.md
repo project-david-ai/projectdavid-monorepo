@@ -18,7 +18,8 @@ out later: it is served under its name, and DeepSeek says what it can do. `deeps
 `deepseek-reasoner`, which DeepSeek ended on 2026-07-24, are refused with 422 and the names above.
 
 DeepSeek's models on Together AI and Hyperbolic (`together-ai/deepseek-ai/…`, `hyperbolic/…`) are
-different routes with other keys. Nothing about them changed.
+different routes with other keys. [Inference: which model, whose key, who pays](inference.md) says what all
+routes have in common.
 
 ## Your key
 
@@ -29,10 +30,7 @@ import os
 
 from projectdavid import Entity
 
-client = Entity(
-    base_url=os.environ["BASE_URL"],
-    api_key=os.environ["PROJECTDAVID_API_KEY"],
-)
+client = Entity()  # reads ENTITIES_API_KEY and ENTITIES_BASE_URL
 
 key = client.provider_keys.create(
     provider="deepseek-ai",

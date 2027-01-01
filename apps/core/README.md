@@ -165,12 +165,12 @@ Project David isolates provider-specific behaviour behind the runtime.
 
 Current deployments can route inference to:
 
-- Hyperbolic
-- Together AI
-- DeepSeek's own API ([guide](docs/deepseek-provider.md))
-- Ollama
-- OpenAI-compatible endpoints
-- Other providers implemented through the provider interface
+- managed models, which the operator of a deployment serves and charges for (`projectdavid/…`)
+- Together AI, Hyperbolic and DeepSeek's own API ([guide](docs/deepseek-provider.md)), on a key of the caller's
+- the deployment's own Ollama and vLLM servers
+
+[Inference: which model, whose key, who pays](docs/inference.md) is the reference for callers and operators: models and
+their limits, keys, calls, streams, what a call costs, failures, usage and settings.
 
 This allows the same application resources and execution model to be used across different inference backends.
 

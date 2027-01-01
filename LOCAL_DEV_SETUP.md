@@ -42,20 +42,19 @@ The dev environment uses Samba storage.
 pdavid bootstrap-admin
 ```
 
-## 5. Configure model providers (optional)
+## 5. Give a caller a model
 
-Open the generated environment file:
+Core keeps no key of a model provider in its settings. A caller registers
+a key of their own for Together AI, Hyperbolic or DeepSeek, with the SDK
+or `POST /v1/provider-keys`, and names it with each request:
+[apps/core/docs/inference.md](apps/core/docs/inference.md), section 3.
 
-```powershell
-notepad .env
-```
+Models on a server of your own need no key. `pdavid --mode up --ollama`
+starts one.
 
-Configure credentials for your chosen model provider.
+## 6. Change a setting
 
-Skip this step if provider credentials are not required
-for your development work.
-
-## 6. Apply configuration changes
+Edit the generated `.env` file, then apply it:
 
 ```powershell
 pdavid --mode up
