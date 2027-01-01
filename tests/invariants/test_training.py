@@ -1283,13 +1283,22 @@ def test_an_instance_that_loses_the_master_lease_stops(monkeypatch):
 @pytest.mark.invariant("INV-AUT-21")
 def test_the_training_image_runs_the_schema_and_hashing_of_the_api_image(code_root):
     """The fences that the training API applies read what the main API writes: with an older
-    ORM or another bcrypt it would not see it (spec 015 T043)."""
+    ORM or another bcrypt it would not see it (spec 015 T043). Both images get this repository's
+    packages of one release (INV-ARC-16), here in the lists for an image that is built by hand."""
 
     def pins(*names):
         text = "\n".join((code_root / "apps/core" / n).read_text() for n in names)
-        wanted = r"^(projectdavid-orm|projectdavid-common|bcrypt)==([^\s\\]+)"
-        return dict(re.findall(wanted, text, re.M))
+        found = re.findall(r"^([\w.-]+)(?:\[[^\]]*\])?==([^\s\\]+)", text, re.M)
+        return {name.lower(): version for name, version in found}
 
-    api = pins("api_unhashed_reqs.txt", "api_reqs_hashed.txt")
-    assert set(api) == {"projectdavid-orm", "projectdavid-common", "bcrypt"}
-    assert pins("training_reqs_unhashed.txt") == api
+    api = pins(
+        "docker/siblings/api.txt", "api_unhashed_reqs.txt", "api_reqs_hashed.txt"
+    )
+    training = pins(
+        "docker/siblings/training.txt",
+        "training_reqs_unhashed.txt",
+        "training_reqs_hashed.txt",
+    )
+    shared = {"projectdavid-orm", "projectdavid-common", "projectdavid-services"}
+    for name in shared | {"bcrypt", "fastapi", "sqlalchemy", "pymysql"}:
+        assert training[name] == api[name], name

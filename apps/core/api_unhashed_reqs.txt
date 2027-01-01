@@ -18,13 +18,7 @@ websockets==15.0.1
 # Used for token calculations
 transformers>=4.33.0,<5.0.0
 
-# ------------------------------------------------------------------ #
-# Internal packages
-projectdavid>=1.124.0
-# <--Depends on projectdavid-orm
-projectdavid-services>=1.6.0,<2
-projectdavid-orm==1.29.0
-projectdavid-common==0.86.0
+# This repository's own packages are not here: docker/siblings/api.txt names them.
 
 # web search tools
 html2text>=2024.2.26
@@ -46,3 +40,4 @@ opentelemetry-instrumentation-asgi==0.67b1
 opentelemetry-instrumentation-requests==0.67b1
 qdrant-client>=1.20,<2
 boto3>=1.34,<2
+opencv-python-headless

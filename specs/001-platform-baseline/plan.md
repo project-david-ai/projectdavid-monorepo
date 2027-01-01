@@ -307,6 +307,12 @@ The same day the maintainer asked what somebody gets who installs the SDK. It wa
 one function of the shared package looked up an administrator in the database. Core asks by its own code now, the function
 and its requirements are gone, and a rule keeps it so (T241; GAP-265, INV-SDK-06; 012: T045).
 
+Then the maintainer asked for the open work that could be finished in one change (T242 to T244). A coding session's proxy
+says itself what a host is told of a download (GAP-266, INV-COD-60; 016: T255). The whole repository is held to one lint
+rule. And the images of Core contain this repository's packages at the versions of their release (GAP-267, INV-ARC-16):
+one program fills and checks every image, a candidate moves the versions, and a release publishes the packages, builds the
+images from them and starts each before it gets its version. A compose file of one's own needs no change for it.
+
 Each bounded context also has its own spec, `specs/002-identity-access` to
 `specs/020-agent-memory`, that narrows this baseline to one context with its own plan and
 tasks. This plan covers the shared method, the cross-cutting rules and the suite itself.

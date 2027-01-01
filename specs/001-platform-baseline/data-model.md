@@ -438,7 +438,9 @@ network, no login or key of the repository's own, no container that takes more o
 uses, stated inputs of the inference image, and an API image that names its newest migration without
 a setting, a database or a network (INV-ARC-05 to INV-ARC-08, INV-ARC-11). What an operator keeps: a note of
 each deletion outside the database, for as long as a backup may bring back what was deleted, and a log and a
-trace for a stated time (INV-ARC-14, INV-ARC-15).
+trace for a stated time (INV-ARC-14, INV-ARC-15). What a release is made of: images that contain this
+repository's packages at the versions of that release, each once, and that were started before they got its
+version (INV-ARC-16).
 
 ## Process invariants (cross-context policies)
 

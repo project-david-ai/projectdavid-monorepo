@@ -1,0 +1,8 @@
+# What the inference image adds to its vLLM base, besides this repository's own packages
+# (docker/siblings/inference.txt). Exact versions: the API image's, whose database the worker
+# reads, and for Ray the training image's, whose cluster it joins (INV-ARC-08).
+ray[serve]==2.40.0
+pymysql==1.1.2
+sqlalchemy==2.0.44
+passlib==1.7.4
+python-dotenv==1.2.4

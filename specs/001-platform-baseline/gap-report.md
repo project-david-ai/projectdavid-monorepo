@@ -121,8 +121,9 @@ server costs: GAP-270 and GAP-271 registered and closed with INV-TOL-07 restated
 INV-RUN-23, INV-SDK-04 and INV-SDK-05 restated, no amendment; and how long information is kept, what a deletion reaches
 and how an account is stopped: INV-RUN-24, INV-LED-09, INV-IAM-18, INV-ARC-14 and INV-ARC-15 new, INV-RUN-19, INV-LED-05
 and INV-LED-06 restated, GAP-260 to GAP-264 registered and closed; and what comes with an installation of the SDK:
-INV-SDK-06 new, GAP-265 registered and closed; amendment 8.6.0) |
-**Constitution**: v8.6.0 |
+INV-SDK-06 new, GAP-265 registered and closed; amendment 8.6.0; and open work finished in one change: INV-COD-60 and
+INV-ARC-16 new, INV-COD-16 restated, GAP-266 and GAP-267 registered and closed; amendment 8.7.0) |
+**Constitution**: v8.7.0 |
 **Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (336 invariants, 239 gaps: 3 open, 236 closed)
 
 ## Summary
@@ -184,7 +185,7 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
-  completed on its model's word). The others were closed (GAP-260 to GAP-265 and GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
+  completed on its model's word). The others were closed (GAP-260 to GAP-267 and GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
   2026-12-29, GAP-241 and GAP-242 on 2026-12-28, those of GAP-150 to GAP-240 on 2026-12-26 and 27, GAP-126 on 2026-12-24, GAP-80 to GAP-94,
   GAP-98 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to GAP-123, GAP-125 and GAP-127 on
   2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and GAP-75 to GAP-79 on 2026-12-22, GAP-68 to
@@ -495,6 +496,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   context); and logs and traces had no end (GAP-264, medium, platform).
 - **1 found when an installation of the SDK was looked at package by package, closed** (2026-12-31): it brought the server's
   database packages with it (GAP-265, low, client SDK context).
+- **2 found when open work was finished, both closed** (2026-12-31): what a host of a coding session's list may learn was
+  left to the list alone (GAP-266, medium, coding context), and an image of Core could hold two versions of one package,
+  and older ones of ours than its release (GAP-267, medium, platform).
 
 All 239 gaps are registered: 236 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
 expected failures, and GAP-97 is open and accepted, described in `gaps.yaml`. GAP-21 to GAP-24, all of the sandbox context,
@@ -661,6 +665,8 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-263 | medium | closed 2026-12-31 | V | INV-IAM-18 | Nothing stopped the access of one account but its erasure |
 | GAP-264 | medium | closed 2026-12-31 | V | INV-ARC-15 | Logs and traces had no end |
 | GAP-265 | low | closed 2026-12-31 | VII | INV-SDK-06 | Whoever installed the SDK got the server's database packages with it |
+| GAP-266 | medium | closed 2026-12-31 | VI | INV-COD-60 | What a host of a coding session's list may learn was left to the list alone |
+| GAP-267 | medium | closed 2026-12-31 | workflow | INV-ARC-16 | An image of Core could hold two versions of one package, and older ones of ours than its release |
 | GAP-270 | high | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that failed during a call cancelled the whole Run |
 | GAP-271 | medium | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that never answered the goodbye held up whoever left it |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
@@ -4771,6 +4777,25 @@ for whoever asks them were kept away by the default list alone (GAP-136).
 - **Proof**: `test_coding_egress.py`, nine test functions over the real proxy; 75 of their cases fail on the code before.
   A real `pip`, `git` and `go` still download through it.
 - **Guard**: M-COD60-01 to M-COD60-27.
+
+### GAP-267: an image of Core could hold two versions of one package, and older ones of ours than its release (medium, closed)
+
+Two images installed their lists of packages apart and copied the results together. Where both lists brought a package,
+its files lay over each other in two versions: an API image once held two releases of its web framework and did not start.
+The versions of this repository's own packages stood in the files of each image, which somebody edited after a release of
+theirs: twice the ORM in Core's images had to be corrected after the release, and a repair of the services package
+reached no image by itself. The services package named four libraries that it does not use, and no upper version of the
+framework that it does. No build or release started an image before it got its version.
+
+- **Fix**: one program fills every image in one order and checks it (`apps/core/docker/siblings/image_packages.py`). The
+  release writes which of our packages an image contains and publishes them first; a candidate releases whatever an image
+  contains, and Core with it; an image is pulled again and started before it gets its version (INV-ARC-16; FR-035;
+  `RELEASING.md`, "Our own packages"). The services package names what it uses.
+- **Proof**: `test_image_packages.py` and the tests of the release's programs (`tools/tests/test_siblings.py`,
+  `test_propagate_internal.py`, `test_start_image.py`, `test_build_check.py`, `test_floors.py`). By hand: the lists of the
+  sandbox (77 packages), the API (127) and the training image (168), each installed once and without a conflict; the API's
+  started on an empty database, which had every column of the ORM afterwards.
+- **Guard**: M-ARC16-01 to M-ARC16-31.
 
 ## Other observations (not invariant violations)
 

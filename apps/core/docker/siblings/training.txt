@@ -1,0 +1,5 @@
+# This repository's own packages in the training image, at the versions of
+# .release-please-manifest.json. Written by tools/release/siblings.py; do not edit.
+projectdavid-common==0.87.0
+projectdavid-orm==1.30.0
+projectdavid-services==1.7.0

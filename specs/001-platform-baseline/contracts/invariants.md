@@ -15,10 +15,10 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 |---|---|---|---|---|
 | aggregate | 299 | 1 | 0 | 300 |
 | process | 21 | 1 | 0 | 22 |
-| architecture | 15 | 0 | 0 | 15 |
-| **all** | 335 | 2 | 0 | 337 |
+| architecture | 16 | 0 | 0 | 16 |
+| **all** | 336 | 2 | 0 | 338 |
 
-1889 test functions prove them, 240 gaps are registered (3 open, 237 closed) and 4201 mutants are required to be killed.
+1899 test functions prove them, 241 gaps are registered (3 open, 238 closed) and 4232 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -3021,6 +3021,15 @@ A log lasts 30 days and a trace three. A host that the release workflow deploys 
 - Closed gaps: GAP-264 (medium)
 - Mutants: M-ARC15-01 to M-ARC15-16
 
+### INV-ARC-16: architecture, enforced
+
+An image of Core contains this repository's packages at the versions of the approved manifest, each once. The Python packages of an image are one environment, filled in one order: other people's packages that carry a hash, then this repository's own, without what they ask for, then the rest, within the versions that are there by then. The build fails on a package of this repository that is missing, that has another version, that nobody listed or that is there twice, and on a file of a package that another one changed; where the base image brings packages of its own, this repository's alone are looked at. CI installs the packages of the change that it checks. A release publishes its packages before it builds an image, installs the published files by their hashes, and gives an image its version only once it was pulled again and started. The API migrates an empty database for that, in which every table and every column that its ORM names has to be there afterwards.
+
+- Code: `apps/core/docker/siblings/image_packages.py`, `apps/core/docker/api/Dockerfile`, `apps/core/docker/inference/Dockerfile`, `apps/core/docker/ingestion/Dockerfile`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker/training/Dockerfile`, `tools/release/siblings.py`, `tools/release/start_image.py`, `.github/workflows/_core.yml`, `.github/workflows/release.yml`
+- Tests: `test_image_packages.py`: `test_a_release_gives_an_image_its_version_after_it_has_started`, `test_a_second_copy_and_a_changed_file_are_found`, `test_a_wrong_environment_ends_the_build`, `test_an_image_on_a_foreign_base_is_checked_for_ours_alone`, `test_nothing_else_installs_python_packages_into_an_image`, `test_one_environment_is_filled_in_one_order`, `test_only_a_file_of_ours_has_to_be_there`, `test_the_list_that_ci_or_a_release_wrote_comes_first`, `test_the_listed_versions_are_there_once_and_whole`, `test_the_migrated_database_has_what_the_orm_names`
+- Closed gaps: GAP-267 (medium)
+- Mutants: M-ARC16-01 to M-ARC16-31
+
 ## Gap register
 
 Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity reflects impact on tenants if the gap is exploited or hit.
@@ -3031,4 +3040,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
-The 237 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 238 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

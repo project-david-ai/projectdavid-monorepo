@@ -25,7 +25,7 @@ PyYAML>=6.0
 rich>=13.0.0
 
 # --- FastAPI & Direct Auth ---
-fastapi
+fastapi==0.162.4
 uvicorn[standard]
 python-multipart
 pydantic
@@ -35,14 +35,12 @@ passlib[bcrypt]
 # The hashing and the schema of the API image, whose database this image shares.
 bcrypt==4.0.1
 
-# --- Internal Dependencies ---
-projectdavid-common==0.86.0
-projectdavid-orm==1.29.0
-projectdavid-services>=1.6.0,<2
+# This repository's own packages are not here: docker/siblings/training.txt names them.
 
 # --- DB ---
-SQLAlchemy>=2.0.0
-pymysql
+# With FastAPI and bcrypt above, the API image's versions: both read and write one database.
+SQLAlchemy==2.0.44
+pymysql==1.1.2
 
 #--------------------------------------------------
 docker>=7.0.0

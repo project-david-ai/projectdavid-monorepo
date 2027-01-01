@@ -6345,6 +6345,36 @@ gaps:
       - test_coding_egress.py::test_a_range_goes_to_a_host_as_one_plain_range_or_not_at_all
       - test_coding_egress.py::test_gos_services_ask_no_other_host_on_a_sessions_behalf
       - test_coding_egress.py::test_a_go_project_gets_its_modules_and_their_sums
+  - id: GAP-267
+    severity: medium
+    status: closed
+    title: An image of Core could hold two versions of one package, and older ones of ours than its release
+    invariants: [INV-ARC-16]
+    observed:
+      - apps/core/docker/training/Dockerfile
+      - apps/core/docker/api/Dockerfile
+    impact: >-
+      Two images installed their lists of packages apart and copied the results together. Where both
+      lists brought a package, its files lay over each other in two versions: an API image once held two
+      releases of its web framework and did not start. The versions of this repository's own packages
+      stood in the files of each image, which somebody edited after a release of theirs: twice the ORM in
+      Core's images had to be corrected after the release, and a repair of the services package reached
+      no image by itself. The services package named four libraries that it does not use, and no upper
+      version of the framework that it does. No build or release started an image before it got its version.
+    remediation: >-
+      Install everything into one environment, in one order, and check it. Take the versions of this
+      repository's packages from the release's manifest, publish them before the images are built, and
+      start an image before it gets its version.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-31: one program fills and checks every image, the release writes what it installs, a
+      release of a package brings a Core release by itself, and an image that does not start stays
+      without a version.
+    regression_tests:
+      - test_image_packages.py::test_one_environment_is_filled_in_one_order
+      - test_image_packages.py::test_a_second_copy_and_a_changed_file_are_found
+      - test_image_packages.py::test_nothing_else_installs_python_packages_into_an_image
+      - test_image_packages.py::test_a_release_gives_an_image_its_version_after_it_has_started
   - id: GAP-270
     severity: high
     status: closed

@@ -13,7 +13,7 @@ that each requirement names, FR-022, FR-026, FR-028 and FR-029, the key entities
 criteria. The same day the repairs that this comparison had left were made (T213, T229 to T233): FR-008,
 FR-027 and FR-029. 2026-12-31, read for how long information is kept and what a deletion reaches
 (T234 to T238): FR-003, FR-008, FR-009, FR-033 and FR-034, scenario 4 of stories 2 and 3
-and the context table.
+and the context table. The same day the images of Core and what they contain (T244): FR-024 and FR-035.
 
 **Input**: User description: "Reverse engineer this brownfield monorepo into a SpecKit scaffold with
 a constitution, a DDD domain model with non-negotiable aggregate and process invariants, each
@@ -30,7 +30,7 @@ promise, the requirement still stands and the shortfall is a registered gap
 ## Bounded context specifications
 
 This baseline is the overview: the context map, the requirements that cut across contexts, the
-platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08, INV-ARC-09, INV-ARC-10, INV-ARC-11, INV-ARC-12, INV-ARC-13, INV-ARC-14, INV-ARC-15), the gap report
+platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08, INV-ARC-09, INV-ARC-10, INV-ARC-11, INV-ARC-12, INV-ARC-13, INV-ARC-14, INV-ARC-15, INV-ARC-16), the gap report
 and the kill list. Each bounded context has its own Spec Kit spec, with its user stories,
 requirements, data model, plan, tasks and a generated contract of its invariants, gaps and
 mutants:
@@ -56,7 +56,7 @@ mutants:
 | [018-durable-object-storage](../018-durable-object-storage/spec.md) | Durable object storage (the bytes of uploaded files, held by the backend that each file's record names: local, S3 or Samba) | none of its own: what holds for a file's bytes is catalogued in knowledge, identity and workload identity (INV-KNW-01, INV-KNW-02, INV-KNW-07, INV-KNW-13, INV-KNW-17, INV-KNW-18, INV-IAM-17, INV-WLD-02, INV-WLD-04, INV-WLD-05) | none (GAP-223 is identity's) |
 | [019-workload-identity](../019-workload-identity/spec.md) | Workload identity (which rights on object storage the API and the ingestion worker hold on a cloud host, and who removes the versions of an object) | INV-WLD-01 to INV-WLD-07 | none |
 | [020-agent-memory](../020-agent-memory/spec.md) | Memory across sessions (what an agent keeps about a user for later conversations) | INV-MEM-01 to INV-MEM-05 | none |
-| this spec | Platform architecture | INV-ARC-01 to INV-ARC-15 | none (GAP-15, GAP-16, GAP-18, GAP-36, GAP-63, GAP-214, GAP-215, GAP-248 to GAP-250, GAP-253, GAP-258, GAP-262 and GAP-264 closed) |
+| this spec | Platform architecture | INV-ARC-01 to INV-ARC-16 | none (GAP-15, GAP-16, GAP-18, GAP-36, GAP-63, GAP-214, GAP-215, GAP-248 to GAP-250, GAP-253, GAP-258, GAP-262, GAP-264 and GAP-267 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
 every context it spans. `tests/invariants/invariants.yaml` names each context's spec, and
@@ -375,7 +375,7 @@ The platform CLI validates an offline license signed by Project David.
   ([tasks.md](tasks.md) T209): its base and what it copies from are named by digest, its Python
   packages have exact versions and no build runs a script from the network. Not kept by the other
   images, whose bases are named by tag and some of whose packages float: [tasks.md](tasks.md) T221,
-  open.
+  open. Which of this repository's packages every image contains is FR-035.
 - **FR-025** (memory across sessions): An agent keeps notes about a user for later conversations
   only where its Assistant declares memory, for one end user of one tenant at a time, and never
   where the Thread names nobody (unless the Assistant keeps the account's own). The notes are data
@@ -458,6 +458,14 @@ The platform CLI validates an offline license signed by Project David.
   read and what it cannot know. An entry MUST last as long as routine backups are kept, and no longer. A
   storage that fails MUST NOT refuse a deletion. The API of the training service is not covered. Invariant:
   INV-ARC-14 ([tasks.md](tasks.md) T236; the operator's guide is `apps/core/docs/restoring-a-backup.md`).
+- **FR-035** (this repository's packages in an image): An image of Core MUST contain the packages of this
+  repository at the versions of the release that it belongs to, each package once, and MUST NOT be built where one
+  package changed a file of another. A version of such a package MUST NOT be written by hand: a release publishes
+  its packages before it builds an image, installs the files that it published and says no version of an image
+  before the image was pulled again and answered; the API has migrated an empty database by then. A release of a
+  package that an image contains MUST release Core as well. A change MUST be checked with the images that contain
+  that change, not with the packages of the last release. Invariant: INV-ARC-16
+  ([tasks.md](tasks.md) T244; the order of a release is in `RELEASING.md`).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -597,7 +605,9 @@ Full model: [data-model.md](data-model.md).
   its release, showed two that the released Core had too: one high (GAP-270, an MCP server that failed during a call
   cancelled the whole Run) and one medium (GAP-271, a server that never answered the goodbye held up whoever left it). The
   code, read for how long it keeps information and what a deletion reaches, showed five, all medium (GAP-260 to
-  GAP-264), and an installation of the SDK, looked at package by package, one low (GAP-265).
+  GAP-264), and an installation of the SDK, looked at package by package, one low (GAP-265). Open work finished the
+  same day registered and closed two more, both medium: what a host learns of a download (GAP-266), and what an image
+  of Core contains (GAP-267).
   Today no critical or high gap is open. The critical
   defects of this spec that the convergence of 2026-12-26 found are closed (T205 to T207; the fix of
   T207 reached users with the inference image of Core 1.93.0 on 2026-12-28).

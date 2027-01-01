@@ -488,12 +488,12 @@ mutants:
 
   - id: M-ARC08-03
     invariant: INV-ARC-08
-    file: apps/core/docker/inference/Dockerfile
+    file: apps/core/docker/inference/requirements.txt
     edits:
-      - find: "\"projectdavid-orm==1.29.0\""
-        replace: "\"projectdavid-orm>=1.12.0\""
+      - find: "pymysql==1.1.2\n"
+        replace: "pymysql>=1.1.0\n"
     tests: [test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs]
-    rationale: "Each build takes the newest release of the database models, ahead of the API that migrates."
+    rationale: "Each build takes the newest release of the database driver."
 
   - id: M-ARC08-04
     invariant: INV-ARC-08
@@ -506,10 +506,10 @@ mutants:
 
   - id: M-ARC08-05
     invariant: INV-ARC-08
-    file: apps/core/docker/inference/Dockerfile
+    file: apps/core/docker/inference/requirements.txt
     edits:
-      - find: "\"sqlalchemy==2.0.44\""
-        replace: "\"sqlalchemy==2.0.40\""
+      - find: "sqlalchemy==2.0.44\n"
+        replace: "sqlalchemy==2.0.40\n"
     tests: [test_platform_images.py::test_the_inference_image_is_built_from_stated_inputs]
     rationale: "The inference worker reads the API's database with a release the API does not use."
 

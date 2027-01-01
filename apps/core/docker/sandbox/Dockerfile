@@ -148,20 +148,17 @@ RUN mkdir -p /app /app/coding_workspaces /var/log/supervisor && \
     chown -R sandboxuser:sandboxuser /app /var/log/supervisor && \
     chmod 0700 /app/coding_workspaces
 
-# Install into one Python environment, using the hashed lock as the authority
-# for overlapping dependencies. Never merge independently resolved package trees.
+# One environment, filled in one order, and checked: docker/siblings/image_packages.py.
+COPY docker/siblings /opt/projectdavid/siblings
 COPY sandbox_reqs_hashed.txt sandbox_reqs_unhashed.txt /tmp/sandbox-dependencies/
-RUN python -c "from pathlib import Path; p = Path('/tmp/sandbox-dependencies/sandbox_reqs_hashed.txt'); p.with_name('constraints.txt').write_text(chr(10).join(line.rstrip().removesuffix(chr(92)).rstrip() for line in p.read_text().splitlines() if line and not line[0].isspace() and not line.startswith('#')) + chr(10))" && \
-    python -m pip install --require-hashes --no-cache-dir --default-timeout=600 --retries 10 \
-        -r /tmp/sandbox-dependencies/sandbox_reqs_hashed.txt && \
-    python -m pip install --no-cache-dir --default-timeout=1800 --retries 30 \
-        -c /tmp/sandbox-dependencies/constraints.txt \
-        -r /tmp/sandbox-dependencies/sandbox_reqs_unhashed.txt && \
+RUN PIP_NO_CACHE_DIR=1 PIP_DEFAULT_TIMEOUT=600 PIP_RETRIES=10 \
+    python /opt/projectdavid/siblings/image_packages.py install sandbox \
+        --lock /tmp/sandbox-dependencies/sandbox_reqs_hashed.txt \
+        --open /tmp/sandbox-dependencies/sandbox_reqs_unhashed.txt && \
     rm -rf /tmp/sandbox-dependencies
 
-# Fail the build on dependency conflicts, broken scientific imports or JWT collisions.
-RUN python -m pip check && \
-    python -c "import numpy as np, pandas as pd, cv2, scipy, sklearn, matplotlib, seaborn, aiofiles, sqlalchemy; from importlib.metadata import version; assert np.__version__ == '1.26.4'; assert pd.__version__ == '2.3.3'; assert version('opencv-python-headless') == '4.11.0.86'; assert version('aiofiles') == '24.1.0'; a = np.arange(1, 1001, dtype=np.int64); df = pd.DataFrame({'number': a, 'square': a*a}); assert tuple(df.sum()) == (500500, 333833500); assert cv2.cvtColor(np.zeros((2,2,3), dtype=np.uint8), cv2.COLOR_BGR2GRAY).shape == (2,2)" && \
+# Fail the build on broken scientific imports or JWT collisions.
+RUN python -c "import numpy as np, pandas as pd, cv2, scipy, sklearn, matplotlib, seaborn, aiofiles, sqlalchemy; from importlib.metadata import version; assert np.__version__ == '1.26.4'; assert pd.__version__ == '2.3.3'; assert version('opencv-python-headless') == '4.11.0.86'; assert version('aiofiles') == '24.1.0'; a = np.arange(1, 1001, dtype=np.int64); df = pd.DataFrame({'number': a, 'square': a*a}); assert tuple(df.sum()) == (500500, 333833500); assert cv2.cvtColor(np.zeros((2,2,3), dtype=np.uint8), cv2.COLOR_BGR2GRAY).shape == (2,2)" && \
     python -c "import jwt; from importlib.metadata import packages_distributions; assert {name.lower() for name in packages_distributions().get('jwt', [])} == {'pyjwt'}; token = jwt.encode({'sub': 'build-smoke'}, 'build-only-test-key-not-a-secret-32', algorithm='HS256'); assert jwt.decode(token, 'build-only-test-key-not-a-secret-32', algorithms=['HS256'])['sub'] == 'build-smoke'"
 
 # --- Copy sandbox app code ---

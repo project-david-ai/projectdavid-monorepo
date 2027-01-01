@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 4201 mutants. The 2029 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 4232 mutants. The 2029 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1053,6 +1053,37 @@ The list has 4201 mutants. The 2029 of the context `coding` stand in [lists of i
 | M-AGT07-04 | INV-AGT-07 | `packages/common/src/projectdavid_common/schemas/assistants_schema.py` | The create schema takes a webhook and drops it. | `test_no_webhook_is_accepted_and_dropped` |
 | M-AGT03-01 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | Two accounts create under one id at once, and the second is answered by the database's error. | `test_two_create_an_assistant_under_one_id[two accounts]` |
 | M-AGT03-02 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | Two identical shares take no turns, and the second ends in the unique key's error. | `test_a_share_asked_for_twice_is_held_once` |
+| M-ARC16-01 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | Other people's packages are taken as the index serves them, without their hashes. | `test_one_environment_is_filled_in_one_order` |
+| M-ARC16-02 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | What one of ours asks for replaces a version of the lock. | `test_one_environment_is_filled_in_one_order` |
+| M-ARC16-03 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | A package of ours may be built from its source archive, which no list has looked at. | `test_one_environment_is_filled_in_one_order` |
+| M-ARC16-04 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | The packages without hashes move versions of the lock. | `test_one_environment_is_filled_in_one_order` |
+| M-ARC16-05 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | The last step may replace a package of ours by the newest release. | `test_one_environment_is_filled_in_one_order` |
+| M-ARC16-06 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | The last step is bound by nothing that is there. | `test_one_environment_is_filled_in_one_order` |
+| M-ARC16-07 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | What ours ask for is installed only where another list names it. | `test_one_environment_is_filled_in_one_order` |
+| M-ARC16-08 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | Packages that contradict each other stay together. | `test_one_environment_is_filled_in_one_order` |
+| M-ARC16-09 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | The build looks at nothing that it installed. | `test_one_environment_is_filled_in_one_order` |
+| M-ARC16-10 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | The packages of a foreign base stop the build. | `test_an_image_on_a_foreign_base_is_checked_for_ours_alone` |
+| M-ARC16-11 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | The image of a release contains the versions that somebody committed, not the release's. | `test_the_list_that_ci_or_a_release_wrote_comes_first` |
+| M-ARC16-12 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | CI tests the published package in the place of the one that the change makes. | `test_the_list_that_ci_or_a_release_wrote_comes_first` |
+| M-ARC16-13 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | A package of ours that no list names stays in an image. | `test_the_listed_versions_are_there_once_and_whole` |
+| M-ARC16-14 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | A second version of ours, in another place that Python looks in, is not seen. | `test_the_listed_versions_are_there_once_and_whole` |
+| M-ARC16-15 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | Two versions of one package lie in one directory, and either may be imported. | `test_a_second_copy_and_a_changed_file_are_found` |
+| M-ARC16-16 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | A foreign base with two versions of something stops the build. | `test_a_second_copy_and_a_changed_file_are_found` |
+| M-ARC16-17 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | A file that another package wrote over is not seen. | `test_a_second_copy_and_a_changed_file_are_found` |
+| M-ARC16-18 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | On a foreign base a changed file of ours is not seen. | `test_a_second_copy_and_a_changed_file_are_found` |
+| M-ARC16-19 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | A package of ours of which a part is missing passes. | `test_only_a_file_of_ours_has_to_be_there` |
+| M-ARC16-20 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | What pip compiles anew stops every build. | `test_only_a_file_of_ours_has_to_be_there` |
+| M-ARC16-21 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | The build says what is wrong, and goes on. | `test_a_wrong_environment_ends_the_build` |
+| M-ARC16-22 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | A table that no migration makes is found by the first request that needs it. | `test_the_migrated_database_has_what_the_orm_names` |
+| M-ARC16-23 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | A column that no migration makes is found by the first request that needs it. | `test_the_migrated_database_has_what_the_orm_names` |
+| M-ARC16-24 | INV-ARC-16 | `apps/core/docker/training/Dockerfile` | A package that is installed after the check moves versions that it had looked at. | `test_nothing_else_installs_python_packages_into_an_image` |
+| M-ARC16-25 | INV-ARC-16 | `apps/core/docker/api/Dockerfile` | Core's own Rust modules bring packages that no list names. | `test_nothing_else_installs_python_packages_into_an_image` |
+| M-ARC16-26 | INV-ARC-16 | `apps/core/docker/ingestion/Dockerfile` | An environment that was filled elsewhere is copied over the one that was checked. | `test_nothing_else_installs_python_packages_into_an_image` |
+| M-ARC16-27 | INV-ARC-16 | `.github/workflows/release.yml` | The published images contain packages that nobody can download. | `test_a_release_gives_an_image_its_version_after_it_has_started` |
+| M-ARC16-28 | INV-ARC-16 | `.github/workflows/release.yml` | An image that never started is what everybody gets. | `test_a_release_gives_an_image_its_version_after_it_has_started` |
+| M-ARC16-29 | INV-ARC-16 | `.github/workflows/release.yml` | An image gets its version while it is still being started. | `test_a_release_gives_an_image_its_version_after_it_has_started` |
+| M-ARC16-30 | INV-ARC-16 | `.github/workflows/release.yml` | The image of the last release is started in the place of the new one. | `test_a_release_gives_an_image_its_version_after_it_has_started` |
+| M-ARC16-31 | INV-ARC-16 | `.github/workflows/release.yml` | An image that was not started is handed to the deployment. | `test_a_release_gives_an_image_its_version_after_it_has_started` |
 | M-IAM-58 | INV-IAM-17 | `apps/core/src/api/entities_api/services/user_service.py` | An erased account's files stay in the bucket as old versions. | `test_erasure_removes_every_version_where_the_deployment_deletes_versions` |
 | M-IAM-91 | INV-IAM-17 | `apps/core/src/api/entities_api/services/storage_erasure.py` | An erasure keeps the versions wherever the operator has written nothing. | `test_erasure_leaves_no_version_with_the_default_settings` |
 | M-IAM-92 | INV-IAM-17 | `apps/core/src/api/entities_api/services/storage_erasure.py` | An operator who keeps versions on purpose loses them at an erasure. | `test_erasure_keeps_versions_where_the_operator_says_so` |
@@ -1388,9 +1419,9 @@ The list has 4201 mutants. The 2029 of the context `coding` stand in [lists of i
 | M-SBX09-31 | INV-SBX-09 | `.github/workflows/_core.yml` | CI builds and checks the sandbox image without gVisor again. | `test_no_release_build_leaves_gvisor_out_of_the_image` |
 | M-ARC08-01 | INV-ARC-08 | `apps/core/docker/inference/Dockerfile` | A rebuild takes whatever the tag names by then. | `test_the_inference_image_is_built_from_stated_inputs` |
 | M-ARC08-02 | INV-ARC-08 | `apps/core/docker/inference/Dockerfile` | The build runs whatever a server on the network sends it, as root. | `test_the_inference_image_is_built_from_stated_inputs` |
-| M-ARC08-03 | INV-ARC-08 | `apps/core/docker/inference/Dockerfile` | Each build takes the newest release of the database models, ahead of the API that migrates. | `test_the_inference_image_is_built_from_stated_inputs` |
+| M-ARC08-03 | INV-ARC-08 | `apps/core/docker/inference/requirements.txt` | Each build takes the newest release of the database driver. | `test_the_inference_image_is_built_from_stated_inputs` |
 | M-ARC08-04 | INV-ARC-08 | `apps/core/docker/inference/Dockerfile` | The image takes a moving Tailscale that nothing checks. | `test_the_inference_image_is_built_from_stated_inputs` |
-| M-ARC08-05 | INV-ARC-08 | `apps/core/docker/inference/Dockerfile` | The inference worker reads the API's database with a release the API does not use. | `test_the_inference_image_is_built_from_stated_inputs` |
+| M-ARC08-05 | INV-ARC-08 | `apps/core/docker/inference/requirements.txt` | The inference worker reads the API's database with a release the API does not use. | `test_the_inference_image_is_built_from_stated_inputs` |
 | M-DST05-01 | INV-DST-05 | `packages/platform/projectdavid_platform/start_orchestration.py` | A root run leaves the file share where Samba cannot write it. | `test_the_share_that_samba_writes_is_handed_to_its_user_or_named` |
 | M-ARC09-01 | INV-ARC-09 | `apps/core/src/api/entities_api/dependencies.py` | Every route that checks a key, a stream among them, holds a session until its answer is sent. | `test_no_database_session_is_held_while_an_answer_is_sent` |
 | M-ARC09-02 | INV-ARC-09 | `apps/core/src/api/entities_api/app.py` | A client that sends no Content-Type is refused after the upgrade. | `test_a_json_body_without_a_content_type_is_read` |

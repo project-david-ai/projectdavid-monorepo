@@ -1,4 +1,23 @@
 <!--
+Sync Impact Report (8.7.0)
+- Version change: 8.6.0 -> 8.7.0 (MINOR: principle VI and the workflow section gain a requirement each; nothing is
+  weakened or removed). It takes effect when the pull request that carries it merges.
+- Why: on 2026-12-31 the maintainer asked for the open work that could be finished in one change. Two parts of it had
+  no rule that judged them: what a host learns of a download (GAP-266), and which of this repository's packages an
+  image contains (GAP-267).
+- Principles modified: VI (a host of a coding session's list learns which download the session asks for, and nothing
+  beside it).
+- Section modified: Development workflow and repository boundaries (an image contains this repository's packages at the
+  versions of the release that it belongs to, and gets its version only once it was started).
+- Invariants: INV-COD-60 and INV-ARC-16 are new; INV-COD-16 is restated.
+- Sections unchanged: the other principles; Domain model and invariant catalogue; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
+  this file).
+- Dependent documents: the spec, plan, data model, research and tasks of 016, the spec, plan, data model, tasks and gap
+  report of 001, and `ARCHITECTURE.md`, `RELEASING.md` and `MIGRATION.md`.
+-->
+
+<!--
 Sync Impact Report (8.6.0)
 - Version change: 8.5.0 -> 8.6.0 (MINOR: principles II, IV, V and VII and the workflow section gain a requirement each;
   nothing is weakened or removed). It takes effect when the pull request that carries it merges.
@@ -1222,6 +1241,10 @@ INV-SBX-16, INV-SBX-19, INV-SBX-20, INV-COD-06, INV-COD-33, INV-COD-45, INV-GWY-
   names people, so it does not stay for good (INV-ARC-15).
 - An upgrade of the web framework keeps what Core does for its callers, whatever the new version does by
   itself, and Core's package asks for the versions that its images install (INV-ARC-09).
+- An image of Core contains this repository's packages at the versions of the release that it belongs to,
+  each once. No person writes such a version into a requirement file: a release publishes its packages first,
+  installs what it published, and gives an image its version only once the image was started. CI builds the
+  images with the packages of the change that it checks (INV-ARC-16).
 - What the platform package generates for an operator works without a change: every address in it is one that
   the stack answers, its share can store files, and each example of the settings lists those that turn charging
   for platform tools on (INV-DST-04, INV-DST-05, INV-TOL-16).
@@ -1242,4 +1265,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 8.6.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-31
+**Version**: 8.7.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-31

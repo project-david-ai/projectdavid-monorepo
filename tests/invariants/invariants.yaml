@@ -6612,3 +6612,30 @@ invariants:
       - tools/deploy/core-production.py::deploy
       - packages/platform/docker-compose.yml
       - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+  - id: INV-ARC-16
+    kind: architecture
+    context: platform
+    rule: >-
+      An image of Core contains this repository's packages at the versions of the approved
+      manifest, each once. The Python packages of an image are one environment, filled in one order:
+      other people's packages that carry a hash, then this repository's own, without what they ask
+      for, then the rest, within the versions that are there by then. The build fails on a package
+      of this repository that is missing, that has another version, that nobody listed or that is
+      there twice, and on a file of a package that another one changed; where the base image brings
+      packages of its own, this repository's alone are looked at. CI installs the packages of the
+      change that it checks. A release publishes its packages before it builds an image, installs the
+      published files by their hashes, and gives an image its version only once it was pulled again
+      and started. The API migrates an empty database for that, in which every table and every column
+      that its ORM names has to be there afterwards.
+    status: enforced
+    code:
+      - apps/core/docker/siblings/image_packages.py
+      - apps/core/docker/api/Dockerfile
+      - apps/core/docker/inference/Dockerfile
+      - apps/core/docker/ingestion/Dockerfile
+      - apps/core/docker/sandbox/Dockerfile
+      - apps/core/docker/training/Dockerfile
+      - tools/release/siblings.py
+      - tools/release/start_image.py
+      - .github/workflows/_core.yml
+      - .github/workflows/release.yml
