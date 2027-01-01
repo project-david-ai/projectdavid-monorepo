@@ -7,8 +7,9 @@ two models read different kinds of input. The proofs take the whole way of a dep
 messages and completions routes, the Run's admission, Core's own arbiter, selector and handler, the
 worker that they build, its real client, the history cache and the usage ledger.
 
-Only DeepSeek's endpoint is a double. It refuses what the documentation says the API refuses, and
-where the documentation leaves a question open it takes the stricter answer. Read on 2027-01-01 at
+Only DeepSeek's endpoint is a double, and the Rust parser of text calls, which this suite does not
+build. The endpoint refuses what the documentation says the API refuses, and where the documentation
+leaves a question open it takes the stricter answer. Read on 2027-01-01 at
 https://api-docs.deepseek.com: ``/api/create-chat-completion/``, ``/guides/thinking_mode/``,
 ``/guides/vision/``, ``/quick_start/pricing/`` and ``/quick_start/error_codes/``.
 """
@@ -18,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import json
+import sys
 import time
 from types import SimpleNamespace
 
@@ -42,6 +44,7 @@ from invariant_support import SharedRedis, answer
 
 chats = importlib.import_module("test_prompt_cache")
 reply_ends = importlib.import_module("test_coding_reply_ends")
+text_calls = importlib.import_module("test_tool_history")
 
 FLASH, PRO = "deepseek-ai/deepseek-flash", "deepseek-ai/deepseek-v4-pro"
 KEY = "sk-of-the-caller"
@@ -226,6 +229,7 @@ class Chat:
         monkeypatch.setattr(message_cache, "get_sync_message_cache", lambda: self.cache)
         monkeypatch.setattr(ContextMixin, "_message_cache", self.cache, raising=False)
         monkeypatch.setattr(unified_async_client, "_ACTIVE_CLIENTS", {})
+        monkeypatch.setitem(sys.modules, "fc_parser", text_calls.FC_PARSER)
         monkeypatch.setattr(orchestrator_core, "time", chats._Time(chats.MORNING))
         monkeypatch.setenv("TOGETHER_BASE_URL", "https://together.example.invalid/v1")
         monkeypatch.delenv("DEEPSEEK_BASE_URL", raising=False)

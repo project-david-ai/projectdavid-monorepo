@@ -3,7 +3,8 @@
 Every example of the documents below runs here as it stands, in the order of its page: the Python
 ones with the real SDK and the shell ones with ``curl``, against the real application behind a real
 HTTP server. What their tables say is compared with the code or made to happen. Only what stands
-outside of the repository is a double: the models' hosts, the operator's billing service and Redis.
+outside of the repository is a double: the models' hosts, the operator's billing service and Redis;
+and the Rust parser of text calls, which this suite does not build.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import os
 import re
 import socketserver
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -296,6 +298,8 @@ def core(engine, db, make, monkeypatch, tmp_path):
         lambda *args, **given: _CLIENT(*args, **{**given, "transport": beyond}),
     )
     monkeypatch.setattr(unified_async_client, "_ACTIVE_CLIENTS", {})
+    parser = importlib.import_module("test_tool_history").FC_PARSER
+    monkeypatch.setitem(sys.modules, "fc_parser", parser)
     app = importlib.import_module("src.api.entities_api.app").create_app(init_db=False)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)

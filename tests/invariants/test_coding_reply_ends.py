@@ -172,14 +172,6 @@ def _frames(path, answer, calls_are_data=False):
     return "".join(f"data: {line}\n\n" for line in rendered)
 
 
-def _parse_function_calls(accumulated, reply):
-    """``fc_parser``: the calls that a text holds in ``<fc>`` blocks."""
-    return [
-        {"id": f"call_{uuid.uuid4().hex[:8]}", **payload}
-        for payload in text_calls.calls_in(accumulated)
-    ]
-
-
 def _output_of(tool, arguments):
     yield agent._result(f"output of {arguments['command']}", exit_code=0)
 
@@ -243,11 +235,7 @@ def play(db, make, monkeypatch, kind, script, *, coding=True, key="k", steps=Non
     monkeypatch.setattr(httpx, "AsyncClient", Client)
     monkeypatch.setattr(unified_async_client, "_ACTIVE_CLIENTS", {})
     monkeypatch.setenv("TOGETHER_BASE_URL", "https://together.example.invalid/v1")
-    monkeypatch.setitem(
-        sys.modules,
-        "fc_parser",
-        SimpleNamespace(parse_function_calls=_parse_function_calls),
-    )
+    monkeypatch.setitem(sys.modules, "fc_parser", text_calls.FC_PARSER)
     monkeypatch.setattr("asyncio.sleep", at_once)
     seen.sandbox = agent._Sandbox(answer=_output_of)
     monkeypatch.setenv("SANDBOX_AUTH_SECRET", agent.SECRET)
