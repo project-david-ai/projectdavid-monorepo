@@ -15,7 +15,7 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 | process | 3 | 0 | 0 | 3 |
 | **all** | 34 | 0 | 0 | 34 |
 
-136 test functions prove them, 0 open gaps touch them (22 closed) and 256 mutants are required to be killed.
+137 test functions prove them, 0 open gaps touch them (22 closed) and 256 mutants are required to be killed.
 
 ## Verify
 
@@ -137,7 +137,7 @@ The body size, the message and tool counts, the completion budget (at most the m
 The route serves the deployment's own open models only when the operator turns `local` on: base models with an active deployment, fine-tuned models with an active deployment (to their owner only, INV-TRN-03) and models of the deployment's own servers that `MODEL_LIMITS` names. Such a call goes only to the deployment's own inference, never to an address the caller names; it is accounted as the Run path accounts a call to the deployment's own inference (nothing is recorded) and never reaches the managed billing service. A provider that the owner's keys reach is never a source of the route.
 
 - Code: `apps/core/src/api/entities_api/services/openai_compat_service.py::_local_entries`, `apps/core/src/api/entities_api/services/openai_compat_service.py::local_events`, `apps/core/src/api/entities_api/services/model_limits.py::parse_model_limits`
-- Tests: `test_openai_compat.py`: `test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back`, `test_a_caller_who_stays_gets_the_whole_reply_of_a_model_slower_than_the_route_looks`, `test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once`, `test_a_local_models_message_is_served_without_billing`, `test_a_local_models_response_is_served_without_billing`, `test_a_local_models_tool_call_is_returned_to_the_caller`, `test_a_local_servers_error_text_never_reaches_the_caller`, `test_a_providers_model_is_never_a_source_whatever_the_operator_names`, `test_local_sources_serve_active_deployments_and_named_models_without_billing`, `test_the_default_source_serves_no_local_model`
+- Tests: `test_openai_compat.py`: `test_a_caller_who_leaves_a_whole_reply_ends_a_local_call_and_gives_its_slot_back`, `test_a_caller_who_stays_gets_the_whole_reply_of_a_model_slower_than_the_route_looks`, `test_a_cancelled_request_for_a_whole_reply_gives_its_local_call_up_and_logs_once`, `test_a_local_models_call_in_its_own_form_is_returned_to_the_caller_as_data`, `test_a_local_models_message_is_served_without_billing`, `test_a_local_models_response_is_served_without_billing`, `test_a_local_models_tool_call_is_returned_to_the_caller`, `test_a_local_servers_error_text_never_reaches_the_caller`, `test_a_providers_model_is_never_a_source_whatever_the_operator_names`, `test_local_sources_serve_active_deployments_and_named_models_without_billing`, `test_the_default_source_serves_no_local_model`
 - Mutants: M-INF13-01 to M-INF13-04
 
 ### INV-INF-14: aggregate InferenceUsageAttempt, enforced

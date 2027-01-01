@@ -18,13 +18,14 @@ and access ([002](../002-identity-access/spec.md)), threads from Conversation
 ([004](../004-agent-configuration/spec.md)); it publishes the run status language that the
 execution ledger ([006](../006-execution-ledger/spec.md)), accounting
 ([007](../007-inference-accounting/spec.md)) and the SDK ([012](../012-client-sdk/spec.md))
-follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-24`, and the process invariants
+follow. Its rules are the invariants `INV-RUN-01` to `INV-RUN-25`, and the process invariants
 `PI-01`, `PI-12`, `PI-13`, `PI-17` and `PI-19` in [contracts/invariants.md](contracts/invariants.md),
 proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_prompt_cache.py`, for INV-RUN-09 and PI-13
 `tests/invariants/test_run_completion.py`, for INV-RUN-10, INV-RUN-11 and PI-13 on every worker
 `tests/invariants/test_coding_reply_ends.py`, for INV-RUN-12
 `tests/invariants/test_coding_agent.py`, for INV-RUN-24 `tests/invariants/test_evidence_retention.py`,
+for INV-RUN-25 `tests/invariants/test_native_tool_calls.py` and `test_coding_reply_ends.py`,
 for PI-17 `tests/invariants/test_tool_history.py` and for PI-19
 `tests/invariants/test_coding_condensation.py`, where the open gap `GAP-53` is a strict expected
 failure.
@@ -43,6 +44,9 @@ Kimi is served what its earlier calls were sent (story 8, FR-013: INV-RUN-08 res
 **Updated 2026-12-31**: a deleted conversation is gone from the records of its runs too (story 13, FR-030:
 INV-RUN-24 is new, GAP-260 closed), and a run goes a year after it was made (FR-014 of
 [006](../006-execution-ledger/spec.md)).
+
+**Updated 2027-01-01**: a call that a model writes into its text in the form of its own family is a call
+(story 9, scenarios 9 to 13, FR-031: INV-RUN-25 is new, GAP-268 closed).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -361,7 +365,8 @@ success, as in story 5, and a task handed to an agent ends there. The model did 
 nothing in its answers or its price points at the fault.
 
 **Independent Test**: `cd tests/invariants && python -m pytest test_run_completion.py -k "told or
-as_text or text_protocol"`.
+as_text or text_protocol"`, and for the forms of the model families `python -m pytest
+test_native_tool_calls.py`.
 
 **Acceptance Scenarios**:
 
@@ -387,6 +392,20 @@ as_text or text_protocol"`.
 8. **Given** the same worker, **When** the reply is a call written bare, an object with a name and
    arguments, **Then** it is carried out; one that cannot be read does not pass for the reply
    (INV-RUN-22).
+9. **Given** a model of any family that Core serves and a server that leaves its calls in the text,
+   **When** the model writes one or more calls in the form that it was trained to write, in pieces of any
+   size, **Then** each is carried out once, with its values in the types that its function declares, and
+   no sign of its markup reaches the client or the thread (INV-RUN-25; GAP-268 closed 2027-01-01).
+10. **Given** a model that begins a call while it still thinks, **When** its makers' own reader takes such a
+    call, **Then** it is carried out and the thoughts go on behind it; of any other family it is a thought
+    (INV-RUN-25).
+11. **Given** a reply that shows another family's form, names a mark, or holds its own family's form in a
+    block of code, **Then** the reply reaches its reader as written and nothing is carried out (INV-RUN-25).
+12. **Given** a call in such a form that breaks off or that nobody can read, **Then** nothing of it is carried
+    out or shown, a coding run's model is asked again (FR-084 of [016](../016-coding-agent/spec.md)), and a
+    client of the compatible route gets an error instead of half an answer (INV-RUN-25).
+13. **Given** a server that sends a call as data and leaves its text in the reply, **Then** the call is carried
+    out once (INV-RUN-25).
 
 ### User Story 10 - What is said in a run is not in the log (Priority: P2)
 
@@ -793,6 +812,19 @@ private part of it.
   keep all of it, and MUST be looked for while nobody can place one; one that is placed once the deletion
   has begun comes too late. A run that cannot be emptied now MUST stop neither the deletion nor the other runs.
   Invariant: INV-RUN-24 (GAP-260, closed 2026-12-31).
+- **FR-031** (a call in the form of its model's family): Every worker that reads its model's text, and the
+  compatible route, MUST read the calls that the model writes in the form of its own family: DeepSeek (three
+  forms), Kimi (two), GPT-OSS, Qwen, GLM, Llama (three), Mistral (three), Nemotron, Apriel, Phi and Gemma. Which
+  forms a reply may hold MUST follow from the name of the model that was asked, and MUST be every family's where
+  that name says of none. A call MUST be handed on once, when it is whole, in Core's own form, and each value
+  that its form writes without a type MUST get the type that the function's schema declares; one that does not fit
+  stays as it was written, and the check of the arguments says so (INV-AUT-24). While a call comes its reader MUST
+  be told that one is on its way, and nothing else of it. Text MUST stay text where it is no call: another family's
+  form, a form in a block of code, a mark that the reply only names, a bare object that names no function that the
+  model was shown. Once a form is confirmed by the first thing that only it has, whatever is wrong with it MUST
+  make it a call that was lost: counted, not carried out and not shown. Where a family's form is read and which
+  reader of its makers it follows MUST be known in one place of Core, and in no client, SDK or portal. The
+  compiled reader and the one in Python MUST find the same. Invariant: INV-RUN-25 (GAP-268, closed 2027-01-01).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -857,7 +889,9 @@ Full model: [data-model.md](data-model.md).
   restated; its regression tests and 3 required mutants guard it. GAP-260 (medium: a deleted conversation
   left its instructions, its tools' arguments and what they answered in its runs) was found when the
   code was read for what a deletion reaches, and closed on 2026-12-31 with INV-RUN-24, which is
-  new; its regression tests and 24 required mutants guard it.
+  new; its regression tests and 24 required mutants guard it. GAP-268 (medium: a call in the form of its model's
+  own family was shown to its reader or lost) came from the product's own list of work, and was closed on
+  2027-01-01 with INV-RUN-25, which is new; its regression tests and 79 required mutants guard it.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).

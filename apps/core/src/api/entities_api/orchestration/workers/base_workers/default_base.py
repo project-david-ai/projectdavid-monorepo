@@ -410,6 +410,8 @@ class DefaultBaseWorker(
                 strict_native_tool_calls=g97_native_mode,
                 # a coding Run's cut-off reply is answered, not refused (INV-COD-11)
                 cut_off_calls=bool(getattr(self, "_coding", None)),
+                model=model,
+                functions=getattr(self, "_shown_functions", None),
             ):
                 if stop_event.is_set():
                     break
@@ -475,8 +477,6 @@ class DefaultBaseWorker(
                     if len(tool_calls_batch) != len(calls):
                         raise UnreadCall("G97_NATIVE_TOOL_CALL_VALIDATION_FAILED")
                     message_to_save = to_native_assistant_envelope(tool_calls_batch)
-                elif "<fc>" in state.accumulated or "<｜DSML｜" in state.accumulated:
-                    raise UnreadCall("G97_TEXT_TOOL_CALL_IN_NATIVE_MODE")
             else:
                 tool_calls_batch = self.parse_and_set_function_calls(
                     state.accumulated, state.assistant_reply

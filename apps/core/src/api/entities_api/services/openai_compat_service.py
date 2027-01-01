@@ -68,6 +68,7 @@ from src.api.entities_api.services.model_limits import (
     ModelLimits,
     load_model_limits,
 )
+from src.api.entities_api.services.tool_arguments import declared_parameters
 from src.api.entities_api.utilities.safe_errors import InsufficientManagedCredit
 
 LOG = logging.getLogger("projectdavid.openai_compat")
@@ -1160,23 +1161,29 @@ def _call_event(index: int, call: dict) -> tuple:
     )
 
 
-async def local_reply(raw, request_id: str):
+async def local_reply(raw, request_id: str, model: Optional[str] = None, tools=None):
     """Read a local worker's stream into the route's events, as the Run path reads it."""
     state: dict = {}
     structured = []
     blocks: list = []
     in_block = False
+    unread = 0
     async for event in DeltaNormalizer.async_iter_deltas(
-        _local_frames(raw, state), request_id
+        _local_frames(raw, state),
+        request_id,
+        model=model,
+        functions=declared_parameters(tools),
     ):
         kind = event.get("type")
         text = event.get("content")
         if kind == "call_arguments":
             # A text tool call (`<fc>`): its pieces form one block, as the Run path joins them.
-            if not in_block:
+            # An empty one says only that more of a call is on its way.
+            if text and not in_block:
                 blocks.append("")
                 in_block = True
-            blocks[-1] += text or ""
+            if text:
+                blocks[-1] += text
             continue
         in_block = False
         if kind in ("content", "plan", "decision") and isinstance(text, str) and text:
@@ -1190,6 +1197,11 @@ async def local_reply(raw, request_id: str):
             structured.append(text)
         elif kind == "error":
             raise ProviderProtocolError
+        elif kind == "provider_finish":
+            unread = event.get("unread") or 0
+    if unread > (0 if structured else len(blocks)):
+        # The text held a call that nobody can read. The client must not take the rest for all.
+        raise ProviderProtocolError
     calls = structured or [_text_call(block) for block in blocks]
     for index, call in enumerate(calls):
         yield _call_event(index, call)
@@ -1341,7 +1353,7 @@ async def local_events(entry, request, budget, owner_user_id, request_id, db_fac
                 )
             else:
                 raise model_not_found()
-            async for event in local_reply(raw, request_id):
+            async for event in local_reply(raw, request_id, entry.id, tools):
                 yield event
     except CompatError:
         raise

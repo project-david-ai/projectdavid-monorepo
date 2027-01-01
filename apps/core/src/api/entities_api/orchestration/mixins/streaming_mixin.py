@@ -148,6 +148,8 @@ class StreamingMixin:
                 DeltaNormalizer.async_iter_deltas(
                     raw_stream,
                     run_id,
+                    model=getattr(self, "_inference_model", None),
+                    functions=getattr(self, "_shown_functions", None),
                     **normalizer_options,
                 )
             ) as normalized:

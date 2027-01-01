@@ -528,3 +528,18 @@ invariants, 77 test functions and 210 required mutants for this context, and one
 
 **Checkpoint (2026-12-31)**: INV-RUN-24 is new and GAP-260 is closed. The context's 29 invariants are proved by
 166 test functions, and its 356 mutants are killed; GAP-53 stays open by decision. No table changed.
+
+## A call in the form of its model's family (2027-01-01)
+
+- [X] T122 MEDIUM [US9] GAP-268: of the forms in which model families write a tool call Core read one, JSON between
+  Qwen's tags (`clients/delta_normalizer.py`). The calls of the other families were lost or shown to the client, and one
+  worker read a part of DeepSeek's form after the reply (`deepseek_base.py`). Done when: every worker that reads a text
+  and the compatible route carry out the calls of each family, and show nothing of them, per FR-031. Verified: the forms
+  were compared with the parsers that the model servers publish, and 60,000 random texts of whole, broken and mixed forms
+  were read by the compiled reader and the one in Python, at once, sign by sign and in pieces, with one result. No live
+  model was asked. [done 2027-01-01: `clients/native_tool_calls.py` is new, the machine in
+  `rust/delta_normalizer` stops in front of a form that others read, `dsml_tool_calls.py` and its one worker's
+  way are gone; `tool_arguments.py::shown_functions` keeps what each function declares; INV-RUN-25, INV-RUN-22 and
+  INV-COD-39 restated; `test_native_tool_calls.py` here and in `apps/core/tests/unit`, `test_coding_reply_ends.py`,
+  `test_openai_compat.py`; M-RUN25-01 to M-RUN25-79, 16 mutants of the readers moved, M-COD39-54 and M-COD39-56 dropped. CI builds the
+  compiled reader now and runs Core's tests over it, which had been left out there] (001: T245)

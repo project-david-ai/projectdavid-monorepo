@@ -26,6 +26,7 @@ from src.api.entities_api.platform_tools.definitions.record_tool_decision import
     record_tool_decision,
 )
 from src.api.entities_api.services import agent_memory, coding_tool
+from src.api.entities_api.services.tool_arguments import shown_functions
 from src.api.entities_api.services.tool_exchanges import complete_tool_exchanges
 from src.api.entities_api.utilities.safe_errors import SafeError
 
@@ -938,6 +939,10 @@ class ContextMixin:
                     tools=tools_enabled is not False,
                 ),
             }
+
+        # Which functions the model is shown: the reader of its reply needs to know where the
+        # reply has a call in the model's own form.
+        self._shown_functions = shown_functions(system_msg.get("content"))
 
         # 2. Retrieve message history. The private managed vision candidate
         # requires an authoritative owner and durable image/tool history.

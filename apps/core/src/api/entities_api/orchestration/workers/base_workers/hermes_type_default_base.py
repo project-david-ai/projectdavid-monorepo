@@ -382,7 +382,12 @@ class HermesDefaultBaseWorker(
                 stream=True,
             )
 
-            async for chunk in DeltaNormalizer.async_iter_deltas(raw_stream, run_id):
+            async for chunk in DeltaNormalizer.async_iter_deltas(
+                raw_stream,
+                run_id,
+                model=model,
+                functions=getattr(self, "_shown_functions", None),
+            ):
                 if stop_event.is_set():
                     break
 

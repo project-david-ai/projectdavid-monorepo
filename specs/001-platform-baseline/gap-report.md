@@ -122,7 +122,8 @@ INV-RUN-23, INV-SDK-04 and INV-SDK-05 restated, no amendment; and how long infor
 and how an account is stopped: INV-RUN-24, INV-LED-09, INV-IAM-18, INV-ARC-14 and INV-ARC-15 new, INV-RUN-19, INV-LED-05
 and INV-LED-06 restated, GAP-260 to GAP-264 registered and closed; and what comes with an installation of the SDK:
 INV-SDK-06 new, GAP-265 registered and closed; amendment 8.6.0; and open work finished in one change: INV-COD-60 and
-INV-ARC-16 new, INV-COD-16 restated, GAP-266 and GAP-267 registered and closed; amendment 8.7.0) |
+INV-ARC-16 new, INV-COD-16 restated, GAP-266 and GAP-267 registered and closed; amendment 8.7.0; a call in the form of its
+model's family: INV-RUN-25 new, INV-RUN-22 and INV-COD-39 restated, GAP-268 registered and closed) |
 **Constitution**: v8.7.0 |
 **Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (336 invariants, 239 gaps: 3 open, 236 closed)
 
@@ -185,7 +186,7 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
-  completed on its model's word). The others were closed (GAP-260 to GAP-267 and GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
+  completed on its model's word). The others were closed (GAP-268 on 2027-01-01, GAP-260 to GAP-267 and GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
   2026-12-29, GAP-241 and GAP-242 on 2026-12-28, those of GAP-150 to GAP-240 on 2026-12-26 and 27, GAP-126 on 2026-12-24, GAP-80 to GAP-94,
   GAP-98 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to GAP-123, GAP-125 and GAP-127 on
   2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and GAP-75 to GAP-79 on 2026-12-22, GAP-68 to
@@ -496,9 +497,10 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   context); and logs and traces had no end (GAP-264, medium, platform).
 - **1 found when an installation of the SDK was looked at package by package, closed** (2026-12-31): it brought the server's
   database packages with it (GAP-265, low, client SDK context).
-- **2 found when open work was finished, both closed** (2026-12-31): what a host of a coding session's list may learn was
-  left to the list alone (GAP-266, medium, coding context), and an image of Core could hold two versions of one package,
-  and older ones of ours than its release (GAP-267, medium, platform).
+- **3 found when open work was finished, all closed** (2026-12-31 and 2027-01-01): what a host of a coding session's list
+  may learn was left to the list alone (GAP-266, medium, coding context), an image of Core could hold two versions of one
+  package, and older ones of ours than its release (GAP-267, medium, platform), and a tool call that a model wrote in the
+  form of its own family was shown to its reader or lost (GAP-268, medium, run execution context).
 
 All 239 gaps are registered: 236 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
 expected failures, and GAP-97 is open and accepted, described in `gaps.yaml`. GAP-21 to GAP-24, all of the sandbox context,
@@ -667,6 +669,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-265 | low | closed 2026-12-31 | VII | INV-SDK-06 | Whoever installed the SDK got the server's database packages with it |
 | GAP-266 | medium | closed 2026-12-31 | VI | INV-COD-60 | What a host of a coding session's list may learn was left to the list alone |
 | GAP-267 | medium | closed 2026-12-31 | workflow | INV-ARC-16 | An image of Core could hold two versions of one package, and older ones of ours than its release |
+| GAP-268 | medium | closed 2027-01-01 | XI | INV-RUN-25 | A tool call that a model wrote in the form of its own family was shown to its reader or lost |
 | GAP-270 | high | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that failed during a call cancelled the whole Run |
 | GAP-271 | medium | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that never answered the goodbye held up whoever left it |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
@@ -4796,6 +4799,29 @@ framework that it does. No build or release started an image before it got its v
   sandbox (77 packages), the API (127) and the training image (168), each installed once and without a conflict; the API's
   started on an empty database, which had every column of the ORM afterwards.
 - **Guard**: M-ARC16-01 to M-ARC16-31.
+
+### GAP-268: a tool call that a model wrote in the form of its own family was shown to its reader or lost (medium, closed)
+
+Every model family writes a tool call in marks of its own, which its server is meant to read and to send as data. Where a
+server left them in the reply's text, Core made a call of one of these forms, JSON between the tags that Qwen uses. It knew the
+marks of Kimi's and GPT-OSS's calls and handed on their arguments without the function's name, and took what GLM, Qwen's coding
+models and older DeepSeek models write for a block that it could not read: those calls were lost. The calls of Llama,
+Mistral, Gemma, Kimi K3, Nemotron, Apriel, Phi and newer DeepSeek models reached the client and the thread as words, with
+their marks. One worker found a part of DeepSeek's form when the reply was over, after its marks had been shown. Nothing
+was done in any of these cases and the run was completed; a coding run asked its model again. A client of the compatible
+route took the words before a lost call for the whole answer. Two calls that a server had sent as data without numbers
+became one, with both names.
+
+- **Fix**: one reader for the forms of eleven model families (`apps/core/src/api/entities_api/clients/native_tool_calls.py`),
+  behind every worker that reads its model's text and behind the compatible route. The name of the model that was asked says
+  which forms its reply may hold. A call is handed on once, whole, in Core's own form, with its values in the types that its
+  function declares; what is no call stays as it was written; a call that nobody can read is counted, and neither run nor
+  shown (INV-RUN-25; FR-031 of [005](../005-run-execution/spec.md)). The way of the one worker is gone.
+- **Proof**: `test_native_tool_calls.py` over one transcript for each form, `test_coding_reply_ends.py` with every worker,
+  the engine and the sandbox's admission behind it, and `apps/core/tests/unit/test_native_tool_calls.py`, which cuts 26 forms
+  at every sign and compares the compiled reader with the one in Python; CI runs it over both now. By hand: 60,000 random
+  texts of whole, broken and mixed forms, read by both in three ways, with one result. No live model was asked.
+- **Guard**: M-RUN25-01 to M-RUN25-79.
 
 ## Other observations (not invariant violations)
 

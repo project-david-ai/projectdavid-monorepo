@@ -1133,8 +1133,9 @@ invariants:
     rule: >-
       A reply that opens with a brace reaches its reader and its thread as the model wrote it,
       JSON or prose, after reasoning as well. It is taken for a tool call only where it reads as
-      one that is written bare: an object with a name and arguments, or a block with both keys that
-      cannot be read. A long reply without arguments is handed on before it is whole.
+      one that is written bare: an object with a name and arguments, a block with both keys that
+      cannot be read, or the bare form of its model's own family (INV-RUN-25). A long reply without
+      arguments is handed on before it is whole.
     status: enforced
     code:
       - apps/core/src/api/entities_api/clients/delta_normalizer.py::DeltaNormalizer
@@ -1190,6 +1191,37 @@ invariants:
       - apps/core/src/api/entities_api/services/run_metadata_policy.py::reject_deleted_conversation
       - apps/core/src/api/entities_api/services/actions_service.py::_refuse_after_its_conversation
       - apps/core/src/api/entities_api/daemons/purge_orphaned_threads.py::purge_deleted_conversations
+  - id: INV-RUN-25
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A tool call that a model writes into its text in the form of its own family is a call like any
+      other, on every worker that reads its model's text and on the compatible route. Core reads the
+      forms of the family that the model's name says, or those of every family where it says none. Each
+      call is handed on once it is whole and once, in Core's own form, with every value in the type that
+      its function declares; its marks reach no reader, and until it is whole only the word that it is
+      on its way. A call among a model's thoughts is one where its makers read it there, and the thoughts
+      go on behind it. What is no call stays as the model wrote it: another family's form, a form in a
+      block of code, a mark that is only named, an object that opens a reply and names no function that
+      the model was shown. A call that breaks off in the middle of its arguments or that nobody can read
+      is counted, and neither run nor shown, and the compatible route answers with an error in the place
+      of the words before it. Whole arguments are a call where only the mark behind them is missing. A
+      call that came as data and stands in the text too is one call, and calls that came as data are told
+      apart where their server gives them no number.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/native_tool_calls.py::NativeCalls
+      - apps/core/src/api/entities_api/clients/native_tool_calls.py::call_text
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::_ReplyText
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::_CallsBegun
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::_pending_call
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::_from_data
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::async_iter_deltas
+      - apps/core/src/api/entities_api/services/tool_arguments.py::shown_functions
+      - apps/core/src/api/entities_api/services/openai_compat_service.py::local_reply
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_handle_chunk_accumulation
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_update_stream_state
   - id: INV-LED-01
     kind: aggregate
     context: ledger
@@ -5258,8 +5290,10 @@ invariants:
       later Run are told none of it. Such a reply is one of those after which the Run asks for no more
       than one other in a row (INV-COD-36); when it is that one, or came at the last step, the Run fails in
       fixed words that say what was wrong, with the reason code `reply_cut_off` or `reply_broken`. A call could not be read
-      when its JSON is broken, when it was never closed, or when the reply ends with it in a form that
-      Core does not read. The reader of the stream counts the calls that a reply began, each once, and
+      when its JSON is broken, when it was never closed, when it stands in the form of the model's family
+      and is not whole or not well-formed (INV-RUN-25), or when the reply ends with it where Core reads no
+      call: bare behind words, or in a block of code. The reader of the stream counts the calls that a reply
+      began, each once, and
       the engine compares their number with the calls that the worker found. A worker that takes calls as
       data alone runs none that its model wrote into the words, so a reply that ends with such a call and
       holds no other has one that was not read; data that cannot be read it refuses itself, and its model

@@ -4,8 +4,8 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections import defaultdict
-from typing import Any, AsyncGenerator
+from collections import Counter
+from typing import Any, AsyncGenerator, Iterator, Mapping, Optional
 
 from dotenv import load_dotenv
 
@@ -18,6 +18,11 @@ from src.api.entities_api.clients.call_faults import (
     finish_word,
     not_whole,
     server_words,
+)
+from src.api.entities_api.clients.native_tool_calls import (
+    NativeCalls,
+    call_text,
+    repaired,
 )
 
 load_dotenv()
@@ -43,38 +48,36 @@ try:
         "tool_code_xml": _RS.ST_TOOL_CODE_XML,
         "md_json_block": _RS.ST_MD_JSON_BLOCK,
         "naked_json": _RS.ST_NAKED_JSON,
-        "kimi_router": _RS.ST_KIMI_ROUTER,
-        "kimi_args": _RS.ST_KIMI_ARGS,
-        "unicode_tool_router": _RS.ST_UNICODE_TOOL_ROUTER,
-        "unicode_tool_parsing": _RS.ST_UNICODE_TOOL_PARSING,
-        "unicode_tool_args": _RS.ST_UNICODE_TOOL_ARGS,
-        "channel_reasoning": _RS.ST_CHANNEL_REASONING,
-        "channel_tool_meta": _RS.ST_CHANNEL_TOOL_META,
-        "channel_tool_payload": _RS.ST_CHANNEL_TOOL_PAYLOAD,
+        "native": _RS.ST_NATIVE,
+        "native_in_think": _RS.ST_NATIVE_IN_THINK,
     }
     _INT_TO_PY_STATE: dict[int, str] = {v: k for k, v in _PY_STATE_TO_INT.items()}
 
-except ImportError:
+except (ImportError, AttributeError):  # not built, or built before these states
     _RS_AVAILABLE = False
     logger.warning(
-        "DeltaNormalizer: Rust accelerator not found — running pure Python. "
+        "DeltaNormalizer: Rust accelerator not found or too old — running pure Python. "
         "Build with:  cd rust/delta_normalizer && maturin develop --release"
     )
 
 
-#: How a tool call begins that stands in a reply's words, where nobody reads it: a bare JSON one, and
-#: those of open-weight models in forms of their own, which their server should have read.
+#: How a tool call begins that stands in a reply's words, where nobody reads it: in a block of code, or
+#: in the words of a model that is to call as data. A bare JSON one, and those of models' own forms.
 _CALL_IN_THE_WORDS = re.compile(
     r'\{\s*"name"\s*:\s*"[^"]+"\s*,\s*"arguments"\s*:'
     r"|<\|tool_call_argument_begin\|>|<\|channel\|>commentary[^{]*<\|message\|>\s*\{"
     r"|<｜tool▁call▁begin｜>|<｜DSML｜|<\|python_tag\|>|\[TOOL_CALLS\]|<function="
+    r"|</arg_key>\s*<arg_value>|<\|open\|>call\s|<\|tool_call>call:"
 )
 #: A call's parameters written as tags, with what they hold.
 _PARAMETER = re.compile(
-    r"<(?:｜DSML｜)?parameter\b[^<>]*>.*?</(?:｜DSML｜)?parameter>", re.DOTALL
+    r"<(?:｜DSML｜\s*)?parameter\b[^<>]*>.*?</(?:｜DSML｜\s*)?parameter>"
+    r"|<arg_(key|value)>.*?</arg_\1>"
+    r"|<\|open\|>argument\s.*?<\|close\|>argument<\|sep\|>",
+    re.DOTALL,
 )
 #: The other marks that a call is written with: tags, special tokens, code fences.
-_CALL_MARKS = re.compile(r"```\w*|<[^<>]*>")
+_CALL_MARKS = re.compile(r"```\w*|<\|(?:open|close)\|>\w+[^<>]*<\|sep\|>|<[^<>]*>")
 #: A word. Chinese, Japanese and Korean stand without spaces, so each of their signs is one.
 _SIGNS = r"\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af"
 _WORD = re.compile(rf"[{_SIGNS}]|[^\s{_SIGNS}]+")
@@ -90,21 +93,14 @@ _QUOTES = '"\u201c\u201d'
 _HELD_AT_MOST = 2000
 
 
-def _repaired(text: str) -> str:
-    """``text`` with the repairs that the call parser makes before it reads a call."""
-    for mark, plain in zip("\u2018\u2019\u201c\u201d", "''\"\""):
-        text = text.replace(mark, plain)
-    return re.sub(r",(\s*[}\]])", r"\1", text)
-
-
 def _reads_as_call(block: str) -> bool:
     """Whether the block that opens a reply is a tool call.
 
     By the call parser's rule that is an object with a name and arguments. A block that cannot be
     read and has both keys is one too: a call that was meant must not pass for the reply.
     """
-    repaired = _repaired(block)
-    for text in (block, repaired):
+    plain = repaired(block)
+    for text in (block, plain):
         try:
             value = json.loads(text)
         except ValueError:
@@ -117,7 +113,7 @@ def _reads_as_call(block: str) -> bool:
             and bool(name.strip())
             and isinstance(value.get("arguments"), (dict, str))
         )
-    return bool(_NAME_KEY.search(repaired) and _ARGUMENTS_KEY.search(repaired))
+    return bool(_NAME_KEY.search(plain) and _ARGUMENTS_KEY.search(plain))
 
 
 class _OpeningBlock:
@@ -171,7 +167,7 @@ class _OpeningBlock:
         self._size += len(text)
         if not self._settled and self._size > _HELD_AT_MOST:
             self._settled = True
-            head = _repaired("".join(self._held))
+            head = repaired("".join(self._held))
             if not _ARGUMENTS_KEY.search(head):
                 self._passing = "content"
             elif _BEGINS_AS_CALL.match(head):
@@ -225,23 +221,158 @@ class _CallsBegun:
 
     def __init__(self) -> None:
         self._calls: set = set()
+        self._in_text: Counter = Counter()
 
     def __len__(self) -> int:
         return len(self._calls)
 
-    def add(self, name: Any = None, arguments: Any = None) -> None:
+    def add(
+        self, name: Any = None, arguments: Any = None, in_text: bool = False
+    ) -> None:
         """One call as it came. One without a name or whose arguments are no JSON object is like
         no other."""
+        call = self._what(name, arguments)
+        self._calls.add(call)
+        if in_text:
+            self._in_text[call] += 1
+
+    def came_in_text(self, name: Any, arguments: Any) -> bool:
+        """Whether a call that came as data was handed on from the text already. Each call that
+        stood there answers for one."""
+        call = self._what(name, arguments)
+        known = self._in_text[call] > 0
+        self._in_text[call] -= known
+        return known
+
+    @staticmethod
+    def _what(name: Any, arguments: Any) -> Any:
         try:
             if isinstance(arguments, str):
                 arguments = json.loads(arguments.strip() or "{}")
         except ValueError:
             arguments = None
-        self._calls.add(
+        return (
             (name, json.dumps(arguments, sort_keys=True))
             if name and isinstance(arguments, dict)
             else object()
         )
+
+
+#: The states in which ``NativeCalls`` reads, and not the machine.
+_NATIVE = ("native", "native_in_think")
+
+
+class _ReplyText:
+    """Reads the text of one reply: its words, its thoughts, and the calls that stand in it.
+
+    The machine, in Rust where it is built and else in Python, knows the tags of Core's own
+    protocol. It stops in front of what others read: a brace that opens the reply
+    (``_OpeningBlock``), and a mark that a call in its model's own form may begin with
+    (``NativeCalls``).
+    """
+
+    def __init__(self, run_id: str, begun: _CallsBegun, native: NativeCalls) -> None:
+        self.state = "content"
+        self.buffer = ""  # what waits for more text
+        self.block = ""  # what a tagged block holds that is not closed yet
+        self._run_id = run_id
+        self._begun = begun
+        self._native = native
+        self._opening: Optional[_OpeningBlock] = None
+        self._depth = 0
+        self._spoke = False  # the reply has said something
+        self.unread = 0  # calls that were left out, for nobody can read them
+
+    def read(self, text: str) -> Iterator[dict]:
+        """The events of the next piece of the text."""
+        self.buffer += text
+        yield from self._read(False)
+
+    def end(self) -> Iterator[dict]:
+        """The events of what waited for more, once the reply has ended: a call that was begun in
+        its model's own form, and the block that the reply opened with, as far as they came.
+        """
+        yield from self._read(True)
+        if self._opening:
+            for event in self._opening.end():
+                yield event
+
+    @property
+    def settled(self) -> bool:
+        """Whether nothing of Core's protocol was left open."""
+        return self.state == "content" and not self.buffer.startswith(("<", "`"))
+
+    def _read(self, over: bool) -> Iterator[dict]:
+        while self.buffer or (over and self.state in _NATIVE):
+            if self.state == "naked_json":
+                self._opening = self._opening or _OpeningBlock(self._run_id)
+                events, self.buffer, closed = self._opening.take(self.buffer)
+                if closed:
+                    self._opening, self.state = None, "content"
+            elif self.state in _NATIVE:
+                events, self.buffer, self.state = self._native.take(
+                    self.buffer, self.state, over
+                )
+                words = (e["content"] for e in events if e["type"] == "content")
+                self._spoke = self._spoke or any(map(str.strip, words))
+            else:
+                events = self._machine()
+                if self.state == "naked_json":
+                    # A model's own form may open with a brace too, so its reader looks first.
+                    self.state = "native"
+                elif self.state not in _NATIVE:
+                    yield from self._noted(events)
+                    return
+            yield from self._noted(events)
+
+    def _machine(self) -> list:
+        machine = (
+            DeltaNormalizer._process_buffer_rs
+            if _RS_AVAILABLE
+            else DeltaNormalizer._process_buffer_py
+        )
+        events, self.buffer, self.state, self._depth, self._spoke, self.block = machine(
+            self.buffer, self.state, self._depth, self._spoke, self.block, self._run_id
+        )
+        return events
+
+    def _noted(self, events: list) -> Iterator[dict]:
+        """The events to hand on, with the calls among them counted."""
+        for event in events:
+            kind = event["type"]
+            if kind == "tool_call_raw_xml":
+                event = self._in_tags(event["content"])
+                kind = event["type"] if event else None
+            if kind == "tool_call":
+                self._begun.add(**event["content"], in_text=True)
+            elif kind == "unread_call":
+                self._lose()
+                continue
+            if event is not None:
+                self._native.saw(event)
+                yield event
+
+    def _in_tags(self, block: str) -> Optional[dict]:
+        """The call that a closed block holds. One that cannot be read is counted where it was
+        meant as a call, and handed on to nobody."""
+        parsed = DeltaNormalizer._extract_json(block)
+        if parsed:
+            arguments = parsed.get("arguments", {})
+            if isinstance(arguments, dict):
+                arguments = json.dumps(arguments)
+            call = {"name": parsed.get("name"), "arguments": arguments}
+            return {"type": "tool_call", "content": call, "run_id": self._run_id}
+        logger.warning(
+            "No tool call could be read from a tagged block of %d characters.",
+            len(block),
+        )
+        if DeltaNormalizer._is_a_lost_call(block):
+            self._lose()
+        return None
+
+    def _lose(self) -> None:
+        self.unread += 1
+        self._begun.add()
 
 
 class DeltaNormalizer:
@@ -254,21 +385,31 @@ class DeltaNormalizer:
     TH_START, TH_END = "<think>", "</think>"
     DEC_START, DEC_END = "<decision>", "</decision>"
     PLAN_START, PLAN_END = "<plan>", "</plan>"
-    CH_ANALYSIS = "<|channel|>analysis"
-    CH_COMMENTARY = "<|channel|>commentary"
-    CH_FINAL = "<|channel|>final"
-    MSG_TAG = "<|message|>"
-    CALL_TAG = "<|call|>"
-    KIMI_SEC_START = "<|tool_calls_section_begin|>"
-    KIMI_SEC_END = "<|tool_calls_section_end|>"
-    KIMI_TC_START = "<|tool_call_begin|>"
-    KIMI_ARG_START = "<|tool_call_argument_begin|>"
-    KIMI_TC_END = "<|tool_call_end|>"
-    UNICODE_TC_BEGIN = "<｜tool▁calls▁begin｜>"
-    UNICODE_TC_END = "<｜tool▁calls▁end｜>"
-    UNICODE_CALL_BEGIN = "<｜tool▁call▁begin｜>"
-    UNICODE_CALL_END = "<｜tool▁call▁end｜>"
-    UNICODE_SEP = "<｜tool▁sep｜>"
+    #: What a call in its model's own form may begin with. ``NativeCalls`` reads on from there, and
+    #: gives back what is no call; Core's ``<fc>`` is among them for a model may put its form inside.
+    NATIVE_OPENERS = (
+        FC_START,
+        TC_START,
+        "<function=",
+        "<TOOLCALL>",
+        "<tool_calls>",
+        "<|",
+        "<｜",
+        "</｜DSML｜",
+        "</|DSML|",
+        "<?DSML?",
+        "</?DSML?",
+    )
+    MISTRAL_OPENER = "[TOOL_CALLS]"
+    #: And what may do so only where it opens the reply.
+    REPLY_OPENERS = ("[", "functools[", "to=functions.")
+    CONTENT_TAGS = (
+        (TCODE_START, "tool_code_xml"),
+        (MD_JSON_START, "md_json_block"),
+        (TH_START, "think"),
+        (DEC_START, "decision"),
+        (PLAN_START, "plan"),
+    )
 
     @staticmethod
     def _extract_json(text: str) -> dict | None:
@@ -324,7 +465,6 @@ class DeltaNormalizer:
     def _ends_with_a_call(cls, text: str) -> bool:
         """Whether a reply's words end with a call. One that goes on behind it speaks of it."""
         text = text.rpartition(cls.TH_END)[2].strip()
-        asks_for_its_result = text.endswith("<|eom_id|>")  # Llama's end of a call
         text = text.removesuffix(cls.MD_END).rstrip()
         if not text.endswith(("}", "]", ">")):
             return False
@@ -333,93 +473,203 @@ class DeltaNormalizer:
             pass
         if last is None:
             return False
-        # GPT-OSS: the mark takes in the brace that opens the arguments
-        mark = last.group()
-        # ends that only a call has, whatever it holds
-        if asks_for_its_result and mark == "<|python_tag|>":
-            return True
+        mark, begins = last.group(), last.start()
         if mark == "<function=" and text.endswith("</function>"):
-            return True
-        begins = last.start()
-        if mark.endswith("{") and not mark.startswith("{"):
-            begins = last.end() - 1
+            return True  # an end that only a call has, whatever it holds
+        if mark.endswith("{"):
+            begins = last.end() - 1  # GPT-OSS: the brace that opens the arguments
         rest = _beside_its_values(_PARAMETER.sub(" ", text[begins:]))
         # a function's name, and the word "function" before it, at most
         return len(_WORD.findall(_CALL_MARKS.sub(" ", rest))) <= 2
 
-    # ── Rust-accelerated buffer processor ────────────────────────────────────
+    # ── The machine, in Rust and in Python ───────────────────────────────────
     @classmethod
     def _process_buffer_rs(
         cls,
         buffer: str,
-        state_str: str,
+        state: str,
         json_depth: int,
         has_emitted_text: bool,
         xml_tool_buffer: str,
         run_id: str,
     ):
+        """Take ``buffer`` through the state machine, in Rust.
+
+        Returns the events, what of the buffer waits for more text, and the other four as they
+        are now. A closed block of a tool tag is a "tool_call_raw_xml" event: what it says is
+        read here in Python. The machine leaves the buffer as it is where it stops for another
+        reader, in the states "naked_json", "native" and "native_in_think".
         """
-        Calls the Rust extension to process `buffer` through the state machine.
-
-        Returns:
-            (events, new_buffer, new_state_str, new_json_depth,
-             new_has_emitted_text, new_xml_tool_buffer)
-
-        The Rust layer emits "tool_call_raw_xml" events when it finishes an
-        xml-tool block.  We intercept those here and convert them to proper
-        "tool_call" events via _extract_json, keeping JSON parsing in Python.
-        A block that cannot be read becomes an "unread_block" event, which the
-        caller counts and does not hand on.
-        """
-        state_int = _PY_STATE_TO_INT.get(state_str, _RS.ST_CONTENT)
-
-        events_raw, new_buf, new_state_int, new_depth, new_het, new_xml = (
+        events, buffer, state_int, json_depth, spoke, xml_tool_buffer = (
             _RS.process_buffer(
                 buffer,
-                state_int,
+                _PY_STATE_TO_INT.get(state, _RS.ST_CONTENT),
                 json_depth,
                 int(has_emitted_text),
                 xml_tool_buffer,
                 run_id,
             )
         )
+        state = _INT_TO_PY_STATE.get(state_int, "content")
+        return events, buffer, state, json_depth, bool(spoke), xml_tool_buffer
 
-        events_out = []
-        for ev in events_raw:
-            if ev["type"] == "tool_call_raw_xml":
-                parsed = cls._extract_json(ev["content"])
-                if parsed:
-                    name = parsed.get("name", "unknown_tool")
-                    args = parsed.get("arguments", {})
-                    if isinstance(args, dict):
-                        args = json.dumps(args)
-                    events_out.append(
-                        {
-                            "type": "tool_call",
-                            "content": {"name": name, "arguments": args},
-                            "run_id": run_id,
-                        }
-                    )
+    @classmethod
+    def _first_mark(cls, text: str, *signs: str) -> int:
+        """Where the first of ``signs`` stands, or Mistral's mark. A bracket that ends the text may
+        be the beginning of that mark. -1 where there is none."""
+        places = [text.find(sign) for sign in (*signs, cls.MISTRAL_OPENER)]
+        for size in range(len(cls.MISTRAL_OPENER) - 1, 0, -1):
+            if text.endswith(cls.MISTRAL_OPENER[:size]):
+                places.append(len(text) - size)
+                break
+        return min((place for place in places if place >= 0), default=-1)
+
+    @classmethod
+    def _process_buffer_py(
+        cls,
+        buffer: str,
+        state: str,
+        json_depth: int,
+        has_emitted_text: bool,
+        xml_tool_buffer: str,
+        run_id: str,
+    ):
+        """What ``_process_buffer_rs`` does, for where the extension is not built."""
+        events: list = []
+
+        def add(kind: str, text: str) -> None:
+            events.append({"type": kind, "content": text, "run_id": run_id})
+
+        while buffer:
+            if state == "content":
+                text = buffer.lstrip()
+                if text and not has_emitted_text:
+                    opens = text.startswith(cls.REPLY_OPENERS)
+                    if opens or any(tag.startswith(text) for tag in cls.REPLY_OPENERS):
+                        if text != buffer:
+                            add("content", buffer[: -len(text)])
+                            buffer = text
+                        if opens:
+                            state = "native"
+                        break
+
+                signs = ("<", "`") if has_emitted_text else ("<", "`", "{")
+                cutoff = cls._first_mark(buffer, *signs)
+                if cutoff:
+                    words = buffer[:cutoff] if cutoff > 0 else buffer
+                    has_emitted_text = has_emitted_text or bool(words.strip())
+                    add("content", words)
+                    buffer = buffer[len(words) :]
+                    continue
+
+                # What a brace opens that opens the reply is read as a whole block.
+                if not has_emitted_text and buffer.startswith(cls.NAKED_JSON_START):
+                    state = "naked_json"
+                    break
+                if buffer.startswith((*cls.NATIVE_OPENERS, cls.MISTRAL_OPENER)):
+                    state = "native"
+                    break
+
+                tag, opened = next(
+                    (pair for pair in cls.CONTENT_TAGS if buffer.startswith(pair[0])),
+                    ("", state),
+                )
+                if tag:
+                    state = opened
+                    if state == "tool_code_xml":
+                        xml_tool_buffer = ""
+                    if tag == cls.MD_JSON_START:
+                        # Markdown is display content, not a tool envelope.
+                        has_emitted_text = True
+                        add("content", tag)
+                    buffer = buffer[len(tag) :]
+                    continue
+
+                tags = (tag for tag, _ in cls.CONTENT_TAGS)
+                marks = (*tags, *cls.NATIVE_OPENERS, cls.MISTRAL_OPENER)
+                if any(mark.startswith(buffer) for mark in marks):
+                    break  # it may still become one
+                has_emitted_text = has_emitted_text or bool(buffer[0].strip())
+                add("content", buffer[0])
+                buffer = buffer[1:]
+
+            elif state in ("think", "plan", "decision"):
+                end_tag, kind, marks = {
+                    # a model may begin a call while it still thinks
+                    "think": (
+                        cls.TH_END,
+                        "reasoning",
+                        (*cls.NATIVE_OPENERS[1:], cls.MISTRAL_OPENER),
+                    ),
+                    "plan": (cls.PLAN_END, "plan", ()),
+                    "decision": (cls.DEC_END, "decision", ()),
+                }[state]
+                cutoff = (
+                    cls._first_mark(buffer, "<")
+                    if state == "think"
+                    else buffer.find("<")
+                )
+                if cutoff:
+                    words = buffer[:cutoff] if cutoff > 0 else buffer
+                    add(kind, words)
+                    buffer = buffer[len(words) :]
+                elif buffer.startswith(end_tag):
+                    buffer = buffer[len(end_tag) :]
+                    state = "content"
+                elif marks and buffer.startswith(marks):
+                    state = "native_in_think"
+                    break
+                elif any(mark.startswith(buffer) for mark in (end_tag, *marks)):
+                    break
                 else:
-                    logger.warning(
-                        "Rust: failed to extract JSON from xml buffer of %d characters.",
-                        len(ev["content"]),
-                    )
-                    events_out.append(
-                        {"type": "unread_block", "content": ev["content"]}
-                    )
-            else:
-                events_out.append(ev)
+                    add(kind, buffer[0])
+                    buffer = buffer[1:]
 
-        new_state_str = _INT_TO_PY_STATE.get(new_state_int, "content")
-        return (
-            events_out,
-            new_buf,
-            new_state_str,
-            new_depth,
-            bool(new_het),
-            new_xml,
-        )
+            elif state == "md_json_block":
+                # Preserve both fences and their payload. Retain only a
+                # possible partial closing delimiter between deltas.
+                end = buffer.find(cls.MD_END)
+                if end >= 0:
+                    end += len(cls.MD_END)
+                    add("content", buffer[:end])
+                    buffer = buffer[end:]
+                    state = "content"
+                    continue
+                keep = 0
+                for size in range(1, len(cls.MD_END)):
+                    if buffer.endswith(cls.MD_END[:size]):
+                        keep = size
+                if len(buffer) > keep:
+                    add("content", buffer[: len(buffer) - keep])
+                buffer = buffer[len(buffer) - keep :]
+                break
+
+            elif state in ("fc", "tool_call_xml", "tool_code_xml"):
+                end_tag = {
+                    "fc": cls.FC_END,
+                    "tool_call_xml": cls.TC_END,
+                    "tool_code_xml": cls.TCODE_END,
+                }[state]
+                if buffer.startswith(end_tag):
+                    buffer = buffer[len(end_tag) :]
+                    state = "content"
+                    if xml_tool_buffer:
+                        add("tool_call_raw_xml", xml_tool_buffer)
+                        xml_tool_buffer = ""
+                    continue
+                if end_tag.startswith(buffer):
+                    break
+                # up to where the closing tag may begin, and over one sign that is none
+                end = buffer.find(end_tag[0]) or 1
+                piece = buffer[:end] if end > 0 else buffer
+                xml_tool_buffer += piece
+                add("call_arguments", piece)
+                buffer = buffer[len(piece) :]
+
+            else:
+                break  # others read this state
+
+        return events, buffer, state, json_depth, has_emitted_text, xml_tool_buffer
 
     # Raw Ergo is opt-in: these spellings in ordinary structured SSE content
     # are not evidence of control tokens. The caller must supply a decoded
@@ -584,6 +834,67 @@ class DeltaNormalizer:
             "run_id": run_id,
         }
 
+    @staticmethod
+    def _pending_call(
+        pending: dict, index: Any, call_id: Any, name: Any, *, numbered: bool
+    ) -> dict:
+        """The call that a fragment belongs to, among those that are under way.
+
+        ``numbered``: by its number alone, as the protocol has it. Other servers number none of
+        their calls, or give all of them the same number. There a fragment with a name begins a
+        call of its own, unless its id says that it belongs to the one before it.
+        """
+        if numbered and index is None:
+            index = 0
+        same = next(
+            (call for call in reversed(pending.values()) if call["index"] == index),
+            None,
+        )
+        if same is not None and not numbered and name:
+            known = same["id"]
+            own = known != call_id if known and call_id else index is None
+            same = None if own else same
+        if same is None:
+            same = {
+                "index": index,
+                "id": None,
+                "function": {"name": "", "arguments": ""},
+            }
+            pending[len(pending)] = same
+        return same
+
+    @classmethod
+    def _from_data(
+        cls,
+        data: dict,
+        run_id: str,
+        begun: _CallsBegun,
+        *,
+        strict: bool,
+        cut_off: bool = False,
+    ) -> Iterator[dict]:
+        """The events of a call that came as data and is whole now.
+
+        A server may send the call and leave its text in the reply. That is one call, so one that
+        was handed on from the text is not handed on again.
+        """
+        name = data["function"]["name"]
+        args = data["function"]["arguments"]
+        if name or args.strip() not in ("", "{}"):
+            begun.add(name, args)
+        if not name or (not strict and begun.came_in_text(name, args)):
+            return
+        call = {"name": name, "arguments": args}
+        if cut_off:
+            call["arguments"] = cls._cut_off_arguments(name, args)
+        if strict:
+            call["id"] = data["id"]
+        else:
+            block = call_text(name, args)
+            if block:
+                yield {"type": "call_arguments", "content": block, "run_id": run_id}
+        yield {"type": "tool_call", "content": call, "run_id": run_id}
+
     @classmethod
     async def async_iter_deltas(
         cls,
@@ -593,8 +904,16 @@ class DeltaNormalizer:
         strict_native_tool_calls: bool = False,
         native_only: bool = False,
         cut_off_calls: bool = False,
+        model: Any = None,
+        functions: Optional[Mapping[str, Any]] = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
         """Normalise a provider's stream into Core's events, ending with ``provider_finish``.
+
+        A call leaves as two events, whether it came as data or stands in the text: its
+        ``call_arguments``, which are what Core's ``<fc>`` protocol has between its tags, and the
+        ``tool_call`` itself. ``model`` and ``functions`` (the parameters of each function that the
+        model was shown, by name) say which forms of a call the text may hold, and of what type
+        the values in them are (``native_tool_calls``).
 
         ``cut_off_calls`` is a coding Run's (spec 016, INV-COD-11): a reply that its completion
         budget cut off (finish ``length``) with native tool calls under way hands the engine
@@ -604,28 +923,21 @@ class DeltaNormalizer:
         with strict native tool calls refuses such a reply for every other Run.
 
         ``provider_finish`` also names the number of ``calls`` that the reply began, if any. A
-        call that cannot be read appears nowhere else, so the engine compares (INV-COD-39). Its
+        call that cannot be read appears nowhere else, so the engine compares (INV-COD-39), and
+        ``unread`` is how many such calls were left out of the text. Its
         ``reason`` is Core's word (``finish_word``), and ``refusal`` where a coding Run's model
         declined in the field that a protocol has for it and said nothing else.
         """
         # Structured transports have already parsed model control tokens.
         strict_native_tool_calls = strict_native_tool_calls or native_only
-        buffer = ""
-        state = "content"
-        json_depth = 0
-        opening = None  # reads the block in braces that the reply opens with
-        has_emitted_text = False
-        xml_tool_buffer = ""
         last_finish_reason = None
         sse_done = False
         malformed_frame = False
         declined = False
         begun = _CallsBegun()
+        text = _ReplyText(run_id, begun, NativeCalls(run_id, model, functions))
         words = []
-
-        pending_tool_calls: dict = defaultdict(
-            lambda: {"index": 0, "function": {"name": "", "arguments": ""}}
-        )
+        pending_tool_calls: dict = {}
 
         answer = AnswerFrames(raw_stream)
         async for token in answer:
@@ -747,13 +1059,13 @@ class DeltaNormalizer:
                     ):
                         raise BrokenAnswer("Invalid native tool delta")
                     if isinstance(tc, dict):
-                        t_index = tc.get("index", 0)
+                        t_index = tc.get("index")
                         call_id = tc.get("id")
                         fn = tc.get("function", {})
                         fn_name = fn.get("name")
                         fn_args = fn.get("arguments", "")
                     else:
-                        t_index = getattr(tc, "index", 0)
+                        t_index = getattr(tc, "index", None)
                         call_id = getattr(tc, "id", None)
                         fn = getattr(tc, "function", None)
                         fn_name = getattr(fn, "name", None) if fn else None
@@ -775,49 +1087,50 @@ class DeltaNormalizer:
                     elif fn_args is None:
                         fn_args = ""
 
-                    tool_data = pending_tool_calls[t_index]
+                    tool_data = cls._pending_call(
+                        pending_tool_calls,
+                        t_index,
+                        call_id,
+                        fn_name,
+                        numbered=strict_native_tool_calls,
+                    )
                     if strict_native_tool_calls and call_id:
-                        if tool_data.get("id", call_id) != call_id:
+                        if (tool_data["id"] or call_id) != call_id:
                             raise BrokenAnswer(
                                 "Native tool call changed its provider ID"
                             )
-                        tool_data["id"] = call_id
-                    if fn_name:
-                        tool_data["function"]["name"] += fn_name
-                        yield {
-                            "type": "call_arguments",
-                            "content": fn_name,
-                            "run_id": run_id,
-                        }
-                    if fn_args:
-                        tool_data["function"]["arguments"] += fn_args
-                        yield {
-                            "type": "call_arguments",
-                            "content": fn_args,
-                            "run_id": run_id,
-                        }
+                    tool_data["id"] = call_id or tool_data["id"]
+                    tool_data["function"]["name"] += fn_name or ""
+                    tool_data["function"]["arguments"] += fn_args
+                    for piece in (fn_name, fn_args):
+                        if piece:
+                            # Where calls may stand in the text as well, a call is handed on once
+                            # it is whole. Its pieces say only that there is more of it.
+                            yield {
+                                "type": "call_arguments",
+                                "content": piece if strict_native_tool_calls else "",
+                                "run_id": run_id,
+                            }
 
-            seg = seg or ""
+            if seg:
+                words.append(seg)
+                if native_only:
+                    yield {"type": "content", "content": seg, "run_id": run_id}
+                else:
+                    # 2. The text: words, thoughts, and the calls that stand in it
+                    for event in text.read(seg):
+                        yield event
 
             if finish_reason == "tool_calls" and not native_only:
                 for data in pending_tool_calls.values():
-                    name = data["function"]["name"]
-                    args = data["function"]["arguments"]
-                    if strict_native_tool_calls and not name:
+                    if strict_native_tool_calls and not data["function"]["name"]:
                         raise BrokenAnswer(
                             "Native tool call is missing its function name"
                         )
-                    if name or args.strip() not in ("", "{}"):
-                        begun.add(name, args)
-                    if name:
-                        content = {"name": name, "arguments": args}
-                        if strict_native_tool_calls:
-                            content["id"] = data.get("id")
-                        yield {
-                            "type": "tool_call",
-                            "content": content,
-                            "run_id": run_id,
-                        }
+                    for event in cls._from_data(
+                        data, run_id, begun, strict=strict_native_tool_calls
+                    ):
+                        yield event
                 pending_tool_calls.clear()
             elif (
                 strict_native_tool_calls
@@ -830,499 +1143,9 @@ class DeltaNormalizer:
                     "Native tool call stream ended without tool_calls finish"
                 )
 
-            if not seg:
-                continue
-
-            words.append(seg)
-            if native_only:
-                yield {"type": "content", "content": seg, "run_id": run_id}
-                continue
-
-            buffer += seg
-
-            # 2. Buffer → state machine (Rust accelerated when available)
-            if _RS_AVAILABLE:
-                # The machine stops in front of a brace that opens the reply. What that opens is
-                # read by ``opening``, and the machine goes on with what stands behind it.
-                while buffer:
-                    if state == "naked_json":
-                        opening = opening or _OpeningBlock(run_id)
-                        events, buffer, over = opening.take(buffer)
-                        for ev in events:
-                            yield ev
-                        if over:
-                            opening, state = None, "content"
-                        continue
-                    (
-                        events,
-                        buffer,
-                        state,
-                        json_depth,
-                        has_emitted_text,
-                        xml_tool_buffer,
-                    ) = cls._process_buffer_rs(
-                        buffer,
-                        state,
-                        json_depth,
-                        has_emitted_text,
-                        xml_tool_buffer,
-                        run_id,
-                    )
-                    for ev in events:
-                        if ev["type"] == "unread_block":
-                            if cls._is_a_lost_call(ev["content"]):
-                                begun.add()
-                            continue
-                        if ev["type"] == "tool_call":
-                            begun.add(**ev["content"])
-                        yield ev
-                    if state != "naked_json":
-                        break
-            else:
-                # ── Pure-Python fallback ───────────────────────────────────
-                while buffer:
-                    yielded_something = False
-
-                    if state == "content":
-                        if (
-                            "<" not in buffer
-                            and "`" not in buffer
-                            and "{" not in buffer
-                        ):
-                            if buffer.strip():
-                                has_emitted_text = True
-                            yield {
-                                "type": "content",
-                                "content": buffer,
-                                "run_id": run_id,
-                            }
-                            buffer = ""
-                            break
-
-                        lt_idx = buffer.find("<")
-                        bt_idx = buffer.find("`")
-                        cur_idx = buffer.find("{")
-
-                        if has_emitted_text:
-                            cur_idx = -1
-
-                        indices = [x for x in [lt_idx, bt_idx, cur_idx] if x != -1]
-
-                        if not indices:
-                            if buffer.strip():
-                                has_emitted_text = True
-                            yield {
-                                "type": "content",
-                                "content": buffer,
-                                "run_id": run_id,
-                            }
-                            buffer = ""
-                            break
-
-                        cutoff = min(indices)
-
-                        if cutoff > 0:
-                            text_chunk = buffer[:cutoff]
-                            if text_chunk.strip():
-                                has_emitted_text = True
-                            yield {
-                                "type": "content",
-                                "content": text_chunk,
-                                "run_id": run_id,
-                            }
-                            buffer = buffer[cutoff:]
-
-                        # What a brace opens that opens the reply is read as a whole block.
-                        if not has_emitted_text and buffer.startswith(
-                            cls.NAKED_JSON_START
-                        ):
-                            state = "naked_json"
-                            continue
-
-                        all_tags = [
-                            (cls.CH_ANALYSIS, "channel_reasoning"),
-                            (cls.CH_COMMENTARY, "channel_tool_meta"),
-                            (cls.CH_FINAL, None),
-                            (cls.MSG_TAG, None),
-                            (cls.FC_START, "fc"),
-                            (cls.TC_START, "tool_call_xml"),
-                            (cls.TCODE_START, "tool_code_xml"),
-                            (cls.MD_JSON_START, "md_json_block"),
-                            (cls.TH_START, "think"),
-                            (cls.DEC_START, "decision"),
-                            (cls.PLAN_START, "plan"),
-                            (cls.KIMI_SEC_START, "kimi_router"),
-                            (cls.UNICODE_TC_BEGIN, "unicode_tool_router"),
-                        ]
-
-                        match_found = False
-                        for tag, new_state in all_tags:
-                            if buffer.startswith(tag):
-                                if new_state:
-                                    state = new_state
-                                    if state in [
-                                        "fc",
-                                        "tool_call_xml",
-                                        "tool_code_xml",
-                                    ]:
-                                        xml_tool_buffer = ""
-                                buffer = buffer[len(tag) :]
-                                if tag == cls.MD_JSON_START:
-                                    # Markdown is display content, not a tool envelope.
-                                    has_emitted_text = True
-                                    yield {
-                                        "type": "content",
-                                        "content": tag,
-                                        "run_id": run_id,
-                                    }
-                                yielded_something = True
-                                match_found = True
-                                break
-
-                        if match_found:
-                            continue
-
-                        is_partial = any(tag.startswith(buffer) for tag, _ in all_tags)
-                        if is_partial:
-                            break
-                        else:
-                            char = buffer[0]
-                            if char.strip():
-                                has_emitted_text = True
-                            yield {"type": "content", "content": char, "run_id": run_id}
-                            buffer = buffer[1:]
-                            yielded_something = True
-
-                    elif state in ["think", "plan", "decision"]:
-                        if state == "think":
-                            end_tag, type_name = cls.TH_END, "reasoning"
-                        elif state == "plan":
-                            end_tag, type_name = cls.PLAN_END, "plan"
-                        else:
-                            end_tag, type_name = cls.DEC_END, "decision"
-
-                        if "<" not in buffer:
-                            yield {
-                                "type": type_name,
-                                "content": buffer,
-                                "run_id": run_id,
-                            }
-                            buffer = ""
-                            break
-
-                        lt_idx = buffer.find("<")
-                        if lt_idx > 0:
-                            yield {
-                                "type": type_name,
-                                "content": buffer[:lt_idx],
-                                "run_id": run_id,
-                            }
-                            buffer = buffer[lt_idx:]
-
-                        if buffer.startswith(end_tag):
-                            buffer = buffer[len(end_tag) :]
-                            state = "content"
-                            yielded_something = True
-                            continue
-
-                        if end_tag.startswith(buffer):
-                            break
-
-                        yield {
-                            "type": type_name,
-                            "content": buffer[0],
-                            "run_id": run_id,
-                        }
-                        buffer = buffer[1:]
-                        yielded_something = True
-
-                    elif state == "md_json_block":
-                        # Preserve both fences and their payload. Retain only a
-                        # possible partial closing delimiter between deltas.
-                        end = buffer.find(cls.MD_END)
-                        if end >= 0:
-                            end += len(cls.MD_END)
-                            yield {
-                                "type": "content",
-                                "content": buffer[:end],
-                                "run_id": run_id,
-                            }
-                            buffer = buffer[end:]
-                            state = "content"
-                            yielded_something = True
-                        else:
-                            keep = 0
-                            for size in range(1, len(cls.MD_END)):
-                                if buffer.endswith(cls.MD_END[:size]):
-                                    keep = size
-                            cutoff = len(buffer) - keep
-                            if cutoff:
-                                yield {
-                                    "type": "content",
-                                    "content": buffer[:cutoff],
-                                    "run_id": run_id,
-                                }
-                            buffer = buffer[cutoff:]
-                            break
-
-                    elif state in [
-                        "fc",
-                        "tool_call_xml",
-                        "tool_code_xml",
-                    ]:
-                        end_tag = {
-                            "fc": cls.FC_END,
-                            "tool_call_xml": cls.TC_END,
-                            "tool_code_xml": cls.TCODE_END,
-                        }[state]
-
-                        if buffer.startswith(end_tag):
-                            buffer = buffer[len(end_tag) :]
-                            state = "content"
-                            yielded_something = True
-
-                            if xml_tool_buffer:
-                                parsed = cls._extract_json(xml_tool_buffer)
-                                if parsed:
-                                    name = parsed.get("name", "unknown_tool")
-                                    args = parsed.get("arguments", {})
-                                    if isinstance(args, dict):
-                                        args = json.dumps(args)
-                                    begun.add(name, args)
-                                    yield {
-                                        "type": "tool_call",
-                                        "content": {"name": name, "arguments": args},
-                                        "run_id": run_id,
-                                    }
-                                else:
-                                    logger.warning(
-                                        "Failed to extract JSON from xml buffer of %d characters.",
-                                        len(xml_tool_buffer),
-                                    )
-                                    if cls._is_a_lost_call(xml_tool_buffer):
-                                        begun.add()
-                                xml_tool_buffer = ""
-                            continue
-
-                        if end_tag.startswith(buffer):
-                            break
-
-                        first_char = end_tag[0]
-                        idx = buffer.find(first_char)
-
-                        if idx == -1:
-                            xml_tool_buffer += buffer
-                            yield {
-                                "type": "call_arguments",
-                                "content": buffer,
-                                "run_id": run_id,
-                            }
-                            buffer = ""
-                            break
-                        elif idx > 0:
-                            xml_tool_buffer += buffer[:idx]
-                            yield {
-                                "type": "call_arguments",
-                                "content": buffer[:idx],
-                                "run_id": run_id,
-                            }
-                            buffer = buffer[idx:]
-                            yielded_something = True
-                        else:
-                            xml_tool_buffer += buffer[0]
-                            yield {
-                                "type": "call_arguments",
-                                "content": buffer[0],
-                                "run_id": run_id,
-                            }
-                            buffer = buffer[1:]
-                            yielded_something = True
-
-                    elif state == "naked_json":
-                        opening = opening or _OpeningBlock(run_id)
-                        events, buffer, over = opening.take(buffer)
-                        for ev in events:
-                            yield ev
-                        if not over:
-                            break
-                        opening, state = None, "content"
-                        yielded_something = True
-
-                    elif state == "kimi_router":
-                        if buffer.startswith(cls.KIMI_SEC_END):
-                            buffer = buffer[len(cls.KIMI_SEC_END) :]
-                            state = "content"
-                            yielded_something = True
-                            continue
-                        if buffer.startswith(cls.KIMI_ARG_START):
-                            buffer = buffer[len(cls.KIMI_ARG_START) :]
-                            state = "kimi_args"
-                            yielded_something = True
-                            continue
-                        if buffer.startswith(cls.KIMI_TC_START):
-                            buffer = buffer[len(cls.KIMI_TC_START) :]
-                            yielded_something = True
-                            continue
-                        if buffer.startswith(cls.KIMI_TC_END):
-                            buffer = buffer[len(cls.KIMI_TC_END) :]
-                            yielded_something = True
-                            continue
-                        router_tags = [
-                            cls.KIMI_SEC_END,
-                            cls.KIMI_ARG_START,
-                            cls.KIMI_TC_START,
-                            cls.KIMI_TC_END,
-                        ]
-                        if any(tag.startswith(buffer) for tag in router_tags):
-                            break
-                        buffer = buffer[1:]
-                        yielded_something = True
-
-                    elif state == "kimi_args":
-                        if buffer.startswith(cls.KIMI_TC_END):
-                            buffer = buffer[len(cls.KIMI_TC_END) :]
-                            state = "kimi_router"
-                            yielded_something = True
-                            continue
-                        if cls.KIMI_TC_END.startswith(buffer):
-                            break
-                        yield {
-                            "type": "call_arguments",
-                            "content": buffer[0],
-                            "run_id": run_id,
-                        }
-                        buffer = buffer[1:]
-                        yielded_something = True
-
-                    elif state == "unicode_tool_router":
-                        if buffer.startswith(cls.UNICODE_TC_END):
-                            buffer = buffer[len(cls.UNICODE_TC_END) :]
-                            state = "content"
-                            yielded_something = True
-                            continue
-                        if buffer.startswith(cls.UNICODE_CALL_BEGIN):
-                            buffer = buffer[len(cls.UNICODE_CALL_BEGIN) :]
-                            state = "unicode_tool_parsing"
-                            yielded_something = True
-                            continue
-                        if buffer.startswith(cls.UNICODE_CALL_END):
-                            buffer = buffer[len(cls.UNICODE_CALL_END) :]
-                            yielded_something = True
-                            continue
-                        router_tags = [
-                            cls.UNICODE_TC_END,
-                            cls.UNICODE_CALL_BEGIN,
-                            cls.UNICODE_CALL_END,
-                        ]
-                        if any(tag.startswith(buffer) for tag in router_tags):
-                            break
-                        buffer = buffer[1:]
-                        yielded_something = True
-
-                    elif state == "unicode_tool_parsing":
-                        if buffer.startswith(cls.UNICODE_SEP):
-                            buffer = buffer[len(cls.UNICODE_SEP) :]
-                            state = "unicode_tool_args"
-                            yielded_something = True
-                            continue
-                        if buffer.startswith(cls.UNICODE_CALL_END):
-                            buffer = buffer[len(cls.UNICODE_CALL_END) :]
-                            state = "unicode_tool_router"
-                            yielded_something = True
-                            continue
-                        check_tags = [cls.UNICODE_SEP, cls.UNICODE_CALL_END]
-                        if any(tag.startswith(buffer) for tag in check_tags):
-                            break
-                        yield {
-                            "type": "call_arguments",
-                            "content": buffer[0],
-                            "run_id": run_id,
-                        }
-                        buffer = buffer[1:]
-                        yielded_something = True
-
-                    elif state == "unicode_tool_args":
-                        if buffer.startswith(cls.UNICODE_CALL_END):
-                            buffer = buffer[len(cls.UNICODE_CALL_END) :]
-                            state = "unicode_tool_router"
-                            yielded_something = True
-                            continue
-                        if cls.UNICODE_CALL_END.startswith(buffer):
-                            break
-                        yield {
-                            "type": "call_arguments",
-                            "content": buffer[0],
-                            "run_id": run_id,
-                        }
-                        buffer = buffer[1:]
-                        yielded_something = True
-
-                    elif state == "channel_reasoning":
-                        if buffer.startswith(cls.CH_FINAL):
-                            buffer = buffer[len(cls.CH_FINAL) :]
-                            state = "content"
-                            yielded_something = True
-                            continue
-                        if buffer.startswith(cls.CH_COMMENTARY):
-                            buffer = buffer[len(cls.CH_COMMENTARY) :]
-                            state = "channel_tool_meta"
-                            yielded_something = True
-                            continue
-                        specials = [cls.CH_FINAL, cls.CH_COMMENTARY]
-                        if any(tag.startswith(buffer) for tag in specials):
-                            break
-                        yield {
-                            "type": "reasoning",
-                            "content": buffer[0],
-                            "run_id": run_id,
-                        }
-                        buffer = buffer[1:]
-                        yielded_something = True
-
-                    elif state == "channel_tool_meta":
-                        if cls.MSG_TAG in buffer:
-                            _, post = buffer.split(cls.MSG_TAG, 1)
-                            state = "channel_tool_payload"
-                            buffer = post
-                            yielded_something = True
-                        elif cls.CH_FINAL in buffer:
-                            state = "content"
-                            buffer = ""
-                            yielded_something = True
-                        else:
-                            break
-
-                    elif state == "channel_tool_payload":
-                        exit_tags = [cls.CALL_TAG, cls.CH_FINAL, cls.CH_ANALYSIS]
-                        if any(buffer.startswith(t) for t in exit_tags):
-                            matched_t = next(
-                                t for t in exit_tags if buffer.startswith(t)
-                            )
-                            state = (
-                                "channel_reasoning"
-                                if matched_t == cls.CH_ANALYSIS
-                                else "content"
-                            )
-                            buffer = buffer[len(matched_t) :]
-                            yielded_something = True
-                            continue
-                        if any(t.startswith(buffer) for t in exit_tags):
-                            break
-                        yield {
-                            "type": "call_arguments",
-                            "content": buffer[0],
-                            "run_id": run_id,
-                        }
-                        buffer = buffer[1:]
-                        yielded_something = True
-
-                    if not yielded_something:
-                        break
-
-        # What a reply that ends in its opening block is, is told by what there is of it.
-        if opening:
-            for ev in opening.end():
-                yield ev
+        # What a reply that ends in the middle of something is, is told by what there is of it.
+        for event in text.end():
+            yield event
 
         # A transport [DONE] is not a model finish_reason. Only use it as a
         # compatibility fallback when the provider omitted the latter and the
@@ -1340,12 +1163,7 @@ class DeltaNormalizer:
             )
         ):
             effective_finish_reason = "malformed_sse"
-        elif (
-            sse_done
-            and last_finish_reason is None
-            and state == "content"
-            and not buffer
-        ):
+        elif sse_done and last_finish_reason is None and text.settled:
             if not pending_tool_calls:
                 effective_finish_reason = "stop"
             elif not strict_native_tool_calls:
@@ -1418,23 +1236,20 @@ class DeltaNormalizer:
                 raise BrokenAnswer(
                     "Native tool call stream ended without tool_calls finish"
                 )
-            for idx, data in list(pending_tool_calls.items()):
-                name = data["function"]["name"]
-                args = data["function"]["arguments"]
-                if name or args.strip() not in ("", "{}"):
-                    begun.add(name, args)
-                if name:
-                    content = {"name": name, "arguments": args}
-                    if cut_off:
-                        content["arguments"] = cls._cut_off_arguments(name, args)
-                        if strict_native_tool_calls:
-                            content["id"] = data.get("id")
-                    yield {"type": "tool_call", "content": content, "run_id": run_id}
+            for data in pending_tool_calls.values():
+                for event in cls._from_data(
+                    data,
+                    run_id,
+                    begun,
+                    strict=strict_native_tool_calls,
+                    cut_off=cut_off,
+                ):
+                    yield event
 
         # ── Calls that are not whole ──────────────────────────────────────────
-        if state in ("fc", "tool_call_xml", "tool_code_xml"):
+        if text.state in ("fc", "tool_call_xml", "tool_code_xml"):
             # The reply never closed this block. A worker closes it and tries to read it.
-            block = xml_tool_buffer + buffer
+            block = text.block + text.buffer
             if parsed := cls._extract_json(block):
                 begun.add(parsed["name"], parsed["arguments"])
             elif cls._is_a_lost_call(block, closed=False):
@@ -1442,23 +1257,17 @@ class DeltaNormalizer:
         if not begun and cls._ends_with_a_call("".join(words)):
             begun.add()
 
-        # ── Flush residual buffer ─────────────────────────────────────────────
-        if buffer:
-            if state in ["channel_reasoning", "think"]:
-                yield {"type": "reasoning", "content": buffer, "run_id": run_id}
-            elif state in [
-                "channel_tool_payload",
-                "fc",
-                "tool_call_xml",
-                "tool_code_xml",
-            ]:
-                yield {"type": "call_arguments", "content": buffer, "run_id": run_id}
-            elif state == "decision":
-                yield {"type": "decision", "content": buffer, "run_id": run_id}
-            elif state == "plan":
-                yield {"type": "plan", "content": buffer, "run_id": run_id}
-            elif state in ("content", "md_json_block"):
-                yield {"type": "content", "content": buffer, "run_id": run_id}
+        # ── What still waited for more text ───────────────────────────────────
+        if text.buffer:
+            kind = {
+                "think": "reasoning",
+                "plan": "plan",
+                "decision": "decision",
+                "fc": "call_arguments",
+                "tool_call_xml": "call_arguments",
+                "tool_code_xml": "call_arguments",
+            }.get(text.state, "content")
+            yield {"type": kind, "content": text.buffer, "run_id": run_id}
 
         logger.info(
             "PROVIDER_FINISH ▸ reason=%r sse_done=%s effective=%r run=%s",
@@ -1472,4 +1281,5 @@ class DeltaNormalizer:
             "reason": effective_finish_reason,
             "run_id": run_id,
             **({"calls": len(begun)} if begun else {}),
+            **({"unread": text.unread} if text.unread else {}),
         }

@@ -129,19 +129,25 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             apps/core/rust/fc_parser/target
-          key: ${{ runner.os }}-rust-fc-parser-${{ matrix.python }}-${{ hashFiles('apps/core/rust/fc_parser/Cargo.toml', 'apps/core/rust/fc_parser/src/**') }}
+            apps/core/rust/delta_normalizer/target
+          key: ${{ runner.os }}-rust-extensions-${{ matrix.python }}-${{ hashFiles('apps/core/rust/*/Cargo.toml', 'apps/core/rust/*/src/**') }}
           restore-keys: |
-            ${{ runner.os }}-rust-fc-parser-${{ matrix.python }}-
+            ${{ runner.os }}-rust-extensions-${{ matrix.python }}-
 
-      - name: Build the fc_parser Rust extension
-        working-directory: apps/core/rust/fc_parser
+      - name: Build the Rust extensions
+        working-directory: apps/core/rust
         run: |
           uv pip install --system maturin
-          maturin build --release
-          uv pip install --system target/wheels/*.whl
+          for crate in fc_parser delta_normalizer; do
+            (cd "$crate" && maturin build --release && uv pip install --system target/wheels/*.whl)
+          done
 
       - name: Pytest
         working-directory: apps/core
+        env:
+          # The image reads a model's stream with the compiled reader and falls back to the one in
+          # Python. The tests play both, and fail where the compiled one is missing.
+          PD_REQUIRE_RUST_PARITY: "1"
         run: pytest tests/ --cov=src --cov-report=term-missing
 
   images:

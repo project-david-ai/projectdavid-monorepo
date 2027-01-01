@@ -14,13 +14,13 @@ Aggregates: ToolAuthority, RunBookkeeping, ExecutionBoundary.
 | aggregate | 25 | 0 | 0 | 25 |
 | **all** | 25 | 0 | 0 | 25 |
 
-60 test functions prove them, 0 open gaps touch them (16 closed) and 133 mutants are required to be killed.
+61 test functions prove them, 0 open gaps touch them (16 closed) and 133 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_evidence_retention.py test_execution_authority.py test_execution_authority_boundaries.py test_outbound_gateway.py test_run_execution.py test_training.py
+python -m pytest test_coding_reply_ends.py test_evidence_retention.py test_execution_authority.py test_execution_authority_boundaries.py test_outbound_gateway.py test_run_execution.py test_training.py
 python mutation/run_kill_list.py --context authority
 python -m pytest test_registry.py
 ```
@@ -240,7 +240,7 @@ The web access switch of an Assistant authorises the web tools that it offers th
 A platform tool runs, and a function that the Assistant declares is handed to the client, only with arguments that fit the declared parameters: an object, every required parameter given and not null unless null is allowed, every value of a declared type (a client's strings take numbers and booleans, a platform's are exact). An ill-fitting call is recorded as a failed Action and answered with the faults, never the values; nothing runs, no client is asked and the Run goes on.
 
 - Code: `apps/core/src/api/entities_api/services/tool_arguments.py::argument_error`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_argument_problem`, `apps/core/src/api/entities_api/orchestration/mixins/tool_routing_mixin.py::_refuse_arguments`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
-- Tests: `test_execution_authority.py`: `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told`, `test_a_coding_runs_calls_outside_keep_the_coding_tools_own_checks`, `test_the_engine_hands_a_client_only_a_call_whose_arguments_fit`, `test_what_a_tool_can_take_goes_through`
+- Tests: `test_coding_reply_ends.py`: `test_a_value_written_without_its_type_reaches_the_tool_as_its_function_declares_it`; `test_execution_authority.py`: `test_a_call_whose_arguments_do_not_fit_runs_nothing_and_the_model_is_told`, `test_a_coding_runs_calls_outside_keep_the_coding_tools_own_checks`, `test_the_engine_hands_a_client_only_a_call_whose_arguments_fit`, `test_what_a_tool_can_take_goes_through`
 - Mutants: M-AUT24-01 to M-AUT24-06
 
 ## Gaps

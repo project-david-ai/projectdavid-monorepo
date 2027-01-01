@@ -447,7 +447,7 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   left nothing open is a whole one, because some servers name none. Every other Run ends with a cut-off
   reply, as before.
 - **A call that cannot be read (INV-COD-39, tasks T150 and T156, research D126 and D127).** A tool call whose JSON is broken, one
-  that the reply never closed and one with which the reply ends in a form that Core does not read is no reply
+  that the reply never closed and one with which the reply ends where Core reads no call is no reply
   in words alone, so it must not end the task, and the model must not take the call for done. Such a reply is
   treated as one that was cut off before it called a tool: nothing of it is stored, none of its other calls is
   run, and the model is asked again at once and told, in the second message of section 5, how to write the
@@ -455,8 +455,9 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   the last step, the Run fails with the words and the reason code of a reply that did not arrive whole (below). The reader of the
   stream counts the calls that a reply began, each once, however often it came, and names their number in its
   last frame (`provider_finish`, `calls`); the engine compares it with the calls that the worker found. The
-  forms that Core knows and does not read are those of Kimi, DeepSeek, GPT-OSS, Llama, Mistral and Qwen Coder
-  models, and a bare JSON object with `name` and `arguments`; each counts only where the reply ends with it. A
+  calls that models write in the form of their own family are read like any other since 2027-01-01 (INV-RUN-25,
+  [005](../../005-run-execution/spec.md) FR-031). What is left are such a form in a block of code, and a bare JSON object
+  with `name` and `arguments` behind words; each counts only where the reply ends with it. A
   reply that names the tags of a call, or shows one and goes on, is a whole one. The streams that take calls as
   data alone (the managed models, the default worker's native mode) refuse data that cannot be read themselves
   (`UnreadCall`), and what follows is the same: a whole reply, paid for, whose model is told. What such a model

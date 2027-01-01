@@ -675,6 +675,8 @@ class VLLMDefaultBaseWorker(
                     tools=[] if tool_mode is False else None,
                 ),
                 run_id,
+                model=model,
+                functions=getattr(self, "_shown_functions", None),
             ):
                 if stop_event.is_set():
                     break

@@ -11,14 +11,9 @@ const ST_TOOL_CALL_XML: u8 = 5;
 const ST_TOOL_CODE_XML: u8 = 6;
 const ST_MD_JSON_BLOCK: u8 = 7;
 const ST_NAKED_JSON: u8 = 8;
-const ST_KIMI_ROUTER: u8 = 9;
-const ST_KIMI_ARGS: u8 = 10;
-const ST_UNICODE_TOOL_ROUTER: u8 = 11;
-const ST_UNICODE_TOOL_PARSING: u8 = 12;
-const ST_UNICODE_TOOL_ARGS: u8 = 13;
-const ST_CHANNEL_REASONING: u8 = 14;
-const ST_CHANNEL_TOOL_META: u8 = 15;
-const ST_CHANNEL_TOOL_PAYLOAD: u8 = 16;
+// The states in which the Python caller reads the forms of models' own calls.
+const ST_NATIVE: u8 = 9;
+const ST_NATIVE_IN_THINK: u8 = 10;
 
 // ── Tag constants ─────────────────────────────────────────────────────────────
 const FC_START: &str = "<fc>";
@@ -35,38 +30,34 @@ const DEC_START: &str = "<decision>";
 const DEC_END: &str = "</decision>";
 const PLAN_START: &str = "<plan>";
 const PLAN_END: &str = "</plan>";
-const CH_ANALYSIS: &str = "<|channel|>analysis";
-const CH_COMMENTARY: &str = "<|channel|>commentary";
-const CH_FINAL: &str = "<|channel|>final";
-const MSG_TAG: &str = "<|message|>";
-const CALL_TAG: &str = "<|call|>";
-const KIMI_SEC_START: &str = "<|tool_calls_section_begin|>";
-const KIMI_SEC_END: &str = "<|tool_calls_section_end|>";
-const KIMI_TC_START: &str = "<|tool_call_begin|>";
-const KIMI_ARG_START: &str = "<|tool_call_argument_begin|>";
-const KIMI_TC_END: &str = "<|tool_call_end|>";
-const UNICODE_TC_BEGIN: &str = "<｜tool▁calls▁begin｜>";
-const UNICODE_TC_END: &str = "<｜tool▁calls▁end｜>";
-const UNICODE_CALL_BEGIN: &str = "<｜tool▁call▁begin｜>";
-const UNICODE_CALL_END: &str = "<｜tool▁call▁end｜>";
-const UNICODE_SEP: &str = "<｜tool▁sep｜>";
 
-// Ordered tag table for the content state.
-// Longest/most-specific tags MUST come before shorter ones that share a prefix.
-const CONTENT_TAG_TABLE: &[(&str, Option<u8>)] = &[
-    (CH_ANALYSIS, Some(ST_CHANNEL_REASONING)),
-    (CH_COMMENTARY, Some(ST_CHANNEL_TOOL_META)),
-    (CH_FINAL, None),
-    (MSG_TAG, None),
-    (FC_START, Some(ST_FC)),
-    (TC_START, Some(ST_TOOL_CALL_XML)),
-    (TCODE_START, Some(ST_TOOL_CODE_XML)),
-    (MD_JSON_START, Some(ST_MD_JSON_BLOCK)),
-    (TH_START, Some(ST_THINK)),
-    (DEC_START, Some(ST_DECISION)),
-    (PLAN_START, Some(ST_PLAN)),
-    (KIMI_SEC_START, Some(ST_KIMI_ROUTER)),
-    (UNICODE_TC_BEGIN, Some(ST_UNICODE_TOOL_ROUTER)),
+// What a call in its model's own form may begin with. The caller reads on from there, and gives
+// back what is no call; Core's <fc> is among them for a model may put its form inside.
+const NATIVE_OPENERS: &[&str] = &[
+    FC_START,
+    TC_START,
+    "<function=",
+    "<TOOLCALL>",
+    "<tool_calls>",
+    "<|",
+    "<｜",
+    "</｜DSML｜",
+    "</|DSML|",
+    "<?DSML?",
+    "</?DSML?",
+    MISTRAL_OPENER,
+];
+const MISTRAL_OPENER: &str = "[TOOL_CALLS]";
+// And what may do so only where it opens the reply.
+const REPLY_OPENERS: &[&str] = &["[", "functools[", "to=functions."];
+
+// The other tags of the content state.
+const CONTENT_TAG_TABLE: &[(&str, u8)] = &[
+    (TCODE_START, ST_TOOL_CODE_XML),
+    (MD_JSON_START, ST_MD_JSON_BLOCK),
+    (TH_START, ST_THINK),
+    (DEC_START, ST_DECISION),
+    (PLAN_START, ST_PLAN),
 ];
 
 // ── Event ─────────────────────────────────────────────────────────────────────
@@ -124,6 +115,18 @@ impl Ctx {
         ch
     }
 
+    /// Take the first `size` bytes, which end at a char boundary, out of the buffer.
+    #[inline]
+    fn take(&mut self, size: usize) -> String {
+        let rest = self.buf.split_off(size);
+        std::mem::replace(&mut self.buf, rest)
+    }
+
+    #[inline]
+    fn starts_with_any(&self, tags: &[&str]) -> bool {
+        tags.iter().any(|t| self.buf.starts_with(t))
+    }
+
     /// Return true if the current buffer could be the start (prefix) of any tag.
     /// Used to avoid emitting incomplete tag bytes as content.
     #[inline]
@@ -146,32 +149,42 @@ impl Ctx {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-/// Find the minimum byte index of `<`, `` ` ``, and optionally `{` in `s`.
+/// Where the first of `signs` stands in `s`, or Mistral's mark. A bracket that ends the text may be
+/// the beginning of that mark.
 #[inline]
-fn find_first_special(s: &str, include_brace: bool) -> Option<usize> {
-    let lt = s.find('<');
-    let bt = s.find('`');
-    let cu = if include_brace { s.find('{') } else { None };
-    [lt, bt, cu].iter().filter_map(|x| *x).min()
+fn first_mark(s: &str, signs: &[char]) -> Option<usize> {
+    let mistral = s.find(MISTRAL_OPENER).or_else(|| {
+        (1..MISTRAL_OPENER.len())
+            .rev()
+            .find(|&size| s.ends_with(&MISTRAL_OPENER[..size]))
+            .map(|size| s.len() - size)
+    });
+    [s.find(signs), mistral].into_iter().flatten().min()
 }
 
 // ── State handlers ────────────────────────────────────────────────────────────
 // Each returns `true` to continue the outer loop, `false` to break.
 
 fn handle_content(ctx: &mut Ctx) -> bool {
-    let include_brace = !ctx.het;
-
-    // Fast path: no special chars in buffer at all.
-    if !ctx.buf.contains('<')
-        && !ctx.buf.contains('`')
-        && (!include_brace || !ctx.buf.contains('{'))
-    {
-        let s = std::mem::take(&mut ctx.buf);
-        ctx.emit_content(s);
-        return false;
+    if !ctx.het {
+        // What opens the reply waits for the caller to say whether it is a call.
+        let text = ctx.buf.trim_start();
+        let opens = REPLY_OPENERS.iter().any(|t| text.starts_with(t));
+        if opens || (!text.is_empty() && REPLY_OPENERS.iter().any(|t| t.starts_with(text))) {
+            let space = ctx.buf.len() - text.len();
+            if space > 0 {
+                let s = ctx.take(space);
+                ctx.emit_content(s);
+            }
+            if opens {
+                ctx.state = ST_NATIVE;
+            }
+            return false;
+        }
     }
 
-    match find_first_special(&ctx.buf, include_brace) {
+    let signs: &[char] = if ctx.het { &['<', '`'] } else { &['<', '`', '{'] };
+    match first_mark(&ctx.buf, signs) {
         None => {
             let s = std::mem::take(&mut ctx.buf);
             ctx.emit_content(s);
@@ -180,8 +193,7 @@ fn handle_content(ctx: &mut Ctx) -> bool {
         Some(0) => handle_content_dispatch(ctx),
         Some(cutoff) => {
             // Emit plain text up to the first special char.
-            let text = ctx.buf[..cutoff].to_string();
-            ctx.buf = ctx.buf[cutoff..].to_string();
+            let text = ctx.take(cutoff);
             ctx.emit_content(text);
             true
         }
@@ -189,24 +201,23 @@ fn handle_content(ctx: &mut Ctx) -> bool {
 }
 
 fn handle_content_dispatch(ctx: &mut Ctx) -> bool {
-    // A brace that opens the reply: what it opens is read by the Python caller, which holds it
-    // until it knows whether it is a call or the reply itself. The buffer is left as it is.
+    // What a brace opens that opens the reply is read as a whole block by the caller, which knows
+    // then whether it is a call or the reply itself. The buffer is left as it is, here as at the
+    // marks of models' own calls.
     if !ctx.het && ctx.buf.starts_with('{') {
         ctx.state = ST_NAKED_JSON;
         return false;
     }
+    if ctx.starts_with_any(NATIVE_OPENERS) {
+        ctx.state = ST_NATIVE;
+        return false;
+    }
 
-    // Try each tag in the ordered table.
     for (tag, new_state) in CONTENT_TAG_TABLE {
         if ctx.buf.starts_with(tag) {
-            if let Some(ns) = new_state {
-                ctx.state = *ns;
-                if matches!(
-                    ctx.state,
-                    ST_FC | ST_TOOL_CALL_XML | ST_TOOL_CODE_XML
-                ) {
-                    ctx.xtb = String::new();
-                }
+            ctx.state = *new_state;
+            if ctx.state == ST_TOOL_CODE_XML {
+                ctx.xtb = String::new();
             }
             ctx.consume_tag(tag);
             if ctx.state == ST_MD_JSON_BLOCK {
@@ -220,7 +231,7 @@ fn handle_content_dispatch(ctx: &mut Ctx) -> bool {
     // Check whether the buffer is a partial prefix of any known tag.
     // If so, wait for more data rather than emitting garbage.
     let tag_strs: Vec<&str> = CONTENT_TAG_TABLE.iter().map(|(t, _)| *t).collect();
-    if ctx.could_be_partial(&tag_strs) {
+    if ctx.could_be_partial(&tag_strs) || ctx.could_be_partial(NATIVE_OPENERS) {
         return false;
     }
 
@@ -238,20 +249,22 @@ fn handle_think_plan_decision(ctx: &mut Ctx) -> bool {
         ST_PLAN => (PLAN_END, "plan"),
         _ => (DEC_END, "decision"),
     };
+    // A model may begin a call while it still thinks. Core's own <fc> stands in no thought.
+    let openers: &[&str] = if ctx.state == ST_THINK { &NATIVE_OPENERS[1..] } else { &[] };
+    let mark = if openers.is_empty() { ctx.buf.find('<') } else { first_mark(&ctx.buf, &['<']) };
 
-    // Fast path: no potential tag boundary.
-    if !ctx.buf.contains('<') {
-        let s = std::mem::take(&mut ctx.buf);
-        ctx.push(ev_type, s);
-        return false;
-    }
-
-    // Emit content up to the first `<`.
-    let lt_idx = ctx.buf.find('<').unwrap_or(0);
-    if lt_idx > 0 {
-        let s = ctx.buf[..lt_idx].to_string();
-        ctx.buf = ctx.buf[lt_idx..].to_string();
-        ctx.push(ev_type, s);
+    match mark {
+        None => {
+            let s = std::mem::take(&mut ctx.buf);
+            ctx.push(ev_type, s);
+            return false;
+        }
+        Some(0) => (),
+        Some(cutoff) => {
+            // Emit content up to the first mark.
+            let s = ctx.take(cutoff);
+            ctx.push(ev_type, s);
+        }
     }
 
     if ctx.buf.starts_with(end_tag) {
@@ -259,9 +272,13 @@ fn handle_think_plan_decision(ctx: &mut Ctx) -> bool {
         ctx.state = ST_CONTENT;
         return true;
     }
+    if ctx.starts_with_any(openers) {
+        ctx.state = ST_NATIVE_IN_THINK;
+        return false;
+    }
 
-    // Partial end-tag in buffer — wait.
-    if end_tag.starts_with(ctx.buf.as_str()) && ctx.buf.len() < end_tag.len() {
+    // Partial tag in buffer — wait.
+    if ctx.could_be_partial(&[end_tag]) || ctx.could_be_partial(openers) {
         return false;
     }
 
@@ -344,164 +361,6 @@ fn handle_xml_tool(ctx: &mut Ctx) -> bool {
     }
 }
 
-fn handle_kimi_router(ctx: &mut Ctx) -> bool {
-    if ctx.buf.starts_with(KIMI_SEC_END) {
-        ctx.consume_tag(KIMI_SEC_END);
-        ctx.state = ST_CONTENT;
-        return true;
-    }
-    if ctx.buf.starts_with(KIMI_ARG_START) {
-        ctx.consume_tag(KIMI_ARG_START);
-        ctx.state = ST_KIMI_ARGS;
-        return true;
-    }
-    if ctx.buf.starts_with(KIMI_TC_START) {
-        ctx.consume_tag(KIMI_TC_START);
-        return true;
-    }
-    if ctx.buf.starts_with(KIMI_TC_END) {
-        ctx.consume_tag(KIMI_TC_END);
-        return true;
-    }
-    if ctx.could_be_partial(&[KIMI_SEC_END, KIMI_ARG_START, KIMI_TC_START, KIMI_TC_END]) {
-        return false;
-    }
-    ctx.pop_char();
-    true
-}
-
-fn handle_kimi_args(ctx: &mut Ctx) -> bool {
-    if ctx.buf.starts_with(KIMI_TC_END) {
-        ctx.consume_tag(KIMI_TC_END);
-        ctx.state = ST_KIMI_ROUTER;
-        return true;
-    }
-    if KIMI_TC_END.starts_with(ctx.buf.as_str()) && ctx.buf.len() < KIMI_TC_END.len() {
-        return false;
-    }
-    let ch = ctx.pop_char();
-    if !ch.is_empty() {
-        ctx.push("call_arguments", ch);
-    }
-    true
-}
-
-fn handle_unicode_router(ctx: &mut Ctx) -> bool {
-    if ctx.buf.starts_with(UNICODE_TC_END) {
-        ctx.consume_tag(UNICODE_TC_END);
-        ctx.state = ST_CONTENT;
-        return true;
-    }
-    if ctx.buf.starts_with(UNICODE_CALL_BEGIN) {
-        ctx.consume_tag(UNICODE_CALL_BEGIN);
-        ctx.state = ST_UNICODE_TOOL_PARSING;
-        return true;
-    }
-    if ctx.buf.starts_with(UNICODE_CALL_END) {
-        ctx.consume_tag(UNICODE_CALL_END);
-        return true;
-    }
-    if ctx.could_be_partial(&[UNICODE_TC_END, UNICODE_CALL_BEGIN, UNICODE_CALL_END]) {
-        return false;
-    }
-    ctx.pop_char();
-    true
-}
-
-fn handle_unicode_parsing(ctx: &mut Ctx) -> bool {
-    if ctx.buf.starts_with(UNICODE_SEP) {
-        ctx.consume_tag(UNICODE_SEP);
-        ctx.state = ST_UNICODE_TOOL_ARGS;
-        return true;
-    }
-    if ctx.buf.starts_with(UNICODE_CALL_END) {
-        ctx.consume_tag(UNICODE_CALL_END);
-        ctx.state = ST_UNICODE_TOOL_ROUTER;
-        return true;
-    }
-    if ctx.could_be_partial(&[UNICODE_SEP, UNICODE_CALL_END]) {
-        return false;
-    }
-    let ch = ctx.pop_char();
-    if !ch.is_empty() {
-        ctx.push("call_arguments", ch);
-    }
-    true
-}
-
-fn handle_unicode_args(ctx: &mut Ctx) -> bool {
-    if ctx.buf.starts_with(UNICODE_CALL_END) {
-        ctx.consume_tag(UNICODE_CALL_END);
-        ctx.state = ST_UNICODE_TOOL_ROUTER;
-        return true;
-    }
-    if UNICODE_CALL_END.starts_with(ctx.buf.as_str()) && ctx.buf.len() < UNICODE_CALL_END.len() {
-        return false;
-    }
-    let ch = ctx.pop_char();
-    if !ch.is_empty() {
-        ctx.push("call_arguments", ch);
-    }
-    true
-}
-
-fn handle_channel_reasoning(ctx: &mut Ctx) -> bool {
-    if ctx.buf.starts_with(CH_FINAL) {
-        ctx.consume_tag(CH_FINAL);
-        ctx.state = ST_CONTENT;
-        return true;
-    }
-    if ctx.buf.starts_with(CH_COMMENTARY) {
-        ctx.consume_tag(CH_COMMENTARY);
-        ctx.state = ST_CHANNEL_TOOL_META;
-        return true;
-    }
-    if ctx.could_be_partial(&[CH_FINAL, CH_COMMENTARY]) {
-        return false;
-    }
-    let ch = ctx.pop_char();
-    if !ch.is_empty() {
-        ctx.push("reasoning", ch);
-    }
-    true
-}
-
-fn handle_channel_tool_meta(ctx: &mut Ctx) -> bool {
-    if let Some(pos) = ctx.buf.find(MSG_TAG) {
-        ctx.buf = ctx.buf[pos + MSG_TAG.len()..].to_string();
-        ctx.state = ST_CHANNEL_TOOL_PAYLOAD;
-        true
-    } else if ctx.buf.contains(CH_FINAL) {
-        ctx.state = ST_CONTENT;
-        ctx.buf = String::new();
-        true
-    } else {
-        false // wait for more data
-    }
-}
-
-fn handle_channel_tool_payload(ctx: &mut Ctx) -> bool {
-    for tag in [CALL_TAG, CH_FINAL, CH_ANALYSIS] {
-        if ctx.buf.starts_with(tag) {
-            ctx.state = if tag == CH_ANALYSIS {
-                ST_CHANNEL_REASONING
-            } else {
-                ST_CONTENT
-            };
-            ctx.consume_tag(tag);
-            return true;
-        }
-    }
-    if ctx.could_be_partial(&[CALL_TAG, CH_FINAL, CH_ANALYSIS]) {
-        return false;
-    }
-    let ch = ctx.pop_char();
-    if !ch.is_empty() {
-        ctx.push("call_arguments", ch);
-    }
-    true
-}
-
 // ── Main dispatch loop ────────────────────────────────────────────────────────
 
 fn process(ctx: &mut Ctx) {
@@ -515,15 +374,8 @@ fn process(ctx: &mut Ctx) {
             ST_THINK | ST_PLAN | ST_DECISION => handle_think_plan_decision(ctx),
             ST_FC | ST_TOOL_CALL_XML | ST_TOOL_CODE_XML => handle_xml_tool(ctx),
             ST_MD_JSON_BLOCK => handle_md_json_block(ctx),
-            ST_NAKED_JSON => false, // the caller reads the block
-            ST_KIMI_ROUTER => handle_kimi_router(ctx),
-            ST_KIMI_ARGS => handle_kimi_args(ctx),
-            ST_UNICODE_TOOL_ROUTER => handle_unicode_router(ctx),
-            ST_UNICODE_TOOL_PARSING => handle_unicode_parsing(ctx),
-            ST_UNICODE_TOOL_ARGS => handle_unicode_args(ctx),
-            ST_CHANNEL_REASONING => handle_channel_reasoning(ctx),
-            ST_CHANNEL_TOOL_META => handle_channel_tool_meta(ctx),
-            ST_CHANNEL_TOOL_PAYLOAD => handle_channel_tool_payload(ctx),
+            // the caller reads these
+            ST_NAKED_JSON | ST_NATIVE | ST_NATIVE_IN_THINK => false,
             _ => {
                 // Unknown state: flush as content and stop.
                 let s = std::mem::take(&mut ctx.buf);
@@ -686,14 +538,8 @@ fn delta_normalizer_rs(_py: Python<'_>, m: &PyModule) -> PyResult<()> {
     m.add("ST_TOOL_CODE_XML", ST_TOOL_CODE_XML)?;
     m.add("ST_MD_JSON_BLOCK", ST_MD_JSON_BLOCK)?;
     m.add("ST_NAKED_JSON", ST_NAKED_JSON)?;
-    m.add("ST_KIMI_ROUTER", ST_KIMI_ROUTER)?;
-    m.add("ST_KIMI_ARGS", ST_KIMI_ARGS)?;
-    m.add("ST_UNICODE_TOOL_ROUTER", ST_UNICODE_TOOL_ROUTER)?;
-    m.add("ST_UNICODE_TOOL_PARSING", ST_UNICODE_TOOL_PARSING)?;
-    m.add("ST_UNICODE_TOOL_ARGS", ST_UNICODE_TOOL_ARGS)?;
-    m.add("ST_CHANNEL_REASONING", ST_CHANNEL_REASONING)?;
-    m.add("ST_CHANNEL_TOOL_META", ST_CHANNEL_TOOL_META)?;
-    m.add("ST_CHANNEL_TOOL_PAYLOAD", ST_CHANNEL_TOOL_PAYLOAD)?;
+    m.add("ST_NATIVE", ST_NATIVE)?;
+    m.add("ST_NATIVE_IN_THINK", ST_NATIVE_IN_THINK)?;
 
     Ok(())
 }

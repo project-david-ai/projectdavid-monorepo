@@ -6375,6 +6375,41 @@ gaps:
       - test_image_packages.py::test_a_second_copy_and_a_changed_file_are_found
       - test_image_packages.py::test_nothing_else_installs_python_packages_into_an_image
       - test_image_packages.py::test_a_release_gives_an_image_its_version_after_it_has_started
+  - id: GAP-268
+    severity: medium
+    status: closed
+    title: A tool call that a model wrote in the form of its own family was shown to its reader or lost
+    invariants: [INV-RUN-25]
+    observed:
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
+      - apps/core/src/api/entities_api/services/openai_compat_service.py
+    impact: >-
+      Every model family writes a tool call in marks of its own, which its server is meant to read and to
+      send as data. Where a server left them in the reply's text, Core made a call of one of these forms,
+      JSON between the tags that Qwen uses. It knew the marks of Kimi's and GPT-OSS's calls and handed on
+      their arguments without the function's name, and it took what GLM, Qwen's coding models and older
+      DeepSeek models write for a block that it could not read. Those calls were lost without a word to
+      the client. The calls of Llama, Mistral, Gemma, Kimi K3, Nemotron, Apriel, Phi and newer DeepSeek
+      models reached the client and the thread as words, with the marks in them. One worker found a part
+      of DeepSeek's form when the reply was over, after its marks had been shown. Nothing was done in any
+      of these cases, and the run was completed; a coding run asked its model for the call again. On the
+      compatible route a client took the words before a lost call for the whole answer. Two calls of a
+      server that numbers none of them became one, with both names.
+    remediation: >-
+      Read the forms of each family while the reply comes, by the model that was asked, and hand on each
+      call once, whole and in Core's own form. Count a call that nobody can read, and show its marks to nobody.
+    encoded_by: []
+    resolution: >-
+      Closed 2027-01-01: one reader knows the forms of eleven model families and stands behind every
+      worker that reads its model's text and behind the compatible route, over the Rust machine and the
+      Python one alike. What one worker did for DeepSeek's form alone is gone.
+    regression_tests:
+      - test_native_tool_calls.py::test_calls_in_the_form_of_their_model_s_family_are_handed_on_as_core_writes_them
+      - test_native_tool_calls.py::test_what_is_no_call_stays_the_words_that_it_is
+      - test_native_tool_calls.py::test_a_call_that_nobody_can_read_is_counted_and_neither_run_nor_shown
+      - test_native_tool_calls.py::test_a_client_of_the_compatible_route_gets_the_calls_as_data
+      - test_coding_reply_ends.py::test_calls_in_the_form_of_a_model_family_are_run
   - id: GAP-270
     severity: high
     status: closed

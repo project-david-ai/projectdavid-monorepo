@@ -838,7 +838,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   model ends in an error instead and is asked for again (GAP-81). The two ways to read do not agree: a block with
   a brace too many is a call for the workers that take the reader's events, and none for those that read the text
   again. A model on vLLM or Ollama whose server was not told how to read its calls writes them in its own form,
-  which stood in the words and ended the Run too.
+  which stood in the words and ended the Run too. (Core reads these forms since 2027-01-01: 005, T122.)
   `git grep -n 'invalid JSON arguments\|Failed to extract JSON' 7111fe6 -- $C`.
 - **E100** (2026-12-23, found when the check of a coding Run's work ran the 13,129 tests of a large web framework
   in a real session) `localhost` had no address in a session. A session has no resolver, so only `/etc/hosts`

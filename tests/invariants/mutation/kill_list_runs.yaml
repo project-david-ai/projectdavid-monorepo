@@ -998,7 +998,7 @@ mutants:
     invariant: INV-RUN-22
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
-      - find: "    return bool(_NAME_KEY.search(repaired) and _ARGUMENTS_KEY.search(repaired))\n"
+      - find: "    return bool(_NAME_KEY.search(plain) and _ARGUMENTS_KEY.search(plain))\n"
         replace: "    return False\n"
     tests: ["test_run_completion.py::test_a_call_that_was_meant_does_not_pass_for_the_reply[a line break in a string]"]
     rationale: A broken call passes for the reply and its Run is completed on it.
@@ -1034,8 +1034,8 @@ mutants:
     invariant: INV-RUN-22
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
-      - find: "        if opening:\n            for ev in opening.end():\n"
-        replace: "        if False:\n            for ev in opening.end():\n"
+      - find: "        if self._opening:\n            for event in self._opening.end():\n"
+        replace: "        if False:\n            for event in self._opening.end():\n"
     tests: ["test_run_completion.py::test_a_call_that_was_meant_does_not_pass_for_the_reply[never closed]"]
     rationale: What a reply ends in is dropped with the stream.
 

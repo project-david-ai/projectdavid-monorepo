@@ -459,6 +459,8 @@ class LlamaBaseWorker(
                 run_id,
                 # a coding Run's cut-off call is answered, not lost (INV-COD-11)
                 cut_off_calls=bool(getattr(self, "_coding", None)),
+                model=model,
+                functions=getattr(self, "_shown_functions", None),
             ):
                 if stop_event.is_set():
                     break

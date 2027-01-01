@@ -1,0 +1,1134 @@
+# Required mutation kill list, part 31: the calls that models write in forms of their own
+# (INV-RUN-25; apps/core/src/api/entities_api/clients/native_tool_calls.py, delta_normalizer.py and
+# what calls them). Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- which forms are read
+  - id: M-RUN25-01
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "    if forms:\n        return frozenset(forms), True\n"
+        replace: "    if False:\n        return frozenset(forms), True\n"
+    tests:
+      - "test_native_tool_calls.py::test_what_is_no_call_stays_the_words_that_it_is[another family's form]"
+    rationale: "Every model may write every form, so one that speaks of another's markup calls a tool."
+
+  - id: M-RUN25-02
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            may = may & _IN_THOUGHT if self._known else may - may\n"
+        replace: "            pass\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_thought_about_a_form_is_no_call_where_its_makers_read_none_there[Gemma]"
+    rationale: "A model that only thinks of a call has made it."
+
+  - id: M-RUN25-03
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            may = may & _IN_THOUGHT if self._known else may - may\n"
+        replace: "            may = may - may\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_among_the_thoughts_is_made_and_the_thoughts_go_on[Kimi K2]"
+    rationale: "A call that a model makes before its thoughts have ended is a thought, and nothing is done."
+
+  - id: M-RUN25-04
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        if not behind and self._around().shows_a_mark():\n"
+        replace: "        if False:\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_form_that_stands_in_code_is_shown_as_written[GLM]"
+    rationale: "A call that an answer shows in a block of code is carried out."
+
+  - id: M-RUN25-05
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        return name in (self._functions or {})\n"
+        replace: "        return True\n"
+    tests:
+      - "test_native_tool_calls.py::test_what_is_no_call_stays_the_words_that_it_is[an object with another name]"
+      - "test_native_tool_calls.py::test_what_is_no_call_stays_the_words_that_it_is[a link]"
+    rationale: "An object or a link that opens a reply is taken for a call of a function that nobody has."
+
+  - id: M-RUN25-06
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        return isinstance(given, dict) and not declares\n"
+        replace: "        return isinstance(given, dict)\n"
+    tests:
+      - "test_native_tool_calls.py::test_what_is_no_call_stays_the_words_that_it_is[a function's own declaration]"
+    rationale: "An answer that declares a function in JSON calls it."
+
+  - id: M-RUN25-07
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        if None in calls and not marked:\n            yield from self._ends_the_reply()\n"
+        replace: ""
+    tests:
+      - "test_native_tool_calls.py::test_what_is_no_call_stays_the_words_that_it_is[a link]"
+    rationale: "A link whose text looks like a call is lost to its reader."
+
+  - id: M-RUN25-08
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            if first and not mark and not text.ended:\n                raise _NoCall  # words behind a tag: the reply speaks of it\n"
+        replace: ""
+    tests:
+      - "test_native_tool_calls.py::test_what_is_no_call_stays_the_words_that_it_is[the name of a mark]"
+    rationale: "A reply that names DeepSeek's tag loses all that follows."
+
+  - id: M-RUN25-09
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            if first and not mark:\n                raise _NoCall  # words behind a tag: the reply speaks of it\n"
+        replace: ""
+    tests:
+      - "test_native_tool_calls.py::test_what_is_no_call_stays_the_words_that_it_is[the mark of a call of K3's]"
+    rationale: "A reply that names Kimi K3's tag loses all that follows."
+
+  # ---------------------------------------------------------------- how a call is read
+  - id: M-RUN25-10
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        name = re.sub(r\":\\d+$\", \"\", name)\n"
+        replace: ""
+    tests:
+      - "test_native_tool_calls.py::test_calls_in_the_form_of_their_model_s_family_are_handed_on_as_core_writes_them[Kimi K2]"
+    rationale: "Kimi's number of a call stands in the function's name, which no tool has."
+
+  - id: M-RUN25-11
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            if said.get(\"type\", \"string\") != \"string\":\n"
+        replace: "            if False:\n"
+    tests:
+      - "test_native_tool_calls.py::test_calls_in_the_form_of_their_model_s_family_are_handed_on_as_core_writes_them[Kimi K3]"
+    rationale: "Every value of Kimi K3's is a text."
+
+  - id: M-RUN25-12
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        if name and (yield from text.mark(\"[CALL_ID]\")):\n            yield from text.word()\n"
+        replace: ""
+    tests:
+      - "test_native_tool_calls.py::test_calls_in_the_form_of_their_model_s_family_are_handed_on_as_core_writes_them[Mistral, with ids]"
+    rationale: "Mistral's calls with an id of their own are lost."
+
+  - id: M-RUN25-13
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            if written.count(quote) % 2 == 0:\n                break  # outside a text\n"
+        replace: "            break\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_value_may_hold_the_end_of_its_own_form[Gemma]"
+    rationale: "A text that holds Gemma's closing mark ends its call there."
+
+  - id: M-RUN25-14
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "                if (yield from text.stands(opens, closes, \"</fc>\", _THE_END)):\n"
+        replace: "                if True:\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_value_may_hold_the_end_of_its_own_form[DeepSeek V4]"
+    rationale: "A file that holds DeepSeek's closing tag is cut off there."
+
+  - id: M-RUN25-15
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            if mark == \"<parameter=\" or (yield from text.stands(*follow[mark])):\n"
+        replace: "            if True:\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_value_may_hold_the_end_of_its_own_form[Qwen Coder]"
+    rationale: "A file that holds Qwen's closing tag is cut off there."
+
+  - id: M-RUN25-16
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "                    if (yield from text.stands(\"<arg_key>\", \"</tool_call>\")):\n"
+        replace: "                    if True:\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_value_may_hold_the_end_of_its_own_form[GLM]"
+    rationale: "A file that holds GLM's closing tag is cut off there."
+
+  - id: M-RUN25-17
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        value = value.removeprefix(\"\\n\")\n"
+        replace: ""
+    tests:
+      - "test_native_tool_calls.py::test_calls_in_the_form_of_their_model_s_family_are_handed_on_as_core_writes_them[Qwen Coder]"
+    rationale: "Every text of Qwen's begins with a line break that is markup."
+
+  - id: M-RUN25-18
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        if not another and text.whole[text.at : text.at + 1] in (\"<\", \"[\"):\n"
+        replace: "        if False:\n"
+    tests:
+      - "test_native_tool_calls.py::test_deepseek_s_markup_is_read_in_the_ways_that_it_was_seen[a call that is a parameter, in our tags]"
+    rationale: "DeepSeek's markup between Core's own tags is read by nobody: the reply that was seen in the Playground."
+
+  - id: M-RUN25-19
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "_BARS = (\"\\uff5c\", \"|\", \"?\")\n"
+        replace: "_BARS = (\"\\uff5c\",)\n"
+    tests:
+      - "test_native_tool_calls.py::test_deepseek_s_markup_is_read_in_the_ways_that_it_was_seen[its bars lost on the way]"
+    rationale: "DeepSeek's markup with plain bars is shown to a person."
+
+  - id: M-RUN25-20
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        return value if isinstance(value, dict) else arguments\n"
+        replace: "        return arguments\n"
+    tests:
+      - "test_native_tool_calls.py::test_deepseek_s_markup_is_read_in_the_ways_that_it_was_seen[its arguments in one]"
+    rationale: "A call whose arguments came in one parameter is refused for a parameter that its function has not."
+
+  - id: M-RUN25-21
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        written = yield from text.stands(\"{\", opens, closes)\n"
+        replace: "        written = \"\"\n"
+    tests:
+      - "test_native_tool_calls.py::test_deepseek_s_markup_is_read_in_the_ways_that_it_was_seen[its arguments as JSON]"
+    rationale: "A call of DeepSeek's whose arguments are JSON is taken for words."
+
+  - id: M-RUN25-22
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        return _as_declared(text, declared[key])\n"
+        replace: "        return text\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_value_has_the_type_that_its_function_declares"
+    rationale: "Every value that was written between tags is a text, and a number is refused."
+
+  - id: M-RUN25-23
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "    if \"string\" in types:\n        return text\n"
+        replace: ""
+    tests:
+      - "test_native_tool_calls.py::test_a_value_has_the_type_that_its_function_declares"
+    rationale: "A text that reads as a number or as true is one."
+
+  - id: M-RUN25-24
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "    if isinstance(value, float) and value.is_integer() and \"number\" not in types:\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_value_has_the_type_that_its_function_declares"
+    rationale: "5.0 is refused where a whole number is due."
+
+  - id: M-RUN25-25
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "    return value if any(_is_of(value, kind) for kind in types) else text\n"
+        replace: "    return value\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_value_has_the_type_that_its_function_declares"
+    rationale: "A value of another type goes to the tool in the place of what the model wrote."
+
+  - id: M-RUN25-26
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "    if \"null\" in types and bare in (\"null\", \"None\"):\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_value_has_the_type_that_its_function_declares"
+    rationale: "Nothing is the text null."
+
+  - id: M-RUN25-27
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            return ast.literal_eval(text)\n"
+        replace: "            raise ValueError(text)\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_value_has_the_type_that_its_function_declares"
+    rationale: "A list in single quotes, as Qwen writes some, is a text."
+
+  - id: M-RUN25-28
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        words = {\"true\": True, \"false\": False, \"none\": None}\n"
+        replace: "        words: dict = {}\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_value_has_the_type_that_its_function_declares"
+    rationale: "True, as Python writes it, is a text."
+
+  - id: M-RUN25-29
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        if not re.search(r\"<\\|channel\\|>\\s*analysis\", heading):\n"
+        replace: "        if True:\n"
+    tests:
+      - "test_native_tool_calls.py::test_the_thoughts_and_the_words_of_gpt_oss_s_channels_are_told_apart"
+    rationale: "A person is shown what GPT-OSS thinks."
+
+  - id: M-RUN25-30
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "    return block.replace(\"<\", \"\\\\u003c\")\n"
+        replace: "    return block\n"
+    tests:
+      - "test_native_tool_calls.py::test_calls_in_the_form_of_their_model_s_family_are_handed_on_as_core_writes_them[Kimi K2]"
+    rationale: "A value that holds Core's closing tag ends its own call, and the rest is run or shown."
+
+  # ---------------------------------------------------------------- what is not whole, or no call
+  - id: M-RUN25-31
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            if closed or text.short:\n"
+        replace: "            if closed:\n"
+    tests:
+      - "test_native_tool_calls.py::test_whole_arguments_are_a_call_where_the_mark_behind_them_is_missing[GPT-OSS]"
+    rationale: "A call whose server leaves out the mark that ended the reply is lost."
+
+  - id: M-RUN25-32
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "                if text.short and (behind or (begun and self._known)):\n"
+        replace: "                if text.short and behind:\n"
+    tests:
+      - "test_native_tool_calls.py::test_nothing_of_a_call_leaves_before_it_is_whole[Qwen Coder]"
+    rationale: "A person is shown the markup of a call that breaks off in its name."
+
+  - id: M-RUN25-33
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "                if text.short and (behind or (begun and self._known)):\n"
+        replace: "                if text.short and begun and self._known:\n"
+    tests:
+      - "test_native_tool_calls.py::test_nothing_of_a_call_leaves_before_it_is_whole[GPT-OSS]"
+    rationale: "A person is shown the beginning of a mark behind a call."
+
+  - id: M-RUN25-34
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "                    if begun:\n                        self._lost()\n"
+        replace: ""
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_breaks_off_in_its_name_is_counted_and_not_shown"
+    rationale: "A call that breaks off in its name is lost without a word."
+
+  - id: M-RUN25-35
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "                text.at = text.at if more else at\n"
+        replace: "                text.at = at\n"
+    tests:
+      - "test_native_tool_calls.py::test_nothing_of_a_call_leaves_before_it_is_whole[Llama 3]"
+    rationale: "A person is shown the sign between two calls."
+
+  - id: M-RUN25-36
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "                if not written and '\"properties\"' not in text.whole[begins:]:\n"
+        replace: "                if False:\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_form_without_a_mark_is_read_only_where_a_reply_opens_with_it[Llama 3]"
+    rationale: "A call that opens a reply and breaks off passes for the reply."
+
+  - id: M-RUN25-37
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        self._add(\"unread_call\", \"\")\n"
+        replace: "        pass\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_nobody_can_read_is_counted_and_neither_run_nor_shown[no object]"
+      - "test_native_tool_calls.py::test_a_call_that_breaks_off_is_counted_and_neither_run_nor_shown[Mistral]"
+    rationale: "A call that nobody can read is dropped without a word."
+
+  - id: M-RUN25-38
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        if len(read) != len(pairs):\n"
+        replace: "        if False:\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_nobody_can_read_is_counted_and_neither_run_nor_shown[a key twice in JSON]"
+    rationale: "Of two values for one key the last is taken, which nobody meant."
+
+  - id: M-RUN25-39
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        raise ValueError(f\"{word} is no number of JSON\")\n"
+        replace: "        return 0\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_nobody_can_read_is_counted_and_neither_run_nor_shown[a number that is none]"
+    rationale: "A value that is no number is made one."
+
+  - id: M-RUN25-40
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "    if not isinstance(name, str) or not _NAME.fullmatch(name):\n"
+        replace: "    if not isinstance(name, str):\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_nobody_can_read_is_counted_and_neither_run_nor_shown[a name that no function has]"
+    rationale: "Anything between the quotation marks is a function's name."
+
+  - id: M-RUN25-41
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "    if not isinstance(arguments, dict):\n        raise ValueError(\"the arguments are no object\")\n"
+        replace: ""
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_nobody_can_read_is_counted_and_neither_run_nor_shown[no object]"
+    rationale: "A list is handed to a tool as its arguments."
+
+  - id: M-RUN25-42
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "                text.at, arguments = at, None  # the call was never closed\n"
+        replace: "                text.at = at\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_nobody_can_read_is_counted_and_neither_run_nor_shown[closed by the wrong tag]"
+    rationale: "A call of DeepSeek's that was never closed is run with what came of it."
+
+  - id: M-RUN25-43
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "                and written != \"{\"\n                and key not in arguments\n"
+        replace: "                and written != \"{\"\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_nobody_can_read_is_counted_and_neither_run_nor_shown[a key twice]"
+    rationale: "Of two values for one parameter of DeepSeek's the last is taken."
+
+  - id: M-RUN25-44
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            try:\n                value = _read_json(value)\n            except (ValueError, RecursionError):\n                return None\n        elif not literal:\n"
+        replace: "            try:\n                value = _read_json(value)\n            except (ValueError, RecursionError):\n                pass\n        elif not literal:\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_nobody_can_read_is_counted_and_neither_run_nor_shown[no JSON where it says so]"
+    rationale: "A value that is not what its tag says it is goes to the tool."
+
+  - id: M-RUN25-45
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "                yield from self._dsml_to_the_end(closes, kind)\n"
+        replace: "                pass\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_nobody_can_read_is_counted_and_neither_run_nor_shown[another call in it]"
+    rationale: "A call that stands inside a broken one is run."
+
+  - id: M-RUN25-46
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            if arguments is not None and key and key not in arguments:\n"
+        replace: "            if arguments is not None and key:\n"
+        count: 2
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_nobody_can_read_is_counted_and_neither_run_nor_shown[a parameter twice in tags]"
+    rationale: "Of two values for one parameter of Qwen's or GLM's the last is taken."
+
+  - id: M-RUN25-47
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            if value is None:\n                mark = \"\"\n                break\n"
+        replace: "            if value is None:\n                break\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_nobody_can_read_is_counted_and_neither_run_nor_shown[a value without its key]"
+    rationale: "A call of GLM's with a value that nobody can place is run without it."
+
+  - id: M-RUN25-48
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            yield from text.until(\"<|eom_id|>\", \"<|eot_id|>\")\n            return self._lost()\n"
+        replace: "            raise _NoCall\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_nobody_can_read_is_counted_and_neither_run_nor_shown[a tool of Llama's own]"
+    rationale: "A person is shown a call of a tool that only Llama's makers have."
+
+  - id: M-RUN25-49
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "                self._add(\"call_arguments\", \"\")\n"
+        replace: "                pass\n"
+    tests:
+      - "test_native_tool_calls.py::test_an_engine_hears_of_a_call_while_it_still_comes"
+    rationale: "A Run that is stopped goes on until a long argument is whole."
+
+  # ---------------------------------------------------------------- one call, once
+  - id: M-RUN25-50
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        if not name or (not strict and begun.came_in_text(name, args)):\n"
+        replace: "        if not name:\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_came_as_data_and_stands_in_the_text_is_made_once[stop]"
+    rationale: "A call that came as data and stands in the text is made twice."
+
+  - id: M-RUN25-51
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        self._in_text[call] -= known\n"
+        replace: ""
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_came_as_data_and_stands_in_the_text_is_made_once[tool_calls]"
+    rationale: "A call in the text swallows every one like it that came as data."
+
+  - id: M-RUN25-52
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            own = known != call_id if known and call_id else index is None\n"
+        replace: "            own = False\n"
+    tests:
+      - "test_native_tool_calls.py::test_calls_as_data_are_told_apart_where_their_server_does_not_number_them[all the same]"
+      - "test_native_tool_calls.py::test_calls_as_data_are_told_apart_where_their_server_does_not_number_them[without]"
+    rationale: "Two calls of a server that numbers none are one, with both names."
+
+  - id: M-RUN25-53
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            block = call_text(name, args)\n            if block:\n"
+        replace: "            block = call_text(name, args)\n            if False:\n"
+    tests:
+      - "test_native_tool_calls.py::test_calls_as_data_are_told_apart_where_their_server_does_not_number_them[without]"
+    rationale: "A call that came as data is not in the turn's text, from which some workers run their calls."
+
+  - id: M-RUN25-54
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            **({\"unread\": text.unread} if text.unread else {}),\n"
+        replace: ""
+    tests:
+      - "test_native_tool_calls.py::test_a_client_of_the_compatible_route_is_told_of_a_call_that_nobody_can_read"
+    rationale: "Nobody is told that a reply's text held a call that was left out."
+
+  - id: M-RUN25-55
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                self._begun.add(**event[\"content\"], in_text=True)\n"
+        replace: "                self._begun.add(**event[\"content\"])\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_came_as_data_and_stands_in_the_text_is_made_once[stop]"
+    rationale: "Which calls stood in the text is forgotten, so that one which came as data too is made twice."
+
+  - id: M-RUN25-56
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        for event in text.end():\n            yield event\n"
+        replace: ""
+    tests:
+      - "test_native_tool_calls.py::test_a_call_that_breaks_off_is_counted_and_neither_run_nor_shown[Kimi K2]"
+    rationale: "What still waited when the reply ended is dropped without a word."
+
+  # ---------------------------------------------------------------- who reads
+  - id: M-RUN25-57
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py
+    edits:
+      - find: "functions=getattr(self, \"_shown_functions\", None),"
+        replace: "functions=None,"
+    tests:
+      - "test_coding_reply_ends.py::test_a_value_written_without_its_type_reaches_the_tool_as_its_function_declares_it[qwen]"
+    rationale: "The reader of Kimi's, GPT-OSS's, Qwen's and DeepSeek's workers is not told which functions its model was shown, so a number between tags is a text and the call is refused."
+
+  - id: M-RUN25-58
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py
+    edits:
+      - find: "                    model=getattr(self, \"_inference_model\", None),\n                    functions=getattr(self, \"_shown_functions\", None),\n"
+        replace: "                    model=None,\n                    functions=getattr(self, \"_shown_functions\", None),\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_person_is_shown_what_a_model_writes_of_another_family_s_form[kimi]"
+    rationale: "The reader of Kimi's, GPT-OSS's, Qwen's and DeepSeek's workers is not told which model it reads, so words about another family's markup call a tool."
+
+  - id: M-RUN25-59
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "functions=getattr(self, \"_shown_functions\", None),"
+        replace: "functions=None,"
+    tests:
+      - "test_coding_reply_ends.py::test_a_value_written_without_its_type_reaches_the_tool_as_its_function_declares_it[default]"
+    rationale: "The default worker's reader is not told which functions its model was shown, so a number between tags is a text and the call is refused."
+
+  - id: M-RUN25-60
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "                model=model,\n                functions=getattr(self, \"_shown_functions\", None),\n"
+        replace: "                model=None,\n                functions=getattr(self, \"_shown_functions\", None),\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_person_is_shown_what_a_model_writes_of_another_family_s_form[default]"
+    rationale: "The default worker's reader is not told which model it reads, so words about another family's markup call a tool."
+
+  - id: M-RUN25-61
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
+    edits:
+      - find: "functions=getattr(self, \"_shown_functions\", None),"
+        replace: "functions=None,"
+    tests:
+      - "test_coding_reply_ends.py::test_a_value_written_without_its_type_reaches_the_tool_as_its_function_declares_it[hermes]"
+    rationale: "The reader of the Hermes worker is not told which functions its model was shown, so a number between tags is a text and the call is refused."
+
+  - id: M-RUN25-62
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
+    edits:
+      - find: "                model=model,\n                functions=getattr(self, \"_shown_functions\", None),\n"
+        replace: "                model=None,\n                functions=getattr(self, \"_shown_functions\", None),\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_person_is_shown_what_a_model_writes_of_another_family_s_form[hermes]"
+    rationale: "The reader of the Hermes worker is not told which model it reads, so words about another family's markup call a tool."
+
+  - id: M-RUN25-63
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
+    edits:
+      - find: "functions=getattr(self, \"_shown_functions\", None),"
+        replace: "functions=None,"
+    tests:
+      - "test_coding_reply_ends.py::test_a_value_written_without_its_type_reaches_the_tool_as_its_function_declares_it[nvidia]"
+    rationale: "The reader of NVIDIA's worker is not told which functions its model was shown, so a number between tags is a text and the call is refused."
+
+  - id: M-RUN25-64
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
+    edits:
+      - find: "                model=model,\n                functions=getattr(self, \"_shown_functions\", None),\n"
+        replace: "                model=None,\n                functions=getattr(self, \"_shown_functions\", None),\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_person_is_shown_what_a_model_writes_of_another_family_s_form[nvidia]"
+    rationale: "The reader of NVIDIA's worker is not told which model it reads, so words about another family's markup call a tool."
+
+  - id: M-RUN25-65
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "functions=getattr(self, \"_shown_functions\", None),"
+        replace: "functions=None,"
+    tests:
+      - "test_coding_reply_ends.py::test_a_value_written_without_its_type_reaches_the_tool_as_its_function_declares_it[vllm]"
+    rationale: "The reader of vLLM's worker is not told which functions its model was shown, so a number between tags is a text and the call is refused."
+
+  - id: M-RUN25-66
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "                model=model,\n                functions=getattr(self, \"_shown_functions\", None),\n"
+        replace: "                model=None,\n                functions=getattr(self, \"_shown_functions\", None),\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_person_is_shown_what_a_model_writes_of_another_family_s_form[vllm]"
+    rationale: "The reader of vLLM's worker is not told which model it reads, so words about another family's markup call a tool."
+
+  - id: M-RUN25-67
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
+    edits:
+      - find: "functions=getattr(self, \"_shown_functions\", None),"
+        replace: "functions=None,"
+    tests:
+      - "test_coding_reply_ends.py::test_a_value_written_without_its_type_reaches_the_tool_as_its_function_declares_it[llama]"
+    rationale: "The reader of Llama's worker is not told which functions its model was shown, so a number between tags is a text and the call is refused."
+
+  - id: M-RUN25-68
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
+    edits:
+      - find: "                model=model,\n                functions=getattr(self, \"_shown_functions\", None),\n"
+        replace: "                model=None,\n                functions=getattr(self, \"_shown_functions\", None),\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_person_is_shown_what_a_model_writes_of_another_family_s_form[llama]"
+    rationale: "The reader of Llama's worker is not told which model it reads, so words about another family's markup call a tool."
+
+  - id: M-RUN25-69
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
+    edits:
+      - find: "functions=getattr(self, \"_shown_functions\", None),"
+        replace: "functions=None,"
+    tests:
+      - "test_coding_reply_ends.py::test_a_value_written_without_its_type_reaches_the_tool_as_its_function_declares_it[ollama]"
+    rationale: "The reader of Ollama's worker is not told which functions its model was shown, so a number between tags is a text and the call is refused."
+
+  - id: M-RUN25-70
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
+    edits:
+      - find: "                model=model,\n                functions=getattr(self, \"_shown_functions\", None),\n"
+        replace: "                model=None,\n                functions=getattr(self, \"_shown_functions\", None),\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_person_is_shown_what_a_model_writes_of_another_family_s_form[ollama]"
+    rationale: "The reader of Ollama's worker is not told which model it reads, so words about another family's markup call a tool."
+
+  - id: M-RUN25-71
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py
+    edits:
+      - find: "                model=model,\n                functions=getattr(self, \"_shown_functions\", None),\n"
+        replace: "                model=None,\n                functions=getattr(self, \"_shown_functions\", None),\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_person_is_shown_what_a_model_writes_of_another_family_s_form[servicenow]"
+    rationale: "The reader of ServiceNow's worker is not told which model it reads, so words about another family's markup call a tool."
+
+  - id: M-RUN25-72
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py
+    edits:
+      - find: "        self._shown_functions = shown_functions(system_msg.get(\"content\"))\n"
+        replace: "        self._shown_functions = {}\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_value_written_without_its_type_reaches_the_tool_as_its_function_declares_it[qwen]"
+    rationale: "A worker keeps nothing of the functions that it showed to its model."
+
+  - id: M-RUN25-73
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/services/tool_arguments.py
+    edits:
+      - find: "    _, found, listed = str(system_message or \"\").rpartition(\"tools:\\n\")\n"
+        replace: "    _, found, listed = str(system_message or \"\").rpartition(\"tools: \")\n"
+    tests:
+      - "test_native_tool_calls.py::test_the_functions_that_a_model_was_shown_are_those_of_its_instructions"
+    rationale: "The list of the functions is not found in the instructions that hold it."
+
+  - id: M-RUN25-74
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            if ccontent and current_block != \"fc\":\n"
+        replace: "            if current_block != \"fc\":\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_worker_s_text_holds_each_call_once_and_no_empty_one"
+    rationale: "The text of a turn holds an empty call in the place of one that broke off."
+
+  - id: M-RUN25-75
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    edits:
+      - find: "            if ccontent and state.current_block != \"fc\":\n"
+        replace: "            if state.current_block != \"fc\":\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_person_s_reply_ends_with_the_words_before_a_call_that_breaks_off[deepseek-DeepSeek, newer]"
+    rationale: "A thread of a worker that keeps the text holds an empty call in the place of one that broke off."
+
+  - id: M-RUN25-76
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "            async for event in local_reply(raw, request_id, entry.id, tools):\n"
+        replace: "            async for event in local_reply(raw, request_id, None, tools):\n"
+    tests:
+      - "test_openai_compat.py::test_a_local_models_call_in_its_own_form_is_returned_to_the_caller_as_data"
+    rationale: "The compatible route does not say which model it asks, so words about another family's markup are a call."
+
+  - id: M-RUN25-77
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "            async for event in local_reply(raw, request_id, entry.id, tools):\n"
+        replace: "            async for event in local_reply(raw, request_id, entry.id):\n"
+    tests:
+      - "test_openai_compat.py::test_a_local_models_call_in_its_own_form_is_returned_to_the_caller_as_data"
+    rationale: "A caller of the compatible route gets a number as a text."
+
+  - id: M-RUN25-78
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "    if unread > (0 if structured else len(blocks)):\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_client_of_the_compatible_route_is_told_of_a_call_that_nobody_can_read"
+    rationale: "A caller of the compatible route takes the words before a lost call for the whole answer."
+
+  - id: M-RUN25-79
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/services/openai_compat_service.py
+    edits:
+      - find: "            if text and not in_block:\n"
+        replace: "            if not in_block:\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_client_of_the_compatible_route_hears_nothing_of_an_empty_slot"
+    rationale: "An empty slot beside the words is a call that the route cannot read, and the client gets an error for its answer."
+
+  - id: M-RUN25-80
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        return self._words and not self._goes_on and at - around >= 4\n"
+        replace: "        return False\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_form_in_a_block_of_code_without_a_fence_is_shown_as_written[Qwen Coder-indented]"
+      - "test_native_tool_calls.py::test_a_form_in_a_block_of_code_without_a_fence_is_shown_as_written[Qwen Coder-indented in an item of a list]"
+    rationale: "An agent runs the example of a call that it shows a person in an indented block."
+
+  - id: M-RUN25-81
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        around = max((column for column in self._items if column <= at), default=0)\n"
+        replace: "        around = 0\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_behind_code_or_in_a_list_is_made[the item of an item]"
+    rationale: "A call that a model writes under a step of its list is shown and not made."
+
+  - id: M-RUN25-82
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        return self._words and not self._goes_on and at - around >= 4\n"
+        replace: "        return not self._goes_on and at - around >= 4\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_behind_code_or_in_a_list_is_made[white space alone]"
+    rationale: "A reply that is nothing but a call is shown as code for the white space before it."
+
+  - id: M-RUN25-83
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        if self._open == self._PRE_ENDS or not self._open and self._PRE.match(text):\n"
+        replace: "        if self._open == self._PRE_ENDS:\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_form_in_a_block_of_code_without_a_fence_is_shown_as_written[Qwen Coder-behind a mark for such a block]"
+    rationale: "An agent runs the example of a call that it shows a person between the tags of a block."
+
+  - id: M-RUN25-84
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            return \"\" if self._pre_ended else self._PRE_ENDS\n"
+        replace: "            return self._PRE_ENDS\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_behind_code_or_in_a_list_is_made[another sort of block]"
+      - "test_native_tool_calls.py::test_a_call_behind_code_or_in_a_list_is_made[one that ends in its line]"
+    rationale: "No call is made any more behind a block of code that stood between tags."
+
+  - id: M-RUN25-85
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        line = self._line[self._QUOTES.match(self._line).end() :].expandtabs(4)\n"
+        replace: "        line = self._line.expandtabs(4)\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_form_in_a_block_of_code_without_a_fence_is_shown_as_written[Kimi K2-indented in a quote]"
+    rationale: "An agent runs the example of a call that stands in a quote."
+
+  - id: M-RUN25-86
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        line = self._line[self._QUOTES.match(self._line).end() :].expandtabs(4)\n"
+        replace: "        line = self._line[self._QUOTES.match(self._line).end() :]\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_form_in_a_block_of_code_without_a_fence_is_shown_as_written[Qwen Coder-indented with tabs, behind a heading]"
+    rationale: "An agent runs the example of a call that it indents with tabs."
+
+  - id: M-RUN25-87
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        if len(self._line) < self._BEGINNING:\n            self._line += piece[: self._BEGINNING]\n"
+        replace: "        self._line += piece\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_reply_that_repeats_itself_or_has_no_lines_is_read_in_its_time"
+    rationale: "A reply of one long line holds up every other Run of its process for a quarter of a minute."
+
+  - id: M-RUN25-88
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        another = yield from text.mark(\"<fc>\")\n"
+        replace: "        another = \"\"\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_reply_that_repeats_itself_or_has_no_lines_is_read_in_its_time"
+    rationale: "A model that writes the same mark for ever ends its Run in an error of the reader."
+
+  - id: M-RUN25-89
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "                begun = begun and not _NAMED.search(begun)\n"
+        replace: ""
+    tests:
+      - "test_native_tool_calls.py::test_what_is_no_call_stays_the_words_that_it_is[a word at the end]"
+      - "test_native_tool_calls.py::test_what_is_no_call_stays_the_words_that_it_is[a tag at the end]"
+    rationale: "A reply loses the mark that it names in its last sentence, and a coding Run is told of a call that nobody made."
+
+  - id: M-RUN25-90
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            if _NAME.match(heading) and text.ended:\n"
+        replace: "            if heading and text.ended:\n"
+    tests:
+      - "test_native_tool_calls.py::test_what_is_no_call_stays_the_words_that_it_is[one at the end]"
+    rationale: "A reply of Kimi's loses the mark that it names in its last sentence."
+
+  - id: M-RUN25-91
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            if _NAME.match(name) and text.ended:\n"
+        replace: "            if name and text.ended:\n"
+    tests:
+      - "test_native_tool_calls.py::test_what_is_no_call_stays_the_words_that_it_is[DeepSeek's at the end]"
+    rationale: "A reply of DeepSeek's loses the mark that it names in its last sentence."
+
+  - id: M-RUN25-92
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "            if finish_reason == \"tool_calls\" and hands_on:\n"
+        replace: "            if finish_reason == \"tool_calls\" and not native_only:\n"
+      - find: "                    for event in cls._from_data(data, run_id, begun, strict=True):\n"
+        replace: "                    for event in cls._from_data(\n                        data, run_id, begun, strict=strict_native_tool_calls\n                    ):\n"
+    tests:
+      - "test_native_tool_calls.py::test_so_it_is_where_the_mark_that_ends_its_text_is_missing[DeepSeek V3-tool_calls]"
+      - "test_native_tool_calls.py::test_so_it_is_where_the_mark_that_ends_its_text_is_missing[Kimi K2-tool_calls]"
+    rationale: "A command that came as data, and whose text lacks its end, is run twice."
+
+  - id: M-RUN25-93
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        self._pre_ended = self._pre_ended or self._PRE_ENDS in last\n"
+        replace: "        self._pre_ended = self._pre_ended or self._PRE_ENDS in piece.lower()\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_behind_code_or_in_a_list_is_made[another sort of block]"
+    rationale: "Where the end of a block comes in two pieces, no call is made behind it."
+
+  - id: M-RUN25-94
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "                self._items = around + items\n"
+        replace: "                self._items = self._items + items\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_form_in_a_block_of_code_without_a_fence_is_shown_as_written[Qwen Coder-indented, behind a list]"
+    rationale: "An example in an indented block is run where a list stood before it."
+
+  - id: M-RUN25-95
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        return self._words and not self._goes_on and at - around >= 4\n"
+        replace: "        return self._words and at - around >= 4\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_behind_code_or_in_a_list_is_made[an indented line behind words]"
+    rationale: "A call that a model indents under its words, as the next line of them, is shown and not made."
+
+  - id: M-RUN25-96
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            if items or text and not self._goes_on:"
+        replace: "            if items or text:"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_behind_code_or_in_a_list_is_made[a line of an item whose words went on]"
+    rationale: "A call in an item of a list is shown and not made, where a line of the item was not indented."
+
+  - id: M-RUN25-97
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: " and not self._ENDS.match(text)\n"
+        replace: "\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_form_in_a_block_of_code_without_a_fence_is_shown_as_written[Qwen Coder-indented with tabs, behind a heading]"
+      - "test_native_tool_calls.py::test_a_form_in_a_block_of_code_without_a_fence_is_shown_as_written[Qwen Coder-indented, behind a rule]"
+    rationale: "An agent runs the example of a call that stands right under a heading."
+
+  - id: M-RUN25-98
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            self._goes_on = bool(text) and not self._open and"
+        replace: "            self._goes_on = bool(text) and"
+    tests:
+      - "test_native_tool_calls.py::test_a_form_in_a_block_of_code_without_a_fence_is_shown_as_written[Qwen Coder-indented, behind a block with a fence]"
+    rationale: "An agent runs the example of a call that stands right under another block of code."
+
+  - id: M-RUN25-99
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        elif not self._indented(begins):\n"
+        replace: "        else:\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_form_in_a_block_of_code_without_a_fence_is_shown_as_written[Qwen Coder-indented, behind a line of code]"
+      - "test_native_tool_calls.py::test_a_call_behind_code_or_in_a_list_is_made[a fence in an indented block]"
+    rationale: "An agent runs an example for the line of code before it, and makes no call any more behind the example of a fence."
+
+  - id: M-RUN25-100
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        self._shown = self._indented(begins) and (self._shown or not text)\n"
+        replace: "        self._shown = self._indented(begins) and not text\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_form_in_a_block_of_code_without_a_fence_is_shown_as_written[Gemma-indented]"
+      - "test_native_tool_calls.py::test_a_form_in_a_block_of_code_without_a_fence_is_shown_as_written[Kimi K3-indented]"
+    rationale: "An agent runs the second call of an example, because it begins in the middle of a line."
+
+  - id: M-RUN25-101
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        self._shown = self._indented(begins) and (self._shown or not text)\n"
+        replace: "        self._shown = self._indented(begins)\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_behind_code_or_in_a_list_is_made[the last line of an indented block]"
+      - "test_native_tool_calls.py::test_a_call_behind_code_or_in_a_list_is_made[an indented item of a list]"
+    rationale: "A call is shown and not made where a model writes it at the end of the last line of its example."
+
+  - id: M-RUN25-102
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            self._shown = self._shown and not (items or text)\n"
+        replace: ""
+    tests:
+      - "test_native_tool_calls.py::test_a_call_behind_code_or_in_a_list_is_made[that of one behind an example]"
+    rationale: "Behind one example of a call no call is made any more at the end of an indented line."
+
+  - id: M-RUN25-103
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            return \"\" if closes and at < self._from + 4 else self._open\n"
+        replace: "            return \"\" if closes else self._open\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_form_in_a_block_of_code_without_a_fence_is_shown_as_written[Qwen Coder-in a fence that holds another, indented]"
+    rationale: "An agent runs the example of a call that stands in a block of code behind another fence."
+
+  - id: M-RUN25-104
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "            self._open, self._from = self._behind(at, text), at\n"
+        replace: "            self._open, self._from = self._behind(at, text), 0\n"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_behind_code_or_in_a_list_is_made[a block that is an item of an item]"
+    rationale: "No call is made any more behind a block of code in an item of an item."
+
+  - id: M-RUN25-105
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "re.compile(r\"<pre(\\s[^>]*)?(>(?! \\S)|$)\", re.I)"
+        replace: "re.compile(r\"<pre[\\s>]\", re.I)"
+    tests:
+      - "test_native_tool_calls.py::test_a_call_behind_code_or_in_a_list_is_made[the name of such a block]"
+    rationale: "No call is made any more behind a line that begins with the name of a tag."
+
+  - id: M-RUN25-106
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "re.compile(r\"<pre(\\s[^>]*)?(>(?! \\S)|$)\", re.I)"
+        replace: "re.compile(r\"<pre>?$\", re.I)"
+    tests:
+      - "test_native_tool_calls.py::test_a_form_in_a_block_of_code_without_a_fence_is_shown_as_written[Qwen Coder-behind such a mark with words of its own]"
+    rationale: "An agent runs the example of a call in a block whose tag says more than its name."
+
+  - id: M-RUN25-107
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "                self._begun.add(**event[\"content\"], in_text=True)\n                self._native.met_a_call()\n"
+        replace: "                self._begun.add(**event[\"content\"], in_text=True)\n"
+    tests:
+      - test_native_tool_calls.py::test_each_call_of_several_in_indented_lines_is_made[Qwen-one below the other]
+      - test_native_tool_calls.py::test_each_call_of_several_in_indented_lines_is_made[Qwen-words between them]
+    rationale: "Of two calls in indented lines the first is made and the second is shown as text."
+
+  - id: M-RUN25-108
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/delta_normalizer.py
+    edits:
+      - find: "        self._begun.add()\n        self._native.met_a_call()\n"
+        replace: "        self._begun.add()\n"
+    tests:
+      - test_native_tool_calls.py::test_each_call_of_several_in_indented_lines_is_made[Qwen-behind one that nobody can read]
+    rationale: "Behind a call that nobody can read, the next one in an indented line is shown as text."
+
+  - id: M-RUN25-109
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        self._go_on(\"call\")\n"
+        replace: ""
+    tests:
+      - test_native_tool_calls.py::test_each_call_of_several_in_indented_lines_is_made[Qwen-words between them]
+    rationale: "Words below a call are taken for a block of code, and the next call for its example."
+
+  - id: M-RUN25-110
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        if self._called:\n            return False\n"
+        replace: ""
+    tests:
+      - test_native_tool_calls.py::test_each_call_of_several_in_indented_lines_is_made[Qwen-an empty line between them]
+    rationale: "An empty line between two calls makes the second an example."
+
+  - id: M-RUN25-111
+    invariant: INV-RUN-25
+    file: apps/core/src/api/entities_api/clients/native_tool_calls.py
+    edits:
+      - find: "        self._called = self._called and not text.strip()\n"
+        replace: ""
+    tests:
+      - test_native_tool_calls.py::test_each_call_of_several_in_indented_lines_is_made[Qwen-one below the other]
+    rationale: "Behind a call every later example in a block of code is run."

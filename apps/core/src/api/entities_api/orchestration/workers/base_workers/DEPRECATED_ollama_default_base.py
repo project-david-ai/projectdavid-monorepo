@@ -322,6 +322,8 @@ class OllamaDefaultBaseWorker(
                     think=kwargs.get("think", False),
                 ),
                 run_id,
+                model=model,
+                functions=getattr(self, "_shown_functions", None),
             ):
                 if stop_event.is_set():
                     break

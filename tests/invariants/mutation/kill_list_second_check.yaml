@@ -9,8 +9,8 @@ mutants:
     invariant: INV-COD-39
     file: apps/core/src/api/entities_api/clients/delta_normalizer.py
     edits:
-      - find: "            words.append(seg)\n            if native_only:\n                yield {\"type\": \"content\", \"content\": seg, \"run_id\": run_id}\n                continue\n"
-        replace: "            if native_only:\n                yield {\"type\": \"content\", \"content\": seg, \"run_id\": run_id}\n                continue\n            words.append(seg)\n"
+      - find: "                words.append(seg)\n                if native_only:\n"
+        replace: "                if native_only:\n"
     tests: [test_coding_reply_ends.py::test_a_managed_model_that_writes_its_call_into_its_words_is_asked_once_more]
     rationale: "A managed model's words are not searched for a call, so a task whose model wrote its command down ends as completed with nothing done."
   - id: M-COD39-64
@@ -63,7 +63,7 @@ mutants:
     edits:
       - find: '            return rest if rest.startswith("/") else f"/{rest}"'
         replace: '            return rest if rest.startswith("/") else "/"'
-    tests: ["test_coding_egress.py::test_the_host_is_sent_the_target_that_the_rules_read[https://pypi.org?a=/simple/-/?a=/simple/]"]
+    tests: ["test_coding_egress.py::test_the_host_is_sent_the_target_that_the_rules_read[https://github.com?a=/simple/-/?a=/simple/]"]
     rationale: "A host is asked for another address than the one that its client named."
 
   # ---------------------------------------------------------------- INV-RUN-11: what a server says of its refusal

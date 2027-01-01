@@ -568,7 +568,8 @@ class OrchestratorCore(
             accumulated += ccontent
 
         elif ctype == "call_arguments":
-            if current_block != "fc":
+            # An empty piece says only that more of a call is on its way.
+            if ccontent and current_block != "fc":
                 if current_block:
                     accumulated += f"</{current_block}>"
                 accumulated += "<fc>"
@@ -639,7 +640,7 @@ class OrchestratorCore(
             state.accumulated += ccontent
 
         elif ctype == "call_arguments":
-            if state.current_block != "fc":
+            if ccontent and state.current_block != "fc":
                 if state.current_block == "think":
                     state.accumulated += "</think>"
                 elif state.current_block == "plan":

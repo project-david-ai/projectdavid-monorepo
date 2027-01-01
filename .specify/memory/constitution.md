@@ -9,12 +9,13 @@ Sync Impact Report (8.7.0)
   beside it).
 - Section modified: Development workflow and repository boundaries (an image contains this repository's packages at the
   versions of the release that it belongs to, and gets its version only once it was started).
-- Invariants: INV-COD-60 and INV-ARC-16 are new; INV-COD-16 is restated.
+- Invariants: INV-COD-60, INV-ARC-16 and INV-RUN-25 are new; INV-COD-16, INV-RUN-22 and INV-COD-39 are restated. That a
+  call in the form of its model's own family is one (GAP-268) follows from principle XI as it stands.
 - Sections unchanged: the other principles; Domain model and invariant catalogue; Governance.
 - Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
   this file).
-- Dependent documents: the spec, plan, data model, research and tasks of 016, the spec, plan, data model, tasks and gap
-  report of 001, and `ARCHITECTURE.md`, `RELEASING.md` and `MIGRATION.md`.
+- Dependent documents: the spec, plan, data model, research and tasks of 016, the spec, plan and tasks of 005, the spec,
+  plan, data model, tasks and gap report of 001, and `ARCHITECTURE.md`, `RELEASING.md` and `MIGRATION.md`.
 -->
 
 <!--
@@ -1173,7 +1174,7 @@ gates that make that safe must be independent of both and must not depend on whi
 running. Where a rule needs a new check it extends the existing gate; it does not add a second
 authorisation system.
 Invariants: INV-AUT-01 to 25, INV-TRN-05, INV-COD-01, INV-COD-09, INV-COD-25, INV-COD-27, INV-COD-49,
-INV-MEM-03, INV-RUN-09, INV-RUN-22.
+INV-MEM-03, INV-RUN-09, INV-RUN-22, INV-RUN-25.
 
 ### XII. What a caller sizes has a bound that the platform sets
 
