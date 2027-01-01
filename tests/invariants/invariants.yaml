@@ -930,8 +930,7 @@ invariants:
       and a turn that gave something earns the next empty one its own second try. In a coding Run an
       empty turn shares that second try with a reply that broke off or was cut off (INV-COD-36). A reply is text that
       a reader can read: reasoning, a plan and white space are not one. The output of a research role
-      is judged by the research branch of the engine. DeepSeek's own API, whose chat-only path beside
-      the engine could not be built, is not served (GAP-160).
+      is judged by the research branch of the engine.
     status: enforced
     code:
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_flag_empty_turn
@@ -1056,7 +1055,7 @@ invariants:
       ends because its replies were cut off at their limit of output tokens),
       `context_window_exceeded` (a context that no longer fits, or a refusal of it that the
       provider's status and machine code confirm) and `provider_config_error` (a provider that
-      answers the caller's key or model with 401, 403 or 404).
+      answers the caller's key or model with 401, 402, 403 or 404).
     status: enforced
     code:
       - apps/core/src/api/entities_api/utilities/safe_errors.py::terminal_error_code
@@ -1222,6 +1221,44 @@ invariants:
       - apps/core/src/api/entities_api/services/openai_compat_service.py::local_reply
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_handle_chunk_accumulation
       - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::_update_stream_state
+  - id: INV-RUN-26
+    kind: aggregate
+    context: runs
+    aggregate: Run
+    rule: >-
+      A Run on a model of DeepSeek's own API is executed by the engine, on its caller's key. A request that
+      shows functions gives every earlier reply back with the reasoning that led to it, also a reply of
+      another Run, or with the least that the API takes where Core has none. The engine alone keeps that
+      reasoning, once for each turn and with its message. It counts as a part of the context, is left out
+      with an exchange that is shortened and of a request without functions, and is sent to no other
+      provider. The model thinks as the effort says that the request, the Run or the Assistant names, else
+      as DeepSeek has it think by itself; what Core asks it beside the loop is answered without thinking. A
+      call that fails ends the Run in fixed words that say whether the account is empty, the provider did
+      not answer, or its reply broke off or was withheld (a coding Run asks again first, INV-COD-36). A
+      reply that reaches its limit ends with the words that it has, and the call of a cancelled Run ends
+      while its provider is silent. A name that DeepSeek ended or never had is refused before anything is
+      written, and an image for a model that reads none before the provider is asked. The tokens of a call
+      are recorded with their cached and their reasoning part.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/clients/deepseek_models.py::refusal
+      - apps/core/src/api/entities_api/clients/deepseek_models.py::deepseek_model
+      - apps/core/src/api/entities_api/clients/deepseek_models.py::thinking
+      - apps/core/src/api/entities_api/services/unserved_models.py::unserved_reason
+      - apps/core/src/api/entities_api/services/reply_reasoning.py::reasoning_of
+      - apps/core/src/api/entities_api/services/message_service.py::_format_messages_from_db
+      - apps/core/src/api/entities_api/services/message_service.py::_write_reply
+      - apps/core/src/api/entities_api/services/coding_condensation.py::masked_unit
+      - apps/core/src/api/entities_api/services/stateless_inference_service.py::_open_provider_stream
+      - apps/core/src/api/entities_api/orchestration/workers/deepseek/deepseek_native.py::DeepSeekWorker
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::stream
+      - apps/core/src/api/entities_api/orchestration/mixins/consumer_tool_handlers_mixin.py::finalize_conversation
+      - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py::async_iter_deltas
+      - apps/core/src/api/entities_api/clients/inference_usage.py::InferenceUsage
+      - apps/core/src/api/entities_api/clients/unified_async_client.py::_refusal_cause
+      - apps/core/src/api/entities_api/utilities/conversation_truncator.py::_counted_text
+      - apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline
   - id: INV-LED-01
     kind: aggregate
     context: ledger
@@ -1836,9 +1873,10 @@ invariants:
     rule: >-
       Only a model that lists efforts is sent a caller's: a Run sends such a model the first of
       the efforts that its request, itself and its Assistant name (its own no longer once it was
-      handed to another Assistant), else `low`. An effort asked for a model that takes none is
-      refused (422) before anything is claimed, an Assistant's stored one that the Run's model
-      cannot take is left out, and Ergo and GPT-OSS are sent `medium`, Qwen none.
+      handed to another Assistant), else `low`, and none to DeepSeek's own API, which has a default
+      of its own. An effort that its model does not take is refused (422) before anything is claimed,
+      an Assistant's stored one that the Run's model cannot take is left out, and Ergo and GPT-OSS
+      are sent `medium`, Qwen none.
     status: enforced
     code:
       - apps/core/src/api/entities_api/clients/bedrock_models.py::resolve_reasoning_effort

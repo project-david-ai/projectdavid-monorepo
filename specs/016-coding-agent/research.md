@@ -159,6 +159,7 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   `git grep -n 'registered_providers = {"hyperbolic", "together-ai", "deepseek-ai"}' -- $C/routers/inference_router.py`;
   `git grep -n 'tools_enabled=False' -- $C/orchestration/workers/deepseek/deepseek_chat_inference.py`;
   `git grep -n 'async for chunk in handler.stream_flash(' -- $C/orchestration/handlers/deep_seek_handler.py`.
+  (Since 2027-01-01 that route is gone: a worker of the engine serves DeepSeek's API with tools, 005 T123.)
 - **E33** Core keeps a registry of the deployment's own models: base models (a Hugging Face path
   each), fine-tuned models (each with an owner) and their vLLM deployments (status, address and
   `max_model_len`). The resolver maps `vllm/<Hugging Face path>`, `vllm/ftm_...`, `vllm/bm_...` and

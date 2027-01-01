@@ -345,7 +345,10 @@ def test_the_claim_is_the_engines_alone(route):
 
 # --- a model that Core does not serve (GAP-160) ------------------------------------------------
 
-UNSERVED = ["deepseek-ai/deepseek-flash", "DeepSeek-AI/DeepSeek-V3"]
+UNSERVED = {
+    "deepseek-ai/deepseek-chat": "DeepSeek ended the model deepseek-chat on 2026-07-24",
+    "DeepSeek-AI/DeepSeek-V3": "DeepSeek's own API (deepseek-ai/) has no model of this name",
+}
 
 
 @pytest.mark.invariant("INV-RUN-10")
@@ -355,7 +358,9 @@ def test_a_model_that_is_not_served_is_refused_before_anything_runs(
 ):
     from projectdavid_common import ValidationInterface
 
-    from src.api.entities_api.services.unserved_models import TEXT_UNSERVED
+    def refused_in_words(answered):
+        status, said = answered
+        return status == 422 and said.startswith(UNSERVED[model])
 
     before = _run(route)
     other = make.thread(make.db.get(User, route.owner))
@@ -369,7 +374,7 @@ def test_a_model_that_is_not_served_is_refused_before_anything_runs(
         model=model,
     )
     created = answer(RunService().create_run, create, user_id=route.owner)
-    assert created == (422, TEXT_UNSERVED)
+    assert refused_in_words(created), created
     assert db.query(Run).filter(Run.thread_id == other.id).count() == 0
 
     async def asks():
@@ -388,7 +393,8 @@ def test_a_model_that_is_not_served_is_refused_before_anything_runs(
             return refused.status_code, refused.detail
         return None
 
-    assert asyncio.run(asks()) == (422, TEXT_UNSERVED)
+    asked = asyncio.run(asks())
+    assert refused_in_words(asked), asked
     assert route.worker.calls == []
     row = _run(route)
     assert (row.status, row.model, _claim(route)) == (

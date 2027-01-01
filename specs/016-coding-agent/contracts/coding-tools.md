@@ -80,8 +80,8 @@ link, and a live session whose GitPolicy changed closes with `git_changed` (git-
 
 The model is the one the request that drives the Run names, as for every Run: a managed model, a
 provider's model with the owner's own key, or a self-hosted deployment's own model (research D36).
-A request that drives a coding Run with a chat-only route (today the direct DeepSeek Flash route,
-research E32) is refused with the fixed text `The coding tool needs a model that can call tools.`
+A coding Run on a model that cannot call tools (today a deployment's own model whose family has no form for
+them) fails with the fixed text `The coding tool needs a model that can call tools.` before the model is asked
 (INV-COD-01).
 
 ## 2. What the model is offered

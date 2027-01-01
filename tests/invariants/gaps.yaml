@@ -447,7 +447,6 @@ gaps:
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
-      - apps/core/src/api/entities_api/orchestration/workers/deepseek/deepseek_chat_inference.py
       - apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
       - apps/core/src/api/sandbox/services/code_execution_service.py
       - apps/core/src/api/training/services/dataset_service.py
@@ -3857,8 +3856,8 @@ gaps:
     title: A Run of DeepSeek Flash could never be served and blocked its thread
     invariants: [INV-RUN-10]
     observed:
-      - apps/core/src/api/entities_api/orchestration/workers/deepseek/deepseek_chat_inference.py
       - apps/core/src/api/entities_api/orchestration/engine/inference_provider_selector.py::select_provider
+      - apps/core/src/api/entities_api/services/unserved_models.py::unserved_reason
     impact: >-
       deepseek-ai/deepseek-flash was offered and could not be built: every request failed with an error
       frame, the Run stayed queued, nothing was saved and its thread refused the next Run until the Run
@@ -3869,7 +3868,8 @@ gaps:
     resolution: >-
       Closed 2026-12-26 (spec 005 T066): Run admission, the completions route and the selector refuse
       deepseek-ai/ models with fixed words before anything is written; the DeepSeek handler is no longer
-      routed. 014 T019: no model route leaves the engine's loop.
+      routed. 014 T019: no model route leaves the engine's loop. Since 2027-01-01 a worker of the engine
+      serves DeepSeek's API (INV-RUN-26), and the names that it ended or never had are still refused.
     regression_tests:
       - test_run_execution.py::test_a_model_that_is_not_served_is_refused_before_anything_runs
 
@@ -6410,6 +6410,28 @@ gaps:
       - test_native_tool_calls.py::test_a_call_that_nobody_can_read_is_counted_and_neither_run_nor_shown
       - test_native_tool_calls.py::test_a_client_of_the_compatible_route_gets_the_calls_as_data
       - test_coding_reply_ends.py::test_calls_in_the_form_of_a_model_family_are_run
+  - id: GAP-269
+    severity: low
+    status: closed
+    title: The call of a cancelled Run went on until its model's server said its next word
+    invariants: [INV-RUN-26]
+    observed:
+      - apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline
+      - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
+    impact: >-
+      A cancelled Run was `cancelled` at once. Its worker looked at the cancel only when the next part of
+      the reply came. A server may say nothing for minutes before a reply begins, and for that time the
+      call went on, its connection stayed open, and a client that read the Run's stream waited for its end.
+    remediation: >-
+      Look at the cancel while the next part of a reply is awaited, and end the wait.
+    encoded_by: []
+    resolution: >-
+      Closed 2027-01-01: the wait for the next part of a reply ends half a second after the cancel was
+      seen, on every worker. A managed call still runs to its end for its bill (INV-INF-14), and nobody
+      waits for it.
+    regression_tests:
+      - test_deepseek_provider.py::test_a_cancel_ends_a_call_while_the_provider_says_nothing
+      - test_deepseek_provider.py::test_a_wait_ends_with_its_run_and_at_its_deadline_as_what_it_was
   - id: GAP-270
     severity: high
     status: closed

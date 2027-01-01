@@ -179,8 +179,8 @@ the SDK maps each to a typed event. Every frame also carries the Run's `run_id`:
 | The OpenAI-compatible route (phase 1; the Responses API since T048, the Anthropic Messages API since T076) | managed models only | managed models where present, plus the deployment's own open models when the operator turns them on (below), in every dialect |
 | Condensation (phase 3, built 2026-12-19) | windows from the managed registry | windows from the record of the deployment that serves the call, then the operator's map of model limits, else a default (below); the summary call goes to the same server as the Run's calls |
 
-A Run that declares the coding tool with a chat-only route (today the direct DeepSeek Flash route,
-research E32) is refused when its stream is requested, with a fixed text (INV-COD-01).
+A Run that declares the coding tool with a model that cannot call tools (today a deployment's own model
+whose family has no form for them) fails with a fixed text before the model is asked (INV-COD-01).
 
 ### Route sources (phase 1; INV-INF-13)
 

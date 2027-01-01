@@ -9,13 +9,15 @@ Sync Impact Report (8.7.0)
   beside it).
 - Section modified: Development workflow and repository boundaries (an image contains this repository's packages at the
   versions of the release that it belongs to, and gets its version only once it was started).
-- Invariants: INV-COD-60, INV-ARC-16 and INV-RUN-25 are new; INV-COD-16, INV-RUN-22 and INV-COD-39 are restated. That a
-  call in the form of its model's own family is one (GAP-268) follows from principle XI as it stands.
+- Invariants: INV-COD-60, INV-ARC-16, INV-RUN-25 and INV-RUN-26 are new; INV-COD-16, INV-RUN-22, INV-COD-39, PI-13,
+  INV-RUN-17 and INV-INF-22 are restated. That a call in the form of its model's own family is one (GAP-268) follows from
+  principle XI as it stands, and what a Run on DeepSeek's own API owes its caller (GAP-269) from principles II, V and X.
 - Sections unchanged: the other principles; Domain model and invariant catalogue; Governance.
 - Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
   this file).
-- Dependent documents: the spec, plan, data model, research and tasks of 016, the spec, plan and tasks of 005, the spec,
-  plan, data model, tasks and gap report of 001, and `ARCHITECTURE.md`, `RELEASING.md` and `MIGRATION.md`.
+- Dependent documents: the spec, plan, data model, research, contracts and tasks of 016, the spec, plan, data model and
+  tasks of 005, the spec, data model and a contract of 007, a line each in 014, the spec, plan, data model, tasks and gap
+  report of 001, and `ARCHITECTURE.md`, `RELEASING.md` and `MIGRATION.md`.
 -->
 
 <!--
@@ -1139,7 +1141,7 @@ run them and to say what it ran, its calls show what it ran, and a reader that d
 at it once. A long Run pays for its whole context again with each call, so its size is the platform's to bound. A
 Run that only repeats itself pays at every step and gets nowhere, while a long one that moves on must not be cut
 short.
-Invariants: INV-HRN-01 to 10, INV-RUN-08, INV-RUN-12, INV-RUN-13, INV-RUN-20, INV-CNV-10, INV-INF-18,
+Invariants: INV-HRN-01 to 10, INV-RUN-08, INV-RUN-12, INV-RUN-13, INV-RUN-20, INV-RUN-26, INV-CNV-10, INV-INF-18,
 INV-COD-07, INV-COD-10 to 13, INV-COD-28, INV-COD-35 to 44, INV-COD-46 to 48, INV-COD-50,
 INV-COD-52 to 55, PI-15 to 17, PI-19, PI-21.
 

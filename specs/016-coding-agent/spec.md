@@ -935,9 +935,10 @@ service's sessions with a double for Core.
   as an `<fc>` block in its assistant turn and each result as a user turn named after its tool, for
   every model family; the call turn is never sent as `null` (research E37; PI-17 in
   [005](../005-run-execution/spec.md)).
-- An Assistant with the coding tool is run with a chat-only route (today the direct DeepSeek Flash
-  route, research E32): the request that drives the Run is refused with a fixed text, so it never
-  runs as plain chat (INV-COD-01).
+- An Assistant with the coding tool is run with a model that cannot call tools (today a deployment's own
+  model whose family has no form for them): its Run fails with a fixed text before the model is asked, so it
+  never runs as plain chat (INV-COD-01). The one route that only answered with text, DeepSeek's, calls tools
+  since 2027-01-01 (005 FR-032).
 - A coding Run uses a model with no known window: condensation takes
   `CODING_DEFAULT_CONTEXT_WINDOW` (32,768 tokens).
 - A person pushes to the session's branch while the session works (phase 2c): the session's next

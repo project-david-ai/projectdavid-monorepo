@@ -19,7 +19,7 @@ from uuid import uuid4
 from anyio import CancelScope
 
 _LOG = logging.getLogger("projectdavid.inference_usage")
-_SUPPORTED = frozenset({"hyperbolic", "together-ai", "bedrock"})
+_SUPPORTED = frozenset({"hyperbolic", "together-ai", "deepseek-ai", "bedrock"})
 _REQUIRED_DURABILITY = frozenset({"bedrock"})
 
 

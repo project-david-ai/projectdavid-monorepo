@@ -66,9 +66,9 @@ answered the admission ([contracts/managed-billing.md](contracts/managed-billing
 held by that service; Core keeps no wallet and no price.
 
 **Which calls are recorded.** A managed call always (a call that cannot be recorded is not sent). A
-call to Hyperbolic or Together AI only while `INFERENCE_USAGE_PERSISTENCE=1`; without it one
-`INFERENCE_USAGE` log line carries ids, the model and the counts. Calls to DeepSeek and to a
-deployment's own model servers are not recorded.
+call to Hyperbolic, Together AI or DeepSeek only while `INFERENCE_USAGE_PERSISTENCE=1`; without it one
+`INFERENCE_USAGE` log line carries ids, the model and the counts. Calls to a deployment's own model
+servers are not recorded.
 
 Run usage (INV-INF-03): `inference_usage_query_service.py` sums the owner's attempts for a run,
 excluding conflicted ones, and never writes the run row; the run's `usage` column is a read

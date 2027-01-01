@@ -74,8 +74,10 @@ WORKERS = sorted(MODELS)
 #: are played once more like that, for a model may still write its calls as it is told to.
 AS_DATA = {f"{kind}_data": kind for kind in ("gpt_oss", "kimi", "llama", "qwen")}
 MODELS |= {name: MODELS[kind] for name, kind in AS_DATA.items()}
-#: Beside them the default worker's other mode, which reads its calls as data alone.
-CALLS_ARE_DATA = {"bonsai", *AS_DATA}
+#: The worker of DeepSeek's own API reads its calls as data alone.
+MODELS["deepseek_own"] = "deepseek-ai/deepseek-flash"
+#: So does the default worker in its other mode.
+CALLS_ARE_DATA = {"bonsai", "deepseek_own", *AS_DATA}
 #: Those whose worker keeps a turn in the thread as it was written, its calls inside the text.
 KEEP_THE_TEXT = {"default", "deepseek", "nvidia", "servicenow"}
 #: Those that run on the operator's own servers, without a provider's key.
@@ -460,7 +462,7 @@ def test_a_coding_run_asks_for_one_reply_more_in_a_row(db, make, monkeypatch, fi
     assert [m.role for m in seen.thread] == ["user"] + ["assistant", "tool"] * (refused + 1)
 
 
-@pytest.mark.invariant("INV-COD-36", "INV-COD-39")
+@pytest.mark.invariant("INV-COD-36", "INV-COD-39", "INV-RUN-26")
 @pytest.mark.parametrize("last", ["cut off", "broken off"])
 @pytest.mark.parametrize("kind", sorted(MODELS))
 def test_every_worker_leaves_it_to_the_engine_how_often_it_asks(db, make, monkeypatch, kind, last):

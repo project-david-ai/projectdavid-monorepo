@@ -80,6 +80,11 @@ much of itself in its runs. INV-RUN-24 says that it does not, and GAP-260 record
 T102). On 2027-01-01 the reader of a model's text learned the forms in which each model family writes a call:
 INV-RUN-25 is new, and GAP-268 records the defect and its closure (T122). The forms were taken from the readers that
 their makers or the servers of their models publish, not from memory, except for two (Nemotron Nano and Apriel).
+The same day DeepSeek's own API got a worker of the engine (INV-RUN-26, T123). It is a small one on top of the
+worker that serves the Qwen and Kimi models: its calls and its reasoning come as data there too. What is new is what
+DeepSeek asks for, the reasoning of earlier replies, and where that is kept: in the metadata of the reply's message, so
+that no table changed. No package of DeepSeek's or for it was added. Its documentation was read for all of this
+(the pages are named in `clients/deepseek_models.py` and `deepseek_native.py`); no live model was asked.
 
 ## Technical Context
 
@@ -97,7 +102,7 @@ MySQL server for the requests that meet
 `test_coding_model_calls.py` for INV-RUN-08, `test_run_completion.py` for INV-RUN-09 and PI-13,
 `test_coding_reply_ends.py` for INV-RUN-10, INV-RUN-11 and PI-13 on every worker,
 `test_run_execution.py` for INV-RUN-13 to INV-RUN-21 and INV-RUN-23, `test_evidence_retention.py` for INV-RUN-24,
-`test_native_tool_calls.py` and `test_coding_reply_ends.py` for INV-RUN-25,
+`test_native_tool_calls.py` and `test_coding_reply_ends.py` for INV-RUN-25, `test_deepseek_provider.py` for INV-RUN-26,
 `test_tool_history.py` for PI-17 and `test_coding_condensation.py` for PI-19; GAP-13, GAP-19,
 GAP-46, GAP-47 and GAP-51 are closed, and GAP-53 is open with one strict xfail), the required kill list
 (`python mutation/run_kill_list.py --context runs`)
@@ -123,7 +128,7 @@ closed; GAP-53 open); the publisher of the run status language
 v1.0.0; the row of principle X was added against v6.2.0 on 2026-12-23, and the plan was checked again against
 v8.3.0 on 2026-12-30, which names what the log may not hold (principle V), and against v8.5.0 the same day, which
 names the one answer to a call (principle III); it passes. On 2026-12-31 it was checked for INV-RUN-24 (principle
-II) and passes, and on 2027-01-01 against v8.7.0 for INV-RUN-25 (principles III and X).*
+II) and passes, and on 2027-01-01 against v8.7.0 for INV-RUN-25 (principles III and X) and INV-RUN-26 (II, V and X).*
 
 | Principle | Today | Evidence |
 |---|---|---|
@@ -193,6 +198,10 @@ apps/core/src/api/entities_api/
 ├── clients/delta_normalizer.py          # hands over the provider's finish reason once, before the turn is judged;
 │                                        # _ReplyText: the words, the thoughts and the calls of a text (INV-RUN-22, -25)
 ├── clients/native_tool_calls.py         # NativeCalls: the forms in which the model families write a call (INV-RUN-25)
+├── clients/deepseek_models.py           # what DeepSeek documents of its models, the names it ended, the efforts (INV-RUN-26)
+├── orchestration/workers/deepseek/deepseek_native.py  # DeepSeekWorker: what DeepSeek's API asks for beyond the others' (INV-RUN-26)
+├── services/reply_reasoning.py          # the reasoning that is kept with a reply for its provider (INV-RUN-26)
+├── utilities/deadlines.py               # before_deadline: a wait for a reply ends with its run (INV-RUN-26, GAP-269)
 ├── orchestration/mixins/context_mixin.py  # _set_up_context_window: the legacy truncation for ordinary
 │                                        # runs (GAP-53), the condensation of 016 for coding runs (PI-19);
 │                                        # _today and _host_reuses_prompts: the clock (INV-RUN-08);
@@ -226,12 +235,14 @@ tests/invariants/test_coding_reply_ends.py  # every worker over every end of a r
                                          # GAP-93), an empty turn neither (PI-13); what the log holds of a run (INV-RUN-11,
                                          # GAP-122); 016's proofs of INV-COD-39 beside them
 tests/invariants/test_native_tool_calls.py  # each family's form of a call, whole, in pieces, broken and only named (INV-RUN-25)
+tests/invariants/test_deepseek_provider.py  # runs on a stand-in for DeepSeek's API that refuses what it documents (INV-RUN-26)
 tests/invariants/test_tool_history.py    # every family sees each call and result; two calls back to back (PI-17)
 tests/invariants/test_coding_condensation.py  # a long run keeps its task and whole exchanges (PI-19; GAP-53 strict xfail)
 tests/invariants/test_prompt_cache.py    # each request begins with the one before it (INV-RUN-08, GAP-87)
 tests/invariants/mutation/kill_list_prompt_cache.yaml  # M-RUN08-01 to M-RUN08-20
 tests/invariants/mutation/kill_list_reply_ends.yaml  # M-RUN10-01 to 24, M-RUN11-01 to 20, M-PI13-26 to 46
 tests/invariants/mutation/kill_list_native_calls.yaml  # M-RUN25-01 to 79
+tests/invariants/mutation/kill_list_deepseek.yaml  # M-RUN26-01 to 49
 tests/invariants/mutation/kill_list.yaml # M-RUN-01 to M-RUN-42, M-PI01-01 and 02, M-PI12-01 to 05 (new),
                                          # M-PI13-01 to 25, M-RUN09-01 to 19, M-PI17-01 to 10, M-PI19-01; the engine's failure paths: M-ARC03-11 to 16
                                          # and 42 to 47

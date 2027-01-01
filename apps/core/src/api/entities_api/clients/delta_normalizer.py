@@ -24,6 +24,7 @@ from src.api.entities_api.clients.native_tool_calls import (
     call_text,
     repaired,
 )
+from src.api.entities_api.utilities.safe_errors import OutputLimitExceeded
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -904,6 +905,7 @@ class DeltaNormalizer:
         strict_native_tool_calls: bool = False,
         native_only: bool = False,
         cut_off_calls: bool = False,
+        cut_off_words: bool = False,
         model: Any = None,
         functions: Optional[Mapping[str, Any]] = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
@@ -920,7 +922,9 @@ class DeltaNormalizer:
         those calls, each with its arguments only when they are complete (else ``{}``), and
         the engine answers them with the cut-off rule's text instead of executing them. Without
         a call it ends like any other, and the engine reads the reason (INV-COD-39). A stream
-        with strict native tool calls refuses such a reply for every other Run.
+        with strict native tool calls refuses such a reply for every other Run, unless
+        ``cut_off_words`` is set: then the reply ends with the words that it has, as on every
+        other stream, and one that was cut off in a call says so (``OutputLimitExceeded``).
 
         ``provider_finish`` also names the number of ``calls`` that the reply began, if any. A
         call that cannot be read appears nowhere else, so the engine compares (INV-COD-39), and
@@ -1139,6 +1143,8 @@ class DeltaNormalizer:
                 and finish_reason != "tool_calls"
                 and not (cut_off_calls and finish_reason == "length")
             ):
+                if cut_off_words and finish_reason == "length":
+                    raise OutputLimitExceeded()
                 raise BrokenAnswer(
                     "Native tool call stream ended without tool_calls finish"
                 )
@@ -1197,7 +1203,8 @@ class DeltaNormalizer:
             if not sse_done or malformed_frame:
                 raise BrokenAnswer("Incomplete native inference stream")
             if not cut_off:
-                if effective_finish_reason not in {"stop", "tool_calls"}:
+                whole = {"stop", "tool_calls", *(["length"] if cut_off_words else ())}
+                if effective_finish_reason not in whole:
                     raise not_whole(effective_finish_reason)
                 if bool(pending_tool_calls) != (
                     effective_finish_reason == "tool_calls"

@@ -38,6 +38,7 @@ from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderM
 from src.api.entities_api.services.coding_condensation import turn_note
 from src.api.entities_api.services.inference_resolver import InferenceResolver
 from src.api.entities_api.services.run_settings import sampling
+from src.api.entities_api.utilities.deadlines import before_deadline
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -663,7 +664,7 @@ class VLLMDefaultBaseWorker(
             yield json.dumps({"type": "status", "status": "started", "run_id": run_id})
 
             # ── The Stream Cycle ─────────────────────────────────────────
-            async for chunk in DeltaNormalizer.async_iter_deltas(
+            deltas = DeltaNormalizer.async_iter_deltas(
                 self._stream_vllm_raw(
                     messages=ctx,
                     model=model,
@@ -677,7 +678,8 @@ class VLLMDefaultBaseWorker(
                 run_id,
                 model=model,
                 functions=getattr(self, "_shown_functions", None),
-            ):
+            )
+            async for chunk in before_deadline(deltas, None, stop_event, ends=True):
                 if stop_event.is_set():
                     break
 

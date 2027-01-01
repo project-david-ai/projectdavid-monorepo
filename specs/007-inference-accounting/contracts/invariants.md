@@ -15,13 +15,13 @@ Aggregates: InferenceUsageAttempt, ProviderKey, Credential.
 | process | 3 | 0 | 0 | 3 |
 | **all** | 34 | 0 | 0 | 34 |
 
-137 test functions prove them, 0 open gaps touch them (22 closed) and 256 mutants are required to be killed.
+138 test functions prove them, 0 open gaps touch them (22 closed) and 256 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_condensation.py test_coding_model_calls.py test_coding_reply_ends.py test_credentials.py test_inference_accounting.py test_managed_bridge_policy.py test_managed_hold.py test_mysql_meetings.py test_openai_compat.py test_prompt_cache.py test_provider_clients.py
+python -m pytest test_coding_condensation.py test_coding_model_calls.py test_coding_reply_ends.py test_credentials.py test_deepseek_provider.py test_inference_accounting.py test_managed_bridge_policy.py test_managed_hold.py test_mysql_meetings.py test_openai_compat.py test_prompt_cache.py test_provider_clients.py
 python mutation/run_kill_list.py --context accounting
 python -m pytest test_registry.py
 ```
@@ -43,7 +43,7 @@ Usage evidence is never self-contradictory (total = input + output, components w
 An attempt belongs to one owner, its identity is immutable (an exact replay returns it, any difference conflicts) and its lineage is verified against live rows the owner owns. A call of a Run that executes under an attempt of its own (an Agent Mode Run) is verified under the live root actor of that attempt that its accounting is bound to: the harness's actor, which the engine binds when it opens the attempt and before any call, or a supervisor that a role activates, which replaces it for its turn.
 
 - Code: `apps/core/src/api/entities_api/services/inference_usage_service.py::reserve_attempt`, `apps/core/src/api/entities_api/services/inference_usage_service.py::_validate_lineage`, `apps/core/src/api/entities_api/services/inference_usage_service.py::resolve_execution_lineage`, `apps/core/src/api/entities_api/clients/inference_accounting_context.py::bind_accounting_harness`, `apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py::process_conversation`
-- Tests: `test_coding_condensation.py`: `test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_an_agent_mode_run_asked_for_at_the_route_is_accounted_on_every_managed_family`, `test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`; `test_coding_model_calls.py`: `test_each_family_is_asked_for_a_summary_as_for_its_other_replies`; `test_inference_accounting.py`: `test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to`, `test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_attempt_lineage_is_verified_against_live_owned_rows`; `test_mysql_meetings.py`: `test_a_model_call_is_recorded_once`
+- Tests: `test_coding_condensation.py`: `test_a_summary_is_one_accounted_call_of_the_runs_own_model_without_tools`, `test_an_agent_mode_run_asked_for_at_the_route_is_accounted_on_every_managed_family`, `test_an_agent_mode_runs_managed_call_is_accounted_under_the_harness_actor_of_its_attempt`; `test_coding_model_calls.py`: `test_each_family_is_asked_for_a_summary_as_for_its_other_replies`; `test_deepseek_provider.py`: `test_the_tokens_of_a_call_are_recorded_with_their_parts`; `test_inference_accounting.py`: `test_a_root_runs_call_is_verified_under_the_live_root_actor_it_is_bound_to`, `test_an_attempt_belongs_to_its_owner_and_its_identity_is_immutable`, `test_attempt_lineage_is_verified_against_live_owned_rows`; `test_mysql_meetings.py`: `test_a_model_call_is_recorded_once`
 - Closed gaps: GAP-54 (high)
 - Mutants: M-INF-04, M-INF-05, M-INF02-01 to M-INF02-04
 
@@ -243,7 +243,7 @@ A provider's model is called with a credential of the caller's own or with none:
 
 ### INV-INF-22: aggregate InferenceUsageAttempt, enforced
 
-Only a model that lists efforts is sent a caller's: a Run sends such a model the first of the efforts that its request, itself and its Assistant name (its own no longer once it was handed to another Assistant), else `low`. An effort asked for a model that takes none is refused (422) before anything is claimed, an Assistant's stored one that the Run's model cannot take is left out, and Ergo and GPT-OSS are sent `medium`, Qwen none.
+Only a model that lists efforts is sent a caller's: a Run sends such a model the first of the efforts that its request, itself and its Assistant name (its own no longer once it was handed to another Assistant), else `low`, and none to DeepSeek's own API, which has a default of its own. An effort that its model does not take is refused (422) before anything is claimed, an Assistant's stored one that the Run's model cannot take is left out, and Ergo and GPT-OSS are sent `medium`, Qwen none.
 
 - Code: `apps/core/src/api/entities_api/clients/bedrock_models.py::resolve_reasoning_effort`, `apps/core/src/api/entities_api/clients/bedrock_models.py::validate_reasoning_effort`, `apps/core/src/api/entities_api/services/runs_service.py::create_run`, `apps/core/src/api/entities_api/routers/inference_router.py::completions`, `apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py::stream`
 - Tests: `test_inference_accounting.py`: `test_a_run_sends_kimi_the_first_effort_of_its_request_run_and_assistant`, `test_a_run_sends_the_other_managed_models_no_effort_of_a_callers`, `test_a_run_that_was_handed_over_takes_the_other_assistants_effort`, `test_an_effort_that_a_runs_model_does_not_take_is_refused_before_anything`

@@ -90,8 +90,8 @@ mutants:
     invariant: INV-RUN-10
     file: apps/core/src/api/entities_api/services/unserved_models.py
     edits:
-      - find: "    if isinstance(model, str) and model.strip().lower().startswith(\"deepseek-ai/\"):\n"
-        replace: "    if False:\n"
+      - find: "    return deepseek_models.refusal(model)\n"
+        replace: "    return None\n"
     tests: [test_run_execution.py::test_a_model_that_is_not_served_is_refused_before_anything_runs]
     rationale: A run of a model that cannot be served is admitted, stays queued and blocks its thread.
 
@@ -253,8 +253,8 @@ mutants:
     invariant: INV-RUN-15
     file: apps/core/src/api/entities_api/utilities/deadlines.py
     edits:
-      - find: "    while True:\n        try:\n            async with asyncio.timeout(\n                None if deadline is None else max(0, deadline - time.time())\n            ):\n                item = await anext(stream)\n        except StopAsyncIteration:\n            return\n        yield item\n"
-        replace: "    async with asyncio.timeout(\n        None if deadline is None else max(0, deadline - time.time())\n    ):\n        async for item in stream:\n            yield item\n"
+      - find: "    while True:\n        try:\n            async with asyncio.timeout(\n"
+        replace: "    async with asyncio.timeout(\n        None if deadline is None else max(0, deadline - time.time())\n    ):\n        async for item in stream:\n            yield item\n    while False:\n        try:\n            async with asyncio.timeout(\n"
     tests: [test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research]
     rationale: The timeout is held around the yield and cancels the reader, which cancels the Run.
 
@@ -271,8 +271,8 @@ mutants:
     invariant: INV-RUN-15
     file: apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py
     edits:
-      - find: "                async for chunk in before_deadline(normalized, deadline):\n"
-        replace: "                async for chunk in before_deadline(normalized, None):\n"
+      - find: "                    normalized, deadline, getattr(self, \"_stop_event\", None)\n"
+        replace: "                    normalized, None, getattr(self, \"_stop_event\", None)\n"
     tests: ["test_run_execution.py::test_a_research_deadline_that_passes_while_the_reader_is_busy_closes_research[model]"]
     rationale: A model's reply is not bounded by the research deadline, which then closes nothing.
 
@@ -555,8 +555,8 @@ mutants:
     invariant: INV-INF-22
     file: apps/core/src/api/entities_api/orchestration/workers/base_workers/qwen_base.py
     edits:
-      - find: "                    run_effort=(\n                        run_reasoning_effort\n                        if self.assistant_id == _original_assistant_id\n                        else None\n                    ),\n"
-        replace: "                    run_effort=run_reasoning_effort,\n"
+      - find: "                \"run_effort\": (\n                    run_reasoning_effort\n                    if self.assistant_id == _original_assistant_id\n                    else None\n                ),\n"
+        replace: "                \"run_effort\": run_reasoning_effort,\n"
     tests: ["test_inference_accounting.py::test_a_run_that_was_handed_over_takes_the_other_assistants_effort"]
     rationale: A Run that was handed over sends the first Assistant's effort to the second's calls.
 
@@ -564,8 +564,8 @@ mutants:
     invariant: INV-INF-22
     file: apps/core/src/api/entities_api/clients/bedrock_models.py
     edits:
-      - find: "    for candidate in (request_effort, run_effort, assistant_effort):\n"
-        replace: "    for candidate in (run_effort, request_effort, assistant_effort):\n"
+      - find: "    for candidate in (request_effort, run_effort):\n"
+        replace: "    for candidate in (run_effort, request_effort):\n"
     tests: ["test_inference_accounting.py::test_a_run_sends_kimi_the_first_effort_of_its_request_run_and_assistant[request]"]
     rationale: The Run's stored effort overrides the request's.
 
@@ -710,7 +710,7 @@ mutants:
     invariant: INV-RUN-17
     file: apps/core/src/api/entities_api/clients/unified_async_client.py
     edits:
-      - find: "        return ProviderConfigError\n"
+      - find: "        return ProviderConfigError()\n"
         replace: "        return None\n"
     tests: ["test_run_execution.py::test_a_providers_refusal_carries_the_code_that_its_status_says[401]"]
     rationale: A key that the provider refuses fails the Run without its code.
@@ -719,7 +719,7 @@ mutants:
     invariant: INV-RUN-17
     file: apps/core/src/api/entities_api/clients/unified_async_client.py
     edits:
-      - find: "                return ContextWindowExceeded\n"
+      - find: "                return ContextWindowExceeded()\n"
         replace: "                return None\n"
     tests: ["test_run_execution.py::test_a_providers_refusal_carries_the_code_that_its_status_says[too-long]"]
     rationale: A provider's refusal of a context that is too long has no code.

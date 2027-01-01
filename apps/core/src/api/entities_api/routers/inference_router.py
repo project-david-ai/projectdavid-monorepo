@@ -34,7 +34,7 @@ from src.api.entities_api.orchestration.engine.inference_arbiter import Inferenc
 from src.api.entities_api.orchestration.engine.inference_provider_selector import (
     InferenceProviderSelector,
 )
-from src.api.entities_api.services import coding_frames, coding_tool, run_claim
+from src.api.entities_api.services import coding_frames, run_claim
 from src.api.entities_api.services.credential_service import (
     CredentialConfigurationError,
 )
@@ -542,12 +542,6 @@ async def completions(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        # A coding Run needs a model that can call tools (spec 016, INV-COD-01): a chat-only
-        # route is refused before anything runs. Only a chat-only model costs the read.
-        if coding_tool.is_chat_only(effective_model) and (
-            coding_tool.load_run_declaration(run.id) is not None
-        ):
-            raise HTTPException(status_code=422, detail=coding_tool.TEXT_CHAT_ONLY)
         # A model that Core does not serve is refused before anything is opened or written.
         if refused := unserved_reason(effective_model):
             raise HTTPException(status_code=422, detail=refused)
@@ -710,7 +704,6 @@ async def completions(
             start_time = time.time()
             run_id = stream_request.run_id
             chunk_count = 0
-            error_occurred = False
 
             try:
                 async with _closing_execution(event_generator()) as execution:
@@ -721,8 +714,7 @@ async def completions(
                         else:
                             yield _frame_chunk(chunk, run_id)
 
-                if not error_occurred:
-                    yield "data: [DONE]\n\n"
+                yield "data: [DONE]\n\n"
 
             except asyncio.CancelledError:
                 if not _the_run_was_cancelled():
@@ -734,12 +726,12 @@ async def completions(
                 yield "data: [DONE]\n\n"
 
             except Exception as e:
-                error_occurred = True
                 logger.error("[%s] Stream loop error: %s", run_id, e, exc_info=True)
-                yield _frame_chunk(
-                    {"type": "error", "run_id": run_id, "message": STREAM_FAILED},
-                    run_id,
-                )
+                # Like a failure that the engine tells of: its words are in ``content``.
+                # ``message`` is where this one had them before.
+                words = {"content": STREAM_FAILED, "message": STREAM_FAILED}
+                yield _frame_chunk({"type": "error", **words, "run_id": run_id}, run_id)
+                yield "data: [DONE]\n\n"
             finally:
                 elapsed = time.time() - start_time
                 logger.info(f"Stream finished: {chunk_count} chunks in {elapsed:.2f}s")

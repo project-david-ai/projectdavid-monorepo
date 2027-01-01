@@ -112,5 +112,8 @@ def test_formatted_history_propagates_thread_owner(
         include_attachments=False,
         db=db,
         user_id="owner_1",
-        **({"strict_images": strict_images} if internal else {}),
+        # only what the engine sends to a model carries a reply's reasoning
+        **(
+            {"strict_images": strict_images, "with_reasoning": True} if internal else {}
+        ),
     )

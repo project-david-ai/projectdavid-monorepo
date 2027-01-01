@@ -81,6 +81,7 @@ def worker(
         MANAGED_BEDROCK=managed,
         NATIVE_STREAM_ONLY=managed,
         USE_NATIVE_TOOLS=True,
+        KEEPS_REASONING=QwenBaseWorker.KEEPS_REASONING,
         assistant_config={},
         _batfish_owner_user_id=None,
         _research_output_role=None,
@@ -111,6 +112,7 @@ def worker(
     w._flag_empty_turn = QwenBaseWorker._flag_empty_turn.__get__(w)
     w._judge_turn = QwenBaseWorker._judge_turn.__get__(w)
     w._completion_budget = QwenBaseWorker._completion_budget.__get__(w)
+    w._byok_request_options = QwenBaseWorker._byok_request_options.__get__(w)
     w.events = []
     w.stop = asyncio.Event()
     w.start_cancellation_monitor = Mock(return_value=w.stop)

@@ -36,8 +36,10 @@ The Run route (`stateless: false`) and the stateless mode (`stateless: true`) re
 ## 3. Reasoning effort
 
 `reasoning_effort` may be given with a Run's completion request, with a Run and with an Assistant: one of
-`none`, `low`, `medium`, `high`, `xhigh`, `max`. Today Kimi K3.1 and K3 take it, by default `low`. An
-effort asked for a model that takes none is refused with 422. The first of the request's, the Run's and
+`none`, `low`, `medium`, `high`, `xhigh`, `max`. Today Kimi K3.1 and K3 take them all, by default `low`,
+and the models of DeepSeek's own API (`deepseek-ai/`) take `none`, `low`, `high` and `max`, by default what
+DeepSeek has them think with. An effort that the model does not take is refused with 422, except an
+Assistant's own, which a Run of another model goes without. The first of the request's, the Run's and
 the Assistant's effort is sent (FR-025). What the compatible routes accept is in
 [016](../../016-coding-agent/spec.md).
 

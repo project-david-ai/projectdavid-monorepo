@@ -488,12 +488,13 @@ that it is not met, the task it names closes the difference.
   and is given the request's `api_key`. A key id that is not the caller's active key of that provider
   MUST be answered with one 404 (`Provider key unavailable`), missing key configuration with 503. A
   provider's model MUST never be called with a credential of the operator, and the platform bills none
-  of these calls. Calls to Hyperbolic and Together AI are recorded as usage attempts only while
-  `INFERENCE_USAGE_PERSISTENCE=1` (otherwise one log line), calls to DeepSeek not at all, and the
-  stateless mode does not serve DeepSeek. Proofs: `apps/core/tests/unit/test_hyperbolic_byok_resolution.py`,
+  of these calls. Calls to Hyperbolic, Together AI and DeepSeek are recorded as usage attempts only while
+  `INFERENCE_USAGE_PERSISTENCE=1` (otherwise one log line). Proofs:
+  `apps/core/tests/unit/test_hyperbolic_byok_resolution.py`,
   `test_provider_key_routing_contract.py`; PI-09, INV-INF-21.
 - **FR-025** (reasoning effort): Of the managed models only Kimi K3.1 and K3 take a caller's effort,
-  one of `none`, `low`, `medium`, `high`, `xhigh` and `max`, by default `low`. On the Run route the
+  one of `none`, `low`, `medium`, `high`, `xhigh` and `max`, by default `low`. The models of DeepSeek's own
+  API take `none`, `low`, `high` and `max`, and think as DeepSeek has them where nobody named one. On the Run route the
   first of the request's, the Run's and the Assistant's effort MUST be sent (the Run's no longer once
   the Run has handed over to another Assistant), an effort asked for a model that takes none MUST be
   refused (422; creating or updating a Run or an Assistant refuses it too), and an Assistant's stored

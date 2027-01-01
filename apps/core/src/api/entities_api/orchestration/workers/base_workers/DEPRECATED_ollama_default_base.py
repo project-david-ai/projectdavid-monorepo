@@ -27,6 +27,7 @@ from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_ma
 )
 from src.api.entities_api.services.coding_condensation import turn_note
 from src.api.entities_api.services.run_settings import sampling
+from src.api.entities_api.utilities.deadlines import before_deadline
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -308,7 +309,7 @@ class OllamaDefaultBaseWorker(
             _ollama_default = 8192 if agent_mode_setting else None
 
             # ── Stream: Ollama → DeltaNormalizer → StreamState ────────────
-            async for chunk in DeltaNormalizer.async_iter_deltas(
+            deltas = DeltaNormalizer.async_iter_deltas(
                 self._stream_ollama_raw(
                     messages=ctx,
                     model=model,
@@ -324,7 +325,8 @@ class OllamaDefaultBaseWorker(
                 run_id,
                 model=model,
                 functions=getattr(self, "_shown_functions", None),
-            ):
+            )
+            async for chunk in before_deadline(deltas, None, stop_event, ends=True):
                 if stop_event.is_set():
                     break
 

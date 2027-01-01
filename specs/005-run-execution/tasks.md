@@ -543,3 +543,17 @@ invariants, 77 test functions and 210 required mutants for this context, and one
   INV-COD-39 restated; `test_native_tool_calls.py` here and in `apps/core/tests/unit`, `test_coding_reply_ends.py`,
   `test_openai_compat.py`; M-RUN25-01 to M-RUN25-79, 16 mutants of the readers moved, M-COD39-54 and M-COD39-56 dropped. CI builds the
   compiled reader now and runs Core's tests over it, which had been left out there] (001: T245)
+
+## DeepSeek's own API (2027-01-01)
+
+- [X] T123 MEDIUM [US14] Serve the models of DeepSeek's own API to an owner with a key of their own, per FR-032. Core had
+  refused them since T066, because the path that was written for them could not be built. Done when: a chat, a run with
+  functions and a coding run on `deepseek-ai/deepseek-flash` and `deepseek-ai/deepseek-v4-pro` go the engine's way, and a
+  second run of the same thread is not refused by the API for a reply whose reasoning is missing. Verified: against a
+  stand-in that refuses what DeepSeek documents that it refuses, the whole way from the message's route to the ledger
+  of calls. No live model was asked: nobody gave a key for it. [done 2027-01-01: `clients/deepseek_models.py`,
+  `services/reply_reasoning.py`, `orchestration/workers/deepseek/deepseek_native.py` and its handler are new, the three
+  files of the old path are gone, and no requirement was added; GAP-269 closed on the way, for every worker; INV-RUN-26
+  is new, PI-13, INV-RUN-17 and INV-INF-22 restated; 21 test functions in `test_deepseek_provider.py`, one in
+  `test_coding_reply_ends.py`; M-RUN26-01 to
+  M-RUN26-49, eight older mutants moved, M-ARC03-18 dropped with its file] (001: T246)

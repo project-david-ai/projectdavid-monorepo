@@ -167,6 +167,7 @@ Current deployments can route inference to:
 
 - Hyperbolic
 - Together AI
+- DeepSeek's own API ([guide](docs/deepseek-provider.md))
 - Ollama
 - OpenAI-compatible endpoints
 - Other providers implemented through the provider interface

@@ -41,6 +41,7 @@ from src.api.entities_api.platform_tools.delegated_model_map.delegation_model_ma
 )
 from src.api.entities_api.services.coding_condensation import turn_note
 from src.api.entities_api.services.run_settings import sampling
+from src.api.entities_api.utilities.deadlines import before_deadline
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
@@ -404,7 +405,7 @@ class DefaultBaseWorker(
                 stream=True,
             )
 
-            async for chunk in DeltaNormalizer.async_iter_deltas(
+            deltas = DeltaNormalizer.async_iter_deltas(
                 raw_stream,
                 run_id,
                 strict_native_tool_calls=g97_native_mode,
@@ -412,7 +413,8 @@ class DefaultBaseWorker(
                 cut_off_calls=bool(getattr(self, "_coding", None)),
                 model=model,
                 functions=getattr(self, "_shown_functions", None),
-            ):
+            )
+            async for chunk in before_deadline(deltas, None, stop_event, ends=True):
                 if stop_event.is_set():
                     break
 

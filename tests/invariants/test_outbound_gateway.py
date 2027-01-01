@@ -164,7 +164,6 @@ OUTBOUND_CLIENTS = {
     "clients/ollama_client.py": "operator",
     "clients/unified_async_client.py": "operator",
     "clients/vllm_raw_stream.py": "operator",
-    "orchestration/workers/deepseek/deepseek_async_client.py": "operator",
     "services/github_app.py": "operator",
     "services/aws_account_access.py": "operator",  # AWS's sign-in service (spec 009, FR-022)
 }

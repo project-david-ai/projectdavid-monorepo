@@ -2868,15 +2868,6 @@ mutants:
     tests: [test_error_text.py::test_a_failure_that_is_logged_is_not_returned]
     rationale: The helper every route uses no longer logs the failure it hides.
 
-  - id: M-ARC03-18
-    invariant: INV-ARC-03
-    file: apps/core/src/api/entities_api/orchestration/workers/deepseek/deepseek_chat_inference.py
-    edits:
-      - find: "            err = {\"type\": \"error\", \"content\": STREAM_FAILED}\n"
-        replace: "            err = {\"type\": \"error\", \"content\": f\"Stream error: {exc}\"}\n"
-    tests: [test_structure.py::test_no_catch_all_handler_sends_the_text_of_the_exception_it_caught]
-    rationale: A worker streams the raw text of the provider error to the caller.
-
   - id: M-ARC03-19
     invariant: INV-ARC-03
     file: apps/core/src/api/entities_api/orchestration/mixins/scratchpad_mixin.py
