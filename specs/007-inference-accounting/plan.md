@@ -61,7 +61,9 @@ T029 to T040 (Phase 4), all closed since; T040 on 2026-12-30, after a measuremen
 By 2026-12-29 the catalogue held the rules of FR-022 to FR-034 (T034), what a hold must cover (INV-INF-26,
 T041) and the local billing setup (INV-INF-30, T042). On 2026-12-30 the documents were compared with `dev` at
 4607329a: a key rotation had been built for both keys that protect stored secrets, and no document said so but
-the operator's runbook. INV-INF-31 states it (FR-037, T044): 34 invariants, 136 test functions and 256 required
+the operator's runbook. On 2027-01-01 the documents for callers and operators were held against the code in the
+same way: one page says how inference runs, and a proof runs its examples and those of the READMEs (INV-INF-32,
+FR-038, T045). INV-INF-31 states the rotation (FR-037, T044): 34 invariants, 136 test functions and 256 required
 mutants.
 
 ## Technical Context
@@ -163,6 +165,7 @@ apps/core/src/api/entities_api/
 ├── services/openai_compat_service.py, openai_responses_service.py, anthropic_messages_service.py  # what a caller is shown
 ├── routers/usage_router.py
 └── routers/provider_keys_router.py
+apps/core/docs/inference.md                    # the reference for callers and operators (INV-INF-32)
 packages/orm/src/projectdavid_orm/projectdavid_orm/inference_usage.py   # InferenceUsageAttempt
 packages/orm/src/projectdavid_orm/projectdavid_orm/provider_keys.py     # ProviderKey
 packages/common/src/projectdavid_common/schemas/provider_keys_schemas.py  # write-only secret

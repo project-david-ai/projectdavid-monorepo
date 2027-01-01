@@ -426,8 +426,9 @@ outcome only (INV-COD-10). A command that was not run is `refused` since tasks T
   the finish reason whatever the worker: from the managed transport's own path, or from the last
   frame of the stream normaliser that a worker passes on (research E52). A stream that requires
   native tool calls hands a coding Run's cut-off reply to the engine, with each call's arguments
-  only when they are a complete JSON object, and still refuses the cut-off reply of every other
-  Run (research E42 and D74, tasks T055). The reply is one of no use (next rule but one): when it is the
+  only when they are a complete JSON object, and still refuses every other Run's reply that was cut
+  off in a call (research E42 and D74, tasks T055; one cut off in its words ends with them,
+  INV-RUN-17). The reply of a coding Run is one of no use (next rule but one): when it is the
   second in a row its calls get the same text, and the Run fails with the words that the next rule names.
 - **A reply that was cut off before it called a tool (INV-COD-39, tasks T116, research D104).** A reply
   without a tool call ends the task, so one that the completion budget cut off, in its words or in its

@@ -172,3 +172,21 @@ accounting mutants killed; no gap open.
   in `tests/invariants/test_credentials.py` (3 test functions, one of them new: a row that no key reads is left and
   named, and a setting that holds no key stops the command before a row is touched), M-INF31-01 to M-INF31-08 in
   `mutation/kill_list_upkeep.yaml` [done 2026-12-30]
+
+## What the documents say (2027-01-01)
+
+- [X] T045 MEDIUM [US4] Tell callers and operators in one place how inference runs, and keep it true, per FR-038 (INV-INF-32,
+  a new invariant). The reference is [apps/core/docs/inference.md](../../apps/core/docs/inference.md). The examples of the
+  READMEs of the SDK, the platform package and Core could not run as they stood: names of models, methods, events and a
+  tool that do not exist, and a key in the place where its id belongs. They are repaired, as are the tables and the order
+  of a settlement in this context's contracts and in 016's. Two files that only repeated or contradicted the code are
+  gone (`docs/bedrock-runtime-configuration.md`, `scripts/model_intake/HEALTH_REPORT.md`). Verified: every example ran
+  against the real application with the real SDK and `curl`; only the models' hosts, the billing service and Redis were
+  stand-ins. GAP-274 was found on the way (005: T124) [done 2027-01-01: `test_inference_docs.py`; M-INF32-01 to
+  M-INF32-10] (001: T254)
+- [X] T046 LOW [US4] Let a stream that fails before its Run begins end like every other one, per FR-038 (INV-INF-32): the
+  reference says that an error's words are in `content` and that `[DONE]` follows, and the one frame that the router itself
+  writes, when the settings of an assistant cannot be read, had them in `message` only and ended without it. It has both
+  fields now, as a program that reads the older one expects. And the reference says what becomes of such a Run: it has not
+  begun, so the same request may be sent again. [done 2027-01-01: `routers/inference_router.py`; 1 test function in
+  `test_inference_docs.py`, M-INF32-11 and M-INF32-12]

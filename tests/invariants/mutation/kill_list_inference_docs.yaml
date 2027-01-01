@@ -1,0 +1,115 @@
+# Required mutants of what the inference reference and the READMEs say (see run_kill_list.py; part of one
+# list with kill_list.yaml). Each changes the code; what the document says is then wrong.
+mutants:
+  - id: M-INF32-01
+    invariant: INV-INF-32
+    file: apps/core/src/api/entities_api/clients/bedrock_models.py
+    edits:
+      - find: "            262144,\n            r\"kimi-v1-[0-9a-f]{64}\",\n"
+        replace: "            131072,\n            r\"kimi-v1-[0-9a-f]{64}\",\n"
+        count: 2
+    tests:
+      - test_inference_docs.py::test_the_tables_of_models_are_the_registry
+    rationale: "The longest reply of a model is another one than its table says."
+  - id: M-INF32-02
+    invariant: INV-INF-32
+    file: apps/core/src/api/entities_api/orchestration/engine/inference_provider_selector.py
+    edits:
+      - find: "    \"vllm/\": VllmHandler,\n"
+        replace: "    \"vllm/\": VllmHandler,\n    \"groq/\": VllmHandler,\n"
+    tests:
+      - test_inference_docs.py::test_a_model_takes_the_keys_that_the_table_says
+    rationale: "Core serves a kind of model that the reference does not name."
+  - id: M-INF32-03
+    invariant: INV-INF-32
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "        if provider_key_id is not None or raw_api_key is not None:\n            raise HTTPException(\n                status_code=422,\n                detail=\"Managed inference"
+        replace: "        if provider_key_id is not None:\n            raise HTTPException(\n                status_code=422,\n                detail=\"Managed inference"
+    tests:
+      - test_inference_docs.py::test_a_model_takes_the_keys_that_the_table_says
+    rationale: "A managed model takes a key that the table says is refused."
+  - id: M-INF32-04
+    invariant: INV-INF-32
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "                status_code=403,\n                detail=\"Thread ID does not match the run.\","
+        replace: "                status_code=400,\n                detail=\"Thread ID does not match the run.\","
+    tests:
+      - test_inference_docs.py::test_a_request_that_is_refused_gets_the_status_of_the_table
+    rationale: "A refusal has a status that the table does not give it."
+  - id: M-INF32-05
+    invariant: INV-INF-32
+    file: apps/core/src/api/entities_api/clients/unified_async_client.py
+    edits:
+      - find: "    if status in (401, 403, 404):\n        return ProviderConfigError()\n"
+        replace: "    if status in (401, 403, 404, 429):\n        return ProviderConfigError()\n"
+    tests:
+      - test_inference_docs.py::test_a_failed_run_says_what_the_table_says
+    rationale: "A busy provider looks like a wrong key, and not as the table says."
+  - id: M-INF32-06
+    invariant: INV-INF-32
+    file: apps/core/src/api/entities_api/clients/managed_vision.py
+    edits:
+      - find: "MAX_IMAGES = 4\n"
+        replace: "MAX_IMAGES = 3\n"
+    tests:
+      - test_inference_docs.py::test_the_numbers_are_the_ones_in_the_code
+    rationale: "A request may hold fewer images than the reference says."
+  - id: M-INF32-07
+    invariant: INV-INF-32
+    file: apps/core/src/api/entities_api/clients/bedrock_runtime_config.py
+    edits:
+      - find: "os.getenv(\"BEDROCK_API_KEY_FILE\", \"\")"
+        replace: "os.getenv(\"BEDROCK_KEY_FILE\", \"\")"
+    tests:
+      - test_inference_docs.py::test_the_settings_are_the_ones_that_the_code_reads
+    rationale: "An operator sets a name that nothing reads."
+  - id: M-INF32-08
+    invariant: INV-INF-32
+    file: apps/core/src/api/entities_api/constants/tools.py
+    edits:
+      - find: "    \"scratchpad\": SCRATCHPAD_TOOLS,\n"
+        replace: "    \"scratch_pad\": SCRATCHPAD_TOOLS,\n"
+    tests:
+      - test_inference_docs.py::test_no_document_names_a_model_a_tool_or_an_event_that_does_not_exist
+      - test_inference_docs.py::test_the_examples_run_as_they_stand
+    rationale: "A README declares a tool under a name that Core does not have."
+  - id: M-INF32-09
+    invariant: INV-INF-32
+    file: packages/sdk/src/projectdavid/entity.py
+    edits:
+      - find: "            or os.getenv(\"ENTITIES_API_KEY\")"
+        replace: "            or os.getenv(\"PROJECTDAVID_API_KEY\")"
+    tests:
+      - test_inference_docs.py::test_the_examples_run_as_they_stand
+    rationale: "The client of every example has no key."
+  - id: M-INF32-10
+    invariant: INV-INF-32
+    file: packages/sdk/src/projectdavid/clients/synchronous_inference_wrapper.py
+    edits:
+      - find: "        if c_type == \"tool_call_manifest\":\n"
+        replace: "        if c_type == \"tool_call_request\":\n"
+    tests:
+      - test_inference_docs.py::test_the_stream_and_the_sdk_say_what_the_table_says
+    rationale: "A function call never reaches the program that the reference shows."
+
+  - id: M-INF32-11
+    invariant: INV-INF-32
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "                words = {\"content\": STREAM_FAILED, \"message\": STREAM_FAILED}\n"
+        replace: "                words = {\"message\": STREAM_FAILED}\n"
+    tests:
+      - test_inference_docs.py::test_a_failure_before_the_run_begins_looks_the_same
+    rationale: "A program that reads the words of an error where the reference says finds none."
+
+  - id: M-INF32-12
+    invariant: INV-INF-32
+    file: apps/core/src/api/entities_api/routers/inference_router.py
+    edits:
+      - find: "                yield _frame_chunk({\"type\": \"error\", **words, \"run_id\": run_id}, run_id)\n                yield \"data: [DONE]\\n\\n\"\n"
+        replace: "                yield _frame_chunk({\"type\": \"error\", **words, \"run_id\": run_id}, run_id)\n"
+    tests:
+      - test_inference_docs.py::test_a_failure_before_the_run_begins_looks_the_same
+    rationale: "A stream ends without the end that the reference names."

@@ -144,8 +144,8 @@ class StreamingMixin:
             # A coding Run's cut-off reply reaches the engine, which answers its calls with
             # the cut-off rule's text instead of failing the Run (INV-COD-11).
             normalizer_options["cut_off_calls"] = True
-        elif native and not getattr(self, "MANAGED_BEDROCK", False):
-            # A reply on the caller's own key ends at its limit as every other provider's.
+        elif native:
+            # A reply that reaches its limit ends with the words that it has, whoever serves it.
             normalizer_options["cut_off_words"] = True
         async with aclosing(raw_stream):
             async with aclosing(

@@ -27,6 +27,7 @@ proved by tests in `tests/invariants/test_runs.py`, for INV-RUN-08
 `tests/invariants/test_coding_agent.py`, for INV-RUN-24 `tests/invariants/test_evidence_retention.py`,
 for INV-RUN-25 `tests/invariants/test_native_tool_calls.py` and `test_coding_reply_ends.py`,
 for INV-RUN-26 `tests/invariants/test_deepseek_provider.py`,
+for INV-RUN-17 also `tests/invariants/test_inference_docs.py`,
 for PI-17 `tests/invariants/test_tool_history.py` and for PI-19
 `tests/invariants/test_coding_condensation.py`, where the open gap `GAP-53` is a strict expected
 failure.
@@ -48,7 +49,8 @@ INV-RUN-24 is new, GAP-260 closed), and a run goes a year after it was made (FR-
 
 **Updated 2027-01-01**: a call that a model writes into its text in the form of its own family is a call
 (story 9, scenarios 9 to 13, FR-031: INV-RUN-25 is new, GAP-268 closed). And a run is served by DeepSeek's
-own API on its caller's key (story 14, FR-032: INV-RUN-26 is new, GAP-269 closed).
+own API on its caller's key (story 14, FR-032: INV-RUN-26 is new, GAP-269 closed). A reply of a managed
+model that reaches its limit ends its run as every other (FR-025: INV-RUN-17 restated, GAP-274 closed).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -157,8 +159,10 @@ failure_that_waited"`.
    (`stream: false`), **Then** the answer carries the fixed words and the reason code that the
    stream's error frame would carry (FR-025). Met since 2026-12-26 (GAP-164).
 7. (from dev at e0e16e4) **Given** a refused credit admission, **Then** the error frame carries
-   `insufficient_credit`; **Given** a reply cut off at a limit of output tokens, or a request over the
-   context window, **Then** `output_limit_exceeded` or `context_window_exceeded` (FR-025).
+   `insufficient_credit`; **Given** a reply that its limit of output tokens cut off before a word of an
+   answer or in the middle of a call, or a request over the context window, **Then**
+   `output_limit_exceeded` or `context_window_exceeded`; **Given** a reply that its limit cut off in its
+   words, **Then** the run is completed with them, whoever serves the model (FR-025; GAP-274, closed 2027-01-01).
 
 ---
 
@@ -814,7 +818,8 @@ place of DeepSeek's API and refuses what DeepSeek documents that it refuses. No 
   `context_window_exceeded` or `provider_config_error`, and the code MUST follow from what failed, not
   from words of a server's message. A client that asked for a buffered reply MUST get the same words and
   code. The run stores the words alone. The buffered reply meets it since 2026-12-26 (GAP-164); codes
-  from typed causes only since 2026-12-27 (GAP-169, INV-RUN-17).
+  from typed causes only since 2026-12-27 (GAP-169, INV-RUN-17). A reply that reaches its limit of output tokens
+  with words in it is no failure: the run MUST end with them, on every model (GAP-274, closed 2027-01-01).
 - **FR-026** (events and lists, from dev at e0e16e4): `GET /v1/runs/{run_id}/events` MUST send the pending
   calls of a run that waits for its client once and end, and MUST end for a run that has ended
   (INV-RUN-16, met since 2026-12-26). The run lists MUST be owner-scoped (FR-006) and limited (1 to 100, 20 by default) with

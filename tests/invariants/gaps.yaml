@@ -6432,6 +6432,7 @@ gaps:
     regression_tests:
       - test_deepseek_provider.py::test_a_cancel_ends_a_call_while_the_provider_says_nothing
       - test_deepseek_provider.py::test_a_wait_ends_with_its_run_and_at_its_deadline_as_what_it_was
+      - test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more
   - id: GAP-270
     severity: high
     status: closed
@@ -6522,3 +6523,49 @@ gaps:
     regression_tests:
       - test_knowledge_search_turns.py::test_searches_at_the_same_moment_are_each_answered
       - test_knowledge_search_turns.py::test_a_question_that_gets_no_turn_is_refused_and_the_next_one_is_answered
+  - id: GAP-274
+    severity: medium
+    status: closed
+    title: A reply of some managed models that reached its limit was an internal error
+    invariants: [INV-RUN-17]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
+    impact: >-
+      An ordinary Run on a managed Kimi, Qwen or GPT-OSS model whose reply ended at its limit of output
+      tokens showed the whole reply and then failed, with the words of an internal error and no code. The
+      reply was not kept in the thread, so the next question was answered without it. Every other model
+      ended such a Run as completed, with the words that it had. A reply that the limit cut off in the
+      middle of a call failed with the same words, which said nothing of the limit.
+    remediation: >-
+      Let a reply that reaches its limit end the Run with its words, whoever serves the model, and name
+      the limit where it cut off a call.
+    encoded_by: []
+    resolution: >-
+      Closed 2027-01-01: the limit ends a managed reply as every other one. A function call that the limit
+      cut off still fails the Run, now with words of its own and the code `output_limit_exceeded`.
+    regression_tests:
+      - test_inference_docs.py::test_a_reply_that_reaches_its_limit_ends_with_the_words_it_has
+      - test_inference_docs.py::test_a_failed_run_says_what_the_table_says
+  - id: GAP-275
+    severity: medium
+    status: closed
+    title: A cancelled reply of seven workers ended with an error
+    invariants: [INV-RUN-21]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    impact: >-
+      Seven workers keep the words of a reply that a cancel cut, and then write that the Run is completed.
+      The Run refuses that, as it should, and the engine took the refusal for a failure: a streamed reply
+      ended with an error frame that said that a cancelled Run cannot change, and a buffered one with 500 in
+      the place of 409. One more worker, in its native mode, ended the stream of a cancelled Run without a
+      word of the cancel. The Run itself was cancelled in every case, and its words were kept.
+    remediation: >-
+      Look at the Run before a failure of its turn is told, and end the reply of a cancelled one as
+      cancelled, whichever worker wrote it.
+    encoded_by: []
+    resolution: >-
+      Closed 2027-01-01: the engine asks for the status of the Run where a turn or its end fails, and ends the
+      reply of a cancelled Run as cancelled. Where the status cannot be read, the failure is told as before.
+    regression_tests:
+      - test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more
+      - test_error_text.py::test_a_failure_is_told_where_nobody_can_say_whether_its_run_was_cancelled

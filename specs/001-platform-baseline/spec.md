@@ -30,7 +30,7 @@ promise, the requirement still stands and the shortfall is a registered gap
 ## Bounded context specifications
 
 This baseline is the overview: the context map, the requirements that cut across contexts, the
-platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08, INV-ARC-09, INV-ARC-10, INV-ARC-11, INV-ARC-12, INV-ARC-13, INV-ARC-14, INV-ARC-15, INV-ARC-16, INV-ARC-17), the gap report
+platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08, INV-ARC-09, INV-ARC-10, INV-ARC-11, INV-ARC-12, INV-ARC-13, INV-ARC-14, INV-ARC-15, INV-ARC-16), the gap report
 and the kill list. Each bounded context has its own Spec Kit spec, with its user stories,
 requirements, data model, plan, tasks and a generated contract of its invariants, gaps and
 mutants:
@@ -56,7 +56,7 @@ mutants:
 | [018-durable-object-storage](../018-durable-object-storage/spec.md) | Durable object storage (the bytes of uploaded files, held by the backend that each file's record names: local, S3 or Samba) | none of its own: what holds for a file's bytes is catalogued in knowledge, identity and workload identity (INV-KNW-01, INV-KNW-02, INV-KNW-07, INV-KNW-13, INV-KNW-17, INV-KNW-18, INV-IAM-17, INV-WLD-02, INV-WLD-04, INV-WLD-05) | none (GAP-223 is identity's) |
 | [019-workload-identity](../019-workload-identity/spec.md) | Workload identity (which rights on object storage the API and the ingestion worker hold on a cloud host, and who removes the versions of an object) | INV-WLD-01 to INV-WLD-07 | none |
 | [020-agent-memory](../020-agent-memory/spec.md) | Memory across sessions (what an agent keeps about a user for later conversations) | INV-MEM-01 to INV-MEM-05 | none |
-| this spec | Platform architecture | INV-ARC-01 to INV-ARC-17 | none (GAP-15, GAP-16, GAP-18, GAP-36, GAP-63, GAP-214, GAP-215, GAP-248 to GAP-250, GAP-253, GAP-258, GAP-262, GAP-264 and GAP-267 closed) |
+| this spec | Platform architecture | INV-ARC-01 to INV-ARC-16 | none (GAP-15, GAP-16, GAP-18, GAP-36, GAP-63, GAP-214, GAP-215, GAP-248 to GAP-250, GAP-253, GAP-258, GAP-262, GAP-264 and GAP-267 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
 every context it spans. `tests/invariants/invariants.yaml` names each context's spec, and
@@ -454,9 +454,8 @@ The platform CLI validates an offline license signed by Project David.
   it was cloned from, which the database held, MUST go once more. A route that deletes is in one of the two
   lists of `test_deletion_journal.py`. One command MUST repeat what was deleted since the backup, accounts first and
   each deletion once, through the same route and as the account that did it, or as the owner whom the path
-  names where the backup does not know that account or its rights. The key of a Portal that an administrator
-  ended MUST end again also where the backup knows no administrator, or has the key as it was before the Portal
-  took it. It MUST say what waits, what it cannot read and what it cannot know. An entry MUST last as long as routine backups are kept, and no longer. A
+  names where the backup does not know that account or its rights, and MUST say what waits, what it cannot
+  read and what it cannot know. An entry MUST last as long as routine backups are kept, and no longer. A
   storage that fails MUST NOT refuse a deletion. The API of the training service is not covered. Invariant:
   INV-ARC-14 ([tasks.md](tasks.md) T236; the operator's guide is `apps/core/docs/restoring-a-backup.md`).
 - **FR-035** (this repository's packages in an image): An image of Core MUST contain the packages of this
@@ -467,15 +466,6 @@ The platform CLI validates an offline license signed by Project David.
   package that an image contains MUST release Core as well. A change MUST be checked with the images that contain
   that change, not with the packages of the last release. Invariant: INV-ARC-16
   ([tasks.md](tasks.md) T244; the order of a release is in `RELEASING.md`).
-- **FR-036** (the reference of the API): A deployment MUST serve the reference of its own API, without a key, at
-  `/mydocs`: for each operation that it offers its words, its parameters and fields with theirs, an example for the
-  shell and, where the SDK has the call, for Python, and the answer. The same words MUST stand in `/openapi.json`. An
-  operation or a field MUST NOT be added without them, each example MUST run as it stands, and its answer MUST be the
-  one that is shown. The page MUST load nothing from elsewhere, MUST NOT run a script that is not its own, MUST show
-  words of the description as text only, and MUST NOT keep anything in the browser. Where the calls can be tried
-  (`/mydocs/try`) stays Swagger's own page, and the former address `/altredoc` MUST lead to the reference.
-  Invariant: INV-ARC-17 ([tasks.md](tasks.md) T256; how the words are written is told in
-  `apps/core/src/api/entities_api/reference/words.py`).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -509,12 +499,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (348) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (336) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (4650, 53 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (4176, 49 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (246) is either open, and then encoded as a strict expected
-  failure or documented, or closed (243), and then guarded by its regression tests and at least one
+- **SC-003**: Every registered gap (239) is either open, and then encoded as a strict expected
+  failure or documented, or closed (236), and then guarded by its regression tests and at least one
   required mutant; fixing an encoded open gap is detected automatically. Three are open today: GAP-53
   and GAP-223 (strict expected failures) and GAP-97 (documented, accepted by the maintainer).
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained

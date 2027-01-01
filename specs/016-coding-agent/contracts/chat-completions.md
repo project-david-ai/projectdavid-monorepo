@@ -110,17 +110,20 @@ provider credential of any name, and any field not listed in this section.
    tools, so that no owner's request is served from another's (INV-INF-18, 007). It counts among the
    prompt's tokens: 51 characters, and as many again when the request has tools.
 6. Stream or collect the reply (sections 5 and 6).
-7. Finalise the attempt with the provider's final usage; a request the provider confirms as invalid
-   (a value it refuses, or an input longer than the model's window, section 7), one that it turned away
-   and one that was never sent are rejected (the hold is released); otherwise the attempt is settled.
-8. Only after settlement: send `[DONE]`, or the non-streamed body.
+7. Finalise the attempt with the provider's final usage, and ask the billing service to settle it. A call that
+   was not served is rejected instead (the hold is released).
+8. Only then send `[DONE]`, or the non-streamed body. A settlement that the billing service does not acknowledge
+   does not keep the reply back: the hold stays, and that service settles it from the attempt's record (research
+   D134).
 9. Release the slot when the call ends (also when anything above fails; the slot expires on its
    own if the process dies).
 
-A hold is given back at once only where it is certain that nothing was served. Bedrock answers 429 to a
-request that it denies for a quota of the account or a model that is not ready (research E83), and a request
-without a connection never left. A 5xx, a 408, a refusal that Core does not know and a connection that broke
-after the request had gone out are no such proof: the provider may have served and charged the call.
+Which calls count as not served is stated once, in section 4 of
+[the billing bridge's contract](../../007-inference-accounting/contracts/managed-billing.md): a request that the
+provider names invalid or too long (section 7), one that it turns away or refuses to serve, one that it fails before a
+reply begins (the operator bears the doubt, research D133), and one that found no connection. A 408, a refusal that
+Core does not know and a connection that broke after the request had gone out keep the hold: the provider may have
+served and charged the call.
 
 A client that leaves does not cut a managed call short (decided on 2026-12-18, research D38): the
 call runs to its end in a task of its own, steps 7 and 8 happen as if the client had stayed (with
@@ -143,11 +146,11 @@ Messages dialects, whose non-streamed ends are the same wait.
 
 | Outcome | Claims | Admissions | Settlements | Rejections | Provider called |
 |---|---|---|---|---|---|
-| success | 1 | 1 | 1 | 0 | yes |
+| success | 1 | 1 | 1 (asked once; the reply goes out whatever the answer) | 0 | yes |
 | refused at steps 1 to 3 | 0 | 0 | 0 | 0 | no |
 | insufficient credit | 1 | refused | 0 | 0 | no |
 | provider confirms the request invalid | 1 | 1 | 0 | 1 | yes |
-| provider turns the request away (HTTP 429), or no connection to it is made | 1 | 1 | 0 | 1 (tasks T135, GAP-112; as on the Run path) | yes, or tried |
+| provider turns the request away (HTTP 429), will not serve it (401, 403, 404, 413) or fails before a reply (5xx), or no connection to it is made | 1 | 1 | 0 | 1 (as on the Run path) | yes, or tried |
 | provider fails in any other way | 1 | 1 | 0 | 0 (held for reconciliation, as on the Run path) | yes |
 | no final usage at the end of the stream | 1 | 1 | 0 | 0 (held for reconciliation) | yes |
 | client disconnects (managed model) | 1 | 1 | as if the client had stayed: the call runs to its end (INV-INF-14) | as if the client had stayed | yes |
@@ -175,7 +178,7 @@ are metered is M17.
 
 ## 5. Response, not streamed
 
-`200` with a `chat.completion` object, sent only after settlement:
+`200` with a `chat.completion` object, sent after the request to settle (section 4):
 
 - `id` (`chatcmpl-` and a random part), `object`, `created` (time of the response), `model` (as
   requested);
@@ -204,7 +207,7 @@ Headers: `X-Request-Id`, and `X-ProjectDavid-Ignored-Params` when any ignored pa
   `content` deltas, `tool_calls` deltas (`index`, `id`, `function.name`, argument fragments) and
   `reasoning_content` deltas (if kept); the last choice chunk carries `finish_reason`;
 - a usage chunk with `choices: []` when `stream_options.include_usage` is `true`;
-- `data: [DONE]` only after settlement;
+- `data: [DONE]`, after the request to settle (section 4);
 - `: keepalive` comment lines every `OPENAI_COMPAT_KEEPALIVE_SECONDS` (default 15) while no frame
   is due (an in-flight slot expires after `OPENAI_COMPAT_SLOT_SECONDS`, default 3,600, if the process
   that took it dies before it gives it back);
@@ -229,7 +232,7 @@ it.
 | 404 | `invalid_request_error` | `model_not_found` | unknown, private, outside the sources turned on, or not available model; the text does not say which |
 | 413 | `invalid_request_error` | `request_too_large` | the body is over the limit |
 | 429 | `rate_limit_exceeded` | `rate_limit_exceeded` | no in-flight slot; `Retry-After` is set |
-| 502 | `server_error` | `upstream_error` | the provider failed, or the reply could not be settled (the non-streamed body is not sent) |
+| 502 | `server_error` | `upstream_error` | the provider failed, or its reply came without the final usage that a settlement needs (the non-streamed body is not sent) |
 | 503 | `server_error` | `service_unavailable` | the managed path is switched off (for a managed model) |
 
 The official OpenAI client retries 408, 409, 429 and every status from 500 (research O12); 402 is
@@ -239,7 +242,7 @@ therefore not retried, and an agent out of credit stops.
 
 ```json
 {"object": "list", "data": [
-  {"id": "projectdavid/qwen3-coder-next", "object": "model", "created": 1770163200,
+  {"id": "projectdavid/qwen3-coder-next", "object": "model", "created": 1797465600,
    "owned_by": "projectdavid", "context_window": 262144, "max_completion_tokens": 16384,
    "supports_tools": true, "supports_vision": false, "supports_reasoning_effort": false}
 ]}
@@ -261,7 +264,7 @@ therefore not retried, and an agent out of credit stops.
   Qwen3 Coder Next, whose card rounds it to 256K; the limit counts the requested output tokens
   with the input.
 - `max_input_bytes`, only on the managed vision models, is what Core sends the model at most in one request
-  (section 7): 131,072, far less than `context_window`, which stays the model's own (tasks T139).
+  (section 7): 4,000,000 bytes of messages and tools, whatever its `context_window` holds (tasks T139).
 - `supports_reasoning_effort` says whether a managed model takes a reasoning effort, and
   `supported_reasoning_efforts`, on each model that takes one, which values it takes: those of its
   registry entry (Kimi K3 and K3.1), else `low`, `medium` and `high` (section 3; spec.md, FR-113).

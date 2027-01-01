@@ -98,15 +98,15 @@ without tool search, every tool offered (research O37).
 
 As chat-completions.md, section 4, with the dialect's own ends: the Message body (not streamed) or
 the `message_delta` and `message_stop` events (streamed) take the place of the chat completion's
-body or `[DONE]`, and are sent only after the provider's final usage and, for a managed model,
-settlement (INV-INF-09). The table of outcomes holds unchanged, a client that leaves does not cut a
+body or `[DONE]`, and are sent only after the provider's final usage and, for a managed model, the
+request to settle (INV-INF-09). The table of outcomes holds unchanged, a client that leaves does not cut a
 managed call short (INV-INF-14), a caller who leaves a Message that is sent whole ends a call to a
 model of the `local` source and gives its slot back, as in chat-completions.md, section 4 (INV-INF-14),
 and a model of the `local` source is served without admission or settlement (INV-INF-13).
 
 ## 4. Response, not streamed
 
-`200` with a Message, sent only after settlement:
+`200` with a Message, sent after the request to settle:
 
 - `id` (`msg_` and a random part), `type` `message`, `role` `assistant`, `model` (the model's id);
 - `content`, in the order the model produced it: `thinking` blocks (the reasoning text, `signature`
@@ -136,7 +136,7 @@ anything in section 2's second list was named.
    of its input, and `content_block_stop`. A call whose input is not a JSON object, nests deeper than
    a request may or holds a number that JSON cannot carry fails the reply (section 6); a call left
    unfinished by `max_tokens` is left out, and the stop reason says so.
-4. Only after the final usage and, for a managed model, settlement: `message_delta`, with the
+4. Only after the final usage and, for a managed model, the request to settle: `message_delta`, with the
    `stop_reason` and the whole usage, and `message_stop`.
 
 `ping` events come every `OPENAI_COMPAT_KEEPALIVE_SECONDS` while no event is due. On a failure

@@ -4059,9 +4059,13 @@ def test_a_strict_stream_still_refuses_the_cut_off_reply_of_any_other_run(
     worker, model = _strict_worker(kind, coding=coding, transcript=transcript)
 
     # only a reply that the provider says its budget cut off is handed over, and only a
-    # coding Run's
+    # coding Run's; what a managed Run's caller is told of the limit is INV-RUN-17's
+    limit = kind == "managed" and not coding
     with pytest.raises(
-        ValueError, match="without tool_calls finish|The model's answer broke off"
+        safe_errors.OutputLimitExceeded if limit else ValueError,
+        match="output token limit"
+        if limit
+        else "without tool_calls finish|The model's answer broke off",
     ):
         _strict_turn(worker, model)
 

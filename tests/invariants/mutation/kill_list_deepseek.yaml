@@ -316,7 +316,7 @@ mutants:
     invariant: INV-RUN-26
     file: apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py
     edits:
-      - find: "        elif native and not getattr(self, \"MANAGED_BEDROCK\", False):\n"
+      - find: "        elif native:\n"
         replace: "        elif False:\n"
     tests: [test_deepseek_provider.py::test_a_reply_that_reaches_its_limit_ends_with_the_words_that_it_has]
     rationale: "A reply that reaches its limit is lost with the words that came."
@@ -361,8 +361,8 @@ mutants:
     invariant: INV-RUN-26
     file: apps/core/src/api/entities_api/utilities/deadlines.py
     edits:
-      - find: "            if stopped is not None and stopped.is_set():\n                raise asyncio.CancelledError() from None\n"
-        replace: ""
+      - find: "            if stopped is None or not stopped.is_set():\n                raise\n            if ends:\n                return\n            raise asyncio.CancelledError() from None\n"
+        replace: "            raise\n"
     tests: [test_deepseek_provider.py::test_a_wait_ends_with_its_run_and_at_its_deadline_as_what_it_was]
     rationale: "A Run that was cancelled during a wait ends as one whose time was up."
 
@@ -370,8 +370,8 @@ mutants:
     invariant: INV-RUN-26
     file: apps/core/src/api/entities_api/utilities/deadlines.py
     edits:
-      - find: "            if stopped is not None and stopped.is_set():\n"
-        replace: "            if stopped is not None:\n"
+      - find: "            if stopped is None or not stopped.is_set():\n"
+        replace: "            if stopped is None:\n"
     tests: [test_deepseek_provider.py::test_a_wait_ends_with_its_run_and_at_its_deadline_as_what_it_was]
     rationale: "A Run whose time is up ends as one that was cancelled."
 
@@ -448,3 +448,154 @@ mutants:
         replace: "    spec = MODELS.get(internal_name.removeprefix(\"bedrock/\"))\n"
     tests: [test_deepseek_provider.py::test_a_coding_run_has_the_room_that_deepseek_documents]
     rationale: "A coding task's history on DeepSeek is shortened long before its model is full."
+
+  - id: M-RUN26-50
+    invariant: INV-RUN-26
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "            async for chunk in before_deadline(deltas, None, stop_event, ends=True):\n"
+        replace: "            async for chunk in deltas:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[default]"
+    rationale: "The call of a cancelled Run goes on until its server speaks again, on the worker 'default'."
+
+  - id: M-RUN26-51
+    invariant: INV-RUN-26
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
+    edits:
+      - find: "            async for chunk in before_deadline(deltas, None, stop_event, ends=True):\n"
+        replace: "            async for chunk in deltas:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[hermes]"
+    rationale: "The call of a cancelled Run goes on until its server speaks again, on the worker 'hermes'."
+
+  - id: M-RUN26-52
+    invariant: INV-RUN-26
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
+    edits:
+      - find: "            async for chunk in before_deadline(deltas, None, stop_event, ends=True):\n"
+        replace: "            async for chunk in deltas:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[nvidia]"
+    rationale: "The call of a cancelled Run goes on until its server speaks again, on the worker 'nvidia'."
+
+  - id: M-RUN26-53
+    invariant: INV-RUN-26
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "            async for chunk in before_deadline(deltas, None, stop_event, ends=True):\n"
+        replace: "            async for chunk in deltas:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[vllm]"
+    rationale: "The call of a cancelled Run goes on until its server speaks again, on the worker 'vllm'."
+
+  - id: M-RUN26-54
+    invariant: INV-RUN-26
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
+    edits:
+      - find: "            async for chunk in before_deadline(deltas, None, stop_event, ends=True):\n"
+        replace: "            async for chunk in deltas:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[ollama]"
+    rationale: "The call of a cancelled Run goes on until its server speaks again, on the worker 'ollama'."
+
+  - id: M-RUN26-55
+    invariant: INV-RUN-26
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
+    edits:
+      - find: "            async for chunk in before_deadline(deltas, None, stop_event, ends=True):\n"
+        replace: "            async for chunk in deltas:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[llama]"
+    rationale: "The call of a cancelled Run goes on until its server speaks again, on the worker 'llama'."
+
+  - id: M-RUN26-56
+    invariant: INV-RUN-26
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py
+    edits:
+      - find: "            async for chunk in before_deadline(deltas, None, stop_event, ends=True):\n"
+        replace: "            async for chunk in deltas:\n"
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[servicenow]"
+    rationale: "The call of a cancelled Run goes on until its server speaks again, on the worker 'servicenow'."
+
+  - id: M-RUN26-57
+    invariant: INV-RUN-26
+    file: apps/core/src/api/entities_api/utilities/deadlines.py
+    edits:
+      - find: "            if ends:\n                return\n"
+        replace: ""
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[default]"
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[vllm]"
+    rationale: "The words of a reply that a cancel ended are kept or lost by the moment of the cancel."
+
+  - id: M-RUN26-58
+    invariant: INV-RUN-26
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/default_base.py
+    edits:
+      - find: "before_deadline(deltas, None, stop_event, ends=True)"
+        replace: "before_deadline(deltas, None, stop_event)"
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[default]"
+    rationale: "A person who stops a reply while its server is silent loses the words that came, on the worker 'default'."
+
+  - id: M-RUN26-59
+    invariant: INV-RUN-26
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/hermes_type_default_base.py
+    edits:
+      - find: "before_deadline(deltas, None, stop_event, ends=True)"
+        replace: "before_deadline(deltas, None, stop_event)"
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[hermes]"
+    rationale: "A person who stops a reply while its server is silent loses the words that came, on the worker 'hermes'."
+
+  - id: M-RUN26-60
+    invariant: INV-RUN-26
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/nvidia_base.py
+    edits:
+      - find: "before_deadline(deltas, None, stop_event, ends=True)"
+        replace: "before_deadline(deltas, None, stop_event)"
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[nvidia]"
+    rationale: "A person who stops a reply while its server is silent loses the words that came, on the worker 'nvidia'."
+
+  - id: M-RUN26-61
+    invariant: INV-RUN-26
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
+    edits:
+      - find: "before_deadline(deltas, None, stop_event, ends=True)"
+        replace: "before_deadline(deltas, None, stop_event)"
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[vllm]"
+    rationale: "A person who stops a reply while its server is silent loses the words that came, on the worker 'vllm'."
+
+  - id: M-RUN26-62
+    invariant: INV-RUN-26
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
+    edits:
+      - find: "before_deadline(deltas, None, stop_event, ends=True)"
+        replace: "before_deadline(deltas, None, stop_event)"
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[ollama]"
+    rationale: "A person who stops a reply while its server is silent loses the words that came, on the worker 'ollama'."
+
+  - id: M-RUN26-63
+    invariant: INV-RUN-26
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_llama_base.py
+    edits:
+      - find: "before_deadline(deltas, None, stop_event, ends=True)"
+        replace: "before_deadline(deltas, None, stop_event)"
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[llama]"
+    rationale: "A person who stops a reply while its server is silent loses the words that came, on the worker 'llama'."
+
+  - id: M-RUN26-64
+    invariant: INV-RUN-26
+    file: apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py
+    edits:
+      - find: "before_deadline(deltas, None, stop_event, ends=True)"
+        replace: "before_deadline(deltas, None, stop_event)"
+    tests:
+      - "test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more[servicenow]"
+    rationale: "A person who stops a reply while its server is silent loses the words that came, on the worker 'servicenow'."

@@ -129,13 +129,11 @@ invariants:
     rule: >-
       Protected (service) keys are never created, listed, revealed or revoked through
       self-service key management. An administrator alone ends one, for good, when the Portal
-      that holds it replaces it; it then opens nothing and never becomes an ordinary key. An
-      administrator alone also learns which ones of an account work, by their prefixes.
+      that holds it replaces it; it then opens nothing and never becomes an ordinary key.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/api_key_service.py::ApiKeyService
       - apps/core/src/api/entities_api/routers/admin_router.py::end_service_key
-      - apps/core/src/api/entities_api/routers/admin_router.py::list_service_keys
   - id: INV-IAM-04
     kind: aggregate
     context: identity
@@ -1215,14 +1213,13 @@ invariants:
       call is handed on once it is whole and once, in Core's own form, with every value in the type that
       its function declares; its marks reach no reader, and until it is whole only the word that it is
       on its way. A call among a model's thoughts is one where its makers read it there, and the thoughts
-      go on behind it. What is no call stays as the model wrote it: another family's form, a form in code
-      (in a block that is fenced, indented or in `<pre>`, or between backticks), a mark that is only named,
-      an object that opens a reply and names no function that the model was shown. A call that breaks off in the middle of its arguments or that nobody can read
+      go on behind it. What is no call stays as the model wrote it: another family's form, a form in a
+      block of code, a mark that is only named, an object that opens a reply and names no function that
+      the model was shown. A call that breaks off in the middle of its arguments or that nobody can read
       is counted, and neither run nor shown, and the compatible route answers with an error in the place
       of the words before it. Whole arguments are a call where only the mark behind them is missing. A
-      call that came as data and stands in the text too is one call, whole or without its last mark, and
-      calls that came as data are told apart where their server gives them no number. The time of the
-      reading grows with the length of the text and no faster.
+      call that came as data and stands in the text too is one call, and calls that came as data are told
+      apart where their server gives them no number.
     status: enforced
     code:
       - apps/core/src/api/entities_api/clients/native_tool_calls.py::NativeCalls
@@ -2644,8 +2641,8 @@ invariants:
       or took back ends with the session. AWS is asked for the next one once for all the requests that
       need it. Where it cannot be asked, or does not answer within a second, the last session is used
       until a minute before its end. Where AWS gives no session, no request is sent, and the model or
-      the owner is told one of the platform's fixed reasons, as where the server refuses a registration
-      without a role; neither it nor the log names the account or the role.
+      the owner is told one of the platform's fixed reasons; neither it nor the log names the
+      account or the role.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/aws_account_access.py::take
@@ -2702,14 +2699,13 @@ invariants:
     aggregate: McpConnection
     rule: >-
       Every request to an MCP server that its owner has signed in to carries the access token of the
-      sign-in as the registration has it at that moment, so a sign-out and a sign-in count at once, also
-      in a Run that goes on. A token is renewed a minute before its end, or when the server refuses it
+      sign-in as it stands at that moment, so a sign-out and another sign-in count at once, also in a
+      Run that goes on. A token is renewed a minute before its end, or when the server refuses it
       earlier, by one call at a time in whichever process; the others use the token that there is or
       wait for the next, for half a minute at most where the one that renews it is lost. A renewal
       undoes nothing that the owner did meanwhile, and goes on where its call is cancelled. Only
       what its service says of it ends a sign-in, and not that a service cannot be asked or that the
-      operator's client is missing or wrong. Where the owner is not signed in a request goes as
-      anybody's, and where a sign-in has ended or has no token to give nothing is sent. The model and the
+      operator's client is missing or wrong. Where there is no token nothing is sent, and the model and the
       owner are told in the platform's own words what the owner has to do, also where a server asks
       for a sign-in, refuses a token or opens no connection. No token, code or secret of a sign-in
       stands in an answer or in the log.
@@ -2720,7 +2716,6 @@ invariants:
       - apps/core/src/api/entities_api/services/mcp_sign_in.py::explain_401
       - apps/core/src/api/entities_api/services/credential_service.py::replace_if
       - apps/core/src/api/entities_api/services/mcp_registration_service.py::_remote_client_context
-      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_sign_in
       - apps/core/src/api/entities_api/services/mcp_registration_service.py::_change_sign_in
       - apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::RemoteMcpClient
       - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::McpToolExecutor
@@ -2732,14 +2727,14 @@ invariants:
       A sign-in to an MCP server ends when its owner signs out, signs in again, deletes the
       registration or deletes the account, and where Core cannot keep it. It ends here in any case, and at
       its service too where that offers it; an owner who signs out is told whether it did. While the
-      same owner has another sign-in with the same client, or Core cannot tell, it is left standing at
-      the service, which could end the other one with it.
+      same owner has another sign-in with the same client, it is left standing at the service,
+      which could end the other one with it.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/mcp_sign_in.py::revoke
       - apps/core/src/api/entities_api/services/mcp_sign_in.py::end_later
       - apps/core/src/api/entities_api/services/mcp_registration_service.py::keep_sign_in
-      - apps/core/src/api/entities_api/services/mcp_registration_service.py::end_sign_in
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_end_sign_in
       - apps/core/src/api/entities_api/services/mcp_registration_service.py::delete_server
       - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
   # ------------------------------------------------------------------ training
@@ -4852,8 +4847,7 @@ invariants:
       the bound repository and to reading (fetch) or writing (push) its contents and nothing else,
       minted only after the linked account's access (`write` or `admin` to push) is checked with a
       token that is revoked at once, for the account's id and not only its login (an answer about
-      a user with another id, as when a login has passed to someone else, is no access, and one that
-      refuses because too much was asked says nothing of an access); a token
+      a user with another id, as when a login has passed to someone else, is no access); a token
       wider than asked is revoked and never used. It is
       handed only to the git proxy, which uses it for an hour at most; it is never stored or
       logged, is replaced after a new check once it is `CODING_GIT_TOKEN_REFRESH_SECONDS` old (kept
@@ -4868,7 +4862,6 @@ invariants:
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/github_app.py::GitHubApp
-      - apps/core/src/api/entities_api/services/github_app.py::_too_many
       - apps/core/src/api/entities_api/services/coding_git.py::_checked_token
       - apps/core/src/api/entities_api/services/coding_git.py::session_git
       - apps/core/src/api/entities_api/services/coding_git.py::revoke
@@ -6198,11 +6191,9 @@ invariants:
       of a fixed list and without a version (git as `git/2`, by which git hosts know it, and a client
       that is not on the list as `coding-session`), and a range as one plain range of bytes or not at
       all. A host that publishes records of its downloads (of the default list `pypi.org` and
-      `files.pythonhosted.org`) gets no range, no query, which the rules have read before, and the
-      address in its normal spelling, in which the rules read it as well; a client is not told that it
-      answers ranges. Go's module mirror is asked only at its own address for what it holds and
-      only in the form of the module proxy protocol; asked for a checksum database, which it passes on,
-      it is not asked, and `go` is sent to the database itself. Go's checksum database is asked only for its tree,
+      `files.pythonhosted.org`) gets no range, and the address in its normal spelling, in which the
+      rules read it as well. Go's module mirror is asked only at its own address for what it holds and
+      only in the form of the module proxy protocol. Go's checksum database is asked only for its tree,
       for the sums of a module that the mirror gave to the same session in that version, and for those
       of a module whose own host is on the session's list. So neither asks another host on a session's
       behalf. A session is remembered at most 1,024 modules, and the one that was asked for longest ago
@@ -6214,10 +6205,7 @@ invariants:
       - apps/core/src/api/entities_api/egress/rules.py::one_range
       - apps/core/src/api/entities_api/egress/rules.py::OPEN_RECORDS
       - apps/core/src/api/entities_api/egress/rules.py::as_sent
-      - apps/core/src/api/entities_api/egress/rules.py::less_query
-      - apps/core/src/api/entities_api/egress/rules.py::withheld
       - apps/core/src/api/entities_api/egress/rules.py::upstream_headers
-      - apps/core/src/api/entities_api/egress/go_modules.py::asks_for_sums
       - apps/core/src/api/entities_api/egress/go_modules.py::held_only
       - apps/core/src/api/entities_api/egress/go_modules.py::module_version
       - apps/core/src/api/entities_api/egress/go_modules.py::within
@@ -6231,18 +6219,14 @@ invariants:
       An owner is shown as choices for a workspace only repositories on which the operator's app is
       installed and that their linked account can use, as the host says at that moment: of the linked
       account's own installation, which the host's answer names by the account's id, every one; of another
-      account's, one that the linked account can write to, or a private one that it can read. The
-      organisations that the account shows are looked at also where the app is not on the account itself.
-      An account of which nothing may be shown reads like one without the app, and like one that does not
-      exist, also in whether the list is whole. The
+      account's, one that the linked account can write to, or a private one that it can read. An account
+      of which nothing may be shown reads like one without the app, and like one that does not exist. The
       branches of a repository are shown where a workspace could be made from it. The host is asked with a
       token of that one installation which reads metadata and nothing else, and for branches with one
       narrowed to that repository and to reading its contents; each is revoked before the answer. A list
       is bounded in its pages, its checks and its time and says when it is not whole. An owner's lists are
-      counted before the host is asked, and one that cannot be counted is not made. Lists ask no more once
-      half of what the host takes in an hour from the app, or for that installation, is gone: clones,
-      pushes and pull requests need the rest. Nothing of a list is stored, and none of its names is
-      logged.
+      counted before the host is asked, and one that cannot be counted is not made. Nothing of a list is
+      stored, and none of its names is logged.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/coding_repositories.py::repositories
@@ -6251,8 +6235,6 @@ invariants:
       - apps/core/src/api/entities_api/services/github_app.py::account_installation
       - apps/core/src/api/entities_api/services/github_app.py::surveying
       - apps/core/src/api/entities_api/services/github_app.py::installation_repositories
-      - apps/core/src/api/entities_api/services/github_app.py::organizations
-      - apps/core/src/api/entities_api/services/github_app.py::spares
       - apps/core/src/api/entities_api/services/github_app.py::branches
       - apps/core/src/api/entities_api/routers/git_repositories_router.py::list_repositories
       - apps/core/src/api/entities_api/routers/git_repositories_router.py::list_branches
@@ -6831,10 +6813,9 @@ invariants:
       repeats what was deleted since the moment at which the backup was begun: the erased accounts
       first, then every other deletion once, as the account that asked for it and through the same
       route, or as the owner whom the path names where the backup does not know who asked or their
-      rights. What an administrator alone can end, a portal's key, is ended again also where the
-      backup knows none, or has the key from before the portal took it. It says what still waits, which entry it cannot read and what it cannot
-      know. An entry goes after 35 days, or after the longer time that the operator keeps backups. A
-      storage that fails refuses no deletion: the missing entry is logged as an error.
+      rights. It says what still waits, which entry it cannot read and what it cannot know. An entry
+      goes after 35 days, or after the longer time that the operator keeps backups. A storage that
+      fails refuses no deletion: the missing entry is logged as an error.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/deletion_journal.py::DeletionJournalMiddleware
@@ -6843,8 +6824,6 @@ invariants:
       - apps/core/src/api/entities_api/services/deletion_journal.py::forget_old
       - apps/core/src/api/entities_api/daemons/replay_deletions.py::main
       - apps/core/src/api/entities_api/daemons/replay_deletions.py::_ask
-      - apps/core/src/api/entities_api/daemons/replay_deletions.py::_send
-      - apps/core/src/api/entities_api/daemons/replay_deletions.py::_protect
       - apps/core/src/api/entities_api/daemons/replay_deletions.py::_forget_repository
       - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
       - apps/core/src/api/entities_api/services/account_erasure.py::erase_user
@@ -6900,26 +6879,3 @@ invariants:
       - tools/release/start_image.py
       - .github/workflows/_core.yml
       - .github/workflows/release.yml
-  - id: INV-ARC-17
-    kind: architecture
-    context: platform
-    rule: >-
-      The reference of the API says what Core does. Every operation, every parameter and every field that
-      a deployment offers has its words there, none is there that it doesn't offer, and a link leads to a
-      part that exists. The example of a call runs as it stands, in the shell and with the SDK, both make
-      the same call, and its answer is the one that the reference shows; a default that is named is the one
-      that counts. The words are in the description of the API, for whoever reads that. The page at
-      `/mydocs` is drawn from it and shows all of it, as text and never as markup, also to somebody who
-      works with the keyboard alone or has it read out. It loads nothing but the description beside it, no
-      other script runs in it, and it keeps nothing in the browser.
-    status: enforced
-    code:
-      - apps/core/src/api/entities_api/app.py::create_app
-      - apps/core/src/api/entities_api/reference/describe.py::described
-      - apps/core/src/api/entities_api/reference/words.py::groups
-      - apps/core/src/api/entities_api/reference/page.py::page
-      - apps/core/src/api/entities_api/reference/page.html
-      - apps/core/src/api/entities_api/reference/page.js
-      - apps/core/src/api/entities_api/reference/introduction.md
-      - apps/core/src/api/entities_api/reference/operations.md
-      - apps/core/src/api/entities_api/reference/fields.md

@@ -128,16 +128,15 @@ INV-RUN-26 new, PI-13, INV-RUN-17 and INV-INF-22 restated, GAP-269 registered an
 branches: INV-COD-61 new, INV-COD-23 restated, no gap registered; whose an Assistant is: INV-SDK-07 new, GAP-272
 registered and closed; an Assistant for the Playground's coding tasks: INV-AGT-02 restated, no gap registered; searches
 at the same moment: INV-KNW-23 new, GAP-273 registered and closed; what the documents say of inference: INV-INF-32 new,
-INV-RUN-17 and INV-COD-11 restated, GAP-274 registered and closed; what the reference of the API says: INV-ARC-17 new, no
-gap registered) |
+INV-RUN-17 and INV-COD-11 restated, GAP-274 registered and closed) |
 **Constitution**: v8.7.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (348 invariants, 246 gaps: 3 open, 243 closed)
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (336 invariants, 239 gaps: 3 open, 236 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 4650 required mutants is killed by the suite. The
+enforced in code, and each of its 4176 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -188,7 +187,7 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117). One came on 2026-12-31: an MCP
   server that failed in the middle of a call, which cancelled the whole Run (GAP-270).
-- **138 medium** and **42 low**, all closed but three medium: GAP-223, on a versioned bucket a file
+- **133 medium** and **40 low**, all closed but three medium: GAP-223, on a versioned bucket a file
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
@@ -516,7 +515,7 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   managed models that reached its limit was called an internal error, and the thread lost it (GAP-274, medium, run
   execution context).
 
-All 246 gaps are registered: 243 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
+All 239 gaps are registered: 236 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
 expected failures, and GAP-97 is open and accepted, described in `gaps.yaml`. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -526,7 +525,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 243 closed ones keep their entries
+catalogue is updated. The 236 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -4850,10 +4849,8 @@ that read the Run's stream waited for its end.
 - **Fix**: the wait for the next part ends half a second after the cancel was seen, on every worker
   (`apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline`). A managed call still runs to its end for its
   bill (INV-INF-14), and nobody waits for it.
-- **Proof**: `test_deepseek_provider.py`, where a stand-in for a provider stays silent while the Run is cancelled, and
-  `test_coding_reply_ends.py`, where the same happens to every worker.
-- **Guard**: M-RUN26-38 to M-RUN26-42 and M-RUN26-50 to M-RUN26-56, one for each worker that reads its model's stream
-  itself.
+- **Proof**: `test_deepseek_provider.py`, where a stand-in for a provider stays silent while the Run is cancelled.
+- **Guard**: M-RUN26-38 to M-RUN26-42.
 
 ### GAP-272: a machine that remembered nothing made another Assistant of the command's, with the same name (low, closed)
 

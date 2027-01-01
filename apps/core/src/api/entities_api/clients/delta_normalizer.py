@@ -346,6 +346,7 @@ class _ReplyText:
                 kind = event["type"] if event else None
             if kind == "tool_call":
                 self._begun.add(**event["content"], in_text=True)
+                self._native.met_a_call()
             elif kind == "unread_call":
                 self._lose()
                 continue
@@ -374,6 +375,7 @@ class _ReplyText:
     def _lose(self) -> None:
         self.unread += 1
         self._begun.add()
+        self._native.met_a_call()
 
 
 class DeltaNormalizer:
@@ -1125,15 +1127,15 @@ class DeltaNormalizer:
                     for event in text.read(seg):
                         yield event
 
-            if finish_reason == "tool_calls" and not native_only:
+            # Where the text may hold the same calls, they are told apart once it is whole.
+            hands_on = strict_native_tool_calls and not native_only
+            if finish_reason == "tool_calls" and hands_on:
                 for data in pending_tool_calls.values():
-                    if strict_native_tool_calls and not data["function"]["name"]:
+                    if not data["function"]["name"]:
                         raise BrokenAnswer(
                             "Native tool call is missing its function name"
                         )
-                    for event in cls._from_data(
-                        data, run_id, begun, strict=strict_native_tool_calls
-                    ):
+                    for event in cls._from_data(data, run_id, begun, strict=True):
                         yield event
                 pending_tool_calls.clear()
             elif (
@@ -1194,7 +1196,8 @@ class DeltaNormalizer:
         # A coding Run's reply that its completion budget cut off is handed over as far as it
         # came. Its native calls go to the engine, which answers each with the cut-off rule's
         # text and executes none (INV-COD-11); without a call the engine asks the model again
-        # and tells it why (INV-COD-39). Any other Run's strict stream refuses the reply.
+        # and tells it why (INV-COD-39). Any other Run's strict stream refuses a reply that was
+        # cut off in a call, and ends with the words of any other where it was asked to.
         cut_off = bool(cut_off_calls and effective_finish_reason == "length")
 
         if native_only:

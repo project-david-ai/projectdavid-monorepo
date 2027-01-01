@@ -7,8 +7,8 @@ INV-INF-18 ([invariants.md](invariants.md)).
 
 A managed model is called with the operator's account at the provider, so the operator's billing
 service holds, charges and releases the owner's credit. That service is outside this repository.
-Core knows no price and no balance: it sends ids and a completion cap, and takes back an amount that
-was held or charged.
+Core knows no price and no balance: it sends ids and the most that a call can read and write, and takes
+back an amount that was held or charged.
 
 ## 1. Settings
 
@@ -33,7 +33,7 @@ that was taken.
 
 | Action | Body | Answer that Core accepts (HTTP 200, exactly these keys) |
 |---|---|---|
-| `admit` | `core_user_id`, `attempt_id` (32 hex), `provider` (`bedrock`), `requested_model` (`bedrock/<upstream>`), `upstream_model`, `provider_key_id` (null), `max_completion_tokens` (1 to the model's cap) | `attempt_id`, `model` (the requested model), `price_version` (`ergo-v1-` or `ergo-v2-`, `kimi-v1-` or `aggregate-v1-`, by family, and 64 hex), `reserved_nanos` |
+| `admit` | `core_user_id`, `attempt_id` (32 hex), `provider` (`bedrock`), `requested_model` (`bedrock/<upstream>`), `upstream_model`, `provider_key_id` (null), `max_completion_tokens` (1 to the model's cap), `input_token_bound` (the most that the request can count as input, 1 to the model's window; FR-036), `allow_budget_clamp` (`true`: a shorter reply may be allowed) | `attempt_id`, `model` (the requested model), `price_version` (`ergo-v1-` or `ergo-v2-`, `kimi-v1-` or `aggregate-v1-`, by family, and 64 hex), `reserved_nanos` and, when it allows only so much, `authorized_max_completion_tokens` (1 to what was asked) |
 | `settle` | `core_user_id`, `attempt_id` | `attempt_id`, `charged_nanos` (not above what was reserved) |
 | `reject` | `core_user_id`, `attempt_id` | `attempt_id`, `state` (`released`) |
 
@@ -45,8 +45,8 @@ another shape, fails the step.
 
 1. The request is checked (model, parameters, images, window bound, owner's mark).
 2. The attempt is claimed in Core's ledger. Without the claim nothing is sent.
-3. `admit`. Without a receipt nothing is sent to the provider. When the answer to `admit` does not
-   come, Core asks neither again nor for a release; the billing service reconciles a hold that it may
+3. `admit`. Without a receipt nothing is sent to the provider. When the receipt allows a shorter reply than
+   was asked, the provider is asked for no more than that. When the answer to `admit` does not come, Core asks neither again nor for a release; the billing service reconciles a hold that it may
    have taken from the attempt's record.
 4. The provider is asked. The call runs to its end whoever stops reading it (INV-INF-14).
 5. The attempt's end is committed in the ledger, with the usage that the provider reported.

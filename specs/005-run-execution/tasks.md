@@ -557,3 +557,12 @@ invariants, 77 test functions and 210 required mutants for this context, and one
   is new, PI-13, INV-RUN-17 and INV-INF-22 restated; 21 test functions in `test_deepseek_provider.py`, one in
   `test_coding_reply_ends.py`; M-RUN26-01 to
   M-RUN26-49, eight older mutants moved, M-ARC03-18 dropped with its file] (001: T246)
+
+## A managed reply at its limit (2027-01-01)
+
+- [X] T124 MEDIUM [US2] GAP-274: an ordinary run on a managed Kimi, Qwen or GPT-OSS model whose reply reached its limit of
+  output tokens showed the reply and then failed as an internal error, and the thread lost the reply; one that was cut
+  off in a call failed with the same words. Done when: the limit ends the run with the words that it has on every
+  model, and a call that it cut off says `output_limit_exceeded`, per FR-025. Found when the inference reference was held against the code (007: T045). No live
+  model was asked. [done 2027-01-01: `orchestration/mixins/streaming_mixin.py`; INV-RUN-17 and INV-COD-11
+  restated; `test_inference_docs.py`; M-RUN17-07, M-RUN26-35 re-anchored] (001: T255)

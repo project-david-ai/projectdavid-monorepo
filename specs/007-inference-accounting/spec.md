@@ -31,14 +31,15 @@ Messages API, as a third dialect under a prefix and a switch of its own (INV-INF
 managed models' hosts: why they matter, which models have one and what a request must look like to be
 served from it are in [contracts/prompt-caching.md](contracts/prompt-caching.md), and INV-INF-18 keeps
 the owners apart who share such a cache and counts what it served and stored. Since 2026-12-26 a
-managed call is held to buy nothing that its hold does not cover (INV-INF-26), and since 2026-12-30 the
-operator can replace the keys that protect stored secrets without losing one (INV-INF-31). Its rules
-are the invariants `INV-INF-01` to `INV-INF-31` and the process invariants `PI-03`,
+managed call is held to buy nothing that its hold does not cover (INV-INF-26), since 2026-12-30 the
+operator can replace the keys that protect stored secrets without losing one (INV-INF-31), and since 2027-01-01
+the documents that tell how to run inference are held to what Core does (INV-INF-32). Its rules
+are the invariants `INV-INF-01` to `INV-INF-32` and the process invariants `PI-03`,
 `PI-04` and `PI-09` in [contracts/invariants.md](contracts/invariants.md), proved by tests in
 `tests/invariants/test_inference_accounting.py`, `tests/invariants/test_credentials.py`,
 `tests/invariants/test_openai_compat.py`, `tests/invariants/test_managed_bridge_policy.py`,
-`tests/invariants/test_prompt_cache.py`, `tests/invariants/test_provider_clients.py` and
-`tests/invariants/test_managed_hold.py`.
+`tests/invariants/test_prompt_cache.py`, `tests/invariants/test_provider_clients.py`,
+`tests/invariants/test_managed_hold.py` and `tests/invariants/test_inference_docs.py`.
 
 The code was read again on 2026-12-26 (`dev` at `e0e16e4`), with what has been added since the baseline:
 the managed model families and their public names, images, reasoning effort, the owner's own provider
@@ -599,6 +600,13 @@ that it is not met, the task it names closes the difference.
   retired key. A setting that holds no valid key MUST stop every use before a row is touched. No output and
   no log MAY hold a key, a secret or a fingerprint. The order of the steps, with the way back, is in
   `apps/core/SECURITY.md`. Invariant: INV-INF-31.
+- **FR-038** (the documents say what Core does, 2027-01-01): One page, [inference.md](../../apps/core/docs/inference.md),
+  MUST tell a caller and an operator how inference runs: which model is whose, which key a call takes, what each
+  model can do, what the stream says, how a managed call is held for and charged, how a call fails and what to do
+  then, and the settings. Each contract MUST have one place, which the page names and does not repeat. Every example
+  of the page, of the guide to DeepSeek and of the READMEs of the SDK, the platform package and Core MUST run as it
+  stands. The page's tables MUST be the code's, and no shipped document MAY name a model, a tool or an event that
+  does not exist. Invariant: INV-INF-32.
 
 ### Key Entities *(include if feature involves data)*
 

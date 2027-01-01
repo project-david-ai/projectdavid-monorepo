@@ -760,6 +760,15 @@ mutants:
     tests: ["test_coding_condensation.py::test_a_run_whose_context_cannot_fit_ends_before_any_call", "test_run_execution.py::test_a_run_that_fails_for_replies_cut_off_at_the_limit_says_so[True-REPLY_CUT_OFF]"]
     rationale: The engine's last guard drops the failure's code.
 
+  - id: M-RUN17-07
+    invariant: INV-RUN-17
+    file: apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py
+    edits:
+      - find: "        elif native:\n"
+        replace: "        elif native and not getattr(self, \"MANAGED_BEDROCK\", False):\n"
+    tests: ["test_inference_docs.py::test_a_reply_that_reaches_its_limit_ends_with_the_words_it_has"]
+    rationale: A managed reply that reaches its limit is shown, lost and called an internal error.
+
   # ---------------------------------------------------------------- INV-RUN-18: a call Core runs
   - id: M-RUN18-01
     invariant: INV-RUN-18
