@@ -61,6 +61,7 @@
       "path": "packages/services",
       "kind": "library",
       "dist": "projectdavid-services",
+      "lowest": true,
       "internal": [
         "common",
         "orm"
@@ -185,11 +186,11 @@
       ],
       "lint_python": "3.11",
       "dependency_files": [
-        "api_unhashed_reqs.txt",
-        "sandbox_reqs_unhashed.txt",
-        "training_reqs_unhashed.txt",
-        "ingestion_requirements.in",
-        "ingestion_reqs_hashed.txt"
+        "docker/siblings/api.txt",
+        "docker/siblings/inference.txt",
+        "docker/siblings/ingestion.txt",
+        "docker/siblings/sandbox.txt",
+        "docker/siblings/training.txt"
       ]
     }
   },
