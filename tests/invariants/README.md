@@ -76,11 +76,11 @@ invariant: `specs/001-platform-baseline/quickstart.md`.
   `ci-gate` is.
 - The required kill list runs every night against `dev` and on demand
   (`.github/workflows/invariants-nightly.yml`, "Run workflow"). A surviving mutant fails the run
-  and is named in its annotations and summary. The list runs in seven parts beside each other
+  and is named in its annotations and summary. The list runs in eight parts beside each other
   (`run_kill_list.py --part K/N`), each at most 60 minutes: in one job it took about 31 minutes for 719
   mutants, 51 minutes for 1314, 68 minutes for 1719 and 56 to 87 minutes for 1826 on a standard
-  runner, in three 31 to 45 minutes each for 2238, in five up to 53 minutes each for some 3600, and in six
-  up to 44 for 4176. The mutants that need the MySQL server run in a job of their own, in about 7 minutes.
+  runner, in three 31 to 45 minutes each for 2238, in five up to 53 minutes each for some 3600, in six
+  up to 44 for 4176, and in seven up to 47 for 4693. The mutants that need the MySQL server run in a job of their own, in about 7 minutes.
 - `test_harness.py` checks that the parts together are the whole, of the suite as of the list.
 - Both call `.github/workflows/_invariants.yml`, which installs Core's locked API requirements the
   way Core's own test job does, on Python 3.11 (the Core API image's version). To reproduce a

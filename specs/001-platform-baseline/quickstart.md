@@ -52,7 +52,7 @@ python mutation/run_kill_list.py                     # all that need no server, 
 python mutation/run_kill_list.py M-RUN-01 M-IAM-03   # selected mutants
 python mutation/run_kill_list.py --context runs      # one context's (its 293 took 9 min on 4 cores)
 python mutation/run_kill_list.py --json /tmp/kill.json
-python mutation/run_kill_list.py --part 2/7          # the second of seven parts, as the nightly jobs run them
+python mutation/run_kill_list.py --part 2/8          # the second of eight parts, as the nightly jobs run them
 ```
 
 The runner never writes to the checkout. A `survived` mutant means the mapped tests did not
@@ -140,7 +140,7 @@ before it: the proofs of the fix fail there and pass here.
 The `invariants` job of `ci.yml` runs `python -m pytest -m "not mutation"` on every pull request
 and push, in three parts beside each other (`--part K/N`), and `ci-gate` requires it.
 `invariants-nightly.yml` runs the kill list every night against `dev` (and on demand from the
-Actions tab), in seven parts. Both use `.github/workflows/_invariants.yml`;
+Actions tab), in eight parts. Both use `.github/workflows/_invariants.yml`;
 the installation steps there are the canonical ones, and the commands above are their local
 equivalent. When the job fails on your change, run the same command in `tests/invariants` with
 Python 3.11. A failure of the nightly run names the surviving mutant: strengthen the test, as

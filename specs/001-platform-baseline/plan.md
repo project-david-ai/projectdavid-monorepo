@@ -330,7 +330,7 @@ limit ended its Run as an internal error (GAP-274, INV-RUN-17; 005: T124).
 Another model read all of this before its release, then the repairs, and then the largest of them once more (T257, T258).
 Each point that it proved is repaired where its part is planned. One defect the released Core has as well: a cancelled
 reply of seven workers ended with an error (GAP-275, INV-RUN-21; 005: T128). The kill list has outgrown six jobs of an
-hour and runs in seven (T259).
+hour, and seven, and runs in eight (T259).
 
 Each bounded context also has its own spec, `specs/002-identity-access` to
 `specs/020-agent-memory`, that narrows this baseline to one context with its own plan and
@@ -361,9 +361,9 @@ on operator machines, the SDK on client machines
 services, SDK) and a CLI (platform)
 
 **Performance Goals**: a change waits about a quarter of an hour for the suite, and the kill list ends
-within the night. In CI the tests run in three parts of 12 to 13 minutes each beside 8 minutes for
-those on MySQL (2026-12-30), and the kill list, some 3600 mutants, ran in five parts of 29 to 53 minutes
-each beside 3 to 7 minutes for the 47 on MySQL (2026-12-26 to 29). In six parts (T220) 4176 took 30 to 44 minutes each (2027-01-01), and it runs in seven since (T259). How it grew: the baseline aimed at the tests in
+within the night. In CI the tests run in three parts of 11 to 15 minutes each beside 9 minutes for
+those on MySQL (2027-01-01), and the kill list, some 3600 mutants, ran in five parts of 29 to 53 minutes
+each beside 3 to 7 minutes for the 47 on MySQL (2026-12-26 to 29). In six parts (T220) 4176 took 30 to 44 minutes each (2027-01-01), in seven 4693 took 31 to 47 (the same day), and it runs in eight since (T259). How it grew: the baseline aimed at the tests in
 about 2 to 3 minutes and the whole suite, kill list included, in
 under 20 minutes on 4 cores (measured 2026-12-16, as an unprivileged user as in CI: 124, 126 and 141
 and 133 seconds for the 971 and then 972 tests that run on every change and 165 to 188 seconds for
@@ -447,7 +447,7 @@ edit under `packages/` or `apps/` for the baseline itself (convergence tasks edi
 change to the CI workflows without the maintainer's decision (they would run every package's CI;
 T042 added the job `invariants` to `ci.yml` and the nightly workflow on 2026-12-12)
 
-**Scale/Scope**: 19 contexts, 348 invariants, 5086 invariant test cases (11336 with the registry, harness and kill-list cases), 4693 mutants, 247 gaps (3 open, 244 closed)
+**Scale/Scope**: 19 contexts, 348 invariants, 5086 invariant test cases (11337 with the registry, harness and kill-list cases), 4693 mutants, 247 gaps (3 open, 244 closed)
 
 ## Constitution Check
 
@@ -897,7 +897,7 @@ apps/core/, packages/*           # production code: unchanged by the baseline; c
 mirrored legacy code nor joins any package's CI matrix (`tools/ci/changes.py` maps only package
 paths and CI tooling). It runs in CI through its own jobs instead (task T042): the fast suite on every
 change (`ci.yml`, job `invariants`, required by `ci-gate`, in three parts since 2026-12-23, T167) and the
-kill list every night (`invariants-nightly.yml`, in seven parts, T150, T167, T220 and T259), each beside a job for what
+kill list every night (`invariants-nightly.yml`, in eight parts, T150, T167, T220 and T259), each beside a job for what
 needs a MySQL server (T043).
 
 ### Runtime topology and delivery

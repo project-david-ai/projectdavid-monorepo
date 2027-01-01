@@ -625,9 +625,9 @@ Full model: [data-model.md](data-model.md).
   defects of this spec that the convergence of 2026-12-26 found are closed (T205 to T207; the fix of
   T207 reached users with the inference image of Core 1.93.0 on 2026-12-28).
 - **SC-005**: The suite runs offline on a 4-core machine: the tests in some 40 minutes, the tests on
-  MySQL against a server on it in some 8 more, and the kill list in about four hours. CI runs the tests
-  with every change in three parts at once, of 12 to 13 minutes each, beside the ones on MySQL; the kill
-  list runs every night, in seven parts and one on MySQL, each held under an hour. (The baseline's suite
+  MySQL against a server on it in some 8 more, and the kill list in about four and a half hours. CI runs
+  the tests with every change in three parts at once, of 11 to 15 minutes each, beside the ones on MySQL;
+  the kill list runs every night, in eight parts and one on MySQL, each held under an hour. (The baseline's suite
   took 5 minutes with its kill list; what a rule, a test and a mutant for each fix added is in
   [plan.md](plan.md).)
 
