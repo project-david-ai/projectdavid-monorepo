@@ -47,7 +47,7 @@ def run_ftm_deployment():
         )
 
     print(f"\n{MAGENTA}🚀 FINAL STEP: Check the 'training_worker' logs.{RESET}")
-    print(f"The supervisor will stop any old vLLM and restart with:")
+    print("The supervisor will stop any old vLLM and restart with:")
     print(f"   '--enable-lora --lora-modules {TARGET_FTM}=...'")
 
 

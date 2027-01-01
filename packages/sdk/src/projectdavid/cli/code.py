@@ -60,6 +60,7 @@ from typing import (
     TextIO,
     Tuple,
     TypeVar,
+    Union,
 )
 
 import httpx

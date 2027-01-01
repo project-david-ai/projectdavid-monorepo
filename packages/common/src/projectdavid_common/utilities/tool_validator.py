@@ -1,5 +1,4 @@
 # src/projectdavid_common/utilities/tool_validator.py
-import logging
 from typing import Any, Dict, List, Optional
 
 # LOG = logging.getLogger(__name__)

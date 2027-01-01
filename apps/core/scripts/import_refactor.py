@@ -1,5 +1,4 @@
 import ast
-import os
 from pathlib import Path
 
 
@@ -74,7 +73,7 @@ def refactor_directory(directory):
             new_code = ast.unparse(new_tree)
 
             if original_code != new_code:
-                print(f"  File modified.")
+                print("  File modified.")
                 with open(file_path, "w", encoding="utf-8") as source_file:
                     source_file.write(new_code)
             else:

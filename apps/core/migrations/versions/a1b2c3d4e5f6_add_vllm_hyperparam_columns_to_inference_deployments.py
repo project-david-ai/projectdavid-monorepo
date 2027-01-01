@@ -11,7 +11,6 @@ Env vars (VLLM_DEFAULT_*) remain as fallbacks when columns are NULL.
 from typing import Sequence, Union
 
 import sqlalchemy as sa
-from alembic import op
 
 from migrations.utils.safe_ddl import add_column_if_missing, drop_column_if_exists
 

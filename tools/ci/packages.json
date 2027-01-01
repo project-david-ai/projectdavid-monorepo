@@ -15,9 +15,13 @@
       "extras": [
         "dev"
       ],
+      "extra_requirements": [
+        "ruff==0.4.0"
+      ],
       "lint": [
         "black --check .",
         "isort --check .",
+        "ruff check .",
         "bandit -r src/ -c .bandit.yml || true",
         "mypy src/ --ignore-missing-imports || true"
       ],
@@ -39,9 +43,13 @@
       "extras": [
         "dev"
       ],
+      "extra_requirements": [
+        "ruff==0.4.0"
+      ],
       "lint": [
         "black --check .",
         "isort --check .",
+        "ruff check .",
         "bandit -r src/ -c .bandit.yml || true",
         "mypy src/ --ignore-missing-imports || true"
       ],
@@ -66,9 +74,13 @@
       "extras": [
         "dev"
       ],
+      "extra_requirements": [
+        "ruff==0.4.0"
+      ],
       "lint": [
         "black --check .",
         "isort --check .",
+        "ruff check .",
         "bandit -r src/ -c .bandit.yml || true",
         "mypy src/ --ignore-missing-imports || true"
       ],
@@ -95,6 +107,7 @@
       "extra_requirements": [
         "black==24.1.1",
         "isort==5.13.2",
+        "ruff==0.4.0",
         "bandit",
         "safety",
         "mypy",
@@ -105,6 +118,7 @@
       "lint": [
         "black --check .",
         "isort --check .",
+        "ruff check .",
         "mypy src/projectdavid src/projectdavid_code",
         "bandit -r src/ -x tests/",
         "safety check || true"

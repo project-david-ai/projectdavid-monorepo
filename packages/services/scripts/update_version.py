@@ -42,13 +42,13 @@ def update_version(file_path_str, new_version):
                     count=1,
                 )
                 added = True
-                print(f"   Attempting to add version under [tool.poetry]")
+                print("   Attempting to add version under [tool.poetry]")
             elif re.search(project_pattern, content):
                 new_content = re.sub(
                     project_pattern, rf'\1\nversion = "{new_version}"', content, count=1
                 )
                 added = True
-                print(f"   Attempting to add version under [project]")
+                print("   Attempting to add version under [project]")
 
             if not added:
                 print(

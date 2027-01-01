@@ -1742,7 +1742,7 @@ def test_the_token_reaches_the_host_and_nothing_the_guest_sees(pushed, stand_in)
         if path.is_file() and not path.is_socket():
             assert TOKEN.encode() not in path.read_bytes(), path
     relay = proxy.relay(session)
-    for answer in (
+    for refused in (
         raw(relay.port, "GET", UPLOAD_REFS),
         raw(
             relay.port,
@@ -1750,8 +1750,8 @@ def test_the_token_reaches_the_host_and_nothing_the_guest_sees(pushed, stand_in)
             f"/github.com/{REPOSITORY}/info/refs?service=git-receive-pack",
         ),
     ):
-        assert TOKEN.encode() not in answer.body
-        assert TOKEN not in json.dumps(answer.headers)
+        assert TOKEN.encode() not in refused.body
+        assert TOKEN not in json.dumps(refused.headers)
 
 
 # --- the control socket: Core's side of a session's socket (INV-COD-19, INV-COD-23) -------------

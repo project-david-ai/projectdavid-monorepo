@@ -95,7 +95,7 @@ class SambaStorageBackend:
         return self._get_client().download_file_to_bytes(normalized)
 
     def get_bytes_bounded(self, key: str, *, max_bytes: int) -> bytes:
-        if type(max_bytes) is not int or max_bytes <= 0:
+        if type(max_bytes) is not int or max_bytes <= 0:  # noqa: E721
             raise ValueError("Invalid storage read limit")
         normalized = normalize_storage_key(key)
         try:
@@ -135,7 +135,7 @@ class SambaStorageBackend:
     def open_stream(
         self, key: str, *, chunk_size: int = _CHUNK_BYTES
     ) -> Iterator[bytes]:
-        if type(chunk_size) is not int or chunk_size <= 0:
+        if type(chunk_size) is not int or chunk_size <= 0:  # noqa: E721
             raise ValueError("Invalid chunk size")
         data = self.get_bytes(key)
 

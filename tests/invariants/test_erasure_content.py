@@ -9,7 +9,7 @@ import time
 
 import pytest
 from projectdavid_common import ValidationInterface
-from projectdavid_orm import Action, Assistant, Message, Run, Thread
+from projectdavid_orm import Assistant, Message, Run, Thread
 from sqlalchemy import select
 
 from src.api.entities_api.daemons import purge_orphaned_threads as purge

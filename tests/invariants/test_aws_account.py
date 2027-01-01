@@ -34,9 +34,6 @@ from src.api.entities_api.services.credential_service import (
     CredentialConfigurationError,
     CredentialService,
 )
-from src.api.entities_api.services.mcp_registration_service import (
-    McpRegistrationService,
-)
 
 from invariant_support import principal
 from test_tooling import (  # noqa: F401 - dns is a fixture, used by its name

@@ -231,8 +231,9 @@ from here (PyPI never accepts a version twice). Never run both pipelines for one
   `projectdavid-common`, and many third-party dependencies (`pymysql`, `pydantic`, `httpx`,
   `python-dotenv` and others) declare no lower bound at all, so no job resolves everything at its
   lowest declared versions.
-- Ruff findings in core (60 at the time of writing, all auto-fixable): pull requests are strict on
-  the files they touch, pushes only report.
+- *Done since:* Ruff's findings in Core (60 at the time of writing) are fixed. Ruff now reads every
+  package, the tooling and the invariant suite whole, on a pull request and on a push alike, and a
+  finding fails the job (`tools/tests/test_lint_baseline.py`).
 
 ## Findings along the way
 

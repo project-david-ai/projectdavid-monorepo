@@ -14,13 +14,9 @@ import os
 import time
 
 from dotenv import load_dotenv
-from openai import api_key
 from projectdavid import (
     ContentEvent,
-    DecisionEvent,
     Entity,
-    ReasoningEvent,
-    ToolCallRequestEvent,
 )
 
 load_dotenv(".tests.env")
@@ -130,7 +126,7 @@ def run_assistant_ft_test():
     finally:
         total = time.perf_counter() - global_start
         print(f"\n\n{YELLOW}{'='*50}")
-        print(f"  ASSISTANT INFERENCE COMPLETE")
+        print("  ASSISTANT INFERENCE COMPLETE")
         print(f"  TOTAL ROUND TRIP: {total:.4f}s")
         print(f"{'='*50}{RESET}\n")
 

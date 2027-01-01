@@ -128,12 +128,12 @@ def run_integration_test():
     # We poll the MySQL state until the LoRA adapters are exported.
     # ──────────────────────────────────────────────────────────────────────────
     print(
-        f"⏳ STAGE 5: Monitoring GPU training (Check Worker Terminal for live kernels)..."
+        "⏳ STAGE 5: Monitoring GPU training (Check Worker Terminal for live kernels)..."
     )
     while True:
         job = client.training.retrieve(job.id)
         if job.status == "completed":
-            print(f"\n🏆 VICTORY: Training finished successfully!")
+            print("\n🏆 VICTORY: Training finished successfully!")
             break
         elif job.status == "failed":
             print(f"\n💥 CRASH: Training failed. Error: {job.last_error}")

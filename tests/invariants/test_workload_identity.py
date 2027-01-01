@@ -1003,9 +1003,12 @@ def test_deleting_a_file_fails_while_a_version_may_remain(monkeypatch):
     for reply, confirmed in ((CONFIRMED, True), (b'{"ok": false}\n', False)):
         backend = _Objects("file_1_a.txt")
         with _purger(monkeypatch, reply) as requests:
-            delete = lambda: remove_storage_replicas(
-                [("s3", "file_1_a.txt")], backend_factory=lambda system: backend
-            )
+
+            def delete(backend=backend):
+                remove_storage_replicas(
+                    [("s3", "file_1_a.txt")], backend_factory=lambda system: backend
+                )
+
             if confirmed:
                 delete()
             else:

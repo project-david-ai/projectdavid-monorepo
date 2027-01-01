@@ -153,7 +153,7 @@ for tag in semver_tags:
         f"{tag['name']:<10} {rel_str:<14} {pulled.strftime('%m-%d %H:%M'):<14} {str(gap):>10} {likely}"
     )
 
-print(f"\n=== SUMMARY ===")
+print("\n=== SUMMARY ===")
 print(f"Total pulls (all images):      {total_pulls:,}")
 print(f"CI run breakdown:              Era1={era1} Era2={era2} Era3={era3}")
 print(f"Estimated CI noise:            {ci_noise:,}")

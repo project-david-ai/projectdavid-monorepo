@@ -7,7 +7,6 @@ from typing import Any, AsyncGenerator, AsyncIterator, Dict, List, Optional, Tup
 
 import httpx
 from dotenv import load_dotenv
-from projectdavid_common import ValidationInterface
 from projectdavid_common.validation import StreamRequest
 from pydantic import ValidationError
 from pydantic_core import InitErrorDetails

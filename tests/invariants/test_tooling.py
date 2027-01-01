@@ -49,7 +49,6 @@ from src.api.entities_api.services.outbound_network_policy import (
     public_address,
     resolve_mcp_destination,
 )
-from src.api.entities_api.utilities.safe_errors import SafeError
 
 from invariant_support import http_status, outcome
 
@@ -177,19 +176,22 @@ def test_a_tool_list_that_cannot_be_used_is_the_servers_fault(
         yield _Server()
 
     monkeypatch.setattr(McpRegistrationService, "_remote_client_context", connected)
-    look_up = lambda: service.discover_tools(
-        server_id=registered.id, user_id=owner.id
-    )
-    attach = lambda: service._discover_all_tools(
-        url=registered.url,
-        timeout_seconds=1,
-        server_id=registered.id,
-        provider_namespace="tools",
-        reserved_provider_names=(),
-        owner_id=owner.id,
-        auth_type="none",
-        credential_id=None,
-    )
+
+    def look_up():
+        return service.discover_tools(server_id=registered.id, user_id=owner.id)
+
+    def attach():
+        return service._discover_all_tools(
+            url=registered.url,
+            timeout_seconds=1,
+            server_id=registered.id,
+            provider_namespace="tools",
+            reserved_provider_names=(),
+            owner_id=owner.id,
+            auth_type="none",
+            credential_id=None,
+        )
+
     for ask in (look_up, attach):
         with pytest.raises(HTTPException) as answered:
             asyncio.run(ask())

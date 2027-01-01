@@ -49,7 +49,7 @@ def _spec(model: str) -> bedrock_models.BedrockModel:
 def test_each_models_output_ceiling_is_the_completion_cap_that_core_states_for_it():
     for model, entry in _policies().items():
         ceiling = entry["output_token_ceiling"]
-        assert type(ceiling) is int and ceiling > 0, model
+        assert type(ceiling) is int and ceiling > 0, model  # noqa: E721
         assert ceiling == _spec(model).completion_cap, model
         # what a coding Run asks for on Auto is exactly what the bridge admits for the model
         assert coding_tool.completion_cap(model) == ceiling, model
@@ -61,7 +61,7 @@ def test_each_models_input_ceiling_covers_its_context_window():
         window = _spec(model).context_window
         assert window is not None, f"{model} states no context window"
         ceiling = entry["input_token_ceiling"]
-        assert type(ceiling) is int and ceiling >= window, model
+        assert type(ceiling) is int and ceiling >= window, model  # noqa: E721
 
 
 @pytest.mark.invariant("INV-INF-17")

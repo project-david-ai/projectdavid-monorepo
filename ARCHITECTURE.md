@@ -57,7 +57,9 @@ Impacted libraries get lint, a test matrix over their Python versions, a build c
 wheel, `twine check --strict`, nothing uploaded) and a floor check: `tools/ci/floors.py` installs
 each shared package at the floor that the library declares and imports every module of the library,
 so an upgrade of one package alone cannot pass pip and fail at import. Impacted core gets `_core.yml`: lint, tests on
-Python 3.11 and 3.12, and a Docker build per affected image, never pushed.
+Python 3.11 and 3.12, and a Docker build per affected image, never pushed. The lint rule is the same for a
+pull request and a push: Ruff and Black read whole directories and a finding fails the job. `repo-checks`
+runs Ruff over what belongs to no package (`tools/`, `tests/`), with the settings of the root `ruff.toml`.
 
 **The invariant suite is not path-filtered.** `invariants` (`_invariants.yml`, scope `fast`) runs
 the domain invariant suite of `tests/invariants` on every change, minus its mutation kill list,

@@ -38,7 +38,7 @@ def main():
     with open(dummy_weight_path, "w") as f:
         f.write("DUMMY_WEIGHTS_FOR_TESTING")
 
-    print(f"✨ [SIMULATOR] Training Complete. Artifacts saved.")
+    print("✨ [SIMULATOR] Training Complete. Artifacts saved.")
 
 
 if __name__ == "__main__":

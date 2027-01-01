@@ -75,7 +75,7 @@ from src.api.entities_api.utilities.safe_errors import (
     InsufficientManagedCredit,
 )
 
-from invariant_support import answer, gap
+from invariant_support import answer
 from test_coding_condensation import (
     LOCAL,
     _bundle,

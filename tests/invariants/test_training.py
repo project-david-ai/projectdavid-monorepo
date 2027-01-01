@@ -664,7 +664,7 @@ def test_a_job_that_is_worked_on_keeps_its_heartbeat(db, make, training, monkeyp
 
 @pytest.mark.invariant("INV-TRN-06")
 def test_a_preparation_that_stops_fails_and_can_be_started_again(db, make, training):
-    from src.api.training.services.liveness import STALE_AFTER_SECONDS, sweep
+    from src.api.training.services.liveness import sweep
 
     owner = make.user()
     dataset = _dataset(make, owner, _file(make, owner), status="processing")
@@ -740,7 +740,7 @@ def test_erasure_removes_every_trace_of_an_accounts_training(db, make, training,
     db.commit()
     training.exit_code = 1
     training.run(_queued_job(make, binned))
-    waiting = _queued_job(make, binned)
+    _queued_job(make, binned)
     kept = [training.shared / theirs.storage_path]
     gone = [training.shared / model.storage_path, training.shared / deleted.storage_path]
     assert all(path.exists() for path in kept + gone)

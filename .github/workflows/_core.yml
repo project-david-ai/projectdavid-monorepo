@@ -33,7 +33,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -48,31 +47,13 @@ jobs:
       - name: Install linters
         run: uv pip install --system "ruff==0.4.0" "black==24.1.1" "isort==5.13.2" bandit mypy
 
-      # Same rule as the legacy pipeline: a pull request must be clean on the files it touches,
-      # while the existing ruff findings elsewhere (60 today, all auto-fixable) are reported
-      # but do not fail pushes. The legacy job rewrote files with `ruff --fix` on push; this one
-      # never modifies the checkout.
+      # One rule for a pull request and for a push: the whole application, migrations, scripts and
+      # tests included, and a finding fails the job. Nothing here modifies the checkout.
       - name: Ruff
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            git diff --relative --name-only --diff-filter=ACMR -z "$BASE_SHA" HEAD -- '*.py' |
-              xargs -0 -r ruff check --output-format=github --
-          else
-            ruff check . --output-format=github --exit-zero
-          fi
+        run: ruff check . --output-format=github
 
       - name: Black
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            git diff --relative --name-only --diff-filter=ACMR -z "$BASE_SHA" HEAD -- '*.py' |
-              xargs -0 -r black --check --
-          else
-            black --check .
-          fi
+        run: black --check .
 
       - name: isort
         run: isort --check . --skip-glob "tests/integration/*" --skip "tests/conftest.py" --skip "src/api/training/worker.py"
