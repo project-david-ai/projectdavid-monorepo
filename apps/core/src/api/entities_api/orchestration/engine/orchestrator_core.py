@@ -830,6 +830,14 @@ class OrchestratorCore(
             await asyncio.sleep(1)
             await self._native_exec.assert_execution_active(run_id)
 
+    async def _was_cancelled(self, run_id: str) -> bool:
+        """Whether the Run was cancelled. Where nobody can say so, it was not."""
+        try:
+            run = await self._native_exec.retrieve_run(run_id)
+        except Exception:
+            return False
+        return run.status == StatusEnum.cancelled.value
+
     # ------------------------------------------------------------------
     # Assistant configuration loading
     # ------------------------------------------------------------------
@@ -1296,6 +1304,11 @@ class OrchestratorCore(
                         continue
                     raise SafeError("Research synthesis deadline exceeded")
                 except Exception as stream_exc:
+                    if await self._was_cancelled(run_id):
+                        # No failure: a worker that keeps the words of a reply that a cancel cut
+                        # is refused the status that it writes behind them.
+                        raise asyncio.CancelledError() from None
+
                     logger.error(
                         "ORCHESTRATOR ▸ [Run: %s] Turn %s stream failed: %s",
                         run_id,
@@ -1574,6 +1587,10 @@ class OrchestratorCore(
                         )
 
                     except Exception as lifecycle_exc:
+                        if await self._was_cancelled(run_id):
+                            # Its worker ended the turn without a word of the cancel.
+                            raise asyncio.CancelledError() from None
+
                         logger.warning(
                             "ORCHESTRATOR ▸ Failed to mark Run "
                             "completed (non-fatal): %s",

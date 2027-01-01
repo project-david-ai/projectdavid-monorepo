@@ -27,6 +27,7 @@ import json
 import logging
 import re
 import sys
+import time
 import types
 import uuid
 from pathlib import Path
@@ -42,6 +43,7 @@ from src.api.entities_api.harness import vocabulary as v
 from src.api.entities_api.orchestration.engine import orchestrator_core
 from src.api.entities_api.services import coding_condensation as condensation
 from src.api.entities_api.services import coding_tool
+from src.api.entities_api.services.runs_service import RunService
 from src.api.entities_api.utilities import safe_errors
 
 from invariant_support import SharedRedis
@@ -89,10 +91,11 @@ LOCAL = {"ollama", "vllm"}
 
 def said(text=None, *, thinks=None, finish="stop", done=True, **more):
     """One answer of the server. ``more``: ``status`` (an HTTP error, of which it says the text),
-    ``raises`` (no answer), ``broken`` (what ends the stream), ``garbage`` (a frame that is no
-    JSON), ``error`` (one that reports a failure), ``as_text`` (its calls stay text where they are
-    due as data) and ``signs`` (its texts come sign by sign)."""
-    fields = dict(status=200, raises=None, broken=None, garbage="", error=None)
+    ``raises`` (no answer), ``broken`` (what ends the stream), ``silent`` (the rest never comes, and
+    this is called with the Run), ``garbage`` (a frame that is no JSON), ``error`` (one that reports
+    a failure), ``as_text`` (its calls stay text where they are due as data) and ``signs`` (its texts
+    come sign by sign)."""
+    fields = dict(status=200, raises=None, broken=None, silent=None, garbage="", error=None)
     fields |= dict(as_text=False, signs=False)
     return SimpleNamespace(
         **{**fields, **more}, text=text, thinks=thinks, finish=finish, done=done
@@ -217,6 +220,10 @@ def play(db, make, monkeypatch, kind, script, *, coding=True, key="k", steps=Non
         class Body(httpx.AsyncByteStream):
             async def __aiter__(self):
                 yield text.encode()
+                if answer.silent is not None:
+                    run = bundle.run.id, bundle.owner.id
+                    asyncio.get_running_loop().call_later(0.1, answer.silent, *run)
+                    await asyncio.wait_for(asyncio.Event().wait(), 8)
                 if answer.broken is not None:
                     raise answer.broken
 
@@ -629,6 +636,32 @@ def test_a_run_whose_model_call_failed_is_never_completed(
     assert seen.said.count('"type": "error"') == 1 and "h-31" not in seen.said
     assert safe_errors.STREAM_FAILED in seen.said
     assert '"status": "complete"' not in seen.said
+
+
+#: The workers that keep the words of a reply that a cancel ended. The others keep none of them.
+KEEP_THE_WORDS = {"default", "hermes", "llama", "nvidia", "ollama", "servicenow", "vllm"}
+
+
+@pytest.mark.invariant("INV-RUN-04", "INV-RUN-21", "INV-RUN-26")
+@pytest.mark.parametrize("kind", [*WORKERS, "deepseek_own"])
+def test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more(db, make, monkeypatch, kind):
+    """GAP-269: a server can be silent for minutes, and a worker looked at the cancel only when the
+    next part of the reply came. What it does with the words that it has is the same either way, and
+    its reply ends as a cancelled one: the status that it writes behind them is refused."""
+
+    def cancels(run_id, owner_id):
+        began.append(time.monotonic())
+        RunService().cancel_run(run_id, user_id=owner_id)
+
+    began, silent = [], said(TALK, finish=None, done=False, silent=cancels)
+    seen = play(db, make, monkeypatch, kind, [silent], coding=False)
+    assert time.monotonic() - began[0] < 5
+    assert (seen.run.status, len(seen.calls)) == ("cancelled", 1)
+    kept = [message.content for message in seen.thread if message.role != "user"]
+    assert kept == [TALK] * (kind in KEEP_THE_WORDS)
+    *_, end, done = [line[6:] for line in seen.said.split("\n") if line.startswith("data: ")]
+    assert (json.loads(end)["status"], done) == ("cancelled", "[DONE]")
+    assert '"type": "error"' not in seen.said
 
 
 @pytest.mark.invariant("INV-RUN-10", "INV-COD-36")

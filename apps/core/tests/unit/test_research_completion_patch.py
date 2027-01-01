@@ -56,6 +56,7 @@ class StatusEnum(Enum):
     in_progress = "in_progress"
     completed = "completed"
     failed = "failed"
+    cancelled = "cancelled"
 
 
 class ToolValidator:
@@ -122,6 +123,7 @@ Core = extracted_class(
     {
         "process_conversation",
         "_note_provider_finish",
+        "_was_cancelled",
         "_wait_before_asking_again",
         "_bounded_tool_calls",
         "_research_citation_failure",
