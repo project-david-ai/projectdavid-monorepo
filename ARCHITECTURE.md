@@ -82,9 +82,10 @@ always-running gate cannot.
 `sandbox-isolation.yml` is a separate workflow, not part of `ci-gate`: it builds the sandbox image
 and proves the isolation runtimes when the sandbox or the code around its network changes.
 
-**Floors of Core.** The floor check above covers the libraries. Core's requirement files and
-`pyproject.toml` are not covered, and they state different floors for `projectdavid-common` (the
-training requirements a much older one than the rest).
+**Floors.** What a library asks for of the others is written by the release that raises it
+(`tools/release/propagate_internal.py`), and so is Core's own metadata; nobody edits these by hand,
+unless a change needs a newer sibling than the last release's. A library that the registry marks with
+`lowest` (today `services`) also proves the lowest versions that it allows of other people's packages.
 
 ## Core images
 
@@ -94,10 +95,24 @@ rules. They were ported unchanged to `tools/ci/core_components.json` (paths rela
 Docker build context is `apps/core`, which is what the repository root was before the move, so
 every `COPY` in the Dockerfiles resolves as it did.
 
-Core's images install the sibling libraries from PyPI, by the versions in Core's requirement files
-and Dockerfiles (exact for some images, floors for others). Building them from the workspace
-instead would make a library change visible in an image before the library is released; that is a
-deliberate follow-up, not part of the move.
+**The siblings in an image** (INV-ARC-16). `siblings` in `core_components.json` names the packages
+of this repository that an image contains, and the release manifest their versions. No requirement
+file, Dockerfile or person writes such a version:
+
+| Who builds | What the image installs | Written by |
+|---|---|---|
+| CI (`_core.yml`) | the wheels of this checkout, so a change of a library is tried in the image before anybody releases it | `tools/release/siblings.py lock --from checkout`, into `apps/core/docker/siblings/locked/` (ignored by Git) |
+| a release (`release.yml`) | the published wheels, by their hashes, each compared with the source of the released commit | `siblings.py lock --from pypi`, into the same place, after the libraries are on PyPI |
+| anybody else (`docker build`) | the last released versions, from PyPI | `apps/core/docker/siblings/<image>.txt`, which each release candidate updates |
+
+Core on `dev` may use what a package of ours has not released yet. Whoever builds such a checkout runs
+the first command before `docker build`.
+
+`apps/core/docker/siblings/image_packages.py` fills every image in one order: other people's locked
+packages by hash, ours without what they ask for, then the packages that carry no hash, within the
+versions that are there. It then checks the environment (each package once, ours at the listed
+versions, no file changed by another package) and stays in the image, where
+`tools/release/start_image.py` asks it again before a release gives the image its version.
 
 ## Releases
 

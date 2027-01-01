@@ -1,0 +1,6 @@
+# What builds the packages that a release publishes (tools/ci/build_check.py). Exact versions: the
+# wheel names its backend's, and the same commit has to give the same wheel on another day.
+build==1.6.1
+setuptools==84.2.1
+twine==7.0.0
+wheel==0.48.0

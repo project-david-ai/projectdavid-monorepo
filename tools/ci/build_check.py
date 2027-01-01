@@ -8,6 +8,10 @@ Checks that the build succeeds, that the wheel's metadata names the registry dis
 carries the version in pyproject.toml, that `twine check --strict` accepts both files, and that
 the wheel ships package code but no test directory. Nothing is uploaded. Needs `uv`.
 
+The same commit gives the same wheel, byte for byte, whoever builds it and when: the tools have the
+exact versions of build-tools.txt, the files the time of the commit and one mode. A release relies on
+it: a publication that is run again compares what it builds with what PyPI already has.
+
 `--compare-with DIR` builds a second checkout (for example a legacy repository) and compares
 every file in the two wheels by SHA-256, which is how the import is shown to produce the same
 package as the legacy repository did.
@@ -17,6 +21,7 @@ from __future__ import annotations
 import argparse
 import email.parser
 import hashlib
+import os
 import shutil
 import subprocess
 import sys
@@ -28,25 +33,39 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import registry as reg  # noqa: E402
 
 
-def run(cmd: list[str], cwd: Path | None = None) -> None:
+TOOLS = Path(__file__).resolve().parent / "build-tools.txt"
+#: The earliest time that a zip archive can hold, for a build that belongs to no commit.
+NO_COMMIT = "315532800"
+
+
+def run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> None:
     print("$", " ".join(cmd), flush=True)
-    subprocess.run(cmd, cwd=cwd, check=True)
+    # One umask: the modes of the files are in the wheel.
+    subprocess.run(cmd, cwd=cwd, check=True, env={**os.environ, **env} if env else None, umask=0o022)
 
 
-def build(source: Path, outdir: Path, tools_venv: Path) -> list[Path]:
+def commit_time(source: Path) -> str:
+    """The time that every file of the wheel gets: that of the checked-out commit."""
+    result = subprocess.run(["git", "log", "-1", "--format=%ct"], cwd=source, capture_output=True, text=True)
+    return result.stdout.strip() if result.returncode == 0 and result.stdout.strip() else NO_COMMIT
+
+
+def build(source: Path, outdir: Path, tools_venv: Path, when: str = "") -> list[Path]:
     """Build sdist and wheel of `source` into `outdir` with `python -m build`.
 
     The build runs on a clean copy so that no build/ or *.egg-info directory is left in the
-    checkout and no stale one leaks into the result.
+    checkout and no stale one leaks into the result. `when` replaces the time of the commit.
     """
     if not tools_venv.exists():
         run(["uv", "venv", "--quiet", str(tools_venv)])
-        run(["uv", "pip", "install", "--quiet", "--python", str(tools_venv / "bin" / "python"), "build", "twine"])
+        run(["uv", "pip", "install", "--quiet", "--python", str(tools_venv / "bin" / "python"), "-c", str(TOOLS), "build", "twine"])
     outdir.mkdir(parents=True, exist_ok=True)
     copy = tools_venv.parent / f"src-{outdir.name}"
     shutil.rmtree(copy, ignore_errors=True)
     shutil.copytree(source, copy, ignore=shutil.ignore_patterns(".git", "build", "dist", "*.egg-info", "__pycache__", ".venv"))
-    run([str(tools_venv / "bin" / "python"), "-m", "build", "--outdir", str(outdir), str(copy)])
+    # pip reads the constraint for the backend that `build` installs into an environment of its own.
+    env = {"SOURCE_DATE_EPOCH": when or commit_time(source), "PIP_CONSTRAINT": str(TOOLS)}
+    run([str(tools_venv / "bin" / "python"), "-m", "build", "--outdir", str(outdir), str(copy)], env=env)
     return sorted(outdir.iterdir())
 
 

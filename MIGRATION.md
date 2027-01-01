@@ -181,7 +181,7 @@ would need the archived legacy repositories to be brought back, which only a mai
 6. **Switch on**: set `RELEASES_ENABLED=true`; check that nothing unexpected is opened (the plan
    should match what you expect from the unreleased commits); then set `PUBLISH_ENABLED=true`.
 7. **First release**: merge one release pull request (pick a package with a small change), watch
-   `publish-python`, and confirm the file on PyPI. Do core last: its release rebuilds images.
+   its publishing job, and confirm the file on PyPI. Do core last: its release rebuilds images.
 8. **Retire the legacy pipelines**: disable (do not delete) their release workflows, and add a
    notice to each legacy README that development moved. Update the `Homepage`, `Documentation` and
    `Changelog` URLs in the package metadata with the next ordinary release of each package. Remove
@@ -219,7 +219,8 @@ from here (PyPI never accepts a version twice). Never run both pipelines for one
    `LICENSE` is a copy of that file. Remove or change it if that is not what you want.
 7. **Core images from workspace sources.** Core's images still install the siblings from PyPI. Building
    them from this checkout would let a library change reach an image before the library is
-   released. Not part of the move. *Today: still from PyPI.*
+   released. Not part of the move. *Today: CI tries the images with the packages of the checkout; a
+   release publishes the packages first and installs what it published (RELEASING.md).*
 
 ## Not ported yet, and follow-ups
 
@@ -227,10 +228,9 @@ from here (PyPI never accepts a version twice). Never run both pipelines for one
 - The private portal monorepo (below).
 - Dependabot for the pinned actions and the release-please lock file.
 - Floors: CI now checks the libraries at the floors they declare for their sibling packages
-  (`tools/ci/floors.py`). Core's requirement files still state different floors for
-  `projectdavid-common`, and many third-party dependencies (`pymysql`, `pydantic`, `httpx`,
-  `python-dotenv` and others) declare no lower bound at all, so no job resolves everything at its
-  lowest declared versions.
+  (`tools/ci/floors.py`), and `services` at the lowest versions of everything that it asks for. Many
+  third-party dependencies of the other libraries (`pydantic`, `httpx`, `python-dotenv` and others)
+  declare no lower bound at all, so no job resolves those at their lowest declared versions.
 - *Done since:* Ruff's findings in Core (60 at the time of writing) are fixed. Ruff now reads every
   package, the tooling and the invariant suite whole, on a pull request and on a push alike, and a
   finding fails the job (`tools/tests/test_lint_baseline.py`).
@@ -243,7 +243,7 @@ As found on 2026-12-09; where one has changed since, it says so.
   platform, a `License ::` classifier; current setuptools warns that both stop working then.
 - **Core's ingestion image pins old siblings**: its hashed requirement file had `projectdavid-orm==1.19.0`,
   `projectdavid-common==0.81.0` and `projectdavid-services==1.2.2` while the libraries were at 1.21.0,
-  0.82.0 and 1.2.2. Changed since: it pins the current releases.
+  0.82.0 and 1.2.2. Changed since: no file of Core names a sibling's version by hand (RELEASING.md).
 - **Services declares `projectdavid-common` and `fastapi` only in its unreleased legacy `dev` work**
   (on both branches here at the time). The registry carries the edge; where a branch lacks the
   declaration the registry check notes it and does not fail. That work has been released since.

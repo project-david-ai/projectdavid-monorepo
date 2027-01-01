@@ -149,6 +149,10 @@ jobs:
     needs: test
     if: inputs.any_image == 'true'
     runs-on: ubuntu-latest
+    env:
+      # Started after the build. The two GPU images are too large to be on the runner twice: their
+      # builds check their packages and imports, and a release starts them (release.yml).
+      STARTS: ${{ contains(fromJSON('["api", "sandbox", "ingestion", "router"]'), matrix.component) }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(inputs.components) }}
@@ -156,6 +160,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+
+      # The image contains orm, common, services and sdk as this change leaves them: they are built
+      # here, and the image installs those wheels by their hashes. A release writes the same lists
+      # from PyPI, after it has published them. (Before the next step, which deletes tools.)
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+
+      - name: Build this repository's packages for the image
+        run: python3 tools/release/siblings.py lock --from checkout ${{ matrix.component }}
 
       # The inference image starts from the vLLM image, which does not fit on the runner's root disk
       # (the first full run died with "no space left on device"), so its Docker storage moves to /mnt.
@@ -181,9 +193,23 @@ jobs:
           context: apps/core
           file: apps/core/${{ matrix.dockerfile }}
           push: false
+          load: ${{ env.STARTS }}
+          tags: core-check:${{ matrix.component }}
           platforms: linux/amd64
           cache-from: type=gha,scope=${{ matrix.component }}
           cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+
+      # Its own command, a database that it migrates, and the versions that were built above.
+      - name: Start ${{ matrix.component }}
+        if: env.STARTS == 'true'
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          set -euo pipefail
+          list=()
+          file="apps/core/docker/siblings/locked/$COMPONENT.txt"
+          if [[ -f "$file" ]]; then list=(--list "$file"); fi
+          python3 tools/release/start_image.py "$COMPONENT" "core-check:$COMPONENT" "${list[@]}"
 
       - name: Disk report
         if: failure()

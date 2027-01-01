@@ -127,7 +127,8 @@ class GuardTests(unittest.TestCase):
         self.assertTrue(problems(text))
 
     def test_pull_only_login_is_narrowly_scoped(self):
-        for filename, job_id in (("_core.yml", "images"), ("release.yml", "core-verified")):
+        for filename, job_id in (("_core.yml", "images"), ("release.yml", "core-started"),
+                                 ("release.yml", "core-verified")):
             workflow = yaml.safe_load((_paths.ROOT / ".github/workflows" / filename).read_text(encoding="utf-8"))
             job = workflow["jobs"][job_id]
             steps = job["steps"]
