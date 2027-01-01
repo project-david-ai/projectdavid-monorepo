@@ -271,6 +271,9 @@ class UsersClient(BaseAPIClient):
         try:
             response = self.client.delete(f"/v1/users/{user_id}")
             response.raise_for_status()
+            if response.status_code == httpx.codes.NO_CONTENT:
+                # The account is erased, and the answer has no body that says so.
+                return ent_validator.UserDeleteResponse(success=True)
             result_json = response.json()
 
             # Validate the response using the expected model
