@@ -735,8 +735,9 @@ class SignedIn(httpx2.Auth):
         try:
             new = await renew(mine, self._owner_id)
         except SignInRefused as refused:
-            over = {"access_token": None, "refresh_token": None, "ended": True}
-            left = replace(kept, **over) if refused.code == "ended" else kept
+            left = kept
+            if refused.code == "ended":
+                left = replace(kept, access_token=None, refresh_token=None, ended=True)
             await asyncio.to_thread(self._change, mine, left)
             raise
         return new if await asyncio.to_thread(self._change, mine, new) else None

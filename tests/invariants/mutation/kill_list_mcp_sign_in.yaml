@@ -635,8 +635,8 @@ mutants:
     invariant: INV-TOL-22
     file: apps/core/src/api/entities_api/services/mcp_sign_in.py
     edits:
-      - find: "            left = replace(kept, **over) if refused.code == \"ended\" else kept\n"
-        replace: "            left = kept\n"
+      - find: "            if refused.code == \"ended\":\n"
+        replace: "            if False:\n"
     tests:
       - test_mcp_sign_in.py::test_a_sign_in_that_its_service_ends_is_asked_for_again
     rationale: "A service is asked again by every call for a sign-in that it has ended, and the tokens stay."
@@ -791,8 +791,8 @@ mutants:
         replace: "    client_secret: str | None = field(default=None, repr=False)\n    access_token: str | None = None\n"
       - find: "        except SignInRefused as why:\n            note(REFUSALS[why.code][1])\n"
         replace: "        except SignInRefused as why:\n            logger.info(\"No token: %s\", self._read())\n            note(REFUSALS[why.code][1])\n"
-      - find: "            over = {\"access_token\": None, \"refresh_token\": None, \"ended\": True}\n"
-        replace: "            over = {\"ended\": True}\n"
+      - find: "                left = replace(kept, access_token=None, refresh_token=None, ended=True)\n"
+        replace: "                left = replace(kept, ended=True)\n"
     tests:
       - test_mcp_sign_in.py::test_no_secret_of_a_sign_in_reaches_the_log_or_an_answer
     rationale: "A token is written to the log with the sign-in that it belongs to."
