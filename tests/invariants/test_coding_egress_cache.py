@@ -486,7 +486,7 @@ class Tunnel:
         (self.tls or self.sock).close()
 
 
-def fetch(proxy: Proxy, session: str, host: str = "pypi.org", **request) -> Answer:
+def fetch(proxy: Proxy, session: str, host: str = "github.com", **request) -> Answer:
     """One request in a tunnel of its own."""
     tunnel = Tunnel(proxy, session, f"{host}:443")
     try:
@@ -497,7 +497,7 @@ def fetch(proxy: Proxy, session: str, host: str = "pypi.org", **request) -> Answ
         tunnel.close()
 
 
-def settled(cache: EgressCache, path: str, host: str = "pypi.org", owner: str = OWNER_HASH):
+def settled(cache: EgressCache, path: str, host: str = "github.com", owner: str = OWNER_HASH):
     """Waits until the proxy has kept the answer for ``path``: it keeps it a moment after the
     guest has read the last of it, and a test that moves the clock or reads the cache waits."""
     key = (owner, host, path, "", "")
@@ -544,11 +544,11 @@ def test_a_download_is_kept_and_given_again_to_the_same_owners_later_sessions(
 ):
     caplog.set_level(logging.INFO, logger="coding.egress")
     first = proxy.open()
-    answer = fetch(proxy, first, "pypi.org", path="/file/a", headers=asking("pypi.org"))
+    answer = fetch(proxy, first, "github.com", path="/file/a", headers=asking("github.com"))
     assert answer.status == 200 and answer.text.startswith("v1:/file/a")
     assert upstream.asked() == 1
     second = proxy.open()
-    again = fetch(proxy, second, "pypi.org", path="/file/a", headers=asking("pypi.org"))
+    again = fetch(proxy, second, "github.com", path="/file/a", headers=asking("github.com"))
     assert again.status == 200 and again.body == answer.body
     assert upstream.asked() == 1  # the host was not asked again
     assert int(again.headers["age"]) >= 0
@@ -559,7 +559,7 @@ def test_a_download_is_kept_and_given_again_to_the_same_owners_later_sessions(
     assert "x-hidden" not in again.headers and "server" not in again.headers
     lines = request_lines(caplog, at_least=2)
     assert [line["outcome"] for line in lines] == ["forwarded", "cached"]
-    assert lines[1]["status"] == 200 and lines[1]["host"] == "pypi.org"
+    assert lines[1]["status"] == 200 and lines[1]["host"] == "github.com"
 
 
 # --- the pure rules: what a request's key is, and how long an answer may be kept ----------------
@@ -711,25 +711,25 @@ def test_the_bounds_of_the_cache_are_the_ones_the_contract_names():
     assert huge.owner_limit == 1024 * MIB and huge.object_limit == 64 * MIB
 
 
-def _key(method="GET", target="/a", headers=(), owner="o", host="pypi.org"):
+def _key(method="GET", target="/a", headers=(), owner="o", host="github.com"):
     return egress_cache.request_key(owner, host, method, target, _pairs(headers))
 
 
 @pytest.mark.invariant("INV-COD-31")
 def test_the_key_of_a_request_is_its_owner_host_target_and_the_two_headers_an_answer_varies_by():
-    assert _key() == ("o", "pypi.org", "/a", "", "")
-    assert _key(headers=[("accept", "text/html")]) == ("o", "pypi.org", "/a", "text/html", "")
-    assert _key(headers=[("accept-encoding", "gzip")]) == ("o", "pypi.org", "/a", "", "gzip")
+    assert _key() == ("o", "github.com", "/a", "", "")
+    assert _key(headers=[("accept", "text/html")]) == ("o", "github.com", "/a", "text/html", "")
+    assert _key(headers=[("accept-encoding", "gzip")]) == ("o", "github.com", "/a", "", "gzip")
     assert _key(
         headers=[("accept", " text/html "), ("accept-encoding", " gzip, br ")]
-    ) == ("o", "pypi.org", "/a", "text/html", "gzip, br")
+    ) == ("o", "github.com", "/a", "text/html", "gzip, br")
     # What changes the key: each part of it.
     base = _key()
     assert len({base, _key(owner="p"), _key(host="files.pythonhosted.org"), _key(target="/b"),
                 _key(target="/a?x=1"), _key(headers=[("accept", "x")]),
                 _key(headers=[("accept-encoding", "x")])}) == 7
     # What does not: the other headers of a request.
-    assert _key(headers=[("user-agent", "pip/24"), ("x-any", "1"), ("host", "pypi.org"),
+    assert _key(headers=[("user-agent", "pip/24"), ("x-any", "1"), ("host", "github.com"),
                          ("connection", "keep-alive"), ("cookie", "a=b")]) == base
     # The headers that name the key may be written once each, in a sane length.
     assert _key(headers=[("accept", "a"), ("accept", "b")]) is None
@@ -794,7 +794,7 @@ def keep(cache, key, body=b"payload", max_age=60, status=200, declared=True, **m
     return kept
 
 
-def entry_key(owner="a", name="x", host="pypi.org"):
+def entry_key(owner="a", name="x", host="github.com"):
     return (owner, host, f"/{name}", "", "")
 
 
@@ -1035,13 +1035,13 @@ def target(name: str, **options: str) -> str:
     return f"/file/{name}" + (f"?{query}" if query else "")
 
 
-def download(proxy, session, path, host="pypi.org", *extra, method="GET") -> Answer:
+def download(proxy, session, path, host="github.com", *extra, method="GET") -> Answer:
     return fetch(proxy, session, host, method=method, path=path, headers=asking(host, *extra))
 
 
 @pytest.mark.invariant("INV-COD-31")
 def test_one_tunnel_carries_a_kept_answer_between_two_that_come_from_the_host(proxy, upstream):
-    tunnel = Tunnel(proxy, proxy.open(), "pypi.org:443")
+    tunnel = Tunnel(proxy, proxy.open(), "github.com:443")
     try:
         first = tunnel.request(path="/file/a")
         second = tunnel.request(path="/file/a")
@@ -1074,7 +1074,7 @@ def test_an_owner_is_never_given_what_another_owners_session_downloaded(proxy, u
     # A host that only one owner may reach is no one else's to learn of.
     only_mine = proxy.open(hosts=LISTED, owner=OWNER_HASH)
     download(proxy, only_mine, target("owner-only"), REGISTRY)
-    stranger = proxy.open(hosts=("pypi.org",), owner=OTHER_OWNER_HASH)
+    stranger = proxy.open(hosts=("github.com",), owner=OTHER_OWNER_HASH)
     refused = download(proxy, stranger, target("owner-only"), REGISTRY)
     assert refused.status == 403 and refused.text == TEXT[rules.NOT_LISTED]
     assert upstream.asked(target("owner-only")) == 1
@@ -1097,11 +1097,11 @@ def test_a_kept_answer_is_given_only_to_a_request_that_passes_every_check(
     # So are the rules of a request inside it: a credential of the guest's, a Host that is not
     # the tunnel's, and any method but a download.
     other = proxy.open()
-    refused = download(proxy, other, target("a"), "pypi.org", ("Authorization", "Bearer x"))
+    refused = download(proxy, other, target("a"), "github.com", ("Authorization", "Bearer x"))
     assert refused.status == 403 and refused.text == TEXT[rules.CREDENTIAL]
-    refused = fetch(proxy, proxy.open(), "pypi.org", path=target("a"), headers=asking("files.pythonhosted.org"))
+    refused = fetch(proxy, proxy.open(), "github.com", path=target("a"), headers=asking("files.pythonhosted.org"))
     assert refused.status == 403 and refused.text == TEXT[rules.NOT_ALLOWED]
-    refused = fetch(proxy, proxy.open(), "pypi.org", method="POST", path=target("a"), headers=asking("pypi.org"), body=b"x")
+    refused = fetch(proxy, proxy.open(), "github.com", method="POST", path=target("a"), headers=asking("github.com"), body=b"x")
     assert refused.status == 403 and refused.text == TEXT[rules.NOT_DOWNLOAD]
     assert upstream.asked() == 1
     lines = request_lines(caplog, at_least=5)
@@ -1113,7 +1113,7 @@ def test_a_kept_answer_is_given_only_to_a_request_that_passes_every_check(
     ]
     # And the session's own bound on requests: a tunnel's request that is over it is refused
     # although the answer is there.
-    tunnel = Tunnel(proxy, proxy.open(), "pypi.org:443")
+    tunnel = Tunnel(proxy, proxy.open(), "github.com:443")
     try:
         answers = [tunnel.request(path=target("a")) for _ in range(6)]
     finally:
@@ -1156,16 +1156,16 @@ def test_a_kept_answer_is_one_log_line_without_a_path_a_query_a_header_or_a_body
     caplog.set_level(logging.DEBUG, logger="coding.egress")
     path = f"/file/{PATH_CANARY}?q={QUERY_CANARY}"
     extra = ("X-Canary", HEADER_CANARY)
-    download(proxy, proxy.open(), path, "pypi.org", extra)
+    download(proxy, proxy.open(), path, "github.com", extra)
     session = proxy.open()
-    answer = download(proxy, session, path, "pypi.org", extra)
+    answer = download(proxy, session, path, "github.com", extra)
     assert PATH_CANARY in answer.text  # the body of the answer holds the path
     lines = request_lines(caplog, at_least=2)
     assert len(lines) == 2
     forwarded, cached = lines
     assert set(forwarded) == set(cached)
     assert cached["session"] == session and cached["owner"] == OWNER_HASH
-    assert cached["host"] == "pypi.org" and cached["method"] == "GET"
+    assert cached["host"] == "github.com" and cached["method"] == "GET"
     assert isinstance(cached["duration_ms"], int)
     text = caplog.text
     assert not any(c in text for c in (PATH_CANARY, QUERY_CANARY, HEADER_CANARY, "v1:", "from-the-host"))
@@ -1256,12 +1256,12 @@ def test_a_request_that_asks_something_of_a_cache_is_neither_answered_from_it_no
     kept, fresh = target("kept"), target("fresh")
     assert download(proxy, proxy.open(), kept).text.startswith("v1:")
     # The answer is there, and this request does not take it ...
-    asked = download(proxy, proxy.open(), kept, "pypi.org", extra)
+    asked = download(proxy, proxy.open(), kept, "github.com", extra)
     assert asked.text.startswith("v2:") and "age" not in asked.headers
     # ... nor does it replace it ...
     assert download(proxy, proxy.open(), kept).text.startswith("v1:")
     # ... and where nothing is kept, it keeps nothing.
-    assert download(proxy, proxy.open(), fresh, "pypi.org", extra).status == 200
+    assert download(proxy, proxy.open(), fresh, "github.com", extra).status == 200
     assert download(proxy, proxy.open(), fresh).text.startswith("v2:")
     assert download(proxy, proxy.open(), fresh).text.startswith("v2:")
     assert upstream.asked(kept) == 2 and upstream.asked(fresh) == 2
@@ -1301,7 +1301,7 @@ def test_what_a_repository_has_is_asked_of_its_host_before_every_fetch(proxy, up
 
 @pytest.mark.invariant("INV-COD-31")
 def test_an_answer_is_kept_for_the_request_that_asked_in_that_way_and_no_other(proxy, upstream):
-    def ask(path, host="pypi.org", *extra):
+    def ask(path, host="github.com", *extra):
         return download(proxy, proxy.open(), path, host, *extra)
 
     base = ask(target("a"))
@@ -1310,25 +1310,25 @@ def test_an_answer_is_kept_for_the_request_that_asked_in_that_way_and_no_other(p
     assert ask(target("b")).text.startswith("v1:/file/b")
     assert ask(target("a", n="1")).text.startswith("v1:/file/a")
     assert ask(target("a"), "files.pythonhosted.org").text.startswith("v1:/file/a")
-    assert ask(target("a"), "pypi.org", ("Accept", "text/html")).text.startswith("v2:")
-    assert ask(target("a"), "pypi.org", ("Accept", "application/json")).text.startswith("v3:")
-    assert ask(target("a"), "pypi.org", ("Accept-Encoding", "gzip")).text.startswith("v4:")
-    assert upstream.asked(target("a"), "pypi.org") == 4
+    assert ask(target("a"), "github.com", ("Accept", "text/html")).text.startswith("v2:")
+    assert ask(target("a"), "github.com", ("Accept", "application/json")).text.startswith("v3:")
+    assert ask(target("a"), "github.com", ("Accept-Encoding", "gzip")).text.startswith("v4:")
+    assert upstream.asked(target("a"), "github.com") == 4
     assert upstream.asked(target("a"), "files.pythonhosted.org") == 1
     # ... each of which is given again to a request that asks the same ...
     before = upstream.asked()
     assert ask(target("a")).body == base.body
-    assert ask(target("a"), "pypi.org", ("Accept", "text/html")).text.startswith("v2:")
-    assert ask(target("a"), "pypi.org", ("Accept-Encoding", "gzip")).text.startswith("v4:")
+    assert ask(target("a"), "github.com", ("Accept", "text/html")).text.startswith("v2:")
+    assert ask(target("a"), "github.com", ("Accept-Encoding", "gzip")).text.startswith("v4:")
     # ... whatever else it says, and for a host that the owner added, like any other.
-    assert ask(target("a"), "pypi.org", ("User-Agent", "pip/24"), ("X-Any", "1")).body == base.body
+    assert ask(target("a"), "github.com", ("User-Agent", "pip/24"), ("X-Any", "1")).body == base.body
     assert ask(target("r"), REGISTRY).text.startswith("v1:")
     assert ask(target("r"), REGISTRY).text.startswith("v1:")
     assert upstream.asked() == before + 1
     # A request whose key is not one is not kept: two Accept headers, a target too long.
     twice = ("Accept", "a"), ("Accept", "b")
-    assert ask(target("c"), "pypi.org", *twice).text.startswith("v1:")
-    assert ask(target("c"), "pypi.org", *twice).text.startswith("v2:")
+    assert ask(target("c"), "github.com", *twice).text.startswith("v1:")
+    assert ask(target("c"), "github.com", *twice).text.startswith("v2:")
     long_path = "/file/" + "n" * 2043
     assert ask(long_path).text.startswith("v1:")
     assert ask(long_path).text.startswith("v2:")
@@ -1341,7 +1341,7 @@ def test_a_host_that_carries_the_owners_credential_is_neither_given_from_the_cac
 ):
     caplog.set_level(logging.INFO, logger="coding.egress")
     secret = "tok-" + secrets.token_urlsafe(16)
-    entry = wire_rules.wire_entry("pypi.org", "bearer", None, None, secret)
+    entry = wire_rules.wire_entry("github.com", "bearer", None, None, secret)
     path, other = target("c"), target("c", o="1")
     # An anonymous session keeps what it downloads from the host.
     assert download(proxy, proxy.open(), path).text.startswith("v1:")
@@ -1367,7 +1367,7 @@ def test_a_host_that_carries_the_owners_credential_is_neither_given_from_the_cac
     assert download(proxy, session, path, "files.pythonhosted.org").text.startswith("v1:")
     assert download(proxy, session, path, "files.pythonhosted.org").text.startswith("v1:")
     assert upstream.asked(path, "files.pythonhosted.org") == 1
-    assert upstream.asked(path, "pypi.org") == 3
+    assert upstream.asked(path, "github.com") == 3
     assert secret not in caplog.text
 
 
@@ -1379,7 +1379,7 @@ def test_a_download_whose_credential_came_while_it_began_is_not_kept(
     """Core brings a session's credentials with each call that it admits, also while the session
     downloads: a request that was anonymous when it came may carry one when it leaves."""
     secret = "tok-" + secrets.token_urlsafe(16)
-    entry = wire_rules.wire_entry("pypi.org", "bearer", None, None, secret)
+    entry = wire_rules.wire_entry("github.com", "bearer", None, None, secret)
     key, path = attempt_key(), target("late")
     session = proxy.open(key=key)
 
@@ -1507,7 +1507,7 @@ def test_a_forget_of_an_owner_drops_the_answers_kept_for_that_owner_and_one_for_
     download(proxy, proxy.open(owner=OTHER_OWNER_HASH), theirs)
     assert upstream.asked() == 2
     # A credential that was deleted or replaced leaves the answers that no credential made.
-    assert proxy.core({"op": "forget", "owner": OWNER_HASH, "host": "pypi.org"})["ok"]
+    assert proxy.core({"op": "forget", "owner": OWNER_HASH, "host": "github.com"})["ok"]
     assert download(proxy, proxy.open(owner=OWNER_HASH), mine).headers.get("age") is not None
     # A request that is not valid changes nothing.
     assert proxy.core({"op": "forget", "owner": "not-a-hash"}) == {"ok": False, "error": "owner"}
@@ -1543,7 +1543,7 @@ def test_an_erased_owners_sessions_keep_no_download_that_ends_or_begins_after_th
     assert download(proxy, session, later).text.startswith("v1:")
     assert download(proxy, session, later).text.startswith("v2:")
     # A credential that is forgotten for one host stops no session's downloads being kept.
-    assert proxy.core({"op": "forget", "owner": OTHER_OWNER_HASH, "host": "pypi.org"})["ok"]
+    assert proxy.core({"op": "forget", "owner": OTHER_OWNER_HASH, "host": "github.com"})["ok"]
     download(proxy, other, later)
     settled(cache, later, owner=OTHER_OWNER_HASH)
     assert {key[0] for key in cache.entries} == {OTHER_OWNER_HASH}

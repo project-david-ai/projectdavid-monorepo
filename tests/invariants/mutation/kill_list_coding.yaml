@@ -1392,9 +1392,10 @@ mutants:
     invariant: INV-COD-17
     file: apps/core/src/api/entities_api/egress/proxy.py
     edits:
-      - find: "        if code is None:\n            code = self._budget(session)\n"
-        replace: ""
-        count: 2
+      - find: "            code = TOO_MANY\n        if code is None:\n            code = self._budget(session)\n"
+        replace: "            code = TOO_MANY\n"
+      - find: "            path = less_query(host, path)\n            code = self._budget(session)\n"
+        replace: "            path = less_query(host, path)\n"
     tests: [test_coding_egress.py::test_bytes_in_are_bounded_during_and_after_a_download]
     rationale: A session whose bytes are spent still opens tunnels and sends requests.
 

@@ -63,7 +63,7 @@ T041) and the local billing setup (INV-INF-30, T042). On 2026-12-30 the document
 4607329a: a key rotation had been built for both keys that protect stored secrets, and no document said so but
 the operator's runbook. On 2027-01-01 the documents for callers and operators were held against the code in the
 same way: one page says how inference runs, and a proof runs its examples and those of the READMEs (INV-INF-32,
-FR-038, T045). INV-INF-31 states the rotation (FR-037, T044): 34 invariants, 136 test functions and 256 required
+FR-038, T045). INV-INF-31 states the rotation (FR-037, T044): 35 invariants, 149 test functions and 266 required
 mutants.
 
 ## Technical Context
@@ -117,7 +117,7 @@ against v6.2.0 on 2026-12-23, the whole table against v8.0.0 on 2026-12-26 and a
 | V Secrets never leave, errors say nothing | Passes | INV-INF-04, INV-INF-06, INV-INF-07, PI-09 enforced; keyed operations fail closed; a request that is refused as invalid is answered without what it carried (T033, GAP-174 closed), a revoked key leaves the provider clients (T029, GAP-170 closed), and both keys that protect stored secrets can be replaced without losing one (INV-INF-31) |
 | VI Outbound access policy-gated | Not applicable | provider calls are made by the run worker, outside this context |
 | VII One published language | Passes | no finding in this context |
-| VIII Invariants are executable | Passes | 34 of 34 invariants proved, 256 required mutants; FR-035's rule is INV-RUN-08 of 005 |
+| VIII Invariants are executable | Passes | 35 of 35 invariants proved, 268 required mutants; FR-035's rule is INV-RUN-08 of 005 |
 | X Agent execution is explicit, bounded and durable | Passes | what a host's cache served and stored is recorded with each call and shown in the summaries (T036); since 2026-12-30 a Kimi Run's history is kept too (FR-035, T040; GAP-175 closed) |
 
 ## Project Structure

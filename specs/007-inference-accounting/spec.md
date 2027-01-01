@@ -626,9 +626,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 34 invariants of this context (31 aggregate, 3 process) are proved by at least one test
-  (136 test functions, some of them on a MySQL server); checked by `test_registry.py`.
-- **SC-002**: All 256 required accounting mutants are killed; checked by
+- **SC-001**: All 35 invariants of this context (32 aggregate, 3 process) are proved by at least one test
+  (150 test functions, some of them on a MySQL server); checked by `test_registry.py`.
+- **SC-002**: All 268 required accounting mutants are killed; checked by
   `python mutation/run_kill_list.py --context accounting`, and with `--mysql`
   for M-INF-13 and M-INF02-04.
 - **SC-003**: The context keeps zero open gaps; any new gap fails the registry until it is

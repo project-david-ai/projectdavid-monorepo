@@ -50,7 +50,8 @@ INV-RUN-24 is new, GAP-260 closed), and a run goes a year after it was made (FR-
 **Updated 2027-01-01**: a call that a model writes into its text in the form of its own family is a call
 (story 9, scenarios 9 to 13, FR-031: INV-RUN-25 is new, GAP-268 closed). And a run is served by DeepSeek's
 own API on its caller's key (story 14, FR-032: INV-RUN-26 is new, GAP-269 closed). A reply of a managed
-model that reaches its limit ends its run as every other (FR-025: INV-RUN-17 restated, GAP-274 closed).
+model that reaches its limit ends its run as every other (FR-025: INV-RUN-17 restated, GAP-274 closed), and
+a reply that a cancel cut ends as a cancelled one on every worker (FR-027: INV-RUN-21 restated, GAP-275 closed).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -405,13 +406,15 @@ test_native_tool_calls.py`.
 10. **Given** a model that begins a call while it still thinks, **When** its makers' own reader takes such a
     call, **Then** it is carried out and the thoughts go on behind it; of any other family it is a thought
     (INV-RUN-25).
-11. **Given** a reply that shows another family's form, names a mark, or holds its own family's form in a
-    block of code, **Then** the reply reaches its reader as written and nothing is carried out (INV-RUN-25).
+11. **Given** a reply that shows another family's form, names a mark, or holds its own family's form in
+    code (fenced, indented or in `<pre>`, or between backticks), **Then** the reply reaches its reader as
+    written and nothing is carried out; **Given** a call behind such a block or in a list, **Then** it is
+    carried out (INV-RUN-25).
 12. **Given** a call in such a form that breaks off or that nobody can read, **Then** nothing of it is carried
     out or shown, a coding run's model is asked again (FR-084 of [016](../016-coding-agent/spec.md)), and a
     client of the compatible route gets an error instead of half an answer (INV-RUN-25).
-13. **Given** a server that sends a call as data and leaves its text in the reply, **Then** the call is carried
-    out once (INV-RUN-25).
+13. **Given** a server that sends a call as data and leaves its text in the reply, with or without the mark
+    that ends it, **Then** the call is carried out once (INV-RUN-25).
 
 ### User Story 10 - What is said in a run is not in the log (Priority: P2)
 
@@ -829,9 +832,11 @@ place of DeepSeek's API and refuses what DeepSeek documents that it refuses. No 
 - **FR-027** (a cancelled reply ends well-formed): When a cancel cuts a reply, a streamed reply MUST
   end with a `status` frame `cancelled` and `[DONE]`, and a buffered reply MUST answer 409 with the
   code `run_cancelled`; a request whose own task is cancelled, as when its client leaves or the
-  process stops, stays cancelled. The provider's stream that the cancel cuts MUST be closed once,
-  with no error left behind (INV-RUN-21; GAP-238 and GAP-240, found by a run of the whole stack on
-  2026-12-27, dev at 751d308 broke the stream off and logged the error).
+  process stops, stays cancelled. This holds on every worker, also on one that keeps the words of the
+  reply and is then refused the status that it writes: that refusal is no failure of the run. The
+  provider's stream that the cancel cuts MUST be closed once, with no error left behind (INV-RUN-21;
+  GAP-238 and GAP-240, found by a run of the whole stack on 2026-12-27, dev at 751d308 broke the stream
+  off and logged the error; GAP-275, closed 2027-01-01).
 - **FR-028** (a brace that opens a reply opens no call by itself): A reply that begins with a brace
   MUST reach the client and the thread as written, unless it is a call written bare: an object with a
   name and arguments, or a block with both keys that cannot be read. A long reply without arguments
@@ -871,9 +876,19 @@ place of DeepSeek's API and refuses what DeepSeek documents that it refuses. No 
   be told that one is on its way, and nothing else of it. Text MUST stay text where it is no call: another family's
   form, a form in a block of code, a mark that the reply only names, a bare object that names no function that the
   model was shown. Once a form is confirmed by the first thing that only it has, whatever is wrong with it MUST
-  make it a call that was lost: counted, not carried out and not shown. Where a family's form is read and which
-  reader of its makers it follows MUST be known in one place of Core, and in no client, SDK or portal. The
-  compiled reader and the one in Python MUST find the same. Invariant: INV-RUN-25 (GAP-268, closed 2027-01-01).
+  make it a call that was lost: counted, not carried out and not shown. What is code follows Markdown: a block
+  between fences or in `<pre>`, a line that is indented by four columns more than the text or the list item that
+  it belongs to and does not go on with the words of the line before, and what stands between backticks in a line,
+  each also inside a quotation. With one exception: behind words in such an indented line a form MUST be a call,
+  unless the same block showed one before it, because some models call without a new line, also where their reply
+  ends with an example of code. A call counts as a word of its line: each of several in indented lines MUST be
+  made, and so MUST one that stands right behind another. A token that only ends a
+  reply is left out at the very end of one, also where the reply names it there without backticks: nothing tells
+  the two apart. A call that comes as data and in the text MUST be one call, also where its text lacks the mark
+  that ends it. The reading MUST take a time that grows with the length of the text and no faster, whatever a
+  model repeats. Where a family's form is read and which reader of its makers it follows MUST be known in one place
+  of Core, and in no client, SDK or portal. The compiled reader and the one in Python MUST find the same.
+  Invariant: INV-RUN-25 (GAP-268, closed 2027-01-01).
 - **FR-032** (DeepSeek's own API): A model named `deepseek-ai/` and then DeepSeek's own name for it MUST be
   served by a worker of the engine, on the credential that FR-024 of [007](../007-inference-accounting/spec.md)
   names and no other, with the events, tools, limits and ends of every other run; a coding run too. What is
@@ -889,7 +904,8 @@ place of DeepSeek's API and refuses what DeepSeek documents that it refuses. No 
   without an effort the request MUST say nothing of it; a summary and a stateless completion MUST be asked without
   thinking, which would use up their limit. A failure that passes MUST end an ordinary run in fixed words that
   say which it was, and one whose account is empty (402) with `provider_config_error`. A cancel MUST end the wait
-  for the provider's next word, on every worker. Invariant: INV-RUN-26 (GAP-269, closed 2027-01-01).
+  for the provider's next word, on every worker, and whether a worker keeps the words that came before it MUST NOT
+  depend on its moment. Invariant: INV-RUN-26 (GAP-269, closed 2027-01-01).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -905,13 +921,13 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 29 invariants of this context (24 aggregate, 5 process) are proved by at least
-  one test (159 test functions, some of them on a MySQL server); checked by
+- **SC-001**: All 31 invariants of this context (26 aggregate, 5 process) are proved by at least
+  one test (227 test functions, some of them on a MySQL server); checked by
   `test_registry.py`. PI-19 is partial: its proofs for coding runs pass and its proof for ordinary
   runs is the strict expected failure of GAP-53.
-- **SC-002**: All 356 required run mutants are killed; checked by
-  `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45, M-RUN13-10 and
-  M-RUN23-21.
+- **SC-002**: All 536 required run mutants are killed; checked by
+  `python mutation/run_kill_list.py --context runs`, and with `--mysql` for M-RUN-45, M-RUN13-10,
+  M-RUN23-21 and M-RUN24-35.
 - **SC-003**: After remediation, GAP-13 (medium) is closed and detected by its strict expected
   failure turning into an unexpected pass. It was closed on 2026-12-12. GAP-19 (medium, a model
   turn with no reply and no tool call completed the run) was found while the rule PI-13 was
@@ -956,10 +972,12 @@ Full model: [data-model.md](data-model.md).
   code was read for what a deletion reaches, and closed on 2026-12-31 with INV-RUN-24, which is
   new; its regression tests and 24 required mutants guard it. GAP-268 (medium: a call in the form of its model's
   own family was shown to its reader or lost) came from the product's own list of work, and was closed on
-  2027-01-01 with INV-RUN-25, which is new; its regression tests and 79 required mutants guard it. GAP-269 (low:
+  2027-01-01 with INV-RUN-25, which is new; its regression tests and 111 required mutants guard it. GAP-269 (low:
   the call of a cancelled run went on until its model's server said its next word) was found when DeepSeek's own
   API was connected, whose server may say nothing for minutes, and closed the same day with INV-RUN-26, which is
-  new; its regression tests and 49 required mutants guard the two.
+  new; its regression tests and 64 required mutants guard the two. GAP-275 (medium: a cancelled reply of seven workers
+  ended with an error) was found when another model read that closure, and closed the same day with INV-RUN-21
+  restated; its regression tests and 4 required mutants guard it.
 - **SC-004**: The run status vocabulary is identical across runs, the ledger, the reconciler and
   the SDK (INV-ARC-02 in [001](../001-platform-baseline/spec.md), PI-11 in
   [012](../012-client-sdk/spec.md)).

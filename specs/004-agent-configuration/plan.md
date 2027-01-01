@@ -7,7 +7,7 @@
 ## Summary
 
 Specify the Agent configuration bounded context as it exists on `dev` and make its rules
-executable: 7 aggregate invariants on Assistant, proved by 19 test functions and guarded by 17
+executable: 7 aggregate invariants on Assistant, proved by 26 test functions and guarded by 35
 required mutants (M-IAM-34 to M-IAM-39 of the identity context guard the
 non-disclosure of assistants). The baseline registered no gap
 for this context; one was registered and closed afterwards (GAP-26, 2026-12-14: the
@@ -65,7 +65,7 @@ v8.3.0, from dev at 4607329 (2026-12-30).*
 | V Secrets never leave, errors say nothing | Passes | no webhook secret is accepted any more (GAP-156); no finding |
 | VI Outbound access policy-gated | Not applicable | MCP connections belong to [009](../009-tool-integration/spec.md) |
 | VII One published language | Passes | managed models are published by their public ids; fields that nothing keeps are refused (INV-AGT-07, GAP-156 closed) |
-| VIII Invariants are executable | Passes | 7 of 7 catalogued invariants proved, 17 required mutants |
+| VIII Invariants are executable | Passes | 7 of 7 catalogued invariants proved, 35 required mutants |
 | IX to XI | Not applicable | the declaration of tools that 015 decides on is stored here and judged there |
 | XII What a caller sizes is bounded | Passes | an Assistant names at most the vector stores that one search may take (INV-KNW-11, in [008](../008-knowledge/spec.md)); its texts have the lengths of their columns, and the database refuses a longer one |
 

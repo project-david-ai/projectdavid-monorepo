@@ -281,7 +281,8 @@ agent that reads the account, or a model that changes something in it.
    tools are looked up or called, **Then** no request is sent to the server, and the owner or the model reads
    which of the two it was, without the account or the role. A connection whose session has not ended goes on with
    it while the sign-in service does not answer, until a minute before its end, and its calls do not wait for
-   that service longer than a second (INV-TOL-19).
+   that service longer than a second. Of a registration without a role the owner and the model read that one has to
+   be connected, and not that somebody has to sign in (INV-TOL-19).
 
 ---
 
@@ -314,15 +315,16 @@ often silent: a token lasts an hour, and the next Run finds the door shut withou
    operator has nothing to do (INV-TOL-21).
 5. **Given** a signed-in owner, **When** their agents call the server's tools, also in several Runs and processes at
    once, **Then** each request carries a token that is good; the next one is made once, a minute before the last one ends
-   or as soon as the server refuses it (INV-TOL-22).
+   or as soon as the server refuses it. A Run that was going on when they signed in goes on with it (INV-TOL-22).
 6. **Given** a service that cannot be asked, or an operator's file that is gone, **When** a token is over, **Then** the
    call is answered with that, and the owner stays signed in (INV-TOL-22).
-7. **Given** a server that wants a sign-in, one whose sign-in its service has ended, one that refuses a token, or a right
-   that the owner did not allow, **When** the tools are looked up or called, **Then** the owner and the model read which of
-   these it was, and what to do (INV-TOL-22).
+7. **Given** a server that wants a sign-in, one whose sign-in its service has ended, one that refuses a token, a right
+   that the owner did not allow, or a server that acts only once a person has approved it, **When** the tools are looked up
+   or called, **Then** the owner and the model read which of these it was, and what to do (INV-TOL-22).
 8. **Given** a signed-in owner, **When** they sign out, sign in again, delete the registration or delete their account,
    **Then** the sign-in is gone here at once, also for a Run that is going on, and ends at the service too, unless another
-   sign-in of theirs would end with it; who signs out is told whether the service ended it (INV-TOL-22, INV-TOL-23).
+   sign-in of theirs would end with it, or Core cannot tell; who signs out is told whether the service ended it. So it is
+   with one that Core could not keep (INV-TOL-22, INV-TOL-23).
 
 ---
 
@@ -372,6 +374,10 @@ often silent: a token lasts an hour, and the next Run finds the door shut withou
 - A server that lists its tools to anybody and wants a sign-in for a call, as Google's do, can be attached before its
   owner has signed in: each call is answered with what the owner has to do.
 - Google answers a call without a token with the status 401 and, in its body, a result. The status counts, not the body.
+- Google's servers ask the person, through the client, before a mail is sent, a file is shared or an event is deleted
+  (MCP's elicitation). Core tells every server that it cannot ask, because a Run has nobody at hand: the server refuses
+  the call, nothing is done, and the model reads that the person has to do it. Google has a second address for each
+  server, `/mcp/v1self`, without the tools that always ask; the operator's guide and the examples name that one.
 - One person with two accounts here who signs in to both with one Google account: Google ends both sign-ins when one of
   them signs out, and the other account learns it from the next call. Core looks for other sign-ins of one owner only,
   because one tenant's acts must not show what another has.
@@ -520,8 +526,9 @@ often silent: a token lasts an hour, and the next Run finds the door shut withou
   sign-in in the encrypted Credential of the registration, and MUST NOT keep an operator's secret there. A token MUST be
   renewed a minute before its end, by one call at a time in all processes together, and once more where the server
   refuses it; a sign-in MUST end at the service (RFC 7009) as it ends here, as far as the service offers it and no other
-  of the owner's ends with it. Every reason for which there is no token MUST reach the owner and the model in a fixed
-  text. Invariants: INV-TOL-21, INV-TOL-22, INV-TOL-23.
+  of the owner's ends with it. Every reason for which there is no token, and that a server wants a person's approval
+  before it acts, MUST reach the model in a fixed text, and the first the owner too. Core offers a server no way to ask
+  the person. Invariants: INV-TOL-21, INV-TOL-22, INV-TOL-23.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -544,9 +551,9 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 24 invariants of this context (23 aggregate, 1 process) are proved by at least one test
-  (101 test functions); checked by `test_registry.py`.
-- **SC-002**: All 231 required tooling mutants are killed; checked by
-  `python mutation/run_kill_list.py --context tooling`.
+  (107 test functions); checked by `test_registry.py`.
+- **SC-002**: All 243 required tooling mutants are killed; checked by
+  `python mutation/run_kill_list.py --context tooling`, and with `--mysql` for M-TOL22-01.
 - **SC-003**: After remediation, GAP-04 (critical) is closed and detected by its strict expected
   failure turning into an unexpected pass, and the web reader has its own required mutants.
   Met on 2026-12-11 (M-TOL-11 to M-TOL-22).

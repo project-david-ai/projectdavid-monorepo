@@ -437,9 +437,9 @@ mutants:
 
   - id: M-GWY04-17
     invariant: INV-GWY-04
-    file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
+    file: apps/core/src/api/entities_api/orchestration/mcp_outbound_transport.py
     edits:
-      - find: "            if isinstance(current, OutboundBoundReached):\n                return BOUND_TEXT\n"
+      - find: "            note(BOUND_TEXT)\n"
         replace: ""
     tests:
       - "test_tooling.py::test_a_bound_of_the_plane_reaches_the_model_in_one_text"
@@ -680,10 +680,10 @@ mutants:
 
   - id: M-KNW14-01
     invariant: INV-KNW-14
-    file: apps/core/src/api/entities_api/routers/vectors_router.py
+    file: apps/core/src/api/entities_api/reference/operations.md
     edits:
-      - find: "immediately. No route restores it: its record and Qdrant collection are destroyed "
-        replace: "immediately and can be restored. Its record and Qdrant collection are destroyed "
+      - find: "Nothing brings it back. Your files stay.\n"
+        replace: "Until then you can restore it. Your files stay.\n"
     tests:
       - "test_knowledge.py::test_no_published_text_promises_to_restore_a_deleted_store_or_file"
     rationale: "A tenant is told that a deleted store can be restored; it is destroyed and nothing restores it."
@@ -1337,3 +1337,23 @@ mutants:
         replace: "                    if page.tools and read.size > max_tool_list_bytes():\n"
     tests: ["test_tooling.py::test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway"]
     rationale: "Tools that the MCP SDK drops, because their marks are wrong, are read without a bound."
+
+  - id: M-TOL19-20
+    invariant: INV-TOL-19
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "            hooks = mcp_sign_in.explain_401(aws_account_access.TEXTS[\"none\"])\n"
+        replace: "            hooks = {}\n"
+    tests:
+      - test_aws_account.py::test_a_call_learns_that_the_owner_has_to_connect_a_role
+    rationale: "The model reads the name of an exception where AWS's server asks for a role."
+
+  - id: M-TOL19-21
+    invariant: INV-TOL-19
+    file: apps/core/src/api/entities_api/services/mcp_registration_service.py
+    edits:
+      - find: "        elif not aws_account_access.is_aws_server(url):\n"
+        replace: "        elif credential_id is None or not aws_account_access.is_aws_server(url):\n"
+    tests:
+      - test_aws_account.py::test_a_call_learns_that_the_owner_has_to_connect_a_role
+    rationale: "An owner is asked to sign in to a server that only takes a role, and finds no sign-in there."

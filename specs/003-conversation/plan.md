@@ -7,7 +7,7 @@
 ## Summary
 
 Specify the Conversation bounded context as it exists on `dev` and make its rules executable:
-today 14 aggregate invariants on Thread and Scratchpad, proved by 40 test functions and guarded
+today 14 aggregate invariants on Thread and Scratchpad, proved by 41 test functions and guarded
 by 52 required mutants. At baseline four invariants were only partly kept or not kept at all; their 5
 gaps became remediation tasks for the legacy `projectdavid-core` repository. Convergence,
 2026-12-11: the critical gap (GAP-01) was fixed in `apps/core` here at the maintainer's request,
