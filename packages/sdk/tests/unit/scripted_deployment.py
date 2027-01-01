@@ -432,9 +432,13 @@ class ScriptedDeployment:
             assistant.update(id=self.new_id("asst"), object="assistant", created_at=NOW)
             self.assistants[assistant["id"]] = assistant
             return 200, assistant
+        if method == "GET" and path == "/v1/assistants":
+            return 200, list(self.assistants.values())
         found = re.fullmatch(r"/v1/assistants/([^/]+)", path)
-        if method == "GET" and found:
+        if method in ("GET", "PUT") and found:
             assistant = self.assistants.get(found.group(1))
+            if assistant is not None and method == "PUT":
+                assistant.update(body)  # Core replaces each field that is named
             return (200, assistant) if assistant else (404, {"detail": "Not found"})
 
         if method == "POST" and path == "/v1/threads":

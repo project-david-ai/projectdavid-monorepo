@@ -86,6 +86,11 @@ from projectdavid.events import (
 )
 
 PROG = "projectdavid-code"
+#: What the command's Assistants are called on the platform, before the name of their declaration.
+AGENT_NAME = "Weaver-SDK"
+#: The metadata that tells the command's Assistants from their owner's other ones, whatever their
+#: name: the command looks for its own by it, and another client can leave them out of its lists.
+MADE_BY = {"created_by": PROG}
 #: The model when ``--model`` is left out (else the one last used with the deployment).
 MODEL_ENV = "PROJECTDAVID_CODE_MODEL"
 #: Where the CLI keeps what it remembers; default ``$XDG_STATE_HOME/projectdavid-code``.
@@ -710,7 +715,7 @@ class Declaration:
             and (tool.get("explore") is True) == self.explore
             and _listed(tool.get("allowed_hosts")) == sorted(self.hosts)
             and _listed(tool.get("credentials")) == sorted(self.credentials)
-            and tool.get("environment") in (None, "default")
+            and tool.get("environment") in (None, "standard")
         )
 
 
@@ -794,6 +799,20 @@ def _busy(exc: httpx.HTTPStatusError) -> bool:
     return code == 409 and detail == _BUSY
 
 
+def _declares(assistant: Any, declaration: Declaration) -> bool:
+    """Whether a Run of ``assistant`` works as ``declaration`` says."""
+    return bool(assistant.agent_mode) and declaration.declared_by(assistant.tools)
+
+
+def _by_command(assistant: Any) -> bool:
+    """Whether the command made ``assistant``. Its mark says so; an earlier version set none, and
+    its Assistants are told by the command's own instructions and their one tool."""
+    metadata = assistant.meta_data or {}
+    if "created_by" in metadata:
+        return metadata["created_by"] == PROG
+    return assistant.instructions == INSTRUCTIONS and len(assistant.tools or []) == 1
+
+
 class CodingAgent:
     """The CLI's work apart from its terminal: the Assistant, the thread and its workspace, the
     Run and its events, and the diff. The CLI's ACP mode (tasks T046) drives the same steps.
@@ -809,31 +828,72 @@ class CodingAgent:
         self.client = client
         self.state = state
         self._sleep = sleep
+        self._choosing = threading.Lock()
 
     def assistant(self, declaration: Declaration, model: str) -> str:
-        """The CLI's Assistant for ``declaration``, created on first use and reused after.
+        """The command's Assistant for ``declaration``: one for each declaration and owner.
 
-        A Run takes its model from the request (``model``), so one Assistant serves every model.
+        The one that this machine remembers serves again. Where it remembers none (a new machine,
+        a state folder that is gone), the one that the command made before is looked for among the
+        owner's Assistants, and only where there is none is one made. A Run takes its model from
+        the request (``model``), so one Assistant serves every model.
         """
-        known = self.state.assistant(declaration.kind)
-        if known:
-            try:
-                found = self.client.assistants.retrieve_assistant(known)
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code != 404:
-                    raise
+        with self._choosing:  # an editor's sessions may begin at the same moment
+            known = self.state.assistant(declaration.kind)
+            found = self._serving(known, declaration) or self._made_before(declaration)
+            if found is None:
+                found = self.client.assistants.create_assistant(
+                    model=model,
+                    name=f"{AGENT_NAME} ({declaration.kind})",
+                    instructions=INSTRUCTIONS,
+                    tools=[declaration.tool()],
+                    meta_data=dict(MADE_BY),
+                    agent_mode=True,
+                )
             else:
-                if found.agent_mode and declaration.declared_by(found.tools):
-                    return found.id
-        created = self.client.assistants.create_assistant(
-            model=model,
-            name=f"{PROG} ({declaration.kind})",
-            instructions=INSTRUCTIONS,
-            tools=[declaration.tool()],
-            agent_mode=True,
+                self._bring_up_to_date(found, declaration)
+            if found.id != known:
+                self.state.remember_assistant(declaration.kind, found.id)
+            return found.id
+
+    def _serving(self, known: Optional[str], declaration: Declaration) -> Any:
+        """The Assistant with the id ``known``, while it is there and declares the same tool."""
+        if not known:
+            return None
+        try:
+            found = self.client.assistants.retrieve_assistant(known)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 404:
+                raise
+            return None
+        return found if _declares(found, declaration) else None
+
+    def _made_before(self, declaration: Declaration) -> Any:
+        """The newest of the owner's Assistants that the command made for ``declaration``."""
+        try:
+            owned = self.client.assistants.list()
+        except ValueError:
+            # The list holds an Assistant that this version of the SDK cannot read.
+            return None
+        return max(
+            (one for one in owned if _declares(one, declaration) and _by_command(one)),
+            key=lambda one: (one.created_at, one.id),
+            default=None,
         )
-        self.state.remember_assistant(declaration.kind, created.id)
-        return created.id
+
+    def _bring_up_to_date(self, found: Any, declaration: Declaration) -> None:
+        """Give an Assistant of an earlier version the mark, and today's name where it still has
+        the one that version gave it: a name that its owner chose stays. It serves without.
+        """
+        updates: Dict[str, Any] = {}
+        metadata = found.meta_data or {}
+        if "created_by" not in metadata:
+            updates["meta_data"] = {**metadata, **MADE_BY}
+        if found.name == f"{PROG} ({declaration.kind})":
+            updates["name"] = f"{AGENT_NAME} ({declaration.kind})"
+        if updates:
+            with contextlib.suppress(Exception):
+                self.client.assistants.update_assistant(found.id, **updates)
 
     def new_thread(
         self,

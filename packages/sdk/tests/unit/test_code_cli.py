@@ -11,7 +11,9 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Dict, Optional, Tuple
 
 import pytest
@@ -1364,6 +1366,189 @@ def test_the_state_is_per_account_and_private(repo, deployment, cli, tmp_path):
     # Another key on the same deployment has nothing to continue.
     cli.environ["ENTITIES_API_KEY"] = "another-key"
     assert cli("x", "--continue", "--model", "m", cwd=repo) == code.EXIT_USAGE
+
+
+#: The metadata of the command's own Assistants.
+MARK = {"created_by": "projectdavid-code"}
+
+
+def _assistant(deployment, assistant_id, *, tool=None, **fields):
+    """An Assistant that the owner's account holds already; by default as versions of the command
+    before the mark made theirs."""
+    assistant = {
+        "id": assistant_id,
+        "object": "assistant",
+        "created_at": 1_700_000_000,
+        "name": "projectdavid-code (build)",
+        "model": "m",
+        "instructions": code.INSTRUCTIONS,
+        "tools": [tool or {"type": "coding", "mode": "build"}],
+        "meta_data": None,
+        "top_p": 1.0,
+        "temperature": 1.0,
+        "response_format": "auto",
+        "max_turns": 1,
+        "agent_mode": True,
+        "web_access": False,
+        "deep_research": False,
+        "engineer": False,
+        "decision_telemetry": False,
+        **fields,
+    }
+    deployment.assistants[assistant_id] = assistant
+    return assistant
+
+
+def _served(deployment):
+    """The Assistants of the Runs, in turn."""
+    return [run["assistant_id"] for run in deployment.runs.values()]
+
+
+def test_a_machine_that_remembers_nothing_finds_the_commands_own_assistant(
+    repo, deployment, cli, tmp_path
+):
+    """Each new state folder made another Assistant with the same name and the same tool."""
+    assert cli("fix it", "--model", "m", cwd=repo) == 0
+    (made,) = deployment.assistants.values()
+    assert made["name"] == "Weaver-SDK (build)"
+    assert made["meta_data"] == MARK
+    for machine in ("another", "a third"):
+        cli.environ[code.HOME_ENV] = str(tmp_path / machine)
+        for _ in range(2):  # found the first time, remembered the second
+            assert cli("again", "--model", "m", cwd=repo) == 0
+    assert list(deployment.assistants) == [made["id"]]
+    assert set(_served(deployment)) == {made["id"]}
+    assert len(deployment.calls("GET", "/v1/assistants")) == 3
+    # Another declaration is another Assistant, and its owner's name for it stays.
+    made["name"] = "My coder"
+    assert cli("look", "--plan", "--model", "m", cwd=repo) == 0
+    assert [one["name"] for one in deployment.assistants.values()] == [
+        "My coder",
+        "Weaver-SDK (plan)",
+    ]
+    cli.environ[code.HOME_ENV] = str(tmp_path / "a fourth")
+    assert cli("again", "--model", "m", cwd=repo) == 0
+    assert _served(deployment)[-1] == made["id"]
+    assert made["name"] == "My coder"
+
+
+@pytest.mark.parametrize("remembered", [False, True])
+def test_an_assistant_of_an_earlier_version_goes_on_with_the_mark_and_todays_name(
+    repo, deployment, cli, tmp_path, remembered
+):
+    _assistant(deployment, "asst_old", meta_data={"team": "blue"})
+    if remembered:
+        state = code.State(tmp_path / "home", deployment.base_url, "pd-key")
+        state.remember_assistant("build", "asst_old")
+    for _ in range(2):
+        assert cli("fix it", "--model", "m", cwd=repo) == 0
+    (old,) = deployment.assistants.values()
+    assert old["name"] == "Weaver-SDK (build)"
+    assert old["meta_data"] == {"team": "blue", **MARK}
+    assert set(_served(deployment)) == {"asst_old"}
+    # Brought up to date once, and nothing else of it is written.
+    assert deployment.calls("PUT", "/v1/assistants/asst_old") == [
+        {"name": "Weaver-SDK (build)", "meta_data": {"team": "blue", **MARK}}
+    ]
+
+
+def test_an_earlier_assistant_keeps_the_name_that_its_owner_gave_it(
+    repo, deployment, cli
+):
+    _assistant(deployment, "asst_named", name="Night shift")
+    assert cli("fix it", "--model", "m", cwd=repo) == 0
+    (kept,) = deployment.assistants.values()
+    assert (kept["name"], kept["meta_data"]) == ("Night shift", MARK)
+
+
+def test_an_assistant_that_cannot_be_brought_up_to_date_serves_as_it_is(
+    repo, deployment, cli
+):
+    _assistant(deployment, "asst_old")
+    deployment.refuse("PUT", "/v1/assistants/asst_old", 422, "not now")
+    assert cli("fix it", "--model", "m", cwd=repo) == 0
+    assert _served(deployment) == ["asst_old"]
+
+
+@pytest.mark.parametrize(
+    "theirs",
+    [
+        {"instructions": "You review pull requests."},
+        {"meta_data": {"created_by": "another-program"}},
+        {"meta_data": MARK, "agent_mode": False},
+        {"meta_data": MARK, "tool": {"type": "coding", "mode": "approve"}},
+        {
+            "meta_data": MARK,
+            "tool": {"type": "coding", "mode": "build", "environment": "node"},
+        },
+        {
+            "tools": [
+                {"type": "coding", "mode": "build"},
+                {"type": "function", "function": {"name": "deploy"}},
+            ]
+        },
+    ],
+    ids=["instructions", "program", "no_agent", "mode", "environment", "function"],
+)
+def test_the_owners_other_assistants_are_never_taken(repo, deployment, cli, theirs):
+    before = dict(_assistant(deployment, "asst_theirs", **theirs))
+    assert cli("fix it", "--model", "m", cwd=repo) == 0
+    assert deployment.assistants["asst_theirs"] == before
+    (serving,) = _served(deployment)
+    assert serving != "asst_theirs"
+    assert len(deployment.assistants) == 2
+
+
+def test_of_two_alike_the_newest_serves(repo, deployment, cli):
+    for number, created in enumerate((1_700_000_001, 1_700_000_003, 1_700_000_002)):
+        _assistant(deployment, f"asst_{number}", created_at=created)
+    assert cli("fix it", "--model", "m", cwd=repo) == 0
+    assert _served(deployment) == ["asst_1"]
+    assert len(deployment.assistants) == 3
+
+
+def test_the_default_environment_is_the_same_declaration(repo, deployment, cli):
+    named = {"type": "coding", "mode": "build", "environment": "standard"}
+    _assistant(deployment, "asst_old", tool=named)
+    assert cli("fix it", "--model", "m", cwd=repo) == 0
+    assert _served(deployment) == ["asst_old"]
+
+
+def test_a_list_that_this_version_cannot_read_does_not_stop_the_command(
+    repo, deployment, cli
+):
+    _assistant(deployment, "asst_odd", reasoning_effort="a level of tomorrow")
+    assert cli("fix it", "--model", "m", cwd=repo) == 0
+    assert len(deployment.assistants) == 2
+
+
+def test_two_sessions_that_begin_at_once_share_one_assistant(tmp_path):
+    """An editor starts more than one session in the same process."""
+    made, both = [], threading.Barrier(2, timeout=0.5)
+
+    class Assistants:
+        def list(self):
+            found = list(made)
+            try:
+                both.wait()  # the other session has looked as well, if it can
+            except threading.BrokenBarrierError:
+                pass
+            return found
+
+        def retrieve_assistant(self, assistant_id):
+            return next(one for one in made if one.id == assistant_id)
+
+        def create_assistant(self, **fields):
+            made.append(SimpleNamespace(id=f"asst_{len(made)}", created_at=1, **fields))
+            return made[-1]
+
+    agent = code.CodingAgent(
+        SimpleNamespace(assistants=Assistants()),
+        code.State(tmp_path, "http://core", "key"),
+    )
+    with ThreadPoolExecutor(2) as pool:
+        ids = list(pool.map(lambda _: agent.assistant(code.Declaration(), "m"), "ab"))
+    assert ids == ["asst_0", "asst_0"]
 
 
 def test_runs_that_overlap_keep_what_each_other_remembered(tmp_path):
