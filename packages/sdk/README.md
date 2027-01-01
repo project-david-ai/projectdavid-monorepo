@@ -393,6 +393,27 @@ MCP tools are discovered and executed through the platform tool infrastructure w
 
 See the SDK MCP documentation for the current registration and execution interfaces.
 
+Some MCP servers act for a person, such as Google's for Gmail, Drive and Calendar. The person signs in, in a browser:
+
+```python
+server = client.mcp.create_server(name="Gmail", url="https://gmailmcp.googleapis.com/mcp/v1")
+start = client.mcp.start_sign_in(
+    server,
+    redirect_uri="https://app.example/back",
+    scopes=["https://www.googleapis.com/auth/gmail.readonly"],
+)
+print(start.authorization_url)  # open it in the person's browser
+```
+
+The browser then comes to your `redirect_uri` with `code`, `state` and `iss` in its address:
+
+```python
+signed_in = client.mcp.complete_sign_in(code=code, state=state, iss=iss)
+```
+
+From then on the person's agents use the server with that sign-in, and Core renews it. `client.mcp.retrieve_sign_in(server)`
+says whether it still holds, and `client.mcp.sign_out(server)` ends it.
+
 ---
 
 ## Scratchpads

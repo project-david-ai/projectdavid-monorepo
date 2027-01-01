@@ -9,6 +9,7 @@ from projectdavid import Entity
 from projectdavid.clients.mcp_client import (
     McpClient,
     McpDiscoveredTool,
+    McpSignIn,
     McpToolCollection,
 )
 
@@ -661,3 +662,100 @@ def test_rotate_server_credential_does_not_log_secret():
     )
 
     assert token not in repr(logger.mock_calls)
+
+
+def test_an_owner_signs_in_to_a_server_and_out_again():
+    signed_in = {
+        "signed_in": True,
+        "ended": False,
+        "issuer": "https://login.example",
+        "scopes": ["read"],
+    }
+    answers = {
+        ("GET", "/v1/mcp/sign-in"): [
+            {"url": "https://tools.example/mcp", "scopes": ["read", "write"]}
+        ],
+        ("POST", "/v1/mcp/servers/mcp_server_1/sign-in"): {
+            "authorization_url": "https://login.example/authorize?state=s",
+            "expires_at": "2027-01-01T12:10:00Z",
+        },
+        ("POST", "/v1/mcp/sign-in/complete"): {
+            **signed_in,
+            "server_id": "mcp_server_1",
+        },
+        ("GET", "/v1/mcp/servers/mcp_server_1/sign-in"): signed_in,
+        ("DELETE", "/v1/mcp/servers/mcp_server_1/sign-in"): {"revoked": True},
+    }
+    asked = []
+
+    def handler(request):
+        asked.append(json.loads(request.content) if request.content else None)
+        return httpx.Response(200, json=answers[request.method, request.url.path])
+
+    server = validator.McpServerRegistrationRead.model_validate(_server_payload())
+    with _client(handler) as client:
+        (offered,) = client.sign_in_servers()
+        started = client.start_sign_in(
+            server,
+            redirect_uri="https://app.example/back",
+            scopes=offered.scopes[:1],
+        )
+        client.start_sign_in(
+            "mcp_server_1",
+            redirect_uri="http://localhost:3000/back",
+            client_id="mine",
+            client_secret="my-secret",
+        )
+        done = client.complete_sign_in(code="c", state="s", iss="https://login.example")
+        client.complete_sign_in(code="c", state="s")
+        status = client.retrieve_sign_in(server)
+        assert client.sign_out(server) is True
+
+    assert started.authorization_url == "https://login.example/authorize?state=s"
+    assert started.expires_at.isoformat() == "2027-01-01T12:10:00+00:00"
+    assert (done.server_id, done.signed_in) == ("mcp_server_1", True)
+    assert status == McpSignIn(**signed_in)
+    # Core refuses what it does not know and takes no null for a right: only what was given is sent.
+    assert asked == [
+        None,
+        {"redirect_uri": "https://app.example/back", "scopes": ["read"]},
+        {
+            "redirect_uri": "http://localhost:3000/back",
+            "client_id": "mine",
+            "client_secret": "my-secret",
+        },
+        {"code": "c", "state": "s", "iss": "https://login.example"},
+        {"code": "c", "state": "s"},
+        None,
+        None,
+    ]
+
+
+@pytest.mark.parametrize(
+    "act",
+    [
+        lambda client: client.sign_in_servers(),
+        lambda client: client.retrieve_sign_in("mcp_server_1"),
+        lambda client: client.start_sign_in(
+            "mcp_server_1", redirect_uri="https://app.example/back", client_secret="xyz"
+        ),
+        lambda client: client.complete_sign_in(code="xyz", state="xyz"),
+        lambda client: client.sign_out("mcp_server_1"),
+    ],
+    ids=["servers", "status", "start", "complete", "sign out"],
+)
+def test_a_refused_sign_in_is_raised_and_no_line_holds_what_was_sent(act, caplog):
+    def handler(request):
+        return httpx.Response(409, json={"detail": "xyz", "code": "needed"})
+
+    with _client(handler) as client:
+        with pytest.raises(httpx.HTTPStatusError) as refused:
+            act(client)
+    assert refused.value.response.json()["code"] == "needed"
+    written = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("projectdavid")
+    ]
+    assert any("HTTP 409 while" in line for line in written)
+    assert "xyz" not in "".join(written)
