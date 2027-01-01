@@ -57,6 +57,10 @@ class McpSessionEnded(RuntimeError):
     """The server no longer knows the session of a connection, which is of no more use."""
 
 
+class McpNotOpened(RuntimeError):
+    """A connection that did not open, for a reason that the platform can tell."""
+
+
 # The request and the reading of its response run in the context of the call that asked for them,
 # not in its frames: this is how the call learns why it got nothing.
 _REFUSED: ContextVar[list | None] = ContextVar("mcp_refused_responses", default=None)
@@ -138,12 +142,13 @@ class McpOutboundTransport(httpx2.AsyncHTTPTransport):
         *,
         resolution_timeout: float = 10.0,
         owner_id: str | None = None,
+        max_bytes: int | None = None,
     ) -> None:
         self._allowed_origin = origin(endpoint)
         self._resolution_timeout = resolution_timeout
         self._pinned_address: str | None = None
         self._pin_lock = asyncio.Lock()
-        self._max_response_bytes = max_response_bytes()
+        self._max_response_bytes = max_bytes or max_response_bytes()
         super().__init__(verify=True, trust_env=False, retries=0)
         # The Run is the one whose tool call opens this connection context, if any.
         route(self, purpose="mcp", target=self._allowed_origin, owner_id=owner_id)

@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 304 | 1 | 0 | 305 |
+| aggregate | 307 | 1 | 0 | 308 |
 | process | 21 | 1 | 0 | 22 |
 | architecture | 16 | 0 | 0 | 16 |
-| **all** | 341 | 2 | 0 | 343 |
+| **all** | 344 | 2 | 0 | 346 |
 
-1982 test functions prove them, 245 gaps are registered (3 open, 242 closed) and 4441 mutants are required to be killed.
+2016 test functions prove them, 245 gaps are registered (3 open, 242 closed) and 4532 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -1429,11 +1429,11 @@ A web search goes to the deployment's metasearch service or, where the deploymen
 
 ### INV-TOL-16: aggregate WebRead, enforced
 
-Every setting that turns on charging for platform tools, names the contact for sec.gov, bounds the wait for a web search or opens owners' AWS accounts is listed, with its default and meaning, in each example environment file that the repository ships.
+Every setting that turns on charging for platform tools, names the contact for sec.gov, bounds the wait for a web search, opens owners' AWS accounts or names the clients with which owners sign in to MCP servers is listed, with its default and meaning, in each example environment file that the repository ships.
 
 - Code: `apps/core/.env.example`, `apps/core/env.example`, `packages/platform/projectdavid_platform/.env.example`
 - Tests: `test_tooling.py`: `test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file`
-- Mutants: M-TOL16-01, M-TOL16-02
+- Mutants: M-TOL16-01 to M-TOL16-03
 
 ### INV-TOL-17: aggregate WebRead, enforced
 
@@ -1467,6 +1467,30 @@ A tool of an MCP server is called as the server's version of the protocol asks. 
 - Tests: `test_tooling.py`: `test_a_call_repeats_in_headers_what_the_schema_of_its_tool_marks`, `test_a_server_of_an_older_protocol_is_asked_for_nothing_before_the_call`, `test_the_look_up_of_a_tool_is_bounded_and_the_call_is_made_anyway`
 - Closed gaps: GAP-256 (medium)
 - Mutants: M-TOL20-01 to M-TOL20-07
+
+### INV-TOL-21: aggregate McpServerRegistration, enforced
+
+The owner of a registration, and nobody else, signs in to its MCP server: in a browser, at the service that the server names, with OAuth 2.1 and PKCE, once for each start and within ten minutes of it, and only where the registration has no token and its server is not AWS's. No browser is sent to a service that is not the one that was named, that lacks PKCE, or that would be reached without HTTPS; the code comes back to an HTTPS address, or to one of the owner's own computer. Core asks servers and services only at public addresses and the operator's own, and within bounds of time and size; while one cannot be asked, the owner is told that, and not that it refused them. A token is made for one server, and is sent to no other. The operator's client serves only the servers, rights and return addresses that the operator listed with it, and its secret stands in no answer, no stored sign-in and no log; where the operator has none, Core registers a client for the owner, or the owner brings one.
+
+- Code: `apps/core/src/api/entities_api/services/mcp_sign_in.py::find`, `apps/core/src/api/entities_api/services/mcp_sign_in.py::start`, `apps/core/src/api/entities_api/services/mcp_sign_in.py::pending`, `apps/core/src/api/entities_api/services/mcp_sign_in.py::complete`, `apps/core/src/api/entities_api/services/mcp_sign_in.py::platform_clients`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::sign_in_server`, `apps/core/src/api/entities_api/routers/mcp_router.py::start_mcp_server_sign_in`, `apps/core/src/api/entities_api/routers/mcp_router.py::complete_mcp_server_sign_in`
+- Tests: `test_mcp_sign_in.py`: `test_a_server_of_the_protocols_first_version_is_its_own_service`, `test_a_service_is_asked_as_any_server_is_and_its_silence_is_not_a_no`, `test_a_service_that_gives_no_usable_token_signs_nobody_in`, `test_a_sign_in_ends_at_an_address_that_only_its_owner_can_read`, `test_a_sign_in_is_completed_once_in_time_and_only_by_the_owner_who_began_it`, `test_an_owner_can_bring_a_client_of_their_own`, `test_an_owner_signs_in_to_google_and_agents_call_its_server_with_it`, `test_core_registers_a_client_for_the_owner_where_the_service_offers_it`, `test_no_browser_is_sent_to_a_service_that_contradicts_itself`, `test_only_the_owner_signs_in_and_only_to_a_server_that_lets_nobody_in_another_way`, `test_the_operators_client_serves_only_the_servers_and_rights_that_are_listed_with_it`, `test_the_sdk_signs_an_owner_in_and_out`
+- Mutants: M-TOL21-01 to M-TOL21-43
+
+### INV-TOL-22: aggregate McpConnection, enforced
+
+Every request to an MCP server that its owner has signed in to carries the access token of the sign-in as it stands at that moment, so a sign-out and another sign-in count at once, also in a Run that goes on. A token is renewed a minute before its end, or when the server refuses it earlier, by one call at a time in whichever process; the others use the token that there is or wait for the next, for half a minute at most where the one that renews it is lost. A renewal undoes nothing that the owner did meanwhile, and goes on where its call is cancelled. Only what its service says of it ends a sign-in, and not that a service cannot be asked or that the operator's client is missing or wrong. Where there is no token nothing is sent, and the model and the owner are told in the platform's own words what the owner has to do, also where a server asks for a sign-in, refuses a token or opens no connection. No token, code or secret of a sign-in stands in an answer or in the log.
+
+- Code: `apps/core/src/api/entities_api/services/mcp_sign_in.py::SignedIn`, `apps/core/src/api/entities_api/services/mcp_sign_in.py::renew`, `apps/core/src/api/entities_api/services/mcp_sign_in.py::explain_401`, `apps/core/src/api/entities_api/services/credential_service.py::replace_if`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_remote_client_context`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_change_sign_in`, `apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::RemoteMcpClient`, `apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::McpToolExecutor`
+- Tests: `test_mcp_sign_in.py`: `test_a_call_learns_what_its_owner_has_to_do`, `test_a_renewal_does_not_undo_what_the_owner_does_meanwhile`, `test_a_run_learns_why_a_server_does_not_open_a_connection`, `test_a_server_of_the_protocols_first_version_is_its_own_service`, `test_a_sign_in_outlives_a_service_that_cannot_be_asked`, `test_a_sign_in_that_cannot_be_renewed_lasts_as_long_as_its_token`, `test_a_sign_in_that_its_service_ends_is_asked_for_again`, `test_a_sign_out_counts_at_once_in_a_run_that_goes_on`, `test_a_token_is_renewed_a_minute_before_its_end_and_once_for_all_who_need_it`, `test_a_token_that_the_server_refuses_early_is_renewed_and_the_request_repeated`, `test_a_token_that_was_made_for_a_cancelled_call_is_kept`, `test_a_worker_that_was_lost_while_it_renewed_holds_up_nobody_for_long`, `test_no_secret_of_a_sign_in_reaches_the_log_or_an_answer`, `test_one_call_renews_the_token_and_the_others_use_what_there_is`, `test_two_calls_that_find_the_same_token_over_renew_it_once`; `test_mysql_meetings.py`: `test_a_sign_in_that_is_renewed_meets_its_owner`, `test_one_call_of_two_takes_a_sign_in_to_renew_it`
+- Mutants: M-TOL22-01 to M-TOL22-36
+
+### INV-TOL-23: aggregate McpServerRegistration, enforced
+
+A sign-in to an MCP server ends when its owner signs out, signs in again, deletes the registration or deletes the account, and where Core cannot keep it. It ends here in any case, and at its service too where that offers it; an owner who signs out is told whether it did. While the same owner has another sign-in with the same client, it is left standing at the service, which could end the other one with it.
+
+- Code: `apps/core/src/api/entities_api/services/mcp_sign_in.py::revoke`, `apps/core/src/api/entities_api/services/mcp_sign_in.py::end_later`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::keep_sign_in`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_end_sign_in`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::delete_server`, `apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure`
+- Tests: `test_mcp_sign_in.py`: `test_a_sign_in_ends_at_its_service_too`, `test_a_sign_in_ends_here_where_its_service_cannot_be_asked`, `test_a_sign_in_that_another_takes_the_place_of_ends`, `test_signing_out_of_one_server_leaves_the_others_signed_in`, `test_the_sign_ins_of_an_account_that_is_erased_end_at_their_services`, `test_what_cannot_be_kept_is_given_back`; `test_mysql_meetings.py`: `test_a_sign_in_that_is_renewed_meets_its_owner`
+- Mutants: M-TOL23-01 to M-TOL23-11
 
 ## Training (`training`)
 

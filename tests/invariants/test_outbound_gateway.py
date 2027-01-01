@@ -140,6 +140,7 @@ OUTBOUND_CLIENTS = {
     "orchestration/mcp_outbound_transport.py": "gateway",
     "orchestration/mcp_remote_client.py": "gateway",  # the MCP SDK's client, always borrowed
     "services/mcp_registration_service.py": "gateway",
+    "services/mcp_sign_in.py": "gateway",  # the sign-in service that a server names
     "services/web_egress.py": "gateway",
     "services/favicon_resolver.py": "gateway",
     "services/agent_egress_client.py": "gateway",

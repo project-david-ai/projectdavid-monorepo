@@ -10,8 +10,9 @@ outcomes and limits of a web read, the retrieval budgets of a research tree and 
 registration. What the code did not keep then is closed since ([tasks.md](tasks.md), Phase 13). Extended on
 2026-12-29 with a second search provider (FR-021), compared with `dev` at 4607329a on 2026-12-30, and extended
 the same day with an owner's own AWS account behind AWS's MCP server (User Story 7, FR-022) and with what a
-server's version of the protocol asks of a call (FR-023), and on 2026-12-31 with what a Run does when a server
-fails (FR-008).
+server's version of the protocol asks of a call (FR-023), on 2026-12-31 with what a Run does when a server
+fails (FR-008), and on 2027-01-01 with the way into a person's own account behind an MCP server, such as Google's
+for Gmail, Drive and Calendar (User Story 8, FR-024).
 
 **Input**: The Tool integration bounded context of the platform baseline
 ([001-platform-baseline](../001-platform-baseline/spec.md)), reverse-engineered from the code on
@@ -21,11 +22,11 @@ Tool integration is the anti-corruption layer between tenants, models and the ne
 the outbound network policy (which addresses and origins the platform may reach), tenants' MCP
 server registrations, and the pinned connections the platform opens to them; Run execution
 ([005](../005-run-execution/spec.md)) drives model-directed web reads through it. Its rules are
-the invariants `INV-TOL-01` to `INV-TOL-20` and the process invariant `PI-06` in
+the invariants `INV-TOL-01` to `INV-TOL-23` and the process invariant `PI-06` in
 [contracts/invariants.md](contracts/invariants.md), proved by tests in
-`tests/invariants/test_tooling.py`, INV-TOL-06 and INV-TOL-07 in `test_coding_outside.py`, and INV-TOL-18 and
-INV-TOL-19 in `test_aws_account.py`. Where the code does not keep a rule, the rule still stands and the
-shortfall is a registered gap.
+`tests/invariants/test_tooling.py`, INV-TOL-06 and INV-TOL-07 in `test_coding_outside.py`, INV-TOL-18 and
+INV-TOL-19 in `test_aws_account.py`, and INV-TOL-21 to INV-TOL-23 in `test_mcp_sign_in.py`. Where the code does not
+keep a rule, the rule still stands and the shortfall is a registered gap.
 
 Three parts were added after the baseline without a specification and are described here from the code
 (from dev at e0e16e4): where the operator charges for platform tools, Core admits, records and reports
@@ -284,6 +285,47 @@ agent that reads the account, or a model that changes something in it.
 
 ---
 
+### User Story 8 - My agents can use my Gmail, Drive and Calendar, within what I allowed (Priority: P2)
+
+*2027-01-01, a story of the project board ("Validate and extend MCP support for Gmail, Google Drive and Google
+Calendar").* Google runs an MCP server for each of the three, and many services run one. They act for a person: the
+person signs in at the service in a browser and allows what may be done, and the server wants the token that the service
+gives for it. The platform knew servers that ask nobody, servers with a token that the owner copies in, and AWS's. To a
+server of this kind an agent could be attached, because it lists its tools to anybody, and every call then failed.
+
+**Why this priority**: mail, files and dates are what a person wants an agent to work with first. What can go wrong is
+serious: an agent, another tenant or another server in an account that is not theirs to open; and what goes wrong is
+often silent: a token lasts an hour, and the next Run finds the door shut without a word why.
+
+**Independent Test**: `cd tests/invariants && python -m pytest test_mcp_sign_in.py`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a registration without a token of a server that wants a sign-in, **When** its owner asks for the sign-in
+   and names the page to come back to, **Then** Core finds the service that the server names and answers an address for
+   the browser, which asks for the rights that the owner chose and for no more (INV-TOL-21).
+2. **Given** an owner who came back from that address, **When** their page hands in what the browser brought,
+   **Then** Core changes it into tokens, keeps them encrypted for that registration, and says which rights were allowed.
+   Handed in twice, after ten minutes, by somebody else, or from another service than the one that was asked, it is worth
+   nothing, and nothing is spent (INV-TOL-21).
+3. **Given** a service at which the operator made a client, **When** a server that the operator did not list names that
+   service, **Then** no owner can sign in to it with that client, whatever they ask for (INV-TOL-21).
+4. **Given** a service that registers clients by itself, or an owner who brings one, **When** they sign in, **Then** the
+   operator has nothing to do (INV-TOL-21).
+5. **Given** a signed-in owner, **When** their agents call the server's tools, also in several Runs and processes at
+   once, **Then** each request carries a token that is good; the next one is made once, a minute before the last one ends
+   or as soon as the server refuses it (INV-TOL-22).
+6. **Given** a service that cannot be asked, or an operator's file that is gone, **When** a token is over, **Then** the
+   call is answered with that, and the owner stays signed in (INV-TOL-22).
+7. **Given** a server that wants a sign-in, one whose sign-in its service has ended, one that refuses a token, or a right
+   that the owner did not allow, **When** the tools are looked up or called, **Then** the owner and the model read which of
+   these it was, and what to do (INV-TOL-22).
+8. **Given** a signed-in owner, **When** they sign out, sign in again, delete the registration or delete their account,
+   **Then** the sign-in is gone here at once, also for a Run that is going on, and ends at the service too, unless another
+   sign-in of theirs would end with it; who signs out is told whether the service ended it (INV-TOL-22, INV-TOL-23).
+
+---
+
 ### Edge Cases
 
 - DNS rebinding: a name that resolves public at registration and private later is defeated by
@@ -327,6 +369,14 @@ agent that reads the account, or a model that changes something in it.
   An owner who wants less gives the role a narrower policy: a session never has more than both allow.
 - Who may use an Assistant that is shared with them uses its MCP tools as its owner's (INV-AUT-17), so also the
   owner's AWS role.
+- A server that lists its tools to anybody and wants a sign-in for a call, as Google's do, can be attached before its
+  owner has signed in: each call is answered with what the owner has to do.
+- Google answers a call without a token with the status 401 and, in its body, a result. The status counts, not the body.
+- One person with two accounts here who signs in to both with one Google account: Google ends both sign-ins when one of
+  them signs out, and the other account learns it from the next call. Core looks for other sign-ins of one owner only,
+  because one tenant's acts must not show what another has.
+- What an owner allowed can be less than what was asked for: the answer names what it is, and a tool that needs more is
+  answered with that.
 - A registration of AWS's server without a role is asked as any other server without a token: its documentation
   tools answer, and the others refuse.
 - Core does not refuse a role of the deployment's own account, since a person who runs the platform for
@@ -458,11 +508,26 @@ agent that reads the account, or a model that changes something in it.
   (`MCP_MAX_TOOL_LIST_BYTES`, counted as it is read) and with the registration's time limit for all pages together. A
   tool that was not found MUST be called all the same, so that the server answers for it, and a server of an older
   version MUST NOT be asked for anything before the call. Invariant: INV-TOL-20.
+- **FR-024** (signing in to a server, 2027-01-01): The owner of a registration without a token, AWS's server apart, MUST
+  be able to sign in to it with a browser, to see whether they are signed in and with which rights, and to sign out:
+  `GET`, `POST` and `DELETE /v1/mcp/servers/{id}/sign-in` and `POST /v1/mcp/sign-in/complete`. It MUST be done as MCP
+  asks for it: the service is found through the server's own description (RFC 9728) and the service's (RFC 8414, OpenID
+  Connect), the code is bound to a verifier (RFC 7636), the token to the server (RFC 8707) and the answer to the service
+  (RFC 9207). Every address on that way is a stranger's word, and MUST be asked under the outbound policy, without a
+  redirect, at most 10 seconds and 256 KiB for each answer and 20 seconds to find the service. The client MUST be the
+  owner's own, the one that the operator made for this server (`MCP_SIGN_IN_CLIENTS_FILE`, none by default;
+  `GET /v1/mcp/sign-in` lists the servers), or one that Core registers (RFC 7591), in this order. Core MUST keep the
+  sign-in in the encrypted Credential of the registration, and MUST NOT keep an operator's secret there. A token MUST be
+  renewed a minute before its end, by one call at a time in all processes together, and once more where the server
+  refuses it; a sign-in MUST end at the service (RFC 7009) as it ends here, as far as the service offers it and no other
+  of the owner's ends with it. Every reason for which there is no token MUST reach the owner and the model in a fixed
+  text. Invariants: INV-TOL-21, INV-TOL-22, INV-TOL-23.
 
 ### Key Entities *(include if feature involves data)*
 
 - **McpServerRegistration** (aggregate root): owner, name, URL, normalised URL and identity key,
-  transport, authentication and credential (a token, or the owner's AWS role for AWS's own server), timeout,
+  transport, authentication and credential (a token, the owner's AWS role for AWS's own server, or their sign-in),
+  timeout,
   enabled flag.
 - **OutboundOrigin** (value object): scheme, lower-cased host, port.
 - **McpConnection** (session): one authorised origin and one pinned address, of one Run, with which it ends.
@@ -478,9 +543,9 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 21 invariants of this context (20 aggregate, 1 process) are proved by at least one test
-  (67 test functions); checked by `test_registry.py`.
-- **SC-002**: All 140 required tooling mutants are killed; checked by
+- **SC-001**: All 24 invariants of this context (23 aggregate, 1 process) are proved by at least one test
+  (101 test functions); checked by `test_registry.py`.
+- **SC-002**: All 231 required tooling mutants are killed; checked by
   `python mutation/run_kill_list.py --context tooling`.
 - **SC-003**: After remediation, GAP-04 (critical) is closed and detected by its strict expected
   failure turning into an unexpected pass, and the web reader has its own required mutants.
@@ -495,6 +560,9 @@ Full model: [data-model.md](data-model.md).
   than a stated bound (met since 2026-12-26: INV-TOL-10, INV-TOL-11).
 - **SC-007** (2026-12-30): An owner who has a role in their AWS account connects it with one request, and no
   request of theirs changes anything in the account (INV-TOL-19).
+- **SC-008** (2027-01-01): An owner signs in once and their agents go on working with the server for as long as its
+  service allows it, without another step; and no refusal of a server that wants a sign-in reaches the owner or the model
+  as the name of an exception (INV-TOL-22).
 
 ## Assumptions
 

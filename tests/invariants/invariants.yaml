@@ -2562,8 +2562,9 @@ invariants:
     aggregate: WebRead
     rule: >-
       Every setting that turns on charging for platform tools, names the contact for sec.gov,
-      bounds the wait for a web search or opens owners' AWS accounts is listed, with its default
-      and meaning, in each example environment file that the repository ships.
+      bounds the wait for a web search, opens owners' AWS accounts or names the clients with which
+      owners sign in to MCP servers is listed, with its default and meaning, in each example
+      environment file that the repository ships.
     status: enforced
     code:
       - apps/core/.env.example
@@ -2641,6 +2642,76 @@ invariants:
     code:
       - apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::_look_up
       - apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::call_tool
+  - id: INV-TOL-21
+    kind: aggregate
+    context: tooling
+    aggregate: McpServerRegistration
+    rule: >-
+      The owner of a registration, and nobody else, signs in to its MCP server: in a browser, at the
+      service that the server names, with OAuth 2.1 and PKCE, once for each start and within ten
+      minutes of it, and only where the registration has no token and its server is not AWS's.
+      No browser is sent to a service that is not the one that was named, that lacks PKCE, or
+      that would be reached without HTTPS; the code comes back to an HTTPS address, or to one of the
+      owner's own computer. Core asks servers and services only at public addresses and the
+      operator's own, and within bounds of time and size; while one cannot be asked, the owner is
+      told that, and not that it refused them. A token is made for one server, and is sent to no
+      other. The operator's client serves only the servers, rights and return addresses that the
+      operator listed with it, and its secret stands in no answer, no stored sign-in and no log;
+      where the operator has none, Core registers a client for the owner, or the owner brings one.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/mcp_sign_in.py::find
+      - apps/core/src/api/entities_api/services/mcp_sign_in.py::start
+      - apps/core/src/api/entities_api/services/mcp_sign_in.py::pending
+      - apps/core/src/api/entities_api/services/mcp_sign_in.py::complete
+      - apps/core/src/api/entities_api/services/mcp_sign_in.py::platform_clients
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::sign_in_server
+      - apps/core/src/api/entities_api/routers/mcp_router.py::start_mcp_server_sign_in
+      - apps/core/src/api/entities_api/routers/mcp_router.py::complete_mcp_server_sign_in
+  - id: INV-TOL-22
+    kind: aggregate
+    context: tooling
+    aggregate: McpConnection
+    rule: >-
+      Every request to an MCP server that its owner has signed in to carries the access token of the
+      sign-in as it stands at that moment, so a sign-out and another sign-in count at once, also in a
+      Run that goes on. A token is renewed a minute before its end, or when the server refuses it
+      earlier, by one call at a time in whichever process; the others use the token that there is or
+      wait for the next, for half a minute at most where the one that renews it is lost. A renewal
+      undoes nothing that the owner did meanwhile, and goes on where its call is cancelled. Only
+      what its service says of it ends a sign-in, and not that a service cannot be asked or that the
+      operator's client is missing or wrong. Where there is no token nothing is sent, and the model and the
+      owner are told in the platform's own words what the owner has to do, also where a server asks
+      for a sign-in, refuses a token or opens no connection. No token, code or secret of a sign-in
+      stands in an answer or in the log.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/mcp_sign_in.py::SignedIn
+      - apps/core/src/api/entities_api/services/mcp_sign_in.py::renew
+      - apps/core/src/api/entities_api/services/mcp_sign_in.py::explain_401
+      - apps/core/src/api/entities_api/services/credential_service.py::replace_if
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_remote_client_context
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_change_sign_in
+      - apps/core/src/api/entities_api/orchestration/mcp_remote_client.py::RemoteMcpClient
+      - apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py::McpToolExecutor
+  - id: INV-TOL-23
+    kind: aggregate
+    context: tooling
+    aggregate: McpServerRegistration
+    rule: >-
+      A sign-in to an MCP server ends when its owner signs out, signs in again, deletes the
+      registration or deletes the account, and where Core cannot keep it. It ends here in any case, and at
+      its service too where that offers it; an owner who signs out is told whether it did. While the
+      same owner has another sign-in with the same client, it is left standing at the service,
+      which could end the other one with it.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/mcp_sign_in.py::revoke
+      - apps/core/src/api/entities_api/services/mcp_sign_in.py::end_later
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::keep_sign_in
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_end_sign_in
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::delete_server
+      - apps/core/src/api/entities_api/services/account_erasure.py::begin_erasure
   # ------------------------------------------------------------------ training
   - id: INV-TRN-01
     kind: aggregate

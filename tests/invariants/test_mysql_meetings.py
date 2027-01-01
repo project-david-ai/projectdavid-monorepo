@@ -11,6 +11,7 @@ import logging
 import secrets
 import time
 import uuid
+from dataclasses import replace
 
 import pytest
 from cryptography.fernet import Fernet
@@ -39,6 +40,10 @@ from src.api.entities_api.services.inference_usage_service import (
     AttemptReservation,
     InferenceUsageService,
 )
+from src.api.entities_api.services.mcp_registration_service import (
+    McpRegistrationService,
+)
+from src.api.entities_api.services.mcp_sign_in import SignIn
 from src.api.entities_api.services.provider_key_service import ProviderKeyService
 from src.api.entities_api.services.runs_service import RunService
 from src.api.entities_api.services.threads_service import ThreadService
@@ -296,6 +301,59 @@ class ModelCall:
                 attempt_id=self.identity.attempt_id,
                 confirmed_inactive=True,
             )
+
+
+class McpSignIn:
+    """The owner's sign-in to an MCP server, whose token is over."""
+
+    def __init__(self, s):
+        encryption = Fernet.generate_key().decode("ascii")
+        self.owner = s.owner
+        self.service = McpRegistrationService(
+            credential_service=CredentialService(key_provider=lambda: encryption)
+        )
+        asked = schemas.McpServerRegistrationCreate(
+            name="server", url="https://tools.example/mcp"
+        )
+        self.server = self.service.register_server(asked, user_id=s.owner)
+        self.over = SignIn(
+            server="https://tools.example/mcp",
+            resource="https://tools.example/mcp",
+            issuer="https://login.example",
+            token="https://login.example/token",
+            revoke=None,
+            client_id="mine",
+            method="none",
+            platform=False,
+            scope="read",
+            access_token="over",
+            refresh_token="once",
+            ends=0.0,
+        )
+        self.is_replaced(self.over)
+
+    def is_taken_to_renew(self):
+        """A call takes the sign-in to renew it, and is told whether it may."""
+        taken = self.service._change_sign_in(
+            self.over,
+            replace(self.over, renewing=time.time() + 30),
+            server_id=self.server.id,
+            user_id=self.owner,
+        )
+        if not taken:
+            raise LookupError("it is not any more what the call read")
+
+    def is_replaced(self, sign_in=None):
+        self.service.keep_sign_in(
+            server_id=self.server.id,
+            user_id=self.owner,
+            sign_in=sign_in or replace(self.over, access_token="new"),
+        )
+
+    def is_taken_back(self):
+        self.service.keep_sign_in(
+            server_id=self.server.id, user_id=self.owner, sign_in=None
+        )
 
 
 class ProviderSecret:
@@ -596,3 +654,17 @@ def test_the_revocation_of_a_provider_key_meets(scene, meeting, use):
 def test_a_provider_key_is_registered_twice_at_a_time(scene, meeting):
     secret = ProviderSecret(scene)
     meeting(secret.is_registered, secret.is_registered, alike=True)
+
+
+@pytest.mark.invariant("INV-TOL-22")
+def test_one_call_of_two_takes_a_sign_in_to_renew_it(scene, meeting):
+    """Both would send the same token to renew with, and some services end a sign-in for that."""
+    takes = McpSignIn(scene).is_taken_to_renew
+    meeting(takes, takes, alike=True)
+
+
+@pytest.mark.invariant("INV-TOL-22", "INV-TOL-23")
+@pytest.mark.parametrize("owner", ["is_replaced", "is_taken_back"])
+def test_a_sign_in_that_is_renewed_meets_its_owner(scene, meeting, owner):
+    kept = McpSignIn(scene)
+    meeting(kept.is_taken_to_renew, getattr(kept, owner))

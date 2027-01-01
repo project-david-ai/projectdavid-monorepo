@@ -14,26 +14,47 @@ from collections.abc import Callable
 from copy import deepcopy
 from typing import Any, AsyncContextManager
 
-from mcp.types import CallToolResult, TextContent
+from mcp import MCPError
+from mcp.types import MISSING_REQUIRED_CLIENT_CAPABILITY, CallToolResult, TextContent
 
 from src.api.entities_api.services.aws_account_access import AwsAccessRefused
-from src.api.entities_api.services.outbound_network_policy import (
-    BOUND_TEXT,
-    OutboundBoundReached,
-)
+from src.api.entities_api.services.mcp_sign_in import SignInRefused
 from src.api.entities_api.utilities.content_free_log import (
     is_content_free,
     loggable,
     name_origins,
 )
 
-from .mcp_outbound_transport import SESSION_ENDED, McpSessionEnded, refused_responses
+from .mcp_outbound_transport import (
+    SESSION_ENDED,
+    McpNotOpened,
+    McpSessionEnded,
+    refused_responses,
+)
 from .mcp_remote_client import RemoteMcpClient
 from .mcp_tool_discovery import McpDiscoveredTool
 from .tool_abi import ToolCallEnvelope, ToolResultEnvelope
 
 LOG = logging.getLogger(__name__)
 LOG.addFilter(name_origins)
+
+#: Google's servers, for one, ask the person before a mail is sent or a file is shared. A Run has
+#: no way to pass such a question on, which Core says in every request: the server then refuses.
+WANTS_APPROVAL = (
+    "The MCP server does this only after a person has approved it, and an agent cannot ask for "
+    "that. Nothing was done. The person can do it at the service itself"
+)
+
+
+def wants_approval(exc: BaseException) -> bool:
+    """Whether a server refused a call because it first has to ask the person ("elicitation")."""
+    if (
+        not isinstance(exc, MCPError)
+        or exc.code != MISSING_REQUIRED_CLIENT_CAPABILITY
+        or not isinstance(exc.data, dict)
+    ):
+        return False
+    return "elicitation" in (exc.data.get("requiredCapabilities") or ())
 
 
 class McpToolExecutor:
@@ -170,8 +191,9 @@ class McpToolExecutor:
 
     @staticmethod
     def _own_refusal(exc: BaseException) -> str | None:
-        """What the platform itself says of *exc*, in its causes or its group: a bound of the
-        egress plane, the owner's AWS role, or the end of a session."""
+        """What the platform itself says of *exc*, in its causes or its group: the owner's AWS
+        role or sign-in, a session that is over or did not open, or a question to the person that
+        no Run can pass on."""
         seen: set[int] = set()
         stack = [exc]
         while stack:
@@ -179,9 +201,12 @@ class McpToolExecutor:
             if current is None or id(current) in seen:
                 continue
             seen.add(id(current))
-            if isinstance(current, OutboundBoundReached):
-                return BOUND_TEXT
-            if isinstance(current, (AwsAccessRefused, McpSessionEnded)):
+            if wants_approval(current):
+                return WANTS_APPROVAL
+            if isinstance(
+                current,
+                (AwsAccessRefused, SignInRefused, McpNotOpened, McpSessionEnded),
+            ):
                 return str(current)
             stack += [current.__cause__, current.__context__]
             stack += list(getattr(current, "exceptions", ()))

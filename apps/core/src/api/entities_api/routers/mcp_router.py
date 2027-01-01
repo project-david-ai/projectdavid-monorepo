@@ -1,18 +1,32 @@
 """Authenticated MCP registration management API."""
 
 import logging
-from typing import Any
+from datetime import datetime, timezone
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from projectdavid_common import ValidationInterface
 from projectdavid_common.schemas.mcp_schemas import McpServerAuth
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from src.api.entities_api.dependencies import get_api_key, get_db
+from src.api.entities_api.dependencies import get_api_key, get_db, get_redis
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
+from src.api.entities_api.services import mcp_sign_in
+from src.api.entities_api.services.credential_service import (
+    CredentialConfigurationError,
+    CredentialResolutionError,
+    CredentialService,
+)
 from src.api.entities_api.services.mcp_registration_service import (
     McpRegistrationService,
+)
+from src.api.entities_api.services.outbound_network_policy import (
+    OutboundPolicyError,
+    origin,
 )
 
 router = APIRouter(tags=["MCP"])
@@ -212,6 +226,209 @@ def remove_mcp_server_aws_role(
         is_protected_key=bool(auth_key.is_protected),
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _browser_address(address: str) -> str:
+    """Where a sign-in may end: an HTTPS page, or one that the caller's own computer serves."""
+    try:
+        scheme, host, _port = origin(address)
+    except OutboundPolicyError:
+        scheme = host = ""
+    if "#" in address or not (
+        scheme == "https" or host in ("localhost", "127.0.0.1", "::1")
+    ):
+        raise ValueError("must be an HTTPS address, or one of your own computer")
+    return address
+
+
+class SignInStart(BaseModel):
+    """Where the browser comes back to after the sign-in, and what agents may do with it.
+
+    Without ``scopes`` the sign-in asks for all that the server names, or that the deployment's
+    own client may ask for. ``client_id`` and ``client_secret`` name a client that the caller
+    made at the sign-in service.
+    """
+
+    redirect_uri: Annotated[
+        str, Field(max_length=2048), AfterValidator(_browser_address)
+    ]
+    scopes: (
+        Annotated[
+            list[
+                Annotated[
+                    str, Field(pattern=r"^[\x21\x23-\x5B\x5D-\x7E]+$", max_length=256)
+                ]
+            ],
+            Field(min_length=1, max_length=50),
+        ]
+        | None
+    ) = None
+    client_id: Annotated[str, Field(min_length=1, max_length=2048)] | None = None
+    client_secret: Annotated[SecretStr, Field(min_length=1, max_length=2048)] | None = (
+        None
+    )
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class SignInStarted(BaseModel):
+    """The address that the caller opens in their browser, and until when it can be used."""
+
+    authorization_url: str
+    expires_at: datetime
+
+
+class SignInComplete(BaseModel):
+    """What the browser brought back in its address: ``iss`` where the service sends it."""
+
+    code: str = Field(min_length=1, max_length=4096)
+    state: str = Field(min_length=1, max_length=512)
+    iss: str | None = Field(default=None, max_length=2048)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class SignInStatus(BaseModel):
+    """The caller's sign-in to an MCP server: at which service, and with which rights."""
+
+    signed_in: bool
+    ended: bool
+    issuer: str | None = None
+    scopes: list[str] = []
+
+
+class SignInCompleted(SignInStatus):
+    server_id: str
+
+
+class SignedOut(BaseModel):
+    """Whether the sign-in ended at its service too, and not only here."""
+
+    revoked: bool
+
+
+class SignInServer(BaseModel):
+    """An MCP server at whose sign-in service this deployment is known, and its rights there."""
+
+    url: str
+    scopes: list[str]
+
+
+@router.get("/mcp/sign-in", response_model=list[SignInServer])
+def list_mcp_sign_in_servers(
+    db: Session = Depends(get_db, scope="function"),
+    auth_key: ApiKeyModel = Depends(get_api_key),
+):
+    return [
+        SignInServer(url=url, scopes=list(scopes))
+        for client in mcp_sign_in.platform_clients()
+        for url, scopes in client.servers.items()
+    ]
+
+
+@router.get("/mcp/servers/{server_id}/sign-in", response_model=SignInStatus)
+def get_mcp_server_sign_in(
+    server_id: str,
+    db: Session = Depends(get_db, scope="function"),
+    auth_key: ApiKeyModel = Depends(get_api_key),
+):
+    return McpRegistrationService().sign_in_status(
+        server_id=server_id, user_id=auth_key.user_id
+    )
+
+
+@router.post(
+    "/mcp/servers/{server_id}/sign-in",
+    response_model=SignInStarted,
+    status_code=status.HTTP_201_CREATED,
+)
+async def start_mcp_server_sign_in(
+    server_id: str,
+    request: SignInStart,
+    db: Session = Depends(get_db, scope="function"),
+    auth_key: ApiKeyModel = Depends(get_api_key),
+    redis: Redis = Depends(get_redis),
+):
+    """Begin the caller's sign-in to a server that they registered without a token."""
+    url = await run_in_threadpool(
+        McpRegistrationService().sign_in_server,
+        server_id=server_id,
+        user_id=auth_key.user_id,
+        is_protected_key=bool(auth_key.is_protected),
+    )
+    secret = request.client_secret
+    started = await mcp_sign_in.start(
+        url,
+        owner_id=auth_key.user_id,
+        server_id=server_id,
+        redirect_uri=request.redirect_uri,
+        scopes=request.scopes,
+        client_id=request.client_id,
+        client_secret=None if secret is None else secret.get_secret_value(),
+    )
+    try:
+        record = CredentialService().encrypt_payload(started.record)
+        await redis.set(started.key, record, ex=mcp_sign_in.SIGN_IN_SECONDS)
+    except (CredentialConfigurationError, RedisError):
+        raise HTTPException(503, "MCP credential storage is unavailable") from None
+    return SignInStarted(
+        authorization_url=started.authorization_url,
+        expires_at=datetime.fromtimestamp(started.expires_at, timezone.utc),
+    )
+
+
+@router.post("/mcp/sign-in/complete", response_model=SignInCompleted)
+async def complete_mcp_server_sign_in(
+    request: SignInComplete,
+    db: Session = Depends(get_db, scope="function"),
+    auth_key: ApiKeyModel = Depends(get_api_key),
+    redis: Redis = Depends(get_redis),
+):
+    """Keep the sign-in that the caller's browser came back from, once."""
+    try:
+        # Read and removed at once: a state is usable once, whoever presents it.
+        kept = await redis.getdel(mcp_sign_in.state_key(request.state))
+        record = CredentialService().decrypt_payload(kept) if kept else None
+    except (CredentialConfigurationError, RedisError):
+        raise HTTPException(503, "MCP credential storage is unavailable") from None
+    except CredentialResolutionError:
+        record = None
+    record = mcp_sign_in.pending(record, auth_key.user_id)
+
+    service = McpRegistrationService()
+    whose = {
+        "server_id": record["server_id"],
+        "user_id": auth_key.user_id,
+        "is_protected_key": bool(auth_key.is_protected),
+    }
+    # The code is spent only for a registration that can keep what it gives.
+    await run_in_threadpool(service.sign_in_server, **whose)
+    sign_in = await mcp_sign_in.complete(
+        record, owner_id=auth_key.user_id, code=request.code, iss=request.iss
+    )
+    try:
+        await run_in_threadpool(service.keep_sign_in, sign_in=sign_in, **whose)
+    except Exception:
+        await run_in_threadpool(service.end_sign_in, sign_in, auth_key.user_id)
+        raise
+    return SignInCompleted(server_id=record["server_id"], **sign_in.status())
+
+
+@router.delete("/mcp/servers/{server_id}/sign-in", response_model=SignedOut)
+def remove_mcp_server_sign_in(
+    server_id: str,
+    db: Session = Depends(get_db, scope="function"),
+    auth_key: ApiKeyModel = Depends(get_api_key),
+):
+    """Forget the caller's sign-in to a server, and end it at its service where that offers it."""
+    return SignedOut(
+        revoked=McpRegistrationService().keep_sign_in(
+            server_id=server_id,
+            user_id=auth_key.user_id,
+            sign_in=None,
+            is_protected_key=bool(auth_key.is_protected),
+        )
+    )
 
 
 @router.delete(

@@ -931,6 +931,16 @@ mutants:
       - "test_tooling.py::test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file"
     rationale: "An operator does not learn how owners can connect their AWS accounts."
 
+  - id: M-TOL16-03
+    invariant: INV-TOL-16
+    file: packages/platform/projectdavid_platform/.env.example
+    edits:
+      - find: "# MCP_SIGN_IN_CLIENTS_FILE=/run/secrets/mcp-sign-in/clients.json\n"
+        replace: ""
+    tests:
+      - "test_tooling.py::test_the_settings_of_the_tool_and_web_paths_are_in_every_example_file"
+    rationale: "An operator does not learn what owners need to sign in at Google."
+
   - id: M-TOL18-01
     invariant: INV-TOL-18
     file: apps/core/src/api/entities_api/services/aws_account_access.py
@@ -1031,8 +1041,8 @@ mutants:
     invariant: INV-TOL-18
     file: apps/core/src/api/entities_api/services/mcp_registration_service.py
     edits:
-      - find: "            self._assert_registration_mutation_allowed(\n                db,\n                assistant_ids={assistant_id for (assistant_id,) in attached},\n                user_id=user_id,\n                is_protected_key=is_protected_key,\n            )\n            former, payload"
-        replace: "            former, payload"
+      - find: "            self._assert_registration_changeable(\n                db, row, is_protected_key=is_protected_key\n            )\n            former = row.credential_id\n"
+        replace: "            former = row.credential_id\n"
     tests: ["test_aws_account.py::test_a_role_that_is_replaced_or_taken_back_is_gone"]
     rationale: "Any key of the owner changes what a protected Assistant's tools reach."
 
@@ -1107,8 +1117,8 @@ mutants:
     invariant: INV-TOL-19
     file: apps/core/src/api/entities_api/services/mcp_registration_service.py
     edits:
-      - find: "        elif credential_id is not None:\n            # The owner's AWS role signs"
-        replace: "        elif False:\n            # The owner's AWS role signs"
+      - find: "            auth=signer,\n"
+        replace: "            auth=None if isinstance(signer, RoleSigner) else signer,\n"
     tests:
       - "test_aws_account.py::test_every_request_is_signed_with_the_role_in_a_session_that_only_reads"
     rationale: "Requests go out unsigned, so AWS answers none that acts in the owner's account."
@@ -1164,9 +1174,9 @@ mutants:
     invariant: INV-TOL-19
     file: apps/core/src/api/entities_api/orchestration/mcp_tool_executor.py
     edits:
-      - find: "            if isinstance(current, (AwsAccessRefused, McpSessionEnded)):\n"
-        replace: "            if isinstance(current, McpSessionEnded):\n"
-    tests: ["test_aws_account.py::test_nothing_is_asked_of_the_server_without_the_role_and_the_reason_is_told"]
+      - find: "                (AwsAccessRefused, SignInRefused, McpNotOpened, McpSessionEnded),\n"
+        replace: "                (SignInRefused, McpNotOpened, McpSessionEnded),\n"
+    tests: ["test_aws_account.py::test_a_role_that_is_replaced_or_taken_back_ends_with_its_session"]
     rationale: "A Run's call reads the name of an exception where AWS gave no session."
 
   - id: M-TOL19-10

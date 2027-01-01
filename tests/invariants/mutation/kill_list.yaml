@@ -2403,8 +2403,8 @@ mutants:
     invariant: INV-INF-06
     file: apps/core/src/api/entities_api/services/credential_service.py
     edits:
-      - find: "                Credential.id == credential_id,\n                Credential.owner_id == user_id,\n            )\n            .first()"
-        replace: "                Credential.id == credential_id,\n            )\n            .first()"
+      - find: "            Credential.id == credential_id,\n            Credential.owner_id == user_id,\n        )\n        row = (query"
+        replace: "            Credential.id == credential_id,\n        )\n        row = (query"
     tests: [test_credentials.py::test_credentials_are_encrypted_at_rest_and_resolved_only_for_their_owner]
     rationale: Any user may resolve another user's credential.
 

@@ -1,16 +1,17 @@
 <!--
 Sync Impact Report (8.7.0)
-- Version change: 8.6.0 -> 8.7.0 (MINOR: principle VI and the workflow section gain a requirement each; nothing is
-  weakened or removed). It takes effect when the pull request that carries it merges.
-- Why: on 2026-12-31 the maintainer asked for the open work that could be finished in one change. Two parts of it had
-  no rule that judged them: what a host learns of a download (GAP-266), and which of this repository's packages an
-  image contains (GAP-267).
-- Principles modified: VI (a host of a coding session's list learns which download the session asks for, and nothing
-  beside it).
+- Version change: 8.6.0 -> 8.7.0 (MINOR: principles V and VI and the workflow section gain a requirement each; nothing
+  is weakened or removed). It takes effect when the pull request that carries it merges.
+- Why: on 2026-12-31 the maintainer asked for the open work that could be finished in one change. Three parts of it had
+  no rule that judged them: what a host learns of a download (GAP-266), which of this repository's packages an
+  image contains (GAP-267), and how an owner's account at a service such as Google's is opened to agents.
+- Principles modified: V (an owner lets agents into their account at a service by signing in there, and what the service
+  gives ends here and there), VI (a host of a coding session's list learns which download the session asks for, and
+  nothing beside it).
 - Section modified: Development workflow and repository boundaries (an image contains this repository's packages at the
   versions of the release that it belongs to, and gets its version only once it was started).
-- Invariants: INV-COD-60, INV-COD-61, INV-ARC-16, INV-RUN-25, INV-RUN-26, INV-SDK-07 and INV-KNW-23 are new; INV-COD-16, INV-COD-23,
-  INV-RUN-22, INV-COD-39, PI-13, INV-RUN-17, INV-INF-22 and INV-AGT-02 are restated. That a call in the form of its model's own family
+- Invariants: INV-COD-60, INV-COD-61, INV-ARC-16, INV-RUN-25, INV-RUN-26, INV-SDK-07, INV-KNW-23 and INV-TOL-21 to
+  INV-TOL-23 are new; INV-COD-16, INV-COD-23, INV-TOL-16, INV-RUN-22, INV-COD-39, PI-13, INV-RUN-17, INV-INF-22 and INV-AGT-02 are restated. That a call in the form of its model's own family
   is one (GAP-268) follows from principle XI as it stands, what a Run on DeepSeek's own API owes its caller (GAP-269) from
   principles II, V and X, what an owner is shown of other accounts' repositories from I and V, that a client changes
   only the Assistants that it made (GAP-272) from III, and that one search does not fail for another (GAP-273) from XII.
@@ -981,11 +982,13 @@ neither the level nor the place of its lines, and quotes nobody in a line of ord
 the rights of its own work alone, for a short time and from the host, and no container reaches the
 cloud's metadata service. An owner lets the platform into their own account of a cloud with a role that
 the platform is given for that owner alone, that only reads, for minutes at a time and until they take
-it back; no key of that account is kept. Rationale: a leak through a log line, an error message or a default
+it back; no key of that account is kept. An owner lets agents into their own account at a service by signing in there
+themselves, for the rights that they allow; what the service gives is kept encrypted, is sent to the one server that it
+was made for, and ends here and at the service when the owner takes it back, replaces it or leaves. Rationale: a leak through a log line, an error message or a default
 secret is still a leak, and so is a secret that outlives the decision to withdraw it.
 Invariants: INV-IAM-01, INV-IAM-03, INV-IAM-10, INV-IAM-12, INV-IAM-18, INV-INF-04, INV-INF-06, INV-INF-07,
 INV-INF-10, INV-INF-27, INV-INF-29 to 31, INV-KNW-08 to 10, INV-KNW-18, INV-RUN-11, INV-RUN-17,
-INV-TOL-06, INV-TOL-14, INV-TOL-18, INV-TOL-19, INV-ARC-03, INV-ARC-06, INV-ARC-10, INV-ARC-12,
+INV-TOL-06, INV-TOL-14, INV-TOL-18, INV-TOL-19, INV-TOL-21 to 23, INV-ARC-03, INV-ARC-06, INV-ARC-10, INV-ARC-12,
 INV-DST-01 to 03, INV-SDK-01, INV-SDK-05, INV-AUT-07, INV-AUT-18, INV-COD-23, INV-COD-29, INV-COD-30, INV-COD-59,
 INV-WLD-01 to 04, PI-09, PI-10.
 

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager
 from copy import deepcopy
+from dataclasses import asdict
+from functools import partial
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -21,7 +24,7 @@ from projectdavid_orm.projectdavid_orm.models import (
 )
 from pydantic import SecretStr
 from sqlalchemy import func
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from src.api.entities_api.db.database import SessionLocal
 from src.api.entities_api.models.models import Assistant
@@ -42,7 +45,7 @@ from src.api.entities_api.orchestration.mcp_tool_discovery import (
 )
 from src.api.entities_api.orchestration.mcp_tool_executor import McpToolExecutor
 from src.api.entities_api.orchestration.tool_abi import ToolDefinition
-from src.api.entities_api.services import aws_account_access
+from src.api.entities_api.services import aws_account_access, mcp_sign_in
 from src.api.entities_api.services.assistants_service import playground_assistant_ids
 from src.api.entities_api.services.aws_account_access import (
     AwsAccessRefused,
@@ -53,6 +56,7 @@ from src.api.entities_api.services.credential_service import (
     CredentialResolutionError,
     CredentialService,
 )
+from src.api.entities_api.services.mcp_sign_in import SignedIn, SignIn, SignInRefused
 from src.api.entities_api.services.mcp_tool_config import (
     function_tool_name,
     remove_function_tools,
@@ -64,6 +68,14 @@ validator = ValidationInterface()
 logger = logging.getLogger(__name__)
 
 TEXT_UNUSABLE_TOOL_LIST = "Remote MCP server returned a tool list that cannot be used."
+
+
+def _not_listed(reason: str) -> Exception:
+    """Why the tools of a server are not known. A sign-in that is missing or over is for its
+    owner to make, and has a code of its own."""
+    return mcp_sign_in.refusal(reason) or HTTPException(
+        status_code=502, detail=f"Remote MCP tool discovery failed: {reason}"
+    )
 
 
 def _usable(adapt, *args, **kwargs):
@@ -115,9 +127,14 @@ class McpRegistrationService:
         owner_id: str,
         auth_type: str,
         credential_id: str | None,
+        server_id: str,
     ) -> AsyncIterator[RemoteMcpClient]:
+        """A connection to a server with its owner's access: the token or the AWS role that
+        ``credential_id`` names, or the sign-in that the registration ``server_id`` keeps at the
+        moment of each request."""
         headers: dict[str, str] = {}
-        signer: RoleSigner | None = None
+        signer: RoleSigner | SignedIn | None = None
+        hooks: dict[str, list] = {}
 
         if auth_type == "bearer":
             if credential_id is None:
@@ -141,9 +158,19 @@ class McpRegistrationService:
                 raise RuntimeError("MCP authentication is unavailable")
 
             headers["Authorization"] = f"Bearer {token}"
+            hooks = mcp_sign_in.explain_401(mcp_sign_in.TOKEN_REFUSED)
         elif auth_type != "none":
             raise RuntimeError("Unsupported MCP authentication configuration")
-        elif credential_id is not None:
+        elif not aws_account_access.is_aws_server(url):
+            whose = {"server_id": server_id, "user_id": owner_id}
+            signer = SignedIn(
+                owner_id,
+                partial(self._sign_in, **whose),
+                partial(self._change_sign_in, **whose),
+            )
+        elif credential_id is None:
+            hooks = mcp_sign_in.explain_401(aws_account_access.TEXTS["none"])
+        else:
             # The owner's AWS role signs every request, and none goes out without it. It is read
             # again for each session, so a role that the owner takes back ends with its session.
             signer = RoleSigner(
@@ -164,6 +191,7 @@ class McpRegistrationService:
         http_client = httpx2.AsyncClient(
             headers=headers,
             auth=signer,
+            event_hooks=hooks,
             transport=transport,
             trust_env=False,
             follow_redirects=False,
@@ -718,6 +746,7 @@ class McpRegistrationService:
     ) -> None:
         """Delete a registration and its assistant-facing capabilities."""
 
+        former = self._kept_sign_in(server_id=server_id, user_id=user_id)
         assistant_ids: set[str] = set()
 
         with self._session_factory() as db:
@@ -800,6 +829,7 @@ class McpRegistrationService:
 
         for assistant_id in assistant_ids:
             self._invalidate_assistant_cache(assistant_id)
+        self.end_sign_in(former, user_id)
 
     def _aws_role(self, *, credential_id: str, owner_id: str) -> str:
         try:
@@ -859,23 +889,47 @@ class McpRegistrationService:
         if role_arn is not None:
             # AWS is asked while no row is locked.
             aws_account_access.check(role_arn, user_id)
+        self._keep_access(
+            self._aws_registration,
+            server_id=server_id,
+            user_id=user_id,
+            kind=aws_account_access.KIND,
+            payload=None if role_arn is None else {"role_arn": role_arn},
+            is_protected_key=is_protected_key,
+        )
 
+    def _assert_registration_changeable(
+        self, db: Any, row: McpServerRegistration, *, is_protected_key: bool
+    ) -> None:
+        attached = db.query(AssistantMcpTool.assistant_id).filter(
+            AssistantMcpTool.registration_id == row.id
+        )
+        self._assert_registration_mutation_allowed(
+            db,
+            assistant_ids={assistant_id for (assistant_id,) in attached},
+            user_id=row.owner_id,
+            is_protected_key=is_protected_key,
+        )
+
+    def _keep_access(
+        self,
+        registration: Callable[..., McpServerRegistration],
+        *,
+        server_id: str,
+        user_id: str,
+        kind: str,
+        payload: dict[str, Any] | None,
+        is_protected_key: bool,
+    ) -> None:
+        """Keep what opens a server to a registration without a token, or forget it (None)."""
         with self._session_factory() as db:
-            row = self._aws_registration(
-                db, server_id=server_id, user_id=user_id, lock=True
+            row = registration(db, server_id=server_id, user_id=user_id, lock=True)
+            self._assert_registration_changeable(
+                db, row, is_protected_key=is_protected_key
             )
-            attached = db.query(AssistantMcpTool.assistant_id).filter(
-                AssistantMcpTool.registration_id == row.id
-            )
-            self._assert_registration_mutation_allowed(
-                db,
-                assistant_ids={assistant_id for (assistant_id,) in attached},
-                user_id=user_id,
-                is_protected_key=is_protected_key,
-            )
-            former, payload = row.credential_id, {"role_arn": role_arn}
+            former = row.credential_id
             try:
-                if role_arn is None:
+                if payload is None:
                     row.credential_id = None
                     db.flush()
                     db.query(Credential).filter(
@@ -885,7 +939,7 @@ class McpRegistrationService:
                     row.credential_id = self._credential_service.create_in_session(
                         db=db,
                         user_id=user_id,
-                        kind=aws_account_access.KIND,
+                        kind=kind,
                         payload=payload,
                     ).id
                 else:
@@ -894,7 +948,7 @@ class McpRegistrationService:
                         db=db,
                         credential_id=former,
                         user_id=user_id,
-                        expected_kind=aws_account_access.KIND,
+                        expected_kind=kind,
                         payload=payload,
                     )
             except (CredentialConfigurationError, CredentialResolutionError):
@@ -902,6 +956,128 @@ class McpRegistrationService:
                     503, "MCP credential storage is unavailable"
                 ) from None
             db.commit()
+
+    def _credential_of(self, *, server_id: str, user_id: str) -> str | None:
+        """The credential that an owner's registration has now."""
+        with self._session_factory() as db:
+            return (
+                db.query(McpServerRegistration.credential_id)
+                .filter(
+                    McpServerRegistration.id == server_id,
+                    McpServerRegistration.owner_id == user_id,
+                )
+                .scalar()
+            )
+
+    def _change_sign_in(
+        self, former: SignIn, sign_in: SignIn, *, server_id: str, user_id: str
+    ) -> bool:
+        credential_id = self._credential_of(server_id=server_id, user_id=user_id)
+        return credential_id is not None and self._credential_service.replace_if(
+            credential_id=credential_id,
+            user_id=user_id,
+            expected_kind=mcp_sign_in.KIND,
+            unchanged=lambda kept: SignIn(**kept) == former,
+            payload=asdict(sign_in),
+        )
+
+    def _sign_in(self, *, server_id: str, user_id: str) -> SignIn | None:
+        """The sign-in that an owner's registration keeps now."""
+        credential_id = self._credential_of(server_id=server_id, user_id=user_id)
+        if credential_id is None:
+            return None
+        try:
+            payload = self._credential_service.resolve(
+                credential_id=credential_id,
+                user_id=user_id,
+                expected_kind=mcp_sign_in.KIND,
+            )
+        except CredentialResolutionError:
+            return None
+        return SignIn(**payload)
+
+    def _kept_sign_in(self, *, server_id: str, user_id: str) -> SignIn | None:
+        """The sign-in that a registration keeps, where it has one that can be read."""
+        try:
+            return self._sign_in(server_id=server_id, user_id=user_id)
+        except CredentialConfigurationError:
+            return None
+
+    def end_sign_in(self, former: SignIn | None, user_id: str) -> bool:
+        """End a sign-in that is not kept, or no longer, at its service too; says whether it did.
+        Google, for one, ends with it every other that the same client was given for the account,
+        so it is left where the owner has another with that client, or where that is not known:
+        nobody has its tokens any more."""
+        if former is None:
+            return False
+        try:
+            others = self._credential_service.resolve_all(
+                user_id=user_id, expected_kind=mcp_sign_in.KIND
+            )
+        except (CredentialConfigurationError, SQLAlchemyError) as exc:
+            logger.warning("A sign-in is left at its service (%s).", type(exc).__name__)
+            return False
+        for other in map(lambda kept: SignIn(**kept), others):
+            if not other.ended and (other.issuer, other.client_id) == (
+                former.issuer,
+                former.client_id,
+            ):
+                return False
+        return asyncio.run(mcp_sign_in.revoke(former, user_id))
+
+    @staticmethod
+    def _sign_in_registration(
+        db: Any, *, server_id: str, user_id: str, lock: bool = False
+    ) -> McpServerRegistration:
+        """The owner's registration, if it is one to sign in to: it has no token, and its server
+        is not AWS's, which takes a role."""
+        row = McpRegistrationService._owned_registration(
+            db, server_id=server_id, user_id=user_id, lock=lock
+        )
+        if row.auth_type != "none" or aws_account_access.is_aws_server(row.url):
+            raise SignInRefused("has_access")
+        return row
+
+    def sign_in_status(self, *, server_id: str, user_id: str) -> dict[str, Any]:
+        """Whether the owner is signed in to a server, where, and what agents may do there."""
+        with self._session_factory() as db:
+            self._sign_in_registration(db, server_id=server_id, user_id=user_id)
+        kept = self._kept_sign_in(server_id=server_id, user_id=user_id)
+        if kept is None:
+            return {"signed_in": False, "ended": False, "issuer": None, "scopes": []}
+        return kept.status()
+
+    def sign_in_server(
+        self, *, server_id: str, user_id: str, is_protected_key: bool = False
+    ) -> str:
+        """The address of a server to which this caller may sign its owner in."""
+        with self._session_factory() as db:
+            row = self._sign_in_registration(db, server_id=server_id, user_id=user_id)
+            self._assert_registration_changeable(
+                db, row, is_protected_key=is_protected_key
+            )
+            return row.url
+
+    def keep_sign_in(
+        self,
+        *,
+        server_id: str,
+        user_id: str,
+        sign_in: SignIn | None,
+        is_protected_key: bool = False,
+    ) -> bool:
+        """Keep the owner's sign-in for the registration, or forget it (None). The former ends at
+        its service too; says whether it did."""
+        former = self._kept_sign_in(server_id=server_id, user_id=user_id)
+        self._keep_access(
+            self._sign_in_registration,
+            server_id=server_id,
+            user_id=user_id,
+            kind=mcp_sign_in.KIND,
+            payload=None if sign_in is None else asdict(sign_in),
+            is_protected_key=is_protected_key,
+        )
+        return self.end_sign_in(former, user_id)
 
     async def discover_tools(
         self,
@@ -938,16 +1114,13 @@ class McpRegistrationService:
                     owner_id=owner_id,
                     auth_type=auth_type,
                     credential_id=credential_id,
+                    server_id=stable_server_id,
                 ) as client:
                     result = await client.list_tools(cursor=cursor)
         except HTTPException:
             raise
         except Exception as exc:
-            reason = refused[0] if refused else type(exc).__name__
-            raise HTTPException(
-                status_code=502,
-                detail=f"Remote MCP tool discovery failed: {reason}",
-            ) from exc
+            raise _not_listed(refused[0] if refused else type(exc).__name__) from exc
 
         return _usable(
             adapt_mcp_list_tools_result,
@@ -985,6 +1158,7 @@ class McpRegistrationService:
                     owner_id=owner_id,
                     auth_type=auth_type,
                     credential_id=credential_id,
+                    server_id=server_id,
                 ) as client:
                     for _ in range(MAX_TOOL_PAGES):
                         result = await client.list_tools(cursor=cursor)
@@ -1022,11 +1196,7 @@ class McpRegistrationService:
         except HTTPException:
             raise
         except Exception as exc:
-            reason = refused[0] if refused else type(exc).__name__
-            raise HTTPException(
-                status_code=502,
-                detail=f"Remote MCP tool discovery failed: {reason}",
-            ) from exc
+            raise _not_listed(refused[0] if refused else type(exc).__name__) from exc
 
         if fault is not None:
             raise HTTPException(status_code=502, detail=fault)
@@ -1130,6 +1300,7 @@ class McpRegistrationService:
                 owner_id = registration.owner_id
                 auth_type = registration.auth_type
                 credential_id = registration.credential_id
+                server_id = registration.id
                 service = self
 
                 def runtime_client_factory(
@@ -1139,6 +1310,7 @@ class McpRegistrationService:
                     _owner_id=owner_id,
                     _auth_type=auth_type,
                     _credential_id=credential_id,
+                    _server_id=server_id,
                     _service=service,
                 ):
                     return _service._remote_client_context(
@@ -1147,6 +1319,7 @@ class McpRegistrationService:
                         owner_id=_owner_id,
                         auth_type=_auth_type,
                         credential_id=_credential_id,
+                        server_id=_server_id,
                     )
 
                 executors.append(

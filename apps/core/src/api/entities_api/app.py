@@ -29,6 +29,7 @@ from src.api.entities_api.services.anthropic_messages_service import anthropic_e
 from src.api.entities_api.services.aws_account_access import AwsAccessRefused
 from src.api.entities_api.services.credential_service import CredentialService
 from src.api.entities_api.services.deletion_journal import DeletionJournalMiddleware
+from src.api.entities_api.services.mcp_sign_in import SignInRefused
 from src.api.entities_api.services.openai_compat_service import compat_enabled
 from src.api.entities_api.services.request_activity import RequestActivityMiddleware
 
@@ -63,6 +64,14 @@ async def _invalid_request(
     named = ("type", "loc", "msg")
     errors = [{key: error[key] for key in named} for error in refused.errors()]
     return JSONResponse(status_code=422, content={"detail": errors})
+
+
+async def _refused_sign_in(request: Request, refused: SignInRefused) -> JSONResponse:
+    """Why an owner is not signed in to their MCP server: a fixed text, and its code."""
+    return JSONResponse(
+        status_code=refused.status,
+        content={"detail": str(refused), "code": refused.code},
+    )
 
 
 async def _refused_aws_role(
@@ -116,6 +125,7 @@ def create_app(init_db: bool = True) -> FastAPI:
     security_headers.protect(app)
     app.add_exception_handler(RequestValidationError, _invalid_request)
     app.add_exception_handler(AwsAccessRefused, _refused_aws_role)
+    app.add_exception_handler(SignInRefused, _refused_sign_in)
 
     # Spec 017: with AGENT_EGRESS_UNSAFE_DIRECT, Core says at start that the connections that a
     # tenant or a model directs leave without the agent egress plane.

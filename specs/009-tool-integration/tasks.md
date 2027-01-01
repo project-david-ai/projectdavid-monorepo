@@ -216,3 +216,65 @@ These repairs were read in the same way before their release, and the next two t
 
 **Checkpoint (2026-12-31)**: INV-TOL-07 and INV-TOL-18 to INV-TOL-20 are restated and enforced; GAP-270 and GAP-271 are
 closed. T040, a whole call with a real AWS account, stays open.
+
+## Phase 18: a server that acts for a person (2027-01-01, constitution v8.7.0)
+
+A story of the project board: Gmail, Google Drive and Google Calendar over MCP, and any other server that lets a person in
+with OAuth 2.1 (User Story 8, FR-024). What was decided is in [plan.md](plan.md).
+
+- [X] T056 MEDIUM [US8] Let an owner sign in to a server of theirs (INV-TOL-21): Core finds the server's service as the MCP
+  specification says, asks for the rights that the owner chose and for nobody else's, hands out the address for the
+  browser, and exchanges what the browser brings back once, in time, and only for the owner who began. The client is the
+  operator's, for the servers and the rights that the operator listed with it; the owner's own; or one that Core registers
+  where the service offers that. The routes `GET`, `POST` and `DELETE /v1/mcp/servers/{id}/sign-in`, `GET /v1/mcp/sign-in`
+  and `POST /v1/mcp/sign-in/complete`, and the SDK's methods for them. 12 test functions in `test_mcp_sign_in.py`, two in
+  the SDK's unit tests; 43 required mutants (M-TOL21-01 to -43) [done 2027-01-01: `services/mcp_sign_in.py`,
+  `services/mcp_registration_service.py`, `routers/mcp_router.py`, `app.py`, `packages/sdk`: `clients/mcp_client.py`]
+- [X] T057 MEDIUM [US8] Renew the token by itself, in one call of all that need it, and say what the owner has to do where
+  that is not possible (INV-TOL-22): a token is renewed a minute before its end, a lease in the Credential keeps every other
+  worker from using the same renewal, a service that cannot be asked ends nothing, and no secret reaches a log or an
+  answer. The tests found two faults before anything was released: a renewal whose owner had signed out or in again
+  meanwhile was still used for the call that had asked for it, and a Run read the name of an exception where a server wanted
+  a sign-in. 14 test functions in `test_mcp_sign_in.py`, two on MySQL in `test_mysql_meetings.py`; 36 required mutants
+  (M-TOL22-01 to -36; the first is killed only on MySQL), four re-anchored (M-TOL18-11, M-TOL19-03, M-TOL19-09,
+  M-INF-09) [done 2027-01-01: `services/mcp_sign_in.py`, `services/credential_service.py`,
+  `orchestration/mcp_outbound_transport.py`, `orchestration/mcp_remote_client.py`, `orchestration/mcp_tool_executor.py`,
+  `cli/rotate_credential_keys.py`]
+- [X] T058 MEDIUM [US8] End a sign-in at its service too, when its owner signs out, signs in anew, removes the server or
+  erases the account (INV-TOL-23), and leave it where another sign-in of the same owner lives of the same grant. 6 test
+  functions in `test_mcp_sign_in.py`; 11 required mutants (M-TOL23-01 to -11) [done 2027-01-01:
+  `services/mcp_sign_in.py`, `services/mcp_registration_service.py`, `services/account_erasure.py`]
+- [X] T059 LOW [US8] Give an operator what they need to offer it: the setting in every example environment file
+  (INV-TOL-16 restated; M-TOL16-03), the guide `apps/core/docs/mcp-sign-in-clients.md` with Google's steps, and the way
+  through it in `apps/core/MCP.md` and the platform's `docs/UPDATING.md` [done 2027-01-01]
+- [ ] T060 MEDIUM [US8] Sign in to one real Google account with a client of the operator's: each of the three servers, a
+  call that reads, a call that writes with and without that right, a renewal after an hour, and a sign-out that Google
+  shows. It needs a Google Cloud project, a consent screen and a person, which no test has
+
+**Checkpoint (2027-01-01)**: INV-TOL-21 to INV-TOL-23 are enforced over Core's own routes, with stand-ins that answer what
+Google's servers and sign-in service answered to requests without an account on that day. T060 stays open.
+
+## Phase 19: what another model read in phase 18 (2027-01-01)
+
+Before the change was proposed, a reader on another model held phase 18 against its code. What it found, each
+reproduced first:
+
+- [X] T061 [US8] An erased account's sign-ins end at their services, which only the start of an erasure by itself had
+  done, and the route that erases had not; a sign-in that Core cannot keep ends at its service alone where no other
+  sign-in of the owner lives of the same grant; the registration is asked for its sign-in at every request, so that one made
+  while a Run goes on counts in it; and AWS's server without a role asks for the role and not for a sign-in (INV-TOL-19,
+  INV-TOL-22 and INV-TOL-23 restated). 4 test functions in `test_mcp_sign_in.py`, one in `test_aws_account.py`; 10 required
+  mutants (M-TOL19-20, -21, M-TOL22-37 to -40, M-TOL23-12 to -15), ten re-anchored (M-AUT17-04, M-TOL22-13, -15, -25, -29,
+  -33, M-TOL23-01, -02, -07, -08) [done 2027-01-01: `services/mcp_sign_in.py`, `services/mcp_registration_service.py`,
+  `services/aws_account_access.py`, `services/account_erasure.py`, `routers/mcp_router.py`]
+
+## Phase 20: what Google asks the person first (2027-01-01)
+
+Google's documents were read once more before the change was proposed. Since December its servers want a person's approval
+before some of their tools act, and ask for it through the client, which Core does not offer.
+
+- [X] T062 [US8] The model reads that a server acts only once a person has approved it, where it read the name of an
+  exception of the MCP library and could try for ever (INV-TOL-22 restated), and the operator's guide and every example
+  name Google's addresses for clients that cannot ask, which leave out the tools that always do. One test function in
+  `test_mcp_sign_in.py`; 2 required mutants (M-TOL22-41 and -42) [done 2027-01-01: `orchestration/mcp_tool_executor.py`,
+  `apps/core/docs/mcp-sign-in-clients.md`]

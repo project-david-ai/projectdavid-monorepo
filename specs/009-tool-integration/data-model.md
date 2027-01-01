@@ -6,7 +6,7 @@ Core's `outbound_network_policy.py`, `mcp_registration_service.py`,
 [contracts/invariants.md](contracts/invariants.md). Extended on 2026-12-26 from `dev` at e0e16e4 with
 `tool_invocation_service.py`, `clients/platform_tool_billing_bridge.py`, `mixins/file_search_mixin.py`,
 `mixins/web_search_mixin.py` and `native_execution_service.research_control`, on 2026-12-29 with
-`brave_search.py`, and on 2026-12-30 with `aws_account_access.py`.
+`brave_search.py`, on 2026-12-30 with `aws_account_access.py`, and on 2027-01-01 with `mcp_sign_in.py`.
 
 ## Aggregates
 
@@ -48,7 +48,8 @@ characters, hashed where two would collide). The registration's life (from dev a
 | update (`PATCH`) | name, timeout, enabled only; a disabled one cannot be looked up or attached, and a Run of an Assistant that uses it goes on without its tools (INV-TOL-12) |
 | replace the token (`PUT .../credential`) | bearer only, 409 otherwise and where the credential is shared |
 | connect an AWS account (`GET`, `PUT`, `DELETE .../aws-role`) | AWS's own server without a token only, 409 otherwise; the next section |
-| delete | attachments, their tool definitions and the unreferenced credential go with it |
+| sign in (`GET`, `POST`, `DELETE .../sign-in`, `POST /v1/mcp/sign-in/complete`) | a registration without a token, AWS's server apart, 409 otherwise; the section after the next |
+| delete | attachments, their tool definitions and the unreferenced credential go with it; a sign-in ends at its service too |
 
 ### The AWS role of a registration (FR-022, INV-TOL-18, INV-TOL-19)
 
@@ -116,6 +117,48 @@ of billed use and hold ids only; how long they are kept is the operator's.
 **The bridge to the billing service** (`/internal/platform-tools/v1/`): `admit` (user, attempt, tool,
 Run, Action) answers the price version and the amount it holds; `settle` answers the amount charged;
 `reject` answers `released`. Core checks each answer's exact fields and never computes an amount.
+
+### The sign-in of a registration (FR-024, INV-TOL-21 to INV-TOL-23)
+
+A registration of a server that wants a sign-in has the authentication type `none`, as before: many such servers list
+their tools to anybody. With a sign-in its `credential_id` names an encrypted Credential of the kind `mcp_sign_in`. No
+table and no column is new.
+
+| Field of the `SignIn` | Meaning |
+|---|---|
+| `server`, `resource` | the registration's address, and the name that the token is made for: the server's own |
+| `issuer`, `token`, `revoke` | the service, where it makes tokens and where it ends them (none where it does not) |
+| `client_id`, `method`, `platform`, `client_secret` | by which client Core asks and how it proves itself. Of the operator's client (`platform`) the secret is not kept but read from the operator's file at each use |
+| `scope` | what the owner allowed |
+| `access_token`, `refresh_token`, `ends` | the tokens, and when the first one ends, where the service said so |
+| `renewing` | until when one call has this sign-in to renew |
+| `ended` | its service ended it: the tokens are gone, and the owner is asked to sign in again |
+
+It is read through the registration for every request, so the sign-in that stands there counts, whenever the connection was
+opened. Where there is none the request goes without one, as anybody's; where it has ended nothing is sent.
+
+It is written in one way only: under the lock of its row, and only where it still is what the writer read. So of several
+processes that find a token over, one takes it to renew (`renewing`, 30 seconds ahead) and the others use what there is or
+look again; what the owner did meanwhile stays, and the renewal that finds it gone or replaced is not used.
+
+Between `POST .../sign-in` and `POST /v1/mcp/sign-in/complete` the start waits in Redis, encrypted, for 600 seconds, under
+the digest of its `state`: whose it is, for which registration, the verifier, the page to come back to, and the sign-in
+without its tokens. It is read and deleted in one step.
+
+A refusal carries one of these codes and a fixed text; a model reads the same texts:
+
+| Code | Status | Meaning |
+|---|---|---|
+| `not_offered` | 409 | the server names no service |
+| `unusable` | 409 | what the service says of itself is missing, contradicts itself or lacks PKCE |
+| `no_client` | 409 | the service knows no client of this deployment: the owner needs one of their own |
+| `has_access` | 409 | the registration has a token, or is one of AWS's server |
+| `needed`, `ended` | 409 | the owner has to sign in, or to sign in again |
+| `scope` | 409 | the owner did not allow what was tried |
+| `scopes`, `redirect` | 422 | the operator's client may not ask for that, or come back there |
+| `state` | 400 | the start is not known, was used, is over or belongs to somebody else |
+| `refused` | 400 | the service refused the code |
+| `unavailable` | 503 | the service, or the server, could not be asked |
 
 ### McpConnection (session)
 

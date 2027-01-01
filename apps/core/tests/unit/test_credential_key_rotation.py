@@ -31,7 +31,7 @@ def test_credential_service_encrypts_with_active_and_decrypts_previous() -> None
         key_provider=lambda: old_key,
         previous_keys_provider=lambda: None,
     )
-    old_ct = old_svc._encrypt_payload(payload)
+    old_ct = old_svc.encrypt_payload(payload)
 
     rotating_svc = CredentialService(
         key_provider=lambda: new_key,
@@ -41,7 +41,7 @@ def test_credential_service_encrypts_with_active_and_decrypts_previous() -> None
     with pytest.raises(CredentialResolutionError):
         rotating_svc.decrypt_payload(old_ct, allow_previous=False)
 
-    new_ct = rotating_svc._encrypt_payload(payload)
+    new_ct = rotating_svc.encrypt_payload(payload)
     new_only_svc = CredentialService(
         key_provider=lambda: new_key,
         previous_keys_provider=lambda: None,
