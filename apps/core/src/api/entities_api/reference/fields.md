@@ -523,7 +523,7 @@
 # SignInServer
 
 - `scopes`: The rights that the sign-in can ask for. Example: `["https://www.googleapis.com/auth/gmail.readonly"]`
-- `url`: The address of the server's MCP endpoint. Example: `"https://gmailmcp.googleapis.com/mcp/v1"`
+- `url`: The address of the server's MCP endpoint. Example: `"https://gmailmcp.googleapis.com/mcp/v1self"`
 
 # SignInStart
 
@@ -924,7 +924,8 @@
 # RepositoryList
 
 - `accounts`: The accounts whose repositories are in the list. Example: `["acme"]`
-- `complete`: `false` when there are more than the list holds, or when a part could not be read. Example: `true`
+- `complete`: `false` when there are more than the list holds, when a part could not be read, and when nothing of the
+  `account` that you named is listed. Example: `true`
 - `repositories`: The repositories that you and the platform's GitHub App can both reach.
 
 # RepositoryChoice

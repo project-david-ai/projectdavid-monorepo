@@ -41,6 +41,7 @@ from src.api.entities_api.orchestration.engine.inference_provider_selector impor
     TOP_LEVEL_ROUTING_MAP,
     InferenceProviderSelector,
 )
+from src.api.entities_api.orchestration.engine.orchestrator_core import OrchestratorCore
 from src.api.entities_api.routers.inference_router import (
     StatelessCompletionRequest,
     _ExecutionStreamingResponse,
@@ -98,6 +99,8 @@ class _Redis(socketserver.ThreadingTCPServer):
                 return 0
             held.setdefault(key, []).extend(args[1:])
             return len(held[key])
+        if name == "LLEN":
+            return len(held.get(key, []))
         if name in ("LRANGE", "LTRIM"):
             start, end = int(args[1]), int(args[2])
             part = held.get(key, [])[start : None if end == -1 else end + 1]
@@ -644,6 +647,27 @@ def test_a_failed_run_says_what_the_table_says(caller, words):
 
 def _only(frame, name):
     return {name: frame[name]} if name in frame else {}
+
+
+@pytest.mark.invariant("INV-INF-32", "INV-RUN-17")
+def test_a_failure_before_the_run_begins_looks_the_same(caller, monkeypatch):
+    """Where the assistant cannot be read nothing has begun: the stream tells of it in the form of the
+    table, and the same request is answered when it is sent again."""
+    request = caller.run(OWN)
+    with monkeypatch.context() as broken:
+        broken.setattr(OrchestratorCore, "_ensure_config_loaded", _out_of_order)
+        _, [error] = caller.send(request)  # it ends with [DONE], as every stream does
+    assert (error["type"], error["run_id"]) == ("error", request["run_id"])
+    [[code, *_]] = [row for row in table(REFERENCE, "code") if row[1] in error["content"]]
+    assert (code, error.get("code")) == ("none", None)
+    assert "A Run that is still `queued` has not begun" in read(REFERENCE)
+    assert caller.ended(request).status.value == "queued"
+    _, frames = caller.send(request)
+    assert frames[-1]["status"] == "complete"
+
+
+async def _out_of_order(self):
+    raise RuntimeError("the cache is out of order")
 
 
 @pytest.mark.invariant("INV-INF-32", "INV-RUN-17")

@@ -30,7 +30,7 @@ promise, the requirement still stands and the shortfall is a registered gap
 ## Bounded context specifications
 
 This baseline is the overview: the context map, the requirements that cut across contexts, the
-platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08, INV-ARC-09, INV-ARC-10, INV-ARC-11, INV-ARC-12, INV-ARC-13, INV-ARC-14, INV-ARC-15, INV-ARC-16), the gap report
+platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08, INV-ARC-09, INV-ARC-10, INV-ARC-11, INV-ARC-12, INV-ARC-13, INV-ARC-14, INV-ARC-15, INV-ARC-16, INV-ARC-17), the gap report
 and the kill list. Each bounded context has its own Spec Kit spec, with its user stories,
 requirements, data model, plan, tasks and a generated contract of its invariants, gaps and
 mutants:
@@ -40,7 +40,7 @@ mutants:
 | [002-identity-access](../002-identity-access/spec.md) | Identity and access | INV-IAM-01 to INV-IAM-18, PI-02, PI-18 | GAP-223 (on a versioned bucket without a rule for old versions, a file deleted before an erasure keeps them; GAP-05, GAP-10, GAP-50, GAP-77, GAP-78, GAP-83, GAP-150, GAP-154, GAP-157 to GAP-159 and GAP-263 closed) |
 | [003-conversation](../003-conversation/spec.md) | Conversation | INV-CNV-01 to INV-CNV-14 | none (GAP-01 to GAP-03, GAP-11, GAP-12, GAP-78, GAP-89, GAP-151, GAP-153, GAP-155 and GAP-156 closed) |
 | [004-agent-configuration](../004-agent-configuration/spec.md) | Agent configuration | INV-AGT-01 to INV-AGT-07 | none (GAP-26, GAP-151, GAP-152 and GAP-156 closed) |
-| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-26, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87, GAP-91, GAP-93, GAP-117, GAP-122, GAP-132, GAP-160 to GAP-165, GAP-167 to GAP-169, GAP-175, GAP-238, GAP-240, GAP-243, GAP-244, GAP-251, GAP-257, GAP-260, GAP-268, GAP-269 and GAP-274 closed) |
+| [005-run-execution](../005-run-execution/spec.md) | Run execution | INV-RUN-01 to INV-RUN-26, PI-01, PI-12, PI-13, PI-17, PI-19 | GAP-53 (open by decision; GAP-13, GAP-19, GAP-46, GAP-47, GAP-51, GAP-76, GAP-87, GAP-91, GAP-93, GAP-117, GAP-122, GAP-132, GAP-160 to GAP-165, GAP-167 to GAP-169, GAP-175, GAP-238, GAP-240, GAP-243, GAP-244, GAP-251, GAP-257, GAP-260, GAP-268, GAP-269, GAP-274 and GAP-275 closed) |
 | [006-execution-ledger](../006-execution-ledger/spec.md) | Execution ledger | INV-LED-01 to INV-LED-09, PI-05, PI-07, PI-22 | none (GAP-17, GAP-73 to GAP-75, GAP-78, GAP-166 and GAP-261 closed) |
 | [007-inference-accounting](../007-inference-accounting/spec.md) | Inference accounting and credentials | INV-INF-01 to INV-INF-32, PI-03, PI-04, PI-09 | none (GAP-52, GAP-54, GAP-70, GAP-78, GAP-88, GAP-90, GAP-109, GAP-112, GAP-114 to GAP-116, GAP-133, GAP-134, GAP-170, GAP-171, GAP-173, GAP-174, GAP-176, GAP-178, GAP-179, GAP-241 and GAP-245 closed) |
 | [008-knowledge](../008-knowledge/spec.md) | Knowledge | INV-KNW-01 to INV-KNW-23, PI-08, PI-10 | none (GAP-06, GAP-07, GAP-14, GAP-180, GAP-182 to GAP-189, GAP-239 and GAP-273 closed) |
@@ -56,7 +56,7 @@ mutants:
 | [018-durable-object-storage](../018-durable-object-storage/spec.md) | Durable object storage (the bytes of uploaded files, held by the backend that each file's record names: local, S3 or Samba) | none of its own: what holds for a file's bytes is catalogued in knowledge, identity and workload identity (INV-KNW-01, INV-KNW-02, INV-KNW-07, INV-KNW-13, INV-KNW-17, INV-KNW-18, INV-IAM-17, INV-WLD-02, INV-WLD-04, INV-WLD-05) | none (GAP-223 is identity's) |
 | [019-workload-identity](../019-workload-identity/spec.md) | Workload identity (which rights on object storage the API and the ingestion worker hold on a cloud host, and who removes the versions of an object) | INV-WLD-01 to INV-WLD-07 | none |
 | [020-agent-memory](../020-agent-memory/spec.md) | Memory across sessions (what an agent keeps about a user for later conversations) | INV-MEM-01 to INV-MEM-05 | none |
-| this spec | Platform architecture | INV-ARC-01 to INV-ARC-16 | none (GAP-15, GAP-16, GAP-18, GAP-36, GAP-63, GAP-214, GAP-215, GAP-248 to GAP-250, GAP-253, GAP-258, GAP-262, GAP-264 and GAP-267 closed) |
+| this spec | Platform architecture | INV-ARC-01 to INV-ARC-17 | none (GAP-15, GAP-16, GAP-18, GAP-36, GAP-63, GAP-214, GAP-215, GAP-248 to GAP-250, GAP-253, GAP-258, GAP-262, GAP-264 and GAP-267 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
 every context it spans. `tests/invariants/invariants.yaml` names each context's spec, and
@@ -454,8 +454,9 @@ The platform CLI validates an offline license signed by Project David.
   it was cloned from, which the database held, MUST go once more. A route that deletes is in one of the two
   lists of `test_deletion_journal.py`. One command MUST repeat what was deleted since the backup, accounts first and
   each deletion once, through the same route and as the account that did it, or as the owner whom the path
-  names where the backup does not know that account or its rights, and MUST say what waits, what it cannot
-  read and what it cannot know. An entry MUST last as long as routine backups are kept, and no longer. A
+  names where the backup does not know that account or its rights. The key of a Portal that an administrator
+  ended MUST end again also where the backup knows no administrator, or has the key as it was before the Portal
+  took it. It MUST say what waits, what it cannot read and what it cannot know. An entry MUST last as long as routine backups are kept, and no longer. A
   storage that fails MUST NOT refuse a deletion. The API of the training service is not covered. Invariant:
   INV-ARC-14 ([tasks.md](tasks.md) T236; the operator's guide is `apps/core/docs/restoring-a-backup.md`).
 - **FR-035** (this repository's packages in an image): An image of Core MUST contain the packages of this
@@ -466,6 +467,15 @@ The platform CLI validates an offline license signed by Project David.
   package that an image contains MUST release Core as well. A change MUST be checked with the images that contain
   that change, not with the packages of the last release. Invariant: INV-ARC-16
   ([tasks.md](tasks.md) T244; the order of a release is in `RELEASING.md`).
+- **FR-036** (the reference of the API): A deployment MUST serve the reference of its own API, without a key, at
+  `/mydocs`: for each operation that it offers its words, its parameters and fields with theirs, an example for the
+  shell and, where the SDK has the call, for Python, and the answer. The same words MUST stand in `/openapi.json`. An
+  operation or a field MUST NOT be added without them, each example MUST run as it stands, and its answer MUST be the
+  one that is shown. The page MUST load nothing from elsewhere, MUST NOT run a script that is not its own, MUST show
+  words of the description as text only, and MUST NOT keep anything in the browser. Where the calls can be tried
+  (`/mydocs/try`) stays Swagger's own page, and the former address `/altredoc` MUST lead to the reference.
+  Invariant: INV-ARC-17 ([tasks.md](tasks.md) T256; how the words are written is told in
+  `apps/core/src/api/entities_api/reference/words.py`).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -499,12 +509,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (336) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (348) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (4176, 49 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (4693, 53 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (239) is either open, and then encoded as a strict expected
-  failure or documented, or closed (236), and then guarded by its regression tests and at least one
+- **SC-003**: Every registered gap (247) is either open, and then encoded as a strict expected
+  failure or documented, or closed (244), and then guarded by its regression tests and at least one
   required mutant; fixing an encoded open gap is detected automatically. Three are open today: GAP-53
   and GAP-223 (strict expected failures) and GAP-97 (documented, accepted by the maintainer).
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
@@ -608,14 +618,16 @@ Full model: [data-model.md](data-model.md).
   GAP-264), and an installation of the SDK, looked at package by package, one low (GAP-265). Open work finished the
   same day registered and closed four more, three medium: what a host learns of a download (GAP-266), what an image
   of Core contains (GAP-267), a model's tool call in the form of its own family (GAP-268), and one low, the call of a
-  cancelled Run (GAP-269).
+  cancelled Run (GAP-269). Four more came on 2027-01-01: two Assistants of one name (GAP-272, low), a search that was
+  refused beside another one (GAP-273, medium), a managed reply at its limit (GAP-274, medium), and the end of a
+  cancelled reply (GAP-275, medium).
   Today no critical or high gap is open. The critical
   defects of this spec that the convergence of 2026-12-26 found are closed (T205 to T207; the fix of
   T207 reached users with the inference image of Core 1.93.0 on 2026-12-28).
 - **SC-005**: The suite runs offline on a 4-core machine: the tests in some 40 minutes, the tests on
   MySQL against a server on it in some 8 more, and the kill list in about four hours. CI runs the tests
   with every change in three parts at once, of 12 to 13 minutes each, beside the ones on MySQL; the kill
-  list runs every night, in six parts and one on MySQL, each held under an hour. (The baseline's suite
+  list runs every night, in seven parts and one on MySQL, each held under an hour. (The baseline's suite
   took 5 minutes with its kill list; what a rule, a test and a mutant for each fix added is in
   [plan.md](plan.md).)
 

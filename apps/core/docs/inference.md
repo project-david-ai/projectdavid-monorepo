@@ -143,13 +143,11 @@ assistant=$(post /v1/assistants '{"name": "Guide", "model": "projectdavid/ergo-1
 thread=$(post /v1/threads '{}' | jq -r .id)
 both="\"thread_id\": \"$thread\", \"assistant_id\": \"$assistant\""
 message=$(post /v1/messages "{$both, \"role\": \"user\", \"content\": \"How is Paris?\"}" | jq -r .id)
-run=$(post /v1/runs "{$both, \"id\": \"\", \"created_at\": 0, \"expires_at\": 0}" | jq -r .id)
+run=$(post /v1/runs "{$both}" | jq -r .id)
 
 post /v1/completions "{$both, \"message_id\": \"$message\", \"run_id\": \"$run\",
   \"model\": \"projectdavid/ergo-1.0\"}"
 ```
-
-The form of a new Run asks for an id and two times. Core sets its own, whatever they say.
 
 The answer is the stream of [section 5](#5-what-the-stream-says). With `"stream": false` it is one JSON object, after
 the whole Run: `run_id`, `content`, `type`, `model` and `elapsed_s`.
@@ -324,8 +322,9 @@ DeepSeek's own API has more words for its failures ([guide](deepseek-provider.md
 `length`, as their APIs do.
 
 **Trying again.** A Run is executed once, so the same request sent twice is not charged twice: the second one gets 409.
-After a failure create a new Run in the same thread, where the message still is. Core does not repeat a failed call by
-itself, except for a coding Run, which makes a few more tries.
+After a failure create a new Run in the same thread, where the message still is. A Run that is still `queued` has not begun:
+send the same request again. Core does not repeat a failed call by itself, except for a coding Run, which makes a few more
+tries.
 
 ## 9. Usage
 

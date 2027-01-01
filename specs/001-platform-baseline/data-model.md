@@ -441,7 +441,8 @@ a setting, a database or a network (INV-ARC-05 to INV-ARC-08, INV-ARC-11). What 
 each deletion outside the database, for as long as a backup may bring back what was deleted, and a log and a
 trace for a stated time (INV-ARC-14, INV-ARC-15). What a release is made of: images that contain this
 repository's packages at the versions of that release, each once, and that were started before they got its
-version (INV-ARC-16).
+version (INV-ARC-16). And what a deployment says of itself: a reference of its API that has words for all that it
+offers, whose examples run (INV-ARC-17).
 
 ## Process invariants (cross-context policies)
 

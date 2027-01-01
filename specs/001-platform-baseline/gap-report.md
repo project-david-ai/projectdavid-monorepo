@@ -128,7 +128,8 @@ INV-RUN-26 new, PI-13, INV-RUN-17 and INV-INF-22 restated, GAP-269 registered an
 branches: INV-COD-61 new, INV-COD-23 restated, no gap registered; whose an Assistant is: INV-SDK-07 new, GAP-272
 registered and closed; an Assistant for the Playground's coding tasks: INV-AGT-02 restated, no gap registered; searches
 at the same moment: INV-KNW-23 new, GAP-273 registered and closed; what the documents say of inference: INV-INF-32 new,
-INV-RUN-17 and INV-COD-11 restated, GAP-274 registered and closed) |
+INV-RUN-17 and INV-COD-11 restated, GAP-274 registered and closed; what the reference of the API says: INV-ARC-17 new, no
+gap registered) |
 **Constitution**: v8.7.0 |
 **Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (336 invariants, 239 gaps: 3 open, 236 closed)
 

@@ -445,6 +445,7 @@ Project David is split across several repositories with deliberately separate re
 | Topic | Link |
 |---|---|
 | Full documentation | [docs.projectdavid.co.uk](https://docs.projectdavid.co.uk/docs) |
+| API reference | `/mydocs` of every deployment: its calls with examples, each to be tried at `/mydocs/try`; the same as data at `/openapi.json` |
 | SDK quick start | [SDK Quick Start](https://docs.projectdavid.co.uk/docs/sdk-quick-start) |
 | Docker commands | [Docker Commands](https://docs.projectdavid.co.uk/docs/docker_commands) |
 | Providers | [Providers](https://docs.projectdavid.co.uk/docs/providers) |

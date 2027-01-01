@@ -2,23 +2,24 @@
 Sync Impact Report (8.7.0)
 - Version change: 8.6.0 -> 8.7.0 (MINOR: principles V, VI and VII and the workflow section gain a requirement each;
   nothing is weakened or removed). It takes effect when the pull request that carries it merges.
-- Why: on 2026-12-31 the maintainer asked for the open work that could be finished in one change. Four parts of it had
+- Why: on 2026-12-31 the maintainer asked for the open work that could be finished in one change. Five parts of it had
   no rule that judged them: what a host learns of a download (GAP-266), which of this repository's packages an
   image contains (GAP-267), how an owner's account at a service such as Google's is opened to agents, and whether what
-  the documents say of inference is so.
+  the documents say of inference, and the reference of the API says of its calls, is so.
 - Principles modified: V (an owner lets agents into their account at a service by signing in there, and what the service
   gives ends here and there), VI (a host of a coding session's list learns which download the session asks for, and
-  nothing beside it), VII (the documents for callers and operators of inference tell what the code does).
+  nothing beside it), VII (the documents for callers and operators of inference, and the reference of the API, tell
+  what the code does).
 - Section modified: Development workflow and repository boundaries (an image contains this repository's packages at the
   versions of the release that it belongs to, and gets its version only once it was started).
-- Invariants: INV-COD-60, INV-COD-61, INV-ARC-16, INV-RUN-25, INV-RUN-26, INV-SDK-07, INV-KNW-23, INV-INF-32 and
-  INV-TOL-21 to INV-TOL-23 are new; INV-COD-11, INV-COD-16, INV-COD-23, INV-TOL-16, INV-RUN-22, INV-COD-39, PI-13,
-  INV-RUN-17, INV-INF-22, INV-AGT-02 and INV-IAM-03 are restated. That a call in the form of its model's own family
+- Invariants: INV-COD-60, INV-COD-61, INV-ARC-16, INV-ARC-17, INV-RUN-25, INV-RUN-26, INV-SDK-07, INV-KNW-23,
+  INV-INF-32 and INV-TOL-21 to INV-TOL-23 are new; INV-COD-11, INV-COD-16, INV-COD-23, INV-TOL-16, INV-RUN-21, INV-RUN-22, INV-COD-39,
+  PI-13, INV-RUN-17, INV-INF-22, INV-AGT-02 and INV-IAM-03 are restated. That a call in the form of its model's own family
   is one (GAP-268) follows from principle XI as it stands, what a Run on DeepSeek's own API owes its caller (GAP-269) from
   principles II, V and X, what an owner is shown of other accounts' repositories from I and V, that a client changes
   only the Assistants that it made (GAP-272) from III, that an administrator can end a Portal's key from V, that a
-  managed reply at its limit is no internal error (GAP-274) from V, and that one search does not fail for another
-  (GAP-273) from XII.
+  managed reply at its limit is no internal error (GAP-274) from V, that a cancelled reply ends as one (GAP-275) from X,
+  and that one search does not fail for another (GAP-273) from XII.
 - Sections unchanged: the other principles; Domain model and invariant catalogue; Governance.
 - Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
   this file).
@@ -1038,14 +1039,15 @@ nothing that only the server works with: neither its tables nor what its databas
 Core imports its own modules under one canonical package name so each module and singleton exists once
 per process.
 What the published documents tell callers and operators of inference is what the same version of the code does:
-their examples run, and their tables are the code's.
+their examples run, and their tables are the code's. So does the reference of the API, which a deployment serves for
+itself: it has words for all that is offered, and the answers that it shows are the ones that its calls get.
 With a server outside of the platform Core does what the version of the protocol asks that both have agreed on.
 Rationale: two spellings of a status or a module silently split behaviour, a server that misses what its
 protocol asks refuses the call, whose reason the model never learns, whoever installs a package has to keep
 it free of known flaws, of use or not, and a document that says what the code does not do costs its reader a failed
 call.
-Invariants: INV-ARC-01, INV-ARC-02, INV-SDK-02, INV-SDK-03, INV-SDK-06, INV-INF-25, INV-INF-32, INV-RUN-21, INV-TOL-20,
-PI-11.
+Invariants: INV-ARC-01, INV-ARC-02, INV-ARC-17, INV-SDK-02, INV-SDK-03, INV-SDK-06, INV-INF-25, INV-INF-32, INV-RUN-21,
+INV-TOL-20, PI-11.
 
 ### VIII. Invariants are executable
 

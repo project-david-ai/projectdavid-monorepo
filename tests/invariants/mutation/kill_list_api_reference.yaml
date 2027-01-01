@@ -1,0 +1,295 @@
+# Required mutants of the API reference (see run_kill_list.py; part of one list with kill_list.yaml). The first
+# ones change what the application does or what the reference says of it, the others the page.
+mutants:
+  - id: M-ARC17-01
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/routers/routers.py
+    edits:
+      - find: "            \"database\": True,\n            \"status\": \"healthy\",\n"
+        replace: "            \"database\": True,\n            \"status\": \"ok\",\n"
+    tests:
+      - test_api_reference.py::test_every_example_is_answered_as_the_reference_shows
+    rationale: "A route answers something else than the reference shows."
+  - id: M-ARC17-02
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "    @app.get(\"/\")\n"
+        replace: "    @app.get(\"/v1/new\")\n    @app.get(\"/\")\n"
+    tests:
+      - test_api_reference.py::test_every_operation_has_its_entry
+    rationale: "An operation is offered of which the reference says nothing."
+  - id: M-ARC17-03
+    invariant: INV-ARC-17
+    file: packages/common/src/projectdavid_common/schemas/threads_schema.py
+    edits:
+      - find: "    tool_resources: Dict[str, Any]\n\n    # \u2500\u2500 Ownership"
+        replace: "    tool_resources: Dict[str, Any]\n    archived: bool = False\n\n    # \u2500\u2500 Ownership"
+    tests:
+      - test_api_reference.py::test_every_field_has_its_words_and_no_words_fit_nothing
+    rationale: "An answer has a field of which the reference says nothing."
+  - id: M-ARC17-04
+    invariant: INV-ARC-17
+    file: packages/sdk/src/projectdavid/clients/threads_client.py
+    edits:
+      - find: "            meta_data = {**meta_data, \"end_user\": end_user}\n"
+        replace: "            meta_data = {**meta_data, \"user\": end_user}\n"
+    tests:
+      - test_api_reference.py::test_the_samples_of_the_sdk_make_the_same_calls
+    rationale: "The SDK sends another request than the one that stands beside its sample."
+  - id: M-ARC17-05
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/operations.md
+    edits:
+      - find: "{\"database\": true, \"status\": \"healthy\"}"
+        replace: "{\"status\": \"healthy\"}"
+    tests:
+      - test_api_reference.py::test_every_example_is_answered_as_the_reference_shows
+    rationale: "An example's answer leaves out what the application answers."
+  - id: M-ARC17-06
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/introduction.md
+    edits:
+      - find: "run = client.runs.create_run(assistant_id=assistant.id, thread_id=thread.id)"
+        replace: "run = client.runs.create_run(assistant_id=assistant.id, thread=thread.id)"
+    tests:
+      - test_api_reference.py::test_the_opening_pages_run_as_they_stand
+    rationale: "The first example that a reader copies fails."
+  - id: M-ARC17-07
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/fields.md
+    edits:
+      - find: "- `action_id`: The id of the action. Example: `\"act_abc123\"`\n"
+        replace: ""
+    tests:
+      - test_api_reference.py::test_every_field_has_its_words_and_no_words_fit_nothing
+    rationale: "A field has no words."
+  - id: M-ARC17-08
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/operations.md
+    edits:
+      - find: "Executes a [Run](#create-a-run) and streams"
+        replace: "Executes a [Run](#start-a-run) and streams"
+    tests:
+      - test_api_reference.py::test_every_link_leads_to_a_part_of_the_page
+    rationale: "A link leads to a part that the page doesn't have."
+  - id: M-ARC17-09
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "    describe.install(app)\n"
+        replace: ""
+    tests:
+      - test_api_reference.py::test_every_operation_has_its_entry
+      - test_api_reference.py::test_every_field_has_its_words_and_no_words_fit_nothing
+    rationale: "The application describes itself without the words of the reference."
+  - id: M-ARC17-10
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/describe.py
+    edits:
+      - find: "LEFT_OPEN = \"RunCreate\"\n"
+        replace: "LEFT_OPEN = \"\"\n"
+    tests:
+      - test_api_reference.py::test_a_default_that_is_shown_is_the_one_that_counts
+    rationale: "The reference names defaults of a Run that don't count: what a request leaves out is the assistant's."
+  - id: M-ARC17-11
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/describe.py
+    edits:
+      - find: "        if operation.name not in OPEN:\n"
+        replace: "        if operation.name not in OPEN and route.get(\"security\"):\n"
+    tests:
+      - test_api_reference.py::test_every_example_is_answered_as_the_reference_shows
+    rationale: "The sample of a call whose route reads its key itself sends no key."
+  - id: M-ARC17-12
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/describe.py
+    edits:
+      - find: "if link[2] in self.known else link[1]"
+        replace: "if True else link[1]"
+    tests:
+      - test_api_reference.py::test_every_link_leads_to_a_part_of_the_page
+    rationale: "A link leads to an API that the deployment doesn't offer."
+  - id: M-ARC17-13
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/describe.py
+    edits:
+      - find: "    return _Description(copy.deepcopy(plain)).whole()\n"
+        replace: "    return _Description(plain).whole()\n"
+    tests:
+      - test_api_reference.py::test_what_the_reference_does_not_know_stays_as_it_was
+    rationale: "The description that the framework keeps is changed."
+  - id: M-ARC17-14
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "    page.install(app)\n"
+        replace: ""
+    tests:
+      - test_api_reference.py::test_every_address_of_the_documentation_leads_to_it
+      - test_api_reference.py::test_the_page_brings_all_that_it_needs
+    rationale: "The page is not served."
+  - id: M-ARC17-15
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/app.py
+    edits:
+      - find: "        swagger_ui_parameters={\"showExtensions\": False},\n"
+        replace: ""
+    tests:
+      - test_api_reference.py::test_every_address_of_the_documentation_leads_to_it
+    rationale: "The place where calls are tried lists marks that are the page's own."
+  - id: M-ARC17-16
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/page.py
+    edits:
+      - find: "RedirectResponse(PAGE.lstrip(\"/\"))"
+        replace: "RedirectResponse(PAGE)"
+    tests:
+      - test_api_reference.py::test_every_address_of_the_documentation_leads_to_it
+    rationale: "The former address leads out of a deployment that stands behind a prefix."
+  - id: M-ARC17-17
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/page.py
+    edits:
+      - find: "script-src {_only(js)};"
+        replace: "script-src 'unsafe-inline';"
+    tests:
+      - test_api_reference.py::test_the_page_brings_all_that_it_needs
+    rationale: "The page's policy lets any script run that stands in it."
+  - id: M-ARC17-18
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/page.js
+    edits:
+      - find: "  return all.find(([, answer]) => answer.content) || all[0] || [\"200\", {}];\n"
+        replace: "  return all[0] || [\"200\", {}];\n"
+    tests:
+      - test_api_reference.py::test_the_page_shows_all_of_the_description
+    rationale: "The page shows an answer without its fields, where an operation has a second status."
+  - id: M-ARC17-19
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/page.js
+    edits:
+      - find: "  return /^https?:\\/\\//.test(address) ? h(\"a\", { href: address, rel: \"noopener\" }, held) : held;\n"
+        replace: "  return h(\"a\", { href: address, rel: \"noopener\" }, held);\n"
+    tests:
+      - test_api_reference.py::test_words_of_the_description_never_become_markup
+    rationale: "A link of the description may run a script."
+  - id: M-ARC17-20
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/page.js
+    edits:
+      - find: "replaceAll(ADDRESS, ORIGIN)."
+        replace: ""
+    tests:
+      - test_api_reference.py::test_the_page_shows_all_of_the_description
+    rationale: "The page names an address that is not the deployment's."
+
+  - id: M-ARC17-21
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/page.js
+    edits:
+      - find: "held.querySelector(`select[aria-label=${label}]`)?.focus();"
+        replace: "held.querySelector(\"select\")?.focus();"
+    tests:
+      - test_api_reference.py::test_a_list_of_the_examples_keeps_the_focus
+    rationale: "Somebody who chose a language with the keyboard changes the example with the next key."
+
+  - id: M-ARC17-22
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/page.js
+    edits:
+      - find: "  asked.setAttribute(\"aria-activedescendant\", next.id);\n"
+        replace: ""
+    tests:
+      - test_api_reference.py::test_the_search_says_which_entry_is_chosen
+    rationale: "A screen reader says nothing of the entry that the arrows chose."
+
+  - id: M-ARC17-23
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/page.js
+    edits:
+      - find: "  if (!all.length) return asked.removeAttribute(\"aria-activedescendant\");\n"
+        replace: "  if (!all.length) return;\n"
+    tests:
+      - test_api_reference.py::test_the_search_says_which_entry_is_chosen
+    rationale: "The field names an entry that is no longer there."
+
+  - id: M-ARC17-24
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/page.js
+    edits:
+      - find: "  all[at]?.setAttribute(\"aria-selected\", \"false\");\n"
+        replace: ""
+    tests:
+      - test_api_reference.py::test_the_search_says_which_entry_is_chosen
+    rationale: "Every entry that the arrows passed stays chosen, and Enter opens the first of them."
+
+  - id: M-ARC17-25
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/page.js
+    edits:
+      - find: "  nothing.textContent = all.length ? \"\" : \"Nothing has these words.\";\n"
+        replace: ""
+    tests:
+      - test_api_reference.py::test_the_search_says_which_entry_is_chosen
+    rationale: "A search that finds nothing says nothing."
+
+  - id: M-ARC17-26
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/page.js
+    edits:
+      - find: "  asked.setAttribute(\"aria-expanded\", String(all.length > 0));\n"
+        replace: ""
+    tests:
+      - test_api_reference.py::test_the_search_says_which_entry_is_chosen
+    rationale: "The field does not say that a list has opened below it."
+
+  - id: M-ARC17-27
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/page.html
+    edits:
+      - find: "<ul id=\"found\" role=\"listbox\" "
+        replace: "<ul id=\"found\" "
+    tests:
+      - test_api_reference.py::test_the_search_says_which_entry_is_chosen
+    rationale: "What the field points to is no list of choices."
+
+  - id: M-ARC17-28
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/fields.md
+    edits:
+      - find: "- `user_id`: The id of the account that gets the assistant. Example: `\"user_def456\"`\n"
+        replace: ""
+    tests:
+      - test_api_reference.py::test_the_samples_of_the_sdk_make_the_same_calls
+    rationale: "The cURL sample shares an assistant with the account that has it, and the SDK's with another."
+
+  - id: M-ARC17-29
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/operations.md
+    edits:
+      - find: "found = client.git.list_branches(\"acme/shop\")\n"
+        replace: "found = client.git.list_branches(\"acme/app\")\n"
+    tests:
+      - test_api_reference.py::test_the_samples_of_the_sdk_make_the_same_calls
+    rationale: "The two samples of one call name two repositories."
+
+  - id: M-ARC17-30
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/routers/users_router.py
+    edits:
+      - find: "            status_code=status.HTTP_403_FORBIDDEN,\n            detail=\"Insufficient permissions to access this user's details.\",\n"
+        replace: "            status_code=status.HTTP_404_NOT_FOUND,\n            detail=\"Insufficient permissions to access this user's details.\",\n"
+    tests:
+      - test_api_reference.py::test_another_account_is_answered_like_one_that_does_not_exist
+    rationale: "An account that isn't the caller's is answered in another way than the introduction says."
+
+  - id: M-ARC17-31
+    invariant: INV-ARC-17
+    file: apps/core/src/api/entities_api/reference/page.html
+    edits:
+      - find: "<main id=\"content\" tabindex=\"-1\"><noscript>"
+        replace: "<main id=\"content\" tabindex=\"-1\">Loading the reference…<noscript>"
+    tests:
+      - test_api_reference.py::test_the_page_brings_all_that_it_needs
+    rationale: "Without a script the page says for ever that it is being loaded."

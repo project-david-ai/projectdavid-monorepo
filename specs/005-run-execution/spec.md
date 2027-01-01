@@ -659,8 +659,9 @@ place of DeepSeek's API and refuses what DeepSeek documents that it refuses. No 
   the next. Invariant: INV-RUN-01.
 - **FR-002** (admission authority): A run MUST be admitted only on a thread the caller owns with
   an assistant the caller owns or was shared (a protected one only with its owner's protected
-  key), and its id, owner, status, clock and deadline MUST be assigned by the server.
-  Invariant: INV-RUN-02.
+  key), and its id, owner, status, clock and deadline MUST be assigned by the server. A request
+  MUST NOT need any of them, and one that carries them, as older clients do, MUST NOT have a say
+  in them. Invariant: INV-RUN-02.
 - **FR-003** (model): The effective model MUST be resolved once at admission (explicit override,
   else the assistant's model), trimmed, and never blank; only FR-018 may replace it. Invariant:
   INV-RUN-03.
