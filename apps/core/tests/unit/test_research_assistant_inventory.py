@@ -34,6 +34,7 @@ def inventory(monkeypatch):
         Column("owner_id", String(64)),
         Column("deleted_at", Integer),
         Column("meta_data", JSON),
+        Column("tool_configs", JSON),
         *[
             Column(field, Boolean)
             for field in (
@@ -236,6 +237,9 @@ def test_mysql_query_compiles(inventory):
     query = service.summary_query(OWNER, service.SummaryFilters(limit=2))
     sql = str(query.compile(dialect=mysql.dialect()))
     assert "JSON_EXTRACT" in sql and "REGEXP" in sql and "LIMIT" in sql
+    # The coding tool is looked for where the tools are: none of them is read for a summary.
+    assert sql.count("tool_configs") == 1
+    assert 'JSON_CONTAINS(assistants.tool_configs, \'{"type": "coding"}\')' in sql
 
 
 def test_research_factories_mark_new_identities():

@@ -12,8 +12,10 @@ from projectdavid import Entity
 from projectdavid_common import UtilsInterface, ValidationInterface
 from projectdavid_orm.projectdavid_orm.models import AssistantMcpTool
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, not_, null, or_, select
+from sqlalchemy import Boolean, and_, func, not_, null, or_, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.sql.functions import FunctionElement
 
 from src.api.entities_api.clients.bedrock_models import (
     resolve_managed_model_id,
@@ -173,6 +175,8 @@ class AssistantSummary(BaseModel):
     deep_research: bool
     engineer: bool
     decision_telemetry: bool
+    #: Whether it has the coding tool: its tools themselves are not in a summary.
+    coding: bool
 
 
 class SummaryPage(BaseModel):
@@ -262,6 +266,32 @@ def research_inventory_exclusion():
     return not_(or_(marked, legacy_supervisor))
 
 
+class _HasCodingTool(FunctionElement):
+    """Whether a column of tools has the coding tool's entry.
+
+    The database is asked, so that a page of summaries reads no tool's schema."""
+
+    name = "has_coding_tool"
+    type = Boolean()
+    inherit_cache = True
+
+
+@compiles(_HasCodingTool)
+def _has_coding_tool(element, compiler, **kw):
+    tools = compiler.process(element.clauses, **kw)
+    return f"""COALESCE(JSON_CONTAINS({tools}, '{{"type": "coding"}}'), 0)"""
+
+
+# SQLite, which is used for tests only, has no JSON_CONTAINS.
+@compiles(_HasCodingTool, "sqlite")
+def _has_coding_tool_in_sqlite(element, compiler, **kw):
+    tools = compiler.process(element.clauses, **kw)
+    return (
+        f"EXISTS (SELECT 1 FROM json_each({tools}) AS tool WHERE "  # nosec B608
+        f"json_extract({tools}, '$[' || tool.key || '].type') = 'coding')"
+    )
+
+
 def summary_query(
     user_id: str,
     filters: SummaryFilters,
@@ -274,7 +304,11 @@ def summary_query(
     """
     a = Assistant.__table__
 
-    columns = [a.c[name] for name in AssistantSummary.model_fields]
+    computed = {"coding": _HasCodingTool(a.c.tool_configs).label("coding")}
+    columns = [
+        computed[name] if name in computed else a.c[name]
+        for name in AssistantSummary.model_fields
+    ]
     visibility = a.c.is_protected.is_(False)
     wanted = [
         playground_assistant_id(user_id, kind)

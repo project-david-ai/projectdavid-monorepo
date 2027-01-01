@@ -160,6 +160,24 @@ mutants:
     tests: [test_erasure_content.py::test_an_assistant_without_an_owner_is_managed_by_nobody]
     rationale: "Every shared user of an assistant without an owner attaches MCP servers to it."
 
+  - id: M-AGT01-03
+    invariant: INV-AGT-01
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "    computed = {\"coding\": _HasCodingTool(a.c.tool_configs).label(\"coding\")}\n"
+        replace: "    computed = {\"coding\": a.c.agent_mode.label(\"coding\")}\n"
+    tests: [test_assistants.py::test_a_summary_says_who_has_the_coding_tool_and_reads_no_tool]
+    rationale: "A summary says of every agent that works on its own that it has the coding tool, and of none that has it."
+
+  - id: M-AGT01-04
+    invariant: INV-AGT-01
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "        for name in AssistantSummary.model_fields\n    ]\n"
+        replace: "        for name in AssistantSummary.model_fields\n    ] + [a.c.tool_configs, a.c.instructions]\n"
+    tests: [test_assistants.py::test_a_summary_says_who_has_the_coding_tool_and_reads_no_tool]
+    rationale: "A page of summaries reads the instructions and every tool's schema of each assistant on it."
+
   # ---------------------------------------------------------------- INV-AGT-06
   - id: M-AGT06-01
     invariant: INV-AGT-06
@@ -431,7 +449,7 @@ mutants:
     invariant: INV-AGT-02
     file: apps/core/src/api/entities_api/routers/assistants_router.py
     edits:
-      - find: "        kind=request.kind,\n"
+      - find: "        kind=getattr(request, \"kind\", \"chat\"),\n"
         replace: ""
     tests: [test_assistants.py::test_a_user_has_one_protected_assistant_for_the_chat_and_one_for_coding_tasks]
     rationale: "The route makes the chat's assistant whatever kind it is asked for."
@@ -480,3 +498,12 @@ mutants:
         replace: "    kind: str = \"chat\"\n"
     tests: [test_assistants.py::test_a_user_has_one_protected_assistant_for_the_chat_and_one_for_coding_tasks]
     rationale: "Any word is a kind, and each makes the user another protected assistant."
+
+  - id: M-AGT02-14
+    invariant: INV-AGT-02
+    file: apps/core/src/api/entities_api/routers/assistants_router.py
+    edits:
+      - find: "        kind=getattr(request, \"kind\", \"chat\"),\n"
+        replace: "        kind=request.kind,\n"
+    tests: [test_assistants.py::test_a_user_has_one_protected_assistant_for_the_chat_and_one_for_coding_tasks]
+    rationale: "An image that holds an earlier common package cannot open the chat of the Playground."

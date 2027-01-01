@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 16 | 0 | 0 | 16 |
 | **all** | 341 | 2 | 0 | 343 |
 
-1980 test functions prove them, 245 gaps are registered (3 open, 242 closed) and 4437 mutants are required to be killed.
+1982 test functions prove them, 245 gaps are registered (3 open, 242 closed) and 4441 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -333,12 +333,12 @@ Aggregates: Assistant.
 
 ### INV-AGT-01: aggregate Assistant, enforced
 
-Only the owner reads, changes, shares or deletes an assistant; a soft-deleted assistant is gone for every user API. An assistant without an owner is managed by nobody and is in nobody's list: a share lets its users run it and never gives them its ownership.
+Only the owner reads, changes, shares or deletes an assistant; a soft-deleted assistant is gone for every user API. An assistant without an owner is managed by nobody and is in nobody's list: a share lets its users run it and never gives them its ownership. An owner's list of summaries says of each assistant whether it has the coding tool, and reads neither its instructions nor its tools.
 
 - Code: `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/assistants_service.py::summary_query`, `apps/core/src/api/entities_api/services/assistant_access.py::assert_assistant_access`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_assert_assistant_owner`, `apps/core/migrations/versions/5c2e9a1f7b34_backfill_resource_owners.py::backfill`
-- Tests: `test_assistants.py`: `test_a_soft_deleted_assistant_is_gone_for_every_user_api`, `test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`; `test_erasure_content.py`: `test_an_assistant_without_an_owner_is_managed_by_nobody`, `test_the_migration_gives_an_owner_only_where_it_is_certain`
+- Tests: `test_assistants.py`: `test_a_soft_deleted_assistant_is_gone_for_every_user_api`, `test_a_summary_says_who_has_the_coding_tool_and_reads_no_tool`, `test_an_assistant_that_is_not_shared_cannot_be_used_or_configured_by_anyone_else`, `test_only_an_owner_learns_whether_a_user_to_share_with_exists`, `test_only_the_owner_reads_changes_shares_or_deletes_an_assistant`; `test_erasure_content.py`: `test_an_assistant_without_an_owner_is_managed_by_nobody`, `test_the_migration_gives_an_owner_only_where_it_is_certain`; `test_mysql_assistants.py`: `test_the_server_finds_the_coding_tool_among_an_assistants_tools`
 - Closed gaps: GAP-151 (high)
-- Mutants: M-AGT-01, M-AGT01-01, M-AGT01-02
+- Mutants: M-AGT-01, M-AGT01-01 to M-AGT01-06
 
 ### INV-AGT-02: aggregate Assistant, enforced
 

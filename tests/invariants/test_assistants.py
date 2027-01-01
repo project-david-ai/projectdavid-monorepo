@@ -22,8 +22,10 @@ from src.api.entities_api.services.assistants_service import (
     PLAYGROUND_ASSISTANT_PREFIX,
     PLAYGROUND_KINDS,
     AssistantService,
+    AssistantSummary,
     SummaryFilters,
     playground_assistant_id,
+    summary_query,
 )
 from src.api.entities_api.services.mcp_registration_service import (
     McpRegistrationService,
@@ -215,6 +217,46 @@ def test_a_protected_assistant_is_reachable_only_by_its_owners_protected_key(
     )
 
 
+@pytest.mark.invariant("INV-AGT-01")
+def test_a_summary_says_who_has_the_coding_tool_and_reads_no_tool(db, make, service):
+    owner = make.user()
+    entry = {"type": "coding", "mode": "build"}
+    search = {"type": "web_search"}
+    named = {"type": "coding", "properties": {"tool": entry}}
+    mention = {"type": "function", "function": {"name": "coding", "parameters": named}}
+    tools = {
+        "the coding tool alone": [entry],
+        "the coding tool among others": [mention, search, entry],
+        "a function that names it": [mention],
+        "another tool": [search],
+        "no tool": [],
+        "tools that are null": None,
+    }
+    assistants = {}
+    for name, configured in tools.items():
+        row = make.assistant(owner)
+        row.tool_configs = configured
+        assistants[row.id] = name
+    db.commit()
+    unset = make.assistant(owner)
+    assistants[unset.id] = "tools that were never set"
+    db.execute(
+        text("UPDATE assistants SET tool_configs = NULL WHERE id = :id"),
+        {"id": unset.id},
+    )
+    db.commit()
+
+    page = service.list_summaries(db, owner.id, SummaryFilters())
+
+    assert {assistants[item.id]: item.coding for item in page.items} == {
+        name: name.startswith("the coding tool") for name in assistants.values()
+    }
+    # What is asked of the database is what the page shows: nothing else leaves it.
+    asked = db.execute(summary_query(owner.id, SummaryFilters())).keys()
+    assert set(asked) == set(AssistantSummary.model_fields)
+    assert not {"instructions", "tools", "tool_configs", "meta_data"} & set(asked)
+
+
 @pytest.mark.invariant("INV-AGT-02")
 def test_a_protected_assistant_must_carry_its_owners_derived_id(db, make, service):
     owner = make.user()
@@ -268,6 +310,9 @@ def test_a_user_has_one_protected_assistant_for_the_chat_and_one_for_coding_task
     # Each is made once, whatever is asked for later.
     assert bootstrap(model="model-z", kind="coding").model == "model-y"
     assert bootstrap(model="model-z").id == chat.id
+    # An image that is built by hand can hold the package from before there was a second one.
+    earlier = SimpleNamespace(model="model-z")
+    assert bootstrap_playground_assistant(earlier, auth_key=key).id == chat.id
     with pytest.raises(ValidationError):
         validator.PlaygroundBootstrapRequest(model="model-x", kind="research")
 

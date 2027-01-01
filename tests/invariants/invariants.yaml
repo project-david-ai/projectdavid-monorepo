@@ -567,7 +567,9 @@ invariants:
     rule: >-
       Only the owner reads, changes, shares or deletes an assistant; a soft-deleted assistant
       is gone for every user API. An assistant without an owner is managed by nobody and is in
-      nobody's list: a share lets its users run it and never gives them its ownership.
+      nobody's list: a share lets its users run it and never gives them its ownership. An
+      owner's list of summaries says of each assistant whether it has the coding tool, and
+      reads neither its instructions nor its tools.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner

@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 4437 mutants. The 2066 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 4441 mutants. The 2066 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1079,6 +1079,8 @@ The list has 4437 mutants. The 2066 of the context `coding` stand in [lists of i
 | M-CNV01-01 | INV-CNV-01 | `apps/core/src/api/entities_api/services/threads_service.py` | Every participant of a thread without an owner manages it. | `test_a_thread_without_an_owner_is_managed_by_nobody` |
 | M-AGT01-01 | INV-AGT-01 | `apps/core/src/api/entities_api/services/assistants_service.py` | Every shared user of an assistant without an owner manages it. | `test_an_assistant_without_an_owner_is_managed_by_nobody` |
 | M-AGT01-02 | INV-AGT-01 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | Every shared user of an assistant without an owner attaches MCP servers to it. | `test_an_assistant_without_an_owner_is_managed_by_nobody` |
+| M-AGT01-03 | INV-AGT-01 | `apps/core/src/api/entities_api/services/assistants_service.py` | A summary says of every agent that works on its own that it has the coding tool, and of none that has it. | `test_a_summary_says_who_has_the_coding_tool_and_reads_no_tool` |
+| M-AGT01-04 | INV-AGT-01 | `apps/core/src/api/entities_api/services/assistants_service.py` | A page of summaries reads the instructions and every tool's schema of each assistant on it. | `test_a_summary_says_who_has_the_coding_tool_and_reads_no_tool` |
 | M-AGT06-01 | INV-AGT-06 | `apps/core/src/api/entities_api/services/assistants_service.py` | An explicit null is committed and leaves the assistant unreadable. | `test_no_update_field_set_to_null_leaves_an_assistant_unreadable` |
 | M-AGT06-02 | INV-AGT-06 | `apps/core/src/api/entities_api/services/assistants_service.py` | A row that an earlier update left with a null cannot be read. | `test_a_null_that_an_earlier_update_stored_is_read_with_the_default` |
 | M-CNV10-07 | INV-CNV-10 | `apps/core/src/api/entities_api/services/message_service.py` | A deleted message stays in the history that the next Run sends to a model. | `test_a_deleted_message_leaves_the_history_that_a_model_is_sent`, `test_nothing_is_deleted_while_the_history_cannot_be_dropped` |
@@ -1394,6 +1396,8 @@ The list has 4437 mutants. The 2066 of the context `coding` stand in [lists of i
 | M-RUN23-21 | INV-RUN-23 | `apps/core/src/api/entities_api/services/actions_service.py` | A claim that began before the call ended takes the end back. | `test_the_end_of_a_call_meets_a_second_claim` |
 | M-RUN24-35 | INV-RUN-24 | `apps/core/src/api/entities_api/services/actions_service.py` | What a client answers while its conversation is being deleted stays in the Run. | `test_the_end_of_a_call_by_its_client_meets` |
 | M-LED-74 | INV-LED-09 | `apps/core/src/api/entities_api/services/evidence_retention.py` | The deletion of an account and the purge of its old Runs end each other. | `test_a_deletion_meets_what_goes_on_its_own[expire_evidence]` |
+| M-AGT01-05 | INV-AGT-01 | `apps/core/src/api/entities_api/services/assistants_service.py` | An assistant with a function that only names the coding tool is listed as one that has it. | `test_the_server_finds_the_coding_tool_among_an_assistants_tools` |
+| M-AGT01-06 | INV-AGT-01 | `apps/core/src/api/entities_api/services/assistants_service.py` | One assistant whose tools were never set makes its owner's whole list fail. | `test_the_server_finds_the_coding_tool_among_an_assistants_tools` |
 | M-RUN25-01 | INV-RUN-25 | `apps/core/src/api/entities_api/clients/native_tool_calls.py` | Every model may write every form, so one that speaks of another's markup calls a tool. | `test_what_is_no_call_stays_the_words_that_it_is[another family's form]` |
 | M-RUN25-02 | INV-RUN-25 | `apps/core/src/api/entities_api/clients/native_tool_calls.py` | A model that only thinks of a call has made it. | `test_a_thought_about_a_form_is_no_call_where_its_makers_read_none_there[Gemma]` |
 | M-RUN25-03 | INV-RUN-25 | `apps/core/src/api/entities_api/clients/native_tool_calls.py` | A call that a model makes before its thoughts have ended is a thought, and nothing is done. | `test_a_call_among_the_thoughts_is_made_and_the_thoughts_go_on[Kimi K2]` |

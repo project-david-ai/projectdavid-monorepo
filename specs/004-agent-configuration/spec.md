@@ -55,7 +55,9 @@ them; a stranger who could change them would steer the owner's runs.
    Playground one; **When** A calls `GET /v1/assistants/summaries`, **Then** it returns a page
    (`limit` 1 to 100, 50 by default, newest first, with a cursor and filters for the id, a name
    prefix read literally, the model and the mode) without the ephemeral research and
-   coding-explorer assistants, and with A's Playground assistant only for A's protected key.
+   coding-explorer assistants, and with A's Playground assistant only for A's protected key. Each
+   summary says whether the assistant has the coding tool (`coding`), and holds neither its
+   instructions nor its tools (INV-AGT-01).
 5. **Given** an assistant without an owner, **Then** nobody may read, change, share or delete it
    through the management API and it is in nobody's list; the users it is shared with may still
    use it in runs (INV-AGT-01). An erasure deletes the assistants of the erased account, shared or
@@ -216,6 +218,9 @@ covers 4 and 5, and no invariant test covers this story).
 - **FR-010** (nobody inherits an assistant, from dev at e0e16e4): An assistant whose owner was
   erased MUST NOT be read, changed, shared or deleted through the management API by anyone.
   Invariant: INV-AGT-01.
+- **FR-011** (summaries): The list of summaries MUST say of each assistant whether it has the
+  coding tool, and MUST NOT read an assistant's instructions or tools for it. Invariant:
+  INV-AGT-01.
 
 ### Key Entities *(include if feature involves data)*
 

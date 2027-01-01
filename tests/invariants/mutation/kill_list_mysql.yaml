@@ -465,3 +465,22 @@ mutants:
         replace: ""
     tests: ["test_mysql_meetings.py::test_a_deletion_meets_what_goes_on_its_own[expire_evidence]"]
     rationale: "The deletion of an account and the purge of its old Runs end each other."
+
+  # ---------------------------------------------------------------- INV-AGT-01: what a summary says
+  - id: M-AGT01-05
+    invariant: INV-AGT-01
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "    return f\"\"\"COALESCE(JSON_CONTAINS({tools}, '{{\"type\": \"coding\"}}'), 0)\"\"\"\n"
+        replace: "    return f\"\"\"COALESCE(JSON_SEARCH({tools}, 'one', 'coding') IS NOT NULL, 0)\"\"\"\n"
+    tests: [test_mysql_assistants.py::test_the_server_finds_the_coding_tool_among_an_assistants_tools]
+    rationale: "An assistant with a function that only names the coding tool is listed as one that has it."
+
+  - id: M-AGT01-06
+    invariant: INV-AGT-01
+    file: apps/core/src/api/entities_api/services/assistants_service.py
+    edits:
+      - find: "    return f\"\"\"COALESCE(JSON_CONTAINS({tools}, '{{\"type\": \"coding\"}}'), 0)\"\"\"\n"
+        replace: "    return f\"\"\"JSON_CONTAINS({tools}, '{{\"type\": \"coding\"}}')\"\"\"\n"
+    tests: [test_mysql_assistants.py::test_the_server_finds_the_coding_tool_among_an_assistants_tools]
+    rationale: "One assistant whose tools were never set makes its owner's whole list fail."
