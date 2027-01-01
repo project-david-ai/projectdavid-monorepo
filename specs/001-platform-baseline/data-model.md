@@ -56,10 +56,10 @@ INV-INF-16 on 2026-12-20 (016: T076). Prompt caching added a rule to each of thr
 2026-12-23 (016: T114): INV-RUN-08 to runs, INV-CNV-10 to conversation and INV-INF-18 to accounting.
 The form in which a model is asked for its calls added INV-RUN-09 to runs the same day (005: T058), and how
 a model's reply ended INV-COD-39 to this context and INV-RUN-10 to runs (016: T116, 005: T059). What Core's
-log may hold of a run added INV-RUN-11 (005: T062). Its phases of 2026-12-21 to 2026-12-31 added
-INV-COD-32 to INV-COD-60: the tools of 2026-12-23, the bounds of what one Run may cost, billed sandbox
-time (INV-COD-56 to INV-COD-58), access that is taken away (INV-COD-59) and what a host learns of a
-download (INV-COD-60).
+log may hold of a run added INV-RUN-11 (005: T062). Its phases of 2026-12-21 to 2027-01-01 added
+INV-COD-32 to INV-COD-61: the tools of 2026-12-23, the bounds of what one Run may cost, billed sandbox
+time (INV-COD-56 to INV-COD-58), access that is taken away (INV-COD-59), what a host learns of a
+download (INV-COD-60) and the lists that a workspace's repository is chosen from (INV-COD-61).
 
 The outbound gateway's context (`gateway`, [017](../017-outbound-gateway/spec.md)) entered the
 catalogue and this map on 2026-12-20 (017: T016): INV-GWY-01 to INV-GWY-06, with INV-ARC-04 of
@@ -413,7 +413,8 @@ of a Run's change and the stop of a Run that goes in circles (INV-COD-32 to INV-
 - **CommandLineClient**, **PublishedPackage** and **EventStream** (SDK): the settings of the
   `projectdavid-code` client are its user's (INV-SDK-01), each library names a floor for every shared
   package that holds what it imports (INV-SDK-02), a model's words stay words (INV-SDK-03), the log
-  is the program's that uses the SDK (INV-SDK-05), and nothing of the server is installed with it (INV-SDK-06).
+  is the program's that uses the SDK (INV-SDK-05), nothing of the server is installed with it (INV-SDK-06),
+  and the client keeps one Assistant for each declaration and says which are its own (INV-SDK-07).
 
 ### Workload identity and memory
 

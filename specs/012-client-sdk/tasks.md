@@ -181,3 +181,22 @@ These repairs were read in the same way before their release, and the next two t
   The function and both requirements left the shared package. CI follows the packages' own requirements, so a change of the
   tables starts no checks and no release of the clients any more (`tools/ci/packages.json`). 4 new test functions in
   `tests/invariants/test_package_floors.py`; 7 required mutants (M-SDK06-01 to -07) [done 2026-12-31]
+
+## Phase 18: whose an Assistant is (2027-01-01)
+
+- [X] T046 LOW [US2] Keep one Assistant for each declaration in the user's account, and say which are the command's, per
+  FR-008 (GAP-272; INV-SDK-07, a new invariant): a machine that remembered nothing made another Assistant with the same name
+  and the same tool. `cli/code.py` looks for the command's own in the account before it makes one, tells them by a mark in
+  their metadata, and calls them `Weaver-SDK (<declaration>)`, the name that the maintainer chose; those of earlier versions
+  get both, and a name that their owner chose stays. A declaration that names the default environment (`standard`)
+  is the same one now: the command compared it with another name. 6 new test functions (10 cases) in
+  `tests/invariants/test_sdk.py` and 11 in the package's `test_code_cli.py`; 21 required mutants (M-SDK07-01 to -21) [done
+  2027-01-01]
+
+## Phase 19: an SDK beside an older shared package (2027-01-01)
+
+- [X] T047 LOW [US6] Ask for the Playground's chat assistant where only the SDK was updated. Since there are two such
+  assistants (004: T014) the SDK named the kind to the schema of `projectdavid_common`, and one of an earlier release,
+  which the SDK's requirement allows, refuses a field that it does not know, so that the call failed before it was sent.
+  The kind is named now only where it is not the chat's, to the schema as to Core, and only the coding assistant needs
+  the newer package. [done 2027-01-01: `clients/assistants_client.py`; the package's own `test_core_contracts.py`]

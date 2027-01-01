@@ -124,7 +124,9 @@ and INV-LED-06 restated, GAP-260 to GAP-264 registered and closed; and what come
 INV-SDK-06 new, GAP-265 registered and closed; amendment 8.6.0; and open work finished in one change: INV-COD-60 and
 INV-ARC-16 new, INV-COD-16 restated, GAP-266 and GAP-267 registered and closed; amendment 8.7.0; a call in the form of its
 model's family: INV-RUN-25 new, INV-RUN-22 and INV-COD-39 restated, GAP-268 registered and closed; DeepSeek's own API:
-INV-RUN-26 new, PI-13, INV-RUN-17 and INV-INF-22 restated, GAP-269 registered and closed) |
+INV-RUN-26 new, PI-13, INV-RUN-17 and INV-INF-22 restated, GAP-269 registered and closed; lists of repositories and
+branches: INV-COD-61 new, INV-COD-23 restated, no gap registered; whose an Assistant is: INV-SDK-07 new, GAP-272
+registered and closed) |
 **Constitution**: v8.7.0 |
 **Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (336 invariants, 239 gaps: 3 open, 236 closed)
 
@@ -187,7 +189,7 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
-  completed on its model's word). The others were closed (GAP-268 and GAP-269 on 2027-01-01, GAP-260 to GAP-267 and GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
+  completed on its model's word). The others were closed (GAP-268, GAP-269 and GAP-272 on 2027-01-01, GAP-260 to GAP-267 and GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
   2026-12-29, GAP-241 and GAP-242 on 2026-12-28, those of GAP-150 to GAP-240 on 2026-12-26 and 27, GAP-126 on 2026-12-24, GAP-80 to GAP-94,
   GAP-98 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to GAP-123, GAP-125 and GAP-127 on
   2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and GAP-75 to GAP-79 on 2026-12-22, GAP-68 to
@@ -503,6 +505,8 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   package, and older ones of ours than its release (GAP-267, medium, platform), a tool call that a model wrote in the
   form of its own family was shown to its reader or lost (GAP-268, medium, run execution context), and the call of a
   cancelled Run went on until its model's server said its next word (GAP-269, low, run execution context).
+- **1 found when a user asked why two of their agents had the same name, closed** (2027-01-01): a machine that remembered
+  nothing made another Assistant of the command's (GAP-272, low, client SDK context).
 
 All 239 gaps are registered: 236 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
 expected failures, and GAP-97 is open and accepted, described in `gaps.yaml`. GAP-21 to GAP-24, all of the sandbox context,
@@ -675,6 +679,7 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-269 | low | closed 2027-01-01 | X | INV-RUN-26 | The call of a cancelled Run went on until its model's server said its next word |
 | GAP-270 | high | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that failed during a call cancelled the whole Run |
 | GAP-271 | medium | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that never answered the goodbye held up whoever left it |
+| GAP-272 | low | closed 2027-01-01 | III | INV-SDK-07 | A machine that remembered nothing made another Assistant of the command's, with the same name |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
 | GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
@@ -4837,6 +4842,19 @@ that read the Run's stream waited for its end.
   bill (INV-INF-14), and nobody waits for it.
 - **Proof**: `test_deepseek_provider.py`, where a stand-in for a provider stays silent while the Run is cancelled.
 - **Guard**: M-RUN26-38 to M-RUN26-42.
+
+### GAP-272: a machine that remembered nothing made another Assistant of the command's, with the same name (low, closed)
+
+`projectdavid-code` kept the id of its Assistant in a file on one machine and looked nowhere else. On another machine, or once
+that file was gone, it made another one with the same name, the same tool and the same instructions. Its user found several
+alike in their account, and nothing said which of them were the command's, so an application that offers a user their own
+agents offered these as well.
+
+- **Fix**: the command looks for its own among its user's Assistants before it makes one
+  (`packages/sdk/src/projectdavid/cli/code.py::CodingAgent`). It tells them by a mark in their metadata, and those that an
+  earlier version made by its own instructions and their only tool.
+- **Proof**: `test_sdk.py`, where the command's code starts on several machines of one user against Core's own routes.
+- **Guard**: M-SDK07-01 to M-SDK07-21.
 
 ## Other observations (not invariant violations)
 

@@ -496,6 +496,9 @@ UNWALKED_ROUTES = {
     "/v1/coding/network-credentials/{host}": (
         "a network credential, found by its owner and host (no identifier to guess): INV-COD-29"
     ),
+    "/v1/git/repositories/{owner}/{name}/branches": (
+        "a repository by its name on the git host, where its account decides: INV-COD-61"
+    ),
 }
 
 # Routes whose body or query the walk cannot invent from the published schema.

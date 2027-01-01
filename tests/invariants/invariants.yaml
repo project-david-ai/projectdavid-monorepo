@@ -2981,6 +2981,25 @@ invariants:
       - apps/core/src/api/entities_api/utilities/check_admin_status.py::_is_admin
       - apps/core/src/api/entities_api/routers/tools_router.py::verify_admin_privileges
       - apps/core/src/api/training/utilities/check_admin_status.py::_is_admin
+  - id: INV-SDK-07
+    kind: aggregate
+    context: sdk
+    aggregate: CommandLineClient
+    rule: >-
+      The command-line client keeps one Assistant in its user's account for each coding declaration that
+      it works with. It tells its own from the user's others by a mark in their metadata, `created_by`,
+      and never by a name, which the user may change; one that an earlier version made without the mark is
+      told by the command's own instructions and its only tool, and gets the mark and today's name, except
+      where the user gave it a name. A machine that remembers none looks for it in the account before it
+      makes one and takes the newest of several; sessions that begin at once in one process share one.
+      Every other Assistant of the user is neither used nor changed. An Assistant that cannot be marked
+      serves as it is, and a list that this version cannot read stops nothing.
+    status: enforced
+    code:
+      - packages/sdk/src/projectdavid/cli/code.py::CodingAgent
+      - packages/sdk/src/projectdavid/cli/code.py::_by_command
+      - packages/sdk/src/projectdavid/cli/code.py::_declares
+      - packages/sdk/src/projectdavid/cli/code.py::Declaration
   # ------------------------------------------------------------------ sandbox
   - id: INV-SBX-01
     kind: aggregate
@@ -4716,9 +4735,12 @@ invariants:
       logged, is replaced after a new check once it is `CODING_GIT_TOKEN_REFRESH_SECONDS` old (kept
       until it expires while the host cannot be reached), and is revoked when its session closes,
       its link is replaced or deleted, its owner enters erasure (INV-COD-59) or the switch is
-      turned off. The operator's git host is reached at its own addresses only (INV-COD-26), with
-      no redirect out of its REST API and no proxy setting; the app's private key and client
-      secret are read only by Core's API, from files.
+      turned off. The lists of INV-COD-61 are asked for with tokens of their own, which the same
+      request mints and revokes and which never leave Core: one narrowed to the repository whose
+      branches are read and, alone of all tokens, one of a whole installation, which reads its
+      repositories' metadata and nothing else. The operator's git host is reached at its own
+      addresses only (INV-COD-26), with no redirect out of its REST API and no proxy setting; the
+      app's private key and client secret are read only by Core's API, from files.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/github_app.py::GitHubApp
@@ -6071,6 +6093,34 @@ invariants:
       - apps/core/src/api/entities_api/egress/go_modules.py::within
       - apps/core/src/api/entities_api/egress/proxy.py::Session
       - apps/core/src/api/entities_api/egress/proxy.py::_exchange
+  - id: INV-COD-61
+    kind: aggregate
+    context: coding
+    aggregate: GitAccountLink
+    rule: >-
+      An owner is shown as choices for a workspace only repositories on which the operator's app is
+      installed and that their linked account can use, as the host says at that moment: of the linked
+      account's own installation, which the host's answer names by the account's id, every one; of another
+      account's, one that the linked account can write to, or a private one that it can read. An account
+      of which nothing may be shown reads like one without the app, and like one that does not exist. The
+      branches of a repository are shown where a workspace could be made from it. The host is asked with a
+      token of that one installation which reads metadata and nothing else, and for branches with one
+      narrowed to that repository and to reading its contents; each is revoked before the answer. A list
+      is bounded in its pages, its checks and its time and says when it is not whole. An owner's lists are
+      counted before the host is asked, and one that cannot be counted is not made. Nothing of a list is
+      stored, and none of its names is logged.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/coding_repositories.py::repositories
+      - apps/core/src/api/entities_api/services/coding_repositories.py::branches
+      - apps/core/src/api/entities_api/services/coding_repositories.py::_Survey
+      - apps/core/src/api/entities_api/services/github_app.py::account_installation
+      - apps/core/src/api/entities_api/services/github_app.py::surveying
+      - apps/core/src/api/entities_api/services/github_app.py::installation_repositories
+      - apps/core/src/api/entities_api/services/github_app.py::branches
+      - apps/core/src/api/entities_api/routers/git_repositories_router.py::list_repositories
+      - apps/core/src/api/entities_api/routers/git_repositories_router.py::list_branches
+      - apps/core/src/api/entities_api/routers/git_repositories_router.py::_counted
   - id: INV-GWY-01
     kind: aggregate
     context: gateway

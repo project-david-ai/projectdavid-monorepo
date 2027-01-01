@@ -763,3 +763,46 @@ requests to it itself, wherever a host is listed.
   `egress/proxy.py`; 9 test functions in `tests/invariants/test_coding_egress.py`, 75 of whose cases fail on the code
   before it; the required mutants M-COD60-01 to -27, and M-COD16-09 and M-COD16-48 follow the code (M-COD16-50 and
   M-COD16-51 left with the version number) (GAP-266; INV-COD-16 restated). [done 2026-12-31]
+
+## Phase 43: a workspace's repository and branch from lists (2027-01-01)
+
+The maintainer had linked an account and installed the app on one repository, and was asked to type that repository's name
+and a branch.
+
+- [X] T256 [US12] List the repositories that an owner can make a workspace from, and the branches of one of them (FR-121,
+  INV-COD-61; research D155, E134; contracts/git-push.md, section 12): `services/coding_repositories.py` and
+  `routers/git_repositories_router.py` (new), and what they ask of GitHub in `services/github_app.py`: the installation of
+  an account, a token that reads one installation's metadata and is revoked with the request, its repositories, the
+  organisations that an account shows, a repository's branches. Another account's repositories are listed only as far as
+  the linked account can work with them; each list is bounded and says when it is not whole; an owner asks for at most 30
+  in a minute. The SDK gains `git.list_repositories` and `git.list_branches`. 16 test functions in
+  `tests/invariants/test_coding_repositories.py` and 3 in the SDK's `test_git_client.py`; the required mutants M-COD61-01 to
+  -39 (INV-COD-23 restated). [done 2027-01-01]
+
+## Phase 44: what another model read in phases 42 and 43 (2027-01-01)
+
+Before the change was proposed, readers on another model held its specs against its code. What they found in these two
+phases, each reproduced first:
+
+- [X] T257 [US8] `go` gets its modules with the checksum database on: it asks the mirror for the database first, whose refusal
+  ended every download, and is told by the 404 of its protocol to ask the database itself. A host that publishes records
+  gets no query either, once the rules have read it, and its answers do not say that it gives ranges (FR-120, INV-COD-60;
+  research D154, E133; contracts/egress-and-abuse.md, sections 3 and 7). `egress/go_modules.py`, `egress/rules.py` and
+  `egress/proxy.py`; 2 test functions, and the real `go` now holds a module against signed sums; the required mutants
+  M-COD60-28 to -32, M-COD16-57 and M-COD16-58. [done 2027-01-01]
+- [X] T258 [US12] The organisations of an account are looked at also where the app is on one of them alone; lists leave half of
+  the host's hour to clones, pushes and pull requests; an answer that refuses because too much was asked is a host that does
+  not answer, and not one about a right; and an account of which nothing is shown isn't told from one without the app by
+  `complete` (FR-121, INV-COD-61, INV-COD-23 restated; research D156, E135; contracts/git-push.md, section 12).
+  `services/github_app.py` and `services/coding_repositories.py`; 4 test functions, and a case in `test_coding_git.py`; the
+  required mutants M-COD61-40 to -60. [done 2027-01-01]
+
+## Phase 45: what the readers found in those repairs (2027-01-01)
+
+- [X] T259 [US12] The hour of whoever links an account, and that of a token which a session hands back, no longer stop
+  everybody's lists: only the host's answers to the app and to an installation's tokens count. Organisations that are asked
+  for without a token are kept for ten minutes, since the host takes 60 of such requests in an hour. An account that is
+  asked for by name, and a repository whose branches are, tell nothing either by a failure or by a list that isn't whole.
+  One repository whose check fails no longer takes the others with it (FR-121, INV-COD-61 restated, contracts/git-push.md,
+  section 12). `services/github_app.py` and `services/coding_repositories.py`; 3 test functions; the required mutants
+  M-COD61-61 to -70. [done 2027-01-01]

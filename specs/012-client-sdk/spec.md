@@ -22,6 +22,9 @@ functions give a call one answer (User Story 4, FR-005). The SDK leaves the log 
 
 **Updated**: 2026-12-31: whoever installs the SDK installs no part of the server (User Story 6, FR-007).
 
+**Updated**: 2027-01-01: the command-line client keeps one Assistant for each declaration in its user's account and says
+which are its own (User Story 2, FR-008).
+
 The `projectdavid` SDK is the main client of the platform. It conforms to the run status language
 that Run execution ([005](../005-run-execution/spec.md)) publishes; its `HttpRunMonitor` polls a
 run and calls back when the status changes, when a tool call is required and when the run ends.
@@ -29,7 +32,8 @@ Its rule is the process invariant `PI-11` in [contracts/invariants.md](contracts
 proved by `tests/invariants/test_sdk.py`. The code did not keep the rule until GAP-09 was closed
 on 2026-12-12. The package also ships the coding agent's command-line client
 ([016](../016-coding-agent/contracts/clients-and-self-hosting.md), section 5), whose settings are
-its user's alone (INV-SDK-01, proved by `test_coding_cli.py`, since 2026-12-23).
+its user's alone (INV-SDK-01, proved by `test_coding_cli.py`, since 2026-12-23), and which finds its own
+Assistants again (INV-SDK-07, since 2027-01-01).
 A developer can also read a run's stream as typed events (`stream_events`, `follow_events`); what
 a model writes in its reply is never one of the other events (INV-SDK-03). The package's helpers run
 the application's function for a call and hand its result in, once (INV-SDK-04). What the package logs goes
@@ -79,6 +83,9 @@ people.
    to that address with that key and opens no `.env` file (INV-SDK-01).
 2. **Given** the same checkout and no key, or no model, in the environment, **When** the command
    starts, **Then** it says which setting is missing and sends nothing (INV-SDK-01).
+3. **Given** a developer who used the command on one machine, **When** they start it on another, or after its file of
+   what it remembers is gone, **Then** it works with the Assistant that it made before, and their account holds no second
+   one of the same name; every Assistant that they made themselves is as it was (INV-SDK-07).
 
 ### User Story 3 - My application acts only on the platform's events (Priority: P1)
 
@@ -253,6 +260,12 @@ database toolkit, its driver and two packages that hash passwords (GAP-265). Non
   its database's toolkit and driver, its hashing of passwords or its storage. Every module of both MUST load without
   them. A question that only the server can answer, as whether the owner of a key is an administrator, MUST be asked by
   the server's own code. Invariant: INV-SDK-06 (enforced; GAP-265 closed on 2026-12-31, [tasks.md](tasks.md) T045).
+- **FR-008** (the command's own Assistants): The command-line client MUST work with one Assistant of its user's account for
+  each coding declaration, and MUST mark it in its metadata as its own. Before it makes one it MUST look for its own among
+  the user's Assistants: by the mark, or, for one that an earlier version made, by its fixed instructions and its only tool,
+  never by a name. It MUST take the newest of several that are alike. It MUST NOT use or change any other Assistant, nor a
+  name that the user gave to one of its own. What it cannot bring up to date or cannot read MUST NOT stop it. Invariant:
+  INV-SDK-07 (enforced; GAP-272 closed on 2027-01-01, [tasks.md](tasks.md) T046).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -260,8 +273,8 @@ database toolkit, its driver and two packages that hash passwords (GAP-265). Non
   action required, completion and error.
 - **EventStream** (`SynchronousInferenceStream`): a run's stream as typed events.
 - **RunsClient**: a run's routes, and the helpers that run an application's function for a call.
-- **CommandLineClient** (`projectdavid-code`): its options, its environment and its own record of
-  the model, the Assistants and the threads per deployment.
+- **CommandLineClient** (`projectdavid-code`): its options, its environment, its own record of
+  the model, the Assistants and the threads per deployment, and the Assistants that it made in its user's account.
 
 Full model: [data-model.md](data-model.md).
 
@@ -296,6 +309,9 @@ Full model: [data-model.md](data-model.md).
 - **SC-008**: An installation of the SDK holds 26 packages (31 before) and takes 16 MB of disk (38 MB before), measured in
   empty environments on 2026-12-31. INV-SDK-06 is proved by 4 test functions (5 cases); 7 required mutants (M-SDK06-01 to
   -07) are killed. GAP-265 (low) is closed (2026-12-31).
+- **SC-009**: INV-SDK-07 is proved by 6 test functions (10 cases), five of which start the command's own code on several
+  machines of one user against Core's own routes; 21 required mutants (M-SDK07-01 to -21) are killed, and 11 more test
+  functions of the package drive the whole command. GAP-272 (low) is closed (2027-01-01).
 
 ## Assumptions
 

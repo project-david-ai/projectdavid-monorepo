@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 4357 mutants. The 2027 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 4417 mutants. The 2066 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -2079,6 +2079,27 @@ The list has 4357 mutants. The 2027 of the context `coding` stand in [lists of i
 | M-SBX20-11 | INV-SBX-20 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | The kernel ends small runs of others before the one that filled the memory. | `test_the_run_that_holds_the_most_of_its_limit_goes_first` |
 | M-SBX20-12 | INV-SBX-20 | `apps/core/src/api/sandbox/services/isolation/watchdog.py` | The kernel starts with processes whose end frees nothing, and takes one run after another. | `test_the_run_that_holds_the_most_of_its_limit_goes_first` |
 | M-SBX20-13 | INV-SBX-20 | `apps/core/docker/sandbox/supervisord.conf` | After four quick ends in a row the service stays down, in a container that Docker sees running. | `test_the_service_is_started_again_however_often_it_ends` |
+| M-SDK07-01 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | A machine that remembers nothing makes another Assistant with the same name and tool. | `test_every_machine_of_a_user_works_with_the_same_assistant` |
+| M-SDK07-02 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | The command's Assistants are told by their name again, which their owner may change. | `test_every_machine_of_a_user_works_with_the_same_assistant` |
+| M-SDK07-03 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | A new Assistant has the program's name and not the agent's. | `test_every_machine_of_a_user_works_with_the_same_assistant` |
+| M-SDK07-04 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | An Assistant that another program made is taken for the command's own. | `test_the_users_other_assistants_are_neither_used_nor_changed` |
+| M-SDK07-05 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | A coding agent with its owner's own instructions works as the command's and is marked. | `test_the_users_other_assistants_are_neither_used_nor_changed` |
+| M-SDK07-06 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | An Assistant to which its owner gave tools of their own serves the command's Runs. | `test_the_users_other_assistants_are_neither_used_nor_changed` |
+| M-SDK07-07 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | An upgrade of the SDK leaves the Assistant of the earlier version behind and makes a twin. | `test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark` |
+| M-SDK07-08 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | A plan is asked for and the Assistant that changes files serves. | `test_every_machine_of_a_user_works_with_the_same_assistant` |
+| M-SDK07-09 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | Of two alike the oldest serves, which is not the one that the last machine worked with. | `test_of_two_alike_the_newest_serves_and_the_other_stays` |
+| M-SDK07-10 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | Which of two alike serves follows from their random ids. | `test_of_two_alike_the_newest_serves_and_the_other_stays` |
+| M-SDK07-11 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | The mark takes the place of what the owner keeps in the Assistant's metadata. | `test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark` |
+| M-SDK07-12 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | An Assistant of an earlier version never gets the mark. | `test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark` |
+| M-SDK07-13 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | The name that the owner gave to an Assistant is overwritten at the next start. | `test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark` |
+| M-SDK07-14 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | The Assistants that are there keep the program's name. | `test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark` |
+| M-SDK07-15 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | The Assistant that a machine remembers is never marked, so the next machine has to guess. | `test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark` |
+| M-SDK07-16 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | An Assistant that could not be marked stops the command, though it would have served. | `test_what_cannot_be_read_or_marked_does_not_stop_the_command` |
+| M-SDK07-17 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | One Assistant with a value from a newer platform stops every start of the command. | `test_what_cannot_be_read_or_marked_does_not_stop_the_command` |
+| M-SDK07-18 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | Nothing is remembered: every start asks for the whole list, and a list that fails makes a twin each time. | `test_what_cannot_be_read_or_marked_does_not_stop_the_command` |
+| M-SDK07-19 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | Two sessions that begin at the same moment make an Assistant each. | `test_two_sessions_that_begin_at_once_share_one_assistant` |
+| M-SDK07-20 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | An Assistant that its owner deleted stops the command for good. | `test_every_machine_of_a_user_works_with_the_same_assistant` |
+| M-SDK07-21 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | A declaration that names the default tool set counts as another one. | `test_of_two_alike_the_newest_serves_and_the_other_stays` |
 | M-SDK05-01 | INV-SDK-05 | `packages/common/src/projectdavid_common/utilities/logging_service.py` | Older releases of the SDK write every line to the program's standard error again. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |
 | M-SDK05-02 | INV-SDK-05 | `packages/common/src/projectdavid_common/utilities/logging_service.py` | Older releases of the SDK write their DEBUG lines wherever the program's log goes. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |
 | M-SDK05-03 | INV-SDK-05 | `packages/common/src/projectdavid_common/utilities/logging_service.py` | An error with a percent sign in its text is replaced by a TypeError. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |

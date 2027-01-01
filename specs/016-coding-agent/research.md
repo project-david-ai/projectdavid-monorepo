@@ -3603,7 +3603,34 @@ In the commands, set `C=apps/core/src/api/entities_api` and `S=apps/core/src/api
   not know). The price: a download from PyPI that was cut off begins again; a client that is not on the list is not
   known to the host by its name; a module that Go's mirror does not hold comes from its own host or not at all. What
   stays is R8: which public files a session asks for, and when. Rules: INV-COD-60 is new, INV-COD-16 restated
-  (GAP-266).
+  (GAP-266). A second reading (2027-01-01) added two things. A host with records gets no query: whether its records
+  hold one is not said anywhere (E133), and none of its files needs one. And `go` asks the mirror for the checksum
+  database before it asks the database itself; only "not found" sends it there (E133), so the proxy gives that answer
+  and passes nothing on.
+- **D155 The lists are the host's answer of the moment, for what the owner could type anyway (T256, 2027-01-01, E134).**
+  A client had to ask its user for `<owner>/<name>` and a branch, though the user had installed the app on exactly one
+  repository. Core knows the link and holds the app's key, so it asks the host and hands the answer on. What may be shown
+  follows from who asks: the operator's app sees every repository of every account that installed it, and its token says
+  nothing of the person. Of the linked account's own installation everything is that account's, so it is listed once the
+  host names the account by its id. Of an organisation's or another person's installation each repository is asked about
+  for the linked account, and one that anybody can read is left out, because that the app is installed on it is that
+  account's affair. An account of which nothing is left reads like one without the app. The organisations are those that
+  the account shows in public; a membership that it hides needs the name once, which the route takes (`account`). The
+  choice itself is checked again when the workspace is made (INV-COD-22), so a list that is a minute old opens nothing.
+  Alternatives: to ask with a token of the user (Core deletes it as soon as the account is read, INV-COD-22, and keeping
+  one would be the widest credential of all); to take the repositories from the installation's events (a webhook and a
+  table that names private repositories, which would have to follow every change of a right); to keep a list for some
+  minutes (names of private repositories in Redis, for a call that is made once for a task). The price: a token that is
+  not narrowed to one repository, the only one; it reads metadata alone, and the same request revokes it. An
+  organisation with many repositories costs a request for each of the 100 that were pushed to last. Rules: INV-COD-61 is
+  new, INV-COD-23 restated.
+- **D156 Lists use half of the host's hour (T258, 2027-01-01, E135).** The host counts what is asked with an installation's
+  tokens for that installation, and whoever knows an account's name can ask for its list: the account's own clones, pushes
+  and pull requests spend the same hour. So a list asks no more once half of it is gone, read from the host's own answers.
+  Alternatives: a count of Core's own for each installation (it would have to guess the host's limit, which differs by
+  plan, and would not see what else is asked); fewer checks for a list (an organisation's list would then miss most of it);
+  no list of another account at all (the case that most people with a company need). The price: each process learns of the
+  half by itself, so several of them can pass it by a list each; and while it is gone, a name has to be typed.
 
 ## 5. Relation to each bounded context
 
@@ -4152,5 +4179,31 @@ tasks. What they mean here:
   - *Go's mirror* has an address for what it holds, `/cached-only` ([proxy.golang.org](https://proxy.golang.org/)): an
     unknown module gets a 404 there. It sends the zip of a large module on to `storage.googleapis.com`. The checksum
     database has no such address, and looks an unknown module up at the module's own host. `go` asks it only for a
-    module that it has just been given ([module reference](https://go.dev/ref/mod#checksum-database)).
+    module that it has just been given ([module reference](https://go.dev/ref/mod#checksum-database)). The mirror passes
+    the database on as well, under `/sumdb/sum.golang.org/`. `go` asks for `…/supported` there first and turns to the
+    database itself after a 404 or a 410; any other answer ends the download (1.27.5 tried).
   - *`go` names itself* `GoCommand/1` or `Go-http-client/1.1`, by its version (1.27.5 tried).
+  - *A query.* Neither the guide nor the published code of PyPI's records says whether the query of an address is in the
+    logs that they are made from. The address of a package's page or of a file has none.
+
+## 14. What GitHub answers a list (read on 2027-01-01)
+
+- **E134** From GitHub's published description of its REST API (`@octokit/openapi-types` 30.0.0); not asked of a real app.
+  - *Where the app is installed.* `GET /users/{login}/installation` and `GET /orgs/{login}/installation` answer the app's
+    own token with the installation, its account (with its id) and when it was suspended, or 404.
+  - *A token for a list.* A token that is minted without repositories reaches all those of its installation;
+    `permissions` narrows what it may do there. `GET /installation/repositories` takes no other kind of token and answers
+    in pages of at most 100 with `total_count`. One repository is described in some 6 KB, so Core asks for 50 at a time.
+  - *The person.* `GET /repos/{owner}/{name}/collaborators/{login}/permission` says `admin`, `write`, `read` or `none`
+    for one account, whose id it names. `GET /users/{login}/orgs` names the memberships that the account shows in public.
+  - *Branches.* `GET /repos/{owner}/{name}/branches` needs the right to read the contents, and gives names without an
+    order that could be relied on, in pages of at most 100.
+- **E135** What GitHub takes in an hour, from its documentation (`docs.github.com`, "Rate limits for the REST API" and "Rate
+  limits for GitHub Apps", read through a search on 2027-01-01); not tried on a real app.
+  - *The tokens of one installation* share 5,000 requests an hour, more with the number of its people and repositories, up to
+    12,500, and 15,000 on GitHub Enterprise Cloud. Every answer says the limit, what is left of it and when it is counted
+    anew (`x-ratelimit-limit`, `-remaining`, `-reset`).
+  - *Too much* is answered with 403 or 429: with `x-ratelimit-remaining: 0` at the end of the hour's number, and for too much
+    at once with `retry-after` or with the words alone. A 403 is also the answer about a right.
+  - *`GET /users/{login}/orgs`* needs no token and names public memberships alone. Without a token GitHub takes 60 requests
+    an hour from one address.

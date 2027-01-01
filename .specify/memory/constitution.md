@@ -9,15 +9,17 @@ Sync Impact Report (8.7.0)
   beside it).
 - Section modified: Development workflow and repository boundaries (an image contains this repository's packages at the
   versions of the release that it belongs to, and gets its version only once it was started).
-- Invariants: INV-COD-60, INV-ARC-16, INV-RUN-25 and INV-RUN-26 are new; INV-COD-16, INV-RUN-22, INV-COD-39, PI-13,
-  INV-RUN-17 and INV-INF-22 are restated. That a call in the form of its model's own family is one (GAP-268) follows from
-  principle XI as it stands, and what a Run on DeepSeek's own API owes its caller (GAP-269) from principles II, V and X.
+- Invariants: INV-COD-60, INV-COD-61, INV-ARC-16, INV-RUN-25, INV-RUN-26 and INV-SDK-07 are new; INV-COD-16, INV-COD-23,
+  INV-RUN-22, INV-COD-39, PI-13, INV-RUN-17 and INV-INF-22 are restated. That a call in the form of its model's own family
+  is one (GAP-268) follows from principle XI as it stands, what a Run on DeepSeek's own API owes its caller (GAP-269) from
+  principles II, V and X, what an owner is shown of other accounts' repositories from I and V, and that a client changes
+  only the Assistants that it made (GAP-272) from III.
 - Sections unchanged: the other principles; Domain model and invariant catalogue; Governance.
 - Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
   this file).
 - Dependent documents: the spec, plan, data model, research, contracts and tasks of 016, the spec, plan, data model and
-  tasks of 005, the spec, data model and a contract of 007, a line each in 014, the spec, plan, data model, tasks and gap
-  report of 001, and `ARCHITECTURE.md`, `RELEASING.md` and `MIGRATION.md`.
+  tasks of 005 and of 012, the spec, data model and a contract of 007, a line each in 014, the spec, plan, data model, tasks
+  and gap report of 001, and `ARCHITECTURE.md`, `RELEASING.md` and `MIGRATION.md`.
 -->
 
 <!--
@@ -892,7 +894,7 @@ Invariants: INV-IAM-02, INV-IAM-07, INV-IAM-08, INV-IAM-14, INV-IAM-15, INV-CNV-
 INV-CNV-09, INV-CNV-14, INV-AGT-01, INV-RUN-02, INV-RUN-06, INV-INF-02, INV-INF-05, INV-INF-06,
 INV-INF-08, INV-INF-13, INV-INF-18, INV-INF-20, INV-INF-21, INV-KNW-01 to 05, INV-KNW-15, INV-TOL-03,
 INV-TRN-01, INV-TRN-03, INV-TRN-04, INV-TRN-09, INV-AUT-04, INV-AUT-06, INV-AUT-15 to 17, INV-COD-04,
-INV-COD-18, INV-COD-22, INV-COD-31, INV-COD-32, INV-MEM-01, INV-MEM-02, INV-MEM-04, PI-07, PI-20.
+INV-COD-18, INV-COD-22, INV-COD-31, INV-COD-32, INV-COD-61, INV-MEM-01, INV-MEM-02, INV-MEM-04, PI-07, PI-20.
 
 ### II. Erasure is fenced and durable
 
@@ -935,7 +937,7 @@ on when they act concurrently.
 Invariants: INV-RUN-01 to 07, INV-RUN-10, INV-RUN-14, INV-RUN-15, INV-RUN-18, INV-RUN-23, INV-CNV-06, INV-CNV-08,
 INV-CNV-11, INV-CNV-13, INV-AGT-02 to 07, INV-IAM-06, INV-IAM-09, INV-TRN-02, INV-TRN-06, INV-TRN-10,
 INV-TRN-11, INV-LED-01 to 04, INV-LED-07, INV-AUT-03, INV-AUT-14, INV-ARC-13, INV-COD-08, INV-INF-11,
-INV-INF-22, INV-KNW-21, INV-TOL-12, INV-SDK-04, PI-08, PI-13, PI-22.
+INV-INF-22, INV-KNW-21, INV-TOL-12, INV-SDK-04, INV-SDK-07, PI-08, PI-13, PI-22.
 
 ### IV. Evidence is append-only and verifiable
 

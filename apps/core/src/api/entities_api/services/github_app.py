@@ -13,6 +13,8 @@ Tokens and never leaves this process (INV-COD-23). This module:
   ``contents`` read or write, and revokes tokens;
 - completes an owner's sign-in: the code's exchange with the state's PKCE verifier, the account's
   id and login, and the user token's deletion;
+- lists an installation's repositories with a token that reads the metadata of that installation
+  and nothing else, and a repository's branches with a token narrowed to it (INV-COD-61);
 - finds and opens a pull request from a workspace's branch, with a token narrowed to that
   repository, to ``pull_requests`` (write) and to ``contents`` (read), without which GitHub
   opens none in a private repository, that its caller revokes (INV-COD-25).
@@ -32,9 +34,10 @@ import hashlib
 import logging
 import ssl
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable, Mapping, Optional, Union
+from typing import Any, Callable, Iterator, Mapping, Optional, Union
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -56,6 +59,14 @@ TIMEOUT = httpx.Timeout(20, connect=5)
 #: The permissions of an account, as GitHub names their base levels.
 READ_LEVELS = frozenset({"read", "write", "admin"})
 WRITE_LEVELS = frozenset({"write", "admin"})
+#: GitHub describes each repository of a list in some 6 KB, and a branch in a few hundred bytes.
+REPOSITORIES_PER_PAGE = 50
+BRANCHES_PER_PAGE = 100
+#: The app itself, where its installations go by their ids.
+THE_APP = 0
+#: Whose requests of this hour are more than half gone (the app's, or those with the tokens of one
+#: installation), and when GitHub counts anew. Each process learns it from GitHub's answers.
+_HALF_GONE: dict[int, float] = {}
 
 
 def verified(host: GitHost) -> Union[ssl.SSLContext, bool]:
@@ -117,6 +128,15 @@ class Repository:
 
 
 @dataclass(frozen=True)
+class ListedRepository:
+    """A repository of an installation as a list names it, and when it was last pushed to."""
+
+    repository: Repository
+    archived: bool
+    pushed_at: Optional[float]
+
+
+@dataclass(frozen=True)
 class InstallationToken:
     """A token of the app's installation, narrowed to one repository; never stored."""
 
@@ -153,6 +173,19 @@ class Access:
         return self.permission in READ_LEVELS or not self.repository.private
 
 
+def _too_many(response: httpx.Response) -> bool:
+    """Whether GitHub refuses because too much was asked, in the hour or at once. It says so with
+    403 as well as with 429, and a 403 is otherwise its answer about a right."""
+    if response.status_code != 403:
+        return response.status_code == 429
+    headers = response.headers
+    return (
+        headers.get("x-ratelimit-remaining") == "0"
+        or "retry-after" in headers
+        or "rate limit" in response.text.lower()
+    )
+
+
 def pkce_challenge(verifier: str) -> str:
     """RFC 7636's ``S256`` challenge of a verifier."""
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
@@ -181,6 +214,25 @@ def _refusal_kind(response: httpx.Response) -> str:
     return "other"
 
 
+def _repository(answer: Any) -> Optional[Repository]:
+    """A repository as GitHub describes it, or None when the description is not whole."""
+    if not isinstance(answer, dict):
+        return None
+    repository_id, name = answer.get("id"), answer.get("full_name")
+    private, default_branch = answer.get("private"), answer.get("default_branch")
+    if (
+        isinstance(repository_id, bool)
+        or not isinstance(repository_id, int)
+        or repository_id <= 0
+        or not isinstance(name, str)
+        or not isinstance(private, bool)
+        or not isinstance(default_branch, str)
+        or not default_branch
+    ):
+        return None
+    return Repository(repository_id, name, private, default_branch)
+
+
 def _expiry(value: Any) -> Optional[float]:
     if not isinstance(value, str):
         return None
@@ -206,6 +258,9 @@ class GitHubApp:
         self.app = app
         self.transport = transport
         self.clock = clock
+        #: Whose hour GitHub counts a token's requests for: the app's for each that this client
+        #: signed, an installation's for each that it minted.
+        self._asking: dict[str, int] = {}
 
     # -- plumbing ----------------------------------------------------------------------------
 
@@ -213,7 +268,7 @@ class GitHubApp:
         """The app's JSON Web Token (RS256), signed with the key that only the API reads."""
         now = int(self.clock())
         try:
-            return jwt.encode(
+            token = jwt.encode(
                 {
                     "iat": now - JWT_SKEW_SECONDS,
                     "exp": now + JWT_SECONDS,
@@ -225,6 +280,8 @@ class GitHubApp:
         except (ValueError, TypeError, jwt.PyJWTError) as error:
             log.error("The GitHub App's private key could not sign a token.")
             raise GitHubUnavailable("key") from error
+        self._asking[token] = THE_APP
+        return token
 
     def _client(self) -> httpx.Client:
         return httpx.Client(
@@ -236,23 +293,53 @@ class GitHubApp:
             headers={"User-Agent": USER_AGENT},
         )
 
+    def _count(self, bearer: str, response: httpx.Response) -> None:
+        """Keep what GitHub's answer says of the hour of the app or of an installation. The token
+        of somebody who signs in, and one that a session hands back, have an hour of their own or
+        one that this client does not know."""
+        asked = self._asking.get(bearer)
+        limit, left, anew = (
+            response.headers.get(f"x-ratelimit-{name}", "")
+            for name in ("limit", "remaining", "reset")
+        )
+        if asked is None or not (
+            limit.isdecimal() and left.isdecimal() and anew.isdecimal()
+        ):
+            return
+        if int(left) < int(limit) // 2:
+            _HALF_GONE[asked] = float(anew)
+        else:
+            _HALF_GONE.pop(asked, None)
+
+    def spares(self, installation_id: int) -> bool:
+        """Whether a list may still ask. Lists use one half of what GitHub takes in an hour from
+        the app and with an installation's tokens: whoever knows an account's name can ask for
+        its list, and its owner's clones, pushes and pull requests need the other half.
+        """
+        now = self.clock()
+        return all(
+            _HALF_GONE.get(asked, 0.0) <= now for asked in (THE_APP, installation_id)
+        )
+
     def _api(
         self,
         method: str,
         path: str,
         *,
-        bearer: str,
+        bearer: Optional[str],
         body: Optional[Mapping[str, Any]] = None,
     ) -> httpx.Response:
         """One call to the host's REST API; a GET follows a redirect within that API only (a
-        renamed or transferred repository answers its old name with one)."""
+        renamed or transferred repository answers its old name with one). Without a ``bearer`` it
+        asks for what everybody may read."""
         host = self.app.host
         url = host.api + path
         headers = {
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": API_VERSION,
-            "Authorization": f"Bearer {bearer}",
         }
+        if bearer is not None:
+            headers["Authorization"] = f"Bearer {bearer}"
         try:
             with self._client() as client:
                 for _hop in range(MAX_REDIRECTS + 1):
@@ -283,7 +370,9 @@ class GitHubApp:
             raise GitHubUnavailable("network") from error
         if len(response.content) > MAX_ANSWER_BYTES:
             raise GitHubUnavailable("size")
-        if response.status_code >= 500 or response.status_code == 429:
+        if bearer is not None:
+            self._count(bearer, response)
+        if response.status_code >= 500 or _too_many(response):
             log.warning("GitHub answered %s.", response.status_code)
             raise GitHubUnavailable("status")
         return response
@@ -380,6 +469,7 @@ class GitHubApp:
             # A token wider than asked, or for another repository, is never used.
             self.revoke(token)
             raise GitHubUnavailable("answer")
+        self._asking[token] = installation_id
         return InstallationToken(
             token=token, expires_at=expires_at, full_name=full_name
         )
@@ -406,20 +496,10 @@ class GitHubApp:
             raise NotAvailable()
         if response.status_code != 200:
             raise GitHubUnavailable("status")
-        answer = self._json(response)
-        repository_id, name = answer.get("id"), answer.get("full_name")
-        private, default_branch = answer.get("private"), answer.get("default_branch")
-        if (
-            isinstance(repository_id, bool)
-            or not isinstance(repository_id, int)
-            or repository_id <= 0
-            or not isinstance(name, str)
-            or not isinstance(private, bool)
-            or not isinstance(default_branch, str)
-            or not default_branch
-        ):
+        repository = _repository(self._json(response))
+        if repository is None:
             raise GitHubUnavailable("answer")
-        return Repository(repository_id, name, private, default_branch)
+        return repository
 
     def permission(
         self, full_name: str, account_id: int, login: str, token: str
@@ -479,6 +559,160 @@ class GitHubApp:
         finally:
             self.revoke(check.token)
         return Access(repository=repository, permission=permission)
+
+    # -- lists to choose from (tasks T256; INV-COD-61) -----------------------------------------
+
+    def account_installation(
+        self, login: str, *, account_id: Optional[int] = None
+    ) -> int:
+        """The installation of the app on an account: on the linked one, which GitHub's answer
+        must name by its id, or else on an organisation or another person. NotAvailable when
+        there is none, or when it is suspended."""
+        for kind in ("users",) if account_id is not None else ("orgs", "users"):
+            response = self._api(
+                "GET", f"/{kind}/{login}/installation", bearer=self.app_token()
+            )
+            if response.status_code == 404:
+                continue
+            if response.status_code != 200:
+                log.error(
+                    "GitHub refused the GitHub App's token (%s).", response.status_code
+                )
+                raise GitHubUnavailable("app")
+            answer = self._json(response)
+            installation, holder = answer.get("id"), answer.get("account")
+            if (
+                isinstance(installation, bool)
+                or not isinstance(installation, int)
+                or not isinstance(holder, dict)
+            ):
+                raise GitHubUnavailable("answer")
+            if answer.get("suspended_at") is not None or (
+                account_id is not None and holder.get("id") != account_id
+            ):
+                break
+            return installation
+        raise NotAvailable()
+
+    @contextmanager
+    def surveying(self, installation_id: int) -> Iterator[str]:
+        """A token that reads the metadata of one installation's repositories and nothing else,
+        revoked at the end. It is the only token that is not narrowed to one repository, since
+        a list of them cannot be asked for otherwise."""
+        if not self.spares(installation_id):
+            raise GitHubUnavailable("limit")
+        response = self._api(
+            "POST",
+            f"/app/installations/{installation_id}/access_tokens",
+            bearer=self.app_token(),
+            body={"permissions": {"metadata": "read"}},
+        )
+        if response.status_code in (404, 422):
+            raise NotAvailable()
+        if response.status_code != 201:
+            log.error(
+                "GitHub refused to mint an installation token (%s).",
+                response.status_code,
+            )
+            raise GitHubUnavailable("app")
+        answer = self._json(response)
+        token = answer.get("token")
+        if not isinstance(token, str) or not token:
+            raise GitHubUnavailable("answer")
+        self._asking[token] = installation_id
+        try:
+            if answer.get("permissions") != {"metadata": "read"}:
+                # A token wider than asked is never used.
+                raise GitHubUnavailable("answer")
+            yield token
+        finally:
+            self.revoke(token)
+
+    def installation_repositories(
+        self, token: str, *, pages: int
+    ) -> tuple[list[ListedRepository], bool]:
+        """The repositories that an installation covers, up to ``pages`` of them, and whether
+        these are all."""
+        found: list[ListedRepository] = []
+        for page in range(1, pages + 1):
+            if page > 1 and not self.spares(self._asking[token]):
+                break
+            response = self._api(
+                "GET",
+                f"/installation/repositories?per_page={REPOSITORIES_PER_PAGE}&page={page}",
+                bearer=token,
+            )
+            if response.status_code != 200:
+                raise GitHubUnavailable("status")
+            answer = self._json(response)
+            rows, total = answer.get("repositories"), answer.get("total_count")
+            if not isinstance(rows, list) or not isinstance(total, int):
+                raise GitHubUnavailable("answer")
+            for row in rows:
+                repository = _repository(row)
+                if repository is not None:
+                    found.append(
+                        ListedRepository(
+                            repository,
+                            archived=row.get("archived") is True,
+                            pushed_at=_expiry(row.get("pushed_at")),
+                        )
+                    )
+            if not rows or page * REPOSITORIES_PER_PAGE >= total:
+                return found, True
+        return found, False
+
+    def organizations(
+        self, login: str, token: Optional[str], *, most: int
+    ) -> list[str]:
+        """The organisations that an account shows itself a member of, by name. Everybody may read
+        them; who asks without a token shares GitHub's small number of such requests."""
+        response = self._api(
+            "GET", f"/users/{login}/orgs?per_page={most}", bearer=token
+        )
+        if response.status_code != 200:
+            raise GitHubUnavailable("status")
+        return [
+            row["login"]
+            for row in self._rows(response)
+            if isinstance(row, dict) and isinstance(row.get("login"), str)
+        ]
+
+    def branches(
+        self, full_name: str, token: str, *, pages: int
+    ) -> tuple[list[str], bool]:
+        """The names of a repository's branches, up to ``pages`` of them, and whether these are
+        all."""
+        found: list[str] = []
+        for page in range(1, pages + 1):
+            response = self._api(
+                "GET",
+                f"/repos/{full_name}/branches?per_page={BRANCHES_PER_PAGE}&page={page}",
+                bearer=token,
+            )
+            if response.status_code in (401, 403, 404):
+                raise NotAvailable()
+            if response.status_code != 200:
+                raise GitHubUnavailable("status")
+            rows = self._rows(response)
+            found.extend(
+                row["name"]
+                for row in rows
+                if isinstance(row, dict) and isinstance(row.get("name"), str)
+            )
+            if len(rows) < BRANCHES_PER_PAGE:
+                return found, True
+        return found, False
+
+    @staticmethod
+    def _rows(response: httpx.Response) -> list[Any]:
+        try:
+            value = response.json()
+        except ValueError as error:
+            raise GitHubUnavailable("answer") from error
+        if not isinstance(value, list):
+            raise GitHubUnavailable("answer")
+        return value
 
     # -- pull requests (tasks T074; INV-COD-25) ----------------------------------------------
 

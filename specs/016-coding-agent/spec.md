@@ -26,7 +26,8 @@ legacy truncation, as FR-030 asks (M11), and GitLab and Bitbucket are not served
 2026-12-29, at the maintainer's request. Since the same day access that an owner takes away is on record
 until the proxy that holds it confirms that it is gone (FR-119, tasks.md, phase 41). Since 2026-12-31 a host that
 hands on what it is asked learns which download a session asks for and nothing beside it (FR-120, tasks.md,
-phase 42).
+phase 42). Since 2027-01-01 an owner can choose a workspace's repository and branch from lists (FR-121, tasks.md,
+phase 43). What a second reading found in both is in phase 44.
 
 **Input**: The request to turn a coding-agent design, agreed in discussion, into a Spec Kit design.
 The design builds a coding agent on Core's own agent loop, harness ([014](../014-agent-harness/spec.md))
@@ -77,7 +78,7 @@ section 2):
 
 This context specifies the coding agent in four phases, the second in three pull requests (2a, 2b
 and 2c), and later phases. The design proposed the rules `INV-COD-01` to `INV-COD-24` for the new
-context `coding` (this spec; later tasks added `INV-COD-25` to `INV-COD-60`), `INV-INF-08` to
+context `coding` (this spec; later tasks added `INV-COD-25` to `INV-COD-61`), `INV-INF-08` to
 `INV-INF-14` for `accounting`
 ([007](../007-inference-accounting/spec.md)), `INV-IAM-10` for `identity`
 ([002](../002-identity-access/spec.md)), `INV-TRN-03` for `training`
@@ -1771,11 +1772,24 @@ Access that is taken away (built 2026-12-29, outside Spec Kit; written down and 
   and INV-COD-29 restated.
 - **FR-120** (hosts that hand on what they are asked; task T255): Every host MUST be told a session's client once, by
   a name of a fixed list and without a version, and a range as one plain range of bytes or not at all. A host that
-  publishes records of its downloads MUST get no range, and the address in one spelling. Go's module mirror MUST be
-  asked only for what it holds and in the form of its protocol, and Go's checksum database only for its tree and for
-  modules that the mirror gave to the session or whose own host is on the session's list; every other request to the
-  two MUST be refused. Contract: contracts/egress-and-abuse.md, section 3, step 4b. Invariant INV-COD-60; INV-COD-16
+  publishes records of its downloads MUST get no range, no query and the address in one spelling. Go's module mirror
+  MUST be asked only for what it holds and in the form of its protocol, and Go's checksum database only for its tree
+  and for modules that the mirror gave to the session or whose own host is on the session's list; `go` MUST be sent
+  from the one to the other in the way of its protocol, and every other request to the two MUST be refused. Contract: contracts/egress-and-abuse.md, section 3, step 4b. Invariant INV-COD-60; INV-COD-16
   restated.
+- **FR-121** (what a workspace can start from; task T256): Core MUST list for an owner with a linked account the
+  repositories that a workspace can be made from, and the branches of one of them, so that a client can offer them as
+  choices; a name that is typed works as before. A repository MUST be listed only where the operator's app is installed
+  on it and the linked account can use it at that moment: every one of the linked account's own installation, and of
+  another account's one that the linked account can write to, or a private one that it can read. The organisations that
+  the linked account shows MUST be looked at also where the app is not on the account itself. Nothing MUST tell an
+  account that is asked for by name, and of which nothing may be shown, from one without the app, or a repository that
+  the linked account cannot read from one that does not exist: also not that a list isn't whole, and not a failure
+  after the host said that the app is there. The lists MUST be asked for with tokens that read nothing but what the
+  list needs and that are revoked before the answer, MUST be bounded and say when they are not whole, MUST be counted
+  for each owner before the host is asked, and MUST leave half of what the host answers in an hour to the app, and to
+  the tokens of an installation, to clones, pushes and pull requests. Nothing of them MUST be stored in the database or
+  logged. Contract: contracts/git-push.md, section 12. Invariant INV-COD-61; INV-COD-23 restated.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -1788,7 +1802,8 @@ Access that is taken away (built 2026-12-29, outside Spec Kit; written down and 
   on and, from phase 2c, a git socket when its Run asks for git; its states and the reasons it
   closes.
 - **GitAccountLink** (aggregate, phase 2c): an owner's link to one account on the git host, proved
-  by the host's sign-in: the host, the account's id and its login, and no token. Through it and a
+  by the host's sign-in: the host, the account's id and its login, and no token. Through it the owner
+  sees which repositories and branches a workspace can start from (T256), and through it and a
   workspace's binding the owner asks Core for a pull request from the session's branch (T074). A
   link and a binding count only on the host they were made on, the deployment's (T072).
 - **NetworkCredential** (aggregate, T047): an owner's secret for one exact host name, which the
@@ -2049,8 +2064,13 @@ the sandbox service nor a client can change (research D52). Full model:
   minutes; the erasure deletes nothing until then and leaves no record behind; a confirmed record is gone after a
   day, and a waiting one is never deleted.
 - **SC-036** (FR-120): With stand-ins for a registry and for Go's two services, a session's downloads still work, with a
-  real `pip`, `git` and `go`; the registry's stand-in holds of each request which file it was and nothing beside it,
-  and Go's ask no other host for a session.
+  real `pip`, `git` and `go`, which holds a module against the signed sums of its checksum database; the registry's
+  stand-in holds of each request which file it was and nothing beside it, and Go's ask no other host for a session.
+- **SC-037** (FR-121): With a stand-in for GitHub that holds installations on the linked account, on organisations and on
+  other people, an owner gets the repositories that they can work with, the last pushed to first, and no name of any
+  other; no token is left when the answer is there; a list of any length costs a fixed number of requests; and where
+  half of the host's hour is gone, lists stop, a push still gets its token, and an account with the app reads like one
+  without it.
 
 ## Assumptions
 

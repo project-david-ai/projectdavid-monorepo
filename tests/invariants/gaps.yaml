@@ -6479,3 +6479,25 @@ gaps:
       server says to it is not read.
     regression_tests:
       - test_tooling.py::test_a_goodbye_that_nobody_answers_is_waited_for_a_moment
+  - id: GAP-272
+    severity: low
+    status: closed
+    title: A machine that remembered nothing made another Assistant of the command's, with the same name
+    invariants: [INV-SDK-07]
+    observed:
+      - packages/sdk/src/projectdavid/cli/code.py::CodingAgent
+    impact: >-
+      `projectdavid-code` kept the id of its Assistant in a file on one machine and looked nowhere else. On
+      another machine, or once that file was gone, it made another one with the same name, the same tool and
+      the same instructions. Its user found several alike in their account, and nothing said which of them
+      were the command's, so an application that offers a user their own agents offered these as well.
+    remediation: >-
+      Look for the command's own Assistants in the account before one is made, and mark them.
+    encoded_by: []
+    resolution: >-
+      Closed 2027-01-01: the command looks for its own among its user's Assistants, by a mark in their
+      metadata, and by its own instructions and their only tool for those that an earlier version made. It
+      makes one only where there is none.
+    regression_tests:
+      - test_sdk.py::test_every_machine_of_a_user_works_with_the_same_assistant
+      - test_sdk.py::test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark
