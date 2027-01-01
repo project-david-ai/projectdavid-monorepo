@@ -1034,8 +1034,12 @@ def test_the_users_other_assistants_are_neither_used_nor_changed(make, tmp_path)
 def test_of_two_alike_the_newest_serves_and_the_other_stays(db, make, tmp_path):
     client = _Client(make)
     # The tool set that a declaration names by default is the same declaration.
-    alike = [_holds(client, tools=[{**BUILD, **more}]) for more in ({}, STANDARD, {})]
-    newest = alike[1]
+    alike = [
+        _holds(client, tools=[{**BUILD, **more}])
+        for more in ({}, STANDARD, STANDARD, STANDARD, {})
+    ]
+    # Neither its place in the list nor its id, which is random, says that it is the newest.
+    newest = next(one for one in alike[1:-1] if min(alike) < one < max(alike))
     db.get(Assistant, newest).created_at += 60
     db.commit()
     for folder in ("one", "two"):

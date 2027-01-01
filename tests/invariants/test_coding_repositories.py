@@ -535,6 +535,19 @@ def test_one_organisation_that_fails_does_not_take_the_list_with_it(
     assert sorted(_names(listed["repositories"])) == ["octocat/mine", "second/app"]
     # By its name it reads like an account without the app.
     assert _list(db, owner, "first") == _list(db, owner, "nobody") == NOTHING
+    # Nor does an organisation take it along of which GitHub does not even say whether the app is
+    # there. Asked for by its name, that one has no answer.
+    answered = github._of_a_list
+    github._of_a_list = lambda request: (
+        httpx.Response(502)
+        if request.url.path == "/orgs/third/installation"
+        else answered(request)
+    )
+    github.shown = ["third", "second"]
+    status, listed = _list(db, owner)
+    assert status is None and listed["complete"] is False
+    assert sorted(_names(listed["repositories"])) == ["octocat/mine", "second/app"]
+    assert _list(db, owner, "third") == UNAVAILABLE
     # The linked account's own list has no other answer to give.
     github.holders[LOGIN]["id"] = 51
     assert _list(db, owner) == UNAVAILABLE

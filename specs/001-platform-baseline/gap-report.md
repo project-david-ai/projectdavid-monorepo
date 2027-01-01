@@ -5074,11 +5074,12 @@ were kept. It was found when another model read the closure of GAP-269, and show
 
 ## What was verified and what was not
 
-- **Verified offline** (2027-01-01): 6643 invariant test cases against the real production code (348
+- **Verified offline** (2027-01-01): 6644 invariant test cases against the real production code (348
   invariants, 19 contexts), registry checks for catalogue, markers, kill list, closed gaps and rendered
-  contracts, and 1733 of the 4693 required mutants, all killed: those of every file that this change touches; the
-  nightly run plays the whole list. 253 of the cases and 53 of the mutants need a MySQL server on the same
-  machine. On 4 cores all the cases took 22 minutes in three parts beside each other, with other checks beside
+  contracts, and the 4693 required mutants, the whole list on GitHub: 4690 were killed, and three are since two
+  tests became stronger (one looked at a place that the code had left, M-COD61-16 and M-COD61-17; the other
+  caught its mutant only when the random ids fell so, M-SDK07-10). 253 of the cases and 53 of the mutants need
+  a MySQL server on the same machine. On 4 cores all the cases took 22 minutes in three parts beside each other, with other checks beside
   them. One case does not pass in the container that this was measured in, with or without the change, and
   passes in CI: that git leaves no lock behind when it is stopped (`test_coding_together.py`). Earlier
   measurements: on 2026-12-31, 5697 cases, of which the 249 on MySQL took 21 minutes in three parts and the
