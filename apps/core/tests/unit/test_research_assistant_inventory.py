@@ -15,6 +15,7 @@ from src.api.entities_api.utilities.assistant_manager import AssistantManager
 
 OWNER = "user_inventory"
 PLAYGROUND = service.playground_assistant_id(OWNER)
+PLAYGROUND_CODING = service.playground_assistant_id(OWNER, "coding")
 
 
 @pytest.fixture
@@ -143,6 +144,12 @@ def inventory(monkeypatch):
                     created_at=25,
                 ),
                 row(PLAYGROUND, name="Playground", is_protected=True, created_at=6),
+                row(
+                    PLAYGROUND_CODING,
+                    name="Playground coding",
+                    is_protected=True,
+                    created_at=5,
+                ),
                 row("asst_other", owner_id="other", created_at=30),
                 row("asst_deleted", deleted_at=100, created_at=31),
             ],
@@ -209,6 +216,20 @@ def test_playground_opt_in_is_unchanged(inventory):
         PLAYGROUND
         == page(inventory, protected=True, include_playground=True).items[0].id
     )
+
+
+def test_the_coding_tasks_playground_is_listed_for_who_asks_for_it(inventory):
+    def ids(**filters):
+        return [item.id for item in page(inventory, limit=100, **filters).items]
+
+    assert PLAYGROUND_CODING not in ids(protected=True)
+    assert PLAYGROUND_CODING not in ids(include_playground_coding=True)
+    both = ids(protected=True, include_playground_coding=True)
+    assert PLAYGROUND in both and PLAYGROUND_CODING in both
+    alone = ids(
+        protected=True, include_playground=False, include_playground_coding=True
+    )
+    assert PLAYGROUND not in alone and PLAYGROUND_CODING in alone
 
 
 def test_mysql_query_compiles(inventory):

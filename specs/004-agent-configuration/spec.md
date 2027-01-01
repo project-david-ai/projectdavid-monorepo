@@ -63,11 +63,12 @@ them; a stranger who could change them would steer the owner's runs.
 
 ---
 
-### User Story 2 - The playground assistant belongs to its owner's protected key (Priority: P2)
+### User Story 2 - The playground assistants belong to their owner's protected key (Priority: P2)
 
-Each user can bootstrap one protected playground assistant whose id is derived from the user's
-id. Only the owner's protected key reaches it, ordinary user APIs cannot manage it, and nobody
-can claim an id in the playground namespace.
+Each user can bootstrap two protected playground assistants, one for the Playground's chat and
+one for its coding tasks, whose ids are derived from the user's id. Only the owner's protected key
+reaches them, ordinary user APIs cannot manage them, and nobody can claim an id in the playground
+namespace.
 
 **Why this priority**: the playground is a platform surface; a hijacked playground id would let
 one tenant intercept another tenant's playground runs.
@@ -89,6 +90,13 @@ one tenant intercept another tenant's playground runs.
 4. **Given** a user whose playground assistant does not exist yet, **When** it is bootstrapped,
    **Then** it is stored on Auto max tokens (SQL NULL), not on the column's default of 2048, and
    its owner can set a cap through the protected key and go back to Auto (INV-AGT-05).
+5. **Given** a user, **When** the assistant for coding tasks is bootstrapped beside the chat's,
+   **Then** it is another assistant with an id of its own, without instructions and tools until
+   the protected key gives it them, and the chat's keeps the id and the settings that it has
+   (INV-AGT-02).
+6. **Given** both, **When** the assistants are listed with the protected key, **Then** the one for
+   coding tasks is in the list only if the request asks for it (`include_playground_coding`), and
+   an ordinary key lists neither (INV-AGT-02).
 
 ---
 
@@ -185,7 +193,8 @@ covers 4 and 5, and no invariant test covers this story).
   soft-deleted assistant MUST be gone for every user API. Invariant: INV-AGT-01.
 - **FR-002** (playground): A protected assistant MUST carry its owner's derived id, MUST be
   reachable only through its owner's protected key and MUST NOT be manageable through ordinary
-  user APIs. Invariant: INV-AGT-02.
+  user APIs. An owner MUST have at most one for the Playground's chat and one for its coding
+  tasks, and the second MUST be listed only for a client that asks for it. Invariant: INV-AGT-02.
 - **FR-003** (ids): Assistant ids MUST be unique and the playground id namespace
   (`asst_playground_`) MUST be reserved, also for requests that arrive together. Invariant:
   INV-AGT-03.

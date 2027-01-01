@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 from types import SimpleNamespace
 
@@ -11,17 +12,27 @@ from pydantic import ValidationError
 from projectdavid_orm import Assistant, VectorStore
 from projectdavid_orm.enums import StatusEnum
 from sqlalchemy import text
+from src.api.entities_api.routers.admin_router import inspect_protected_resources
+from src.api.entities_api.routers.assistants_router import (
+    bootstrap_playground_assistant,
+    update_assistant,
+)
+from src.api.entities_api.routers.runs_router import create_run
 from src.api.entities_api.services.assistants_service import (
     PLAYGROUND_ASSISTANT_PREFIX,
+    PLAYGROUND_KINDS,
     AssistantService,
     SummaryFilters,
     playground_assistant_id,
+)
+from src.api.entities_api.services.mcp_registration_service import (
+    McpRegistrationService,
 )
 from src.api.entities_api.services.mcp_tool_config import (
     merge_user_tools_preserving_managed,
 )
 
-from invariant_support import answer, http_status
+from invariant_support import answer, http_status, outcome, principal
 
 validator = ValidationInterface()
 
@@ -162,12 +173,13 @@ def test_a_soft_deleted_assistant_is_gone_for_every_user_api(db, make, service):
 
 
 @pytest.mark.invariant("INV-AGT-02")
+@pytest.mark.parametrize("kind", PLAYGROUND_KINDS)
 def test_a_protected_assistant_is_reachable_only_by_its_owners_protected_key(
-    db, make, service
+    db, make, service, kind
 ):
     owner, other = make.user(), make.user()
     playground = make.assistant(owner, protected=True)
-    playground_id = playground_assistant_id(owner.id)
+    playground_id = playground_assistant_id(owner.id, kind)
     db.execute(
         Assistant.__table__.update()
         .where(Assistant.id == playground.id)
@@ -215,8 +227,152 @@ def test_a_protected_assistant_must_carry_its_owners_derived_id(db, make, servic
         )
         == 404
     )
-    assert playground_assistant_id(owner.id).startswith(PLAYGROUND_ASSISTANT_PREFIX)
-    assert playground_assistant_id(owner.id) != playground_assistant_id("someone-else")
+    assert (
+        http_status(
+            service.update_assistant,
+            impostor.id,
+            validator.AssistantUpdate(name="renamed"),
+            owner.id,
+            is_protected_key=True,
+        )
+        == 404
+    )
+    for kind in PLAYGROUND_KINDS:
+        derived = playground_assistant_id(owner.id, kind)
+        assert derived.startswith(PLAYGROUND_ASSISTANT_PREFIX) and len(derived) <= 64
+        assert derived != playground_assistant_id("someone-else", kind)
+
+
+@pytest.mark.invariant("INV-AGT-02")
+def test_a_user_has_one_protected_assistant_for_the_chat_and_one_for_coding_tasks(
+    db, make, service
+):
+    owner = make.user()
+    key = principal(owner.id, protected=True)
+
+    def bootstrap(**body):
+        request = validator.PlaygroundBootstrapRequest(**body)
+        return bootstrap_playground_assistant(request, auth_key=key)
+
+    chat = bootstrap(model="model-x")
+    coding = bootstrap(model="model-y", kind="coding")
+    # The chat's keeps the id that it had before there was a second one.
+    digest = hashlib.sha256(owner.id.encode()).hexdigest()[:48]
+    assert chat.id == PLAYGROUND_ASSISTANT_PREFIX + digest
+    assert coding.id == playground_assistant_id(owner.id, "coding") != chat.id
+    # It starts as plain as the chat's: what it may do is its owner's protected key to say.
+    row = _stored(db, coding.id)
+    assert (row.owner_id, row.is_protected, row.model) == (owner.id, True, "model-y")
+    assert (row.tool_configs, row.instructions, row.agent_mode) == ([], "", False)
+    assert row.max_tokens is None
+    # Each is made once, whatever is asked for later.
+    assert bootstrap(model="model-z", kind="coding").model == "model-y"
+    assert bootstrap(model="model-z").id == chat.id
+    with pytest.raises(ValidationError):
+        validator.PlaygroundBootstrapRequest(model="model-x", kind="research")
+
+
+@pytest.mark.invariant("INV-AGT-02")
+def test_a_coding_run_on_the_protected_assistant_needs_its_owners_protected_key(
+    db, make, service
+):
+    owner, other = make.user(), make.user()
+    coding = service.bootstrap_playground_assistant(owner.id, "model-x", "coding")
+    declared = validator.AssistantUpdate(
+        name="Engineer",
+        agent_mode=True,
+        tools=[{"type": "coding", "mode": "build"}],
+    )
+    ordinary, service_key = principal(owner.id), principal(owner.id, protected=True)
+
+    def declare(key):
+        return http_status(update_assistant, coding.id, declared, auth_key=key)
+
+    def run(key, thread):
+        request = validator.RunCreate(
+            id="run_chosen",
+            assistant_id=coding.id,
+            thread_id=thread.id,
+            created_at=0,
+            expires_at=0,
+            instructions="",
+        )
+        return outcome(create_run, request, auth_key=key)
+
+    assert declare(ordinary) == 404
+    assert declare(principal(other.id, protected=True)) == 404
+    assert _stored(db, coding.id).tool_configs == []
+    assert declare(service_key) is None
+    assert _stored(db, coding.id).tool_configs == [{"type": "coding", "mode": "build"}]
+
+    thread = make.thread(owner)
+    assert run(ordinary, thread)[0] == 404
+    foreign = make.thread(other)
+    assert run(principal(other.id, protected=True), foreign)[0] == 404
+    status, created = run(service_key, thread)
+    assert status is None and created.assistant_id == coding.id
+    assert created.tools == [{"type": "coding", "mode": "build"}]
+
+
+@pytest.mark.invariant("INV-AGT-02")
+def test_the_coding_tasks_assistant_is_listed_only_for_who_asks_for_it(
+    db, make, service
+):
+    owner = make.user()
+    chat = service.bootstrap_playground_assistant(owner.id, "model-x").id
+    coding = service.bootstrap_playground_assistant(owner.id, "model-x", "coding").id
+
+    def listed(protected, **filters):
+        page = service.list_summaries(
+            db, owner.id, SummaryFilters(**filters), is_protected_key=protected
+        )
+        return {item.id for item in page.items}
+
+    # A client from before there was a second one is told what it was told then.
+    assert listed(True) == {chat}
+    assert listed(True, include_playground_coding=True) == {chat, coding}
+    assert listed(True, include_playground=False, include_playground_coding=True) == {
+        coding
+    }
+    assert listed(True, include_playground=False) == set()
+    assert listed(False, include_playground_coding=True) == set()
+
+
+@pytest.mark.invariant("INV-AGT-02")
+def test_the_inventory_of_protected_resources_knows_both_assistants(db, make, service):
+    owner, admin = make.user(), make.user()
+    admin.is_admin = True
+    db.commit()
+
+    def inventory():
+        return inspect_protected_resources(
+            owner.id, "prefix01", db=db, auth_key=principal(admin.id)
+        )
+
+    service.bootstrap_playground_assistant(owner.id, "model-x")
+    service.bootstrap_playground_assistant(owner.id, "model-x", "coding")
+    found = inventory()
+    assert found.assistant_id == playground_assistant_id(owner.id)
+    assert (found.assistant_state, found.other_protected_assistants) == ("protected", 0)
+    make.assistant(owner, protected=True)  # with an id that is not derived
+    assert inventory().other_protected_assistants == 1
+
+
+@pytest.mark.invariant("INV-AGT-02")
+def test_mcp_tools_of_a_protected_assistant_are_its_owners_protected_keys(
+    make, service
+):
+    owner, other = make.user(), make.user()
+    allowed = McpRegistrationService._can_access_protected_assistant
+    for kind in PLAYGROUND_KINDS:
+        own = SimpleNamespace(
+            id=playground_assistant_id(owner.id, kind), owner_id=owner.id
+        )
+        assert allowed(own, user_id=owner.id, is_protected_key=True)
+        assert not allowed(own, user_id=owner.id, is_protected_key=False)
+        assert not allowed(own, user_id=other.id, is_protected_key=True)
+    impostor = SimpleNamespace(id="asst_playground_other", owner_id=owner.id)
+    assert not allowed(impostor, user_id=owner.id, is_protected_key=True)
 
 
 @pytest.mark.invariant("INV-AGT-03")
@@ -332,7 +488,8 @@ def test_no_update_field_set_to_null_leaves_an_assistant_unreadable(
     db, make, service, field
 ):
     """GAP-152: one ``PUT {"temperature": null}`` answered 500 after the NULL was committed, and
-    from then on the assistant, its owner's whole list and every Run that read it failed."""
+    from then on the assistant, its owner's whole list and every Run that read it failed.
+    """
     owner, shared = make.user(), make.user()
     assistant = make.assistant(owner, shared_with=[shared])
     before = (

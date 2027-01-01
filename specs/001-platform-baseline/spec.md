@@ -279,7 +279,7 @@ The platform CLI validates an offline license signed by Project David.
   stored or refused, and a reply is not lost to a fault of the database that passes.
   Invariants: INV-CNV-04 to 06, INV-CNV-08 to 13.
 - **FR-007** (assistants): Assistant ids are unique, the playground namespace and protected
-  assistants are reserved, MCP-managed tools change only through MCP, and Auto max tokens is
+  assistants (one for the Playground's chat and one for its coding tasks) are reserved, MCP-managed tools change only through MCP, and Auto max tokens is
   stored as NULL and never replaced by the column's default (the playground assistant starts
   on Auto). What a create or an update accepts is stored, and leaves the assistant readable.
   Invariants: INV-AGT-02 to 07.

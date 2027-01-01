@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 16 | 0 | 0 | 16 |
 | **all** | 340 | 2 | 0 | 342 |
 
-1971 test functions prove them, 244 gaps are registered (3 open, 241 closed) and 4417 mutants are required to be killed.
+1976 test functions prove them, 244 gaps are registered (3 open, 241 closed) and 4430 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -342,11 +342,11 @@ Only the owner reads, changes, shares or deletes an assistant; a soft-deleted as
 
 ### INV-AGT-02: aggregate Assistant, enforced
 
-A protected (playground) assistant carries its owner's derived id, is reachable only through its owner's protected key and is never manageable through ordinary user APIs.
+A protected (playground) assistant carries its owner's derived id, is reachable only through its owner's protected key and is never manageable through ordinary user APIs. An owner has at most one for the Playground's chat and one for its coding tasks, each with an id of its own; the second is listed only for who asks for it.
 
-- Code: `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`
-- Tests: `test_assistants.py`: `test_a_protected_assistant_is_reachable_only_by_its_owners_protected_key`, `test_a_protected_assistant_must_carry_its_owners_derived_id`
-- Mutants: M-AGT-02
+- Code: `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/assistants_service.py::playground_assistant_id`, `apps/core/src/api/entities_api/services/assistants_service.py::summary_query`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_can_access_protected_assistant`, `apps/core/src/api/entities_api/routers/admin_router.py::inspect_protected_resources`
+- Tests: `test_assistants.py`: `test_a_coding_run_on_the_protected_assistant_needs_its_owners_protected_key`, `test_a_protected_assistant_is_reachable_only_by_its_owners_protected_key`, `test_a_protected_assistant_must_carry_its_owners_derived_id`, `test_a_user_has_one_protected_assistant_for_the_chat_and_one_for_coding_tasks`, `test_mcp_tools_of_a_protected_assistant_are_its_owners_protected_keys`, `test_the_coding_tasks_assistant_is_listed_only_for_who_asks_for_it`, `test_the_inventory_of_protected_resources_knows_both_assistants`
+- Mutants: M-AGT-02, M-AGT02-01 to M-AGT02-13
 
 ### INV-AGT-03: aggregate Assistant, enforced
 

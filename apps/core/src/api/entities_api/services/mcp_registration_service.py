@@ -43,7 +43,7 @@ from src.api.entities_api.orchestration.mcp_tool_discovery import (
 from src.api.entities_api.orchestration.mcp_tool_executor import McpToolExecutor
 from src.api.entities_api.orchestration.tool_abi import ToolDefinition
 from src.api.entities_api.services import aws_account_access
-from src.api.entities_api.services.assistants_service import playground_assistant_id
+from src.api.entities_api.services.assistants_service import playground_assistant_ids
 from src.api.entities_api.services.aws_account_access import (
     AwsAccessRefused,
     RoleSigner,
@@ -291,7 +291,7 @@ class McpRegistrationService:
         return (
             is_protected_key
             and assistant.owner_id == user_id
-            and assistant.id == playground_assistant_id(user_id)
+            and assistant.id in playground_assistant_ids(user_id)
         )
 
     @staticmethod

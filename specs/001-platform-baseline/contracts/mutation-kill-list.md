@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 4417 mutants. The 2066 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 4430 mutants. The 2066 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1101,6 +1101,19 @@ The list has 4417 mutants. The 2066 of the context `coding` stand in [lists of i
 | M-AGT07-04 | INV-AGT-07 | `packages/common/src/projectdavid_common/schemas/assistants_schema.py` | The create schema takes a webhook and drops it. | `test_no_webhook_is_accepted_and_dropped` |
 | M-AGT03-01 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | Two accounts create under one id at once, and the second is answered by the database's error. | `test_two_create_an_assistant_under_one_id[two accounts]` |
 | M-AGT03-02 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | Two identical shares take no turns, and the second ends in the unique key's error. | `test_a_share_asked_for_twice_is_held_once` |
+| M-AGT02-01 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | Both kinds have one id: the chat and the coding tasks share an assistant, and a setting of the one changes the other. | `test_a_user_has_one_protected_assistant_for_the_chat_and_one_for_coding_tasks` |
+| M-AGT02-02 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | The chat's assistant gets another id: every owner's settings of the chat are left behind in the old one. | `test_a_user_has_one_protected_assistant_for_the_chat_and_one_for_coding_tasks` |
+| M-AGT02-03 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | The protected key reads a protected assistant whose id is neither of its owner's derived ones. | `test_a_protected_assistant_must_carry_its_owners_derived_id` |
+| M-AGT02-04 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | The protected key changes a protected assistant whose id is neither of its owner's derived ones. | `test_a_protected_assistant_must_carry_its_owners_derived_id` |
+| M-AGT02-05 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | An ordinary key of the owner gives the protected assistant of the coding tasks its tools. | `test_a_coding_run_on_the_protected_assistant_needs_its_owners_protected_key` |
+| M-AGT02-06 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | A client from before there was a second kind is sent an assistant that it does not expect, and refuses the whole list. | `test_the_coding_tasks_assistant_is_listed_only_for_who_asks_for_it` |
+| M-AGT02-07 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | An ordinary key lists the protected assistants. | `test_the_coding_tasks_assistant_is_listed_only_for_who_asks_for_it` |
+| M-AGT02-08 | INV-AGT-02 | `apps/core/src/api/entities_api/routers/assistants_router.py` | The route makes the chat's assistant whatever kind it is asked for. | `test_a_user_has_one_protected_assistant_for_the_chat_and_one_for_coding_tasks` |
+| M-AGT02-09 | INV-AGT-02 | `apps/core/src/api/entities_api/routers/admin_router.py` | The inventory reports the assistant of the coding tasks as one that should not be there. | `test_the_inventory_of_protected_resources_knows_both_assistants` |
+| M-AGT02-10 | INV-AGT-02 | `apps/core/src/api/entities_api/routers/admin_router.py` | The inventory says nothing of a protected assistant with an id that nobody derived. | `test_the_inventory_of_protected_resources_knows_both_assistants` |
+| M-AGT02-11 | INV-AGT-02 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | The protected key attaches tools to a protected assistant whose id is neither of its owner's derived ones. | `test_mcp_tools_of_a_protected_assistant_are_its_owners_protected_keys` |
+| M-AGT02-12 | INV-AGT-02 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | An ordinary key of the owner attaches MCP tools to a protected assistant. | `test_mcp_tools_of_a_protected_assistant_are_its_owners_protected_keys` |
+| M-AGT02-13 | INV-AGT-02 | `packages/common/src/projectdavid_common/schemas/assistants_schema.py` | Any word is a kind, and each makes the user another protected assistant. | `test_a_user_has_one_protected_assistant_for_the_chat_and_one_for_coding_tasks` |
 | M-ARC16-01 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | Other people's packages are taken as the index serves them, without their hashes. | `test_one_environment_is_filled_in_one_order` |
 | M-ARC16-02 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | What one of ours asks for replaces a version of the lock. | `test_one_environment_is_filled_in_one_order` |
 | M-ARC16-03 | INV-ARC-16 | `apps/core/docker/siblings/image_packages.py` | A package of ours may be built from its source archive, which no list has looked at. | `test_one_environment_is_filled_in_one_order` |

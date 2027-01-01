@@ -10,7 +10,7 @@ Sync Impact Report (8.7.0)
 - Section modified: Development workflow and repository boundaries (an image contains this repository's packages at the
   versions of the release that it belongs to, and gets its version only once it was started).
 - Invariants: INV-COD-60, INV-COD-61, INV-ARC-16, INV-RUN-25, INV-RUN-26 and INV-SDK-07 are new; INV-COD-16, INV-COD-23,
-  INV-RUN-22, INV-COD-39, PI-13, INV-RUN-17 and INV-INF-22 are restated. That a call in the form of its model's own family
+  INV-RUN-22, INV-COD-39, PI-13, INV-RUN-17, INV-INF-22 and INV-AGT-02 are restated. That a call in the form of its model's own family
   is one (GAP-268) follows from principle XI as it stands, what a Run on DeepSeek's own API owes its caller (GAP-269) from
   principles II, V and X, what an owner is shown of other accounts' repositories from I and V, and that a client changes
   only the Assistants that it made (GAP-272) from III.
@@ -18,7 +18,7 @@ Sync Impact Report (8.7.0)
 - Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
   this file).
 - Dependent documents: the spec, plan, data model, research, contracts and tasks of 016, the spec, plan, data model and
-  tasks of 005 and of 012, the spec, data model and a contract of 007, a line each in 014, the spec, plan, data model, tasks
+  tasks of 005 and of 012, the spec, data model and tasks of 004, the spec, data model and a contract of 007, a line each in 014, the spec, plan, data model, tasks
   and gap report of 001, and `ARCHITECTURE.md`, `RELEASING.md` and `MIGRATION.md`.
 -->
 

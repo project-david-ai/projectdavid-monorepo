@@ -22,7 +22,10 @@ from src.api.entities_api.services.admin_provisioning_service import (
     AdminProvisioningService,
 )
 from src.api.entities_api.services.api_key_service import ApiKeyService
-from src.api.entities_api.services.assistants_service import playground_assistant_id
+from src.api.entities_api.services.assistants_service import (
+    playground_assistant_id,
+    playground_assistant_ids,
+)
 from src.api.entities_api.services.erasure_state import erasure_state
 
 admin_router = APIRouter(
@@ -279,7 +282,7 @@ def inspect_protected_resources(
         .where(
             Assistant.owner_id == target_user_id,
             Assistant.is_protected.is_(True),
-            Assistant.id != assistant_id,
+            Assistant.id.not_in(playground_assistant_ids(target_user_id)),
         )
     )
 

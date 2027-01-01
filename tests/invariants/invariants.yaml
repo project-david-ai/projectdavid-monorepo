@@ -582,9 +582,15 @@ invariants:
     rule: >-
       A protected (playground) assistant carries its owner's derived id, is reachable only
       through its owner's protected key and is never manageable through ordinary user APIs.
+      An owner has at most one for the Playground's chat and one for its coding tasks, each
+      with an id of its own; the second is listed only for who asks for it.
     status: enforced
     code:
       - apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner
+      - apps/core/src/api/entities_api/services/assistants_service.py::playground_assistant_id
+      - apps/core/src/api/entities_api/services/assistants_service.py::summary_query
+      - apps/core/src/api/entities_api/services/mcp_registration_service.py::_can_access_protected_assistant
+      - apps/core/src/api/entities_api/routers/admin_router.py::inspect_protected_resources
   - id: INV-AGT-03
     kind: aggregate
     context: agent

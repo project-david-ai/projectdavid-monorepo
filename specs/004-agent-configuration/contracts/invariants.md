@@ -14,7 +14,7 @@ Aggregates: Assistant.
 | aggregate | 7 | 0 | 0 | 7 |
 | **all** | 7 | 0 | 0 | 7 |
 
-19 test functions prove them, 0 open gaps touch them (4 closed) and 17 mutants are required to be killed.
+24 test functions prove them, 0 open gaps touch them (4 closed) and 30 mutants are required to be killed.
 
 ## Verify
 
@@ -40,11 +40,11 @@ Only the owner reads, changes, shares or deletes an assistant; a soft-deleted as
 
 ### INV-AGT-02: aggregate Assistant, enforced
 
-A protected (playground) assistant carries its owner's derived id, is reachable only through its owner's protected key and is never manageable through ordinary user APIs.
+A protected (playground) assistant carries its owner's derived id, is reachable only through its owner's protected key and is never manageable through ordinary user APIs. An owner has at most one for the Playground's chat and one for its coding tasks, each with an id of its own; the second is listed only for who asks for it.
 
-- Code: `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`
-- Tests: `test_assistants.py`: `test_a_protected_assistant_is_reachable_only_by_its_owners_protected_key`, `test_a_protected_assistant_must_carry_its_owners_derived_id`
-- Mutants: M-AGT-02
+- Code: `apps/core/src/api/entities_api/services/assistants_service.py::_assert_owner`, `apps/core/src/api/entities_api/services/assistants_service.py::playground_assistant_id`, `apps/core/src/api/entities_api/services/assistants_service.py::summary_query`, `apps/core/src/api/entities_api/services/mcp_registration_service.py::_can_access_protected_assistant`, `apps/core/src/api/entities_api/routers/admin_router.py::inspect_protected_resources`
+- Tests: `test_assistants.py`: `test_a_coding_run_on_the_protected_assistant_needs_its_owners_protected_key`, `test_a_protected_assistant_is_reachable_only_by_its_owners_protected_key`, `test_a_protected_assistant_must_carry_its_owners_derived_id`, `test_a_user_has_one_protected_assistant_for_the_chat_and_one_for_coding_tasks`, `test_mcp_tools_of_a_protected_assistant_are_its_owners_protected_keys`, `test_the_coding_tasks_assistant_is_listed_only_for_who_asks_for_it`, `test_the_inventory_of_protected_resources_knows_both_assistants`
+- Mutants: M-AGT-02, M-AGT02-01 to M-AGT02-13
 
 ### INV-AGT-03: aggregate Assistant, enforced
 
@@ -127,3 +127,16 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-AGT07-04 | INV-AGT-07 | `packages/common/src/projectdavid_common/schemas/assistants_schema.py` | The create schema takes a webhook and drops it. | `test_no_webhook_is_accepted_and_dropped` |
 | M-AGT03-01 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | Two accounts create under one id at once, and the second is answered by the database's error. | `test_two_create_an_assistant_under_one_id[two accounts]` |
 | M-AGT03-02 | INV-AGT-03 | `apps/core/src/api/entities_api/services/assistants_service.py` | Two identical shares take no turns, and the second ends in the unique key's error. | `test_a_share_asked_for_twice_is_held_once` |
+| M-AGT02-01 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | Both kinds have one id: the chat and the coding tasks share an assistant, and a setting of the one changes the other. | `test_a_user_has_one_protected_assistant_for_the_chat_and_one_for_coding_tasks` |
+| M-AGT02-02 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | The chat's assistant gets another id: every owner's settings of the chat are left behind in the old one. | `test_a_user_has_one_protected_assistant_for_the_chat_and_one_for_coding_tasks` |
+| M-AGT02-03 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | The protected key reads a protected assistant whose id is neither of its owner's derived ones. | `test_a_protected_assistant_must_carry_its_owners_derived_id` |
+| M-AGT02-04 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | The protected key changes a protected assistant whose id is neither of its owner's derived ones. | `test_a_protected_assistant_must_carry_its_owners_derived_id` |
+| M-AGT02-05 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | An ordinary key of the owner gives the protected assistant of the coding tasks its tools. | `test_a_coding_run_on_the_protected_assistant_needs_its_owners_protected_key` |
+| M-AGT02-06 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | A client from before there was a second kind is sent an assistant that it does not expect, and refuses the whole list. | `test_the_coding_tasks_assistant_is_listed_only_for_who_asks_for_it` |
+| M-AGT02-07 | INV-AGT-02 | `apps/core/src/api/entities_api/services/assistants_service.py` | An ordinary key lists the protected assistants. | `test_the_coding_tasks_assistant_is_listed_only_for_who_asks_for_it` |
+| M-AGT02-08 | INV-AGT-02 | `apps/core/src/api/entities_api/routers/assistants_router.py` | The route makes the chat's assistant whatever kind it is asked for. | `test_a_user_has_one_protected_assistant_for_the_chat_and_one_for_coding_tasks` |
+| M-AGT02-09 | INV-AGT-02 | `apps/core/src/api/entities_api/routers/admin_router.py` | The inventory reports the assistant of the coding tasks as one that should not be there. | `test_the_inventory_of_protected_resources_knows_both_assistants` |
+| M-AGT02-10 | INV-AGT-02 | `apps/core/src/api/entities_api/routers/admin_router.py` | The inventory says nothing of a protected assistant with an id that nobody derived. | `test_the_inventory_of_protected_resources_knows_both_assistants` |
+| M-AGT02-11 | INV-AGT-02 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | The protected key attaches tools to a protected assistant whose id is neither of its owner's derived ones. | `test_mcp_tools_of_a_protected_assistant_are_its_owners_protected_keys` |
+| M-AGT02-12 | INV-AGT-02 | `apps/core/src/api/entities_api/services/mcp_registration_service.py` | An ordinary key of the owner attaches MCP tools to a protected assistant. | `test_mcp_tools_of_a_protected_assistant_are_its_owners_protected_keys` |
+| M-AGT02-13 | INV-AGT-02 | `packages/common/src/projectdavid_common/schemas/assistants_schema.py` | Any word is a kind, and each makes the user another protected assistant. | `test_a_user_has_one_protected_assistant_for_the_chat_and_one_for_coding_tasks` |
