@@ -76,7 +76,9 @@ candidate carries a new version of one of them everywhere it belongs
 - a library that is released asks for its siblings at the versions of the same candidate, with which
   CI tested it. Another library is not released for that: its older release allows the newer sibling;
 - Core is released with the packages that its images contain, and its changelog names them. Its
-  lists (`apps/core/docker/siblings/*.txt`) and the lowest versions in its metadata follow.
+  lists (`apps/core/docker/siblings/*.txt`) and the lowest versions in its metadata follow. It is also
+  released when one of the platform's files moved that its API's image brings to a deployment
+  (`carries` in `tools/ci/core_components.json`): production gets those from Core ([Deployment](#deployment)).
 
 The same commit always gives the same plan, and a plan that is completed twice stays as it is. It
 stops on what it cannot carry on: a requirement on one of ours without a lowest version, or a release
@@ -140,7 +142,8 @@ administer the repository set them; a coding agent never changes one (AGENTS.md)
 | `AUTONOMOUS_RELEASES_ENABLED` | the release candidate flow instead of release pull requests. Preparing a candidate needs all four variables; publishing a merged one needs `RELEASES_ENABLED` and `PUBLISH_ENABLED` |
 
 A fifth variable, `CORE_DEPLOY_ENABLED`, is about deployment, not about releasing
-([Deployment](#deployment)).
+([Deployment](#deployment)). So is `CORE_ALERT_TOPIC_ARN`, which names an SNS topic that hears of a
+deployment that failed; without it only the run on GitHub says so.
 
 `tools/ci/check_publish_guards.py` runs on every pull request and fails if a job that writes
 (token minting, `git push`, `gh pr create`, PyPI upload, `docker push` and so on) is missing its
@@ -192,14 +195,124 @@ patch release changes nothing, and nothing moves until the base Compose files pr
 `deploy-core.yml` runs after a Release run on `main`, or by hand for one, when
 `CORE_DEPLOY_ENABLED` is `true`, in the `core-production` environment. It deploys a Core release by
 the image digests that `core-verified` recorded, so only a release of the candidate flow can be
-deployed this way. The workflow and `tools/deploy/` say what it does. Before it changes anything, it
-reports what the sandbox's container boundary lacks on the host (`Sandbox boundary: …` in the log);
-it goes on either way.
+deployed this way. On the host it runs the installed copy of `tools/deploy/core-production.py` through
+Systems Manager. The summary of the run says what was deployed: the version and its commit, each image by
+its digest, the services that were started again, the migration, and why it failed if it did.
 
-It refuses a release whose migrations (`apps/core/migrations`, `alembic.ini`) are not byte for byte
-those of the running one, because a migration needs an approval of its own. A released migration is
-therefore never edited, not even its imports: Ruff leaves unused ones alone there, and
+A deployment goes this way:
+
+1. **It looks ahead** and changes nothing: the configuration, the running images, the free space, the new
+   images, the migrations, the definitions of other services. What it is not allowed to do it refuses here.
+   It also reports what the sandbox's container boundary lacks on the host (`Sandbox boundary: …` in the
+   log) and goes on either way.
+2. **It asks as a customer**, with the new release's own check, of the release that still runs. When the
+   answer is wrong already, the deployment would prove nothing, so it ends here.
+3. **It waits for work in flight**: Runs, requests and documents that somebody waits for now.
+4. **It changes the host**: the database first, then each service, the proxy last.
+5. **It proves the release**: the containers are ready and stay up, the API reaches its stores, the security
+   headers are there, and the public address answers what a customer asks (a Run whose model works with the
+   code interpreter and makes a file).
+6. **It goes back** when one of these fails, or when it is told to stop: the files, the images and the
+   containers of before. The run fails and says why.
+
+Steps 2 and 3, migrations, and the definitions of other services are for a host that allows them, in a
+file of its own. A host without that file exchanges the images of Core's services and checks that they
+are ready, and refuses a release with a migration.
+
+### What a host allows
+
+`/etc/projectdavid/core-deployment.json` belongs to the user that deploys (root), and nobody else may
+write to it:
+
+```json
+{
+  "migrate": true,
+  "platform_services": ["nginx", "otel-collector"],
+  "quiet_seconds": 600,
+  "acceptance": {
+    "address": "https://api.example.com",
+    "key_file": "/etc/projectdavid/acceptance-key",
+    "model": "projectdavid/kimi-k3.1"
+  }
+}
+```
+
+| Setting | Without it | Meaning |
+|---|---|---|
+| `migrate` | `false` | Bring the database to the release's head. |
+| `platform_services` | none | The services for which the host takes what the release's platform package says and the host's own compose file does not: a limit, a label, a setting, and the files that they mount, where the host has a shipped one. They go into `.projectdavid-reconciled.yml`, as `pdavid` writes it. What the operator wrote stays. `db`, `qdrant` and `redis` cannot be named. |
+| `quiet_seconds` | `600` | How long to wait for work in flight. What is still there then is cut off, as by any restart. |
+| `acceptance` | not asked | The public address, the file with an API key, and the model of the customer's question. |
+
+The key is that of an ordinary account that is made for this, with a small balance: each deployment asks
+twice, and the account pays as any other does. The file belongs to root with the mode `0600`. The key is
+never an argument of a command and never in a log.
+
+### A migration
+
+A release with a migration is tried on a copy of the database first, in a container of its own. The
+deployment goes on only if the release before could work with the result: tables, columns and indexes may
+be added, nothing else may change, and no released migration may differ from the one that ran. Then it
+stops what writes to the database, copies all of it to the record of the deployment, closed to everybody
+else, and migrates.
+
+Any other migration needs a person who has read it and chosen the time:
+
+```text
+sudo python3 /usr/local/lib/projectdavid/core-production.py --version X.Y.Z \
+    --api sha256:… --router sha256:… --sandbox sha256:… --ingestion-worker sha256:… --apply --one-way
+```
+
+The digests stand in the log of the release's job "Verify Core images before dependent publication". A
+deployment that fails behind such a migration does not go back by itself. It stops, says so, and waits for
+[a person](#when-a-deployment-needs-a-person).
+
+A released migration is never edited, not even its imports: Ruff leaves unused ones alone there, and
 `tools/tests/test_core_deployment.py` fails as soon as one of the files has changed.
+
+### Setting a host up
+
+1. Install the script, and again whenever it has changed:
+   `sudo install -D -m 0644 tools/deploy/core-production.py /usr/local/lib/projectdavid/core-production.py`.
+2. Make the account for the acceptance, give it a balance, and write its key to the key's file.
+3. Write the settings above.
+4. Run the command above without `--apply` and without `--one-way`, with the version that runs now. It
+   changes nothing and prints which definitions it would take and which it leaves to you, asks as a customer,
+   and says `Preflight passed`.
+5. Let the workflow's role read `ssm:DescribeInstanceInformation`, and send to the topic for failures if there
+   is one (`tools/deploy/core-iam-policy.json`).
+
+Services that the host does not take definitions for stay as their operator left them. To bring `db`, `qdrant`
+and `redis` up to date, recreate them by hand in a quiet moment.
+
+### When a deployment needs a person
+
+Each deployment leaves a record on the host, `/var/lib/projectdavid-core-deploy/deployment-…`: the files of
+before, what it did and why it ended in `state.json`, the last lines of the services that it took back, and the copy
+of the database. The records of the last ten deployments stay, a copy of the database for 30 days at the most.
+
+- **`rolled back`**: the release before runs again. Nothing is left to do on the host. After a migration its
+  tables and columns stay, and the release before works with them.
+- **`needs a person`**, or **`applying`** when the deployment was killed: the next one refuses to begin. Go
+  back to before it with the script itself:
+
+  ```text
+  sudo python3 /usr/local/lib/projectdavid/core-production.py --recover latest
+  ```
+
+  It checks everything that it needs before it changes anything. Where the release before cannot work with the
+  database it says so. Then either repair the release and go on, or go back with the database too:
+
+  ```text
+  sudo python3 /usr/local/lib/projectdavid/core-production.py --recover latest --restore-database
+  ```
+
+  What was written since the migration is lost to the service and kept in a file of the record. What people
+  deleted since is deleted again ([Restoring a backup](apps/core/docs/restoring-a-backup.md)).
+- **You brought the host in order by other means**: rename the record's folder, for example to
+  `settled-…`, and the next deployment begins.
+- **The release that runs does not answer the customer's question**, so that no repair of it can be deployed:
+  take `acceptance` out of the settings for that deployment, and put it back afterwards.
 
 ## If something goes wrong
 

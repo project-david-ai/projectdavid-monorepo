@@ -1254,6 +1254,98 @@
 
 - `key_prefix`: The prefix of the key to look at. Example: `"ea_Ab3dE"`
 
+# PlatformCapacity
+
+- `coding_tasks`: The coding tasks that had a session in the last day.
+- `machine`: The machine that the API runs on, with the disk that holds the containers. `null` where it can't be read.
+- `read_at`: When these numbers were read, in seconds since 1970. Example: `1798848000`
+- `sandbox`: The service in which code runs. `null` when it does not answer.
+
+# MachineCapacity
+
+- `disk`: The disk, counted as `df` counts it.
+- `memory`: The memory.
+- `processors`: The processors.
+
+# DiskCapacity
+
+- `free_bytes`: How many bytes can still be written. Example: `64424509440`
+- `free_inodes`: How many files can still be made. Example: `12400000`
+- `used_bytes`: How many bytes are taken. Example: `35433480192`
+- `used_inodes`: How many files there are. Example: `650000`
+
+# MemoryCapacity
+
+- `available_bytes`: How much a new program can have. Example: `7194070220`
+- `swap_free_bytes`: How much of the swap is free. Example: `0`
+- `swap_total_bytes`: How much swap there is. Example: `0`
+- `total_bytes`: How much there is. Example: `16374562816`
+
+# ProcessorCapacity
+
+- `busy_seconds`: How long the processors worked since the machine started, all of them together. Example: `181440.5`
+- `count`: How many there are. Example: `2`
+- `idle_seconds`: How long they had nothing to do. Example: `3447360.0`
+- `stolen_seconds`: How long they waited for the machine below a virtual one. Example: `363.2`
+
+# SandboxCapacity
+
+- `coding`: The sessions of coding agents. `null` while the service starts.
+- `executions`: How many programs of the Code Interpreter run now. Example: `1`
+- `shells`: How many computer shells are open now. Example: `0`
+
+# CodingTasks
+
+- `by_status`: How many of them have which status now. The explorers that a task sends are part of it. Example:
+  `{"completed": 31, "failed": 2, "cancelled": 4, "in_progress": 1}`
+- `since`: When that day began, in seconds since 1970. Example: `1798761600`
+
+# CodingCapacity
+
+- `limits`: What the operator allows. `null` where a setting is not valid.
+- `refused`: How many Runs were turned away since `started_at`, by the reason. A Run that asks again counts once.
+- `sessions`: The sessions, each a sandbox of its own.
+- `started_at`: When the service started, in seconds since 1970. The counts began then. Example: `1798761600`
+- `state`: `ready`, or `unavailable` where no session can start. Example: `"ready"`
+- `workspaces`: The workspaces that are kept.
+
+# CodingCapacityLimits
+
+- `idle_seconds`: How many seconds a session waits for its next call. Example: `600`
+- `lifetime_seconds`: How many seconds a session lasts at most. Example: `14400`
+- `retention_seconds`: How many seconds a workspace is kept after its last use. Example: `259200`
+- `session_cpus`: How many processors one session can use. Example: `2`
+- `session_memory_bytes`: How many bytes of memory one session can use. Example: `2147483648`
+- `sessions_per_owner`: How many Runs of one account can have a session at the same time. Example: `2`
+- `sessions_total`: How many sessions there can be at the same time. Example: `8`
+- `workspace_bytes`: How many bytes a workspace can hold. Example: `1073741824`
+- `workspaces_per_owner`: How many workspaces one account can have. Example: `10`
+
+# CodingSessions
+
+- `closed`: How many sessions have ended, by the reason. Example: `{"idle": 2, "run_ended": 39}`
+- `live`: How many there are now. Example: `1`
+- `opened`: How many have started. Example: `42`
+- `seconds_at`: For how many seconds there were so many sessions at the same time. Two answers together say how long the
+  sandbox was full between them, and how full it was at most. Example: `{"0": 84000.0, "1": 2100.5, "2": 300.0}`
+- `start_seconds`: How long the last sessions took from their first call until they were ready, the newest last, 200 at
+  most. Example: `[0.84, 0.79]`
+
+# CodingRefusals
+
+- `failed`: The session did not start. Example: `0`
+- `owner`: The account had as many sessions as it can have. Example: `1`
+- `total`: The sandbox had as many as it can have. Example: `0`
+- `workspaces`: The account had as many workspaces as it can have. Example: `0`
+
+# CodingWorkspacesKept
+
+- `bytes`: How many bytes they held when each was last used. Example: `734003200`
+- `count`: How many there are. Example: `12`
+- `most_per_owner`: How many the account has that has the most. Example: `4`
+- `owners`: How many accounts have one. Example: `5`
+- `removed`: How many were removed since `started_at`, because their time had ended. Example: `7`
+
 # WebReadRequest
 
 - `force_refresh`: Whether the page is fetched again, although it was read a moment ago.

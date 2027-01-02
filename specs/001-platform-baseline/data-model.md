@@ -56,10 +56,11 @@ INV-INF-16 on 2026-12-20 (016: T076). Prompt caching added a rule to each of thr
 2026-12-23 (016: T114): INV-RUN-08 to runs, INV-CNV-10 to conversation and INV-INF-18 to accounting.
 The form in which a model is asked for its calls added INV-RUN-09 to runs the same day (005: T058), and how
 a model's reply ended INV-COD-39 to this context and INV-RUN-10 to runs (016: T116, 005: T059). What Core's
-log may hold of a run added INV-RUN-11 (005: T062). Its phases of 2026-12-21 to 2027-01-01 added
-INV-COD-32 to INV-COD-61: the tools of 2026-12-23, the bounds of what one Run may cost, billed sandbox
+log may hold of a run added INV-RUN-11 (005: T062). Its phases of 2026-12-21 to 2027-01-02 added
+INV-COD-32 to INV-COD-62: the tools of 2026-12-23, the bounds of what one Run may cost, billed sandbox
 time (INV-COD-56 to INV-COD-58), access that is taken away (INV-COD-59), what a host learns of a
-download (INV-COD-60) and the lists that a workspace's repository is chosen from (INV-COD-61).
+download (INV-COD-60), the lists that a workspace's repository is chosen from (INV-COD-61) and what is asked of the
+sandbox, in numbers (INV-COD-62).
 
 The outbound gateway's context (`gateway`, [017](../017-outbound-gateway/spec.md)) entered the
 catalogue and this map on 2026-12-20 (017: T016): INV-GWY-01 to INV-GWY-06, with INV-ARC-04 of
@@ -92,8 +93,8 @@ several contexts at once.
 - **ApiKey** (root): prefix (8 characters, unique), bcrypt hash, owner, `is_active`,
   `is_protected`, `expires_at`. Invariants: hash-only storage (INV-IAM-01), admission rule
   (INV-IAM-02), protected keys outside self-service (INV-IAM-03), a bearer key only on the
-  OpenAI-compatible routes (INV-IAM-10), a check that holds up no other request (INV-IAM-11) and is
-  computed once for the service's own key alone (INV-IAM-12).
+  OpenAI-compatible routes (INV-IAM-10), a check that holds up no other request (INV-IAM-11) and whose
+  hash a process computes once for each key (INV-IAM-12).
 - **AccountErasure** (root): receipt keyed by `sha256("core-account-erasure:v1:" + user_id)`,
   state `pending` or `complete` (INV-IAM-05). Process invariants PI-02 (quarantine first) and
   PI-18 (deletion waits until the inference calls admitted before the quarantine have ended). No
@@ -442,7 +443,10 @@ each deletion outside the database, for as long as a backup may bring back what 
 trace for a stated time (INV-ARC-14, INV-ARC-15). What a release is made of: images that contain this
 repository's packages at the versions of that release, each once, and that were started before they got its
 version (INV-ARC-16). And what a deployment says of itself: a reference of its API that has words for all that it
-offers, whose examples run (INV-ARC-17).
+offers, whose examples run (INV-ARC-17). What a caller may ask of it: as many requests a minute for each key as for
+any other, and as many for a visitor without one (INV-ARC-18). What its operator sees and bounds: how full the machine and
+the sandbox are, in numbers alone (INV-ARC-19), and a log and a ceiling of memory for each container (INV-ARC-20). And how a
+release reaches the host that serves it, proves itself there and comes back (INV-ARC-21).
 
 ## Process invariants (cross-context policies)
 

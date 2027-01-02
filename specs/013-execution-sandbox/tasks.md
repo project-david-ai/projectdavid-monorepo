@@ -206,3 +206,13 @@ the kernel did at it (research D18, measured with the released image).
   front, and `docker/sandbox/supervisord.conf` starts the service again without end (INV-SBX-20
   restated; M-SBX20-09 to -13; `test_what_a_run_holds_decides_when_the_kernel_ends_it` against the
   real runtime) [done 2026-12-30]
+
+## An installation of an earlier release (2027-01-02)
+
+Playing an upgrade with the files of an earlier release showed that its sandbox ended at each start.
+
+- [X] T062 MEDIUM [US1] Take the sandbox's container of an older installation to this release's privileges as a whole, per
+  FR-008 (GAP-278, INV-SBX-09 restated): `runtime_exposure.py::_keep_privileges_together` replaces `cap_add`, `devices` and
+  `security_opt` where they are what the releases until 2026-12-18 wrote, and adds no `cap_drop` beside an operator's own
+  (the platform's `docs/UPDATING.md` and [migration-plan.md](migration-plan.md), section 15); M-SBX09-34 to -36 [done
+  2027-01-02]

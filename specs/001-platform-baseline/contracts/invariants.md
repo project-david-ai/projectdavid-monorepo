@@ -13,12 +13,12 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 308 | 1 | 0 | 309 |
+| aggregate | 309 | 1 | 0 | 310 |
 | process | 21 | 1 | 0 | 22 |
-| architecture | 17 | 0 | 0 | 17 |
-| **all** | 346 | 2 | 0 | 348 |
+| architecture | 21 | 0 | 0 | 21 |
+| **all** | 351 | 2 | 0 | 353 |
 
-2068 test functions prove them, 247 gaps are registered (3 open, 244 closed) and 4693 mutants are required to be killed.
+2107 test functions prove them, 250 gaps are registered (3 open, 247 closed) and 4828 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -130,12 +130,12 @@ The check of a presented key holds up no other request. Its hash and its stateme
 
 ### INV-IAM-12: aggregate ApiKey, enforced
 
-The hash of the service's own key is computed once. The one key that Core's own services present (`ADMIN_API_KEY`, which the sandbox service sends for every command of a coding Run) is compared with the value in the environment of the process once it was found to match the stored hash; when either of the two is replaced, the hash is computed again. Every other key is checked against its hash at every request, and nothing of it is kept. What else decides about a key is read from the database at every request, for the service's own key as for any other: the row behind its prefix, whether it is active, its expiry, the erasure fence and its kind (INV-IAM-02).
+The hash of a key is computed once in a process. When a presented key was found to match the stored hash, the process keeps a fingerprint of it, made with a secret that it draws at its start and writes nowhere, and compares that at the next requests. It keeps no key, and fingerprints of no more than 10,000 of them: the one that was not presented for longest goes first. What decides about a key is read from the database at every request: the row behind its prefix with the hash that stands there then, whether it is active, its expiry, the erasure fence and its kind (INV-IAM-02). So a key that was revoked, replaced or has expired is refused at the next request.
 
 - Code: `apps/core/src/api/entities_api/dependencies.py::_is_key_of`, `apps/core/src/api/entities_api/dependencies.py::_check_api_key`
-- Tests: `test_iam.py`: `test_a_change_of_the_services_own_key_counts_at_the_next_request`, `test_nothing_but_the_services_own_key_is_let_in_without_its_hash`, `test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time`
-- Closed gaps: GAP-83 (medium)
-- Mutants: M-IAM12-01 to M-IAM12-08
+- Tests: `test_iam.py`: `test_a_change_of_a_remembered_key_counts_at_the_next_request`, `test_a_process_computes_the_hash_of_a_key_once`, `test_only_the_key_that_matched_is_let_in_without_its_hash`, `test_what_a_process_remembers_of_a_key_says_nothing_of_it`
+- Closed gaps: GAP-83 (medium), GAP-276 (high)
+- Mutants: M-IAM12-01 to M-IAM12-09
 
 ### INV-IAM-13: aggregate AccountErasure, enforced
 
@@ -1805,12 +1805,12 @@ The Firejail runtime starts only with options the installed Firejail accepts. It
 
 ### INV-SBX-09: aggregate IsolationPolicy, enforced
 
-The configuration and the image that the platform ships for a new installation run gVisor. The .env examples and the defaults of the CLI and of the orchestration tooling name SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image installs the pinned, digest-checked gVisor release by default and no workflow passes a build argument that decides otherwise; and every compose file gives the sandbox container the privileges that were measured to run it (no AppArmor profile of Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user namespace; every capability dropped but DAC_OVERRIDE, KILL, SETGID and SETUID, which the image's supervisor uses to run the service as its unprivileged user) and nothing wider (no other capability, no device, not privileged, no host namespaces, no container-engine socket). The repository ships the AppArmor profile that lets runsc create a user namespace on a host that restricts them, for the binary that the image installs and for nothing else.
+The configuration and the image that the platform ships for a new installation run gVisor. The .env examples and the defaults of the CLI and of the orchestration tooling name SANDBOX_RUNTIME=gvisor and never the acknowledgement of an unsafe runtime; the sandbox image installs the pinned, digest-checked gVisor release by default and no workflow passes a build argument that decides otherwise; and every compose file gives the sandbox container the privileges that were measured to run it (no AppArmor profile of Docker's, whose denied mounts stop runsc; no seccomp filter, which refuses the user namespace; every capability dropped but DAC_OVERRIDE, KILL, SETGID and SETUID, which the image's supervisor uses to run the service as its unprivileged user) and nothing wider (no other capability, no device, not privileged, no host namespaces, no container-engine socket). The repository ships the AppArmor profile that lets runsc create a user namespace on a host that restricts them, for the binary that the image installs and for nothing else. An upgrade takes a container with the privileges of an earlier release to these, all of them together; where an operator's own stand, or Docker Compose cannot replace a list, it adds none of them and says so.
 
-- Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker/sandbox/apparmor/sandbox-runsc`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `.github/workflows/release.yml`, `.github/workflows/_core.yml`
-- Tests: `test_sandbox.py`: `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`, `test_no_release_build_leaves_gvisor_out_of_the_image`, `test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs`, `test_the_configuration_the_platform_generates_selects_an_isolating_runtime`, `test_the_sandbox_image_installs_the_runtime_that_the_default_selects`
-- Closed gaps: GAP-21 (critical), GAP-49 (high)
-- Mutants: M-SBX09-01 to M-SBX09-13, M-SBX09-30 to M-SBX09-33
+- Code: `packages/platform/projectdavid_platform/start_orchestration.py`, `packages/platform/projectdavid_platform/runtime_exposure.py`, `apps/core/src/api/entities_api/cli/docker_manager.py`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/.env.example`, `apps/core/.env.example`, `apps/core/env.example`, `apps/core/docker/sandbox/Dockerfile`, `apps/core/docker/sandbox/apparmor/sandbox-runsc`, `apps/core/docker-compose.dev.example.yml`, `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `.github/workflows/release.yml`, `.github/workflows/_core.yml`
+- Tests: `test_sandbox.py`: `test_an_upgrade_takes_the_container_of_an_earlier_release_to_these_privileges`, `test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were_measured`, `test_no_release_build_leaves_gvisor_out_of_the_image`, `test_the_apparmor_profile_for_runsc_names_the_binary_that_the_image_installs`, `test_the_configuration_the_platform_generates_selects_an_isolating_runtime`, `test_the_sandbox_image_installs_the_runtime_that_the_default_selects`
+- Closed gaps: GAP-21 (critical), GAP-49 (high), GAP-278 (medium)
+- Mutants: M-SBX09-01 to M-SBX09-13, M-SBX09-30 to M-SBX09-36
 
 ### INV-SBX-10: aggregate ExecutionSandbox, enforced
 
@@ -2794,6 +2794,14 @@ An owner is shown as choices for a workspace only repositories on which the oper
 - Tests: `test_coding_git.py`: `test_github_is_reached_over_its_own_hosts_without_redirects_or_the_proxy_settings`; `test_coding_repositories.py`: `test_a_github_that_does_not_answer_is_said_to_be_unavailable`, `test_a_list_ends_with_what_it_has_when_its_time_is_over`, `test_a_list_is_asked_for_with_a_token_for_metadata_alone_that_is_gone_before_the_answer`, `test_a_list_needs_gits_switch_a_link_and_a_valid_name`, `test_a_long_list_ends_at_its_pages_and_says_that_there_are_more`, `test_a_long_list_stops_between_its_pages_where_half_of_the_hour_is_gone`, `test_a_refusal_because_too_much_was_asked_is_no_answer_about_a_repository`, `test_a_repositorys_branches_begin_with_the_default_one`, `test_an_account_that_took_over_the_login_or_has_no_app_shows_nothing`, `test_an_owners_lists_are_counted_before_github_is_asked`, `test_another_accounts_access_is_asked_for_a_bounded_number_of_repositories`, `test_another_accounts_repositories_show_only_what_the_linked_account_can_work_with`, `test_branches_are_read_only_where_the_linked_account_could_clone`, `test_lists_leave_half_of_an_hour_to_clones_pushes_and_pull_requests`, `test_lists_look_at_the_hour_of_the_app_and_of_an_installation_alone`, `test_nothing_of_the_database_is_held_while_github_answers`, `test_one_check_that_fails_does_not_take_the_others_with_it`, `test_one_organisation_that_fails_does_not_take_the_list_with_it`, `test_organisations_asked_for_without_a_token_are_asked_for_seldom`, `test_the_linked_accounts_own_repositories_are_listed_the_last_pushed_to_first`, `test_the_lists_are_served_to_the_owner_of_the_key`, `test_the_organisations_are_looked_at_although_the_app_is_not_on_the_account_itself`, `test_the_organisations_that_the_account_shows_are_looked_at_without_being_named`
 - Mutants: M-COD61-01 to M-COD61-49, M-COD61-51 to M-COD61-70
 
+### INV-COD-62: aggregate WorkspaceSession, enforced
+
+The sandbox service counts what is asked of it, from its start and in numbers alone: for how long there were how many sessions at the same time, how many started, how long the last 200 of them took to start, why they ended, and how many Runs were refused for which limit, a Run that asks again only once. Of the workspaces it counts how many there are, of how many accounts, how many the account with the most has, and their bytes, without following a link. Only the API is told, no account, thread, Run or path is named, and no reader sets a count back: an answer says when the counts began, so a reader takes the difference of two. Counting fails no call and keeps nothing that grows with the number of calls.
+
+- Code: `apps/core/src/api/sandbox/services/coding/measures.py::Measures`, `apps/core/src/api/sandbox/services/coding/service.py::CodingService`, `apps/core/src/api/sandbox/services/coding/workspaces.py::WorkspaceStore`, `apps/core/src/api/sandbox/services/owner_limits.py`, `apps/core/src/api/sandbox/routers/v1.py::capacity_endpoint`
+- Tests: `test_capacity.py`: `test_a_service_that_starts_no_session_still_says_what_it_keeps`, `test_the_last_start_up_times_are_kept_and_the_oldest_are_dropped`, `test_the_sandbox_tells_it_to_the_api_alone`, `test_the_service_counts_what_it_starts_refuses_and_ends_and_names_nobody`, `test_the_time_is_kept_for_which_there_were_so_many_sessions`, `test_what_is_kept_is_counted_without_following_a_link_and_what_ended_as_removed`, `test_whoever_asks_for_the_same_again_is_refused_once_in_the_count`
+- Mutants: M-COD62-01 to M-COD62-18
+
 ## Outbound gateway (the agent egress plane, and where the browser and SearxNG sit) (`gateway`)
 
 Spec: [`017-outbound-gateway`](../../../specs/017-outbound-gateway/spec.md).
@@ -3114,6 +3122,40 @@ The reference of the API says what Core does. Every operation, every parameter a
 - Tests: `test_api_reference.py`: `test_a_default_that_is_shown_is_the_one_that_counts`, `test_a_list_of_the_examples_keeps_the_focus`, `test_another_account_is_answered_like_one_that_does_not_exist`, `test_every_address_of_the_documentation_leads_to_it`, `test_every_example_fits_the_models_of_its_route`, `test_every_example_is_answered_as_the_reference_shows`, `test_every_field_has_its_words_and_no_words_fit_nothing`, `test_every_link_leads_to_a_part_of_the_page`, `test_every_operation_has_its_entry`, `test_the_opening_pages_run_as_they_stand`, `test_the_page_brings_all_that_it_needs`, `test_the_page_shows_all_of_the_description`, `test_the_samples_of_the_sdk_make_the_same_calls`, `test_the_search_says_which_entry_is_chosen`, `test_what_the_reference_does_not_know_stays_as_it_was`, `test_words_of_the_description_never_become_markup`
 - Mutants: M-ARC17-01 to M-ARC17-31
 
+### INV-ARC-18: architecture, enforced
+
+The proxy of the shipped stack counts the requests of each API key by themselves: 300 a minute and 50 at once. Ten more wait for their turn, two seconds at most, so a program that asks for one thing after the other is slowed down and never refused. Nobody uses up what another has, and an application that calls for many people, each with a key of their own, is not taken for one caller. What comes without a key is counted for each visitor, with the same allowance, and no visitor gets further than ten times that, whatever it presents. Only a proxy in front, on a private network, says who the visitor is. Whoever is refused gets 429, in the form of Core's errors, with the time to wait, and no error log takes the address of that request. Where the SDK repeats a request after an error of the server, it repeats one that was refused. An upgrade brings this to an installation that has the `nginx.conf` of an earlier release; one of the operator's own stays.
+
+- Code: `packages/platform/docker/nginx/nginx.conf`, `packages/platform/projectdavid_platform/docker/nginx/nginx.conf`, `apps/core/docker/nginx/nginx.conf`, `packages/platform/projectdavid_platform/runtime_exposure.py::replace_shipped_proxy`, `packages/sdk/src/projectdavid/clients/assistants_client.py::AssistantsClient`, `packages/sdk/src/projectdavid/clients/tools.py::ToolsClient`, `packages/sdk/src/projectdavid/clients/computer_client.py::ComputerClient`
+- Tests: `test_request_allowance.py`: `test_a_refusal_says_when_to_ask_again_and_is_written_to_no_error_log`, `test_an_upgrade_brings_the_allowances_to_a_runtime_of_an_earlier_release`, `test_each_key_has_an_allowance_of_its_own_wherever_it_comes_from`, `test_only_a_proxy_in_front_says_who_the_visitor_is`, `test_the_sdk_asks_again_after_a_refusal_where_it_asks_again_at_all`, `test_what_comes_without_a_key_is_counted_for_each_visitor`
+- Closed gaps: GAP-276 (high)
+- Mutants: M-ARC18-01 to M-ARC18-19
+
+### INV-ARC-19: architecture, enforced
+
+An administrator reads in one answer how much room the platform has: the disk of its containers as `df` counts it, with its files, the memory that a new program can have, the swap, and for how long the processors worked, had nothing to do or waited for the machine below a virtual one, beside what is asked of the sandbox (INV-COD-62) and how the coding tasks of the last day ended, in which an explorer is a part of its task. They are numbers alone, for the operator's own monitoring. Where the machine or the sandbox cannot be read its part is empty, and that is no failure of the answer. No connection to the database is held while the sandbox is asked, and the sandbox is asked directly, with its own key and for ten seconds at most.
+
+- Code: `apps/core/src/api/entities_api/services/capacity.py`, `apps/core/src/api/entities_api/routers/admin_router.py::read_capacity`
+- Tests: `test_capacity.py`: `test_a_machine_that_cannot_be_read_is_no_failure`, `test_a_sandbox_that_does_not_answer_is_told_and_is_no_failure`, `test_an_administrator_reads_the_machine_and_the_sandbox_in_one_answer`, `test_no_connection_to_the_database_is_held_while_the_sandbox_is_asked`, `test_nobody_but_an_administrator_is_told`, `test_the_coding_tasks_of_the_last_day_are_told_by_how_they_ended`, `test_the_machine_is_counted_as_its_own_tools_count_it`
+- Mutants: M-ARC19-01 to M-ARC19-13
+
+### INV-ARC-20: architecture, enforced
+
+No container of a shipped stack fills its host or takes the memory of the others: every service keeps a log of a bounded size, and every service has a ceiling of memory but those whose need follows the operator's data, models or a setting of their own, which the suite names. Each ceiling and the size of the logs are settings with a default, listed in the examples. The collector of traces writes none into its log. An upgrade brings this to an installation of an earlier release: it replaces a collector's configuration that a release shipped, and leaves the operator's own, as well as their own logging and limits.
+
+- Code: `packages/platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker-compose.yml`, `packages/platform/projectdavid_platform/docker/otel/otel-config.yaml`, `apps/core/src/api/entities_api/cli/generate_docker_compose.py`, `packages/platform/projectdavid_platform/runtime_exposure.py::replace_shipped`, `packages/platform/projectdavid_platform/runtime_exposure.py::keep_own_limits`
+- Tests: `test_container_limits.py`: `test_an_upgrade_bounds_an_older_stack_and_says_nothing_twice`, `test_an_upgrade_takes_the_collector_of_an_earlier_release_to_this_one`, `test_every_service_has_a_bounded_log_and_starts_again_by_itself`, `test_every_service_has_a_ceiling_of_memory_or_a_reason_for_none`, `test_the_collector_writes_no_trace_into_its_log`, `test_the_settings_are_in_the_examples_that_an_operator_reads`
+- Closed gaps: GAP-277 (medium)
+- Mutants: M-ARC20-01 to M-ARC20-09
+
+### INV-ARC-21: architecture, enforced
+
+A release reaches the host of production by itself and comes back by itself. What a deployment is not allowed to do, or cannot do there, it refuses before it has changed anything. The release stands only after the running API has reached its stores and the public address has answered what a customer asks. Otherwise the images, the files and the containers of before run again, and where that is not possible the next deployment waits for a person, for whom one command does it. A migration is tried on a copy first and runs only behind a whole copy of the database and, unless a person says otherwise, only when the release before can go on with what it makes. Of the host's other services a release defines those alone that their operator named, and never a store. What a deployment says in public names no customer, no work under way and no setting of the host.
+
+- Code: `tools/deploy/core-production.py`, `.github/workflows/deploy-core.yml`, `apps/core/src/api/entities_api/cli/deployment.py`, `packages/platform/projectdavid_platform/runtime_deployment.py::take`
+- Tests: `test_deployment.py`: `test_a_deployment`, `test_a_model_that_is_busy_is_asked_again_a_few_times`, `test_a_question_without_an_answer_ends`, `test_a_release_brings_its_definitions_for_the_named_services_alone`, `test_a_release_is_asked_for_what_a_customer_does`, `test_a_release_that_does_not_do_it_is_not_accepted`, `test_a_store_that_the_new_api_does_not_reach_is_named`, `test_work_in_flight_is_what_somebody_waits_for_now`; `test_mysql_deployment.py`: `test_a_change_of_the_tables_that_the_release_before_goes_on_with`, `test_a_change_of_what_stands_in_the_tables_is_seen`, `test_the_platforms_own_tables_can_be_read_this_way`
+- Mutants: M-ARC21-01 to M-ARC21-72
+
 ## Gap register
 
 Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity reflects impact on tenants if the gap is exploited or hit.
@@ -3124,4 +3166,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
-The 244 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 247 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

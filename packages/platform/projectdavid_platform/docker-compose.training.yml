@@ -32,6 +32,16 @@
 # ─────────────
 # The same images as docker-compose.yml; a release moves both.
 
+# Docker keeps a container's log for good unless it is told how much: here each service keeps this many
+# files of this size (CONTAINER_LOG_MAX_SIZE and CONTAINER_LOG_MAX_FILES in .env).
+x-bounded-logs: &bounded-logs
+  driver: json-file
+  options:
+    max-size: "${CONTAINER_LOG_MAX_SIZE:-50m}"
+    max-file: "${CONTAINER_LOG_MAX_FILES:-3}"
+
+# The most memory that a service may take is <ITS NAME>_MEMORY_LIMIT in .env, and 0 is no limit. Where
+# the need follows your data, your models or another setting, there is none until you set one.
 services:
 
   # ---------------------------------------------------------------------------
@@ -41,6 +51,8 @@ services:
     image: thanosprime/projectdavid-core-training-api:1.99
     container_name: training_api
     restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: ${TRAINING_API_MEMORY_LIMIT:-2g}
     environment:
       - DATABASE_URL=${DATABASE_URL}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -92,6 +104,8 @@ services:
     image: thanosprime/projectdavid-core-training-worker:1.99
     container_name: training_worker
     restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: ${TRAINING_WORKER_MEMORY_LIMIT:-0}
     # The image's default command is the training API's.
     # NOTE: do NOT mount ./src:/app/src here — it would shadow the image's /app/src
     # and hide worker.py, causing "No such file or directory" at startup.

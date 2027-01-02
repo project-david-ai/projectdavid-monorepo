@@ -17,7 +17,7 @@ from src.api.entities_api.dependencies import get_api_key, get_db
 from src.api.entities_api.models.models import ApiKey as ApiKeyModel
 from src.api.entities_api.models.models import Assistant
 from src.api.entities_api.models.models import User as UserModel
-from src.api.entities_api.services import account_access
+from src.api.entities_api.services import account_access, capacity
 from src.api.entities_api.services.admin_provisioning_service import (
     AdminProvisioningService,
 )
@@ -420,3 +420,16 @@ def open_access(
         len(opened["keys"]),
     )
     return opened
+
+
+@admin_router.get("/capacity", response_model=capacity.PlatformCapacity)
+def read_capacity(
+    db: Session = Depends(get_db, scope="function"),
+    _admin: str = Depends(_administrator),
+):
+    """How much room the platform has and what is asked of it, in numbers alone.
+
+    For the operator's own monitoring. ``machine`` is null where the API cannot read it, and
+    ``sandbox`` where the sandbox does not answer: both are worth an alarm.
+    """
+    return capacity.read(db)

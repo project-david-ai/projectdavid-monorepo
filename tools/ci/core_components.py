@@ -15,6 +15,9 @@ something other than `project.version` changed (a release bump is not a rebuild)
 when the code of one of them changes, and when one of them is released: a published image contains
 the versions of its own release (tools/release/siblings.py), and one that contains none of a
 release's packages is not rebuilt for it.
+
+`carries` are files of this repository that an image brings along for a deployment. A release writes
+its versions into them, which changes nothing that the deployment takes.
 """
 from __future__ import annotations
 
@@ -23,6 +26,7 @@ import copy
 import fnmatch
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -33,6 +37,8 @@ RULES = ROOT / "tools" / "ci" / "core_components.json"
 REGISTRY = "tools/ci/packages.json"
 MANIFEST = ".release-please-manifest.json"
 ZERO_SHA = "0" * 40
+#: What a release writes into a carried file: the package's version and those of Core's images.
+VERSION = re.compile(rb'(?m)(?<=^__version__ = ").*?(?=")|(?<=image: thanosprime/projectdavid-core-)([a-z-]+:).*$')
 
 
 def load_rules() -> dict:
@@ -64,6 +70,13 @@ def meaningful_toml_change(before: bytes | None, after: bytes | None) -> bool:
         if isinstance(data.get("project"), dict):
             data["project"].pop("version", None)
     return old != new
+
+
+def meaningful_change(before: bytes | None, after: bytes | None) -> bool:
+    """False when a carried file differs in the versions of a release alone."""
+    if before is None or after is None:
+        return True
+    return VERSION.sub(rb"\1", before) != VERSION.sub(rb"\1", after)
 
 
 def git_file(revision: str, filename: str) -> bytes | None:
@@ -105,6 +118,9 @@ def affected(rules: dict, files: list[str] | None, base: str = "", head: str = "
     flags = {name: any(matches(f, rules["components"][name]["paths"]) for f in local) for name in names}
     for name, spec in rules["components"].items():
         if any(matches(f, spec.get("repo_paths", [])) for f in files):
+            flags[name] = True
+        carried = set(spec.get("carries", [])) & set(files)
+        if any(not base or meaningful_change(git_file(base, f), git_file(head, f)) for f in carried):
             flags[name] = True
     moved = changed_siblings(rules, files, base, head)
     for name, spec in rules["components"].items():

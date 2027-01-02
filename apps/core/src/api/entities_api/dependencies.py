@@ -1,8 +1,11 @@
 import hmac
 import logging
 import os
+import secrets
+from collections import OrderedDict
 from datetime import datetime, timedelta
-from typing import Optional, Tuple
+from threading import Lock
+from typing import Optional
 
 import redis.asyncio as aioredis
 from anyio import CapacityLimiter, to_thread
@@ -71,9 +74,10 @@ async def get_redis() -> Redis:
 # -----------------------------------------------------------------------------
 # Auth & User Dependencies
 # -----------------------------------------------------------------------------
-# How many API keys are checked at the same time. The hash of a key takes a quarter of a second
-# of a processor on purpose, so more checks than processors would only share the same time; and
-# each check may hold two database connections, hence the ceiling on a large host.
+# How many API keys are checked at the same time. The hash of a key that a process has not seen yet
+# takes a quarter of a second of a processor on purpose, so more checks than processors would only
+# share the same time; and each check may hold two database connections, hence the ceiling on a
+# large host.
 KEY_CHECKS_AT_ONCE = min(os.cpu_count() or 1, 8)
 
 _key_checks: RunVar[CapacityLimiter] = RunVar("projectdavid_key_checks")
@@ -152,30 +156,38 @@ def is_sandbox_or_admin(db: Session, caller) -> bool:
     return user is not None and bool(user.is_admin)
 
 
-#: The stored hash of this service's own key, and the key that was found to match it.
-_own_key_checked: Optional[Tuple[str, str]] = None
+#: How many keys a process remembers; the one that was not presented for longest goes first.
+KEYS_REMEMBERED = 10_000
+#: The stored hashes that a presented key was found to match, each with a fingerprint of that key.
+_matched: "OrderedDict[str, bytes]" = OrderedDict()
+_matched_lock = Lock()
+#: Made at the start of the process and written nowhere, so that a fingerprint is of no use elsewhere.
+_fingerprint_secret = secrets.token_bytes(32)
 
 
 def _is_key_of(key: ApiKey, presented: str) -> bool:
     """Whether ``presented`` is the key of this row.
 
-    The hash of a key takes a fifth of a second of a processor on purpose. It protects the keys
-    in a table that somebody stole, so every key that comes from outside pays for it at every
-    request. The service's own key is in the environment of this process in the clear, and the
-    sandbox presents it for every command of a coding Run: once it was found to match its hash,
-    it is compared with the environment (INV-IAM-12). The row itself is read for every request,
-    so a key that was revoked, replaced or has expired is refused at once.
+    The hash of a key takes a fifth of a second of a processor on purpose: it protects the keys
+    in a table that somebody stole. At every request it would be most of what Core does, so a
+    process computes it once for a key and then compares a fingerprint of what is presented with
+    the one that matched (INV-IAM-12). It keeps no key. The row itself is read for every request,
+    and the fingerprint counts for the hash that stands there, so a key that was revoked, replaced
+    or has expired is refused at once.
     """
-    global _own_key_checked
-    own = os.getenv("ADMIN_API_KEY") or ""
-    is_own = hmac.compare_digest(own.encode(), presented.encode())
-    match = (key.hashed_key, own)
-    if is_own and _own_key_checked == match:
-        return True
+    fingerprint = hmac.digest(_fingerprint_secret, presented.encode(), "sha256")
+    with _matched_lock:
+        matched = _matched.get(key.hashed_key)
+        if matched is not None and hmac.compare_digest(matched, fingerprint):
+            _matched.move_to_end(key.hashed_key)
+            return True
     if not key.verify_key(presented):
         return False
-    if is_own:
-        _own_key_checked = match
+    with _matched_lock:
+        _matched[key.hashed_key] = fingerprint
+        _matched.move_to_end(key.hashed_key)
+        while len(_matched) > KEYS_REMEMBERED:
+            _matched.popitem(last=False)
     return True
 
 

@@ -351,3 +351,25 @@ error text (INV-COD-10). With network on, the proxy logs one line per request an
 holds the session's totals (egress-and-abuse.md, section 4). With git (phase 2c), the git proxy logs
 one line per request, Core records each push as a `coding_push_finished` event of the call's
 attempt, and the closing event holds the session's git totals (git-push.md, section 6).
+
+## 9. What is asked of the service (T260, INV-COD-62)
+
+`GET /v1/internal/capacity` of the sandbox answers the API alone, which presents the sandbox's own key; anybody else gets a
+403 and nothing of it. Core's `GET /v1/admin/capacity` passes the answer on to an administrator, beside the machine
+(001 FR-038).
+
+| Field | Meaning |
+|---|---|
+| `executions`, `shells` | the runs of the Code Interpreter and the computer shells that are at work now |
+| `coding.state` | `ready`, or `unavailable` where no session can start; `coding` is null where the coding tool is not installed |
+| `coding.started_at` | when the counts began; another value than before means that they began again |
+| `coding.limits` | the limits of section 6 that hold now; null where a setting is not valid |
+| `coding.sessions.live` | the sessions that are open or being opened |
+| `coding.sessions.seconds_at` | for each number of sessions, for how many seconds there were that many |
+| `coding.sessions.opened`, `closed` | how many became ready, and how many ended, by the reason of section 3 |
+| `coding.sessions.start_seconds` | the last 200 start-up times, the oldest first |
+| `coding.refused` | Runs that were refused, by what refused them: `owner` and `total` (sessions), `workspaces`, `failed` (it could not be started) |
+| `coding.workspaces` | `count`, `owners`, `most_per_owner`, `bytes` of what is kept, and `removed` since the start |
+
+Counts only grow while the service runs, so several readers never disturb each other. No value names an account, a thread, a
+Run or a path.

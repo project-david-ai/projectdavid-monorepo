@@ -618,3 +618,29 @@ of its own:
   ```
 - **Credentials.** None changes.
 - **Rollback.** Set the memory and CPU names to `0`, or take the lines out, and start the service again.
+
+## 15. The capabilities of the container, for a file from before 2026-12-18 (2027-01-02)
+
+The container was given `SYS_ADMIN`, `/dev/fuse` and `seccomp:unconfined` until 2026-12-18. Since 2026-12-27 it has every
+capability dropped but the four that the image's supervisor needs (section 9). `pdavid` takes an installation there by itself
+where its file still says what was shipped. For a deployment with a compose file of its own:
+
+1. In the `sandbox` service, take out `devices`, and write all of these together. Never `cap_drop` without `cap_add`: the
+   supervisor then cannot start the service.
+
+   ```yaml
+   cap_drop: [ALL]
+   cap_add: [DAC_OVERRIDE, KILL, SETGID, SETUID]
+   security_opt: [seccomp:unconfined, apparmor:unconfined]
+   ```
+2. `docker compose up -d --no-deps sandbox`. It ends the runs and coding sessions at work.
+
+- **Read-only checks.** The first line shows the four capabilities, `[ALL]`, no device and the two options; the second
+  prints that the runtime is ready.
+
+  ```bash
+  docker inspect sandbox_api --format '{{.HostConfig.CapAdd}} {{.HostConfig.CapDrop}} {{.HostConfig.Devices}} {{.HostConfig.SecurityOpt}}'
+  docker logs sandbox_api 2>&1 | grep 'Sandbox runtime ready'
+  ```
+- **Credentials.** None changes.
+- **Rollback.** Put the lines of before back and start the service again.

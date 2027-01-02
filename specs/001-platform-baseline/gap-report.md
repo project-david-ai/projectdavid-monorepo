@@ -129,15 +129,18 @@ branches: INV-COD-61 new, INV-COD-23 restated, no gap registered; whose an Assis
 registered and closed; an Assistant for the Playground's coding tasks: INV-AGT-02 restated, no gap registered; searches
 at the same moment: INV-KNW-23 new, GAP-273 registered and closed; what the documents say of inference: INV-INF-32 new,
 INV-RUN-17 and INV-COD-11 restated, GAP-274 registered and closed; what the reference of the API says: INV-ARC-17 new, no
-gap registered; how a cancelled reply ends: INV-RUN-21 restated, GAP-275 registered and closed) |
-**Constitution**: v8.7.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (348 invariants, 247 gaps: 3 open, 244 closed)
+gap registered; how a cancelled reply ends: INV-RUN-21 restated, GAP-275 registered and closed), 2027-01-02 (whose an
+allowance of requests is, and what a process remembers of a key: INV-ARC-18 new, INV-IAM-12 restated, GAP-276 registered
+and closed; how full the platform is, what a container may take and how a release reaches its host: INV-ARC-19 to
+INV-ARC-21 and INV-COD-62 new, INV-SBX-09 restated, GAP-277 and GAP-278 registered and closed; amendment 8.8.0) |
+**Constitution**: v8.8.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (353 invariants, 250 gaps: 3 open, 247 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 4693 required mutants is killed by the suite. The
+enforced in code, and each of its 4828 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -151,7 +154,7 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   outbound policy (GAP-33, execution authority context), and the computer shell ran the commands a
   model chose outside the sandbox, with the sandbox service's whole environment (GAP-48, sandbox
   context).
-- **59 high, all closed**. 29 of them were found
+- **60 high, all closed**. 29 of them were found
   by the brownfield reading of `dev` on 2026-12-26 and 27 (the tables below); the others were
   (four on 2026-12-12, two on 2026-12-14, two on 2026-12-15, two on
   2026-12-16, one on 2026-12-18, two on 2026-12-19, one on 2026-12-20, three on 2026-12-21, two on
@@ -187,8 +190,9 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   sent at once and then ended the Run and every later one of its thread (GAP-124), a stop of Core, which left
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117). One came on 2026-12-31: an MCP
-  server that failed in the middle of a call, which cancelled the whole Run (GAP-270).
-- **139 medium** and **42 low**, all closed but three medium: GAP-223, on a versioned bucket a file
+  server that failed in the middle of a call, which cancelled the whole Run (GAP-270), and one on 2027-01-02: one
+  allowance of requests for all callers behind a proxy (GAP-276).
+- **141 medium** and **42 low**, all closed but three medium: GAP-223, on a versioned bucket a file
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
@@ -517,8 +521,13 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   execution context).
 - **1 found when another model read the day's work, closed** (2027-01-01): a reply that a cancel cut ended with an error
   on the workers that keep its words (GAP-275, medium, run execution context).
+- **1 found when a few people of one application worked at the same moment, closed** (2027-01-02): the proxy counted them
+  as one caller and refused them (GAP-276, high, platform).
+- **2 found while the host that serves the platform was looked at, closed** (2027-01-02): a container's log and memory had no
+  end but the host's (GAP-277, medium, platform), and an upgrade stopped the sandbox of an older installation (GAP-278,
+  medium, sandbox context).
 
-All 247 gaps are registered: 244 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
+All 250 gaps are registered: 247 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
 expected failures, and GAP-97 is open and accepted, described in `gaps.yaml`. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -528,7 +537,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 244 closed ones keep their entries
+catalogue is updated. The 247 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -693,6 +702,9 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-273 | medium | closed 2027-01-01 | XII | INV-KNW-23 | A search was refused whenever another one was at the encoder |
 | GAP-274 | medium | closed 2027-01-01 | V | INV-RUN-17 | A reply of some managed models that reached its limit was an internal error |
 | GAP-275 | medium | closed 2027-01-01 | X | INV-RUN-21 | A cancelled reply of seven workers ended with an error |
+| GAP-276 | high | closed 2027-01-02 | XII | INV-ARC-18, INV-IAM-12 | Callers behind one proxy shared one allowance of requests |
+| GAP-277 | medium | closed 2027-01-02 | XII | INV-ARC-20 | A container's log and memory had no end but the host's |
+| GAP-278 | medium | closed 2027-01-02 | IX | INV-SBX-09 | An upgrade stopped the sandbox of an older installation |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
 | GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
@@ -4914,6 +4926,62 @@ were kept. It was found when another model read the closure of GAP-269, and show
   `test_error_text.py::test_a_failure_is_told_where_nobody_can_say_whether_its_run_was_cancelled`.
 - **Guard**: M-RUN-52 to M-RUN-55.
 
+### GAP-276: callers behind one proxy shared one allowance of requests (high, closed)
+
+The shipped proxy counted requests by the address that they came from, 300 a minute and 50 at once. A stack behind a proxy
+that ends TLS has one address for all its callers, and an application that calls for many people is one address in any
+stack. A few people who worked at the same moment were refused, with a 503 that did not say when to ask again. Behind that
+limit was the next one: each request computed the slow hash of its key, 0.22 seconds of a processor, so two processors did
+nine requests a second and nothing else.
+
+- **Fix**: the three copies of `nginx.conf` count for each key, and for each visitor where there is none (research D15); a
+  refusal is a 429 with `Retry-After`. `runtime_exposure.py` takes the file to an installation that has the one of an earlier
+  release. A process remembers a fingerprint of each key that it has checked and still reads the key's row at every request
+  (`dependencies.py::_is_key_of`; research D14). The SDK asks again after a 429 where it did after the 503. Without the
+  hash a program that asks for one thing after the other reached its allowance by itself, as the end-to-end run of an
+  application showed: ten requests wait for their turn now, and only what goes beyond them is refused.
+- **Proof**: `test_request_allowance.py` reads the configuration as nginx does;
+  `packages/platform/tests/test_proxy_allowances.py` asks a real nginx the same. `test_iam.py` for the keys.
+- **Guard**: M-ARC18-01 to M-ARC18-19, M-IAM12-01 to M-IAM12-09.
+- **Measured** on a local stack, with an application in front: of twelve people who opened a chat at the same moment 49
+  requests were refused before and none after. With two processors for Core their pages took 9 to 11 seconds with the
+  hashes, and 1.3 to 1.5 without.
+- **Left**: a deployment with an `nginx.conf` of its own changes nothing by itself ([plan.md](plan.md), "Requests a
+  minute").
+
+### GAP-277: a container's log and memory had no end but the host's (medium, closed)
+
+Docker keeps what a container prints until the container is replaced, and no compose file of the repository said anything
+else. The collector of traces had an exporter for finding faults switched on, which prints every trace in full, so the busiest
+stack wrote the most. A full disk stops the database first. None of the services but the sandbox had a ceiling of memory
+either: one that took all of it let the kernel choose which program ends.
+
+- **Fix**: each service of the shipped files and of the generated one keeps three files of 50 MB. Each whose need does not
+  follow the operator's data, their models or a setting of its own has a ceiling; the others say in the file that there is
+  none until one is set. Both are settings in the examples. The collector prints no trace. `runtime_exposure.py` takes the
+  collector's file to an installation that has the one of an earlier release, and leaves an operator's own `logging` and limits.
+- **Proof**: `test_container_limits.py` finds every compose file and generator by itself and plays the upgrade of an older
+  stack.
+- **Guard**: M-ARC20-01 to M-ARC20-09.
+- **Left**: a deployment with a compose file of its own changes nothing by itself ([plan.md](plan.md), "Logs and memory of
+  the containers"). What an operator should know before the disk is full is INV-ARC-19's.
+
+### GAP-278: an upgrade stopped the sandbox of an older installation (medium, closed)
+
+The sandbox's container was given `SYS_ADMIN` and `/dev/fuse` until 2026-12-18, for a tool that is gone. Since 2026-12-27 the
+shipped stack drops every capability and gives back the four that the supervisor in the image needs. An upgrade adds to an
+operator's file what is not there and replaces none of its lists: `cap_drop` was not there and came, `cap_add` was there and
+stayed. So the container of an older installation had `SYS_ADMIN` alone, its supervisor could not become the service's user,
+and it ended at each start.
+
+- **Fix**: `runtime_exposure.py` takes `cap_add`, `devices` and `security_opt` as one. Where they are what a release shipped,
+  all three are replaced and everything else is dropped. Where an operator changed one, or Docker Compose cannot replace a
+  list (before 2.24.4), nothing is dropped and the upgrade says so.
+- **Proof**: `test_sandbox.py::test_an_upgrade_takes_the_container_of_an_earlier_release_to_these_privileges`, and the
+  platform's own tests. The released image of the sandbox ends at once with the mixture, and serves with the new three.
+- **Guard**: M-SBX09-34 to M-SBX09-36.
+- **Left**: an installation that wrote the three in its own way keeps them, and is told.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` was included twice in `routers/__init__.py`: duplicate routes and OpenAPI
@@ -5074,14 +5142,16 @@ were kept. It was found when another model read the closure of GAP-269, and show
 
 ## What was verified and what was not
 
-- **Verified offline** (2027-01-01): 6644 invariant test cases against the real production code (348
+- **Verified offline** (2027-01-02): 6791 invariant test cases against the real production code (353
   invariants, 19 contexts), registry checks for catalogue, markers, kill list, closed gaps and rendered
-  contracts, and the 4693 required mutants, the whole list on GitHub: 4690 were killed, and three are since two
-  tests became stronger (one looked at a place that the code had left, M-COD61-16 and M-COD61-17; the other
-  caught its mutant only when the random ids fell so, M-SDK07-10). 253 of the cases and 53 of the mutants need
-  a MySQL server on the same machine. On 4 cores all the cases took 22 minutes in three parts beside each other, with other checks beside
-  them. One case does not pass in the container that this was measured in, with or without the change, and
-  passes in CI: that git leaves no lock behind when it is stopped (`test_coding_together.py`). Earlier
+  contracts, and the 4828 required mutants: the whole list on GitHub on 2027-01-01, and the 146 that are new or
+  have changed since. 285 of the cases and 61 of the mutants need a MySQL server on the same machine; CI runs
+  the cases. On 4 cores the other cases took 14 minutes in three parts beside each other, with other checks beside
+  them. Two cases do not pass in the container that this was measured in, with or without the change, and pass
+  in CI: that git leaves no lock behind when it is stopped (`test_coding_together.py`), and that a command
+  without an address goes to the default one, where a platform answers already (`test_coding_cli.py`). On
+  2027-01-01, 6644 cases took 22 minutes, and 4690 of the 4693 mutants of that day were killed at once, the
+  other three after two tests had become stronger (M-COD61-16, M-COD61-17, M-SDK07-10). Earlier
   measurements: on 2026-12-31, 5697 cases, of which the 249 on MySQL took 21 minutes in three parts and the
   others 15 in four, and 585 of the 4176 mutants (336 invariants, 19 contexts); on 2026-12-28, 3734 cases and
   3645 mutants (298 invariants, 18 contexts); before that about 13 minutes and 2 minutes for the tests and the mutants

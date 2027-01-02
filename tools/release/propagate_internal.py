@@ -9,7 +9,9 @@ edits a version of ours by hand:
 * each library that is released asks for its siblings at the versions of this very plan, with which
   it was tested;
 * Core is released with the packages that its images contain, its lists of them
-  (apps/core/docker/siblings) get the plan's versions, and so does its own metadata.
+  (apps/core/docker/siblings) get the plan's versions, and so does its own metadata;
+* Core is released too when a file that its images bring along for a deployment changed (`carries`
+  in tools/ci/core_components.json), for a deployment takes it from nowhere else.
 
 A library is not released because another one was: its older release allows the newer sibling.
 
@@ -31,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "ci"))
 import registry as reg  # noqa: E402
 import siblings  # noqa: E402
-from core_components import meaningful_toml_change  # noqa: E402
+from core_components import meaningful_change, meaningful_toml_change  # noqa: E402
 from reconcile_platform import MANIFEST, note_release, read, update_project, version  # noqa: E402
 
 CONFIG = "release-please-config.json"
@@ -61,6 +63,18 @@ def moved(root: Path, key: str, path: str, released: str) -> bool:
         return False
     before = git(root, "show", f"{tag}:{project}").encode("utf-8")
     return meaningful_toml_change(before, (root / project).read_bytes())
+
+
+def carried_moved(plan: Plan) -> bool:
+    """Whether a file that an image of Core brings along differs from Core's last release."""
+    names = {name for spec in plan.rules["components"].values() for name in spec.get("carries", [])}
+    tag = f"core-v{plan.before[plan.path('core')]}"
+    released = set(git(plan.root, "ls-tree", "-r", "--name-only", tag, "--", *names).splitlines()) if names else set()
+    return any(
+        name not in released
+        or meaningful_change(git(plan.root, "show", f"{tag}:{name}").encode("utf-8"), plan.read(name).encode("utf-8"))
+        for name in names
+    )
 
 
 def raise_floors(text: str, wanted: dict[str, str]) -> tuple[str, list[str]]:
@@ -158,7 +172,8 @@ def propagate(root: Path, payload: dict, day: str) -> dict:
             plan.note(key, "Bug Fixes", [f"release the changes of its code since {old}"], new_entry=True)
 
     fresh = [key for key in shipped if key in plan.planned]
-    core_is_new = bool(fresh) and "core" not in plan.planned
+    brought = carried_moved(plan)
+    core_is_new = bool(fresh or brought) and "core" not in plan.planned
     if core_is_new:
         plan.release("core")
 
@@ -175,6 +190,7 @@ def propagate(root: Path, payload: dict, day: str) -> dict:
                 notes += [note for note in asked if note not in notes]
         if key == "core":
             notes = [f"ship {plan.dist(k)} {plan.version(k)}" for k in fresh]
+            notes += ["bring the platform's present definitions to a deployment"] if brought else []
         plan.note(key, "Dependencies", notes, new_entry=key == "core" and core_is_new)
 
     # The lists of every image, whoever is released: they say what the next build by hand installs.

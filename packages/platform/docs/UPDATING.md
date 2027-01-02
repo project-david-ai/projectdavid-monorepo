@@ -95,6 +95,21 @@ Qdrant for a key; `pdavid` writes both into `.env`.
 A user who is already over the file limits can upload nothing until they are under them. A deleted
 file counts until it is destroyed, 48 hours later by default (`SOFT_DELETE_GRACE_HOURS`).
 
+**Requests a minute.** The proxy now counts the 300 requests a minute, 50 at once, for each API key.
+Before, it counted them for each address, so everybody behind one proxy or one application shared them.
+One key that several machines use has the 300 for all of them together. Requests without a key are
+counted for each visitor, and a visitor gets no further than 3,000 a minute with all its keys. Ten more
+than the 50 wait for their turn, two seconds at most, so that a program that asks for one thing after
+the other is slowed down and never refused. Beyond that the answer is 429 with `Retry-After`, where it
+was 503. To change a number, edit `nginx.conf`.
+
+- A proxy of yours in front, for example one that ends TLS, has to add the visitor's address to
+  `X-Forwarded-For`, as most do by themselves. The shipped file believes callers from private networks
+  only. Where visitors reach nginx from a private network without a proxy, take that network out of the
+  `geo` block, or they choose their own address.
+- `pdavid` brings this to an installation whose `nginx.conf` is still one that a release shipped. One
+  that you changed stays as it is and keeps counting by address: take the lines from the new file.
+
 **Runs.**
 - A Run's `temperature`, `top_p`, `max_completion_tokens` and vector stores are now applied. A
   `tool_choice`, `response_format`, `truncation_strategy` or `max_prompt_tokens` that Core cannot
@@ -130,6 +145,24 @@ at the next `pdavid --mode up`. To change it, set `SANDBOX_SERVICE_MEMORY_LIMIT`
 for no memory or CPU cap; values of your own for `cpu_shares` and `oom_score_adj` in your
 `docker-compose.yml` are kept. A stack that you start with `docker compose` alone has the numbers of
 that file: 8 GB and 2 CPUs, or no cap in one that version 1.63 of the platform package wrote.
+
+An install from before 18 December 2026 gave the sandbox's container `SYS_ADMIN` and `/dev/fuse`, for a
+tool that is gone. Where your `docker-compose.yml` still says it as it was shipped, `pdavid` replaces it
+with the four capabilities that the container needs, and drops all others. Since 27 December an upgrade
+had only dropped them, and the sandbox did not start. Where you changed `cap_add`, `devices` or
+`security_opt`, or Docker Compose is older than 2.24.4, the service keeps what it has and `pdavid` says
+so: take the three keys and `cap_drop` from the release's file.
+
+**Logs and memory of the containers.** Docker kept the log of a container for good. Each service now keeps
+three files of 50 MB (`CONTAINER_LOG_MAX_SIZE`, `CONTAINER_LOG_MAX_FILES`), and the collector of traces no
+longer writes every trace into its log. Each service whose need doesn't follow your data or your models has
+a limit of memory: 4 GB for the API, 8 GB for the ingestion worker, 3 GB for the browser, less for the
+others. At its limit the kernel ends a service, and Docker starts it again, where before one service could
+take the memory of all. Look at `docker stats` first if your API or your worker needs more. To change a
+limit, set `<SERVICE>_MEMORY_LIMIT` in `.env`, such as `API_MEMORY_LIMIT` or `QDRANT_MEMORY_LIMIT`; `0` is
+none, as for the databases. `logging` and limits of your own in your `docker-compose.yml` are kept. The next
+`pdavid --mode up` recreates every container once for this, the databases too: their data stays, and the
+platform is away for about a minute.
 
 **HTTPS only.** A browser that reaches Core over HTTPS is now told to use HTTPS alone for that host
 for the next five minutes (HSTS). Over plain HTTP browsers ignore this, so a stack without HTTPS works

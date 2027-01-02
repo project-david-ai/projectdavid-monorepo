@@ -23,7 +23,10 @@ NEEDS = {
     "packages/tool": ['"projectdavid-top>=2.0.0"'],
 }
 INTERNAL = {"base": [], "mid": ["base"], "top": ["base", "mid"], "core": ["base", "mid", "top"], "tool": ["top"]}
-RULES = {"components": {"api": {"siblings": ["base", "mid", "top"]}, "worker": {"siblings": ["base", "mid"]}, "router": {}}}
+#: A file of a package that no image contains, which one brings along for a deployment.
+STACK = "packages/tool/src/projectdavid_tool/stack.yml"
+RULES = {"components": {"api": {"siblings": ["base", "mid", "top"], "carries": [STACK]},
+                        "worker": {"siblings": ["base", "mid"]}, "router": {}}}
 
 
 def project(path: str, version: str, needs: list[str]) -> str:
@@ -55,6 +58,7 @@ class PropagationTests(unittest.TestCase):
             self.write(f"{path}/CHANGELOG.md", f"# Changelog\n\n## [{version}](x) (2026-12-01)\n\n* earlier\n")
             self.write(f"{path}/src/projectdavid_{KEYS[path]}/__init__.py", "X = 1\n")
         self.write("apps/core/box/pyproject.toml", project("box", VERSIONS["apps/core"], ['"projectdavid-top>=3.0.0"']))
+        self.write(STACK, "image: thanosprime/projectdavid-core-api:9.1\nmemory: 1g\n")
         self.commit()
         for path, version in VERSIONS.items():
             self.git("tag", f"{KEYS[path]}-v{version}")
@@ -154,6 +158,31 @@ class PropagationTests(unittest.TestCase):
         result = self.plan(core="9.2.0")
         self.assertEqual(self.released(result), {"core": "9.2.0"})
         self.assertFalse([name for name in result["changes"] if "docker/siblings" in name])
+
+    def test_what_an_image_brings_to_a_deployment_brings_core(self):
+        # The versions that a release writes into it are no change of it.
+        self.write(STACK, "image: thanosprime/projectdavid-core-api:9.2\nmemory: 1g\n")
+        self.commit()
+        self.assertEqual(self.plan(tool="5.0.1")["releases"], self.payload(tool="5.0.1")["releases"])
+        self.write(STACK, "image: thanosprime/projectdavid-core-api:9.2\nmemory: 2g\n")
+        self.commit()
+        result = self.plan(tool="5.0.1")
+        self.assertEqual(self.released(result), {"tool": "5.0.1", "core": "9.1.2"})
+        self.assertIn("* **core:** bring the platform's present definitions to a deployment\n",
+                      result["changes"]["apps/core/CHANGELOG.md"])
+        self.assertEqual(propagate(self.root, result, DAY), result)
+        self.apply(result)
+        self.commit()
+        for tag in ("tool-v5.0.1", "core-v9.1.2"):
+            self.git("tag", tag)
+        self.assertEqual(self.plan(), {"releases": [], "changes": {}})
+        # So does a file that the last release did not have.
+        name = f"{STACK}.more"
+        self.write("tools/ci/core_components.json", json.dumps({"components": {"api": {
+            **RULES["components"]["api"], "carries": [STACK, name]}, "worker": RULES["components"]["worker"]}}))
+        self.write(name, "one more\n")
+        self.commit()
+        self.assertEqual(self.released(self.plan()), {"core": "9.1.3"})
 
     def test_code_that_no_commit_called_a_release_is_released(self):
         for name, text in (("packages/mid/src/projectdavid_mid/__init__.py", "X = 2\n"),

@@ -5,6 +5,9 @@ files' records, API keys, whole accounts. Restoring it brings all of that back. 
 operators: how to restore a backup so that what was deleted stays deleted. The rule is INV-ARC-14
 in `specs/001-platform-baseline`.
 
+The copy that a deployment makes before a migration is restored by the deployment's own script, which
+takes the steps below by itself (`RELEASING.md`, "When a deployment needs a person").
+
 ## What Core notes
 
 Each deletion that a restore would undo leaves an entry in the file storage (`STORAGE_BACKEND`), beside

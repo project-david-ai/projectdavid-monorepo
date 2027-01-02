@@ -1,4 +1,30 @@
 <!--
+Sync Impact Report (8.8.0)
+- Version change: 8.7.0 -> 8.8.0 (MINOR: principles V and XII and the workflow section gain requirements; nothing is
+  weakened or removed). It takes effect when the pull request that carries it merges.
+- Why: on 2027-01-01 a few people of one application who worked at the same moment were refused, because the proxy
+  of a shipped stack counted all of them as one caller (GAP-276). No principle said whose an allowance is. On
+  2027-01-02 the maintainer decided that a process may remember a key that it checked, which research D12 of 001 had
+  left open. The same day the maintainer asked for three stories of the board: nobody could tell how full the platform is
+  before something failed, a container's log and memory ended only with its host (GAP-277), and a release that changed
+  the database, or another service than Core's, needed a person for every step.
+- Principles modified: V (what a process remembers of a key says nothing of it, and never lets a key in that its row
+  no longer allows), XII (an allowance of requests belongs to the key that makes them, and whoever is refused learns
+  when to ask again; an operator can see how much of the bounds is in use, in numbers that name nobody; no container
+  fills its host or takes the memory of the others).
+- Section modified: Development workflow and repository boundaries (a release goes to its host by itself, proves itself
+  there as a customer would and comes back by itself; an upgrade takes what a release shipped as a whole, or not at all).
+- Invariants: INV-ARC-18 to INV-ARC-21 and INV-COD-62 are new; INV-IAM-12 and INV-SBX-09 are restated.
+- Sections unchanged: the other principles; Domain model and invariant catalogue; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
+  this file).
+- Dependent documents: the spec, plan, data model, research, quickstart, tasks and gap report of 001, the spec, plan,
+  data model and tasks of 002, the spec, data model, plan, a contract and tasks of 016, the spec and tasks of 013, a line
+  in 012, and the guides for operators (`RELEASING.md`, `apps/core/SECURITY.md`,
+  `packages/platform/SECURITY.md`, `packages/platform/docs/UPDATING.md`).
+-->
+
+<!--
 Sync Impact Report (8.7.0)
 - Version change: 8.6.0 -> 8.7.0 (MINOR: principles V, VI and VII and the workflow section gain a requirement each;
   nothing is weakened or removed). It takes effect when the pull request that carries it merges.
@@ -969,7 +995,8 @@ INV-HRN-04, INV-COD-56 to 58, PI-04, PI-05, PI-12.
 
 ### V. Secrets never leave and errors say nothing
 
-API keys are stored only as salted slow hashes; provider secrets and credentials are encrypted at
+API keys are stored only as salted slow hashes. What a process remembers of a key that it checked says nothing of the
+key, and never lets one in that its row no longer allows. Provider secrets and credentials are encrypted at
 rest, write-only and released only to the owner's active, matching key (or, for a network
 credential that the owner stored for a host, to the egress proxy of the owner's session, principle
 IX); keyed fingerprints and signers fail closed when their key is missing or malformed (no fallback
@@ -1201,12 +1228,18 @@ decoding, time) has a bound that the platform sets. A body, a page, a tool resul
 a dataset that a tenant or a model chose is bounded before it is read whole, processed or kept; work
 that grows with it does not run on the loop that serves other tenants; and what one owner holds at
 once (sandboxes, running work, uploads, clients, connections) is bounded, so that another owner is
-still served. A bound that an operator may raise has a default. Rationale: one tenant must not be
+still served. An allowance of requests belongs to the key that makes them, or to the visitor where there is
+none, so that nobody uses up what another has, and whoever is refused learns when to ask again. A bound
+that an operator may raise has a default, and the operator can see how much of the bounds is in use before they
+are met, in numbers that name nobody. What the platform itself writes and holds is bounded too: no container of a
+shipped stack has a log without an end, and each whose need does not follow the operator's data or models has a
+ceiling of memory. Rationale: one tenant must not be
 able to stall or exhaust the service for the others, and a single request that is large enough does
 that without any other fault.
 Invariants: INV-IAM-11, INV-CNV-12, INV-RUN-16, INV-INF-12, INV-INF-19, INV-INF-24, INV-KNW-11 to 13,
 INV-KNW-22, INV-KNW-23, INV-TOL-10, INV-TOL-11, INV-TOL-17, INV-TRN-08, INV-SBX-05, INV-SBX-06, INV-SBX-14,
-INV-SBX-16, INV-SBX-19, INV-SBX-20, INV-COD-06, INV-COD-33, INV-COD-45, INV-GWY-04, INV-MEM-05.
+INV-SBX-16, INV-SBX-19, INV-SBX-20, INV-COD-06, INV-COD-33, INV-COD-45, INV-COD-62, INV-GWY-04, INV-MEM-05,
+INV-ARC-18 to INV-ARC-20.
 
 ## Domain model and invariant catalogue
 
@@ -1251,13 +1284,22 @@ INV-SBX-16, INV-SBX-19, INV-SBX-20, INV-COD-06, INV-COD-33, INV-COD-45, INV-GWY-
   those checks pass there; the catalogue records a gap as closed when the repository's files are
   fixed and says nothing about files that a deployment keeps. Facts about a particular deployment
   (its hosts, its settings, what it exposed) are not recorded in this repository. The checks that find the
-  files are those of INV-ARC-05 to INV-ARC-08, INV-SBX-11, INV-SBX-20, INV-GWY-06 and INV-WLD-07.
+  files are those of INV-ARC-05 to INV-ARC-08, INV-ARC-20, INV-SBX-11, INV-SBX-20, INV-GWY-06 and INV-WLD-07.
+- An upgrade that adds a control to an operator's file adds it with everything that the service needs beside it, in the
+  place of what a release shipped. Where that stands there no more, or cannot be replaced, it adds none of it and says
+  so: half of a control stops a service that ran before (INV-SBX-09).
 - A release learns from the new image which migration it expects before anything changes, so an image names
   it without a setting, a database or a network (INV-ARC-11). A release stands only where the API that it has
   started sends its security headers (INV-ARC-10). Where a deployment uses workload identities, a
   release stands only when the host's own checks pass (INV-WLD-06). Once it stands, it limits how long the
   logs of its host last, and every stack that the repository ships limits how long it keeps a trace: a log
   names people, so it does not stay for good (INV-ARC-15).
+- A release reaches the host of production by itself, and comes back by itself where it does not stand. What a
+  deployment may do there is the decision of that host's operator, in a file on the host; anything else is refused
+  before a change. A release proves itself with what a customer does, a migration runs behind a copy of the database and,
+  without a person, only when the release before can work with the result, and what cannot be taken back waits for
+  a person, for whom one command does it. What the workflow prints is public: it names no customer, no work under way and
+  no setting of the host (INV-ARC-21).
 - An upgrade of the web framework keeps what Core does for its callers, whatever the new version does by
   itself, and Core's package asks for the versions that its images install (INV-ARC-09).
 - An image of Core contains this repository's packages at the versions of the release that it belongs to,
@@ -1284,4 +1326,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 8.7.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-31
+**Version**: 8.8.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2027-01-02

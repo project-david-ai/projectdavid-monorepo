@@ -62,7 +62,7 @@ class ComputerClient(BaseAPIClient):
                 return resp
             except httpx.HTTPStatusError as exc:
                 if (
-                    exc.response.status_code in {500, 502, 503, 504}
+                    exc.response.status_code in {429, 500, 502, 503, 504}
                     and attempt < retries - 1
                 ):
                     logging_utility.warning(

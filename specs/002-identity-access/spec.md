@@ -69,10 +69,10 @@ authentication or protected_keys"`.
 5. **Given** a key that is being checked, which takes a quarter of a second of a processor, **When**
    another request or a stream needs the process, **Then** it is served meanwhile, and a burst of
    checks takes neither the threads nor the database connections that the others need (INV-IAM-11).
-6. **Given** the service's own key, which the sandbox service presents for every command of a coding
-   Run, **When** it was found to match its hash once, **Then** the next requests with it compute no
-   hash, and it is refused at the very next request after its row was revoked, replaced or has
-   expired; **Given** any other key, **Then** its hash is computed at every request (INV-IAM-12).
+6. **Given** a key that a process has found to match its hash, **When** it is presented again, **Then**
+   no hash is computed for it, and it is refused at the very next request after its row was revoked,
+   replaced or has expired; **Given** another key with the same first eight characters, **Then** it
+   is checked against the hash and refused (INV-IAM-12).
 7. (from dev at e0e16e4) **Given** a user's key that may write, **When** it calls
    `POST /v1/users/{own id}/apikeys`, **Then** a new key is made and its secret returned once,
    with an optional name (at most 100 characters), an optional lifetime in days (at least 1;
@@ -311,9 +311,10 @@ covers provisioning.
   both. The first run found that the last three still failed there now and then (GAP-78).
 - Many requests with a key at once: the checks take turns at a limit of their own, one for each
   processor, and only the checks wait (INV-IAM-11; GAP-77).
-- The service's own key: a process remembers the stored hash and the value that matched it, never
-  that "the key was checked", so a new hash in the row or a new value in the environment is checked
-  before it counts, and what matched before lets nothing else in (INV-IAM-12; GAP-83).
+- A key that a process has checked: it remembers a fingerprint of what matched, for the stored hash
+  that it matched, never that "the key was checked". So a new hash in the row is checked before it
+  counts, and what matched before lets nothing else in. The fingerprint is made with a secret that
+  the process draws at its start, so it says nothing of the key (INV-IAM-12; GAP-83, GAP-276).
 - Keys share an 8-character lookup prefix; admission always verifies the full secret against the
   hash (mutant M-IAM-03 trusts the prefix and is killed).
 - The protected-key listing guard is layered (query filter and post-check); M-IAM-07 removes
@@ -397,10 +398,12 @@ covers provisioning.
   on the event loop, and a burst of checks MUST NOT take the threads or the database connections of
   the other requests; no coroutine of Core MUST compute the hash of a key. Invariant: INV-IAM-11
   (since 2026-12-22; was violated: GAP-77).
-- **FR-014** (the service's own key): The hash of the one key that Core's own services present MUST be
-  computed once in a process, and again after the key or its stored hash was replaced; every other key
-  MUST be checked against its hash at every request and MUST NOT be kept; the row of any key MUST be
-  read at every request. Invariant: INV-IAM-12 (since 2026-12-23; was violated: GAP-83).
+- **FR-014** (a key that was checked): The hash of a key MUST be computed once in a process, and again
+  after its stored hash was replaced. What the process keeps MUST say nothing of the key, MUST NOT leave the
+  process and MUST have a bound; the row of any key MUST be read at every request, and decides. Until
+  2027-01-01 this held for the service's own key alone, and every other one was checked against its hash at
+  every request; the maintainer decided on 2027-01-02 that a process may remember all of them (001
+  research D14). Invariant: INV-IAM-12 (since 2026-12-23; was violated: GAP-83, GAP-276).
 - **FR-012** (erasure waits for calls): Erasure MUST delete nothing while an inference call
   admitted before the quarantine has not ended, in any process; a managed call that runs on after
   its caller left MUST keep its owner active until it has recorded its end and its request to
@@ -461,9 +464,9 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 20 invariants of this context (18 aggregate, 2 process) are proved by at least one test
-  (82 test functions, some of them on a MySQL server); checked by `test_registry.py`. INV-IAM-17 is proved as far
+  (83 test functions, some of them on a MySQL server); checked by `test_registry.py`. INV-IAM-17 is proved as far
   as it is kept (GAP-223).
-- **SC-002**: All 134 required identity mutants are killed; checked by
+- **SC-002**: All 135 required identity mutants are killed; checked by
   `python mutation/run_kill_list.py --context identity`, and with `--mysql`
   for M-IAM-44, M-IAM-45, M-PI02-03, M-PI02-04 and M-PI18-08.
 - **SC-003**: After remediation, the 6 gaps of this context (GAP-05, GAP-10, GAP-50, GAP-77, GAP-78

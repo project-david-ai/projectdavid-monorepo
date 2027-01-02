@@ -230,11 +230,13 @@ killed through the error type).
 - **Alternatives**: a plain dependency (FastAPI would run it in the shared pool, 40 at once, each
   with a connection of 60); a cache of keys that were verified (a revoked key would live on for a
   while, or every hit would ask the database again, and a verified secret would stay in memory); a
-  cheaper hash (weakens what a stolen table gives away). The first two are open to the maintainer,
+  cheaper hash (weakens what a stolen table gives away). The first two were open to the maintainer,
   should the cost of a check itself, about 230 milliseconds of a processor, become the bottleneck.
-  For one key it did: D13.
+  For one key it did on 2026-12-23 (D13), and for every key on 2027-01-02 (D14).
 
 ### D13. The hash of the service's own key is computed once (GAP-83)
+
+Since 2027-01-02 this key is remembered like every other one (D14), and the comparison with the environment is gone.
 
 - **Decision**: a process remembers the stored hash of `ADMIN_API_KEY` and the value that matched it.
   A request that presents that value, while the row still holds that hash, is let past the hash alone;
@@ -244,10 +246,81 @@ killed through the error type).
   in a table that somebody stole. This key is in the environment of the same process in the clear, so
   remembering that it matched adds nothing that a thief of the process's memory would not have. What is
   remembered is the pair, so neither a new row nor a new value in the environment passes unchecked.
-- **Alternatives**: the same for every key (D12: secrets of others would stay in memory, and that is
-  still not done); a token that Core signs for its own services (a second credential with rules of its
+- **Alternatives**: the same for every key (D12: secrets of others would stay in memory; D14 does it
+  without them); a token that Core signs for its own services (a second credential with rules of its
   own, for one caller); a limit on how long the pair counts (nothing changes with time alone: the row
   is read at every request).
+
+### D14. A process remembers a fingerprint of each key that it has checked (GAP-276; the maintainer, 2027-01-02)
+
+- **Decision**: where a presented key matched the hash in its row, the process keeps an HMAC-SHA-256 of it, under a
+  secret of 32 random bytes that it draws at its start, for that stored hash. The next request that presents a key for a
+  row with that hash computes the fingerprint, in microseconds, and compares it in constant time. Anything else goes
+  through bcrypt. 10,000 are kept, 2.4 MB, and the one that was not presented for longest goes first.
+- **Rationale**: a page of an application asks Core about ten things, and each request paid 0.22 seconds of a processor
+  for the same key: on two processors nine such requests a second are all that there is, whatever they ask for. The hash
+  protects the keys in a table that somebody stole, and the table is as it was. The row is still read at every request, and
+  a fingerprint counts for the hash that stands in it, so a key that was revoked, replaced or has expired is refused at the
+  next request, which D12 had feared for. The secret is in no file and no row: a copy of the process's memory gives no key
+  away, and a fingerprint in it is of no use to another process or after a restart.
+- **Alternatives**: the keys themselves, or a plain SHA-256 of them (a memory dump would hold the keys, or what a guess can
+  be tried on); a shared cache in Redis (the fingerprints would leave the process, and one more service would decide who is
+  let in); a time after which a fingerprint ends (nothing changes with time alone); a faster hash in the table for
+  generated keys, whose randomness needs no slow one (sound, and the better end, but it changes what is stored for every
+  key and needs each of them presented once).
+- **Limit**: each process computes a key's hash once, so the first requests after a start pay for it. The training
+  application has its own check and computes the hash every time: it is asked seldom.
+
+### D15. The proxy counts requests for each key (GAP-276)
+
+- **Decision**: nginx counts by the whole key, as `X-API-Key` or as a bearer key, and by the visitor's address where there
+  is none. A third limit, ten times as wide, holds for a visitor whatever it presents.
+- **Rationale**: nginx is where the limit has always been, and it refuses a request before that costs Core anything. It
+  does not know whether a key is a real one. So whoever makes up keys has an allowance for each, which the
+  third limit ends at 3,000 a minute; an application that serves many people from one address has those 3,000 for all of
+  them together, ten times what everybody shared before. The whole key counts, not the eight characters that name it,
+  because those are shown in lists and anybody could use up their owner's allowance with them.
+- **Who waits and who is refused**: a program that asks for one thing after the other never has more than one request on
+  its way, and the slow hash kept it below five a second. Without the hash (D14) the end-to-end run of an application
+  made 77 requests with one key in four seconds and was refused. So ten requests beyond the 50 wait for their turn, which
+  nginx gives every fifth of a second: such a program is as fast as before, after 50 requests at full speed. More than ten
+  would hold an application up that waits for the answers, since one busy person of it would take many of its threads.
+- **Who the visitor is**: a caller from a private network is taken for a proxy in front, and the last address of its
+  `X-Forwarded-For` for the visitor, since each proxy adds one at the end and everything before it is the visitor's own
+  word. A caller from a public address is the visitor itself, whatever it says.
+- **The answer**: 429 instead of nginx's 503, which says that the server is broken, with `Retry-After` and a body that an
+  application can read. `limit_req_log_level info` keeps a refusal out of the error log, which would write the whole
+  address of the request, and with it the signature of a download link (008 FR-011); the access log has the refusal
+  without that route.
+- **Alternatives**: `real_ip_header` of nginx (the same address for the access log too, but every proxy has to be named,
+  and a private network cannot be told from a visitor's word by it alone); a limit in Core for each owner (the better place
+  for a fair share of the work, and several things have one there, such as `OPENAI_COMPAT_MAX_IN_FLIGHT`; a request would
+  have to pass the key check first); a higher number for everybody (the same fault, later).
+
+### D16. One program on the host, and everything else of a release in its image (INV-ARC-21)
+
+- **Decision**: the host that serves the platform has one program of this repository, `tools/deploy/core-production.py`, which an
+  operator installs, and one file that says what a deployment may do there. Everything that belongs to a release comes in its
+  API image, which the program pulls by the digest that the release verified: the migrations and their names, three checks
+  (`cli/deployment.py`), and the definitions of the platform's other services (`runtime_deployment.py`).
+- **Rationale**: what a person has to copy to a host for a release is forgotten once, and then the host runs something
+  that no release was tested with. An image is one thing with one digest.
+- **Which migration runs without a person**: the program runs it on a copy of the database and compares the tables before and
+  after, and the contents of those that were there by their sums. It goes on where tables, columns that need no value and
+  indexes that refuse nothing have come, and nothing else has changed: the release before works with such a database, so the
+  way back needs no copy. A word of the author in the migration would say what it is meant to do, and this is what it does.
+  MySQL makes each change of a table final at once, so there is no way back inside the migration itself.
+- **Why the question of a customer comes first too**: a service that is broken already, by its model's provider for example,
+  would otherwise take back a good release. The way out for a repair of exactly that is to leave the question out of one
+  deployment.
+- **What is cut off**: a deployment waits for work in flight, ten minutes at most. The alternative without any cut is a second
+  machine beside the first and a switch between them, with stores that both can use.
+- **Alternatives**: a deployment service of the cloud (an agent, a bucket and hooks whose contents are what this program
+  is); the platform's package from PyPI on the host (a second thing to verify, with dependencies of its own); files that the
+  host fetches from a branch (it would run what nobody released); the health of the containers as the only proof, as until
+  now (an API can be healthy and reach no model).
+- **Limit**: one host at a time. The databases are never recreated by a deployment. About a minute passes without an answer
+  while the API and the proxy start.
 
 ## Coverage limits
 
@@ -260,7 +333,7 @@ killed through the error type).
 | Column widths under MySQL strict mode (`Run.last_error` is `VARCHAR(256)`) | Emulated, and compared with the server | SQLite does not enforce widths; the proofs check the length of what is stored and that a refused write cannot stop the `failed` transition. What a caller sends for an Assistant, a Run, a message, an Action or an upload is held to the widths by Core itself, whose limits a test compares with the columns that the migrations build on a MySQL server (INV-ARC-13, since 2026-12-30: until then the caller read a 500) |
 | Core's Rust extensions, the GPU training worker | Not run | Not built in this environment |
 | Private portal and governance repositories | Not read | AGENTS.md keeps the public and private boundary |
-| Shipped compose files, images and the running stack | Checked as files; the stack was run outside the suite | The suite reads every compose file, generator and image file by itself: published ports, credentials, privileges, logins and the inference image's inputs (INV-ARC-05 to INV-ARC-08). It starts no container. Core, the sandbox and the billing side were run together in local development from 2026-12-27 on, which found GAP-238 to GAP-245; the training and inference images need a GPU and were not run |
+| Shipped compose files, images and the running stack | Checked as files; the stack was run outside the suite | The suite reads every compose file, generator and image file by itself: published ports, credentials, privileges, logins and the inference image's inputs (INV-ARC-05 to INV-ARC-08). It starts no container. A deployment is played over a stand-in for the host (INV-ARC-21); on 2027-01-02 the same program also took a whole local stack from one release to the next, with a migration, a release that answered wrongly, one that did not start and a deployment that was killed, and back. Core, the sandbox and the billing side were run together in local development from 2026-12-27 on, which found GAP-238 to GAP-245; the training and inference images need a GPU and were not run |
 
 Core's own unit tests were run as a baseline in the same environment: 1404 passed, 11 failed, 9
 skipped; the 11 failures are tool-routing tests that need a compiled Rust extension missing

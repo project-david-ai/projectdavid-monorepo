@@ -50,6 +50,7 @@ from .egress import (
     totals,
 )
 from .environments import CodingEnvironment, check_environment, parse_environments
+from .measures import Measures
 from .session import (
     TEXT_BILLING_UNAVAILABLE,
     TEXT_ENDED,
@@ -248,7 +249,11 @@ class CodingService:
         self.git = git
         #: Holds and reports the time of sessions where the platform bills it (spec 016).
         self.billing = billing
-        self.store = WorkspaceStore(settings) if settings is not None else None
+        #: What is asked of the service, in numbers alone (INV-COD-62).
+        self.measures = Measures()
+        self.store = (
+            WorkspaceStore(settings, self.measures) if settings is not None else None
+        )
         self.sessions: dict[tuple[str, ...], CodingSession] = {}
         self.busy: set[tuple[str, str]] = set()
         #: The sessions that are being opened: they count against ``sessions_total``, the
@@ -356,6 +361,34 @@ class CodingService:
                 and os.path.isdir(os.path.join(self.git.run_dir, session_git.SESSIONS))
                 else "unavailable"
             ),
+        }
+
+    async def capacity(self) -> dict[str, Any]:
+        """What is asked of this service and what it may hold, in numbers alone (INV-COD-62)."""
+        asked = self.measures.read()
+        kept = {"count": 0, "owners": 0, "most_per_owner": 0, "bytes": 0}
+        if self.store is not None:
+            kept = await asyncio.get_running_loop().run_in_executor(
+                None, self.store.kept
+            )
+        asked["workspaces"].update(kept)
+        settings = self.settings
+        return {
+            "state": "ready" if self.ready else "unavailable",
+            "started_at": self.measures.started_at,
+            "limits": settings
+            and {
+                "sessions_total": settings.sessions_total,
+                "sessions_per_owner": settings.sessions_per_owner,
+                "session_memory_bytes": settings.memory_bytes,
+                "session_cpus": settings.cpus,
+                "workspaces_per_owner": settings.workspaces_per_owner,
+                "workspace_bytes": settings.workspace_bytes,
+                "idle_seconds": settings.idle_seconds,
+                "lifetime_seconds": settings.lifetime_seconds,
+                "retention_seconds": settings.retention_seconds,
+            },
+            **asked,
         }
 
     # -- sessions ---------------------------------------------------------------------------
@@ -639,6 +672,8 @@ class CodingService:
         if session.closed_reason is not None:
             return
         session.closed_reason = reason
+        self.measures.closed(reason)
+        self.measures.live(len(self.live_sessions()))
         try:
             await self._tear_down(session, reason)
         finally:
@@ -742,6 +777,8 @@ class CodingService:
                 ):
                     continue
                 await loop.run_in_executor(None, _remove, directory)
+                if os.path.basename(directory).startswith("thread-"):
+                    self.measures.removed()
         if self.billing is not None:
             await self.billing.retry()
 
@@ -907,6 +944,7 @@ class CodingService:
                     group not in groups
                     and len(groups) >= self.settings.sessions_per_owner
                 ):
+                    self.measures.refused("owner", admission.run_id)
                     return refused(TEXT_TOO_MANY, operation)
                 if (
                     admission.parent_run_id
@@ -920,11 +958,13 @@ class CodingService:
                     len(self.live_sessions()) + len(self._opening)
                     >= self.settings.sessions_total
                 ):
+                    self.measures.refused("total", admission.run_id)
                     return refused(TEXT_SANDBOX_FULL, operation)
                 opening = Opening(
                     admission.owner_id, group, admission.parent_run_id, key
                 )
                 self._opening.add(opening)
+                asked = time.monotonic()
                 try:
                     session = await self._open(admission, environment)
                 except NoCredit:
@@ -935,15 +975,19 @@ class CodingService:
                     if error.code == "limit":
                         return refused(TEXT_WORKSPACES, operation)
                     log.warning("Coding session did not start: WorkspaceError")
+                    self.measures.refused("failed", admission.run_id)
                     return refused(TEXT_UNAVAILABLE, operation, "failed")
                 except (IsolationError, SessionFailed, OSError) as error:
                     log.warning(
                         "Coding session did not start: %s", type(error).__name__
                     )
+                    self.measures.refused("failed", admission.run_id)
                     return refused(TEXT_UNAVAILABLE, operation, "failed")
                 finally:
                     self._opening.discard(opening)
                 self.sessions[key] = session
+                self.measures.opened(time.monotonic() - asked)
+                self.measures.live(len(self.live_sessions()))
             return session
 
     def _request(

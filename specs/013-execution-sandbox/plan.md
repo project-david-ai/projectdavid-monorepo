@@ -13,8 +13,8 @@ that separates tenants and hides the host, hardened by default; `firejail`, the 
 repaired so that it can start; and `none`. The last two do not separate tenants or hide the host, so
 generated code runs in them only behind an explicit, loudly named acknowledgement meant for local
 development. Make the rules of the sandbox executable: 21 invariants (20 on the three aggregates, 1
-process), proved by 121 test functions and guarded by 216 required mutants, with every registered gap
-of the context closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207, GAP-236, GAP-237, GAP-252, GAP-255). The computer shell runs through the same seam
+process), proved by 122 test functions and guarded by 219 required mutants, with every registered gap
+of the context closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207, GAP-236, GAP-237, GAP-252, GAP-255, GAP-278). The computer shell runs through the same seam
 (INV-SBX-10), and the container of the sandbox service holds only the settings that the service
 reads and shares a network with the API alone (INV-SBX-11); both were added on 2026-12-18 at the
 maintainer's request. The default changed in this work (on the maintainer's decision

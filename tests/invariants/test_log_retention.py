@@ -16,7 +16,7 @@ import subprocess
 import time
 
 import pytest
-from invariant_support import every_compose_document
+from invariant_support import NOT_SHIPPED, every_compose_document
 
 DEPLOYMENT = "tools/deploy/core-production.py"
 DAY = 86400
@@ -60,19 +60,25 @@ def test_a_deployed_host_lets_go_of_a_log_after_thirty_days(deployment, tmp_path
         **{"syslog": 40, "syslog.1": 21, "syslog.3.gz": 24, "auth.log.4": 31, "kern.log.2.gz": 23},
         **{"mail.log.2.gz": 24, "cron.log.2.gz": 24, "ufw.log.2.gz": 24, "wtmp.1": 45},
         **{"a1/a1-json.log": 40, "a1/a1-json.log.1": 23, "b2/b2-json.log.1": 21, "a1/hosts": 90},
+        # The copies of the database that a deployment left.
+        **{"deployment-1/database.sql.gz": 29, "deployment-2/database.sql.gz": 28},
+        **{"deployment-1/state.json": 90},
     }
     for name, days in ages.items():
         (logs / name).parent.mkdir(parents=True, exist_ok=True)
         (logs / name).write_text("a line")
         os.utime(logs / name, (time.time() - days * DAY - 60,) * 2)
     script = daily.read_text()
-    for place in ("/var/log", "/var/lib/docker/containers"):
+    for place in ("/var/log", "/var/lib/docker/containers", str(deployment.STATE)):
         assert f"find {place} " in script
         script = script.replace(place, str(logs))
     subprocess.run(["sh", "-c", script], check=True)
     # A file that is being written stays, whatever its date says, and so does what is no log.
     left = {str(path.relative_to(logs)) for path in logs.rglob("*") if path.is_file()}
-    assert left == {"syslog", "syslog.1", "wtmp.1", "a1/a1-json.log", "b2/b2-json.log.1", "a1/hosts"}
+    assert left == {
+        *("syslog", "syslog.1", "wtmp.1", "a1/a1-json.log", "b2/b2-json.log.1", "a1/hosts"),
+        *("deployment-1/state.json", "deployment-2/database.sql.gz"),
+    }
 
 
 @pytest.mark.invariant("INV-ARC-15")
@@ -207,7 +213,9 @@ def test_every_shipped_stack_keeps_the_ledgers_anchors_in_a_volume(code_root, tm
 @pytest.mark.invariant("INV-LED-05")
 def test_no_image_of_core_holds_the_directory_of_the_anchors(code_root):
     """There it would stand for a volume that nobody mounted, and go with the container."""
-    images = [path for path in (code_root / "apps/core/docker").rglob("*") if path.is_file()]
+    docker = code_root / "apps/core/docker"
+    files = [path for path in docker.rglob("*") if path.is_file()]
+    images = [path for path in files if not NOT_SHIPPED & set(path.relative_to(docker).parts)]
     assert images and not [p for p in images if "ledger_anchors" in p.read_text(errors="replace")]
     assert not (code_root / "apps/core/ledger_anchors").exists()
 

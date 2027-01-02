@@ -72,6 +72,8 @@ CODE_TREES = (
     # what the inference image installs and starts: no login of its own (INV-ARC-06)
     "apps/core/docker/inference",
     "apps/core/docker/ingestion",
+    # its own copy of the collector's configuration (INV-ARC-20)
+    "apps/core/docker/otel",
     # what the sandbox image installs and runs: gVisor by default (INV-SBX-09)
     "apps/core/docker/sandbox",
     # how every image gets this repository's packages (INV-ARC-16)
@@ -82,13 +84,19 @@ CODE_TREES = (
     "apps/core/deploy/workload-identity",
     # the configuration beside the platform's compose file, which the suite reads with it
     "packages/platform/docker",
+    # the files that earlier releases shipped and an upgrade replaces (INV-ARC-18)
+    "packages/platform/tests/fixtures",
 )
 # Single files that the suite reads: what each library declares, and what CI runs to prove it.
 CODE_FILES = (
     ".github/workflows/_core.yml",
     ".github/workflows/ci.yml",
+    ".github/workflows/deploy-core.yml",
     ".github/workflows/release.yml",
     ".github/workflows/sandbox-isolation.yml",
+    # the examples of the settings, which name each limit of a container (INV-ARC-20)
+    "apps/core/.env.example",
+    "apps/core/env.example",
     # an image names its migration head from this file and the migrations alone (INV-ARC-11)
     "apps/core/alembic.ini",
     "apps/core/api_reqs_hashed.txt",
@@ -249,10 +257,10 @@ def _copy_code(destination: Path) -> None:
             REPO_ROOT / tree,
             destination / tree,
             # A plain copy (fresh mtimes) without caches, so no stale bytecode can shadow
-            # a mutated source file.
+            # a mutated source file, and without what the build of an image left.
             copy_function=shutil.copy,
             ignore=shutil.ignore_patterns(
-                "__pycache__", "*.pyc", "*.so", ".pytest_cache"
+                "__pycache__", "*.pyc", "*.so", ".pytest_cache", "locked"
             ),
         )
 

@@ -2357,6 +2357,45 @@ def test_every_compose_file_gives_the_sandbox_container_the_privileges_that_were
         assert not [v for v in sources if v in {"/", "/var/run/docker.sock"}], relative
 
 
+@pytest.mark.invariant("INV-SBX-09")
+@pytest.mark.parametrize("profiles", [["seccomp"], ["seccomp", "apparmor"]], ids=len)
+def test_an_upgrade_takes_the_container_of_an_earlier_release_to_these_privileges(
+    code_root, tmp_path, profiles
+):
+    """What the releases until 2026-12-18 wrote into an operator's file is replaced as a whole."""
+    reconcile = importlib.import_module("projectdavid_platform.runtime_reconcile")
+    packaged = (code_root / "packages/platform/docker-compose.yml").read_text("utf-8")
+    shipped = {
+        "image": "sandbox:1",
+        "cap_add": ["SYS_ADMIN"],
+        "devices": ["/dev/fuse"],
+        "security_opt": [f"{profile}:unconfined" for profile in profiles],
+    }
+
+    def upgraded(service, compose_overrides=True):
+        local = tmp_path / "docker-compose.yml"
+        local.write_text(yaml.safe_dump({"services": {"sandbox": service}}), "utf-8")
+        additions, warnings = reconcile.runtime_additions(
+            packaged_compose=packaged,
+            local_compose=local,
+            supports_override=lambda: compose_overrides,
+        )
+        said = [text for text in warnings if text.startswith("sandbox keeps Docker's default")]
+        return additions["services"]["sandbox"], said
+
+    added, said = upgraded(shipped)
+    assert {key: set(added[key]) for key in SANDBOX_PRIVILEGES} == SANDBOX_PRIVILEGES
+    assert said == []
+    # Compose puts two lists together: each has to take the place of the local one.
+    for key in ("cap_add", "devices", "security_opt"):
+        assert type(added[key]).__name__ == "Override", key
+    # Without them, cap_drop alone would take from the supervisor what it starts with.
+    own = shipped | {"cap_add": ["SYS_ADMIN", "NET_ADMIN"]}
+    for service, compose_overrides in ((own, True), (shipped, False)):
+        added, said = upgraded(service, compose_overrides)
+        assert not set(SANDBOX_PRIVILEGES) & set(added) and len(said) == 1
+
+
 APPARMOR_PROFILE = "apps/core/docker/sandbox/apparmor/sandbox-runsc"
 
 

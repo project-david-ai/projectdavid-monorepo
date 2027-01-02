@@ -9,7 +9,7 @@ that do not separate tenants (`none`, `firejail`) run generated code only behind
 acknowledgement meant for local development; every runtime starts from the hardened limits. The
 computer shell runs in the same runtime as generated code, and the sandbox container holds only the
 settings that the sandbox reads and shares a network with the API alone. All registered gaps of
-this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207, GAP-236, GAP-237, GAP-252 and GAP-255). A second reading of
+this context are closed (GAP-20 to GAP-25, GAP-48, GAP-49, GAP-101, GAP-131, GAP-200 to GAP-207, GAP-236, GAP-237, GAP-252, GAP-255 and GAP-278). A second reading of
 the code (2026-12-26, `dev` at e0e16e4) found further work, now built as FR-017 to FR-019 and
 INV-SBX-12 to INV-SBX-16, and the sandbox's own key and the viewer's relay as FR-020, FR-021, INV-SBX-17
 and INV-SBX-18. Since 2026-12-29 the model reads a bounded part of an output (FR-022), the service takes a
@@ -364,7 +364,10 @@ named ([tasks.md](tasks.md), Phase 3).
   (no AppArmor profile of Docker's and no seccomp filter, which each stop the runtime; nothing
   wider than that). The repository MUST ship the AppArmor profile that lets the runtime create user
   namespaces on a host that restricts them, for the binary the image installs and nothing else.
-  Invariant: INV-SBX-09 (GAP-21 closed).
+  An upgrade MUST take a container with the privileges that an earlier release gave it to these, its capabilities, devices and
+  security options together. Where they are an operator's own, or Docker Compose cannot replace a list, it MUST drop
+  nothing and say so: a part of them stops the service.
+  Invariant: INV-SBX-09 (GAP-21 and GAP-278 closed).
 - **FR-009** (lifecycle): One execution is one disposable sandbox, ended the same way whichever way
   it ended. Invariant: PI-14.
 - **FR-010** (compatibility): The WebSocket protocol, the upload flow and the file infrastructure
@@ -475,12 +478,12 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All twenty-one invariants of the context (`INV-SBX-01` to `INV-SBX-20`, `PI-14`) are
-  proved by at least one test (121 test functions, 203 cases: 118 functions in `test_sandbox.py` and 3
+  proved by at least one test (122 test functions, 205 cases: 119 functions in `test_sandbox.py` and 3
   in `test_coding_agent.py`; none an expected failure); checked by `test_registry.py`.
-- **SC-002**: All 216 required sandbox mutants are killed, as an unprivileged user as in CI; checked
+- **SC-002**: All 219 required sandbox mutants are killed, as an unprivileged user as in CI; checked
   by `python mutation/run_kill_list.py --context sandbox` (CI runs the kill list nightly).
 - **SC-003**: GAP-20 (medium), GAP-21 (critical), GAP-22 (high), GAP-23 (high), GAP-24 (medium),
-  GAP-25 (medium), GAP-48 (critical), GAP-49 (high), GAP-101 (high), GAP-131 (high), GAP-236 (medium), GAP-237 (low), GAP-252 (medium), GAP-255 (medium) and GAP-200 to
+  GAP-25 (medium), GAP-48 (critical), GAP-49 (high), GAP-101 (high), GAP-131 (high), GAP-236 (medium), GAP-237 (low), GAP-252 (medium), GAP-255 (medium), GAP-278 (medium) and GAP-200 to
   GAP-207 (GAP-200 and GAP-201 high, the others medium) are closed with regression tests and
   required mutants; no registered gap of the context is open and none is encoded as a strict
   expected failure.

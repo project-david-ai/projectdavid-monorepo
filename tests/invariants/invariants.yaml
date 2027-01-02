@@ -267,14 +267,14 @@ invariants:
     context: identity
     aggregate: ApiKey
     rule: >-
-      The hash of the service's own key is computed once. The one key that Core's own services
-      present (`ADMIN_API_KEY`, which the sandbox service sends for every command of a coding Run)
-      is compared with the value in the environment of the process once it was found to match the
-      stored hash; when either of the two is replaced, the hash is computed again. Every other key
-      is checked against its hash at every request, and nothing of it is kept. What else decides
-      about a key is read from the database at every request, for the service's own key as for any
-      other: the row behind its prefix, whether it is active, its expiry, the erasure fence and
-      its kind (INV-IAM-02).
+      The hash of a key is computed once in a process. When a presented key was found to match the
+      stored hash, the process keeps a fingerprint of it, made with a secret that it draws at its
+      start and writes nowhere, and compares that at the next requests. It keeps no key, and
+      fingerprints of no more than 10,000 of them: the one that was not presented for longest goes
+      first. What decides about a key is read from the database at every request: the row behind
+      its prefix with the hash that stands there then, whether it is active, its expiry, the
+      erasure fence and its kind (INV-IAM-02). So a key that was revoked, replaced or has expired is
+      refused at the next request.
     status: enforced
     code:
       - apps/core/src/api/entities_api/dependencies.py::_is_key_of
@@ -3317,10 +3317,14 @@ invariants:
       image's supervisor uses to run the service as its unprivileged user) and nothing wider (no
       other capability, no device, not privileged, no host namespaces, no container-engine
       socket). The repository ships the AppArmor profile that lets runsc create a user namespace on
-      a host that restricts them, for the binary that the image installs and for nothing else.
+      a host that restricts them, for the binary that the image installs and for nothing else. An
+      upgrade takes a container with the privileges of an earlier release to these, all of them
+      together; where an operator's own stand, or Docker Compose cannot replace a list, it adds none
+      of them and says so.
     status: enforced
     code:
       - packages/platform/projectdavid_platform/start_orchestration.py
+      - packages/platform/projectdavid_platform/runtime_exposure.py
       - apps/core/src/api/entities_api/cli/docker_manager.py
       - apps/core/src/api/entities_api/cli/generate_docker_compose.py
       - packages/platform/projectdavid_platform/.env.example
@@ -6265,6 +6269,27 @@ invariants:
       - apps/core/src/api/entities_api/routers/git_repositories_router.py::list_repositories
       - apps/core/src/api/entities_api/routers/git_repositories_router.py::list_branches
       - apps/core/src/api/entities_api/routers/git_repositories_router.py::_counted
+
+  - id: INV-COD-62
+    kind: aggregate
+    context: coding
+    aggregate: WorkspaceSession
+    rule: >-
+      The sandbox service counts what is asked of it, from its start and in numbers alone: for how long
+      there were how many sessions at the same time, how many started, how long the last 200 of them
+      took to start, why they ended, and how many Runs were refused for which limit, a Run that asks
+      again only once. Of the workspaces it counts how many there are, of how many accounts, how many
+      the account with the most has, and their bytes, without following a link. Only the API is told,
+      no account, thread, Run or path is named, and no reader sets a count back: an answer says when the
+      counts began, so a reader takes the difference of two. Counting fails no call and keeps nothing
+      that grows with the number of calls.
+    status: enforced
+    code:
+      - apps/core/src/api/sandbox/services/coding/measures.py::Measures
+      - apps/core/src/api/sandbox/services/coding/service.py::CodingService
+      - apps/core/src/api/sandbox/services/coding/workspaces.py::WorkspaceStore
+      - apps/core/src/api/sandbox/services/owner_limits.py
+      - apps/core/src/api/sandbox/routers/v1.py::capacity_endpoint
   - id: INV-GWY-01
     kind: aggregate
     context: gateway
@@ -6931,3 +6956,83 @@ invariants:
       - apps/core/src/api/entities_api/reference/introduction.md
       - apps/core/src/api/entities_api/reference/operations.md
       - apps/core/src/api/entities_api/reference/fields.md
+  - id: INV-ARC-18
+    kind: architecture
+    context: platform
+    rule: >-
+      The proxy of the shipped stack counts the requests of each API key by themselves: 300 a minute and 50
+      at once. Ten more wait for their turn, two seconds at most, so a program that asks for one thing after
+      the other is slowed down and never refused. Nobody uses up what another has, and an application that
+      calls for many people, each with a key of their own, is not taken for one caller. What comes without a
+      key is counted for each visitor, with the same allowance, and no visitor gets further than ten times
+      that, whatever it presents. Only a proxy in front, on a private network, says who the visitor is.
+      Whoever is refused gets 429, in the form of Core's errors, with the time to wait, and no error log
+      takes the address of that request. Where the SDK repeats a request after an error of the server, it
+      repeats one that was refused. An upgrade brings this to an installation that has the `nginx.conf` of
+      an earlier release; one of the operator's own stays.
+    status: enforced
+    code:
+      - packages/platform/docker/nginx/nginx.conf
+      - packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+      - apps/core/docker/nginx/nginx.conf
+      - packages/platform/projectdavid_platform/runtime_exposure.py::replace_shipped_proxy
+      - packages/sdk/src/projectdavid/clients/assistants_client.py::AssistantsClient
+      - packages/sdk/src/projectdavid/clients/tools.py::ToolsClient
+      - packages/sdk/src/projectdavid/clients/computer_client.py::ComputerClient
+
+  - id: INV-ARC-19
+    kind: architecture
+    context: platform
+    rule: >-
+      An administrator reads in one answer how much room the platform has: the disk of its containers
+      as `df` counts it, with its files, the memory that a new program can have, the swap, and for how
+      long the processors worked, had nothing to do or waited for the machine below a virtual one,
+      beside what is asked of the sandbox (INV-COD-62) and how the coding tasks of the last day ended, in
+      which an explorer is a part of its task. They are numbers alone, for the operator's own
+      monitoring. Where the machine or the sandbox cannot be read its part is empty, and that is no
+      failure of the answer. No connection to the database is held while the sandbox is asked, and the
+      sandbox is asked directly, with its own key and for ten seconds at most.
+    status: enforced
+    code:
+      - apps/core/src/api/entities_api/services/capacity.py
+      - apps/core/src/api/entities_api/routers/admin_router.py::read_capacity
+
+  - id: INV-ARC-20
+    kind: architecture
+    context: platform
+    rule: >-
+      No container of a shipped stack fills its host or takes the memory of the others: every service
+      keeps a log of a bounded size, and every service has a ceiling of memory but those whose need
+      follows the operator's data, models or a setting of their own, which the suite names. Each ceiling
+      and the size of the logs are settings with a default, listed in the examples. The collector of
+      traces writes none into its log. An upgrade brings this to an installation of an earlier release:
+      it replaces a collector's configuration that a release shipped, and leaves the operator's own, as
+      well as their own logging and limits.
+    status: enforced
+    code:
+      - packages/platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker-compose.yml
+      - packages/platform/projectdavid_platform/docker/otel/otel-config.yaml
+      - apps/core/src/api/entities_api/cli/generate_docker_compose.py
+      - packages/platform/projectdavid_platform/runtime_exposure.py::replace_shipped
+      - packages/platform/projectdavid_platform/runtime_exposure.py::keep_own_limits
+
+  - id: INV-ARC-21
+    kind: architecture
+    context: platform
+    rule: >-
+      A release reaches the host of production by itself and comes back by itself. What a deployment is
+      not allowed to do, or cannot do there, it refuses before it has changed anything. The release
+      stands only after the running API has reached its stores and the public address has answered what a
+      customer asks. Otherwise the images, the files and the containers of before run again, and where
+      that is not possible the next deployment waits for a person, for whom one command does it. A
+      migration is tried on a copy first and runs only behind a whole copy of the database and, unless a
+      person says otherwise, only when the release before can go on with what it makes. Of the host's
+      other services a release defines those alone that their operator named, and never a store. What a
+      deployment says in public names no customer, no work under way and no setting of the host.
+    status: enforced
+    code:
+      - tools/deploy/core-production.py
+      - .github/workflows/deploy-core.yml
+      - apps/core/src/api/entities_api/cli/deployment.py
+      - packages/platform/projectdavid_platform/runtime_deployment.py::take

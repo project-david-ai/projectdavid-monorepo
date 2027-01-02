@@ -97,9 +97,13 @@ A request that fails has a status that says why, and a JSON body whose `detail` 
 | 409 | Something else is going on, or it happened already. | Look at the object, then try again. |
 | 413 | What you sent or asked for is too large. | Send less, or take a download link. |
 | 422 | A field is missing or has a value that doesn't fit. | `detail` names the field. |
-| 429 | Too much at once. | Wait a moment. |
+| 429 | Too much at once. | Wait a moment, or as long as `Retry-After` says, then ask again. |
 | 500 | Something failed here. | Try again; if it stays, tell us. |
 | 503 | A part of the platform is busy or switched off. | Try again later. |
+
+Each key may make 300 requests a minute, 50 of them at once, unless whoever runs this deployment set other numbers.
+Ten more wait for their turn, two seconds at most, so a program that asks for one thing after the other is slowed
+down and never refused. What goes beyond that gets 429, and nothing was done with it.
 
 With 422 the `detail` is often a list, with the place of each field that doesn't fit:
 

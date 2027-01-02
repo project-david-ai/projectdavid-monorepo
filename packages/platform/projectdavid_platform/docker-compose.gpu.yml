@@ -23,12 +23,24 @@
 # ─────────────
 # Pinned: 2026-04-04 | ollama: 0.20.0 | vllm: v0.9.0 | See PINNED_IMAGES.md
 
+# Docker keeps a container's log for good unless it is told how much: here each service keeps this many
+# files of this size (CONTAINER_LOG_MAX_SIZE and CONTAINER_LOG_MAX_FILES in .env).
+x-bounded-logs: &bounded-logs
+  driver: json-file
+  options:
+    max-size: "${CONTAINER_LOG_MAX_SIZE:-50m}"
+    max-file: "${CONTAINER_LOG_MAX_FILES:-3}"
+
+# The most memory that a service may take is <ITS NAME>_MEMORY_LIMIT in .env, and 0 is no limit. Where
+# the need follows your data, your models or another setting, there is none until you set one.
 services:
   ollama:
     # 0.20.0 — upgrade tag to ollama/ollama:0.20.0 on next bump
     image: ollama/ollama@sha256:0455f166da85b1d07f694c33ba09278ca649603c0611ba8e46272b16eed7fccd
     container_name: ollama
     restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: ${OLLAMA_MEMORY_LIMIT:-0}
     runtime: nvidia
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
@@ -51,6 +63,8 @@ services:
     image: vllm/vllm-openai@sha256:d9a5c1c1614c959fde8d2a4d68449db184572528a6055afdd0caf1e66fb51504
     container_name: vllm_server
     restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: ${VLLM_MEMORY_LIMIT:-0}
     runtime: nvidia
     environment:
       - NVIDIA_VISIBLE_DEVICES=all

@@ -262,14 +262,29 @@ class DeploymentTests(unittest.TestCase):
             host.refs('1.74.1', {**DIGESTS, 'api': 'sha256:bad'})
 
     def test_recreate_does_not_start_dependencies(self):
-        with patch.object(host, 'compose') as compose:
+        for service, timeout in (('api', 240), ('ingestion-worker', 900)):
+            with patch.object(host, 'compose') as compose, patch.object(host, 'run', return_value=''):
+                host.recreate(service)
+                compose.assert_called_once_with('up', '-d', '--no-deps', '--pull', 'never',
+                                                '--force-recreate', service, timeout=timeout)
+
+    def test_recreate_first_removes_what_an_interrupted_one_made_and_never_started(self):
+        calls = []
+
+        def fake_run(*args, **kwargs):
+            calls.append(args)
+            return 'one\ntwo' if args[1] == 'ps' else ''
+
+        with (patch.object(host, 'run', side_effect=fake_run),
+              patch.object(host, 'compose', side_effect=lambda *args, **kwargs: calls.append(args))):
             host.recreate('api')
-            compose.assert_called_once_with('up', '-d', '--no-deps', '--pull', 'never',
-                                            '--force-recreate', 'api', timeout=240)
-        with patch.object(host, 'compose') as compose:
-            host.recreate('ingestion-worker')
-            compose.assert_called_once_with('up', '-d', '--no-deps', '--pull', 'never',
-                                            '--force-recreate', 'ingestion-worker', timeout=900)
+        listed, removed, started = calls
+        self.assertEqual(listed[:2], ('docker', 'ps'))
+        self.assertEqual({a for a in listed if '=' in a},
+                         {'status=created', f'label=com.docker.compose.project={host.PROJECT}',
+                          'label=com.docker.compose.service=api'})
+        self.assertEqual(removed, ('docker', 'container', 'rm', 'one', 'two'))  # not by force: a running one stays
+        self.assertEqual(started[0], 'up')
 
     def test_healthy_checks_ingestion_worker_programs_and_port(self):
         expected = {s: f'id-{s}' for s in host.SERVICES}
@@ -317,9 +332,10 @@ class DeploymentTests(unittest.TestCase):
         code = host.MIGRATION_HASH.replace("'/app'", repr(str(ROOT / 'apps/core')))
         found = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True)
         self.assertEqual(found.stdout.strip(), RELEASED_MIGRATIONS, (
-            'apps/core/migrations or alembic.ini changed, so the Core deployment will refuse the next release '
-            'until a person approves the migration. For a new revision, write its fingerprint here and say so in '
-            'the pull request. Take every other change back, a tidier import too.'))
+            'apps/core/migrations or alembic.ini changed, so the Core deployment has a migration to make: a host '
+            'that allows none refuses the next release, and any other goes on only if the release before can work '
+            'with the result. For a new revision, write its fingerprint here and say in the pull request which it '
+            'is. Take every other change back, a tidier import too.'))
 
     def test_success_and_rollback_only_changed_services(self):
         for fail in (False, True):
