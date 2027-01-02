@@ -100,9 +100,10 @@ def connections() -> dict[str, bool]:
     def qdrant() -> None:
         from qdrant_client import QdrantClient
 
-        key = os.getenv("QDRANT_API_KEY") or None
         client = QdrantClient(
-            url=os.environ["QDRANT_URL"], api_key=key, timeout=CONNECTION_SECONDS
+            url=os.environ["QDRANT_URL"],
+            api_key=os.getenv("QDRANT_API_KEY") or None,
+            timeout=CONNECTION_SECONDS,
         )
         client.get_collections()
 
