@@ -101,6 +101,9 @@ line-length = 88
 "src/api/entities_api/daemons/*.py" = ["E402"]
 "src/api/entities_api/cli/*.py"     = ["E402"]
 "migrations/env.py"                 = ["E402"]
+# A released migration is never edited, not even its imports: the Core deployment compares the files
+# byte for byte and refuses a release that changed one (RELEASING.md, "Deployment").
+"migrations/**/*.py"                = ["F401"]
 "src/api/training/unsloth_train.py" = ["E402"]
 
 [tool.pytest.ini_options]
