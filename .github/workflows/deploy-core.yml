@@ -25,6 +25,7 @@ jobs:
     outputs:
       has_core: ${{ steps.release.outputs.has_core }}
       version: ${{ steps.release.outputs.version }}
+      source: ${{ steps.release.outputs.source }}
       api: ${{ steps.release.outputs.api }}
       router: ${{ steps.release.outputs.router }}
       sandbox: ${{ steps.release.outputs.sandbox }}
@@ -60,18 +61,31 @@ jobs:
           AWS_ROLE_ARN: ${{ vars.CORE_AWS_ROLE_ARN }}
           INSTANCE_ID: ${{ vars.CORE_INSTANCE_ID }}
           VERSION: ${{ needs.resolve.outputs.version }}
+          SOURCE: ${{ needs.resolve.outputs.source }}
           API: ${{ needs.resolve.outputs.api }}
           ROUTER: ${{ needs.resolve.outputs.router }}
           SANDBOX: ${{ needs.resolve.outputs.sandbox }}
           INGESTION_WORKER: ${{ needs.resolve.outputs.ingestion_worker }}
           # Spec 019: empty until the host has workload identities; then enforced or interim.
           WORKLOAD_IDENTITY: ${{ vars.CORE_WORKLOAD_IDENTITY }}
+          # Optional: the SNS topic that hears of a deployment that failed.
+          ALERT_TOPIC_ARN: ${{ vars.CORE_ALERT_TOPIC_ARN }}
         run: |
           set -euo pipefail
           : "${AWS_REGION:?}" "${AWS_ROLE_ARN:?}" "${INSTANCE_ID:?}"
           umask 077
           token_file="$(mktemp)"
-          trap 'rm -f "$token_file"' EXIT
+          ended() {
+            local status=$?
+            if [[ $status != 0 && -n "$ALERT_TOPIC_ARN" ]]; then
+              aws sns publish --topic-arn "$ALERT_TOPIC_ARN" --subject "Core $VERSION: the deployment failed" \
+                --message "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null ||
+                echo 'The topic for failed deployments did not take the message.' >&2
+            fi
+            rm -f "$token_file"
+            exit "$status"
+          }
+          trap ended EXIT
           curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" | jq -er .value > "$token_file"
           export AWS_WEB_IDENTITY_TOKEN_FILE="$token_file"
@@ -90,6 +104,13 @@ jobs:
                 and .HttpPutResponseHopLimit <= $hops and .HttpProtocolIpv6 != "enabled"' >/dev/null ||
               { echo 'The instance metadata options do not match spec 019; nothing was deployed.' >&2; exit 1; }
           fi
+          if reached="$(aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$INSTANCE_ID" \
+            --query 'InstanceInformationList[0].PingStatus' --output text 2>/dev/null)"; then
+            [[ "$reached" == Online ]] ||
+              { echo "Systems Manager does not reach the instance ($reached); nothing was deployed." >&2; exit 1; }
+          else
+            echo 'Whether Systems Manager reaches the instance was not checked: the role may not ask.'
+          fi
           params="$(jq -cn --arg v "$VERSION" --arg a "$API" --arg r "$ROUTER" --arg s "$SANDBOX" --arg w "$INGESTION_WORKER" \
             '{Version:[$v],ApiDigest:[$a],RouterDigest:[$r],SandboxDigest:[$s],IngestionWorkerDigest:[$w]}')"
           command_id="$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
@@ -103,6 +124,20 @@ jobs:
               case "$status" in
                 Pending|InProgress|Delayed|Cancelling) ;;
                 *) jq -r '.StandardOutputContent,.StandardErrorContent' <<<"$result"
+                   # What the deployment says of itself at its end, for the summary of this run.
+                   said="$(jq -r .StandardOutputContent <<<"$result" | sed -n 's/^CORE_DEPLOYMENT //p' | tail -n 1)"
+                   if [[ -n "$said" ]]; then
+                     jq -r --arg source "$SOURCE" '
+                       "## Core \(.version): \(.status)", "", "| | |", "|---|---|",
+                       (["Source", $source], ["Started", .started], ["Finished", .finished],
+                        ["Services started again", ((.services // []) | if . == [] then "none" else join(", ") end)],
+                        ["Migration", .migrated], ["Asked as a customer", (.acceptance | if . then "passed" else null end)],
+                        ["Reason", .reason], ["Record on the host", .record],
+                        (.images | to_entries[] | ["Image of \(.key)", .value])
+                        | select(.[1]) | "| \(.[0]) | \(.[1] | gsub("[|\n]"; " ")) |")' \
+                       <<<"$said" >> "$GITHUB_STEP_SUMMARY"
+                     [[ "$(jq -r .status <<<"$said")" == deployed ]] || exit 1
+                   fi
                    [[ "$status" == Success ]]; exit ;;
               esac
             fi
