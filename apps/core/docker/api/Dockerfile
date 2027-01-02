@@ -111,6 +111,11 @@ RUN cp /tmp/alembic.ini /app/alembic.ini \
 
 RUN dos2unix /app/init_and_run_api.sh && chmod +x /app/init_and_run_api.sh
 
+# What a deployment takes from this release for the host's other services (siblings.py, `carries`).
+# An image that somebody builds by hand brings nothing along.
+RUN carried=/opt/projectdavid/siblings/locked/platform; \
+    test ! -d "$carried" || PYTHONPATH="$carried" python -c "import projectdavid_platform.runtime_deployment"
+
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONPATH=/app:/app/src/api
 

@@ -15,6 +15,7 @@ Nobody writes such a version into an image by hand.
       A release, once its packages are published: looks up each wheel, holds it against the source
       of this commit and against what the release built, and writes the same lists with its hash.
       pip then installs that wheel or none.
+      Both also copy the files that an image carries for a deployment (`carries`) to locked/platform/.
   siblings.py wait PACKAGE
       Before an upload: until PyPI has the packages that PACKAGE asks for.
   siblings.py published PACKAGE --dist DIR --out DIR
@@ -48,6 +49,8 @@ RULES = "tools/ci/core_components.json"
 REGISTRY = "tools/ci/packages.json"
 PINS = "apps/core/docker/siblings"
 LOCKED = f"{PINS}/locked"
+#: The package of the platform, whose files an image carries, and where it finds them.
+PLATFORM, CARRIED = "packages/platform", f"{LOCKED}/platform"
 PYPI = "https://pypi.org/pypi"
 STABLE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 #: Seconds between two looks at PyPI, which shows an upload within moments: five minutes in all.
@@ -268,6 +271,15 @@ def empty_lock(root: Path) -> Path:
     return root / LOCKED
 
 
+def carry(root: Path, images: list[str], rules: dict) -> None:
+    """Copy the files that the images bring along for the deployment of a release."""
+    for image, spec in rules["components"].items():
+        for name in spec.get("carries", []) if image in (images or [image]) else []:
+            target = root / CARRIED / Path(name).relative_to(PLATFORM)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / name, target)
+
+
 def lock_from_checkout(root: Path, images: list[str]) -> dict[str, dict]:
     """The wheels of this checkout, and the lists with their hashes."""
     import build_check
@@ -296,6 +308,7 @@ def lock_from_checkout(root: Path, images: list[str]) -> dict[str, dict]:
             if f"-{found[key]}-" not in wheel.name:
                 raise SiblingError(f"{wheel.name} is not {key} {found[key]}")
     write(root, only(images, pin_files_of(registry, rules, found, record)))
+    carry(root, images, rules)
     return record
 
 
@@ -334,6 +347,7 @@ def lock_from_pypi(
         }
     empty_lock(root)
     write(root, only(images, pin_files_of(registry, rules, found, record)))
+    carry(root, images, rules)
     return record
 
 

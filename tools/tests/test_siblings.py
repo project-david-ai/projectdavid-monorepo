@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import io
 import json
+import re
 import tempfile
 import unittest
 import zipfile
@@ -267,13 +268,14 @@ class LockTests(Tree):
         with self.assertRaisesRegex(siblings.SiblingError, "not the wheel that this release built"):
             self.lock(published=published)
 
-    def test_a_checkout_builds_its_own(self):
+    def lock_checkout(self) -> tuple[dict, set[str]]:
+        """What a checkout locks, with a build that answers at once, and the times it was given."""
         import build_check
 
-        when = []
+        when = set()
 
         def build(source: Path, outdir: Path, tools: Path, epoch: str) -> list[Path]:
-            when.append(epoch)
+            when.add(epoch)
             outdir.mkdir(parents=True)
             key = source.name
             target = outdir / f"projectdavid_{key}-{VERSIONS[key]}-py3-none-any.whl"
@@ -283,12 +285,38 @@ class LockTests(Tree):
             return [archive, target]
 
         with mock.patch.object(build_check, "build", build):
-            record = siblings.lock_from_checkout(self.root, [])
-        self.assertEqual(set(when), {build_check.NO_COMMIT})
+            return siblings.lock_from_checkout(self.root, []), when
+
+    def test_a_checkout_builds_its_own(self):
+        import build_check
+
+        record, when = self.lock_checkout()
+        self.assertEqual(when, {build_check.NO_COMMIT})
         for key, entry in record.items():
             file = self.root / siblings.LOCKED / entry["wheel"]
             self.assertEqual(hashlib.sha256(file.read_bytes()).hexdigest(), entry["sha256"])
             self.assertIn(f"--hash=sha256:{entry['sha256']}", self.hashes("api"), key)
+
+    def test_an_image_brings_the_files_that_a_deployment_takes(self):
+        name = "packages/platform/stack/docker/proxy.conf"
+        self.write(name, "listen 80;\n")
+        components = {**RULES["components"], "api": {**RULES["components"]["api"], "carries": [name]}}
+        self.write(siblings.RULES, json.dumps({"components": components}))
+        self.publish("base", "top")
+        carried = self.root / siblings.CARRIED / "stack/docker/proxy.conf"
+        for lock, there in ((self.lock, True), (lambda: self.lock(["box"]), False),
+                            (self.lock_checkout, True), (lambda: self.lock(["api"]), True)):
+            lock()
+            self.assertEqual(carried.is_file() and carried.read_text() == "listen 80;\n", there)
+
+    def test_the_files_that_the_api_brings_are_enough_to_take_a_service_from_them(self):
+        rules = json.loads((_paths.ROOT / siblings.RULES).read_text(encoding="utf-8"))
+        names = set(rules["components"]["api"]["carries"])
+        for name in names:
+            text = (_paths.ROOT / name).read_text(encoding="utf-8")
+            if name.endswith(".py"):
+                for module in re.findall(r"(?m)^from \.(\w+) import", text):
+                    self.assertIn(f"packages/platform/projectdavid_platform/{module}.py", names)
 
     def test_git_ignores_what_a_build_writes(self):
         text = (_paths.ROOT / "apps/core/.gitignore").read_text(encoding="utf-8")

@@ -1,5 +1,5 @@
 {
-  "$comment": "Which core images a change affects. Patterns are relative to apps/core/ and were ported from the legacy ci.yml (dorny/paths-filter, predicate 'some-with-excludes': a file counts when it matches one pattern and none of the '!' patterns). tools/ci/core_components.py applies them; the legacy semantic check for pyproject.toml (a version bump alone is not a rebuild) is kept. `siblings` are the packages of this repository (keys of packages.json) that the image contains: tools/release/siblings.py writes the image's list of them, and a change or a release of one of them affects the image.",
+  "$comment": "Which core images a change affects. Patterns are relative to apps/core/ and were ported from the legacy ci.yml (dorny/paths-filter, predicate 'some-with-excludes': a file counts when it matches one pattern and none of the '!' patterns). tools/ci/core_components.py applies them; the legacy semantic check for pyproject.toml (a version bump alone is not a rebuild) is kept. `siblings` are the packages of this repository (keys of packages.json) that the image contains: tools/release/siblings.py writes the image's list of them, and a change or a release of one of them affects the image. `carries` are files of this repository that the image brings along for a deployment (tools/release/siblings.py copies them); a change of their versions alone is not a rebuild.",
   "root": "apps/core",
   "components": {
     "api": {
@@ -15,6 +15,15 @@
       "repo_paths": [
         ".github/workflows/_core.yml", "tools/ci/core_components.py", "tools/ci/core_components.json",
         "tools/release/siblings.py", "tools/release/start_image.py"
+      ],
+      "carries": [
+        "packages/platform/projectdavid_platform/__init__.py",
+        "packages/platform/projectdavid_platform/docker-compose.yml",
+        "packages/platform/projectdavid_platform/docker/nginx/nginx.conf",
+        "packages/platform/projectdavid_platform/docker/otel/otel-config.yaml",
+        "packages/platform/projectdavid_platform/runtime_deployment.py",
+        "packages/platform/projectdavid_platform/runtime_exposure.py",
+        "packages/platform/projectdavid_platform/runtime_reconcile.py"
       ]
     },
     "sandbox": {
