@@ -120,29 +120,40 @@ def test_each_port_that_an_upgrade_moves_is_named(tmp_path, caplog):
     assert "packages/platform/docs/UPDATING.md" in caplog.text
 
 
-@pytest.mark.skipif(shutil.which("docker") is None, reason="docker is not installed")
-def test_compose_merges_the_upgraded_runtime_into_a_closed_stack(tmp_path):
-    reconcile(tmp_path, OLD)
-    values = dict.fromkeys(re.findall(r"\$\{([A-Z0-9_]+):\?", PACKAGED), "value")
-    values |= {"REDIS_PASSWORD": "r3d1s", "QDRANT_API_KEY": "qdr4nt"}
+def merged(tmp_path, values: dict, *options: str) -> dict:
+    """The services as Docker Compose reads the local file and its overlay together."""
+    named = (
+        dict.fromkeys(re.findall(r"\$\{([A-Z0-9_]+):\?", PACKAGED), "value") | values
+    )
     (tmp_path / ".env").write_text(
-        "".join(f"{key}={value}\n" for key, value in values.items()), encoding="utf-8"
+        "".join(f"{key}={value}\n" for key, value in named.items()), encoding="utf-8"
     )
     rendered = subprocess.run(
         ["docker", "compose", "--project-directory", str(tmp_path)]
         + ["--env-file", str(tmp_path / ".env")]
         + ["-f", str(tmp_path / "docker-compose.yml")]
         + ["-f", str(tmp_path / ".projectdavid-reconciled.yml")]
-        + ["--profile", "training", "config", "--format", "json"],
+        + [*options, "config", "--format", "json"],
         capture_output=True,
         text=True,
         # the shell's variables would win over the file's
-        env={k: v for k, v in os.environ.items() if k not in values},
+        env={
+            k: v
+            for k, v in os.environ.items()
+            if k not in named and k != "RAY_BIND_ADDRESS"
+        },
     )
     if rendered.returncode and "compose" in rendered.stderr.lower()[:80]:
         pytest.skip("Docker Compose is not installed")
     assert rendered.returncode == 0, rendered.stderr
-    services = json.loads(rendered.stdout)["services"]
+    return json.loads(rendered.stdout)["services"]
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="docker is not installed")
+def test_compose_merges_the_upgraded_runtime_into_a_closed_stack(tmp_path):
+    reconcile(tmp_path, OLD)
+    values = {"REDIS_PASSWORD": "r3d1s", "QDRANT_API_KEY": "qdr4nt"}
+    services = merged(tmp_path, values, "--profile", "training")
 
     for name in ("db", "redis"):
         ports = services[name]["ports"]
@@ -408,7 +419,9 @@ def test_an_upgrade_ends_the_printing_of_every_trace(tmp_path, caplog):
     text, services = reconcile(tmp_path, OLD_COLLECTOR, packaged_collector=COLLECTOR)
 
     copy = ".projectdavid-reconciled.otel-config.yaml"
-    assert services["otel-collector"]["volumes"] == [f"./{copy}:/etc/otel-config.yaml:ro"]
+    assert services["otel-collector"]["volumes"] == [
+        f"./{copy}:/etc/otel-config.yaml:ro"
+    ]
     written = (tmp_path / copy).read_text(encoding="utf-8")
     assert written.splitlines()[0].endswith("otel-config.yaml is left as it is.")
     assert yaml.safe_load(written) == yaml.safe_load(COLLECTOR)
@@ -450,7 +463,10 @@ def test_an_upgrade_bounds_the_log_and_the_memory_of_a_running_stack(tmp_path):
         ("mem_reservation: 6g", ["mem_limit"]),
         ("deploy: {resources: {limits: {memory: 20g}}}", ["mem_limit"]),
         ("deploy: {resources: {reservations: {memory: 6g}}}", ["mem_limit"]),
-        ("deploy: {resources: {limits: {cpus: '3', pids: 90}}}", ["cpus", "pids_limit"]),
+        (
+            "deploy: {resources: {limits: {cpus: '3', pids: 90}}}",
+            ["cpus", "pids_limit"],
+        ),
         ("deploy: {replicas: 1}", []),
     ],
 )
@@ -472,32 +488,86 @@ def test_an_operators_own_way_to_limit_a_service_gets_no_second_one(
     assert "deploy" not in added
 
 
+PRIVILEGED = f"""
+services:
+  sandbox:
+    image: {SHIPPED["sandbox"]["image"]}
+    cap_add: [SYS_ADMIN]
+    devices: [/dev/fuse]
+    security_opt: [seccomp:unconfined, apparmor:unconfined]
+"""
+
+
+@pytest.mark.parametrize(
+    "local",
+    [PRIVILEGED, PRIVILEGED.replace(", apparmor:unconfined", "")],
+    ids=["december", "before"],
+)
+def test_the_sandbox_of_an_old_runtime_gets_the_privileges_of_this_release(
+    tmp_path, caplog, local
+):
+    """``cap_drop`` beside the old ``cap_add`` would take away what its supervisor needs."""
+    text, services = reconcile(tmp_path, local)
+
+    sandbox, shipped = services["sandbox"], SHIPPED["sandbox"]
+    assert sandbox["cap_drop"] == shipped["cap_drop"] == ["ALL"]
+    assert sandbox["cap_add"] == shipped["cap_add"]
+    assert sandbox["devices"] == [] and "devices" not in shipped
+    assert sandbox["security_opt"] == shipped["security_opt"]
+    assert text.count("!override") == 3
+    assert "capabilities" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "local, compose_overrides, why",
+    [
+        (
+            PRIVILEGED.replace("[SYS_ADMIN]", "[SYS_ADMIN, NET_ADMIN]"),
+            True,
+            "its cap_add is your own",
+        ),
+        (PRIVILEGED.replace("/dev/fuse", "/dev/kvm"), True, "its cap_add is your own"),
+        (PRIVILEGED, False, "older than 2.24.4"),
+    ],
+    ids=["own capabilities", "own device", "old compose"],
+)
+def test_privileges_that_cannot_be_replaced_stay_as_they_are(
+    tmp_path, caplog, local, compose_overrides, why
+):
+    _, services = reconcile(
+        tmp_path, local, supports_override=lambda: compose_overrides
+    )
+
+    assert not {"cap_drop", "cap_add", "devices", "security_opt"} & set(
+        services["sandbox"]
+    )
+    assert "sandbox keeps Docker's default capabilities" in caplog.text
+    assert why in caplog.text
+
+
+def test_a_sandbox_without_privileges_of_its_own_gets_those_of_this_release(tmp_path):
+    local = f"services:\n  sandbox:\n    image: {SHIPPED['sandbox']['image']}\n"
+    _, services = reconcile(tmp_path, local)
+
+    for key in ("cap_drop", "cap_add", "security_opt"):
+        assert services["sandbox"][key] == SHIPPED["sandbox"][key]
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="docker is not installed")
+def test_compose_merges_the_old_sandbox_into_the_privileges_of_this_release(tmp_path):
+    reconcile(tmp_path, PRIVILEGED)
+    sandbox = merged(tmp_path, {})["sandbox"]
+
+    assert sandbox["cap_drop"] == ["ALL"] and not sandbox.get("devices")
+    for key in ("cap_add", "security_opt"):
+        assert sandbox[key] == SHIPPED["sandbox"][key]
+
+
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker is not installed")
 def test_compose_merges_the_upgraded_proxy_and_publishes_ray_on_loopback(tmp_path):
     with_proxy(tmp_path)
     reconcile(tmp_path, OLD_COMPUTE, packaged_nginx=NGINX)
-    values = dict.fromkeys(re.findall(r"\$\{([A-Z0-9_]+):\?", PACKAGED), "value")
-    (tmp_path / ".env").write_text(
-        "".join(f"{key}={value}\n" for key, value in values.items()), encoding="utf-8"
-    )
-    rendered = subprocess.run(
-        ["docker", "compose", "--project-directory", str(tmp_path)]
-        + ["--env-file", str(tmp_path / ".env")]
-        + ["-f", str(tmp_path / "docker-compose.yml")]
-        + ["-f", str(tmp_path / ".projectdavid-reconciled.yml")]
-        + ["--profile", "vllm", "config", "--format", "json"],
-        capture_output=True,
-        text=True,
-        env={
-            k: v
-            for k, v in os.environ.items()
-            if k not in values and k != "RAY_BIND_ADDRESS"
-        },
-    )
-    if rendered.returncode and "compose" in rendered.stderr.lower()[:80]:
-        pytest.skip("Docker Compose is not installed")
-    assert rendered.returncode == 0, rendered.stderr
-    services = json.loads(rendered.stdout)["services"]
+    services = merged(tmp_path, {}, "--profile", "vllm")
 
     ports = services["inference-worker"]["ports"]
     assert len(ports) == 3 and {p.get("host_ip") for p in ports} == {"127.0.0.1"}

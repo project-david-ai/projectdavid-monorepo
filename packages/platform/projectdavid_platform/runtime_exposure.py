@@ -3,10 +3,11 @@
 Earlier releases published MySQL, Redis, Ray, Ray Serve and Ollama on every interface of the host,
 started Redis and Qdrant without a credential, and shipped an nginx.conf that served Ray and Jaeger
 to every caller, and later one that had a single allowance of requests for all callers behind a
-proxy; the collector's configuration wrote every trace into the container's log. An operator's
-files are never edited (FR-007). Where a local value or file is still exactly what a release
-shipped, the generated overlay replaces it; anything else is the operator's own and is left, with
-a warning that names it. Nothing here publishes a port that the local file does not.
+proxy; the collector's configuration wrote every trace into the container's log; and the sandbox's
+container had the privileges of a tool that is gone. An operator's files are never edited (FR-007).
+Where a local value or file is still exactly what a release shipped, the generated overlay replaces
+it; anything else is the operator's own and is left, with a warning that names it. Nothing here
+publishes a port that the local file does not.
 
 A credential is added only where every client can present it: an upgrade that locked a running
 stack out of its own data would be worse than the warning it gets instead.
@@ -91,6 +92,13 @@ COLLECTOR = ShippedFile(
             "5618fed16a73af162fd6753690c656f08112e4a6c4e3a6be3409f25af4da06e4",
         }
     ),
+)
+#: What a container may do on its host is said in these three together.
+PRIVILEGES = ("cap_add", "devices", "security_opt")
+#: What the releases until 2026-12-18 gave the sandbox's container, for a tool that is gone.
+SHIPPED_PRIVILEGES = (
+    (["SYS_ADMIN"], ["/dev/fuse"], ["seccomp:unconfined"]),
+    (["SYS_ADMIN"], ["/dev/fuse"], ["seccomp:unconfined", "apparmor:unconfined"]),
 )
 #: The stack's services that ask their callers for no credential, as the proxy names them.
 _UNAUTHENTICATED_UPSTREAMS = re.compile(
@@ -268,6 +276,44 @@ def _close_ports(
             )
 
 
+def _keep_privileges_together(
+    desired: dict,
+    current: Mapping,
+    replacements: dict,
+    warnings: list[str],
+    supports_override: Callable[[], bool],
+) -> None:
+    """Add ``cap_drop`` only together with what the service takes back.
+
+    A list that the local file has is kept as it is. Without the capabilities that go with the
+    release's ``cap_drop`` the service would not start: the sandbox's supervisor needs four.
+    """
+    for name, service in current.items():
+        wanted = desired.get(name) or {}
+        if (
+            "cap_drop" not in wanted
+            or "cap_drop" in service
+            or "cap_add" not in service
+        ):
+            continue
+        local = tuple(service.get(key) for key in PRIVILEGES)
+        if local in SHIPPED_PRIVILEGES and supports_override():
+            replacements.setdefault(name, {}).update(
+                {key: Override(wanted.get(key) or []) for key in PRIVILEGES}
+            )
+            continue
+        del wanted["cap_drop"]
+        why = (
+            "its cap_add is your own"
+            if local not in SHIPPED_PRIVILEGES
+            else "Docker Compose older than 2.24.4 cannot replace what it has now"
+        )
+        warnings.append(
+            f"{name} keeps Docker's default capabilities, which this release drops: {why}. "
+            f"{UPGRADE_NOTES}"
+        )
+
+
 def _mounted(service: Mapping, target: str) -> Optional[str]:
     """The host file that a service mounts at ``target``."""
     for volume in service.get("volumes") or ():
@@ -379,6 +425,9 @@ def close_exposure(
     _redis_password(desired_services, current, replacements, warnings)
     _qdrant_key(desired_services, current, warnings)
     _close_ports(desired_services, current, replacements, warnings, supports_override)
+    _keep_privileges_together(
+        desired_services, current, replacements, warnings, supports_override
+    )
     return replacements, warnings
 
 

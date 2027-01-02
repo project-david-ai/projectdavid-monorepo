@@ -146,6 +146,13 @@ for no memory or CPU cap; values of your own for `cpu_shares` and `oom_score_adj
 `docker-compose.yml` are kept. A stack that you start with `docker compose` alone has the numbers of
 that file: 8 GB and 2 CPUs, or no cap in one that version 1.63 of the platform package wrote.
 
+An install from before 18 December 2026 gave the sandbox's container `SYS_ADMIN` and `/dev/fuse`, for a
+tool that is gone. Where your `docker-compose.yml` still says it as it was shipped, `pdavid` replaces it
+with the four capabilities that the container needs, and drops all others. Since 27 December an upgrade
+had only dropped them, and the sandbox did not start. Where you changed `cap_add`, `devices` or
+`security_opt`, or Docker Compose is older than 2.24.4, the service keeps what it has and `pdavid` says
+so: take the three keys and `cap_drop` from the release's file.
+
 **Logs and memory of the containers.** Docker kept the log of a container for good. Each service now keeps
 three files of 50 MB (`CONTAINER_LOG_MAX_SIZE`, `CONTAINER_LOG_MAX_FILES`), and the collector of traces no
 longer writes every trace into its log. Each service whose need doesn't follow your data or your models has
