@@ -102,7 +102,8 @@ A request that fails has a status that says why, and a JSON body whose `detail` 
 | 503 | A part of the platform is busy or switched off. | Try again later. |
 
 Each key may make 300 requests a minute, 50 of them at once, unless whoever runs this deployment set other numbers.
-What goes beyond that gets 429, and nothing was done with it.
+Ten more wait for their turn, two seconds at most, so a program that asks for one thing after the other is slowed
+down and never refused. What goes beyond that gets 429, and nothing was done with it.
 
 With 422 the `detail` is often a list, with the place of each field that doesn't fit:
 

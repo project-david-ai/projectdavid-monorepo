@@ -15,6 +15,7 @@ import secrets
 import shutil
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from importlib import resources
 from types import SimpleNamespace
 
@@ -101,17 +102,23 @@ def proxy(tmp_path):
                 pass
             time.sleep(0.1)
 
-        def let_in(headers, network=name):
-            """How many requests are answered before one is refused."""
-            return next(
-                i
-                for i in range(1000)
-                if ask(headers=headers(i), network=network).status != 200
+        def at_once(*headers, path="/v1/x", network=name):
+            """The answers to requests of the same moment, one with each of these headers."""
+            with ThreadPoolExecutor(len(headers)) as people:
+                return list(people.map(lambda h: ask(path, h, network), headers))
+
+        def let_in(*callers, network=name):
+            """How many of a hundred requests each of these gets through, all at the same moment."""
+            answers = at_once(
+                *[c for c in callers for _ in range(100)], network=network
             )
+            got = [answer.status == 200 for answer in answers]
+            return [sum(got[i : i + 100]) for i in range(0, len(got), 100)]
 
         yield SimpleNamespace(
             ask=ask,
             outside=name + "-out",
+            at_once=at_once,
             let_in=let_in,
             logs=lambda: subprocess.run(
                 ["docker", "logs", name + "-proxy"], capture_output=True, text=True
@@ -124,34 +131,41 @@ def proxy(tmp_path):
             docker("network", "rm", network, check=False)
 
 
-# A caller whose allowance is fresh gets 50 requests through at once, and the one that the time since
-# then allows. Who comes as another caller that has just been refused gets through with fewer.
-FRESH = 51
+# Of a caller whose allowance is fresh 50 requests get through at once and ten after a wait, and the
+# one that the time since then allows. Who comes as another caller that has just been refused gets
+# through with fewer.
+FRESH = 61
 
 
 def test_each_key_has_an_allowance_of_its_own_wherever_it_comes_from(proxy):
-    assert proxy.let_in(lambda i: ONE) >= FRESH
-    assert proxy.let_in(lambda i: OTHER) >= FRESH
+    assert min(proxy.let_in(ONE, OTHER)) >= FRESH
     bearer = {"Authorization": "Bearer " + ONE["X-API-Key"]}
-    for same in (ONE, bearer, {**ONE, **behind("198.51.100.9")}):
-        assert proxy.let_in(lambda i: same) < FRESH
+    same = (ONE, bearer, {**ONE, **behind("198.51.100.9")})
+    assert max(proxy.let_in(*same)) < FRESH
 
 
 def test_who_has_no_key_is_counted_as_the_visitor_that_the_proxy_in_front_names(proxy):
-    for visitor in ("198.51.100.1", "198.51.100.2", "2001:db8::1"):
-        assert proxy.let_in(lambda i: behind(visitor)) >= FRESH
-    for same in (
+    visitors = ("198.51.100.1", "198.51.100.2", "2001:db8::1")
+    assert min(proxy.let_in(*map(behind, visitors))) >= FRESH
+    same = (
         # The first address is the visitor's own word.
         behind("198.51.100.77", "198.51.100.1"),
         behind("198.51.100.1:4711"),
         behind("[2001:db8::1]:443"),
-    ):
-        assert proxy.let_in(lambda i: same) < FRESH
+    )
+    assert max(proxy.let_in(*same)) < FRESH
     # From outside nobody is believed: whatever address they name, they are one visitor.
-    from_outside = {"network": proxy.outside}
-    assert proxy.let_in(lambda i: {}, **from_outside) >= FRESH
-    forged = proxy.let_in(lambda i: behind(f"198.51.100.{i % 256}"), **from_outside)
-    assert forged < FRESH
+    assert proxy.let_in({}, network=proxy.outside)[0] >= FRESH
+    forged = [behind(f"198.51.100.{i}") for i in range(100)]
+    answers = proxy.at_once(*forged, network=proxy.outside)
+    assert sum(answer.status == 200 for answer in answers) < FRESH
+
+
+def test_who_asks_for_one_thing_after_the_other_is_slowed_down_and_never_refused(proxy):
+    begun = time.monotonic()
+    assert {proxy.ask(headers=ONE).status for _ in range(75)} == {200}
+    # Five a second, once the first 50 are through.
+    assert time.monotonic() - begun >= 4
 
 
 def test_made_up_keys_bring_nobody_further_than_the_last_limit(proxy):
@@ -163,8 +177,7 @@ def test_made_up_keys_bring_nobody_further_than_the_last_limit(proxy):
 
 
 def test_a_refusal_says_when_to_ask_again_and_core_keeps_its_own(proxy):
-    while (refusal := proxy.ask(headers=ONE)).status == 200:
-        pass
+    refusal = next(a for a in proxy.at_once(*[ONE] * 100) if a.status != 200)
     assert refusal.status == 429 and refusal.headers["Retry-After"] == "2"
     assert refusal.headers["Content-Type"] == "application/json"
     said = json.loads(refusal.body)
@@ -177,10 +190,9 @@ def test_a_refusal_says_when_to_ask_again_and_core_keeps_its_own(proxy):
 
 def test_a_refused_download_link_is_in_no_log(proxy):
     signature = "5e1f" * 16
-    while proxy.ask(f"/v1/files/download?signature={signature}").status == 200:
-        pass
-    while proxy.ask("/v1/other").status == 200:
-        pass
+    for path in (f"/v1/files/download?signature={signature}", "/v1/other"):
+        answers = proxy.at_once(*[{}] * 100, path=path)
+        assert {answer.status for answer in answers} == {200, 429}
     logs = proxy.logs()
     assert signature not in logs.stdout + logs.stderr
     assert '"GET /v1/other HTTP/1.1" 429 ' in logs.stdout

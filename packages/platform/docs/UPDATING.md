@@ -98,8 +98,10 @@ file counts until it is destroyed, 48 hours later by default (`SOFT_DELETE_GRACE
 **Requests a minute.** The proxy now counts the 300 requests a minute, 50 at once, for each API key.
 Before, it counted them for each address, so everybody behind one proxy or one application shared them.
 One key that several machines use has the 300 for all of them together. Requests without a key are
-counted for each visitor, and a visitor gets no further than 3,000 a minute with all its keys. Beyond a
-limit the answer is 429 with `Retry-After`, where it was 503. To change a number, edit `nginx.conf`.
+counted for each visitor, and a visitor gets no further than 3,000 a minute with all its keys. Ten more
+than the 50 wait for their turn, two seconds at most, so that a program that asks for one thing after
+the other is slowed down and never refused. Beyond that the answer is 429 with `Retry-After`, where it
+was 503. To change a number, edit `nginx.conf`.
 
 - A proxy of yours in front, for example one that ends TLS, has to add the visitor's address to
   `X-Forwarded-For`, as most do by themselves. The shipped file believes callers from private networks
