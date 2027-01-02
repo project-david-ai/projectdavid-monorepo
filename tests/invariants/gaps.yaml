@@ -2466,7 +2466,7 @@ gaps:
     regression_tests:
       - test_coding_model_calls.py::test_a_coding_run_goes_from_a_result_to_its_next_call_at_once
       - test_coding_model_calls.py::test_the_clients_that_live_for_one_call_share_the_trust_store_of_their_process
-      - test_iam.py::test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time
+      - test_iam.py::test_a_process_computes_the_hash_of_a_key_once
   - id: GAP-84
     severity: medium
     status: closed
@@ -6569,3 +6569,34 @@ gaps:
     regression_tests:
       - test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more
       - test_error_text.py::test_a_failure_is_told_where_nobody_can_say_whether_its_run_was_cancelled
+  - id: GAP-276
+    severity: high
+    status: closed
+    title: Callers behind one proxy shared one allowance of requests
+    invariants: [INV-ARC-18, INV-IAM-12]
+    observed:
+      - packages/platform/docker/nginx/nginx.conf
+      - packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+      - apps/core/docker/nginx/nginx.conf
+      - apps/core/src/api/entities_api/dependencies.py::_is_key_of
+    impact: >-
+      The shipped proxy counted requests by the address that they came from: 300 a minute, 50 at once.
+      Behind another proxy, the one that ends TLS, that is one address for everybody, and so is an
+      application that calls for many people. Such a stack answered 503 as soon as a few of them worked at the
+      same moment, without a word of when to ask again. Each request that got through also paid for the hash
+      of its key, about 0.22 seconds of a processor: a page that asks Core ten times kept one busy for two
+      seconds.
+    remediation: >-
+      Count the requests of each key by themselves and those without one for each visitor, say when to ask
+      again, and compute the hash of a key once in a process.
+    encoded_by: []
+    resolution: >-
+      Closed 2027-01-02: each key has the allowance that all had together, a refusal is a 429 with the time to
+      wait, and a process remembers a fingerprint of a key that matched, never the key. When twelve people of
+      one application opened a chat at the same moment on a local stack, 49 of their requests were refused
+      before and none is now; on two processors their pages took 9 to 11 seconds with the hashes and take
+      1.3 to 1.5 without.
+    regression_tests:
+      - test_request_allowance.py::test_each_key_has_an_allowance_of_its_own_wherever_it_comes_from
+      - test_request_allowance.py::test_a_refusal_says_when_to_ask_again_and_is_written_to_no_error_log
+      - test_iam.py::test_a_process_computes_the_hash_of_a_key_once

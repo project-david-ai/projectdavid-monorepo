@@ -266,6 +266,10 @@ database toolkit, its driver and two packages that hash passwords (GAP-265). Non
   never by a name. It MUST take the newest of several that are alike. It MUST NOT use or change any other Assistant, nor a
   name that the user gave to one of its own. What it cannot bring up to date or cannot read MUST NOT stop it. Invariant:
   INV-SDK-07 (enforced; GAP-272 closed on 2027-01-01, [tasks.md](tasks.md) T046).
+- **FR-009** (a request that came too soon): The clients of Assistants, of tools and of the computer repeat a request that
+  the server failed, twice and with a growing wait. They MUST do so after a 429 as well: nothing was done with that request.
+  Every other client hands the refusal to the program, which reads in `Retry-After` when to ask again. Invariant:
+  INV-ARC-18 of [001](../001-platform-baseline/spec.md) (GAP-276, [tasks.md](tasks.md) T048).
 
 ### Key Entities *(include if feature involves data)*
 

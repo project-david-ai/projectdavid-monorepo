@@ -267,14 +267,14 @@ invariants:
     context: identity
     aggregate: ApiKey
     rule: >-
-      The hash of the service's own key is computed once. The one key that Core's own services
-      present (`ADMIN_API_KEY`, which the sandbox service sends for every command of a coding Run)
-      is compared with the value in the environment of the process once it was found to match the
-      stored hash; when either of the two is replaced, the hash is computed again. Every other key
-      is checked against its hash at every request, and nothing of it is kept. What else decides
-      about a key is read from the database at every request, for the service's own key as for any
-      other: the row behind its prefix, whether it is active, its expiry, the erasure fence and
-      its kind (INV-IAM-02).
+      The hash of a key is computed once in a process. When a presented key was found to match the
+      stored hash, the process keeps a fingerprint of it, made with a secret that it draws at its
+      start and writes nowhere, and compares that at the next requests. It keeps no key, and
+      fingerprints of no more than 10,000 of them: the one that was not presented for longest goes
+      first. What decides about a key is read from the database at every request: the row behind
+      its prefix with the hash that stands there then, whether it is active, its expiry, the
+      erasure fence and its kind (INV-IAM-02). So a key that was revoked, replaced or has expired is
+      refused at the next request.
     status: enforced
     code:
       - apps/core/src/api/entities_api/dependencies.py::_is_key_of
@@ -6931,3 +6931,25 @@ invariants:
       - apps/core/src/api/entities_api/reference/introduction.md
       - apps/core/src/api/entities_api/reference/operations.md
       - apps/core/src/api/entities_api/reference/fields.md
+  - id: INV-ARC-18
+    kind: architecture
+    context: platform
+    rule: >-
+      The proxy of the shipped stack counts the requests of each API key by themselves: 300 a minute and
+      50 at once. Nobody uses up what another has, and an application that calls for many people, each with
+      a key of their own, is not taken for one caller. What comes without a key is counted for each visitor,
+      with the same allowance, and no visitor gets further than ten times that, whatever it presents. Only a
+      proxy in front, on a private network, says who the visitor is. Whoever is refused gets 429, in the form
+      of Core's errors, with the time to wait, and no error log takes the address of that request. Where the
+      SDK repeats a request after an error of the server, it repeats one that was refused. An upgrade brings
+      this to an installation that has the `nginx.conf` of an earlier release; one of the operator's own
+      stays.
+    status: enforced
+    code:
+      - packages/platform/docker/nginx/nginx.conf
+      - packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+      - apps/core/docker/nginx/nginx.conf
+      - packages/platform/projectdavid_platform/runtime_exposure.py::replace_shipped_proxy
+      - packages/sdk/src/projectdavid/clients/assistants_client.py::AssistantsClient
+      - packages/sdk/src/projectdavid/clients/tools.py::ToolsClient
+      - packages/sdk/src/projectdavid/clients/computer_client.py::ComputerClient

@@ -15,10 +15,10 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 |---|---|---|---|---|
 | aggregate | 308 | 1 | 0 | 309 |
 | process | 21 | 1 | 0 | 22 |
-| architecture | 17 | 0 | 0 | 17 |
-| **all** | 346 | 2 | 0 | 348 |
+| architecture | 18 | 0 | 0 | 18 |
+| **all** | 347 | 2 | 0 | 349 |
 
-2068 test functions prove them, 247 gaps are registered (3 open, 244 closed) and 4693 mutants are required to be killed.
+2075 test functions prove them, 248 gaps are registered (3 open, 245 closed) and 4711 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -130,12 +130,12 @@ The check of a presented key holds up no other request. Its hash and its stateme
 
 ### INV-IAM-12: aggregate ApiKey, enforced
 
-The hash of the service's own key is computed once. The one key that Core's own services present (`ADMIN_API_KEY`, which the sandbox service sends for every command of a coding Run) is compared with the value in the environment of the process once it was found to match the stored hash; when either of the two is replaced, the hash is computed again. Every other key is checked against its hash at every request, and nothing of it is kept. What else decides about a key is read from the database at every request, for the service's own key as for any other: the row behind its prefix, whether it is active, its expiry, the erasure fence and its kind (INV-IAM-02).
+The hash of a key is computed once in a process. When a presented key was found to match the stored hash, the process keeps a fingerprint of it, made with a secret that it draws at its start and writes nowhere, and compares that at the next requests. It keeps no key, and fingerprints of no more than 10,000 of them: the one that was not presented for longest goes first. What decides about a key is read from the database at every request: the row behind its prefix with the hash that stands there then, whether it is active, its expiry, the erasure fence and its kind (INV-IAM-02). So a key that was revoked, replaced or has expired is refused at the next request.
 
 - Code: `apps/core/src/api/entities_api/dependencies.py::_is_key_of`, `apps/core/src/api/entities_api/dependencies.py::_check_api_key`
-- Tests: `test_iam.py`: `test_a_change_of_the_services_own_key_counts_at_the_next_request`, `test_nothing_but_the_services_own_key_is_let_in_without_its_hash`, `test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time`
-- Closed gaps: GAP-83 (medium)
-- Mutants: M-IAM12-01 to M-IAM12-08
+- Tests: `test_iam.py`: `test_a_change_of_a_remembered_key_counts_at_the_next_request`, `test_a_process_computes_the_hash_of_a_key_once`, `test_only_the_key_that_matched_is_let_in_without_its_hash`, `test_what_a_process_remembers_of_a_key_says_nothing_of_it`
+- Closed gaps: GAP-83 (medium), GAP-276 (high)
+- Mutants: M-IAM12-01 to M-IAM12-09
 
 ### INV-IAM-13: aggregate AccountErasure, enforced
 
@@ -3114,6 +3114,15 @@ The reference of the API says what Core does. Every operation, every parameter a
 - Tests: `test_api_reference.py`: `test_a_default_that_is_shown_is_the_one_that_counts`, `test_a_list_of_the_examples_keeps_the_focus`, `test_another_account_is_answered_like_one_that_does_not_exist`, `test_every_address_of_the_documentation_leads_to_it`, `test_every_example_fits_the_models_of_its_route`, `test_every_example_is_answered_as_the_reference_shows`, `test_every_field_has_its_words_and_no_words_fit_nothing`, `test_every_link_leads_to_a_part_of_the_page`, `test_every_operation_has_its_entry`, `test_the_opening_pages_run_as_they_stand`, `test_the_page_brings_all_that_it_needs`, `test_the_page_shows_all_of_the_description`, `test_the_samples_of_the_sdk_make_the_same_calls`, `test_the_search_says_which_entry_is_chosen`, `test_what_the_reference_does_not_know_stays_as_it_was`, `test_words_of_the_description_never_become_markup`
 - Mutants: M-ARC17-01 to M-ARC17-31
 
+### INV-ARC-18: architecture, enforced
+
+The proxy of the shipped stack counts the requests of each API key by themselves: 300 a minute and 50 at once. Nobody uses up what another has, and an application that calls for many people, each with a key of their own, is not taken for one caller. What comes without a key is counted for each visitor, with the same allowance, and no visitor gets further than ten times that, whatever it presents. Only a proxy in front, on a private network, says who the visitor is. Whoever is refused gets 429, in the form of Core's errors, with the time to wait, and no error log takes the address of that request. Where the SDK repeats a request after an error of the server, it repeats one that was refused. An upgrade brings this to an installation that has the `nginx.conf` of an earlier release; one of the operator's own stays.
+
+- Code: `packages/platform/docker/nginx/nginx.conf`, `packages/platform/projectdavid_platform/docker/nginx/nginx.conf`, `apps/core/docker/nginx/nginx.conf`, `packages/platform/projectdavid_platform/runtime_exposure.py::replace_shipped_proxy`, `packages/sdk/src/projectdavid/clients/assistants_client.py::AssistantsClient`, `packages/sdk/src/projectdavid/clients/tools.py::ToolsClient`, `packages/sdk/src/projectdavid/clients/computer_client.py::ComputerClient`
+- Tests: `test_request_allowance.py`: `test_a_refusal_says_when_to_ask_again_and_is_written_to_no_error_log`, `test_an_upgrade_brings_the_allowances_to_a_runtime_of_an_earlier_release`, `test_each_key_has_an_allowance_of_its_own_wherever_it_comes_from`, `test_only_a_proxy_in_front_says_who_the_visitor_is`, `test_the_sdk_asks_again_after_a_refusal_where_it_asks_again_at_all`, `test_what_comes_without_a_key_is_counted_for_each_visitor`
+- Closed gaps: GAP-276 (high)
+- Mutants: M-ARC18-01 to M-ARC18-17
+
 ## Gap register
 
 Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity reflects impact on tenants if the gap is exploited or hit.
@@ -3124,4 +3133,4 @@ Details, evidence and remediation: [gap-report.md](../gap-report.md). Severity r
 | GAP-97 | medium | INV-COD-41 | A coding Run ends as completed on its model's word | documentation only |
 | GAP-223 | medium | INV-IAM-17 | A file deleted before the erasure keeps its old versions on a versioned bucket | `test_knowledge.py::test_erasure_leaves_no_version_of_a_file_that_was_deleted_before` |
 
-The 244 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).
+The 245 closed gaps, how each was resolved and what proves it: [closed-gaps.md](closed-gaps.md).

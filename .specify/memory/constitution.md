@@ -1,4 +1,25 @@
 <!--
+Sync Impact Report (8.8.0)
+- Version change: 8.7.0 -> 8.8.0 (MINOR: principles V and XII gain a requirement each; nothing is weakened or
+  removed). It takes effect when the pull request that carries it merges.
+- Why: on 2027-01-01 a few people of one application who worked at the same moment were refused, because the proxy
+  of a shipped stack counted all of them as one caller (GAP-276). No principle said whose an allowance is. On
+  2027-01-02 the maintainer decided that a process may remember a key that it checked, which research D12 of 001 had
+  left open.
+- Principles modified: V (what a process remembers of a key says nothing of it, and never lets a key in that its row
+  no longer allows), XII (an allowance of requests belongs to the key that makes them, and whoever is refused learns
+  when to ask again).
+- Invariants: INV-ARC-18 is new; INV-IAM-12 is restated.
+- Sections unchanged: the other principles; Domain model and invariant catalogue; Development workflow and repository
+  boundaries; Governance.
+- Templates: plan, spec and tasks templates need no change (the plan template's Constitution Check reads
+  this file).
+- Dependent documents: the spec, plan, data model, research, quickstart, tasks and gap report of 001, the spec, plan,
+  data model and tasks of 002, a line each in 012 and 016, and the guides for operators
+  (`apps/core/SECURITY.md`, `packages/platform/SECURITY.md`, `packages/platform/docs/UPDATING.md`).
+-->
+
+<!--
 Sync Impact Report (8.7.0)
 - Version change: 8.6.0 -> 8.7.0 (MINOR: principles V, VI and VII and the workflow section gain a requirement each;
   nothing is weakened or removed). It takes effect when the pull request that carries it merges.
@@ -969,7 +990,8 @@ INV-HRN-04, INV-COD-56 to 58, PI-04, PI-05, PI-12.
 
 ### V. Secrets never leave and errors say nothing
 
-API keys are stored only as salted slow hashes; provider secrets and credentials are encrypted at
+API keys are stored only as salted slow hashes. What a process remembers of a key that it checked says nothing of the
+key, and never lets one in that its row no longer allows. Provider secrets and credentials are encrypted at
 rest, write-only and released only to the owner's active, matching key (or, for a network
 credential that the owner stored for a host, to the egress proxy of the owner's session, principle
 IX); keyed fingerprints and signers fail closed when their key is missing or malformed (no fallback
@@ -1201,12 +1223,14 @@ decoding, time) has a bound that the platform sets. A body, a page, a tool resul
 a dataset that a tenant or a model chose is bounded before it is read whole, processed or kept; work
 that grows with it does not run on the loop that serves other tenants; and what one owner holds at
 once (sandboxes, running work, uploads, clients, connections) is bounded, so that another owner is
-still served. A bound that an operator may raise has a default. Rationale: one tenant must not be
+still served. An allowance of requests belongs to the key that makes them, or to the visitor where there is
+none, so that nobody uses up what another has, and whoever is refused learns when to ask again. A bound
+that an operator may raise has a default. Rationale: one tenant must not be
 able to stall or exhaust the service for the others, and a single request that is large enough does
 that without any other fault.
 Invariants: INV-IAM-11, INV-CNV-12, INV-RUN-16, INV-INF-12, INV-INF-19, INV-INF-24, INV-KNW-11 to 13,
 INV-KNW-22, INV-KNW-23, INV-TOL-10, INV-TOL-11, INV-TOL-17, INV-TRN-08, INV-SBX-05, INV-SBX-06, INV-SBX-14,
-INV-SBX-16, INV-SBX-19, INV-SBX-20, INV-COD-06, INV-COD-33, INV-COD-45, INV-GWY-04, INV-MEM-05.
+INV-SBX-16, INV-SBX-19, INV-SBX-20, INV-COD-06, INV-COD-33, INV-COD-45, INV-GWY-04, INV-MEM-05, INV-ARC-18.
 
 ## Domain model and invariant catalogue
 
@@ -1284,4 +1308,4 @@ reject a pull request that makes a catalogued invariant unprovable, deletes a ga
 fixing the gap, or leaves a required mutant alive. Exceptions are recorded as gaps, never as
 silent omissions.
 
-**Version**: 8.7.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-31
+**Version**: 8.8.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2027-01-02

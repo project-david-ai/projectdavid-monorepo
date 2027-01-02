@@ -230,11 +230,13 @@ killed through the error type).
 - **Alternatives**: a plain dependency (FastAPI would run it in the shared pool, 40 at once, each
   with a connection of 60); a cache of keys that were verified (a revoked key would live on for a
   while, or every hit would ask the database again, and a verified secret would stay in memory); a
-  cheaper hash (weakens what a stolen table gives away). The first two are open to the maintainer,
+  cheaper hash (weakens what a stolen table gives away). The first two were open to the maintainer,
   should the cost of a check itself, about 230 milliseconds of a processor, become the bottleneck.
-  For one key it did: D13.
+  For one key it did on 2026-12-23 (D13), and for every key on 2027-01-02 (D14).
 
 ### D13. The hash of the service's own key is computed once (GAP-83)
+
+Since 2027-01-02 this key is remembered like every other one (D14), and the comparison with the environment is gone.
 
 - **Decision**: a process remembers the stored hash of `ADMIN_API_KEY` and the value that matched it.
   A request that presents that value, while the row still holds that hash, is let past the hash alone;
@@ -244,10 +246,51 @@ killed through the error type).
   in a table that somebody stole. This key is in the environment of the same process in the clear, so
   remembering that it matched adds nothing that a thief of the process's memory would not have. What is
   remembered is the pair, so neither a new row nor a new value in the environment passes unchecked.
-- **Alternatives**: the same for every key (D12: secrets of others would stay in memory, and that is
-  still not done); a token that Core signs for its own services (a second credential with rules of its
+- **Alternatives**: the same for every key (D12: secrets of others would stay in memory; D14 does it
+  without them); a token that Core signs for its own services (a second credential with rules of its
   own, for one caller); a limit on how long the pair counts (nothing changes with time alone: the row
   is read at every request).
+
+### D14. A process remembers a fingerprint of each key that it has checked (GAP-276; the maintainer, 2027-01-02)
+
+- **Decision**: where a presented key matched the hash in its row, the process keeps an HMAC-SHA-256 of it, under a
+  secret of 32 random bytes that it draws at its start, for that stored hash. The next request that presents a key for a
+  row with that hash computes the fingerprint, in microseconds, and compares it in constant time. Anything else goes
+  through bcrypt. 10,000 are kept, 2.4 MB, and the one that was not presented for longest goes first.
+- **Rationale**: a page of an application asks Core about ten things, and each request paid 0.22 seconds of a processor
+  for the same key: on two processors nine such requests a second are all that there is, whatever they ask for. The hash
+  protects the keys in a table that somebody stole, and the table is as it was. The row is still read at every request, and
+  a fingerprint counts for the hash that stands in it, so a key that was revoked, replaced or has expired is refused at the
+  next request, which D12 had feared for. The secret is in no file and no row: a copy of the process's memory gives no key
+  away, and a fingerprint in it is of no use to another process or after a restart.
+- **Alternatives**: the keys themselves, or a plain SHA-256 of them (a memory dump would hold the keys, or what a guess can
+  be tried on); a shared cache in Redis (the fingerprints would leave the process, and one more service would decide who is
+  let in); a time after which a fingerprint ends (nothing changes with time alone); a faster hash in the table for
+  generated keys, whose randomness needs no slow one (sound, and the better end, but it changes what is stored for every
+  key and needs each of them presented once).
+- **Limit**: each process computes a key's hash once, so the first requests after a start pay for it. The training
+  application has its own check and computes the hash every time: it is asked seldom.
+
+### D15. The proxy counts requests for each key (GAP-276)
+
+- **Decision**: nginx counts by the whole key, as `X-API-Key` or as a bearer key, and by the visitor's address where there
+  is none. A third limit, ten times as wide, holds for a visitor whatever it presents.
+- **Rationale**: nginx is where the limit has always been, and it refuses a request before that costs Core anything. It
+  does not know whether a key is a real one. So whoever makes up keys has an allowance for each, which the
+  third limit ends at 3,000 a minute; an application that serves many people from one address has those 3,000 for all of
+  them together, ten times what everybody shared before. The whole key counts, not the eight characters that name it,
+  because those are shown in lists and anybody could use up their owner's allowance with them.
+- **Who the visitor is**: a caller from a private network is taken for a proxy in front, and the last address of its
+  `X-Forwarded-For` for the visitor, since each proxy adds one at the end and everything before it is the visitor's own
+  word. A caller from a public address is the visitor itself, whatever it says.
+- **The answer**: 429 instead of nginx's 503, which says that the server is broken, with `Retry-After` and a body that an
+  application can read. `limit_req_log_level info` keeps a refusal out of the error log, which would write the whole
+  address of the request, and with it the signature of a download link (008 FR-011); the access log has the refusal
+  without that route.
+- **Alternatives**: `real_ip_header` of nginx (the same address for the access log too, but every proxy has to be named,
+  and a private network cannot be told from a visitor's word by it alone); a limit in Core for each owner (the better place
+  for a fair share of the work, and several things have one there, such as `OPENAI_COMPAT_MAX_IN_FLIGHT`; a request would
+  have to pass the key check first); a higher number for everybody (the same fault, later).
 
 ## Coverage limits
 

@@ -82,6 +82,8 @@ CODE_TREES = (
     "apps/core/deploy/workload-identity",
     # the configuration beside the platform's compose file, which the suite reads with it
     "packages/platform/docker",
+    # the files that earlier releases shipped and an upgrade replaces (INV-ARC-18)
+    "packages/platform/tests/fixtures",
 )
 # Single files that the suite reads: what each library declares, and what CI runs to prove it.
 CODE_FILES = (

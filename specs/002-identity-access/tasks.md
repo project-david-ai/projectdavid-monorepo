@@ -208,3 +208,15 @@ From `dev` at 4607329a.
 **Checkpoint (2027-01-01)**: the context's 20 invariants are proved by 82 test functions, and its 134 mutants are
 killed; GAP-223 stays open in part. No table changed. An older Core answers the route that ends a key with 405, which a
 Portal takes for "not offered": it then keeps the key that it has.
+
+## Phase 18: a key is checked once (2027-01-02)
+
+- [X] T048 MEDIUM [US1] GAP-276 (high, this context's part), FR-014, INV-IAM-12 restated: every request computed the slow
+  hash of its key, 0.22 seconds of a processor, except for the service's own key. Done when: a process computes it once for
+  each key; another key with the same first characters is checked and refused; a key that was revoked, replaced or has
+  expired is refused at the next request; and what the process keeps says nothing of a key and has a bound. [done
+  2027-01-02: `dependencies.py::_is_key_of`, whose comparison with the environment is gone; 4 test functions in
+  `test_iam.py`, M-IAM12-01 to M-IAM12-09 in the place of the former eight] (001: T262)
+
+**Checkpoint (2027-01-02)**: the context's 20 invariants are proved by 83 test functions, and its 135 mutants are killed;
+GAP-223 stays open in part. No table, no route and no setting changed.

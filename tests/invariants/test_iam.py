@@ -6,9 +6,11 @@ import ast
 import asyncio
 import functools
 import hashlib
+import hmac
 import os
 import re
 import threading
+from collections import OrderedDict
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -1006,17 +1008,15 @@ def test_a_burst_of_key_checks_takes_no_thread_and_no_connection_from_the_rest(
     assert max(peak) == 2
 
 
-# --- INV-IAM-12: the service's own key -----------------------------------------------------------
+# --- INV-IAM-12: what a process remembers of the keys it has checked -------------------------------
 
 
 @pytest.fixture
-def own_key(db, make, monkeypatch):
-    """This service's own key: an administrator's, and in the environment of the process."""
+def seen(monkeypatch):
+    """A process that has seen no key yet. ``seen.hashed`` names the key of each hash it computes."""
     from src.api.entities_api import dependencies
 
-    monkeypatch.setattr(dependencies, "_own_key_checked", None)
-    plain, key = ApiKeyService(db).create_key(make.user().id)
-    monkeypatch.setenv("ADMIN_API_KEY", plain)
+    monkeypatch.setattr(dependencies, "_matched", OrderedDict())
     hashed, verify = [], ApiKey.verify_key
 
     def counted(row, presented):
@@ -1024,75 +1024,85 @@ def own_key(db, make, monkeypatch):
         return verify(row, presented)
 
     monkeypatch.setattr(ApiKey, "verify_key", counted)
-    return SimpleNamespace(plain=plain, key=key, hashed=hashed)
+    return SimpleNamespace(process=dependencies, hashed=hashed)
 
 
 @pytest.mark.invariant("INV-IAM-12")
-def test_the_hash_of_the_services_own_key_is_checked_once_and_of_any_other_every_time(
-    db, make, own_key
-):
-    """GAP-83: the sandbox presents this one key for every command of every coding Run, and its
-    hash took a fifth of a second of a processor each time."""
-    for _ in range(3):
-        assert _authenticate(db, own_key.plain).id == own_key.key.id
-    assert own_key.hashed == [own_key.key.id]
+def test_a_process_computes_the_hash_of_a_key_once(db, make, seen, monkeypatch):
+    """The hash takes a fifth of a second of a processor, and a page of a console presents its key
+    ten times."""
+    monkeypatch.setattr(seen.process, "KEYS_REMEMBERED", 2)
+    (one, first), (two, second), (three, third) = (
+        ApiKeyService(db).create_key(make.user().id) for _ in range(3)
+    )
+    for plain, key in ((one, first), (one, first), (two, second), (two, second), (one, first)):
+        assert _authenticate(db, plain).id == key.id
+    assert seen.hashed == [first.id, second.id]
 
-    plain, other = ApiKeyService(db).create_key(make.user().id)
-    for _ in range(3):
-        assert _authenticate(db, plain).id == other.id
-    # and a check of another key in between makes nobody forget the service's own
-    assert _authenticate(db, own_key.plain).id == own_key.key.id
-    assert own_key.hashed == [own_key.key.id] + [other.id] * 3
+    # It remembers a bounded number; the one that was not presented for longest goes.
+    for plain, key in ((three, third), (one, first), (three, third)):
+        assert _authenticate(db, plain).id == key.id
+    assert seen.hashed == [first.id, second.id, third.id]
+    assert _authenticate(db, two).id == second.id
+    assert seen.hashed == [first.id, second.id, third.id, second.id]
 
 
 @pytest.mark.invariant("INV-IAM-12")
-def test_nothing_but_the_services_own_key_is_let_in_without_its_hash(
-    db, make, own_key, monkeypatch
-):
-    wrong = own_key.plain[:8] + "Z" * (len(own_key.plain) - 8)
+def test_only_the_key_that_matched_is_let_in_without_its_hash(db, make, seen):
+    plain, key = ApiKeyService(db).create_key(make.user().id)
     others, other = ApiKeyService(db).create_key(make.user().id)
-    _authenticate(db, own_key.plain)
+    wrong = plain[:8] + "Z" * (len(plain) - 8)
 
-    # the prefix finds the row, and its hash decides, whatever was checked before
+    # The first characters find the row, and its hash decides, whatever was checked before.
     for _ in range(2):
         assert http_status(_authenticate, db, wrong) == 401
-    # a key that the environment holds is no key until a hash says so
-    monkeypatch.setenv("ADMIN_API_KEY", wrong)
+    for right, row in ((plain, key), (others, other)):
+        assert _authenticate(db, right).id == row.id
     for _ in range(2):
         assert http_status(_authenticate, db, wrong) == 401
-    # without a key of its own the service checks every hash, and an empty key is nobody's
-    monkeypatch.delenv("ADMIN_API_KEY")
-    before = len(own_key.hashed)
-    for _ in range(2):
-        assert _authenticate(db, own_key.plain).id == own_key.key.id
-    assert len(own_key.hashed) == before + 2
-    assert http_status(_authenticate, db, "") == 401
-    # the key of another row does not pass as this one's
-    monkeypatch.setenv("ADMIN_API_KEY", others)
-    assert _authenticate(db, others).id == other.id
-    assert http_status(_authenticate, db, others[:8] + own_key.plain[8:]) == 401
+        assert http_status(_authenticate, db, plain + "x") == 401
+        assert http_status(_authenticate, db, plain[:8] + others[8:]) == 401
+    assert seen.hashed == [key.id] * 3 + [other.id] + [key.id] * 6
+
+    # A wrong one makes nobody forget the right one.
+    assert _authenticate(db, plain).id == key.id
+    assert len(seen.hashed) == 10
 
 
 @pytest.mark.invariant("INV-IAM-12")
 @pytest.mark.parametrize("change", ["revoked", "expired", "erasure_pending", "replaced"])
-def test_a_change_of_the_services_own_key_counts_at_the_next_request(
-    db, make, own_key, change
-):
+def test_a_change_of_a_remembered_key_counts_at_the_next_request(db, make, seen, change):
+    plain, key = ApiKeyService(db).create_key(make.user().id)
     for _ in range(2):
-        _authenticate(db, own_key.plain)
+        _authenticate(db, plain)
+    assert seen.hashed == [key.id]
 
     if change == "revoked":
-        assert ApiKeyService(db).revoke_key(own_key.key.user_id, own_key.key.prefix)
+        assert ApiKeyService(db).revoke_key(key.user_id, key.prefix)
     elif change == "expired":
-        own_key.key.expires_at = datetime.utcnow() - timedelta(seconds=1)
+        key.expires_at = datetime.utcnow() - timedelta(seconds=1)
     elif change == "erasure_pending":
-        make.receipt(SimpleNamespace(id=own_key.key.user_id), "pending")
+        make.receipt(SimpleNamespace(id=key.user_id), "pending")
     elif change == "replaced":
         # another key behind the same prefix: the row's hash is not the one that was checked
-        own_key.key.hashed_key = ApiKey.hash_key(own_key.plain + "x")
+        key.hashed_key = ApiKey.hash_key(plain + "x")
     db.commit()
 
-    assert http_status(_authenticate, db, own_key.plain) == 401
+    assert http_status(_authenticate, db, plain) == 401
+
+
+@pytest.mark.invariant("INV-IAM-12")
+def test_what_a_process_remembers_of_a_key_says_nothing_of_it(db, make, seen):
+    plain, key = ApiKeyService(db).create_key(make.user().id)
+    _authenticate(db, plain)
+
+    (stored, fingerprint), = seen.process._matched.items()
+    assert stored == key.hashed_key and len(fingerprint) == 32
+    # Whoever reads it cannot try out keys with it: that takes a secret of this process.
+    for known in (b"", key.hashed_key.encode(), key.prefix.encode()):
+        assert fingerprint != hmac.digest(known, plain.encode(), "sha256")
+    assert fingerprint != hashlib.sha256(plain.encode()).digest()
+    assert len(seen.process._fingerprint_secret) == 32
 
 
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)

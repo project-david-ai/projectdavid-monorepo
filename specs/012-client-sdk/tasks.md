@@ -200,3 +200,10 @@ These repairs were read in the same way before their release, and the next two t
   which the SDK's requirement allows, refuses a field that it does not know, so that the call failed before it was sent.
   The kind is named now only where it is not the chat's, to the schema as to Core, and only the coding assistant needs
   the newer package. [done 2027-01-01: `clients/assistants_client.py`; the package's own `test_core_contracts.py`]
+
+## Phase 20: a request that came too soon (2027-01-02)
+
+- [X] T048 LOW [US2] Ask again after a 429 where the SDK asks again after an error of the server, per FR-009 (INV-ARC-18 of
+  001; 001: T261). The proxy of the stack answered 503 to what came too soon, which the clients of Assistants, of tools and of
+  the computer repeat; it answers 429 now. [done 2027-01-02: `_request_with_retries` in `assistants_client.py`, `tools.py` and
+  `computer_client.py`; 1 test function of 3 cases in `test_request_allowance.py`, M-ARC18-15 to M-ARC18-17]

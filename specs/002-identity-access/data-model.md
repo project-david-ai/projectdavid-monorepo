@@ -151,10 +151,10 @@ hash of about 230 milliseconds, the erasure fence, the clocks) to a worker threa
 one check for each processor, eight at most; a request that waits there holds no thread and no
 database connection (INV-IAM-11, GAP-77).
 
-One key pays for its hash once: the service's own (`ADMIN_API_KEY`), which the sandbox service
-presents for every command of a coding Run. It stands in the environment of the process in the
-clear, so the process gives nothing away when it remembers that it matched. `_is_key_of` keeps the
-stored hash and the value that matched it, in the memory of the process, and compares the next
-request with both; a new hash or a new value goes through the hash again. The row is read for every
-request, so whether the key is active, its expiry, the erasure fence and its kind are decided for it
-as for any other key (INV-IAM-12, GAP-83).
+A key pays for its hash once in a process. `_is_key_of` keeps, in the memory of the process, a fingerprint
+of the key that matched (HMAC-SHA-256 under 32 random bytes that the process draws at its start) for the
+stored hash that it matched, and compares the next request with it; a new hash in the row, or another
+key, goes through the hash. 10,000 are kept, and the one that was not presented for longest goes first.
+The row is read for every request, so whether the key is active, its expiry, the erasure fence and its
+kind are decided as before (INV-IAM-12, GAP-83, GAP-276). The training application has a check of its own,
+without this.

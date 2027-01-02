@@ -622,3 +622,156 @@ mutants:
         replace: "    max_age = hsts_value(os.getenv(\"HSTS_MAX_AGE\") or DEFAULT_MAX_AGE)\n"
     tests: [test_security_headers.py::test_every_answer_carries_the_headers]
     rationale: "An operator whose host also serves something over plain HTTP cannot turn the header off."
+
+  - id: M-ARC18-01
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "    limit_req_zone $caller_key zone=key:10m     rate=300r/m;\n"
+        replace: "    limit_req_zone $binary_remote_addr zone=key:10m rate=300r/m;\n"
+    tests: [test_request_allowance.py::test_each_key_has_an_allowance_of_its_own_wherever_it_comes_from]
+    rationale: "Everybody behind one proxy shares one allowance, and a few busy people use up what all have."
+
+  - id: M-ARC18-02
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "        \"~^(?<given>[!-~]{9,128})$\" $given;\n"
+        replace: "        \"~^(?<given>[!-~]{8})[!-~]{1,120}$\" $given;\n"
+    tests: [test_request_allowance.py::test_each_key_has_an_allowance_of_its_own_wherever_it_comes_from]
+    rationale: "Whoever knows the characters that name a key uses up the allowance of its owner."
+
+  - id: M-ARC18-03
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "        \"\"      $bearer_key;\n"
+        replace: "        \"\"      \"\";\n"
+    tests: [test_request_allowance.py::test_each_key_has_an_allowance_of_its_own_wherever_it_comes_from]
+    rationale: "A key that an application of the OpenAI kind sends counts as no key, so all its users behind one address share an allowance."
+
+  - id: M-ARC18-04
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "            limit_req zone=visitor burst=500 nodelay;\n"
+        replace: ""
+    tests: [test_request_allowance.py::test_each_key_has_an_allowance_of_its_own_wherever_it_comes_from]
+    rationale: "Made-up keys bring a visitor as many requests as it likes."
+
+  - id: M-ARC18-05
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "            limit_req zone=keyless burst=50  nodelay;\n"
+        replace: ""
+    tests: [test_request_allowance.py::test_what_comes_without_a_key_is_counted_for_each_visitor]
+    rationale: "What comes without a key is hardly limited."
+
+  - id: M-ARC18-06
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "        \"\"      $visitor;\n"
+        replace: "        \"\"      nobody;\n"
+    tests: [test_request_allowance.py::test_what_comes_without_a_key_is_counted_for_each_visitor]
+    rationale: "All visitors without a key share one allowance, and one of them can keep everybody from the documentation."
+
+  - id: M-ARC18-07
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "        \"~^1(.*[ ,])?\\[?(?<last>[0-9.]+|[0-9a-fA-F:.]+)\\]?(:[0-9]+)? *$\" $last;\n"
+        replace: ""
+    tests: [test_request_allowance.py::test_what_comes_without_a_key_is_counted_for_each_visitor]
+    rationale: "Behind a proxy that ends TLS all visitors are one."
+
+  - id: M-ARC18-08
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "        \"~^1(.*[ ,])?\\[?(?<last>[0-9.]+|[0-9a-fA-F:.]+)\\]?(:[0-9]+)? *$\" $last;\n"
+        replace: "        \"~^1\\[?(?<last>[0-9.]+|[0-9a-fA-F:.]+)\\]?(:[0-9]+)?([ ,].*)?$\" $last;\n"
+    tests: [test_request_allowance.py::test_only_a_proxy_in_front_says_who_the_visitor_is]
+    rationale: "A visitor chooses the address that it is counted under, with each request another one."
+
+  - id: M-ARC18-09
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "        default        0;\n"
+        replace: "        default        1;\n"
+    tests: [test_request_allowance.py::test_only_a_proxy_in_front_says_who_the_visitor_is]
+    rationale: "A visitor that reaches the proxy itself names any address that it likes."
+
+  - id: M-ARC18-10
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "(?<last>[0-9.]+|[0-9a-fA-F:.]+)"
+        replace: "(?<last>[0-9a-fA-F:.]+)"
+    tests: [test_request_allowance.py::test_only_a_proxy_in_front_says_who_the_visitor_is]
+    rationale: "A proxy in front that writes the port makes a new visitor of each connection."
+
+  - id: M-ARC18-11
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "    limit_req_status 429;\n"
+        replace: "    limit_req_status 503;\n"
+    tests: [test_request_allowance.py::test_a_refusal_says_when_to_ask_again_and_is_written_to_no_error_log]
+    rationale: "A refusal looks like a server that is down."
+
+  - id: M-ARC18-12
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "            add_header Retry-After 2 always;\n"
+        replace: ""
+    tests: [test_request_allowance.py::test_a_refusal_says_when_to_ask_again_and_is_written_to_no_error_log]
+    rationale: "A program that is refused does not learn when to ask again."
+
+  - id: M-ARC18-13
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "    limit_req_log_level info;\n"
+        replace: ""
+    tests: [test_request_allowance.py::test_a_refusal_says_when_to_ask_again_and_is_written_to_no_error_log]
+    rationale: "The error log takes the signature of each refused download link, with which anybody can fetch the file."
+
+  - id: M-ARC18-14
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/runtime_exposure.py
+    edits:
+      - find: "        \"6c5111498107ab6a4f26ccbeb79f5ee7cdcfbf71f01945b54067d1c75442129b\",\n"
+        replace: ""
+    tests: [test_request_allowance.py::test_an_upgrade_brings_the_allowances_to_a_runtime_of_an_earlier_release]
+    rationale: "An installation that is upgraded keeps the one allowance for everybody."
+
+  - id: M-ARC18-15
+    invariant: INV-ARC-18
+    file: packages/sdk/src/projectdavid/clients/assistants_client.py
+    edits:
+      - find: "exc.response.status_code in {429, 500, 503}"
+        replace: "exc.response.status_code in {500, 503}"
+    tests: [test_request_allowance.py::test_the_sdk_asks_again_after_a_refusal_where_it_asks_again_at_all]
+    rationale: "An agent that is made or changed while many requests come at once fails, where the SDK asked again before."
+
+  - id: M-ARC18-16
+    invariant: INV-ARC-18
+    file: packages/sdk/src/projectdavid/clients/tools.py
+    edits:
+      - find: "exc.response.status_code in {429, 500, 502, 503, 504}"
+        replace: "exc.response.status_code in {500, 502, 503, 504}"
+    tests: [test_request_allowance.py::test_the_sdk_asks_again_after_a_refusal_where_it_asks_again_at_all]
+    rationale: "A tool that is made while many requests come at once fails, where the SDK asked again before."
+
+  - id: M-ARC18-17
+    invariant: INV-ARC-18
+    file: packages/sdk/src/projectdavid/clients/computer_client.py
+    edits:
+      - find: "exc.response.status_code in {429, 500, 502, 503, 504}"
+        replace: "exc.response.status_code in {500, 502, 503, 504}"
+    tests: [test_request_allowance.py::test_the_sdk_asks_again_after_a_refusal_where_it_asks_again_at_all]
+    rationale: "A shell session that begins while many requests come at once fails, where the SDK asked again before."

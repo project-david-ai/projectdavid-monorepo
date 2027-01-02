@@ -30,7 +30,7 @@ promise, the requirement still stands and the shortfall is a registered gap
 ## Bounded context specifications
 
 This baseline is the overview: the context map, the requirements that cut across contexts, the
-platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08, INV-ARC-09, INV-ARC-10, INV-ARC-11, INV-ARC-12, INV-ARC-13, INV-ARC-14, INV-ARC-15, INV-ARC-16, INV-ARC-17), the gap report
+platform's architecture rules (INV-ARC-01, INV-ARC-02, INV-ARC-03, INV-ARC-04, INV-ARC-05, INV-ARC-06, INV-ARC-07, INV-ARC-08, INV-ARC-09, INV-ARC-10, INV-ARC-11, INV-ARC-12, INV-ARC-13, INV-ARC-14, INV-ARC-15, INV-ARC-16, INV-ARC-17, INV-ARC-18), the gap report
 and the kill list. Each bounded context has its own Spec Kit spec, with its user stories,
 requirements, data model, plan, tasks and a generated contract of its invariants, gaps and
 mutants:
@@ -56,7 +56,7 @@ mutants:
 | [018-durable-object-storage](../018-durable-object-storage/spec.md) | Durable object storage (the bytes of uploaded files, held by the backend that each file's record names: local, S3 or Samba) | none of its own: what holds for a file's bytes is catalogued in knowledge, identity and workload identity (INV-KNW-01, INV-KNW-02, INV-KNW-07, INV-KNW-13, INV-KNW-17, INV-KNW-18, INV-IAM-17, INV-WLD-02, INV-WLD-04, INV-WLD-05) | none (GAP-223 is identity's) |
 | [019-workload-identity](../019-workload-identity/spec.md) | Workload identity (which rights on object storage the API and the ingestion worker hold on a cloud host, and who removes the versions of an object) | INV-WLD-01 to INV-WLD-07 | none |
 | [020-agent-memory](../020-agent-memory/spec.md) | Memory across sessions (what an agent keeps about a user for later conversations) | INV-MEM-01 to INV-MEM-05 | none |
-| this spec | Platform architecture | INV-ARC-01 to INV-ARC-17 | none (GAP-15, GAP-16, GAP-18, GAP-36, GAP-63, GAP-214, GAP-215, GAP-248 to GAP-250, GAP-253, GAP-258, GAP-262, GAP-264 and GAP-267 closed) |
+| this spec | Platform architecture | INV-ARC-01 to INV-ARC-18 | none (GAP-15, GAP-16, GAP-18, GAP-36, GAP-63, GAP-214, GAP-215, GAP-248 to GAP-250, GAP-253, GAP-258, GAP-262, GAP-264, GAP-267 and GAP-276 closed) |
 
 A process invariant belongs to the context that owns its flow and is listed in the contract of
 every context it spans. `tests/invariants/invariants.yaml` names each context's spec, and
@@ -476,6 +476,16 @@ The platform CLI validates an offline license signed by Project David.
   (`/mydocs/try`) stays Swagger's own page, and the former address `/altredoc` MUST lead to the reference.
   Invariant: INV-ARC-17 ([tasks.md](tasks.md) T256; how the words are written is told in
   `apps/core/src/api/entities_api/reference/words.py`).
+- **FR-037** (an allowance of requests): The proxy of the shipped stack MUST count the requests of each API key by
+  themselves, 300 a minute and 50 at once, wherever they come from, and those without a key for each visitor, with the
+  same numbers. It MUST NOT let one visitor further than ten times that, whatever it presents. It MUST take a visitor's
+  address from a proxy in front, where that one is on a private network, and from nobody else. A refusal MUST be a 429
+  in the form of Core's errors and of the compatible APIs', MUST say when to ask again, and MUST NOT bring the address of
+  the request into the error log, where the signature of a download link would stand. Nothing is done with a request that
+  was refused, so the SDK MUST repeat it where it repeats one that the server failed. An upgrade MUST bring this to an
+  installation whose `nginx.conf` is one that a release shipped, and MUST leave one of the operator's own as it is.
+  Invariant: INV-ARC-18 ([tasks.md](tasks.md) T261; the numbers are in `nginx.conf`, the change of a deployment with files
+  of its own is in [plan.md](plan.md)).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -509,12 +519,12 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of catalogued invariants (348) are proved by at least one test; checked by
+- **SC-001**: 100% of catalogued invariants (349) are proved by at least one test; checked by
   `test_registry.py`.
-- **SC-002**: 100% of required mutants (4693, 53 of them on MySQL) are killed; checked by
+- **SC-002**: 100% of required mutants (4711, 53 of them on MySQL) are killed; checked by
   `test_kill_list.py` and `mutation/run_kill_list.py`.
-- **SC-003**: Every registered gap (247) is either open, and then encoded as a strict expected
-  failure or documented, or closed (244), and then guarded by its regression tests and at least one
+- **SC-003**: Every registered gap (248) is either open, and then encoded as a strict expected
+  failure or documented, or closed (245), and then guarded by its regression tests and at least one
   required mutant; fixing an encoded open gap is detected automatically. Three are open today: GAP-53
   and GAP-223 (strict expected failures) and GAP-97 (documented, accepted by the maintainer).
 - **SC-004**: After remediation of the baseline's gaps, zero critical and zero high gaps remained
@@ -620,7 +630,8 @@ Full model: [data-model.md](data-model.md).
   of Core contains (GAP-267), a model's tool call in the form of its own family (GAP-268), and one low, the call of a
   cancelled Run (GAP-269). Four more came on 2027-01-01: two Assistants of one name (GAP-272, low), a search that was
   refused beside another one (GAP-273, medium), a managed reply at its limit (GAP-274, medium), and the end of a
-  cancelled reply (GAP-275, medium).
+  cancelled reply (GAP-275, medium). And one high came on 2027-01-02: callers behind one proxy shared one allowance
+  of requests (GAP-276).
   Today no critical or high gap is open. The critical
   defects of this spec that the convergence of 2026-12-26 found are closed (T205 to T207; the fix of
   T207 reached users with the inference image of Core 1.93.0 on 2026-12-28).

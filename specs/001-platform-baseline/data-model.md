@@ -92,8 +92,8 @@ several contexts at once.
 - **ApiKey** (root): prefix (8 characters, unique), bcrypt hash, owner, `is_active`,
   `is_protected`, `expires_at`. Invariants: hash-only storage (INV-IAM-01), admission rule
   (INV-IAM-02), protected keys outside self-service (INV-IAM-03), a bearer key only on the
-  OpenAI-compatible routes (INV-IAM-10), a check that holds up no other request (INV-IAM-11) and is
-  computed once for the service's own key alone (INV-IAM-12).
+  OpenAI-compatible routes (INV-IAM-10), a check that holds up no other request (INV-IAM-11) and whose
+  hash a process computes once for each key (INV-IAM-12).
 - **AccountErasure** (root): receipt keyed by `sha256("core-account-erasure:v1:" + user_id)`,
   state `pending` or `complete` (INV-IAM-05). Process invariants PI-02 (quarantine first) and
   PI-18 (deletion waits until the inference calls admitted before the quarantine have ended). No
@@ -442,7 +442,8 @@ each deletion outside the database, for as long as a backup may bring back what 
 trace for a stated time (INV-ARC-14, INV-ARC-15). What a release is made of: images that contain this
 repository's packages at the versions of that release, each once, and that were started before they got its
 version (INV-ARC-16). And what a deployment says of itself: a reference of its API that has words for all that it
-offers, whose examples run (INV-ARC-17).
+offers, whose examples run (INV-ARC-17). What a caller may ask of it: as many requests a minute for each key as for
+any other, and as many for a visitor without one (INV-ARC-18).
 
 ## Process invariants (cross-context policies)
 
