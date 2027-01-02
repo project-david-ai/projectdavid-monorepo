@@ -90,6 +90,10 @@ class Held:
     def __init__(self) -> None:
         self.counts: Counter = Counter()
 
+    def all(self, kind: str) -> int:
+        """How much of ``kind`` all accounts hold together."""
+        return sum(held for (one, _), held in self.counts.items() if one == kind)
+
     @contextmanager
     def one(self, kind: str, owner_id: str, most: int) -> Iterator[bool]:
         """Hold one more of ``kind`` for the account while the block runs; False at the bound."""

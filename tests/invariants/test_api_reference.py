@@ -544,6 +544,7 @@ ELSEWHERE = {
         "DELETE /v1/threads/{thread_id}/workspace",
         "GET /v1/runs/{run_id}/stream",
         "GET /v1/coding/capabilities",
+        "GET /v1/admin/capacity",
         "DELETE /v1/users/{user_id}",
     ],
     "GitHub (test_coding_git.py, test_coding_repositories.py)": [

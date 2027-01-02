@@ -2478,8 +2478,8 @@ client.users.delete_user("user_abc123")
 
 ## Admin (Accounts and keys)
 
-What a portal needs to give people access. Every operation needs an administrator's key, which also manages the
-[API keys](#api-keys) of any account.
+What a portal needs to give people access, and what its operator watches. Every operation needs an administrator's key,
+which also manages the [API keys](#api-keys) of any account.
 
 ### Provision an account (Provision)
 `POST /v1/admin/users/provision`
@@ -2603,6 +2603,78 @@ The vector stores of any account.
 
 ```python
 stores = client.vectors.get_stores_by_user("user_abc123")
+```
+
+### Read the platform's capacity (Read capacity)
+`GET /v1/admin/capacity`
+
+How much room the machine has, and what is asked of the sandbox, in numbers alone: nothing names an account. Ask every few
+minutes and compare two answers: the counts go on from the sandbox's start, and no reader sets them back. An answer without
+a `sandbox` says that the sandbox did not answer. `coding_tasks` are those that worked in the last day, by how they ended or
+what they do now.
+
+```answer
+{
+  "read_at": 1798848000,
+  "machine": {
+    "disk": {
+      "used_bytes": 35433480192,
+      "free_bytes": 64424509440,
+      "used_inodes": 650000,
+      "free_inodes": 12400000
+    },
+    "memory": {
+      "total_bytes": 16374562816,
+      "available_bytes": 7194070220,
+      "swap_total_bytes": 0,
+      "swap_free_bytes": 0
+    },
+    "processors": {
+      "count": 2,
+      "busy_seconds": 181440.5,
+      "idle_seconds": 3447360.0,
+      "stolen_seconds": 363.2
+    }
+  },
+  "sandbox": {
+    "executions": 1,
+    "shells": 0,
+    "coding": {
+      "state": "ready",
+      "started_at": 1798761600,
+      "limits": {
+        "sessions_total": 8,
+        "sessions_per_owner": 2,
+        "session_memory_bytes": 2147483648,
+        "session_cpus": 2,
+        "workspaces_per_owner": 10,
+        "workspace_bytes": 1073741824,
+        "idle_seconds": 600,
+        "lifetime_seconds": 14400,
+        "retention_seconds": 259200
+      },
+      "sessions": {
+        "live": 1,
+        "opened": 42,
+        "closed": {"idle": 2, "run_ended": 39},
+        "seconds_at": {"0": 84000.0, "1": 2100.5, "2": 300.0},
+        "start_seconds": [0.84, 0.79]
+      },
+      "refused": {"owner": 1, "total": 0, "workspaces": 0, "failed": 0},
+      "workspaces": {
+        "count": 12,
+        "owners": 5,
+        "most_per_owner": 4,
+        "bytes": 734003200,
+        "removed": 7
+      }
+    }
+  },
+  "coding_tasks": {
+    "since": 1798761600,
+    "by_status": {"completed": 31, "failed": 2, "cancelled": 4, "in_progress": 1}
+  }
+}
 ```
 
 # Platform services

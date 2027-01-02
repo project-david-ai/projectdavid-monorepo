@@ -298,3 +298,16 @@ async def account_drain_endpoint(
     except (DrainBlocked, OSError, CodingConfigError):
         raise HTTPException(status_code=409, detail="Sandbox drain pending.") from None
     return {"owner_id": request.owner_id, "drained": True}
+
+
+@v1_router.get("/internal/capacity", include_in_schema=False)
+async def capacity_endpoint(x_api_key: str = Header(default="")):
+    """What is asked of the sandbox now and since it started, in numbers alone (INV-COD-62)."""
+    if not await from_the_api(x_api_key):
+        raise HTTPException(status_code=403, detail="Sandbox capacity denied.")
+    coding = coding_installed.service()
+    return {
+        "executions": owner_limits.held.all("execution"),
+        "shells": owner_limits.held.all("shell"),
+        "coding": None if coding is None else await coding.capacity(),
+    }

@@ -30,11 +30,13 @@ import secrets
 import stat
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
 from sandbox.services.isolation.workspace import remove_tree, tree_usage
 
+from .measures import Measures
 from .settings import CodingSettings
 
 STATES = ("importing", "ready", "deleting")
@@ -121,8 +123,9 @@ def _real_directory(path: str) -> bool:
 
 
 class WorkspaceStore:
-    def __init__(self, settings: CodingSettings):
+    def __init__(self, settings: CodingSettings, measures: Measures | None = None):
         self.settings = settings
+        self.measures = measures or Measures()
         self.root = settings.workspace_root
         #: Held from the owner's count to the workspace's directory, so that two creations
         #: cannot both pass the owner's limit (INV-COD-33).
@@ -211,6 +214,39 @@ class WorkspaceStore:
             if entry.name.startswith("thread-") and entry.is_dir(follow_symlinks=False)
         )
 
+    def kept(self) -> dict[str, int]:
+        """How many workspaces there are, of how many owners, and what their trees held when
+        each was last used. Entries are read, never followed (INV-COD-03)."""
+        owners: Counter[str] = Counter()
+        size = 0
+        try:
+            accounts = list(os.scandir(self.root))
+        except OSError:
+            accounts = []
+        for account in accounts:
+            if not account.is_dir(follow_symlinks=False):
+                continue
+            try:
+                entries = list(os.scandir(account.path))
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.name.startswith("thread-") and entry.is_dir(
+                    follow_symlinks=False
+                ):
+                    owners[account.name] += 1
+                    meta = self._read_meta(
+                        WorkspacePaths(account=account.path, directory=entry.path)
+                    )
+                    held = (meta or {}).get("bytes")
+                    size += held if isinstance(held, int) else 0
+        return {
+            "count": sum(owners.values()),
+            "owners": len(owners),
+            "most_per_owner": max(owners.values(), default=0),
+            "bytes": size,
+        }
+
     def admit(self, owner_id: str, thread_id: str) -> None:
         """Refuse a workspace that the thread does not have yet while the owner has
         ``CODING_WORKSPACES_PER_OWNER`` of them: ``limit``. A thread that has one replaces it
@@ -220,6 +256,7 @@ class WorkspaceStore:
         if os.path.lexists(paths.directory):
             return
         if self.count(owner_id) >= self.settings.workspaces_per_owner:
+            self.measures.refused("workspaces", thread_id)
             raise WorkspaceError("limit")
 
     def _prepare(self, paths: WorkspacePaths) -> None:
