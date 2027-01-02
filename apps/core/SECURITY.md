@@ -39,7 +39,7 @@ Project David Core is designed for deployment in security-sensitive, air-gapped,
 
 All inbound traffic passes through nginx before reaching any application service. nginx enforces:
 
-- **Rate limiting** — 300 requests per minute per IP address, with a burst allowance of 50 requests (`limit_req_zone` on `$binary_remote_addr`). Requests exceeding the burst are rejected immediately (`nodelay`).
+- **Rate limiting** — 300 requests a minute for each API key, 50 of them at once. A request without a key is counted for its visitor, with the same allowance, and no visitor gets further than 3,000 a minute, 500 at once, whatever keys it presents. Behind a proxy on a private network, such as one that ends TLS, the visitor is the last address of `X-Forwarded-For`, which that proxy adds; otherwise it is the address that the request comes from. Whoever is refused gets 429 with `Retry-After` at once. A refusal is in the access log, never in the error log.
 - **Request size limits** — 100 MB maximum body size on the core API. Training endpoints that accept dataset uploads allow up to 500 MB.
 - **Upstream retry** — failed upstream connections retry once against the same upstream before returning a 502/503/504, preventing stale DNS entries after container restarts from causing permanent failures.
 - **SSE / streaming** — `X-Accel-Buffering: no` is set on all proxied responses, disabling buffering at upstream CDN and load balancer layers for correct streaming behaviour.

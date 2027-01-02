@@ -95,6 +95,19 @@ Qdrant for a key; `pdavid` writes both into `.env`.
 A user who is already over the file limits can upload nothing until they are under them. A deleted
 file counts until it is destroyed, 48 hours later by default (`SOFT_DELETE_GRACE_HOURS`).
 
+**Requests a minute.** The proxy now counts the 300 requests a minute, 50 at once, for each API key.
+Before, it counted them for each address, so everybody behind one proxy or one application shared them.
+One key that several machines use has the 300 for all of them together. Requests without a key are
+counted for each visitor, and a visitor gets no further than 3,000 a minute with all its keys. Beyond a
+limit the answer is 429 with `Retry-After`, where it was 503. To change a number, edit `nginx.conf`.
+
+- A proxy of yours in front, for example one that ends TLS, has to add the visitor's address to
+  `X-Forwarded-For`, as most do by themselves. The shipped file believes callers from private networks
+  only. Where visitors reach nginx from a private network without a proxy, take that network out of the
+  `geo` block, or they choose their own address.
+- `pdavid` brings this to an installation whose `nginx.conf` is still one that a release shipped. One
+  that you changed stays as it is and keeps counting by address: take the lines from the new file.
+
 **Runs.**
 - A Run's `temperature`, `top_p`, `max_completion_tokens` and vector stores are now applied. A
   `tool_choice`, `response_format`, `truncation_strategy` or `max_prompt_tokens` that Core cannot

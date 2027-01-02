@@ -651,7 +651,7 @@ services:
     restart: always
     # Changes with nginx.conf, so that an upgrade recreates the proxy with it.
     labels:
-      - "projectdavid.nginx-config=7d45cb100a38"
+      - "projectdavid.nginx-config=1beef29e4717"
     ports:
       - "80:80"
     volumes:

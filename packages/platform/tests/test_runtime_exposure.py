@@ -6,6 +6,7 @@ on every interface, no credential for Redis or Qdrant, and clients that present 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import pathlib
@@ -288,10 +289,13 @@ def test_a_running_profile_service_is_recreated_for_the_new_address(tmp_path):
 PACKAGE_FILES = resources.files("projectdavid_platform")
 NGINX = (PACKAGE_FILES / "docker" / "nginx" / "nginx.conf").read_text(encoding="utf-8")
 OLLAMA = (PACKAGE_FILES / "docker-compose.ollama.yml").read_text(encoding="utf-8")
+FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 #: nginx.conf as earlier releases shipped it, with its routes to Ray and Jaeger.
-SHIPPED_NGINX = (
-    pathlib.Path(__file__).parent / "fixtures" / "nginx-shipped-open.conf"
-).read_text(encoding="utf-8")
+SHIPPED_NGINX = (FIXTURES / "nginx-shipped-open.conf").read_text(encoding="utf-8")
+#: And as later ones did, with one allowance of requests for everybody behind a proxy.
+ONE_ALLOWANCE = (FIXTURES / "nginx-shipped-one-allowance.conf").read_text(
+    encoding="utf-8"
+)
 
 OLD_COMPUTE = f"""
 services:
@@ -337,6 +341,42 @@ def test_the_proxy_stops_serving_ray_and_jaeger_and_ray_leaves_the_network(tmp_p
     assert "inference_worker" not in NGINX and "jaeger_ui" not in NGINX
     assert local.read_text(encoding="utf-8") == SHIPPED_NGINX  # untouched
     assert reconcile(tmp_path, OLD_COMPUTE, packaged_nginx=NGINX)[0] == text
+
+
+def nginx_label(service):
+    found = [
+        value.partition("=")[2]
+        for value in service.get("labels") or []
+        if value.startswith("projectdavid.nginx-config=")
+    ]
+    assert len(found) == 1, service.get("labels")
+    return found[0]
+
+
+def test_a_runtime_of_a_later_release_gets_the_new_allowances_too(tmp_path):
+    """Its proxy already has the label: it is recreated because the value is another one."""
+    local = with_proxy(tmp_path, ONE_ALLOWANCE)
+    before = PACKAGED.replace(
+        nginx_label(SHIPPED["nginx"]), "7d45cb100a38"  # as that release had it
+    )
+    text, services = reconcile(tmp_path, before, packaged_nginx=NGINX)
+
+    assert services["nginx"] == {
+        "labels": [f"projectdavid.nginx-config={nginx_label(SHIPPED['nginx'])}"],
+        "volumes": ["./.projectdavid-reconciled.nginx.conf:/etc/nginx/nginx.conf:ro"],
+    }
+    copy = tmp_path / ".projectdavid-reconciled.nginx.conf"
+    assert copy.read_text(encoding="utf-8").endswith(NGINX)
+    assert local.read_text(encoding="utf-8") == ONE_ALLOWANCE  # untouched
+    assert reconcile(tmp_path, before, packaged_nginx=NGINX)[0] == text
+    # The next change of the file recreates the proxy again, although the mount stays the same.
+    _, services = reconcile(tmp_path, before, packaged_nginx=NGINX + "\n")
+    assert nginx_label(services["nginx"]) != nginx_label(SHIPPED["nginx"])
+
+
+def test_the_label_of_the_proxy_changes_with_its_configuration():
+    digest = hashlib.sha256(NGINX.encode("utf-8")).hexdigest()
+    assert nginx_label(SHIPPED["nginx"]) == digest[:12]
 
 
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker is not installed")
