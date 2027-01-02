@@ -71,7 +71,8 @@ shipped proxies write none of its requests to their access logs (FR-011, INV-KNW
 
 `id`, `user_id` (the user row cannot be deleted while one exists), `worker_id`, `kind`
 (`document` or `query`), `started_at`. Written before a worker or the query encoder touches the
-owner's content, removed by that process when it can show that nothing it started can still write
+owner's content (for a question that waits for its turn at the encoder, when its turn has come),
+removed by that process when it can show that nothing it started can still write
 (a source read writes nothing, so a failed or refused one keeps none). Each process holds a
 database lock named after its `worker_id` for as long as it runs (`ProcessLock`); the document
 worker removes the records of a process whose lock it finds free twice, 15 seconds apart

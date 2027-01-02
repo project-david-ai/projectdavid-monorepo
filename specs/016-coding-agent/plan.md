@@ -315,6 +315,19 @@ proxies' confirmation, and that access which is taken away is told until it is c
 constitution: principles II and V say so since v8.3.0, which the same pull request carries. INV-COD-59 is
 catalogued under the new aggregate CredentialRevocation (VIII).*
 
+*Re-checked on 2026-12-31 for what a host learns of a download (task T255) against v8.6.0, and it passes: the change
+narrows what leaves a session (VI, IX), names nobody (V), keeps at most 1,024 modules for a session in the proxy's
+memory (XII) and asks nothing of a client that downloads do not. That a host which hands on what it is asked learns
+the download and nothing beside it was no part of the constitution: principle VI says so since v8.7.0, which the same
+pull request carries. INV-COD-60 is catalogued under WorkspaceSession (VIII).*
+
+*Re-checked on 2027-01-01 for the lists of repositories and branches (task T256) against v8.7.0, and it passes: a list
+holds what the owner's own linked account can use, and nothing tells another account's installation from none (I); its
+tokens read no more than it needs, are revoked before the answer and, like its names, are in no log (V); the host is
+asked through the client that only ever speaks to the deployment's git host (VI); and its pages, checks, time and number
+are bounded (XII). Nothing is stored, so an erasure has nothing more to reach (II). INV-COD-61 is catalogued under
+GitAccountLink (VIII); there is no amendment.*
+
 | Principle | Status of the design | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | the route bills and admits the key's owner only and keeps no state; with the `local` source it serves a fine-tuned model only to its owner, an owner check that the Run path gains too (PG-02, INV-TRN-03); a workspace belongs to its thread's owner and its routes answer a foreign thread like a missing one; a session mounts one workspace and, with network on, one socket of its own; coding frames go only to the stream of the request that drives the Run; in 2c, a link and a binding answer another owner like missing ones, and a binding needs the owner's own linked account to read the repository (INV-IAM-10, INV-INF-08, INV-INF-13, INV-TRN-03, INV-COD-03, INV-COD-04, INV-COD-14, INV-COD-18, INV-COD-22) |
@@ -520,6 +533,8 @@ green, never merged by its author.
 | Later | `feat(core)`: a coding Run's change is read only where the operator switches that on (built on 2026-12-26; task T236) | `CODING_REVIEW` off by default; without it no reading, and no leftover file named to the model | INV-COD-55 restated; no constitution change | T233 to T235 |
 | Later | `feat(core)`, `feat(platform)`: billed sandbox time (built on 2026-12-29; tasks T242 to T250) | a switch, off by default, that holds each coding session's time with the operator's billing service before it starts, closes the session when the held time ends and settles it for what it used: a record of each billed session, the bridge to the billing service, the routes the sandbox service asks, the list it answers, the reconciliation that finishes what was left open, the refusal of a sandbox image from before, and `provision-billing --sandbox-time` for local development | INV-COD-56, INV-COD-57 and INV-COD-58; principles IV and IX gain requirements (v8.2.0) | T017 to T029 |
 | Later | `feat(core)`: access that is taken away reaches the proxy that holds it (built on 2026-12-29 outside Spec Kit, completed on 2026-12-30; tasks T253 and T254) | the record that a replaced or deleted credential or link and an erasure leave in their own transaction, the program that repeats it until the proxy confirms, the erasure that waits for it, and the end of a record: a day after its confirmation, and with the account | INV-COD-59, INV-COD-23 and INV-COD-29 restated, GAP-246 and GAP-247 closed; principles II and V gain requirements (v8.3.0) | T047, T061 to T071 |
+| Later | `feat(core)`: a host learns which download a session asks for, and nothing beside it (built on 2026-12-31; tasks T255 and T257) | the client by a name of a fixed list, a range in one form, one spelling of the address and no query where records are published, and Go's mirror and checksum database for what they hold | INV-COD-60, INV-COD-16 restated, GAP-266 closed; principle VI gains a requirement (v8.7.0) | T131, T169 |
+| Later | `feat(core)`, `feat(sdk)`: an owner chooses a workspace's repository and branch from lists (built on 2027-01-01; tasks T256 and T258) | two routes, `GET /v1/git/repositories` and `GET /v1/git/repositories/{owner}/{name}/branches`, what of an installation an owner may see, the tokens that read it, the bounds, the half of the host's hour that lists leave, and the SDK's two methods | INV-COD-61, INV-COD-23 restated; no constitution change | T072 |
 
 ## Project Structure
 
@@ -620,7 +635,8 @@ apps/core/src/api/entities_api/egress/      # phase 2b, as built (no image of it
 ├── (hosts.py, wall.py, private.py)          # moved to `outbound/`, the outbound planes' shared core (spec 017)
 ├── credentials.py                           # T047: what an owner's credential may hold, the header it becomes, and the proxy's check of each entry that Core hands it
 ├── policy.py                                # Core's side: switches, owner gates, the declaration's refusals, the session's EgressPolicy; T047: the credentials setting, the declaration's `credentials`, the hosts that carry one
-├── rules.py                                 # the pure decision for a tunnel and for each request in it, the fixed texts, the fact line
+├── rules.py                                 # the pure decision for a tunnel and for each request in it, the fixed texts, the fact line; T255: what a host is told of the client, a range and an address
+├── go_modules.py                            # T255: what Go's module mirror and checksum database may be asked
 ├── settings.py                              # the proxy's bounds, run and control directories (never one in the other) and CA paths
 ├── ca.py                                    # the deployment's egress CA: created once in the proxy's volume, leaf certificates per name
 ├── cache.py                                 # T083: the cache of anonymous downloads: a request's key, what an answer may be kept for, the entries and their bounds, the capture of an answer as it passes
@@ -652,6 +668,8 @@ apps/core/src/api/entities_api/gitproxy/     # phase 2c, as built: the git proxy
 apps/core/src/api/entities_api/services/github_app.py   # phase 2c: the app's JWT, installations, access checks, tokens, revocation, the sign-in
 apps/core/src/api/entities_api/services/coding_git.py   # phase 2c: settings and gates, links and bindings, the session's GitPolicy, the proxy's control client, push records
 apps/core/src/api/entities_api/routers/git_links_router.py  # phase 2c: the link routes
+apps/core/src/api/entities_api/services/coding_repositories.py  # T256: the repositories and branches that an owner can start a workspace from
+apps/core/src/api/entities_api/routers/git_repositories_router.py  # T256: their two routes, counted for each owner
 apps/core/src/api/sandbox/services/coding/git.py         # phase 2c: the session's git socket, the guest's git variables, the admission's git fields
 packages/orm/src/projectdavid_orm/projectdavid_orm/coding_git.py  # phase 2c: coding_git_links, coding_workspace_repositories
 apps/core/migrations/versions/b823c6d0a89a_coding_git_links_and_bindings.py  # phase 2c: their migration
@@ -688,10 +706,11 @@ tests/invariants/test_coding_cli.py          # the command line's own settings (
 tests/invariants/test_coding_model_calls.py  # INV-COD-35 to INV-COD-38
 tests/invariants/test_coding_reply_ends.py   # INV-COD-39 and the ends of a reply on every worker
 tests/invariants/test_coding_progress.py     # T219, T220 (INV-COD-54)
-tests/invariants/test_coding_egress.py       # phase 2b
+tests/invariants/test_coding_egress.py       # phase 2b, T131, T255, T257 (INV-COD-14 to INV-COD-16, INV-COD-60)
 tests/invariants/test_coding_credentials.py  # T047 (INV-COD-29, INV-COD-30 and the restated rules)
 tests/invariants/test_coding_egress_cache.py # T083 (INV-COD-31 and the restated rules)
 tests/invariants/test_coding_revocations.py  # T253, T254 (INV-COD-59)
+tests/invariants/test_coding_repositories.py # T256, T258 (INV-COD-61; INV-COD-22 and INV-COD-23 for the lists)
 tests/invariants/test_sandbox_billing.py     # T242 to T252 (INV-COD-56 to INV-COD-58)
 apps/core/tests/sandbox_isolation/test_coding_sessions.py  # 2a: hostile probes inside a real coding session; 2b: network probes; 2c: git probes over a stand-in host
 apps/core/tests/sandbox_isolation/test_coding_check.py, test_coding_together.py  # T118, T120, T122, T233: the look and the groups inside a real coding session

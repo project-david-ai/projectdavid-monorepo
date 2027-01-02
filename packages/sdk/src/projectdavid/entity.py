@@ -3,8 +3,6 @@ import logging
 import os
 from typing import Optional
 
-from dotenv import load_dotenv
-
 from .clients.actions_client import ActionsClient
 from .clients.api_key_client import ApiKeysClient
 from .clients.assistants_client import AssistantsClient

@@ -59,6 +59,26 @@ EXPECTED = {
         "/mcp/servers/{server_id}/aws-role",
         "DELETE",
     ),
+    (
+        "/mcp/sign-in",
+        "GET",
+    ),
+    (
+        "/mcp/sign-in/complete",
+        "POST",
+    ),
+    (
+        "/mcp/servers/{server_id}/sign-in",
+        "GET",
+    ),
+    (
+        "/mcp/servers/{server_id}/sign-in",
+        "POST",
+    ),
+    (
+        "/mcp/servers/{server_id}/sign-in",
+        "DELETE",
+    ),
 }
 
 

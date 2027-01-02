@@ -323,7 +323,7 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All 14 invariants of this context (all aggregate) are proved by at least one test
-  (40 test functions, some of them on a MySQL server); checked by `test_registry.py`.
+  (41 test functions, some of them on a MySQL server); checked by `test_registry.py`.
 - **SC-002**: All 52 required conversation mutants are killed; checked by
   `python mutation/run_kill_list.py --context conversation`, and with `--mysql`
   for M-CNV-30.

@@ -14,13 +14,13 @@ Aggregates: Thread, Scratchpad.
 | aggregate | 14 | 0 | 0 | 14 |
 | **all** | 14 | 0 | 0 | 14 |
 
-40 test functions prove them, 0 open gaps touch them (11 closed) and 52 mutants are required to be killed.
+41 test functions prove them, 0 open gaps touch them (11 closed) and 52 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_model_calls.py test_conversation.py test_erasure_content.py test_mysql_meetings.py test_prompt_cache.py
+python -m pytest test_coding_model_calls.py test_conversation.py test_deepseek_provider.py test_erasure_content.py test_mysql_meetings.py test_prompt_cache.py
 python mutation/run_kill_list.py --context conversation
 python -m pytest test_registry.py
 ```
@@ -119,7 +119,7 @@ The history that Redis holds of a thread is the thread's own, whole or its end. 
 A reply that the engine writes is not lost to a fault of the database that passes (a connection that dropped, a server that restarts): it is written again, at most twice more, under the same id, so that a write of which only the answer was lost is not made a second time. Any other fault, and one that lasts, is reported as it was: the reply is not stored and nothing of it is released. A caller over HTTP is told at once and tries again itself.
 
 - Code: `apps/core/src/api/entities_api/services/message_service.py::save_assistant_message_chunk`, `apps/core/src/api/entities_api/services/message_service.py::_write_reply`, `apps/core/src/api/entities_api/services/message_service.py::_passes`, `apps/core/src/api/entities_api/cache/message_cache.py::_kept`, `apps/core/src/api/entities_api/routers/messages_router.py::_push_to_redis`
-- Tests: `test_coding_model_calls.py`: `test_a_reply_outlasts_a_short_fault_of_the_store`; `test_conversation.py`: `test_a_caller_over_http_is_told_at_once`, `test_a_reply_is_stored_once_through_a_fault_that_passes`, `test_a_reply_is_stored_when_the_first_read_meets_a_dead_connection`, `test_a_reply_that_cannot_be_stored_is_given_up`
+- Tests: `test_coding_model_calls.py`: `test_a_reply_outlasts_a_short_fault_of_the_store`; `test_conversation.py`: `test_a_caller_over_http_is_told_at_once`, `test_a_reply_is_stored_once_through_a_fault_that_passes`, `test_a_reply_is_stored_when_the_first_read_meets_a_dead_connection`, `test_a_reply_that_cannot_be_stored_is_given_up`; `test_deepseek_provider.py`: `test_only_the_engine_writes_the_reasoning_of_a_reply`
 - Mutants: M-CNV-31 to M-CNV-35
 
 ### INV-CNV-12: aggregate Thread, enforced

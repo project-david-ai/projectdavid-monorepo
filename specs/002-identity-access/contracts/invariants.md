@@ -15,7 +15,7 @@ Aggregates: User, ApiKey, AccountErasure.
 | process | 2 | 0 | 0 | 2 |
 | **all** | 19 | 1 | 0 | 20 |
 
-80 test functions prove them, 1 open gap touches them (12 closed) and 123 mutants are required to be killed.
+82 test functions prove them, 1 open gap touches them (12 closed) and 134 mutants are required to be killed.
 
 ## Verify
 
@@ -48,11 +48,11 @@ Authentication admits only an active, unexpired key whose full secret verifies a
 
 ### INV-IAM-03: aggregate ApiKey, enforced
 
-Protected (service) keys are never created, listed, revealed or revoked through self-service key management.
+Protected (service) keys are never created, listed, revealed or revoked through self-service key management. An administrator alone ends one, for good, when the Portal that holds it replaces it; it then opens nothing and never becomes an ordinary key. An administrator alone also learns which ones of an account work, by their prefixes.
 
-- Code: `apps/core/src/api/entities_api/services/api_key_service.py::ApiKeyService`
-- Tests: `test_iam.py`: `test_user_key_management_never_creates_lists_reveals_or_revokes_protected_keys`
-- Mutants: M-IAM-07 to M-IAM-10
+- Code: `apps/core/src/api/entities_api/services/api_key_service.py::ApiKeyService`, `apps/core/src/api/entities_api/routers/admin_router.py::end_service_key`, `apps/core/src/api/entities_api/routers/admin_router.py::list_service_keys`
+- Tests: `test_iam.py`: `test_an_administrator_alone_learns_which_protected_keys_of_an_account_work`, `test_an_administrator_ends_a_protected_key_for_good_and_no_other_key`, `test_user_key_management_never_creates_lists_reveals_or_revokes_protected_keys`
+- Mutants: M-IAM-07 to M-IAM-10, M-IAM-115 to M-IAM-125
 
 ### INV-IAM-04: aggregate User, enforced
 
@@ -373,3 +373,14 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-IAM-112 | INV-IAM-18 | `apps/core/src/api/entities_api/services/api_key_service.py` | MySQL rounds the end of a key into the next second, in which it can still be turned on. | `test_a_key_that_ends_while_the_access_is_closed_does_not_come_back` |
 | M-IAM-113 | INV-IAM-18 | `apps/core/src/api/entities_api/services/admin_provisioning_service.py` | A key that was replaced while the access was closed works again beside the new one. | `test_a_key_that_is_replaced_while_the_access_is_closed_does_not_come_back` |
 | M-IAM-114 | INV-IAM-18 | `apps/core/src/api/entities_api/services/admin_provisioning_service.py` | A replaced key looks like one that is off only while the access is closed. | `test_a_key_that_is_replaced_while_the_access_is_closed_does_not_come_back` |
+| M-IAM-115 | INV-IAM-03 | `apps/core/src/api/entities_api/routers/admin_router.py` | The route says that the key has ended, and it goes on working. | `test_an_administrator_ends_a_protected_key_for_good_and_no_other_key` |
+| M-IAM-116 | INV-IAM-03 | `apps/core/src/api/entities_api/routers/admin_router.py` | The route ends a key of the account's owner in its place. | `test_an_administrator_ends_a_protected_key_for_good_and_no_other_key` |
+| M-IAM-117 | INV-IAM-03 | `apps/core/src/api/entities_api/routers/admin_router.py` | Anybody ends the key with which a Portal works for an account. | `test_an_administrator_ends_a_protected_key_for_good_and_no_other_key` |
+| M-IAM-118 | INV-IAM-03 | `apps/core/src/api/entities_api/routers/admin_router.py` | A Portal is told that a key has ended which Core never found. | `test_an_administrator_ends_a_protected_key_for_good_and_no_other_key` |
+| M-IAM-119 | INV-IAM-03 | `apps/core/src/api/entities_api/routers/admin_router.py` | A replaced key counts as a second one, and its Portal stops at the account for good. | `test_an_administrator_ends_a_protected_key_for_good_and_no_other_key` |
+| M-IAM-120 | INV-IAM-03 | `apps/core/src/api/entities_api/services/api_key_service.py` | The key that a Portal held turns up among the keys of the account's owner. | `test_an_administrator_ends_a_protected_key_for_good_and_no_other_key` |
+| M-IAM-121 | INV-IAM-03 | `apps/core/src/api/entities_api/routers/admin_router.py` | The keys that the account's owner made stand among the Portal's, which then ends them too. | `test_an_administrator_alone_learns_which_protected_keys_of_an_account_work` |
+| M-IAM-122 | INV-IAM-03 | `apps/core/src/api/entities_api/routers/admin_router.py` | A protected key that was ended long ago is named as one that works. | `test_an_administrator_alone_learns_which_protected_keys_of_an_account_work` |
+| M-IAM-123 | INV-IAM-03 | `apps/core/src/api/entities_api/routers/admin_router.py` | The protected keys of every account are named for one. | `test_an_administrator_alone_learns_which_protected_keys_of_an_account_work` |
+| M-IAM-124 | INV-IAM-03 | `apps/core/src/api/entities_api/routers/admin_router.py` | Every user can ask for the names of every account's protected keys. | `test_an_administrator_alone_learns_which_protected_keys_of_an_account_work` |
+| M-IAM-125 | INV-IAM-03 | `apps/core/src/api/entities_api/routers/admin_router.py` | A protected key that expired is named as one that works. | `test_an_administrator_alone_learns_which_protected_keys_of_an_account_work` |

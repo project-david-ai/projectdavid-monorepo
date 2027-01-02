@@ -528,3 +528,80 @@ invariants, 77 test functions and 210 required mutants for this context, and one
 
 **Checkpoint (2026-12-31)**: INV-RUN-24 is new and GAP-260 is closed. The context's 29 invariants are proved by
 166 test functions, and its 356 mutants are killed; GAP-53 stays open by decision. No table changed.
+
+## A call in the form of its model's family (2027-01-01)
+
+- [X] T122 MEDIUM [US9] GAP-268: of the forms in which model families write a tool call Core read one, JSON between
+  Qwen's tags (`clients/delta_normalizer.py`). The calls of the other families were lost or shown to the client, and one
+  worker read a part of DeepSeek's form after the reply (`deepseek_base.py`). Done when: every worker that reads a text
+  and the compatible route carry out the calls of each family, and show nothing of them, per FR-031. Verified: the forms
+  were compared with the parsers that the model servers publish, and 60,000 random texts of whole, broken and mixed forms
+  were read by the compiled reader and the one in Python, at once, sign by sign and in pieces, with one result. No live
+  model was asked. [done 2027-01-01: `clients/native_tool_calls.py` is new, the machine in
+  `rust/delta_normalizer` stops in front of a form that others read, `dsml_tool_calls.py` and its one worker's
+  way are gone; `tool_arguments.py::shown_functions` keeps what each function declares; INV-RUN-25, INV-RUN-22 and
+  INV-COD-39 restated; `test_native_tool_calls.py` here and in `apps/core/tests/unit`, `test_coding_reply_ends.py`,
+  `test_openai_compat.py`; M-RUN25-01 to M-RUN25-79, 16 mutants of the readers moved, M-COD39-54 and M-COD39-56 dropped. CI builds the
+  compiled reader now and runs Core's tests over it, which had been left out there] (001: T245)
+
+## DeepSeek's own API (2027-01-01)
+
+- [X] T123 MEDIUM [US14] Serve the models of DeepSeek's own API to an owner with a key of their own, per FR-032. Core had
+  refused them since T066, because the path that was written for them could not be built. Done when: a chat, a run with
+  functions and a coding run on `deepseek-ai/deepseek-flash` and `deepseek-ai/deepseek-v4-pro` go the engine's way, and a
+  second run of the same thread is not refused by the API for a reply whose reasoning is missing. Verified: against a
+  stand-in that refuses what DeepSeek documents that it refuses, the whole way from the message's route to the ledger
+  of calls. No live model was asked: nobody gave a key for it. [done 2027-01-01: `clients/deepseek_models.py`,
+  `services/reply_reasoning.py`, `orchestration/workers/deepseek/deepseek_native.py` and its handler are new, the three
+  files of the old path are gone, and no requirement was added; GAP-269 closed on the way, for every worker; INV-RUN-26
+  is new, PI-13, INV-RUN-17 and INV-INF-22 restated; 21 test functions in `test_deepseek_provider.py`, one in
+  `test_coding_reply_ends.py`; M-RUN26-01 to
+  M-RUN26-49, eight older mutants moved, M-ARC03-18 dropped with its file] (001: T246)
+
+## A managed reply at its limit (2027-01-01)
+
+- [X] T124 MEDIUM [US2] GAP-274: an ordinary run on a managed Kimi, Qwen or GPT-OSS model whose reply reached its limit of
+  output tokens showed the reply and then failed as an internal error, and the thread lost the reply; one that was cut
+  off in a call failed with the same words. Done when: the limit ends the run with the words that it has on every
+  model, and a call that it cut off says `output_limit_exceeded`, per FR-025. Found when the inference reference was held against the code (007: T045). No live
+  model was asked. [done 2027-01-01: `orchestration/mixins/streaming_mixin.py`; INV-RUN-17 and INV-COD-11
+  restated; `test_inference_docs.py`; M-RUN17-07, M-RUN26-35 re-anchored] (001: T255)
+
+## What a request for a run has to carry (2027-01-01)
+
+- [X] T125 LOW [US1] A request for a run was refused with 422 without an `id`, a `created_at` and an `expires_at`, which
+  the server replaces by its own (FR-002). Done when: a request needs neither, and one that carries them goes on as
+  before. Found when the examples of the API reference were played (001: T256). [done 2027-01-01:
+  `schemas/runs_schema.py` of the common package, `tests/test_run_create_schema.py` there; the SDK still sends them, for
+  servers of an earlier release] (001: T256)
+
+## What another model read in the calls of a model's text (2027-01-01)
+
+- [X] T126 MEDIUM [US9] Before the change was proposed, a reader on another model held T122 and T123 against their code. What
+  it found, each reproduced first: a call that a reply shows in an indented block of code was carried out; one that came as
+  data and stood in the text without its last mark was carried out twice; seven workers that read their model's stream
+  themselves saw a cancel only with the next word of its server, although GAP-269 was closed for every worker; a mark
+  with a full stop behind it was taken for a call that broke off; a long line took a time that grew with the square of its
+  length; and a few hundred marks in a row ended the run. Done when: FR-031 and FR-032 hold for each of them.
+  [done 2027-01-01: `clients/native_tool_calls.py`, `clients/delta_normalizer.py` and the seven workers of
+  `orchestration/workers/base_workers`; no gap registered, nothing of it was released; 4 test functions in
+  `test_native_tool_calls.py`, one in `test_coding_reply_ends.py`; M-RUN25-80 to -94, M-RUN26-50 to -56]
+- [X] T127 MEDIUM [US9] The same reader held the repairs of T126 against their code. They went too far: a call that a
+  model indents under its words, as Markdown's next line of them, or writes at the end of the last line of an indented
+  example, was shown and not made; a line that begins with the name of `<pre>` in words, or an indented example of a
+  fence, lost every later call of its reply; and the words of a reply that a cancel ended were kept or lost by whether
+  its server spoke again. Done when: FR-031 and FR-032 hold for each of them as they say now. [done 2027-01-01:
+  `clients/native_tool_calls.py`, `utilities/deadlines.py` and the seven workers; nothing of it was released; 14 texts
+  more in two tests of `test_native_tool_calls.py`, the one of `test_coding_reply_ends.py` extended;
+  M-RUN25-95 to -106, M-RUN26-57 to -64, 14 mutants moved]
+- [X] T128 MEDIUM GAP-275: the same reader, a last time. A reply that a cancel cut ended with an error frame on the seven
+  workers that keep its words, also in the releases so far: they write `completed` behind the words, the run refuses it,
+  and the engine told the refusal as a failure. The default worker's native mode ended such a stream without the word
+  `cancelled`. Done when: FR-027 holds on every worker, and a failure is still told where the run's status can't be
+  read. [done 2027-01-01: `orchestrator_core.py::_was_cancelled`; INV-RUN-21 restated; the test of GAP-269 in
+  `test_coding_reply_ends.py` reads the end of the reply on every worker, one test new in `test_error_text.py`;
+  M-RUN-52 to -55]
+- [X] T129 LOW [US9] Of several calls that a model indents under its words only the first was made, and the next was shown.
+  Done when: each of several is made, in the same lines or right behind one another, and an example in an indented block
+  stays one. [done 2027-01-01: `clients/native_tool_calls.py`, `clients/delta_normalizer.py`; nothing of it was
+  released; 12 cases in one test new in `test_native_tool_calls.py`; M-RUN25-107 to -111, M-RUN25-04 re-anchored]

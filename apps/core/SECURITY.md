@@ -49,9 +49,9 @@ The Ray dashboard (port 8265), the Ray client server (port 10001), Ray Serve, vL
 
 ### API Key Authentication
 
-Every API endpoint except the eight listed below requires a valid API key passed in the request. Keys are validated via a FastAPI dependency (`get_api_key`) injected at the router level. The validated key object is passed directly into every route handler, making the authenticated user identity available throughout the request lifecycle.
+Every API endpoint except the nine listed below requires a valid API key passed in the request. Keys are validated via a FastAPI dependency (`get_api_key`) injected at the router level. The validated key object is passed directly into every route handler, making the authenticated user identity available throughout the request lifecycle.
 
-The routes that carry no API-key dependency are a closed list, and the invariant suite fails when the application gains a route that authenticates nothing and is not on it with a reason (INV-AUT-08): the root greeting (`GET /`), the health probe (`GET /v1/health`), the API description and its documentation pages (`GET /openapi.json`, `GET /mydocs`, `GET /altredoc`, `GET /docs/oauth2-redirect`), the signed file download (`GET /v1/files/download`, where the link's signature is the credential and its lifetime is bounded) and the completions route (`POST /v1/completions`, which authenticates inside its handler before it looks anything up).
+The routes that carry no API-key dependency are a closed list, and the invariant suite fails when the application gains a route that authenticates nothing and is not on it with a reason (INV-AUT-08): the root greeting (`GET /`), the health probe (`GET /v1/health`), the API description and its documentation pages (`GET /openapi.json`, `GET /mydocs`, `GET /mydocs/try`, `GET /altredoc`, `GET /docs/oauth2-redirect`), the signed file download (`GET /v1/files/download`, where the link's signature is the credential and its lifetime is bounded) and the completions route (`POST /v1/completions`, which authenticates inside its handler before it looks anything up).
 
 API keys are stored hashed in the database. The plain key is returned exactly once at creation time and is never stored or logged. Keys can be named, given an expiry and revoked independently. An ordinary key carries no scope: it acts with all the rights of its owner, an administrator's included when the owner holds admin status (read from the database on every request); a protected service key (`is_protected`) additionally reaches the Playground's own assistants. A key made with `read_only=true` (`POST /v1/users/{user_id}/apikeys?read_only=true`) is a different kind, for a dashboard, a report or a job: its prefix is `ro_`, issued by the server and covered by the key's hash, so a holder cannot turn it into another kind. It may use GET, HEAD and OPTIONS and is refused with `403 This API key is read-only.` for every other method, on every route and in the training application; a route that authenticates for itself and has no method to offer (the completions route) refuses it too. A key issued before this kind existed is an ordinary key. Finer scopes (one Assistant, a list of tools) are not implemented.
 
@@ -115,6 +115,13 @@ Training jobs are dispatched via Redis queue. The training worker consumes jobs 
 ### Secret Management
 
 All platform secrets are generated locally at first run using Python's `secrets` module. No secrets are hardcoded in source code or container images. Secrets are stored in a `.env` file on the operator's machine and explicitly excluded from Docker build contexts via `.dockerignore`. `HF_TOKEN`, when set, is passed to containers as an environment variable — operators in classified environments should apply appropriate host-level access controls on the Docker socket.
+
+### Inference Credentials
+
+Two kinds of credential call models, and neither stands in for the other ([`docs/inference.md`](docs/inference.md)):
+
+- **A caller's provider key**, for models on the caller's own account at a provider. It is encrypted before it is stored, resolved only for its owner and its provider, for the call that names it, and no answer, listing or log carries it. A caller without one is refused: no worker falls back to a credential of the operator's (INV-INF-05 to INV-INF-07, INV-INF-21).
+- **The operator's Bedrock key**, for managed models alone. It is read from a file (`BEDROCK_API_KEY_FILE`), like the secret that Core shares with the operator's billing service (`MANAGED_BILLING_BRIDGE_SECRET_FILE`). Keep both files out of the checkout, `.env`, the image, command lines and logs, and mount them read-only into the `api` service and no other. A request that brings a key of its own for a managed model is refused. Core reads no cloud metadata and creates no credential (INV-INF-27, INV-INF-28).
 
 ### Model Context Protocol (MCP) Security
 
@@ -214,11 +221,13 @@ A model therefore receives the callable tool schema necessary to decide whether 
 
 #### Authentication Schemes
 
-The currently implemented authenticated remote MCP transport supports bearer-token credentials.
+A registration of a remote MCP server has at most one of these. Each belongs to the registration's owner, is used in Core alone, and none is ever returned by the API:
 
-The authentication model is deliberately separated from MCP server registration and tool execution so that additional authentication schemes can be introduced without requiring provider-specific execution paths.
+- **A bearer token** that the owner supplies. Core encrypts it as described above.
+- **A role in the owner's AWS account**, for AWS's own MCP servers. Core assumes the role for a short time and signs the requests; no AWS key of the owner is stored. See section 30 of `MCP.md`.
+- **The owner's sign-in** at the service that the server names, with OAuth 2.1 and PKCE, for servers that act for a person. Core keeps the refresh token encrypted, renews the access token by itself, sends it to that one server, and drops both when the owner signs out, deletes the registration or deletes the account. See section 31 of `MCP.md`; services that want a registered client, Google among them, need the operator's file of [`docs/mcp-sign-in-clients.md`](docs/mcp-sign-in-clients.md), which holds a secret.
 
-OAuth, interactive authorization flows, certificate authentication, and other credential mechanisms should not be assumed to be supported unless explicitly documented by the release in use.
+The authentication model is deliberately separated from MCP server registration and tool execution, so none of the three needs provider-specific execution paths. Certificate authentication and other credential mechanisms are not supported.
 
 #### Failure Behaviour
 
@@ -289,7 +298,7 @@ Both services support optional comma-separated transition keys without requiring
 #### Emergency rotation (suspected compromise)
 
 1. Complete steps 1–6 above immediately to replace Core's keys and evict the compromised keys from runtime memory.
-2. **Rotate or revoke upstream external credentials** (provider API keys, MCP bearer tokens, coding network credentials). Re-encrypting database rows does **not** invalidate plaintext secrets that an attacker could have decrypted offline using a compromised key and database dump.
+2. **Rotate or revoke upstream external credentials** (provider API keys, MCP bearer tokens and sign-ins, coding network credentials). Re-encrypting database rows does **not** invalidate plaintext secrets that an attacker could have decrypted offline using a compromised key and database dump.
 
 ### Dependency Scanning
 
@@ -308,8 +317,8 @@ All repos run Bandit, Ruff, and mypy in CI. Known suppressions are documented in
 | The computer shell has no network | By design | Downloads in the shell wait for the allow-listed egress of `specs/016-coding-agent/` |
 | The sandbox service holds an admin key (`ADMIN_API_KEY`) | Addressable | It calls the API's internal sandbox routes with it; generated code and the computer shell never see it. A credential that reaches only those routes is follow-up T027 in `specs/013-execution-sandbox/tasks.md` |
 | `SANDBOX_RUNTIME=none` or `firejail` (behind `SANDBOX_UNSAFE_ALLOW_UNISOLATED_CODE`) does not separate tenants and leaves host files readable | By design | Development only; the default `gvisor` separates them, see `specs/013-execution-sandbox/` |
-| Rate limiting at nginx layer only | By design | No application-layer rate limiting — nginx is the enforcement point |
-| Authenticated MCP transport currently bearer-token based | Current scope | Authentication is isolated behind tenant-owned credential references so additional schemes can be added without provider-specific tool execution paths |
+| Requests per minute are limited at the nginx layer only | By design | nginx is the enforcement point. Core itself bounds work and not requests: for example the completions that one owner has in flight on the compatible routes (`OPENAI_COMPAT_MAX_IN_FLIGHT`, 8) |
+| An MCP server that wants a client certificate, or a sign-in without OAuth 2.1 and PKCE, cannot be used | Current scope | Bearer tokens, AWS roles and OAuth sign-ins are supported; each is isolated behind the registration's owner, so another scheme needs no provider-specific tool execution path |
 
 ---
 

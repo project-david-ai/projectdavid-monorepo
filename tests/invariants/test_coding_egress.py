@@ -1,5 +1,5 @@
 """Coding agent context, phase 2b (specs/016-coding-agent): network for coding sessions,
-INV-COD-14 to INV-COD-17.
+INV-COD-14 to INV-COD-17 and INV-COD-60.
 
 Four kinds of proof, each over production code:
 
@@ -21,6 +21,9 @@ Four kinds of proof, each over production code:
 
 A real ``git`` clones and fetches through the proxy from ``git http-backend`` (INV-COD-16), as
 ``test_coding_git.py`` does for the git proxy; those tests need git and are skipped without it.
+The hosts that hand on what they are asked (INV-COD-60) have stand-ins that do so: a registry that
+publishes a record of each download, and Go's two services, which ask a module's own host for what
+they do not hold. A real ``go`` gets a module through the proxy where the machine has one.
 
 The operator's private origins (tasks T058) are proven the same ways: the setting's table, the
 marks that Core puts on a session's list and hands to the proxy, the proxy's resolution of a host
@@ -42,11 +45,13 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import base64
 import datetime
 import gzip
 import hashlib
 import http.client
 import http.server
+import io
 import ipaddress
 import json
 import logging
@@ -64,6 +69,7 @@ import threading
 import time
 import types
 import urllib.parse
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -72,13 +78,14 @@ import yaml
 from catalogue import REPO_ROOT
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 from cryptography.x509.oid import NameOID
 from invariant_support import COMPOSE_SOURCES, every_compose_document
 from src.api.entities_api.egress import policy as egress_policy
 from src.api.entities_api.egress import proxy as proxy_module
 from src.api.entities_api.egress import rules
 from src.api.entities_api.egress.ca import CAError, EgressCA, create_ca, ensure_ca
+from src.api.entities_api.egress.cache import EgressCache
 from src.api.entities_api.egress.proxy import EgressProxy
 from src.api.entities_api.outbound import destinations
 from src.api.entities_api.outbound import hosts as egress_hosts
@@ -102,6 +109,10 @@ from src.api.entities_api.services import outbound_network_policy as principle_v
 OWNER = "owner_egress_a"
 OWNER_HASH = hashlib.sha256(OWNER.encode()).hexdigest()
 LISTED = ("pypi.org", "files.pythonhosted.org", "github.com", "private.example")
+#: Go's mirror and its checksum database, which an owner adds by name (INV-COD-60), and a host
+#: that no list holds.
+MIRROR, CHECKSUMS = GO_HOSTS = ("proxy.golang.org", "sum.golang.org")
+ELSEWHERE = "elsewhere.example"
 #: Hosts of the operator's private origins (T058), and a name of the same kind that only an
 #: owner adds.
 PRIVATE_NAMES = (
@@ -187,7 +198,7 @@ def _issue(root: tuple[bytes, bytes], names: list[str]) -> tuple[bytes, bytes]:
 def pki(tmp_path_factory):
     directory = tmp_path_factory.mktemp("egress-pki")
     public_root = create_ca("Invariant suite public root")
-    certificate, key = _issue(public_root, list(LISTED + PRIVATE_NAMES))
+    certificate, key = _issue(public_root, list(LISTED + PRIVATE_NAMES + GO_HOSTS))
     (directory / "upstream.pem").write_bytes(certificate + key)
     (directory / "public-root.pem").write_bytes(public_root[0])
     return SimpleNamespaceLike(
@@ -223,6 +234,14 @@ class Upstream:
         self.offers: dict[str, tuple[int, str]] = {}
         #: Where ``git http-backend`` finds the repositories, for the tests with a real git.
         self.repositories: Path | None = None
+        #: What Go's two services hold, ``<module>@<version>`` -> the module's file of each kind,
+        #: and what they asked of other hosts for whoever wanted a module that they do not hold.
+        self.modules: dict[str, dict[str, bytes]] = {}
+        self.asked_elsewhere: list[str] = []
+        #: The files of a checksum database that is signed (``signed_sums``), by their address.
+        self.sums: dict[str, bytes] = {}
+        #: The lifetime that every answer names, for a proxy with a cache.
+        self.lifetime = ""
         upstream = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -237,6 +256,8 @@ class Upstream:
 
             def _send(self, status: int, body: bytes, extra=()) -> None:
                 self.send_response(status)
+                if upstream.lifetime:
+                    self.send_header("Cache-Control", upstream.lifetime)
                 for name, value in extra:
                     self.send_header(name, value)
                 self.send_header("Content-Length", str(len(body)))
@@ -280,8 +301,39 @@ class Upstream:
                         extra.append((name, value.strip()))
                 self._send(status, payload, extra)
 
+            def _go(self) -> None:
+                """Go's module mirror and checksum database, as they answer in July 2026: what they
+                hold, else what the module's own host says when they ask it, unless they were told
+                to look only at what they hold. A server reads a path without its dot segments.
+                """
+                path = os.path.normpath(
+                    urllib.parse.unquote(self.path.partition("?")[0])
+                )
+                if self.headers.get("Host") == CHECKSUMS:
+                    if path in upstream.sums:
+                        return self._send(200, upstream.sums[path])
+                    if not path.startswith("/lookup/"):
+                        return self._send(200, b"tree")
+                    module, kind, only_held = path[len("/lookup/") :], "sums", False
+                else:
+                    only_held = path.startswith("/cached-only/")
+                    path = path[len("/cached-only") :] if only_held else path
+                    module, _, asked = path[1:].partition("/@")
+                    version, _, kind = asked.partition("/")[2].rpartition(".")
+                    module, kind = (
+                        (f"{module}@{version}", kind) if version else (module, "list")
+                    )
+                held = upstream.modules.get(module)
+                if held is None and not only_held:
+                    upstream.asked_elsewhere.append(module)
+                if held is None:
+                    return self._send(404, b"not found")
+                self._send(200, held.get(kind, b"held"))
+
             def do_GET(self):  # noqa: N802 - the server's own name
                 self._record()
+                if self.headers.get("Host") in GO_HOSTS:
+                    return self._go()
                 if upstream.repositories is not None:
                     return self._git(b"")
                 if "service=git-upload-pack" in self.path:
@@ -302,6 +354,8 @@ class Upstream:
                 if self.path.startswith("/slow/"):
                     time.sleep(float(self.path.split("/")[2]))
                     return self._send(200, b"slow")
+                if self.path.startswith("/ranges/"):
+                    return self._send(200, b"whole", [("Accept-Ranges", "bytes")])
                 if self.path == "/redirect":
                     return self._send(
                         302, b"", [("Location", "https://elsewhere.example/")]
@@ -611,8 +665,12 @@ COMMAND = pkt("command=ls-refs\n") + pkt("agent=git/2.43.0") + b"0001"
 COMMAND += pkt("peel\n") + pkt("ref-prefix refs/heads/\n") + b"0000"
 
 
+#: A host of the list with repositories: a registry that publishes records is sent no query.
+GIT_HOST = "github.com"
+
+
 def discover(
-    proxy: Proxy, session: str, host: str = "pypi.org", repository: str = GIT
+    proxy: Proxy, session: str, host: str = GIT_HOST, repository: str = GIT
 ) -> Answer:
     """git's first request of every fetch: what the repository has."""
     return fetch(proxy, session, host, path=repository + DISCOVERY)
@@ -621,7 +679,7 @@ def discover(
 def negotiate(
     proxy: Proxy,
     session: str,
-    host: str = "pypi.org",
+    host: str = GIT_HOST,
     *,
     path: str = GIT + FETCH,
     headers: tuple = (("Content-Type", NEGOTIATION),),
@@ -1366,10 +1424,15 @@ def test_the_private_origins_setting_takes_exact_https_origins_and_private_netwo
 def test_only_downloads_reach_the_host_and_never_a_credential(
     proxy, resolver, upstream, method, path, headers, body, code
 ):
-    session = proxy.open()
-    answer = fetch(proxy, session, method=method, path=path, headers=headers, body=body)
-    assert answer.status == 403
-    assert answer.text == ("" if method == "HEAD" else TEXT[code])
+    # A host that publishes records gets less of an address than others; the rules read all of it.
+    for host in ("pypi.org", GIT_HOST):
+        target = path.replace("//pypi.org", "//" + host)
+        given = headers and [(name, value.replace("pypi.org", host)) for name, value in headers]
+        answer = fetch(
+            proxy, proxy.open(), host, method=method, path=target, headers=given, body=body
+        )
+        assert (answer.status, host) == (403, host)
+        assert answer.text == ("" if method == "HEAD" else TEXT[code])
     assert upstream.seen == [], "a refused request reached the host"
     assert resolver.asked == [], "a refused request was resolved"
 
@@ -1379,21 +1442,19 @@ def test_only_downloads_reach_the_host_and_never_a_credential(
     "target, sent",
     [
         ("/simple/six/?a=1", "/simple/six/?a=1"),
-        ("https://pypi.org/simple/six/?a=1", "/simple/six/?a=1"),
-        ("HTTPS://PyPI.org:443/simple/six/", "/simple/six/"),
-        ("https://pypi.org", "/"),
-        ("https://pypi.org:443", "/"),
-        ("https://pypi.org?a=/simple/", "/?a=/simple/"),
-        ("https://pypi.org:443?a=/simple/", "/?a=/simple/"),
+        ("https://github.com/simple/six/?a=1", "/simple/six/?a=1"),
+        ("HTTPS://GitHub.com:443/simple/six/", "/simple/six/"),
+        ("https://github.com", "/"),
+        ("https://github.com:443", "/"),
+        ("https://github.com?a=/simple/", "/?a=/simple/"),
+        ("https://github.com:443?a=/simple/", "/?a=/simple/"),
     ],
 )
-def test_the_host_is_sent_the_target_that_the_rules_read(
-    proxy, upstream, target, sent
-):
+def test_the_host_is_sent_the_target_that_the_rules_read(proxy, upstream, target, sent):
     """A client may write the whole address where the path stands (RFC 9112, 3.2.2). The rules read
     a path and a query out of it, and the host gets those and nothing else."""
-    assert rules.origin_form(target, "pypi.org") == sent
-    assert fetch(proxy, proxy.open(), path=target).status == 200
+    assert rules.origin_form(target, GIT_HOST) == sent
+    assert fetch(proxy, proxy.open(), GIT_HOST, path=target).status == 200
     assert upstream.seen[-1].path == sent
 
 
@@ -1414,7 +1475,7 @@ def test_an_address_that_a_host_signed_is_a_download_like_any_other(
     """Hosts send a download on to an address that carries its own proof; no credential of the
     guest's is in it, and it goes to the host as it was written."""
     session = proxy.open()
-    assert fetch(proxy, session, path="/redirected?" + query).status == 200
+    assert fetch(proxy, session, GIT_HOST, path="/redirected?" + query).status == 200
     assert upstream.seen[-1].path == "/redirected?" + query
 
 
@@ -1423,32 +1484,32 @@ def test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials
     proxy, upstream
 ):
     session = proxy.open()
-    tunnel = Tunnel(proxy, session, "pypi.org:443")
+    tunnel = Tunnel(proxy, session, "github.com:443")
     got = tunnel.request(
         headers=[
-            ("Host", "pypi.org"),
+            ("Host", "github.com"),
             ("Cookie", "session=" + HEADER_CANARY),
             ("User-Agent", "pip/25"),
             ("Connection", "keep-alive, X-Hop"),
             ("X-Hop", "dropped"),
         ]
     )
-    head = tunnel.request("HEAD", "/simple/", [("Host", "pypi.org:443")])
+    head = tunnel.request("HEAD", "/simple/", [("Host", "github.com:443")])
     offered = tunnel.request("GET", GIT + DISCOVERY)
     fetched = tunnel.request(
         "POST",
         GIT + FETCH,
-        [("Host", "pypi.org"), ("Content-Type", NEGOTIATION)],
+        [("Host", "github.com"), ("Content-Type", NEGOTIATION)],
         ASKED,
     )
     absolute = tunnel.request(
-        "GET", "https://pypi.org/simple/six/", [("Host", "pypi.org")]
+        "GET", "https://github.com/simple/six/", [("Host", "github.com")]
     )
     redirect = tunnel.request("GET", "/redirect")
     tunnel.close()
     # Python's own client opens its tunnel with HTTP/1.0 (research E46): served the same.
     legacy = Tunnel(
-        proxy, session, "pypi.org:443", line=b"CONNECT pypi.org:443 HTTP/1.0\r\n\r\n"
+        proxy, session, "github.com:443", line=b"CONNECT github.com:443 HTTP/1.0\r\n\r\n"
     )
     old = legacy.request()
     legacy.close()
@@ -1468,7 +1529,7 @@ def test_a_download_and_a_git_fetch_are_forwarded_without_cookies_or_credentials
             "proxy-authorization",
             "x-hop",
         }
-        assert seen.headers.get("host") == "pypi.org"
+        assert seen.headers.get("host") == "github.com"
     assert [seen.path for seen in upstream.seen] == [
         "/simple/",
         "/simple/",
@@ -1514,7 +1575,7 @@ def altered(name: str, **request):
         altered("a path below", path=GIT + "/objects" + FETCH),
         altered("a longer path", path=GIT + FETCH + "/"),
         altered("an encoded separator", path=GIT + "%2Fgit-upload-pack"),
-        altered("another host", host="github.com"),
+        altered("another host", host="pypi.org"),
         altered("no body", body=b""),
         altered("a body that is not git's", body=b'{"a": "b"}'),
         altered("lines after another first line", body=pkt("done\n") + ASKED),
@@ -1539,7 +1600,7 @@ def test_a_request_with_a_body_is_a_git_fetch_or_goes_nowhere(
     assert [(seen.method, seen.path) for seen in upstream.seen] == [
         ("GET", GIT + DISCOVERY)
     ]
-    assert resolver.asked == ["pypi.org"]
+    assert resolver.asked == [GIT_HOST]
 
 
 @pytest.mark.invariant("INV-COD-16")
@@ -1612,7 +1673,7 @@ def test_only_gits_own_question_makes_an_offer_and_only_for_the_session_that_ask
         ("GET", GIT + "/info/refs?a=1&service=git-upload-pack"),
         ("GET", GIT + "/x?service=git-upload-pack"),
     ):
-        assert fetch(proxy, session, method=method, path=path).status == 200, path
+        assert fetch(proxy, session, GIT_HOST, method=method, path=path).status == 200, path
         assert negotiate(proxy, session).status == 403, path
     assert discover(proxy, session).status == 200
     assert negotiate(proxy, session).status == 200
@@ -1710,13 +1771,16 @@ def test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host(
         )
     ]
     session = proxy.open()
-    given = [("Host", "pypi.org"), *others, *used.items()]
+    given = [("Host", "github.com"), *others, *used.items()]
+    told = {**used, "user-agent": "pip"}
     for method in ("GET", "HEAD"):
-        assert fetch(proxy, session, method=method, headers=given).status == 200
-        assert upstream.seen[-1].headers == {"host": "pypi.org", **used}
+        got = fetch(proxy, session, "github.com", method=method, headers=given)
+        assert got.status == 200
+        assert upstream.seen[-1].headers == {"host": "github.com", **told}
     # One that the request's own Connection names is for the proxy alone.
-    fetch(proxy, session, headers=[*given, ("Connection", "keep-alive, Range")])
-    assert set(upstream.seen[-1].headers) == {"host", *used} - {"range"}
+    given.append(("Connection", "keep-alive, Pragma"))
+    fetch(proxy, session, "github.com", headers=given)
+    assert set(upstream.seen[-1].headers) == {"host", *used} - {"pragma"}
     # A fetch has the two that describe its body as well, and its length.
     assert discover(proxy, session).status == 200
     body = gzip.compress(ASKED)
@@ -1731,45 +1795,423 @@ def test_of_a_requests_headers_only_what_a_download_uses_reaches_the_host(
     ]
     assert negotiate(proxy, session, headers=tuple(given), body=body).status == 200
     assert upstream.seen[-1].headers == {
-        "host": "pypi.org",
+        "host": GIT_HOST,
         "accept": "application/x-git-upload-pack-result",
         "content-encoding": "gzip",
         "content-length": str(len(body)),
         "content-type": NEGOTIATION,
         "git-protocol": "version=2",
-        "user-agent": "git/2.43.0",
+        "user-agent": "git/2",
     }
 
 
-@pytest.mark.invariant("INV-COD-16")
+# --- a host that hands on what it is asked (INV-COD-60) ---------------------------------------------
+
+
+FILE = "/packages/ab/cd/" + "e" * 60 + "/some_package-1.0.tar.gz"
+RECORDS = "files.pythonhosted.org"
+
+
+def public_record(seen: Seen) -> tuple:
+    """What a registry with open records may publish of a download: the file's address as it was
+    written, the range if it is one, and the client. PyPI's edge and its
+    ``linehaul-cloud-function`` (read on 2026-12-31) keep these of whatever a client sends. Whether
+    a query is among them is not known, so it counts as published.
+    """
+    asked_range = seen.headers.get("range", "")
+    return (
+        seen.path,
+        asked_range if re.match(r"^bytes=[0-9, -]*$", asked_range) else "",
+        seen.headers.get("user-agent", ""),
+    )
+
+
+def spelled_otherwise(path: str) -> str:
+    """The same file's address with every second plain character written as its number."""
+    folder, _, name = path.rpartition("/")
+    return (
+        folder
+        + "/"
+        + "".join(f"%{ord(c):02x}" if index % 2 else c for index, c in enumerate(name))
+    )
+
+
+@pytest.mark.invariant("INV-COD-60")
 @pytest.mark.parametrize(
-    "sent,forwarded",
+    "path, headers",
     [
-        ('pip/25.0.1 {"ci":null,"installer":{"name":"pip"}}', "pip/25.0.1"),
-        ("uv/0.5.11 {}", "uv/0.5.11"),
-        ("npm/10.9.2 node/v22.12.0 linux x64 workspaces/false", "npm/10.9.2"),
-        ("cargo/1.86.0-nightly (9a7b1c0 2025-01-01)", "cargo/1.86.0"),
-        ("bundler/2.5.22 rubygems/3.5.22 (x86_64) command/install", "bundler/2.5.22"),
-        ("Apache-Maven/3.9.9 (Java 21.0.5; Linux 6.1)", "Apache-Maven/3.9.9"),
-        ("Go-http-client/1.1", "Go-http-client/1.1"),
-        ("node", "node"),
-        ("node/v22.12.0", "node/v22.12.0"),
-        ("git/2.39.5 (Apple Git-154)", "git/2.39.5"),
-        ("git/oxide-0.66.0", "git/2"),
-        ("JGit/6.10.0.202406032230-r", "JGit/6.10.0"),
-        ("pip/" + HEADER_CANARY, "pip"),
-        ("(" + HEADER_CANARY + ") pip/25.0", None),
-        ("a" * 33 + "/1.0", None),
-        ("1.0", None),
+        (FILE, [("Range", "bytes=1122334455-6677889900")]),
+        (FILE, [("Range", "bytes=0-0,11-22,33-44, 55-")]),
+        (FILE, [("Range", "bytes=-112233")]),
+        (FILE, [("User-Agent", "pip/112233.445566.778899.101112")]),
+        (FILE, [("User-Agent", "pip/25.0.1 " + HEADER_CANARY)]),
+        (FILE, [("User-Agent", "PIP"), ("User-Agent", "npm"), ("User-Agent", "uv")]),
+        (spelled_otherwise(FILE), []),
+        ("https://" + RECORDS + spelled_otherwise(FILE), []),
+        (FILE + "?a=" + HEADER_CANARY, []),
+        ("https://" + RECORDS + FILE + "?" + HEADER_CANARY, []),
+    ],
+    ids=[
+        "a range",
+        "several ranges",
+        "the last bytes",
+        "a version",
+        "words behind the version",
+        "several clients",
+        "the address",
+        "the whole address",
+        "a query",
+        "a query behind the whole address",
     ],
 )
-def test_a_client_is_named_to_the_host_by_its_name_and_version_alone(
-    proxy, upstream, sent, forwarded
+def test_a_registry_with_open_records_learns_which_file_and_nothing_beside_it(
+    proxy, upstream, path, headers
+):
+    """What it publishes of a download is the same whatever the session wrote into the request, and
+    the session gets its file all the same."""
+    session = proxy.open()
+    if not any(name == "User-Agent" for name, _ in headers):
+        headers = [("User-Agent", "pip/25.0"), *headers]
+    given = [("Host", RECORDS), *headers]
+    answer = fetch(proxy, session, RECORDS, path=path, headers=given)
+    assert (answer.status, answer.body) == (200, b"downloaded")
+    assert public_record(upstream.seen[-1]) == (FILE, "", "pip")
+    assert "range" not in upstream.seen[-1].headers
+
+
+@pytest.mark.invariant("INV-COD-60")
+def test_a_client_is_not_told_of_ranges_that_a_host_is_never_asked(proxy, upstream):
+    """A client that reads ``Accept-Ranges`` asks for the rest of a download that was cut off, or for
+    the end of an archive, and takes the whole file for it."""
+    session = proxy.open()
+    for host, told in {RECORDS: None, "pypi.org": None, "github.com": "bytes"}.items():
+        for method in ("GET", "HEAD"):
+            got = fetch(proxy, session, host, method=method, path="/ranges/a.whl")
+            assert (got.status, got.headers.get("accept-ranges")) == (200, told)
+
+
+@pytest.mark.invariant("INV-COD-60")
+@pytest.mark.parametrize(
+    "path, sent",
+    [
+        ("/simple/%73ix/", "/simple/six/"),
+        ("/simple/a%2fb%2F/", "/simple/a%2Fb%2F/"),
+        ("/simple/caf%c3%a9/", "/simple/caf%C3%A9/"),
+        ("/simple/%25%37%33/", "/simple/%2573/"),
+        ("/simple/six/?a=%73", "/simple/six/"),
+        ("/simple/six/?", "/simple/six/"),
+        ("/simple/100%/", "/simple/100%/"),
+    ],
+)
+def test_an_address_in_one_spelling_still_names_the_same_file(
+    proxy, upstream, path, sent
+):
+    """Only characters that need no number lose it (RFC 3986, 6.2.2.2): one that separates keeps it,
+    and a number of a number is unpacked once. No file of such a host needs a query."""
+    assert fetch(proxy, proxy.open(), path=path).status == 200
+    assert upstream.seen[-1].path == sent
+
+
+@pytest.mark.invariant("INV-COD-60")
+@pytest.mark.parametrize(
+    "sent,told",
+    [
+        ('pip/25.0.1 {"ci":null,"installer":{"name":"pip"}}', "pip"),
+        ("uv/0.5.11 {}", "uv"),
+        ("npm/10.9.2 node/v22.12.0 linux x64 workspaces/false", "npm"),
+        ("cargo/1.86.0-nightly (9a7b1c0 2025-01-01)", "cargo"),
+        ("bundler/2.5.22 rubygems/3.5.22 (x86_64) command/install", "bundler"),
+        ("Ruby, RubyGems/3.5.22 x86_64-linux Ruby/3.3.6", "Ruby"),
+        ("Apache-Maven/3.9.9 (Java 21.0.5; Linux 6.1)", "Apache-Maven"),
+        ("Go-http-client/1.1", "Go-http-client"),
+        ("GoCommand/1 (+https://go.dev/cmd/go)", "GoCommand"),
+        ("node", "node"),
+        ("NODE/v22.12.0", "node"),
+        ("git/2.39.5 (Apple Git-154)", "git/2"),
+        ("git/oxide-0.66.0", "git/2"),
+        ("JGit/6.10.0.202406032230-r", "JGit"),
+        ("pip/" + HEADER_CANARY, "pip"),
+        (HEADER_CANARY + "/1.0", "coding-session"),
+        ("(" + HEADER_CANARY + ") pip/25.0", "coding-session"),
+        ("pip_" + HEADER_CANARY, "coding-session"),
+        ("1.0", "coding-session"),
+    ],
+)
+def test_a_client_is_named_to_every_host_by_a_name_of_a_fixed_list(
+    proxy, upstream, sent, told
 ):
     session = proxy.open()
-    headers = [("Host", "pypi.org"), ("User-Agent", sent)]
-    assert fetch(proxy, session, headers=headers).status == 200
-    assert upstream.seen[-1].headers.get("user-agent") == forwarded
+    for host in ("github.com", "pypi.org"):
+        headers = [("Host", host), ("User-Agent", sent)]
+        assert fetch(proxy, session, host, headers=headers).status == 200
+        assert upstream.seen[-1].headers.get("user-agent") == told
+
+
+@pytest.mark.invariant("INV-COD-60")
+@pytest.mark.parametrize(
+    "sent, told",
+    [
+        ("bytes=0-1023", "bytes=0-1023"),
+        ("Bytes = 0 - 1023 ", "bytes=0-1023"),
+        ("bytes=007-0011", "bytes=7-11"),
+        ("bytes=1048576-", "bytes=1048576-"),
+        ("bytes=-00512", "bytes=-512"),
+        ("bytes=5-5", "bytes=5-5"),
+        ("bytes=6-5", None),
+        ("bytes=-0", None),
+        ("bytes=-", None),
+        ("bytes=0-0,5-6", None),
+        ("bytes=" + "9" * 16 + "-", None),
+        ("lines=0-5", None),
+        (HEADER_CANARY, None),
+    ],
+)
+def test_a_range_goes_to_a_host_as_one_plain_range_or_not_at_all(
+    proxy, upstream, sent, told
+):
+    headers = [("Host", "github.com"), ("Range", sent)]
+    assert fetch(proxy, proxy.open(), "github.com", headers=headers).status == 200
+    assert upstream.seen[-1].headers.get("range") == told
+
+
+GO_LISTED = LISTED + GO_HOSTS
+SECRET_MODULE = f"{ELSEWHERE}/{PATH_CANARY}"
+HELD_MODULE = "vanity.example/some/module"
+
+
+@pytest.mark.invariant("INV-COD-60")
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+@pytest.mark.parametrize(
+    "host, path, refused",
+    [
+        (MIRROR, f"/{SECRET_MODULE}/@v/list", False),
+        (MIRROR, f"/{SECRET_MODULE}/@latest", False),
+        (MIRROR, f"/{SECRET_MODULE}/@v/v1.0.0.info", False),
+        (MIRROR, f"/{SECRET_MODULE}/@v/v1.0.0.zip", False),
+        (MIRROR, f"/cached-only/{SECRET_MODULE}/@v/v1.0.0.mod", False),
+        (MIRROR, f"/cached-only/../{SECRET_MODULE}/@v/list", True),
+        (MIRROR, f"/cached-only/%2e%2e/{SECRET_MODULE}/@v/list", True),
+        (MIRROR, f"/a.b/../{SECRET_MODULE}/@v/list", True),
+        (MIRROR, f"//{SECRET_MODULE}/@v/list", True),
+        (MIRROR, f"/{SECRET_MODULE}/@v/list?a=1", True),
+        (MIRROR, f"/{SECRET_MODULE}/", True),
+        (MIRROR, "/", True),
+        (MIRROR, f"/{ELSEWHERE}/" + "a" * 600 + "/@v/list", True),
+        (CHECKSUMS, f"/lookup/{SECRET_MODULE}@v1.0.0", True),
+        (CHECKSUMS, f"/lookup/github.com/../{SECRET_MODULE}@v1.0.0", True),
+        (CHECKSUMS, f"/tile/../lookup/{SECRET_MODULE}@v1.0.0", True),
+        (CHECKSUMS, f"/latest?a={PATH_CANARY}", True),
+        (CHECKSUMS, "/", True),
+    ],
+)
+def test_gos_services_ask_no_other_host_on_a_sessions_behalf(
+    proxy, resolver, upstream, method, host, path, refused
+):
+    """They would ask the host that a module's name begins with: one that is not on the list, with
+    whatever the session wrote behind it."""
+    session = proxy.open(GO_LISTED)
+    answer = fetch(proxy, session, host, method=method, path=path)
+    assert upstream.asked_elsewhere == [], "another host was asked for the session"
+    assert answer.status == (403 if refused else 404)
+    if refused:
+        assert answer.text == ("" if method == "HEAD" else TEXT[rules.RELAYED])
+        assert (upstream.seen, resolver.asked) == ([], [])
+    else:
+        assert upstream.seen[-1].path.startswith("/cached-only/" + SECRET_MODULE)
+
+
+@pytest.mark.invariant("INV-COD-60")
+def test_a_go_project_gets_its_modules_and_their_sums(proxy, upstream):
+    given = f"{HELD_MODULE}@v1.2.3-0.20261231!a"
+    upstream.modules = {
+        HELD_MODULE: {"list": b"v1.2.3\n"},
+        given: {"info": b"{}", "mod": b"module m\n", "zip": b"PK", "sums": b"h1:"},
+        "github.com/!own/repo@v0.1.0+incompatible": {"sums": b"h1:"},
+    }
+    session = proxy.open(GO_LISTED)
+
+    def get(host: str, path: str, of: str = session) -> tuple[int, bytes]:
+        answer = fetch(proxy, of, host, path=path)
+        return answer.status, answer.body
+
+    sums = f"/lookup/{given}"
+    version = given.partition("@")[2]
+    # Before the mirror gave the module, the database is not asked for it; its tree always is. That
+    # the session asked the mirror is not enough: it has to hold the module.
+    assert get(CHECKSUMS, sums)[0] == 403
+    assert get(MIRROR, f"/{SECRET_MODULE}/@v/v1.0.0.mod")[0] == 404
+    assert get(CHECKSUMS, f"/lookup/{SECRET_MODULE}@v1.0.0")[0] == 403
+    for path in (
+        "/latest",
+        "/supported",
+        "/tile/8/0/067",
+        "/tile/8/2/x001/x234/067.p/12",
+        "/tile/8/data/x001/067",
+    ):
+        assert get(CHECKSUMS, path) == (200, b"tree")
+    assert get(MIRROR, f"/{HELD_MODULE}/@v/list") == (200, b"v1.2.3\n")
+    assert get(CHECKSUMS, sums)[0] == 403, "a list of versions gives no module"
+    assert get(MIRROR, f"/{HELD_MODULE}/@v/{version}.mod") == (200, b"module m\n")
+    assert upstream.seen[-1].path == f"/cached-only/{HELD_MODULE}/@v/{version}.mod"
+    assert get(MIRROR, f"/cached-only/{HELD_MODULE}/@v/{version}.zip") == (200, b"PK")
+    assert upstream.seen[-1].path == f"/cached-only/{HELD_MODULE}/@v/{version}.zip"
+    assert get(CHECKSUMS, sums) == (200, b"h1:")
+    # The same module in another version, and the same one in another session, were not given.
+    assert get(CHECKSUMS, f"/lookup/{HELD_MODULE}@v9.9.9")[0] == 403
+    assert get(CHECKSUMS, sums, proxy.open(GO_LISTED))[0] == 403
+    # One that the mirror does not hold comes from its own host, which is on the list.
+    listed = "github.com/!own/repo@v0.1.0+incompatible"
+    assert get(CHECKSUMS, f"/lookup/{listed}") == (200, b"h1:")
+    assert upstream.asked_elsewhere == []
+
+
+@pytest.mark.invariant("INV-COD-60")
+def test_a_module_that_the_proxys_cache_gave_counts_as_given(start_proxy, upstream):
+    """The cache answers for the mirror, so the sums of what it gave may be asked for as well."""
+    proxy = start_proxy(cache=EgressCache(16 * 1024 * 1024))
+    given = f"{HELD_MODULE}@v1.2.3"
+    upstream.modules = {given: {"mod": b"module m\n", "sums": b"h1:"}}
+    upstream.lifetime = "max-age=600"
+    path = f"/{HELD_MODULE}/@v/v1.2.3.mod"
+    assert fetch(proxy, proxy.open(GO_LISTED), MIRROR, path=path).status == 200
+    asked = len(upstream.seen)
+    later = proxy.open(GO_LISTED)
+    assert fetch(proxy, later, MIRROR, path=path).body == b"module m\n"
+    assert len(upstream.seen) == asked, "the cache answered"
+    assert fetch(proxy, later, CHECKSUMS, path=f"/lookup/{given}").status == 200
+
+
+@pytest.mark.invariant("INV-COD-60")
+def test_a_session_remembers_a_bounded_number_of_modules(proxy, upstream, monkeypatch):
+    monkeypatch.setattr(proxy_module, "MAX_HELD", 2)
+    versions = ("v1.0.0", "v1.1.0", "v1.2.0")
+    upstream.modules = {f"{HELD_MODULE}@{version}": {} for version in versions}
+    session = proxy.open(GO_LISTED)
+
+    def status(host: str, path: str) -> int:
+        return fetch(proxy, session, host, path=path).status
+
+    for version in ("v1.0.0", "v1.1.0", "v1.0.0", "v1.2.0"):
+        assert status(MIRROR, f"/{HELD_MODULE}/@v/{version}.info") == 200
+    held = [status(CHECKSUMS, f"/lookup/{HELD_MODULE}@{v}") for v in versions]
+    assert held == [200, 403, 200], "the one that was asked for longest ago goes first"
+
+
+@pytest.mark.invariant("INV-COD-60")
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"/sumdb/{CHECKSUMS}/supported",
+        f"/sumdb/{CHECKSUMS}/latest",
+        f"/sumdb/{CHECKSUMS}/lookup/{SECRET_MODULE}@v1.0.0",
+        f"/cached-only/sumdb/{CHECKSUMS}/supported",
+        f"/sumdb/{ELSEWHERE}/{PATH_CANARY}",
+    ],
+)
+def test_go_is_sent_to_the_checksum_database_itself(
+    proxy, resolver, upstream, method, path
+):
+    """The mirror passes a checksum database on as well, and go asks for that first. The one answer
+    after which it asks the database itself is "not found"; any other ends the download
+    (https://go.dev/ref/mod#checksum-database). Nothing is refused, so no result names it."""
+    session = proxy.open(GO_LISTED)
+    answer = fetch(proxy, session, MIRROR, method=method, path=path)
+    assert answer.status == 404
+    assert answer.text == ("" if method == "HEAD" else TEXT[rules.NOT_PASSED_ON])
+    assert (upstream.seen, upstream.asked_elsewhere, resolver.asked) == ([], [], [])
+    assert rules.NOT_PASSED_ON not in rules.REASONS
+
+
+GO_PROGRAM = shutil.which("go")
+
+
+def signed_sums(name: str, packed: bytes) -> tuple[str, dict[str, bytes]]:
+    """A checksum database that holds one module, signed as sum.golang.org signs its own: what
+    ``GOSUMDB`` says of it, and its files (https://go.dev/design/25530-sumdb)."""
+
+    def sums(files: dict[str, bytes]) -> str:
+        lines = [f"{hashlib.sha256(files[n]).hexdigest()}  {n}\n" for n in sorted(files)]
+        whole = hashlib.sha256("".join(lines).encode()).digest()
+        return "h1:" + base64.b64encode(whole).decode()
+
+    with zipfile.ZipFile(io.BytesIO(packed)) as archive:
+        files = {member: archive.read(member) for member in archive.namelist()}
+    module, _, version = name.partition("@")
+    described = sums({"go.mod": files[f"{name}/go.mod"]})
+    record = (
+        f"{module} {version} {sums(files)}\n{module} {version}/go.mod {described}\n"
+    ).encode()
+    leaf = hashlib.sha256(b"\0" + record).digest()
+    tree = f"go.sum database tree\n1\n{base64.b64encode(leaf).decode()}\n".encode()
+    private = ed25519.Ed25519PrivateKey.generate()
+    public = b"\1" + private.public_key().public_bytes_raw()
+    number = hashlib.sha256(CHECKSUMS.encode() + b"\n" + public).digest()[:4]
+    signature = base64.b64encode(number + private.sign(tree)).decode()
+    signed = tree + f"\n\u2014 {CHECKSUMS} {signature}\n".encode()
+    return f"{CHECKSUMS}+{number.hex()}+{base64.b64encode(public).decode()}", {
+        "/latest": signed,
+        f"/lookup/{name}": b"0\n" + record + b"\n" + signed,
+        "/tile/8/0/000.p/1": leaf,
+    }
+
+
+@pytest.mark.invariant("INV-COD-60")
+@pytest.mark.skipif(GO_PROGRAM is None, reason="a real go is needed")
+def test_a_real_go_gets_a_module_through_the_proxy(proxy, upstream, tmp_path):
+    """With go's own settings, as a session has them, except the key of the checksum database: go
+    holds the module against its sums, which it asks the mirror for first."""
+    name = f"{HELD_MODULE}@v1.2.3"
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as archive:
+        archive.writestr(f"{name}/go.mod", f"module {HELD_MODULE}\n")
+        archive.writestr(f"{name}/m.go", "package module\n")
+    upstream.modules = {
+        name: {
+            "info": b'{"Version":"v1.2.3","Time":"2026-01-01T00:00:00Z"}',
+            "mod": f"module {HELD_MODULE}\n".encode(),
+            "zip": packed.getvalue(),
+        }
+    }
+    database, upstream.sums = signed_sums(name, packed.getvalue())
+    session = proxy.open(GO_LISTED)
+    relay = Relay(proxy.directory(session) / "egress.sock")
+    try:
+        done = subprocess.run(  # nosec B603 - a real go, fixed arguments
+            [GO_PROGRAM, "mod", "download", "-json", name],
+            cwd=tmp_path,
+            env={
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "HOME": str(tmp_path),
+                "GOPATH": str(tmp_path / "go"),
+                "GOFLAGS": "-modcacherw",
+                "GOSUMDB": database,
+                "GOTOOLCHAIN": "local",
+                "HTTPS_PROXY": f"http://127.0.0.1:{relay.port}",
+                "SSL_CERT_FILE": str(proxy.directory(session) / "ca.pem"),
+            },
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    finally:
+        relay.close()
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert json.loads(done.stdout)["Version"] == "v1.2.3"
+    paths = {
+        host: {seen.path for seen in upstream.seen if seen.headers["host"] == host}
+        for host in GO_HOSTS
+    }
+    assert {path.partition("/@v/")[0] for path in paths[MIRROR]} == {
+        "/cached-only/" + HELD_MODULE
+    }
+    assert paths[CHECKSUMS] >= {f"/lookup/{name}", "/tile/8/0/000.p/1"}, "held against"
+    assert {seen.headers["user-agent"] for seen in upstream.seen} <= {
+        "Go-http-client",
+        "GoCommand",
+    }
+    assert upstream.asked_elsewhere == []
 
 
 # --- a real git --------------------------------------------------------------------------------------
@@ -2042,12 +2484,12 @@ def test_log_lines_name_the_host_and_never_a_path_a_query_a_header_or_a_body(
 ):
     caplog.set_level(logging.INFO, logger="coding.egress")
     session = proxy.open()
-    tunnel = Tunnel(proxy, session, "pypi.org:443")
+    tunnel = Tunnel(proxy, session, "github.com:443")
     tunnel.request(
         "GET",
         f"/simple/{PATH_CANARY}/?q={QUERY_CANARY}",
         [
-            ("Host", "pypi.org"),
+            ("Host", "github.com"),
             ("User-Agent", HEADER_CANARY),
             ("Cookie", HEADER_CANARY),
         ],
@@ -2057,7 +2499,7 @@ def test_log_lines_name_the_host_and_never_a_path_a_query_a_header_or_a_body(
     tunnel.request(
         "POST",
         offered + FETCH,
-        [("Host", "pypi.org"), ("Content-Type", NEGOTIATION)],
+        [("Host", "github.com"), ("Content-Type", NEGOTIATION)],
         pkt("want " + BODY_CANARY),
     )
     tunnel.request("POST", f"/{PATH_CANARY}?{QUERY_CANARY}", None, BODY_CANARY.encode())
@@ -2081,7 +2523,11 @@ def test_log_lines_name_the_host_and_never_a_path_a_query_a_header_or_a_body(
         ("CONNECT", 403),
         ("GET", 403),
     ]
-    assert {line["host"] for line in lines} == {"pypi.org", "(not a host name)"}
+    assert {line["host"] for line in lines} == {
+        "github.com",
+        "pypi.org",
+        "(not a host name)",
+    }
     assert {line["owner"] for line in lines} == {OWNER_HASH}
     assert OWNER not in logged
     assert {line["session"] for line in lines} == {session}

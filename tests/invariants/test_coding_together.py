@@ -662,7 +662,12 @@ def test_a_shell_that_is_lost_with_a_group_is_told_and_replaced(shells):
     threading.Timer(2, lambda: os.kill(lost, signal.SIGKILL)).start()
     quick, slow = _together(shell, "echo quick", "echo slow; sleep 9.73")
     assert quick["text"].startswith("quick\n[exit code: 0]")
-    assert slow["text"].startswith("slow\n[exit code: 137] [working directory: ")
+    # The command's own shell may still say that its program was killed, before it goes itself.
+    assert re.match(
+        r"slow\n(?:[^\n]+: line 1: +\d+ Killed [^\n]*\n)?"
+        r"\[exit code: 137\] \[working directory: ",
+        slow["text"],
+    )
     assert helper.TEXT_NEW_SHELL in slow["text"]
     assert _processes(b"9.73") == []
     # a call that answered before the loss could not say it: the next one does

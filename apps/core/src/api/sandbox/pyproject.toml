@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "entities_sandbox"
-version = "1.98.0"
+version = "1.99.0"
 description = "Core sandbox environment for AI and data analysis"
 readme = "README.md"
 authors = [
@@ -34,8 +34,9 @@ dependencies = [
   "openpyxl",
   "python-docx",
   "seaborn",
-  "projectdavid==1.37.1",
-  "projectdavid_common==0.19.0"
+  # Ours. A release candidate writes these versions (tools/release/propagate_internal.py).
+  "projectdavid>=1.134.1",
+  "projectdavid-common>=0.86.1"
 ]
 
 [project.optional-dependencies]

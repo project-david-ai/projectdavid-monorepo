@@ -428,10 +428,10 @@ def test_a_delegated_child_of_an_agent_run_gets_no_session_and_no_events(db, mak
     assert _types(db, parent.run.id) == ["agent_session_started"]
 
 
-#: A model of each provider whose workers run the engine's loop (DeepSeek's own route answers
-#: without one: no tools, no turns).
+#: A model of each provider: the workers of all of them run the engine's loop.
 WORKER_MODELS = {
     "bedrock/": "bedrock/qwen.qwen3-coder-next",
+    "deepseek-ai/": "deepseek-ai/deepseek-flash",
     "hyperbolic/": "hyperbolic/meta-llama/Llama-3.3-70B-Instruct",
     "ollama/": "ollama/qwen3:4b",
     "together-ai/": "together-ai/Qwen/Qwen3-Coder-Next-FP8",

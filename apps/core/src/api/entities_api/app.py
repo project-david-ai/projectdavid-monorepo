@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from src.api.entities_api.db.database import wait_for_databases
 from src.api.entities_api.observability.tracing import setup_tracing
+from src.api.entities_api.reference import describe, page
 from src.api.entities_api.routers import api_router
 from src.api.entities_api.routers.anthropic_compat_router import (
     router as anthropic_compat_router,
@@ -29,6 +30,7 @@ from src.api.entities_api.services.anthropic_messages_service import anthropic_e
 from src.api.entities_api.services.aws_account_access import AwsAccessRefused
 from src.api.entities_api.services.credential_service import CredentialService
 from src.api.entities_api.services.deletion_journal import DeletionJournalMiddleware
+from src.api.entities_api.services.mcp_sign_in import SignInRefused
 from src.api.entities_api.services.openai_compat_service import compat_enabled
 from src.api.entities_api.services.request_activity import RequestActivityMiddleware
 
@@ -65,6 +67,14 @@ async def _invalid_request(
     return JSONResponse(status_code=422, content={"detail": errors})
 
 
+async def _refused_sign_in(request: Request, refused: SignInRefused) -> JSONResponse:
+    """Why an owner is not signed in to their MCP server: a fixed text, and its code."""
+    return JSONResponse(
+        status_code=refused.status,
+        content={"detail": str(refused), "code": refused.code},
+    )
+
+
 async def _refused_aws_role(
     request: Request, refused: AwsAccessRefused
 ) -> JSONResponse:
@@ -82,8 +92,10 @@ def create_app(init_db: bool = True) -> FastAPI:
     app = FastAPI(
         title="Project David API",
         version="1.0.0",
-        docs_url="/mydocs",
-        redoc_url="/altredoc",
+        # The reference at describe.PAGE is Core's own; Swagger UI tries its calls.
+        docs_url=f"{describe.PAGE}/try",
+        swagger_ui_parameters={"showExtensions": False},
+        redoc_url=None,
         openapi_url="/openapi.json",
         # A JSON body sent without a Content-Type is read, as it always was. Core takes its key
         # from a header, never from a cookie, so no other site can send a request as a user.
@@ -116,6 +128,7 @@ def create_app(init_db: bool = True) -> FastAPI:
     security_headers.protect(app)
     app.add_exception_handler(RequestValidationError, _invalid_request)
     app.add_exception_handler(AwsAccessRefused, _refused_aws_role)
+    app.add_exception_handler(SignInRefused, _refused_sign_in)
 
     # Spec 017: with AGENT_EGRESS_UNSAFE_DIRECT, Core says at start that the connections that a
     # tenant or a model directs leave without the agent egress plane.
@@ -178,6 +191,8 @@ def create_app(init_db: bool = True) -> FastAPI:
         logger.info("Root endpoint accessed")
         return {"message": "Welcome to the API!"}
 
+    describe.install(app)
+    page.install(app)
     return app
 
 

@@ -25,12 +25,15 @@ class ApprovedReleaseTests(unittest.TestCase):
         self.write("tools/ci/packages.json", {"packages": {
             "core": {"path": "apps/core", "kind": "app"},
             "platform": {"path": "packages/platform", "kind": "library"},
+            "orm": {"path": "packages/orm", "kind": "library"},
         }})
+        self.write("tools/ci/core_components.json", {"components": {"api": {"siblings": ["orm"]}, "router": {}}})
         self.write("release-please-config.json", {"packages": {
             "apps/core": {"component": "core", "extra-files": [
                 {"type": "toml", "path": "sandbox/pyproject.toml", "jsonpath": "$.project.version"}
             ]},
             "packages/platform": {"component": "platform"},
+            "packages/orm": {"component": "orm"},
         }})
         self.versions("1.70.2", "1.49.2")
         self.base = self.commit()
@@ -44,10 +47,11 @@ class ApprovedReleaseTests(unittest.TestCase):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
 
-    def versions(self, core, platform):
-        self.write(".release-please-manifest.json", {"apps/core": core, "packages/platform": platform})
+    def versions(self, core, platform, orm="1.20.0"):
+        self.write(".release-please-manifest.json",
+                   {"apps/core": core, "packages/platform": platform, "packages/orm": orm})
         for path, version in [("apps/core", core), ("apps/core/sandbox", core),
-                              ("packages/platform", platform)]:
+                              ("packages/platform", platform), ("packages/orm", orm)]:
             self.write(f"{path}/pyproject.toml", f'[project]\nversion = "{version}"\n')
 
     def commit(self):
@@ -78,16 +82,31 @@ class ApprovedReleaseTests(unittest.TestCase):
         result = outputs(plan(self.root, self.base, self.commit()))
         self.assertEqual(result["core_tag"], "core-v1.71.0")
         self.assertEqual(result["core_version"], "1.71.0")
-        self.assertEqual(result["has_libraries"], "true")
-        self.assertEqual(json.loads(result["libraries"]), {"include": [
+        self.assertEqual(result["has_libraries"], "false")
+        self.assertEqual(result["has_platform"], "true")
+        self.assertEqual(json.loads(result["platform"]), {"include": [
             {"package": "platform", "version": "1.49.3", "tag": "platform-v1.49.3"}
         ]})
+
+    def test_what_the_images_contain_is_published_before_them(self):
+        self.versions("1.71.0", "1.49.3", "1.20.1")
+        result = outputs(plan(self.root, self.base, self.commit()))
+        self.assertEqual(json.loads(result["libraries"]), {"include": [
+            {"package": "orm", "version": "1.20.1", "tag": "orm-v1.20.1"}
+        ]})
+        self.assertEqual([row["package"] for row in json.loads(result["platform"])["include"]], ["platform"])
+
+    def test_a_library_of_the_images_is_not_released_without_core(self):
+        self.versions("1.70.2", "1.49.3", "1.20.1")
+        with self.assertRaisesRegex(ValueError, "Core's images contain orm: release Core as well"):
+            plan(self.root, self.base, self.commit())
 
     def test_empty_publishing_outputs(self):
         result = outputs(plan(self.root, self.base, self.commit()))
         self.assertEqual(result["any"], "false")
-        self.assertEqual(result["has_libraries"], "false")
-        self.assertEqual(json.loads(result["libraries"]), {"include": []})
+        for kind in ("libraries", "platform"):
+            self.assertEqual(result[f"has_{kind}"], "false")
+            self.assertEqual(json.loads(result[kind]), {"include": []})
         self.assertEqual(result["core_tag"], "")
 
     def test_annotated_tag_retry(self):

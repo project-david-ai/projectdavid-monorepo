@@ -62,7 +62,7 @@ if __name__ == "__main__":
     result = parse_function_calls(acc, "")
     assert len(result) == 1
     assert result[0]["name"] == "perform_web_search"
-    print(f"✓ Test 2 passed: plan stripped correctly")
+    print("✓ Test 2 passed: plan stripped correctly")
 
     # --- Test 3: String-encoded arguments normalised ---
     acc = '<fc>{"name": "code_interpreter", "arguments": "{\\"code\\": \\"print(1)\\"}"}</fc>'
@@ -70,7 +70,7 @@ if __name__ == "__main__":
     assert len(result) == 1
     assert isinstance(result[0]["arguments"], dict)
     assert result[0]["arguments"]["code"] == "print(1)"
-    print(f"✓ Test 3 passed: string arguments normalised")
+    print("✓ Test 3 passed: string arguments normalised")
 
     # --- Test 4: Batch — multiple tools in one turn ---
     acc = (
@@ -88,20 +88,20 @@ if __name__ == "__main__":
     result = parse_function_calls("", reply)
     assert len(result) == 1
     assert result[0]["name"] == "file_search"
-    print(f"✓ Test 5 passed: loose fallback")
+    print("✓ Test 5 passed: loose fallback")
 
     # --- Test 6: No tool calls — returns empty list ---
     result = parse_function_calls(
         "This is a normal text reply.", "This is a normal text reply."
     )
     assert result == []
-    print(f"✓ Test 6 passed: empty list on no tool calls")
+    print("✓ Test 6 passed: empty list on no tool calls")
 
     # --- Test 7: Smart quotes repaired ---
     acc = "<fc>{\u201cname\u201d: \u201cweb_search\u201d, \u201carguments\u201d: {\u201cquery\u201d: \u201ctest\u201d}}</fc>"
     result = parse_function_calls(acc, "")
     assert len(result) == 1
     assert result[0]["name"] == "web_search"
-    print(f"✓ Test 7 passed: smart quotes repaired")
+    print("✓ Test 7 passed: smart quotes repaired")
 
     print("\n✅ All tests passed.")

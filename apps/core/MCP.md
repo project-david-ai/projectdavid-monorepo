@@ -989,6 +989,15 @@ PUT     /mcp/servers/{server_id}/aws-role
 DELETE  /mcp/servers/{server_id}/aws-role
 
 
+The owner's sign-in, for a server that acts for a person (section 31)
+
+GET     /mcp/sign-in
+GET     /mcp/servers/{server_id}/sign-in
+POST    /mcp/servers/{server_id}/sign-in
+POST    /mcp/sign-in/complete
+DELETE  /mcp/servers/{server_id}/sign-in
+
+
 Discovery
 
 GET     /mcp/servers/{server_id}/tools
@@ -1162,6 +1171,17 @@ Owns:
 - assistant cache invalidation
 
 This is the center of the managed MCP control plane.
+
+---
+
+### `src/api/entities_api/services/mcp_sign_in.py`
+
+Owns:
+
+- the operator's clients at sign-in services (`MCP_SIGN_IN_CLIENTS_FILE`)
+- finding the sign-in service of a server, and the address that an owner's browser opens
+- exchanging what the browser brings back, renewing the token, ending the sign-in
+- the `Authorization` header of a connection whose owner signed in
 
 ---
 
@@ -1574,3 +1594,66 @@ A refusal answers with a `code` and a text: `off`, `not_aws`, `gone` (409), `not
 the trust policy lacks its condition, or lets more IDs in. `gone` means that the role was taken back in between, or
 that its stored name cannot be read any more: connect it again. A tool call without a role that AWS gives is not
 sent; the model reads why.
+
+# 31. Servers that act for a person: signing in
+
+Some MCP servers open an account of a person: Google's for Gmail, Drive and Calendar, and many others. They take no
+token that the person could copy. The person signs in, in a browser, at the service that the server names, and allows
+what agents may do there (OAuth 2.1, as the
+[Model Context Protocol](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) asks for it).
+
+Register such a server without a token, like any other. Then:
+
+```text
+owner's page                   Core                            the server, and the service that it names
+  |                              |                                   |
+  | POST .../sign-in             | finds the service --------------->|
+  |<-- authorization_url         |                                   |
+  |                              |                                   |
+  | opens it in a browser; the owner signs in and allows ----------->|
+  |<-- the browser comes back to redirect_uri with code, state, iss -|
+  |                              |                                   |
+  | POST /v1/mcp/sign-in/complete| changes the code into tokens ---->|
+  |<-- 200                       |                                   |
+```
+
+1. `POST /v1/mcp/servers/{server_id}/sign-in` with `{"redirect_uri": "https://app.example/back"}` answers
+   `authorization_url` and `expires_at`, ten minutes later. `redirect_uri` is a page of yours: HTTPS, or one that the
+   owner's own computer serves. `scopes` asks for less than the server names.
+2. The owner opens the address. Afterwards the browser comes to your page with `code`, `state` and, from most services,
+   `iss` in its address.
+3. `POST /v1/mcp/sign-in/complete` with those three. It answers `server_id`, `issuer`, and in `scopes` what the owner
+   allowed, which can be less than was asked for.
+
+From then on every request of the owner's agents to that server carries the sign-in's token, also in a Run that was
+going on. Core renews it a minute before its end, and at once where the server refuses it earlier. `GET .../sign-in` says whether the owner is signed in
+(`signed_in`), or was and has to do it again (`ended`). `DELETE .../sign-in` signs them out, also in a Run that is going
+on, and answers whether the service ended the sign-in too (`revoked`). Where it did not, the owner takes the access back
+in their account there. Deleting the registration or the account does the same.
+
+Where the client comes from, by which the service knows who asks:
+
+| | |
+|---|---|
+| the deployment's own | its operator made it at the service and listed the servers and rights that it is for ([guide](docs/mcp-sign-in-clients.md)); `GET /v1/mcp/sign-in` lists them |
+| registered by Core | where the service registers any client by itself (RFC 7591); nothing to do |
+| the owner's own | `client_id` and, if it has one, `client_secret` beside `redirect_uri` |
+
+What to know before signing in:
+
+- Agents do in that account whatever the allowed rights let them. Where a server has rights that only read, ask for those.
+- Whoever may use an Assistant that has the server's tools uses them in its owner's account.
+- What the tools answer goes to the model and stands in the thread like every other tool result.
+- Some servers ask the person before they act, in a form that the client shows (MCP's elicitation). A Run has nobody to
+  show it to, so such a call does nothing and the model reads that the person has to do it. Google's servers ask before a
+  mail is sent or a file is shared, and have an address of their own for clients like Core, which ends in `/mcp/v1self`.
+- A mail or a document can hold text that is written for a model. Keep tools that send or change something off an agent
+  that reads what strangers write, or have them approved.
+
+A refusal answers with a `code` and a text: `not_offered` (the server names no service), `unusable` (what the service
+says of itself is missing or contradicts itself, or it lacks PKCE), `no_client` (the service does not know this
+deployment: bring a client of your own), `has_access` (the registration has a token, or is AWS's), `needed` and `ended`
+(409); `scopes` and `redirect` (422: the deployment's client is not for these); `state` (the sign-in is not known, was
+used or is over) and `refused` (400); `unavailable` (503). Looking up the tools of a server that wants a sign-in
+answers `needed` or `ended`; a call of a tool is answered with the same text, and the model reads what its owner has to
+do.

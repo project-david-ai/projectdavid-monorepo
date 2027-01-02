@@ -2,7 +2,7 @@
 
 Project David engineering runbook · 2026-11-29
 
-**Status:** Explicit Harmony stop sequences demonstrated a substantial improvement on Together GPT-OSS 120B research tool turns. The shared-provider patch and Hyperbolic candidate are locally tested, not yet live-validated. Full research completion and no-tool synthesis require verification.
+**Status:** The shared patch is in the code and on for Together alone (section 4). Hyperbolic's worker sets none of its flags: that candidate was tested locally only and was not taken over. The record of the incident and the acceptance checklist below are of 2026-11-29. How a caller uses these models is in [docs/inference.md](docs/inference.md).
 
 ## 1. Protocol contract
 
@@ -69,7 +69,7 @@ One worker later entered a synthesis turn without declared tools. The earlier re
 
 Evidence: Project David core traces supplied 2026-11-29, particularly the buffered HTTP 500 trace at 23:15 UTC and the explicit-stop trace at 23:19–23:22 UTC. Do not treat a clean capture count as proof that every research run finished successfully.
 
-## 4. Provider policy (proposed shared patch)
+## 4. Provider policy
 
 The flags are independent. All default to false in `GptOssBaseWorker`.
 
@@ -81,9 +81,8 @@ The flags are independent. All default to false in `GptOssBaseWorker`.
 
 | Provider | Capture | Explicit stops | Together recovery | Evidence |
 | --- | --- | --- | --- | --- |
-| Together | True | True | True | Existing tool-turn improvement observed; synthesis extension pending |
-| Hyperbolic candidate | True | True | False | Local checks only; live REST semantics unverified |
-| Other GPT-OSS workers | False | False | False | Opt in only after provider validation |
+| Together | True | True | True | Improvement of tool turns observed live; the extension to turns without tools was not |
+| Hyperbolic and every other GPT-OSS worker | False | False | False | Opt in only after provider validation |
 
 Ordinary chat and non-research roles remain unchanged by these research flags. Non-GPT-OSS workers are outside this change. Do not add provider-specific error heuristics to the shared transport. Do not infer that a provider accepts explicit stops merely because it exposes an OpenAI-compatible endpoint.
 

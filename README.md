@@ -87,4 +87,8 @@ messages are conventional commits, which release-please reads (see [RELEASING.md
 - [ARCHITECTURE.md](ARCHITECTURE.md): why it is built this way, how CI decides what to run
 - [RELEASING.md](RELEASING.md): how a release happens and which switches allow it
 - [MIGRATION.md](MIGRATION.md): the record of the move from the six repositories
+- [apps/core/docs/inference.md](apps/core/docs/inference.md): how Core runs inference, for callers and operators: models,
+  keys, costs and failures
+- [apps/core/src/api/entities_api/reference](apps/core/src/api/entities_api/reference): the words of the API reference
+  that Core serves at `/mydocs`; a new operation or field needs an entry there
 - [AGENTS.md](AGENTS.md): short rules for coding agents working in this repository

@@ -36,6 +36,8 @@ BASE += '  inference-worker:\n    image: thanosprime/projectdavid-core-inference
 # The services that run the API's image with an entry point of their own (spec 017).
 COMPANIONS = ('agent-egress', 'searxng-relay')
 WITH_PLANE = BASE + ''.join(f'  {s}:\n    image: {host.REPO}api:1.72.0\n' for s in COMPANIONS)
+# The fingerprint that the deployment takes of Core's migrations, for the releases since Core 1.96.0.
+RELEASED_MIGRATIONS = '977f2baa7e0b58f9517e5f0c3cce84c5fe3f451c009645c7cf38cd2d88d620ba'
 # What the API answers through the host's port 80, as curl prints the head of an answer.
 HTTPS_ONLY = 'strict-transport-security: max-age=300'
 HEAD = ('HTTP/1.1 200 OK\r\nserver: nginx\r\ncontent-type: application/json\r\n'
@@ -310,6 +312,14 @@ class DeploymentTests(unittest.TestCase):
                     host.deploy('1.74.1', DIGESTS, apply=True)
                 recreate.assert_not_called()
                 self.assertEqual(base.read_text(), BASE)
+
+    def test_a_changed_migration_is_seen_before_the_release_that_it_stops(self):
+        code = host.MIGRATION_HASH.replace("'/app'", repr(str(ROOT / 'apps/core')))
+        found = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True)
+        self.assertEqual(found.stdout.strip(), RELEASED_MIGRATIONS, (
+            'apps/core/migrations or alembic.ini changed, so the Core deployment will refuse the next release '
+            'until a person approves the migration. For a new revision, write its fingerprint here and say so in '
+            'the pull request. Take every other change back, a tidier import too.'))
 
     def test_success_and_rollback_only_changed_services(self):
         for fail in (False, True):
@@ -594,7 +604,6 @@ class DeploymentTests(unittest.TestCase):
             root = Path(directory)
             base = root / 'docker-compose.yml'
             base.write_bytes(WITH_PLANE.encode())
-            moving = host.SERVICES + COMPANIONS
             targets = host.refs('1.74.1', DIGESTS)
             before = {'services': {**{s: {'image': f'{host.REPO}{s}:1.72.0'} for s in host.SERVICES},
                                    **{s: {'image': f'{host.REPO}api:1.72.0'} for s in COMPANIONS}}}

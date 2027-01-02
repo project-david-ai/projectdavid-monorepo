@@ -71,8 +71,11 @@ CODE_TREES = (
     "apps/core/docker/training",
     # what the inference image installs and starts: no login of its own (INV-ARC-06)
     "apps/core/docker/inference",
+    "apps/core/docker/ingestion",
     # what the sandbox image installs and runs: gVisor by default (INV-SBX-09)
     "apps/core/docker/sandbox",
+    # how every image gets this repository's packages (INV-ARC-16)
+    "apps/core/docker/siblings",
     # SearxNG's settings beside Core's compose files: its only way out (INV-GWY-06)
     "apps/core/docker/searxng",
     # the broker, the preflight, the firewall rules and the IAM policies (spec 019)
@@ -92,6 +95,7 @@ CODE_FILES = (
     "apps/core/api_unhashed_reqs.txt",
     "apps/core/pyproject.toml",
     "apps/core/training_reqs_hashed.txt",
+    "tools/ci/core_components.json",
     "tools/ci/deps.py",
     "tools/ci/floors.py",
     "tools/ci/packages.json",

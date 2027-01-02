@@ -10,6 +10,11 @@ tools/ci/core_components.json.
 
 A change under `shared` rebuilds every image. A change to a pyproject.toml only counts when
 something other than `project.version` changed (a release bump is not a rebuild).
+
+`siblings` are the packages of this repository that an image contains. Such an image is affected
+when the code of one of them changes, and when one of them is released: a published image contains
+the versions of its own release (tools/release/siblings.py), and one that contains none of a
+release's packages is not rebuilt for it.
 """
 from __future__ import annotations
 
@@ -25,6 +30,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RULES = ROOT / "tools" / "ci" / "core_components.json"
+REGISTRY = "tools/ci/packages.json"
+MANIFEST = ".release-please-manifest.json"
 ZERO_SHA = "0" * 40
 
 
@@ -65,6 +72,30 @@ def git_file(revision: str, filename: str) -> bytes | None:
     return result.stdout if result.returncode == 0 else None
 
 
+def git_json(revision: str, filename: str) -> dict:
+    raw = git_file(revision, filename)
+    return json.loads(raw) if raw else {}
+
+
+def changed_siblings(rules: dict, files: list[str], base: str, head: str) -> set[str]:
+    """The packages of this repository whose code, needs or version differ between two commits."""
+    packages = json.loads((ROOT / REGISTRY).read_text(encoding="utf-8"))["packages"]
+    named = {key for spec in rules["components"].values() for key in spec.get("siblings", [])}
+    before, after = (git_json(base, MANIFEST), git_json(head, MANIFEST)) if base else ({}, {})
+    found = set()
+    for key in named:
+        path = packages[key]["path"]
+        project = f"{path}/pyproject.toml"
+        if any(file.startswith(f"{path}/src/") for file in files):
+            found.add(key)
+        elif before.get(path) != after.get(path):
+            found.add(key)
+        elif project in files:
+            if not base or meaningful_toml_change(git_file(base, project), git_file(head, project)):
+                found.add(key)
+    return found
+
+
 def affected(rules: dict, files: list[str] | None, base: str = "", head: str = "HEAD") -> dict[str, bool]:
     names = list(rules["components"])
     if files is None:
@@ -75,6 +106,9 @@ def affected(rules: dict, files: list[str] | None, base: str = "", head: str = "
     for name, spec in rules["components"].items():
         if any(matches(f, spec.get("repo_paths", [])) for f in files):
             flags[name] = True
+    moved = changed_siblings(rules, files, base, head)
+    for name, spec in rules["components"].items():
+        flags[name] = flags[name] or bool(moved & set(spec.get("siblings", [])))
     # A pyproject.toml counts only when more than its version changed.
     for name, filename in rules.get("version_files", {}).items():
         full = root + filename

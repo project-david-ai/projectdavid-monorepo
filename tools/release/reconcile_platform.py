@@ -45,19 +45,19 @@ def read(root: Path, name: str, changes: dict[str, str]) -> str:
 
 def update_project(text: str, old: str, new: str) -> str:
     if tomllib.loads(text)["project"]["version"] != old:
-        raise ValueError("Platform project version differs from manifest")
+        raise ValueError("project version differs from manifest")
     section = re.search(r"(?ms)^\[project\][ \t]*\r?\n.*?(?=^\[|\Z)", text)
     if not section:
-        raise ValueError("Platform [project] section missing")
+        raise ValueError("[project] section missing")
     updated, count = re.subn(
         r"(?m)^([ \t]*version[ \t]*=[ \t]*)(['\"])([^'\"\r\n]+)\2(?=[ \t]*(?:#.*)?\r?$)",
         lambda m: f"{m[1]}{m[2]}{new}{m[2]}", section[0],
     )
     if count != 1:
-        raise ValueError("expected one literal Platform project version")
+        raise ValueError("expected one literal project version")
     result = text[:section.start()] + updated + text[section.end():]
     if tomllib.loads(result)["project"]["version"] != new:
-        raise ValueError("Platform version update did not round-trip")
+        raise ValueError("version update did not round-trip")
     return result
 
 
@@ -71,30 +71,47 @@ def update_runtime(text: str, new: str) -> str:
     return updated
 
 
-def update_changelog(text: str, old: str, new: str, core: str, day: str, existing: bool) -> str:
+def heading_of(text: str, new: str) -> re.Match | None:
+    """The heading of one release in a changelog."""
+    return re.search(rf"(?m)^#{{2,3}}[ \t]+(?:\[{re.escape(new)}\]|{re.escape(new)}(?=[ \t(\r\n]|$))[^\r\n]*", text)
+
+
+def note_release(
+    text: str, component: str, old: str, new: str, section: str, notes: list[str], day: str, existing: bool
+) -> str:
+    """A changelog that says these things of a release: in the entry that the plan has for it, or in
+    a new one. A note that the entry has already stays the only one."""
     newline = "\r\n" if "\r\n" in text else "\n"
-    note = f"* **platform:** pin Core images to :{minor_of(core)} (Core {core})"
+    title = component.capitalize()
+    heading = heading_of(text, new)
     if existing:
-        heading = re.search(rf"(?m)^#{{2,3}}[ \t]+(?:\[{re.escape(new)}\]|{re.escape(new)}(?=[ \t(\r\n]|$))[^\r\n]*", text)
+        # The notes go into the existing release, never into a second heading of it.
         if not heading:
-            raise ValueError("planned Platform changelog has no matching release heading")
+            raise ValueError(f"planned {title} changelog has no matching release heading")
         start = heading.end()
-        # Put the reconciliation note in the existing release, not a second release heading.
-        insert = newline * 2 + "### Core image reconciliation" + newline * 2 + note
-        return text[:start] + insert + text[start:]
-    if re.search(rf"(?m)^#{{2,3}}[ \t]+(?:\[{re.escape(new)}\]|{re.escape(new)}(?=[ \t(\r\n]|$))", text):
-        raise ValueError("Platform changelog already contains the generated version")
-    heading = re.search(r"(?m)^#{2,3}[ \t]+\[?\d+\.\d+\.\d+", text)
+        following = re.search(r"(?m)^#{1,3}[ \t]+\[?\d+\.\d+\.\d+", text[start:])
+        entry = text[start : start + following.start()] if following else text[start:]
+        missing = [note for note in notes if note not in entry]
+        if not missing:
+            return text
+        return text[:start] + newline * 2 + f"### {section}" + newline * 2 + newline.join(missing) + text[start:]
     if heading:
-        start = heading.start()
+        raise ValueError(f"{title} changelog already contains the generated version")
+    first = re.search(r"(?m)^#{2,3}[ \t]+\[?\d+\.\d+\.\d+", text)
+    if first:
+        start = first.start()
     else:
-        title = re.match(r"^#[ \t]+[^\r\n]*(?:\r?\n)*", text)
-        start = title.end() if title else 0
-    entry = newline.join([
-        f"## [{new}](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v{old}...platform-v{new}) ({day})",
-        "", "### Bug Fixes", "", note, "", "",
-    ])
+        top = re.match(r"^#[ \t]+[^\r\n]*(?:\r?\n)*", text)
+        start = top.end() if top else 0
+    link = f"https://github.com/project-david-ai/projectdavid-monorepo/compare/{component}-v{old}...{component}-v{new}"
+    entry = newline.join([f"## [{new}]({link}) ({day})", "", f"### {section}", "", *notes, "", ""])
     return text[:start] + entry + text[start:]
+
+
+def update_changelog(text: str, old: str, new: str, core: str, day: str, existing: bool) -> str:
+    note = f"* **platform:** pin Core images to :{minor_of(core)} (Core {core})"
+    section = "Core image reconciliation" if existing else "Bug Fixes"
+    return note_release(text, "platform", old, new, section, [note], day, existing)
 
 
 def reconcile(root: Path, payload: dict, day: str) -> dict:

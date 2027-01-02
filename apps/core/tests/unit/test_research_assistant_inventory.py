@@ -15,6 +15,7 @@ from src.api.entities_api.utilities.assistant_manager import AssistantManager
 
 OWNER = "user_inventory"
 PLAYGROUND = service.playground_assistant_id(OWNER)
+PLAYGROUND_CODING = service.playground_assistant_id(OWNER, "coding")
 
 
 @pytest.fixture
@@ -33,6 +34,7 @@ def inventory(monkeypatch):
         Column("owner_id", String(64)),
         Column("deleted_at", Integer),
         Column("meta_data", JSON),
+        Column("tool_configs", JSON),
         *[
             Column(field, Boolean)
             for field in (
@@ -143,6 +145,12 @@ def inventory(monkeypatch):
                     created_at=25,
                 ),
                 row(PLAYGROUND, name="Playground", is_protected=True, created_at=6),
+                row(
+                    PLAYGROUND_CODING,
+                    name="Playground coding",
+                    is_protected=True,
+                    created_at=5,
+                ),
                 row("asst_other", owner_id="other", created_at=30),
                 row("asst_deleted", deleted_at=100, created_at=31),
             ],
@@ -211,10 +219,27 @@ def test_playground_opt_in_is_unchanged(inventory):
     )
 
 
+def test_the_coding_tasks_playground_is_listed_for_who_asks_for_it(inventory):
+    def ids(**filters):
+        return [item.id for item in page(inventory, limit=100, **filters).items]
+
+    assert PLAYGROUND_CODING not in ids(protected=True)
+    assert PLAYGROUND_CODING not in ids(include_playground_coding=True)
+    both = ids(protected=True, include_playground_coding=True)
+    assert PLAYGROUND in both and PLAYGROUND_CODING in both
+    alone = ids(
+        protected=True, include_playground=False, include_playground_coding=True
+    )
+    assert PLAYGROUND not in alone and PLAYGROUND_CODING in alone
+
+
 def test_mysql_query_compiles(inventory):
     query = service.summary_query(OWNER, service.SummaryFilters(limit=2))
     sql = str(query.compile(dialect=mysql.dialect()))
     assert "JSON_EXTRACT" in sql and "REGEXP" in sql and "LIMIT" in sql
+    # The coding tool is looked for where the tools are: none of them is read for a summary.
+    assert sql.count("tool_configs") == 1
+    assert 'JSON_CONTAINS(assistants.tool_configs, \'{"type": "coding"}\')' in sql
 
 
 def test_research_factories_mark_new_identities():

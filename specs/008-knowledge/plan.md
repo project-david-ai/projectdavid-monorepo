@@ -53,7 +53,7 @@ daemon), the ingestion worker and the query encoder (private port 9011)
 **Project Type**: web service plus a library (the services package)
 
 **Performance Goals**: the context's tests on SQLite in a few seconds, those on a MySQL server (56 of
-its 99 test functions) in a few minutes; its 103 mutants in some minutes on 4 cores, 27 of them on the
+its 103 test functions) in a few minutes; its 110 mutants in some minutes on 4 cores, 27 of them on the
 server
 
 **Constraints**: the baseline made no edit under `apps/` or `packages/`; the convergence tasks
@@ -63,9 +63,9 @@ change `apps/core` and `packages/services` on the maintainer's request to close 
 storage billing (`VECTOR_STORAGE_BILLING_TRANSPORT`) are off by default
 
 **Scale/Scope**: 2 aggregates (File, VectorStore with VectorStoreFile), 1 value object (signed
-link), 24 invariants (22 aggregate, 2 process), 13 gaps (all closed). Ingestion is one
+link), 25 invariants (23 aggregate, 2 process), 14 gaps (all closed). Ingestion is one
 process that takes one document at a time for all owners; the query encoder runs one encoding at a
-time
+time, and a question waits for its turn up to 20 seconds (INV-KNW-23)
 
 ## Constitution Check
 
@@ -81,7 +81,7 @@ v8.3.0 (2026-12-30).*
 | V Secrets never leave, errors say nothing | Passes | GAP-07, GAP-14, GAP-16 and GAP-18 closed 2026-12-12; a link's signature is in no log and no trace (INV-KNW-09, GAP-184 closed), and a link runs nothing on the platform's origin (INV-KNW-08, GAP-183 closed) |
 | VI Outbound access policy-gated | Not applicable | storage, vector database, encoder and billing bridges are operator-configured; no tenant or model chooses a destination |
 | VII One published language | Passes | GAP-14 closed: the services signer signs the payload Core verifies |
-| VIII Invariants are executable | Passes | 24 of 24 invariants proved, 103 required mutants (since 2026-12-27 FR-018 and FR-019 have theirs, INV-KNW-19 and INV-KNW-20, and FR-017's cost rule INV-KNW-22) |
+| VIII Invariants are executable | Passes | 25 of 25 invariants proved, 110 required mutants (since 2026-12-27 FR-018 and FR-019 have theirs, INV-KNW-19 and INV-KNW-20, and FR-017's cost rule INV-KNW-22) |
 | IX to XI (sandbox, agent execution, authority) | Passes | `file_search` searches only stores of the Run's owner that the Assistant names; a model supplies the query and its options (`top_k`, filters), never a store |
 | XII What a caller sizes is bounded | Passes | stores, files and bytes of one owner, the stores and encodings of one search, the time and memory of one document, and what a search or a raw upload reads (INV-KNW-11 to INV-KNW-13, INV-KNW-22; GAP-186 and GAP-187 closed) |
 

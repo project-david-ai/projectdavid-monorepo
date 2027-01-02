@@ -121,15 +121,23 @@ server costs: GAP-270 and GAP-271 registered and closed with INV-TOL-07 restated
 INV-RUN-23, INV-SDK-04 and INV-SDK-05 restated, no amendment; and how long information is kept, what a deletion reaches
 and how an account is stopped: INV-RUN-24, INV-LED-09, INV-IAM-18, INV-ARC-14 and INV-ARC-15 new, INV-RUN-19, INV-LED-05
 and INV-LED-06 restated, GAP-260 to GAP-264 registered and closed; and what comes with an installation of the SDK:
-INV-SDK-06 new, GAP-265 registered and closed; amendment 8.6.0) |
-**Constitution**: v8.6.0 |
-**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (336 invariants, 239 gaps: 3 open, 236 closed)
+INV-SDK-06 new, GAP-265 registered and closed; amendment 8.6.0; and open work finished in one change: INV-COD-60 and
+INV-ARC-16 new, INV-COD-16 restated, GAP-266 and GAP-267 registered and closed; amendment 8.7.0; a call in the form of its
+model's family: INV-RUN-25 new, INV-RUN-22 and INV-COD-39 restated, GAP-268 registered and closed; DeepSeek's own API:
+INV-RUN-26 new, PI-13, INV-RUN-17 and INV-INF-22 restated, GAP-269 registered and closed; lists of repositories and
+branches: INV-COD-61 new, INV-COD-23 restated, no gap registered; whose an Assistant is: INV-SDK-07 new, GAP-272
+registered and closed; an Assistant for the Playground's coding tasks: INV-AGT-02 restated, no gap registered; searches
+at the same moment: INV-KNW-23 new, GAP-273 registered and closed; what the documents say of inference: INV-INF-32 new,
+INV-RUN-17 and INV-COD-11 restated, GAP-274 registered and closed; what the reference of the API says: INV-ARC-17 new, no
+gap registered; how a cancelled reply ends: INV-RUN-21 restated, GAP-275 registered and closed) |
+**Constitution**: v8.7.0 |
+**Catalogue**: `tests/invariants/invariants.yaml` with `gaps.yaml` (348 invariants, 247 gaps: 3 open, 244 closed)
 
 ## Summary
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 4176 required mutants is killed by the suite. The
+enforced in code, and each of its 4693 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -180,11 +188,11 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   every reply that was being written in progress and its thread without a next Run (GAP-132), and the Llama models'
   worker, which lost the calls that came as data and completed the Run (GAP-117). One came on 2026-12-31: an MCP
   server that failed in the middle of a call, which cancelled the whole Run (GAP-270).
-- **133 medium** and **40 low**, all closed but three medium: GAP-223, on a versioned bucket a file
+- **139 medium** and **42 low**, all closed but three medium: GAP-223, on a versioned bucket a file
   deleted before an erasure keeps its old versions until the bucket removes them, GAP-53, open by decision since 2026-12-19
   (the legacy truncation of every Run that is not a coding Run leaves out the task first and may cut
   through a tool exchange), and GAP-97, open again and accepted on 2026-12-26 (a coding Run ends as
-  completed on its model's word). The others were closed (GAP-260 to GAP-265 and GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
+  completed on its model's word). The others were closed (GAP-268, GAP-269 and GAP-272 to GAP-275 on 2027-01-01, GAP-260 to GAP-267 and GAP-271 on 2026-12-31, GAP-175 and GAP-246 to GAP-259 on 2026-12-30, GAP-243 and GAP-244 on
   2026-12-29, GAP-241 and GAP-242 on 2026-12-28, those of GAP-150 to GAP-240 on 2026-12-26 and 27, GAP-126 on 2026-12-24, GAP-80 to GAP-94,
   GAP-98 to GAP-100, GAP-102, GAP-109 to GAP-116 and GAP-118 to GAP-123, GAP-125 and GAP-127 on
   2026-12-23, GAP-128 and GAP-140 on 2026-12-24, GAP-72 and GAP-75 to GAP-79 on 2026-12-22, GAP-68 to
@@ -495,8 +503,22 @@ gaps sit at the edges, where a route or a sibling component skips the rule its n
   context); and logs and traces had no end (GAP-264, medium, platform).
 - **1 found when an installation of the SDK was looked at package by package, closed** (2026-12-31): it brought the server's
   database packages with it (GAP-265, low, client SDK context).
+- **4 found when open work was finished, all closed** (2026-12-31 and 2027-01-01): what a host of a coding session's list
+  may learn was left to the list alone (GAP-266, medium, coding context), an image of Core could hold two versions of one
+  package, and older ones of ours than its release (GAP-267, medium, platform), a tool call that a model wrote in the
+  form of its own family was shown to its reader or lost (GAP-268, medium, run execution context), and the call of a
+  cancelled Run went on until its model's server said its next word (GAP-269, low, run execution context).
+- **1 found when a user asked why two of their agents had the same name, closed** (2027-01-01): a machine that remembered
+  nothing made another Assistant of the command's (GAP-272, low, client SDK context).
+- **1 found when two searches were made at the same moment, closed** (2027-01-01): one of them was refused, because the
+  other was at the encoder (GAP-273, medium, knowledge context).
+- **1 found when what the documents say of inference was held against the code, closed** (2027-01-01): a reply of some
+  managed models that reached its limit was called an internal error, and the thread lost it (GAP-274, medium, run
+  execution context).
+- **1 found when another model read the day's work, closed** (2027-01-01): a reply that a cancel cut ended with an error
+  on the workers that keep its words (GAP-275, medium, run execution context).
 
-All 239 gaps are registered: 236 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
+All 247 gaps are registered: 244 are closed, GAP-53 is open by decision and GAP-223 is open, both encoded as strict
 expected failures, and GAP-97 is open and accepted, described in `gaps.yaml`. GAP-21 to GAP-24, all of the sandbox context,
 were first left open on purpose (the story that asked for the work forbade replacing production
 before acceptance, and each of them changes what operators run today); on 2026-12-14 the
@@ -506,7 +528,7 @@ what a deployer must do about it is in
 [../013-execution-sandbox/migration-plan.md](../013-execution-sandbox/migration-plan.md). A gap
 that is registered and not yet fixed is encoded as a strict expected failure
 (`xfail(strict=True)`), so a fix makes its test pass unexpectedly and the suite fails until the
-catalogue is updated. The 236 closed ones keep their entries
+catalogue is updated. The 244 closed ones keep their entries
 (`status: closed`, resolution, regression tests), and required mutants that reopen them are
 killed. The baseline changed nothing in `packages/` or `apps/`. Core, services and the SDK now
 release from this monorepo, so the maintainer had the two critical fixes made in `apps/core`
@@ -661,8 +683,16 @@ anchor, non-disclosure and error text fixes (in `apps/core`, the last two also i
 | GAP-263 | medium | closed 2026-12-31 | V | INV-IAM-18 | Nothing stopped the access of one account but its erasure |
 | GAP-264 | medium | closed 2026-12-31 | V | INV-ARC-15 | Logs and traces had no end |
 | GAP-265 | low | closed 2026-12-31 | VII | INV-SDK-06 | Whoever installed the SDK got the server's database packages with it |
+| GAP-266 | medium | closed 2026-12-31 | VI | INV-COD-60 | What a host of a coding session's list may learn was left to the list alone |
+| GAP-267 | medium | closed 2026-12-31 | workflow | INV-ARC-16 | An image of Core could hold two versions of one package, and older ones of ours than its release |
+| GAP-268 | medium | closed 2027-01-01 | XI | INV-RUN-25 | A tool call that a model wrote in the form of its own family was shown to its reader or lost |
+| GAP-269 | low | closed 2027-01-01 | X | INV-RUN-26 | The call of a cancelled Run went on until its model's server said its next word |
 | GAP-270 | high | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that failed during a call cancelled the whole Run |
 | GAP-271 | medium | closed 2026-12-31 | III | INV-TOL-07 | An MCP server that never answered the goodbye held up whoever left it |
+| GAP-272 | low | closed 2027-01-01 | III | INV-SDK-07 | A machine that remembered nothing made another Assistant of the command's, with the same name |
+| GAP-273 | medium | closed 2027-01-01 | XII | INV-KNW-23 | A search was refused whenever another one was at the encoder |
+| GAP-274 | medium | closed 2027-01-01 | V | INV-RUN-17 | A reply of some managed models that reached its limit was an internal error |
+| GAP-275 | medium | closed 2027-01-01 | X | INV-RUN-21 | A cancelled reply of seven workers ended with an error |
 | GAP-20 | medium | closed 2026-12-14 | IX | INV-SBX-08 | The Firejail command line of the Code Interpreter could not start any code |
 | GAP-24 | medium | closed 2026-12-14 | IX | INV-SBX-05 | The legacy runtimes started with no limits at all |
 | GAP-25 | medium | closed 2026-12-14 | IX | INV-SBX-07 | Code could leave a workspace that the request, the sweeper and the erasure drain could not remove |
@@ -4757,6 +4787,133 @@ release flow publish, what clients install.
   26 packages and 16 MB instead of 31 and 38 MB.
 - **Guard**: M-SDK06-01 to M-SDK06-07.
 
+### GAP-266: what a host of a coding session's list may learn was left to the list alone (medium, closed)
+
+The rules of a coding session's network said which hosts it reaches and that it only downloads. They did not ask what a
+host does with a request, so what a host is told beside the address was the client's own text, and two hosts that fetch
+for whoever asks them were kept away by the default list alone (GAP-136).
+
+- **Fix**: the proxy writes those parts itself (INV-COD-60; [egress-and-abuse.md](../016-coding-agent/contracts/egress-and-abuse.md),
+  section 3, step 4b): the client's name from a fixed list and no version, one plain range or none, one spelling of the
+  address where a host publishes records of its downloads, and Go's module mirror and checksum database only for what
+  they hold, wherever they are listed. An operator who does not run this version yet can keep network off for coding
+  sessions (`CODING_EGRESS_ENABLED=false`, the default).
+- **Proof**: `test_coding_egress.py`, nine test functions over the real proxy; 75 of their cases fail on the code before.
+  A real `pip`, `git` and `go` still download through it.
+- **Guard**: M-COD60-01 to M-COD60-27.
+
+### GAP-267: an image of Core could hold two versions of one package, and older ones of ours than its release (medium, closed)
+
+Two images installed their lists of packages apart and copied the results together. Where both lists brought a package,
+its files lay over each other in two versions: an API image once held two releases of its web framework and did not start.
+The versions of this repository's own packages stood in the files of each image, which somebody edited after a release of
+theirs: twice the ORM in Core's images had to be corrected after the release, and a repair of the services package
+reached no image by itself. The services package named four libraries that it does not use, and no upper version of the
+framework that it does. No build or release started an image before it got its version.
+
+- **Fix**: one program fills every image in one order and checks it (`apps/core/docker/siblings/image_packages.py`). The
+  release writes which of our packages an image contains and publishes them first; a candidate releases whatever an image
+  contains, and Core with it; an image is pulled again and started before it gets its version (INV-ARC-16; FR-035;
+  `RELEASING.md`, "Our own packages"). The services package names what it uses.
+- **Proof**: `test_image_packages.py` and the tests of the release's programs (`tools/tests/test_siblings.py`,
+  `test_propagate_internal.py`, `test_start_image.py`, `test_build_check.py`, `test_floors.py`). By hand: the lists of the
+  sandbox (77 packages), the API (127) and the training image (168), each installed once and without a conflict; the API's
+  started on an empty database, which had every column of the ORM afterwards.
+- **Guard**: M-ARC16-01 to M-ARC16-31.
+
+### GAP-268: a tool call that a model wrote in the form of its own family was shown to its reader or lost (medium, closed)
+
+Every model family writes a tool call in marks of its own, which its server is meant to read and to send as data. Where a
+server left them in the reply's text, Core made a call of one of these forms, JSON between the tags that Qwen uses. It knew the
+marks of Kimi's and GPT-OSS's calls and handed on their arguments without the function's name, and took what GLM, Qwen's coding
+models and older DeepSeek models write for a block that it could not read: those calls were lost. The calls of Llama,
+Mistral, Gemma, Kimi K3, Nemotron, Apriel, Phi and newer DeepSeek models reached the client and the thread as words, with
+their marks. One worker found a part of DeepSeek's form when the reply was over, after its marks had been shown. Nothing
+was done in any of these cases and the run was completed; a coding run asked its model again. A client of the compatible
+route took the words before a lost call for the whole answer. Two calls that a server had sent as data without numbers
+became one, with both names.
+
+- **Fix**: one reader for the forms of eleven model families (`apps/core/src/api/entities_api/clients/native_tool_calls.py`),
+  behind every worker that reads its model's text and behind the compatible route. The name of the model that was asked says
+  which forms its reply may hold. A call is handed on once, whole, in Core's own form, with its values in the types that its
+  function declares; what is no call stays as it was written; a call that nobody can read is counted, and neither run nor
+  shown (INV-RUN-25; FR-031 of [005](../005-run-execution/spec.md)). The way of the one worker is gone.
+- **Proof**: `test_native_tool_calls.py` over one transcript for each form, `test_coding_reply_ends.py` with every worker,
+  the engine and the sandbox's admission behind it, and `apps/core/tests/unit/test_native_tool_calls.py`, which cuts 26 forms
+  at every sign and compares the compiled reader with the one in Python; CI runs it over both now. By hand: 60,000 random
+  texts of whole, broken and mixed forms, read by both in three ways, with one result. No live model was asked.
+- **Guard**: M-RUN25-01 to M-RUN25-79.
+
+### GAP-269: the call of a cancelled Run went on until its model's server said its next word (low, closed)
+
+A cancelled Run was `cancelled` at once, and its worker looked at the cancel when the next part of the reply came. A server
+may say nothing for minutes before a reply begins. For that time the call went on, its connection stayed open, and a client
+that read the Run's stream waited for its end.
+
+- **Fix**: the wait for the next part ends half a second after the cancel was seen, on every worker
+  (`apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline`). A managed call still runs to its end for its
+  bill (INV-INF-14), and nobody waits for it.
+- **Proof**: `test_deepseek_provider.py`, where a stand-in for a provider stays silent while the Run is cancelled, and
+  `test_coding_reply_ends.py`, where the same happens to every worker.
+- **Guard**: M-RUN26-38 to M-RUN26-42 and M-RUN26-50 to M-RUN26-56, one for each worker that reads its model's stream
+  itself.
+
+### GAP-272: a machine that remembered nothing made another Assistant of the command's, with the same name (low, closed)
+
+`projectdavid-code` kept the id of its Assistant in a file on one machine and looked nowhere else. On another machine, or once
+that file was gone, it made another one with the same name, the same tool and the same instructions. Its user found several
+alike in their account, and nothing said which of them were the command's, so an application that offers a user their own
+agents offered these as well.
+
+- **Fix**: the command looks for its own among its user's Assistants before it makes one
+  (`packages/sdk/src/projectdavid/cli/code.py::CodingAgent`). It tells them by a mark in their metadata, and those that an
+  earlier version made by its own instructions and their only tool.
+- **Proof**: `test_sdk.py`, where the command's code starts on several machines of one user against Core's own routes.
+- **Guard**: M-SDK07-01 to M-SDK07-21.
+
+### GAP-273: a search was refused whenever another one was at the encoder (medium, closed)
+
+One encoder turns the question of every file search into a vector, one question at a time. A question that came while another
+was at work was answered with a 503 at once, and nothing asked again: of two searches at the same moment one failed, whoever
+made them. An agent that searched twice in one turn read that its file search had failed.
+
+- **Fix**: a question waits for its turn, for less time than its caller waits for the answer
+  (`apps/core/src/api/entities_api/services/ingestion/query_runtime.py::QueryEncoder`).
+- **Proof**: `test_knowledge_search_turns.py`, where the real client asks the service's real HTTP server many questions at
+  once; only the embedding model is a stand-in.
+- **Guard**: M-KNW23-01 to M-KNW23-07.
+
+### GAP-274: a reply of some managed models that reached its limit was an internal error (medium, closed)
+
+An ordinary Run on a managed Kimi, Qwen or GPT-OSS model whose reply ended at its limit of output tokens showed the whole
+reply and then failed, with the words of an internal error and no code. The reply was not kept in the thread, so the next
+question was answered without it. Every other model ended such a Run as completed, with the words that it had. A reply that
+the limit cut off in the middle of a call failed with the same words, which said nothing of the limit. It was found when the
+inference reference was held against the code (FR-038 of [007](../007-inference-accounting/spec.md)).
+
+- **Fix**: the limit ends a managed reply as every other one
+  (`apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas`). A function call that the limit
+  cut off still fails the Run, now with words of its own and the code `output_limit_exceeded`. INV-COD-11, which keeps such a
+  call from being run, is restated for the one case that it still speaks of.
+- **Proof**: `test_inference_docs.py`, where every managed model answers up to its limit, over the real route and engine.
+- **Guard**: M-RUN17-07; M-RUN26-35 is re-anchored.
+
+### GAP-275: a cancelled reply of seven workers ended with an error (medium, closed)
+
+Seven of the engine's workers keep the words of a reply that a cancel cut, and then write that its Run is completed. The
+Run refuses that, as it should, and the engine took the refusal for a failure: a streamed reply ended with an error frame
+that said that a cancelled Run cannot change, and a buffered one with 500 in the place of 409. The native mode of the
+default worker ended the stream without a word of the cancel. The Run itself was cancelled in every case, and its words
+were kept. It was found when another model read the closure of GAP-269, and shown on `dev` at b65d199cb as well.
+
+- **Fix**: where a turn or its end fails, the engine looks at the Run (`orchestrator_core.py::_was_cancelled`), and ends the
+  reply of a cancelled one as every other cancelled reply. One place does it for all workers. Where the status cannot be
+  read, the failure is told as before.
+- **Proof**: `test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more` reads the end of
+  the reply on every worker, over the real route and engine;
+  `test_error_text.py::test_a_failure_is_told_where_nobody_can_say_whether_its_run_was_cancelled`.
+- **Guard**: M-RUN-52 to M-RUN-55.
+
 ## Other observations (not invariant violations)
 
 - `api_key_router` was included twice in `routers/__init__.py`: duplicate routes and OpenAPI
@@ -4917,16 +5074,17 @@ release flow publish, what clients install.
 
 ## What was verified and what was not
 
-- **Verified offline** (2026-12-31): 5697 invariant test cases against the real production code (336
+- **Verified offline** (2027-01-01): 6644 invariant test cases against the real production code (348
   invariants, 19 contexts), registry checks for catalogue, markers, kill list, closed gaps and rendered
-  contracts, and 585 of the 4176 required mutants, all killed: those of every file and test that this change
-  touches, after 205 for the change before it; the nightly run plays the whole list. 249 of the cases and 49 of
-  the mutants need a MySQL server on the same machine. On 4 cores the 5448 cases that need none took 15
-  minutes in four parts beside each other, with other checks beside them, and the 249 on MySQL 21 minutes
-  in three. One case does not pass in the container that this was measured in, with or without the
-  change, and passes in CI: that git leaves no lock behind when it is stopped
-  (`test_coding_together.py`). Earlier measurements: on 2026-12-28, 3734 cases and 3645 mutants (298
-  invariants, 18 contexts); before that about 13 minutes and 2 minutes for the tests and the mutants
+  contracts, and the 4693 required mutants, the whole list on GitHub: 4690 were killed, and three are since two
+  tests became stronger (one looked at a place that the code had left, M-COD61-16 and M-COD61-17; the other
+  caught its mutant only when the random ids fell so, M-SDK07-10). 253 of the cases and 53 of the mutants need
+  a MySQL server on the same machine. On 4 cores all the cases took 22 minutes in three parts beside each other, with other checks beside
+  them. One case does not pass in the container that this was measured in, with or without the change, and
+  passes in CI: that git leaves no lock behind when it is stopped (`test_coding_together.py`). Earlier
+  measurements: on 2026-12-31, 5697 cases, of which the 249 on MySQL took 21 minutes in three parts and the
+  others 15 in four, and 585 of the 4176 mutants (336 invariants, 19 contexts); on 2026-12-28, 3734 cases and
+  3645 mutants (298 invariants, 18 contexts); before that about 13 minutes and 2 minutes for the tests and the mutants
   on MySQL, and about 2 to 13 minutes on 4 cores for the other tests
   (688 seconds as an unprivileged user for the 2335 after the writers of one Run on a MySQL server
   on 2026-12-22, while 242 mutants ran beside it for most of it, 663 seconds for the 2273 after the second reading of the merged coding agent the
@@ -5089,4 +5247,15 @@ release flow publish, what clients install.
   under a deployment's real traffic (measured on the build machine only: 017 research, section
   10), and IPv6 destinations through the plane on a real engine (the build machine has no IPv6).
   The private portal was checked for calls into Core that the change could break.
+- **Verified in the platform's own stack (2027-01-01)**: the images of the API, the ingestion worker and the
+  sandbox, filled by `image_packages.py` from this checkout on the system packages of the released images and with the
+  Rust module built here, beside a stand-in for the runtime of Amazon Bedrock and an operator's billing service. All
+  67 steps of that service's own scenario passed, from a sign-up to an account's erasure: chats, built-in tools, file
+  search, coding Runs from an uploaded archive to the commit, memory, and what each costs. So did 60 of 60 with the
+  billing service's release from before this change, and 62 of 62 with its new one beside the Core from before. The
+  reference of the API was opened in Chromium from that image, without a request to another host.
+- **Not verified (2027-01-01)**: a sign-in at Google's MCP servers with a real account (T060 of
+  [009](../009-tool-integration/tasks.md)); DeepSeek's own API, for which a stand-in was written from its published
+  documentation; the lists of repositories and branches with a real GitHub App; the images' Dockerfiles from their
+  first line, since the hosts of their system packages were out of reach (CI builds them); and any deployment.
 - **Reproduce**: see [quickstart.md](quickstart.md).

@@ -4,6 +4,8 @@ import os
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from .deepseek_models import deepseek_model
+
 # The day the OpenAI-compatible route first listed the managed models. `created` is a fixed
 # value per model, never the time of a request; a model added later takes its own day.
 LISTED_SINCE = 1797465600  # 2026-12-17T00:00:00Z
@@ -353,7 +355,7 @@ def validate_reasoning_effort(model: str | None, effort: object) -> str | None:
     if not isinstance(value, str) or not value.strip():
         raise ValueError("Invalid reasoning_effort value.")
     value = value.strip()
-    spec = managed_model(model) if model else None
+    spec = (managed_model(model) or deepseek_model(model)) if model else None
     supported = spec.supported_reasoning_efforts if spec is not None else ()
     if not supported:
         raise ValueError(
@@ -377,17 +379,23 @@ def resolve_reasoning_effort(
 ) -> str | None:
     """Resolve effective reasoning_effort in strict precedence order:
 
-    request -> Run -> Assistant -> platform model default.
+    request -> Run -> Assistant -> platform model default. None leaves it to the provider.
     """
-    spec = managed_model(model) if model else None
+    spec = (managed_model(model) or deepseek_model(model)) if model else None
     if spec is None or not spec.supported_reasoning_efforts:
         if request_effort is not None:
             validate_reasoning_effort(model, request_effort)
         return spec.reasoning_effort if spec is not None else None
-    for candidate in (request_effort, run_effort, assistant_effort):
+    for candidate in (request_effort, run_effort):
         if candidate is not None:
             return validate_reasoning_effort(model, candidate)
-    return spec.reasoning_effort or DEFAULT_REASONING_EFFORT
+    try:
+        chosen = validate_reasoning_effort(model, assistant_effort)
+    except ValueError:
+        # It was chosen for the Assistant's own model: a Run of another one goes without it,
+        # as its admission says.
+        chosen = None
+    return chosen or spec.reasoning_effort
 
 
 QWEN_VL_COMMISSIONING_MODEL = "bedrock/qwen.qwen3-vl-235b-a22b"

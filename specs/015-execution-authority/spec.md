@@ -566,9 +566,9 @@ Full model: [data-model.md](data-model.md).
 ### Measurable Outcomes
 
 - **SC-001**: All twenty-five invariants of the context (`INV-AUT-01` to `INV-AUT-25`) are proved by
-  at least one test (58 test functions, most of them in `test_execution_authority.py` and
+  at least one test (61 test functions, most of them in `test_execution_authority.py` and
   `test_execution_authority_boundaries.py`, none an expected failure); checked by `test_registry.py`.
-- **SC-002**: All 130 required mutants of the context are killed, as an unprivileged user as in CI;
+- **SC-002**: All 133 required mutants of the context are killed, as an unprivileged user as in CI;
   checked by `python mutation/run_kill_list.py --context authority`.
 - **SC-003**: GAP-31 (medium), GAP-32 (high), GAP-33 (critical), GAP-34 to GAP-36 (low), GAP-37
   (high), GAP-38 to GAP-43 (low), GAP-44 (medium), and what was found later (GAP-64, low, GAP-198 and GAP-254, medium)

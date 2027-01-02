@@ -4,7 +4,7 @@ from sqlalchemy import UniqueConstraint
 from sqlalchemy.dialects.mysql import dialect as mysql_dialect
 from sqlalchemy.schema import CreateTable
 
-from projectdavid_orm.projectdavid_orm import execution_ledger, models
+from projectdavid_orm.projectdavid_orm import models
 
 EXPECTED_TABLES = {
     "run_execution_epochs",

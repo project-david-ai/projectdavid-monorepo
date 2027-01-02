@@ -271,8 +271,9 @@ only has to be shown, safely.
 - **A Run that completes while an Action still waits for a client.** Completion is the engine's own
   verdict: it changes no Action (research.md, M9) and ends the attempt.
 - **No model route leaves the loop.** `deepseek-ai/deepseek-flash` was streamed outside the engine
-  with tools disabled. It could not be built (005 T066) and is not served since 2026-12-26, so every
-  Run is executed by the engine (research.md, M2).
+  with tools disabled. It could not be built (005 T066) and was not served from 2026-12-26 until a worker
+  of the engine took its place on 2027-01-01 (005 FR-032), so every Run is executed by the engine
+  (research.md, M2).
 - **Delegated Runs.** The Run of a research worker is part of its parent's execution; it gets no
   session and the harness records nothing for it.
 - **The calls of an Agent Mode Run are accounted under the attempt's actor.** The engine binds the

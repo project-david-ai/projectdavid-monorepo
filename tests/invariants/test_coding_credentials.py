@@ -54,7 +54,7 @@ from src.api.entities_api.egress import credentials as wire_rules
 from src.api.entities_api.egress import policy as egress_policy
 from src.api.entities_api.egress import rules
 from src.api.entities_api.egress.ca import EgressCA, create_ca
-from src.api.entities_api.egress.proxy import EgressProxy, Unresolved
+from src.api.entities_api.egress.proxy import EgressProxy
 from src.api.entities_api.egress.settings import EgressBounds
 from src.api.entities_api.outbound import hosts as egress_hosts
 from src.api.entities_api.services import coding_credentials, coding_egress, coding_tool
@@ -506,26 +506,26 @@ def basic(username: str, secret: str) -> str:
 def test_the_proxy_adds_the_owners_credential_to_requests_for_its_own_host_only(
     proxy, upstream
 ):
-    session = proxy.open(credentials=[entry("pypi.org")])
-    assert fetch(proxy, session, "pypi.org", path="/simple/").status == 200
-    assert fetch(proxy, session, "pypi.org", method="HEAD", path="/head").status == 200
-    assert fetch(proxy, session, "pypi.org", path=GIT + DISCOVERY).status == 200
+    session = proxy.open(credentials=[entry("github.com")])
+    assert fetch(proxy, session, "github.com", path="/simple/").status == 200
+    assert fetch(proxy, session, "github.com", method="HEAD", path="/head").status == 200
+    assert fetch(proxy, session, "github.com", path=GIT + DISCOVERY).status == 200
     fetched = fetch(
         proxy,
         session,
-        "pypi.org",
+        "github.com",
         method="POST",
         path=GIT + FETCH,
-        headers=[("Host", "pypi.org"), ("Content-Type", NEGOTIATION)],
+        headers=[("Host", "github.com"), ("Content-Type", NEGOTIATION)],
         body=b"0032want " + b"0" * 40 + b"\n",
     )
     assert fetched.status == 200 and fetched.body == b"negotiated"
     # The other hosts of the same session, listed or not, get none.
-    for other in ("files.pythonhosted.org", "github.com"):
+    for other in ("files.pythonhosted.org", "pypi.org"):
         assert fetch(proxy, session, other, path="/simple/").status == 200
     assert fetch(proxy, session, "example.org", path="/simple/").status == 403
 
-    ours = upstream.of("pypi.org")
+    ours = upstream.of("github.com")
     assert [(s.method, s.path) for s in ours] == [
         ("GET", "/simple/"),
         ("HEAD", "/head"),
@@ -535,12 +535,12 @@ def test_the_proxy_adds_the_owners_credential_to_requests_for_its_own_host_only(
     for seen in ours:
         assert seen.headers["authorization"] == "Bearer " + SECRET
         assert seen.names.count("authorization") == 1
-    for other in ("files.pythonhosted.org", "github.com"):
+    for other in ("files.pythonhosted.org", "pypi.org"):
         (seen,) = upstream.of(other)
         assert "authorization" not in seen.headers
     assert len(upstream.seen) == 6
     # What the session itself received holds none of it.
-    answer = fetch(proxy, session, "pypi.org", path="/simple/")
+    answer = fetch(proxy, session, "github.com", path="/simple/")
     assert SECRET not in json.dumps(answer.headers) + answer.text
 
 
@@ -754,15 +754,15 @@ def test_a_request_that_never_left_does_not_say_that_it_carried_a_credential(
     (the session's byte budget for requests is spent) never carried it."""
     caplog.set_level(logging.INFO, logger="coding.egress")
     proxy = start_proxy(EgressBounds(bytes_out=3_000))
-    session = proxy.open(credentials=[entry("pypi.org")])
-    fetch(proxy, session, "pypi.org", path=GIT + DISCOVERY)
-    headers = [("Host", "pypi.org"), ("Content-Type", NEGOTIATION)]
+    session = proxy.open(credentials=[entry("github.com")])
+    fetch(proxy, session, "github.com", path=GIT + DISCOVERY)
+    headers = [("Host", "github.com"), ("Content-Type", NEGOTIATION)]
     body = b"05dcwant " + b"y" * 1_491
     for _ in range(2):
         fetch(
             proxy,
             session,
-            "pypi.org",
+            "github.com",
             method="POST",
             path=GIT + FETCH,
             headers=headers,

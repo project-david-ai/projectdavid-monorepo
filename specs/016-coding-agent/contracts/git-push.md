@@ -15,7 +15,7 @@ of phase 2b is unchanged: it still refuses every push and every credential
 opens at the owner's request and the session never does, were added on 2026-12-19 (section 10,
 INV-COD-25, research D80), and the operator's choice of git host among GitHub's kinds (github.com,
 a GHE.com subdomain or a GitHub Enterprise Server) the same day (section 11, INV-COD-26, research
-D81).
+D81). Since 2027-01-01 an owner chooses the repository and the branch from lists (section 12, INV-COD-61, research D155).
 Sessions: [workspace-session.md](workspace-session.md). Tools: [coding-tools.md](coding-tools.md).
 
 ## 1. What changes
@@ -425,6 +425,7 @@ From Core's routes:
 | the clone is over the workspace limit | 413 | `The workspace would be larger than this deployment allows.` |
 | the clone takes longer than its bound | 504 | `The repository took too long to clone.` |
 | GitHub cannot be reached | 503 | `Git for coding sessions is not available.` |
+| an owner's lists of repositories and branches came too fast (section 12) | 429 | `Too many lists were asked for. Wait a minute.` |
 
 The texts of the pull request route are in section 10.
 
@@ -652,3 +653,93 @@ the server, a binding and a session there, and the owner's links deleted on ever
 functions (7 of its own, and the restated tests of INV-COD-19, INV-COD-23 and INV-COD-24 that check
 the host too) and 45 required mutants. Not proved in CI: a real GitHub Enterprise Server or GHE.com
 enterprise, which needs a registered app there.
+
+## 12. Lists to choose from (tasks T256, INV-COD-61)
+
+Two routes let a client offer what a workspace can be made from. Both answer the owner of the key, for the account that they
+linked, and take nothing else as proof of a right.
+
+`GET /v1/git/repositories`, with `?account=<login>` for one organisation or person:
+
+```json
+{
+  "host": "github.com",
+  "accounts": ["octocat", "acme"],
+  "repositories": [
+    {
+      "repository": "github.com/acme/app",
+      "private": true,
+      "default_branch": "main",
+      "can_push": true,
+      "pushed_at": "2026-12-31T18:20:00Z"
+    }
+  ],
+  "complete": true
+}
+```
+
+- `repositories` holds the last pushed to first, each with the name that `PUT .../workspace` takes as `repository`.
+  Archived ones are left out, since nothing can be pushed there. `can_push` is false where the linked account may only read:
+  a session can work there and cannot push.
+- `accounts` are those whose repositories are in the list. `complete` is false where there are more than the list holds or a
+  part of it could not be read. It is false too where an `account` was named, other than the linked one, and nothing of it is
+  listed: Core does not say whether the app is there. Of an organisation that is looked at without being named, that there is
+  more is said only beside a repository of it that is listed.
+- Without `account`, Core looks at the linked account and at the organisations that it shows in public (at most 10), also
+  where the app is on one of them and not on the account itself. With it, at that one account alone. A membership that the
+  account hides is in no list and no reason to call it incomplete: a client lets its user type a name as well.
+
+Of whose installation of the operator's app an owner sees what:
+
+| The installation is on | Listed |
+|---|---|
+| the linked account, which the host's answer names by its id | every repository that it covers |
+| an organisation or another person | one that the linked account can write to, and a private one that it can read |
+| an account of which nothing may be listed | the same answer as for an account without the app and for one that does not exist: an empty list that is not whole |
+
+A public repository of somebody else's that the linked account can only read is not listed: everybody can read it, and that
+the app is installed there is its owner's affair. It can still be named when the workspace is made.
+
+`GET /v1/git/repositories/{owner}/{name}/branches`:
+
+```json
+{
+  "repository": "github.com/acme/app",
+  "default_branch": "main",
+  "branches": ["main", "next", "release/2"],
+  "branch_prefix": "projectdavid/",
+  "complete": true
+}
+```
+
+The repository passes the checks of a clone first (section 2). `branches` begins with the default branch, then by name; each
+can be the `base` of a workspace. `branch_prefix` is what every session's own branch begins with here. A repository that does
+not exist, one that the app or the linked account cannot reach, and one that cannot be read for the moment have one answer
+(422): only a host that does not even say whether the app is there gives 503.
+
+- **Tokens.** The list of an installation is asked for with a token that reads the metadata of its repositories and nothing
+  else, which is the only token that is not narrowed to one repository; branches with one that is, and that reads its contents.
+  Each is minted for the request and revoked before the answer, also when the request fails; one that is wider than asked is
+  revoked unused (INV-COD-23). Where there is no installation to mint one from, the organisations are asked for without one:
+  everybody may read them. GitHub takes 60 of such requests in an hour from one address, so each process keeps its answer
+  for an account for ten minutes. A GitHub Enterprise Server that answers nobody without a sign-in names none, and the list
+  says that it is not whole.
+- **Bounds.** 300 repositories of one installation (6 pages of 50), the linked account's access to the 100 that were pushed to
+  last of another account's, 500 branches (5 pages of 100), and 20 seconds after which a list ends with what it has. Every
+  request is one to the operator's one app, so an owner may ask for 30 lists in a minute (429); one that cannot be counted is not
+  made (503).
+- **The host's hour.** The host counts the app's own requests, and those with the tokens of one installation, by the hour, and
+  the clones, pushes and pull requests of its account count there too (research E135). Lists use one half of it. Each process
+  reads in the host's answers to these two what is left, and not in those to the token of somebody who links an account or of
+  a session, which have an hour of their own or one that it does not know. Once half of one of the two is gone, a list that
+  has begun ends with what it has, and no other begins until the host counts anew: the linked account's own gets 503, any
+  other the answer for nothing to show. One owner who asks again and again can bring that about for an account with the app;
+  its clones, pushes and pull requests go on, and repositories and branches can still be typed. An answer that refuses
+  because too much was asked, which the host also gives as 403, is read as a host that does not answer, here and at a clone,
+  a push and a session's check, and never as one about a right.
+- **Record.** Nothing of a list is stored, and no repository, branch or account of it is logged. No connection of the database
+  is held while the host answers.
+
+The refusals are those of section 8: 403 where git is off for the owner, 409 without a link, 422 for a name that is not valid and
+for a repository that is not available, 429, and 503 where the host does not answer. Where one of several organisations does
+not, the list comes without it and says that it is not whole.

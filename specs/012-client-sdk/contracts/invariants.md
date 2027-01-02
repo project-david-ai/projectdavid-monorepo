@@ -11,11 +11,11 @@ Aggregates: RunMonitor, CommandLineClient, PublishedPackage, EventStream, RunsCl
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 6 | 0 | 0 | 6 |
+| aggregate | 7 | 0 | 0 | 7 |
 | process | 1 | 0 | 0 | 1 |
-| **all** | 7 | 0 | 0 | 7 |
+| **all** | 8 | 0 | 0 | 8 |
 
-34 test functions prove them, 0 open gaps touch them (7 closed) and 83 mutants are required to be killed.
+40 test functions prove them, 0 open gaps touch them (8 closed) and 104 mutants are required to be killed.
 
 ## Verify
 
@@ -92,6 +92,15 @@ What an application installs with the SDK is what the SDK works with. Neither th
 - Closed gaps: GAP-265 (low)
 - Mutants: M-SDK06-01 to M-SDK06-07
 
+### INV-SDK-07: aggregate CommandLineClient, enforced
+
+The command-line client keeps one Assistant in its user's account for each coding declaration that it works with. It tells its own from the user's others by a mark in their metadata, `created_by`, and never by a name, which the user may change; one that an earlier version made without the mark is told by the command's own instructions and its only tool, and gets the mark and today's name, except where the user gave it a name. A machine that remembers none looks for it in the account before it makes one and takes the newest of several; sessions that begin at once in one process share one. Every other Assistant of the user is neither used nor changed. An Assistant that cannot be marked serves as it is, and a list that this version cannot read stops nothing.
+
+- Code: `packages/sdk/src/projectdavid/cli/code.py::CodingAgent`, `packages/sdk/src/projectdavid/cli/code.py::_by_command`, `packages/sdk/src/projectdavid/cli/code.py::_declares`, `packages/sdk/src/projectdavid/cli/code.py::Declaration`
+- Tests: `test_sdk.py`: `test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark`, `test_every_machine_of_a_user_works_with_the_same_assistant`, `test_of_two_alike_the_newest_serves_and_the_other_stays`, `test_the_users_other_assistants_are_neither_used_nor_changed`, `test_two_sessions_that_begin_at_once_share_one_assistant`, `test_what_cannot_be_read_or_marked_does_not_stop_the_command`
+- Closed gaps: GAP-272 (low)
+- Mutants: M-SDK07-01 to M-SDK07-21
+
 ## Gaps
 
 Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-baseline/gap-report.md).
@@ -109,6 +118,7 @@ No open gap: the code upholds every invariant of this context.
 | GAP-258 | medium | INV-SDK-05, INV-ARC-12 | The SDK wrote its log into the program that used it, conversations included | Closed 2026-12-30: each module of the SDK and the file service has the standard logger of its own name. The helper stays for the releases of the SDK that import it, as that logger and no more. A line about a value that does not fit names its place and its fault. The command-line client sets up its own log, as a program does. | `test_sdk.py::test_the_sdk_leaves_the_log_to_the_program_that_uses_it`, `test_sdk.py::test_the_command_shows_the_sdks_warnings_and_all_of_its_log_when_asked`, `test_sdk.py::test_an_ordinary_line_of_the_sdk_quotes_nobody`, `test_sdk.py::test_a_line_about_an_error_does_not_quote_the_value`, `test_sdk.py::test_a_line_about_a_reply_that_does_not_fit_does_not_quote_it`, `test_process_start.py::test_the_api_alone_sets_up_its_log_as_the_operator_asks` |
 | GAP-259 | low | INV-SDK-04 | Two of the SDK's ways to answer a call never did | Closed 2026-12-30: the listening helper claims, runs, answers and ends a call as the others do, and raises what they raise. The shortcut hands in what it was given, on its first use too. | `test_sdk.py::test_a_call_that_the_sdk_runs_has_one_answer`, `test_sdk.py::test_an_answer_handed_in_by_the_program_itself_is_its_calls` |
 | GAP-265 | low | INV-SDK-06 | Whoever installed the SDK got the server's database packages with it | Closed 2026-12-31: the function and the requirements are gone from the shared package, and Core's API and its training application each have their own. An installation of the SDK has 26 packages. It reaches everybody who installs any release of the SDK once the shared package is released. | `test_package_floors.py::test_nothing_that_only_the_server_needs_comes_with_the_sdk`, `test_package_floors.py::test_every_module_of_the_sdk_loads_without_the_servers_packages`, `test_package_floors.py::test_each_application_of_the_server_says_itself_who_is_an_administrator`, `test_package_floors.py::test_the_web_tools_own_routes_are_an_administrators` |
+| GAP-272 | low | INV-SDK-07 | A machine that remembered nothing made another Assistant of the command's, with the same name | Closed 2027-01-01: the command looks for its own among its user's Assistants, by a mark in their metadata, and by its own instructions and their only tool for those that an earlier version made. It makes one only where there is none. | `test_sdk.py::test_every_machine_of_a_user_works_with_the_same_assistant`, `test_sdk.py::test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark` |
 
 ## Required mutants
 
@@ -163,6 +173,27 @@ Method and the whole list: [mutation-kill-list.md](../../../specs/001-platform-b
 | M-SDK06-05 | INV-SDK-06 | `apps/core/src/api/entities_api/utilities/check_admin_status.py` | Everybody with a key is an administrator to the API. | `test_each_application_of_the_server_says_itself_who_is_an_administrator`, `test_the_web_tools_own_routes_are_an_administrators` |
 | M-SDK06-06 | INV-SDK-06 | `apps/core/src/api/training/utilities/check_admin_status.py` | Everybody with a key is an administrator to the training application. | `test_each_application_of_the_server_says_itself_who_is_an_administrator` |
 | M-SDK06-07 | INV-SDK-06 | `apps/core/src/api/entities_api/routers/tools_router.py` | Any key uses the platform's own way to the web, past the rules of a Run. | `test_the_web_tools_own_routes_are_an_administrators` |
+| M-SDK07-01 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | A machine that remembers nothing makes another Assistant with the same name and tool. | `test_every_machine_of_a_user_works_with_the_same_assistant` |
+| M-SDK07-02 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | The command's Assistants are told by their name again, which their owner may change. | `test_every_machine_of_a_user_works_with_the_same_assistant` |
+| M-SDK07-03 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | A new Assistant has the program's name and not the agent's. | `test_every_machine_of_a_user_works_with_the_same_assistant` |
+| M-SDK07-04 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | An Assistant that another program made is taken for the command's own. | `test_the_users_other_assistants_are_neither_used_nor_changed` |
+| M-SDK07-05 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | A coding agent with its owner's own instructions works as the command's and is marked. | `test_the_users_other_assistants_are_neither_used_nor_changed` |
+| M-SDK07-06 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | An Assistant to which its owner gave tools of their own serves the command's Runs. | `test_the_users_other_assistants_are_neither_used_nor_changed` |
+| M-SDK07-07 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | An upgrade of the SDK leaves the Assistant of the earlier version behind and makes a twin. | `test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark` |
+| M-SDK07-08 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | A plan is asked for and the Assistant that changes files serves. | `test_every_machine_of_a_user_works_with_the_same_assistant` |
+| M-SDK07-09 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | Of two alike the oldest serves, which is not the one that the last machine worked with. | `test_of_two_alike_the_newest_serves_and_the_other_stays` |
+| M-SDK07-10 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | Which of two alike serves follows from their random ids. | `test_of_two_alike_the_newest_serves_and_the_other_stays` |
+| M-SDK07-11 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | The mark takes the place of what the owner keeps in the Assistant's metadata. | `test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark` |
+| M-SDK07-12 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | An Assistant of an earlier version never gets the mark. | `test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark` |
+| M-SDK07-13 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | The name that the owner gave to an Assistant is overwritten at the next start. | `test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark` |
+| M-SDK07-14 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | The Assistants that are there keep the program's name. | `test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark` |
+| M-SDK07-15 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | The Assistant that a machine remembers is never marked, so the next machine has to guess. | `test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark` |
+| M-SDK07-16 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | An Assistant that could not be marked stops the command, though it would have served. | `test_what_cannot_be_read_or_marked_does_not_stop_the_command` |
+| M-SDK07-17 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | One Assistant with a value from a newer platform stops every start of the command. | `test_what_cannot_be_read_or_marked_does_not_stop_the_command` |
+| M-SDK07-18 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | Nothing is remembered: every start asks for the whole list, and a list that fails makes a twin each time. | `test_what_cannot_be_read_or_marked_does_not_stop_the_command` |
+| M-SDK07-19 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | Two sessions that begin at the same moment make an Assistant each. | `test_two_sessions_that_begin_at_once_share_one_assistant` |
+| M-SDK07-20 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | An Assistant that its owner deleted stops the command for good. | `test_every_machine_of_a_user_works_with_the_same_assistant` |
+| M-SDK07-21 | INV-SDK-07 | `packages/sdk/src/projectdavid/cli/code.py` | A declaration that names the default tool set counts as another one. | `test_of_two_alike_the_newest_serves_and_the_other_stays` |
 | M-SDK05-01 | INV-SDK-05 | `packages/common/src/projectdavid_common/utilities/logging_service.py` | Older releases of the SDK write every line to the program's standard error again. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |
 | M-SDK05-02 | INV-SDK-05 | `packages/common/src/projectdavid_common/utilities/logging_service.py` | Older releases of the SDK write their DEBUG lines wherever the program's log goes. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |
 | M-SDK05-03 | INV-SDK-05 | `packages/common/src/projectdavid_common/utilities/logging_service.py` | An error with a percent sign in its text is replaced by a TypeError. | `test_the_sdk_leaves_the_log_to_the_program_that_uses_it` |

@@ -193,7 +193,7 @@ def main() -> None:
         try:
             total_e722 += fix_e722_file(path, hints)
         except FileNotFoundError:
-            print(f"  !! not found — skipping")
+            print("  !! not found — skipping")
     print(f"\n  E722 fixes applied: {total_e722}")
 
     # Step 3: fix E402
@@ -208,7 +208,7 @@ def main() -> None:
                 total_e402 += hoist_imports(path)
             # "remove" cases are handled by ruff --fix in step 1
         except FileNotFoundError:
-            print(f"  !! not found — skipping")
+            print("  !! not found — skipping")
     print(f"\n  E402 fixes applied: {total_e402}")
 
     # Step 4: final verification

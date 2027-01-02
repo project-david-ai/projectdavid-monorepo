@@ -23,7 +23,7 @@ from src.api.entities_api.models.models import (
     User,
 )
 
-from . import coding_revocations, deletion_journal
+from . import coding_revocations, deletion_journal, mcp_sign_in
 from .agent_memory import erase_notes
 from .coding_credentials import forget_owner_later
 from .coding_frames import owner_pattern as frames_pattern
@@ -219,6 +219,8 @@ def begin_erasure(user_id: str, *, _notify_later: bool = True) -> str:
     if _notify_later:
         close_owner_later(user_id)
         forget_owner_later(user_id)
+    # Their sign-ins to MCP servers end at the services that gave them (INV-TOL-23).
+    mcp_sign_in.end_later(user_id)
     # Their training jobs and the deployments of their fine-tuned models stop (INV-TRN-07).
     stop_training(user_id)
     # The owner's coding Runs stop now rather than when they would have ended (T086).

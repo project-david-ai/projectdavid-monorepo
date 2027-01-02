@@ -14,6 +14,9 @@ from src.api.entities_api.routers.coding_credentials_router import (
 )
 from src.api.entities_api.routers.files_router import router as files_router
 from src.api.entities_api.routers.git_links_router import router as git_links_router
+from src.api.entities_api.routers.git_repositories_router import (
+    router as git_repositories_router,
+)
 from src.api.entities_api.routers.inference_router import router as inference_router
 from src.api.entities_api.routers.mcp_router import router as mcp_router
 from src.api.entities_api.routers.memories_router import router as memories_router
@@ -48,6 +51,7 @@ api_router.include_router(inference_router, tags=["Inference"])
 api_router.include_router(threads_router, tags=["Threads"])
 api_router.include_router(workspaces_router, tags=["Coding workspaces"])
 api_router.include_router(git_links_router, tags=["Git links"])
+api_router.include_router(git_repositories_router, tags=["Git repositories"])
 api_router.include_router(
     coding_credentials_router, tags=["Coding network credentials"]
 )

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "entities_api"
-version = "1.98.0"
+version = "1.99.0"
 description = "Unified multi vendor AI inference API"
 readme = "README.md"
 
@@ -29,7 +29,6 @@ dependencies = [
   "httpx>=0.24.1",
   "mcp>=2.2,<3",
   "cryptography>=44.0.2",
-  "defusedxml==0.7.1",
   "python-dotenv>=1.0",
   "aiofiles>=23.2.1",
   "qdrant-client~=1.13.3",
@@ -41,8 +40,11 @@ dependencies = [
   "click==8.1.8",
   "PyYAML>=6.0",
   "pymysql",
-  "projectdavid-common>=0.86.0",
-  "projectdavid-orm>=1.29.0"
+  # Ours. A release candidate writes these versions (tools/release/propagate_internal.py).
+  "projectdavid>=1.134.1",
+  "projectdavid-common>=0.86.1",
+  "projectdavid-orm>=1.29.1",
+  "projectdavid-services>=1.6.1"
 ]
 
 [project.optional-dependencies]
@@ -99,6 +101,9 @@ line-length = 88
 "src/api/entities_api/daemons/*.py" = ["E402"]
 "src/api/entities_api/cli/*.py"     = ["E402"]
 "migrations/env.py"                 = ["E402"]
+# A released migration is never edited, not even its imports: the Core deployment compares the files
+# byte for byte and refuses a release that changed one (RELEASING.md, "Deployment").
+"migrations/**/*.py"                = ["F401"]
 "src/api/training/unsloth_train.py" = ["E402"]
 
 [tool.pytest.ini_options]

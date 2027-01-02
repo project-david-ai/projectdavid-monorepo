@@ -15,12 +15,16 @@ from src.api.entities_api.clients.delta_normalizer import DeltaNormalizer
 
 # --- DEPENDENCIES ---
 from src.api.entities_api.dependencies import get_redis, get_redis_sync
-from src.api.entities_api.orchestration.engine.orchestrator_core import OrchestratorCore
+from src.api.entities_api.orchestration.engine.orchestrator_core import (
+    OrchestratorCore,
+    StreamState,
+)
 
 # --- MIXINS ---
 from src.api.entities_api.orchestration.mixins.provider_mixins import _ProviderMixins
 from src.api.entities_api.services.coding_condensation import turn_note
 from src.api.entities_api.services.run_settings import sampling
+from src.api.entities_api.utilities.deadlines import before_deadline
 from src.api.entities_api.utilities.safe_errors import SafeError
 
 load_dotenv()
@@ -130,12 +134,7 @@ class ServiceNowBaseWorker(
         self._decision_payload = None
         self._tool_queue: List[Dict] = []
 
-        accumulated: str = ""
-        assistant_reply: str = ""
-        reasoning_reply: str = ""
-        decision_buffer: str = ""
-        plan_buffer: str = ""
-        current_block: str | None = None
+        state = StreamState()
 
         try:
             if hasattr(self, "_get_model_map") and (
@@ -192,74 +191,30 @@ class ServiceNowBaseWorker(
                 stream=True,
             )
 
-            async for chunk in DeltaNormalizer.async_iter_deltas(raw_stream, run_id):
+            deltas = DeltaNormalizer.async_iter_deltas(
+                raw_stream,
+                run_id,
+                model=model,
+                functions=getattr(self, "_shown_functions", None),
+            )
+            async for chunk in before_deadline(deltas, None, stop_event, ends=True):
                 if stop_event.is_set():
                     break
 
-                ctype = chunk.get("type")
-                ccontent = chunk.get("content") or ""
+                self._update_stream_state(chunk, state)
 
-                # --- REAL-TIME STATE MACHINE ---
-                if ctype == "content":
-                    if current_block == "fc":
-                        accumulated += "</fc>"
-                    elif current_block == "think":
-                        accumulated += "</think>"
-                    elif current_block == "plan":
-                        accumulated += "</plan>"
-                    current_block = None
-                    assistant_reply += ccontent
-                    accumulated += ccontent
-                elif ctype == "call_arguments":
-                    if current_block != "fc":
-                        if current_block == "think":
-                            accumulated += "</think>"
-                        elif current_block == "plan":
-                            accumulated += "</plan>"
-                        accumulated += "<fc>"
-                        current_block = "fc"
-                    accumulated += ccontent
-                elif ctype == "reasoning":
-                    if current_block != "think":
-                        if current_block == "fc":
-                            accumulated += "</fc>"
-                        elif current_block == "plan":
-                            accumulated += "</plan>"
-                        accumulated += "<think>"
-                        current_block = "think"
-                    reasoning_reply += ccontent
-                elif ctype == "plan":
-                    if current_block != "plan":
-                        if current_block == "fc":
-                            accumulated += "</fc>"
-                        elif current_block == "think":
-                            accumulated += "</think>"
-                        accumulated += "<plan>"
-                        current_block = "plan"
-                    plan_buffer += ccontent
-                    accumulated += ccontent
-                elif ctype == "decision":
-                    decision_buffer += ccontent
-                    if current_block == "fc":
-                        accumulated += "</fc>"
-                    elif current_block == "think":
-                        accumulated += "</think>"
-                    elif current_block == "plan":
-                        accumulated += "</plan>"
-                    current_block = "decision"
-
-                if ctype == "call_arguments":
+                if chunk.get("type") == "call_arguments":
                     continue
                 yield json.dumps(chunk)
                 await self._shunt_to_redis_stream(redis, stream_key, chunk)
 
             # Cleanup open tags
-            if current_block == "fc":
-                accumulated += "</fc>"
-            elif current_block == "think":
-                accumulated += "</think>"
-            elif current_block == "plan":
-                accumulated += "</plan>"
+            if state.current_block == "fc":
+                state.accumulated += "</fc>"
+            elif state.current_block == "think":
+                state.accumulated += "</think>"
+            elif state.current_block == "plan":
+                state.accumulated += "</plan>"
 
         except Exception as exc:
             logger.error("[%s] Stream exception: %s", run_id, exc, exc_info=True)
@@ -269,9 +224,9 @@ class ServiceNowBaseWorker(
             stop_event.set()
 
         # --- POST-STREAM: BATCH VALIDATION ---
-        if decision_buffer:
+        if state.decision_buffer:
             try:
-                self._decision_payload = json.loads(decision_buffer.strip())
+                self._decision_payload = json.loads(state.decision_buffer.strip())
             except Exception:
                 pass
 
@@ -280,14 +235,14 @@ class ServiceNowBaseWorker(
         # --- [LEVEL 3] NATIVE PERSISTENCE ---
         # The parser finds the tools to drive the backend (Action records).
         tool_calls_batch = self.parse_and_set_function_calls(
-            accumulated, assistant_reply
+            state.accumulated, state.assistant_reply
         )
 
         # [THE FIX]: We save the RAW text emitted by Llama.
         # No formal JSON structure, no ID injection into the dialogue content.
-        message_to_save = accumulated
+        message_to_save = state.accumulated
         final_status = StatusEnum.completed.value
-        turn = self._judge_turn(run_id, assistant_reply, tool_calls_batch)
+        turn = self._judge_turn(run_id, state.assistant_reply, tool_calls_batch)
 
         if tool_calls_batch:
             # We still keep the tool_queue so the dispatcher knows what to execute

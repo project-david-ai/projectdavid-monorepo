@@ -25,13 +25,7 @@ repos:
     rev: v0.4.0
     hooks:
       - id: ruff
-        name: Ruff (Core)
-        files: ^apps/core/
-        args: [--fix]
-
-      - id: ruff
-        name: Ruff (Platform)
-        files: ^packages/platform/
+        name: Ruff
         args: [--fix]
 
   - repo: https://github.com/pycqa/isort

@@ -1,0 +1,9 @@
+# Ruff for every part of the repository that has no settings of its own: the packages, the tooling and
+# the invariant suite. apps/core and packages/platform keep theirs in their pyproject.toml. CI runs
+# the same check of whole directories on a pull request and on a push, and a finding fails it.
+line-length = 100
+
+[lint.per-file-ignores]
+# These modules share the fixtures of vector_billing_support.py: importing a fixture and then
+# naming it as a parameter is how pytest hands it over, not a redefinition.
+"tests/invariants/test_mysql_*.py" = ["F811"]

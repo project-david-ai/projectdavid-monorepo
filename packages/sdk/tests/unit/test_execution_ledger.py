@@ -1,7 +1,5 @@
 """Current Core ledger wire projections, including redacted evidence and cursors."""
 
-import json
-
 import httpx
 import pytest
 

@@ -140,6 +140,7 @@ OUTBOUND_CLIENTS = {
     "orchestration/mcp_outbound_transport.py": "gateway",
     "orchestration/mcp_remote_client.py": "gateway",  # the MCP SDK's client, always borrowed
     "services/mcp_registration_service.py": "gateway",
+    "services/mcp_sign_in.py": "gateway",  # the sign-in service that a server names
     "services/web_egress.py": "gateway",
     "services/favicon_resolver.py": "gateway",
     "services/agent_egress_client.py": "gateway",
@@ -164,7 +165,6 @@ OUTBOUND_CLIENTS = {
     "clients/ollama_client.py": "operator",
     "clients/unified_async_client.py": "operator",
     "clients/vllm_raw_stream.py": "operator",
-    "orchestration/workers/deepseek/deepseek_async_client.py": "operator",
     "services/github_app.py": "operator",
     "services/aws_account_access.py": "operator",  # AWS's sign-in service (spec 009, FR-022)
 }

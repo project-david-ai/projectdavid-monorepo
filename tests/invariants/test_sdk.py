@@ -9,6 +9,8 @@ import logging
 import os
 import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from types import SimpleNamespace
 
@@ -17,7 +19,7 @@ import pytest
 from conftest import CODE_ROOT, SOURCE_DIRS
 from projectdavid.clients.runs import RunsClient
 from projectdavid_common.schemas.runs_schema import RunStatus
-from projectdavid_orm import Run
+from projectdavid_orm import Assistant, Run
 from projectdavid_orm.enums import StatusEnum
 from src.api.entities_api.services import (
     account_erasure,
@@ -188,6 +190,9 @@ class _Line:
         reply = self.http.request(method, path, **request)
         asked = httpx.Request(method, f"https://core.example{path}")
         return httpx.Response(reply.status_code, content=reply.content, request=asked)
+
+    def request(self, method, path, **request):
+        return self._asks(method, path, **request)
 
     def get(self, path, **request):
         reply = self._asks("GET", path, **request)
@@ -911,3 +916,183 @@ def test_no_line_of_the_sdk_writes_an_unknown_error_as_it_is():
                     break
     assert seen > 50, "the lines are not found any more"
     assert as_it_is == []
+
+
+# --- INV-SDK-07: the command keeps one Assistant for each declaration ---------------------------
+
+#: What tells the command's own Assistants, whatever their name.
+MARK = {"created_by": "projectdavid-code"}
+BUILD, PLAN = ({"type": "coding", "mode": mode} for mode in ("build", "plan"))
+STANDARD = {"environment": "standard"}
+
+
+class _Machine:
+    """A machine of a user on which the command starts; its state is in ``folder``."""
+
+    def __init__(self, client, folder):
+        self.code = importlib.import_module("projectdavid.cli.code")
+        (self.assistants,) = _parts(_Line(client.http), "AssistantsClient")
+        self.agent = self.code.CodingAgent(
+            SimpleNamespace(assistants=self.assistants),
+            self.code.State(folder, "https://core.example", "a-test-key"),
+        )
+
+    def serves(self, **declared):
+        """The Assistant that a start with these options works with."""
+        return self.agent.assistant(self.code.Declaration(**declared), "a-model")
+
+
+def _owned(client):
+    """Every Assistant of the user, as Core lists them, by id."""
+    return {row["id"]: row for row in client.http.get("/v1/assistants").json()}
+
+
+def _holds(client, **fields):
+    """An Assistant that the user's account holds already; by default as an earlier version of the
+    command made its own."""
+    code = importlib.import_module("projectdavid.cli.code")
+    made = client.http.post(
+        "/v1/assistants",
+        json={
+            "name": "projectdavid-code (build)",
+            "model": "a-model",
+            "instructions": code.INSTRUCTIONS,
+            "tools": [BUILD],
+            "agent_mode": True,
+            **fields,
+        },
+    )
+    assert made.status_code == 200, made.text
+    return made.json()["id"]
+
+
+@pytest.mark.invariant("INV-SDK-07")
+def test_every_machine_of_a_user_works_with_the_same_assistant(make, tmp_path):
+    """A machine that remembered nothing made another Assistant with the same name and tool."""
+    client, neighbour = _Client(make), _Client(make)
+    before = _owned(client)
+    first = _Machine(client, tmp_path / "first").serves()
+    made = _owned(client)[first]
+    assert (made["name"], made["tools"]) == ("Weaver-SDK (build)", [BUILD])
+    assert made["meta_data"] == MARK
+
+    for folder in ("first", "second", "second", "third"):
+        assert _Machine(client, tmp_path / folder).serves() == first
+    plan = _Machine(client, tmp_path / "second").serves(mode="plan")
+    assert set(_owned(client)) == {*before, first, plan}
+    assert _owned(client)[plan]["tools"] == [PLAN]
+    # Another user's are their own, on the same machine too.
+    theirs = _Machine(neighbour, tmp_path / "theirs").serves()
+    assert theirs not in _owned(client)
+    assert _Machine(neighbour, tmp_path / "first").serves() == theirs
+    # One that its user deleted is made again.
+    assert client.http.delete(f"/v1/assistants/{first}").status_code == 204
+    again = _Machine(client, tmp_path / "second").serves()
+    assert again not in (first, plan)
+    assert _Machine(client, tmp_path / "third").serves() == again
+
+
+@pytest.mark.invariant("INV-SDK-07")
+@pytest.mark.parametrize("remembered", [True, False])
+@pytest.mark.parametrize("named", ["projectdavid-code (build)", "Night shift"])
+def test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark(
+    make, tmp_path, named, remembered
+):
+    client = _Client(make)
+    old = _holds(client, name=named, meta_data={"team": "blue"})
+    machine = _Machine(client, tmp_path)
+    if remembered:
+        machine.agent.state.remember_assistant("build", old)
+    before = _owned(client)
+
+    assert machine.serves() == machine.serves() == old
+    after = _owned(client)
+    renamed = "Night shift" if named == "Night shift" else "Weaver-SDK (build)"
+    changed = {"name": renamed, "meta_data": {"team": "blue", **MARK}}
+    assert after == {**before, old: {**before[old], **changed}}
+
+
+@pytest.mark.invariant("INV-SDK-07")
+def test_the_users_other_assistants_are_neither_used_nor_changed(make, tmp_path):
+    client = _Client(make)
+    lookup = {"type": "function", "function": {"name": "lookup", "description": ""}}
+    _holds(client, instructions="You review what others wrote.")
+    _holds(client, tools=[BUILD, lookup])
+    _holds(client, meta_data={"created_by": "another-program"})
+    _holds(client, meta_data=MARK, tools=[PLAN])
+    _holds(client, meta_data=MARK, tools=[])
+    before = _owned(client)
+
+    serving = _Machine(client, tmp_path).serves()
+    assert serving not in before
+    after = _owned(client)
+    assert after.pop(serving)["meta_data"] == MARK
+    assert after == before
+
+
+@pytest.mark.invariant("INV-SDK-07")
+def test_of_two_alike_the_newest_serves_and_the_other_stays(db, make, tmp_path):
+    client = _Client(make)
+    # The tool set that a declaration names by default is the same declaration.
+    alike = [
+        _holds(client, tools=[{**BUILD, **more}])
+        for more in ({}, STANDARD, STANDARD, STANDARD, {})
+    ]
+    # Neither its place in the list nor its id, which is random, says that it is the newest.
+    newest = next(one for one in alike[1:-1] if min(alike) < one < max(alike))
+    db.get(Assistant, newest).created_at += 60
+    db.commit()
+    for folder in ("one", "two"):
+        assert _Machine(client, tmp_path / folder).serves() == newest
+    assert set(alike) <= set(_owned(client))
+
+
+@pytest.mark.invariant("INV-SDK-07")
+@pytest.mark.parametrize("fails", ["update_assistant", "list"])
+def test_what_cannot_be_read_or_marked_does_not_stop_the_command(
+    make, tmp_path, monkeypatch, fails
+):
+    """``list`` stops at an Assistant with a field whose value this version does not know."""
+    client = _Client(make)
+    old = _holds(client)
+    machine = _Machine(client, tmp_path)
+
+    def refused(*_args, **_fields):
+        if fails == "list":
+            raise ValueError("a value that this version does not know")
+        raise httpx.ConnectError("nobody is there")
+
+    monkeypatch.setattr(machine.assistants, fails, refused)
+    serving = machine.serves()
+    assert (serving == old) is (fails == "update_assistant")
+    assert machine.serves() == serving  # it is remembered: the list is not asked for again
+    assert _owned(client)[old]["meta_data"] in (None, {})
+
+
+@pytest.mark.invariant("INV-SDK-07")
+def test_two_sessions_that_begin_at_once_share_one_assistant(tmp_path):
+    """An editor starts more than one session in the command's one process."""
+    made, both = [], threading.Barrier(2, timeout=0.5)
+
+    class Assistants:
+        def list(self):
+            found = list(made)
+            with suppress(threading.BrokenBarrierError):
+                both.wait()  # the other session has looked as well, if it can
+            return found
+
+        def retrieve_assistant(self, assistant_id):
+            return next(one for one in made if one.id == assistant_id)
+
+        def create_assistant(self, **fields):
+            made.append(SimpleNamespace(id=f"asst_{len(made)}", created_at=1, **fields))
+            return made[-1]
+
+    code = importlib.import_module("projectdavid.cli.code")
+    agent = code.CodingAgent(
+        SimpleNamespace(assistants=Assistants()),
+        code.State(tmp_path, "https://core.example", "a-test-key"),
+    )
+    with ThreadPoolExecutor(2) as pool:
+        ids = pool.map(lambda _: agent.assistant(code.Declaration(), "a-model"), "ab")
+        assert list(ids) == ["asst_0", "asst_0"]

@@ -241,7 +241,7 @@ class S3StorageBackend:
                 close()
 
     def get_bytes_bounded(self, key: str, *, max_bytes: int) -> bytes:
-        if type(max_bytes) is not int or max_bytes <= 0:
+        if type(max_bytes) is not int or max_bytes <= 0:  # noqa: E721
             raise ValueError("Invalid storage read limit")
         _, full_key = self._object_key(key)
         try:
@@ -332,7 +332,7 @@ class S3StorageBackend:
     def open_stream(
         self, key: str, *, chunk_size: int = _CHUNK_BYTES
     ) -> Iterator[bytes]:
-        if type(chunk_size) is not int or chunk_size <= 0:
+        if type(chunk_size) is not int or chunk_size <= 0:  # noqa: E721
             raise ValueError("Invalid chunk size")
         _, full_key = self._object_key(key)
         try:

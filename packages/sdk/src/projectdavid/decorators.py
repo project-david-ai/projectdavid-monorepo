@@ -2,7 +2,6 @@
 
 import functools
 import warnings
-from typing import Optional
 
 
 class ExperimentalWarning(UserWarning):

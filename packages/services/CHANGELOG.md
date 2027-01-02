@@ -5,6 +5,18 @@
 
 * **files:** default uploads to permanent retention ([a3ec5f1](https://github.com/project-david-ai/projectdavid-services/commit/a3ec5f1180eb7a2c8904bd108e02ee6ac8c04f62))
 
+## [1.8.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/services-v1.7.0...services-v1.8.0) (2027-01-02)
+
+
+### Features
+
+* **core:** sign in to MCP servers, DeepSeek's own API, native tool calls, an API reference, and images from one list of packages ([1465ada](https://github.com/project-david-ai/projectdavid-monorepo/commit/1465adae31961f759e2945c9a445c8f913e4b4f9))
+
+
+### Bug Fixes
+
+* **services:** ask for what the package uses, and say how new it may be ([ad85b41](https://github.com/project-david-ai/projectdavid-monorepo/commit/ad85b41849b2ae5feb98786454e0d0ad421ffcac))
+
 ## [1.7.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/services-v1.6.1...services-v1.7.0) (2026-12-31)
 
 

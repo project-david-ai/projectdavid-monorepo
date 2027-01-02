@@ -1,5 +1,4 @@
 # src/projectdavid_common/schemas/batfish_schema.py
-import time
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field

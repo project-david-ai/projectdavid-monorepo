@@ -111,8 +111,8 @@ mutants:
     invariant: INV-COD-35
     file: apps/core/src/api/entities_api/services/message_service.py
     edits:
-      - find: "        if note and (not run_id or user_id is not None or role != \"assistant\"):\n"
-        replace: "        if note and role != \"assistant\":\n"
+      - find: "        if (note or reasoning) and (\n            not run_id or user_id is not None or role != \"assistant\"\n"
+        replace: "        if (note or reasoning) and (\n            role != \"assistant\"\n"
     tests: [test_coding_model_calls.py::test_no_other_run_and_no_clients_message_has_such_words]
     rationale: "A route can store words as the model's."
 

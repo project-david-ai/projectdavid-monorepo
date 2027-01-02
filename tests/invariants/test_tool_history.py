@@ -22,6 +22,7 @@ import asyncio
 import importlib
 import json
 import re
+import uuid
 from types import SimpleNamespace
 
 import httpx
@@ -65,6 +66,17 @@ def calls_in(text: str) -> list[dict]:
         if isinstance(payload, dict) and isinstance(payload.get("name"), str):
             found.append(payload)
     return found
+
+
+def _parse_function_calls(accumulated: str, reply: str) -> list[dict]:
+    return [
+        {"id": f"call_{uuid.uuid4().hex[:8]}", **payload}
+        for payload in calls_in(accumulated)
+    ]
+
+
+#: In the place of the parser's module, for a test whose worker reads the calls from its text.
+FC_PARSER = SimpleNamespace(parse_function_calls=_parse_function_calls)
 
 
 def _call(call_id: str, city: str) -> dict:

@@ -36,7 +36,7 @@ before and after their write (INV-IAM-04). Provisioning reads the receipt itself
 | `hashed_key` | bcrypt hash of the full secret | the only stored form of the secret (INV-IAM-01) |
 | `user_id` | owner | resolved by authentication (INV-IAM-02) |
 | `is_active`, `expires_at` | revocation and expiry | admission requires active and unexpired (INV-IAM-02); `expires_at` is now plus the lifetime in days that the request names (from 1 to 36500, else 422), or empty for a key that never expires. Revoking sets both: a key that is off and has not expired waits for the access of its account to be opened (INV-IAM-18) |
-| `is_protected` | platform service key | outside self-service management (INV-IAM-03); set only by the administrator route |
+| `is_protected` | platform service key | outside self-service management (INV-IAM-03); set only by the administrator route, and kept when the key ends, so that an ended one never turns up among its owner's keys |
 | `key_name` (at most 100 characters), `created_at` | descriptive | |
 | `last_used_at` | published by the key routes | the last admitted request, written by the admission at most every five minutes, in a transaction of its own (T029); a refused request and a failed write leave it; revoking keeps it |
 
@@ -55,7 +55,9 @@ active and unexpired, require no erasure receipt for the owner, resolve the owne
 | `POST /v1/admin/users/provision` | administrator | one user and one fresh key of a named kind for an external account (`full_name`, `email`, `external_reference`, `key_name`); the provider value of such a user is a constant of the service |
 | `POST /v1/admin/users/{id}/keys` | administrator | an ordinary key for that user (name and lifetime; never read-only) |
 | `PUT /v1/admin/users/{id}/keys/{prefix}/protection` | administrator | protects an active key |
-| `GET /v1/admin/users/{id}/protected-resources` | administrator | state of a named key and of the Playground assistant |
+| `GET /v1/admin/users/{id}/keys/protection` | administrator | the prefixes of the account's protected keys that work, so none that ended or expired (`keys`; an unknown account has none) |
+| `DELETE /v1/admin/users/{id}/keys/{prefix}/protection` | administrator | ends a protected key for good (204, repeatable; 404 for an ordinary, foreign or unknown one; INV-IAM-03) |
+| `GET /v1/admin/users/{id}/protected-resources` | administrator | state of a named key and of the Playground assistant, and how many other protected keys work (`other_protected_keys`) |
 | `GET /v1/admin/users/{id}/access` | administrator | whether the account is `present`, an `administrator`'s, `deleting`, `deleted` or `unknown`, the prefixes of its owner's keys that work, and when one was last used |
 | `POST /v1/admin/users/{id}/access/close` | administrator, not for an administrator's account | turns off the keys that the owner holds and cancels the Runs that have not ended; answers the prefixes and how many Runs (INV-IAM-18) |
 | `POST /v1/admin/users/{id}/access/open` | administrator, not for an administrator's account | turns on the named keys, those that the owner holds alone (`keys`: prefixes, at most 1000) |

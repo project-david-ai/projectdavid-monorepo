@@ -41,8 +41,9 @@ mark**, `[cache mark <16 hex digits>: not part of the task]`: the first 64 bits 
 2026-12-23; [contracts/prompt-caching.md](contracts/prompt-caching.md), sections 3 and 5). What the callers of
 the compatible routes are shown of the two cache counts is in its section 6 (GAP-90 closed 2026-12-23).
 
-The registry (from `dev` at `e0e16e4`). A model's internal route is `bedrock/<upstream>`; a public one
-also has a public id, and no rate is kept in Core.
+The registry, which this table is compared with (INV-INF-32). A model's internal route is
+`bedrock/<upstream>`; a public one also has a public id, and no rate is kept in Core. What a caller needs to know of the
+public ones is in [the reference](../../apps/core/docs/inference.md#2-the-managed-models).
 
 | Public id | Upstream | Completion cap | Context window | Images | Reasoning effort | `prompt_reuse` | `stop` | Region |
 |---|---|---|---|---|---|---|---|---|
@@ -50,8 +51,8 @@ also has a public id, and no rate is kept in Core.
 | none (private) | `us.amazon.ergo-1.0` | 131,072 | 1,048,568 | no | sent `medium` | yes | no | configured |
 | `projectdavid/gpt-oss-120b` | `openai.gpt-oss-120b-1:0` | 16,000 | 128,000 | no | sent `medium` | yes | no | configured |
 | `projectdavid/gpt-oss-20b` | `openai.gpt-oss-20b-1:0` | 16,000 | 128,000 | no | sent `medium` | yes | no | configured |
-| `projectdavid/kimi-k3.1` | `global.moonshotai.kimi-k3.1` | 2,048 | 1,000,000 | yes | caller's, six levels, default `low` | yes | no | configured |
-| `projectdavid/kimi-k3` | `global.moonshotai.kimi-k3` | 2,048 | 1,000,000 | yes | caller's, six levels, default `low` | yes | no | configured |
+| `projectdavid/kimi-k3.1` | `global.moonshotai.kimi-k3.1` | 262,144 | 1,000,000 | yes | caller's, six levels, default `low` | yes | no | configured |
+| `projectdavid/kimi-k3` | `global.moonshotai.kimi-k3` | 262,144 | 1,000,000 | yes | caller's, six levels, default `low` | yes | no | configured |
 | `projectdavid/qwen3-next-80b-a3b` | `qwen.qwen3-next-80b-a3b` | 8,192 | 256,000 | no | none | no | yes | configured |
 | `projectdavid/qwen3-coder-next` | `qwen.qwen3-coder-next` | 16,384 | 262,144 | no | none | no | yes | `eu-west-2` |
 | `projectdavid/qwen3-vl-235b-a22b` | `qwen.qwen3-vl-235b-a22b` | 2,048 | 256,000 | yes | none | no | no | `eu-west-1` |
@@ -66,14 +67,14 @@ answered the admission ([contracts/managed-billing.md](contracts/managed-billing
 held by that service; Core keeps no wallet and no price.
 
 **Which calls are recorded.** A managed call always (a call that cannot be recorded is not sent). A
-call to Hyperbolic or Together AI only while `INFERENCE_USAGE_PERSISTENCE=1`; without it one
-`INFERENCE_USAGE` log line carries ids, the model and the counts. Calls to DeepSeek and to a
-deployment's own model servers are not recorded.
+call to Hyperbolic, Together AI or DeepSeek only while `INFERENCE_USAGE_PERSISTENCE=1`; without it one
+`INFERENCE_USAGE` log line carries ids, the model and the counts. Calls to a deployment's own model
+servers are not recorded.
 
 Run usage (INV-INF-03): `inference_usage_query_service.py` sums the owner's attempts for a run,
 excluding conflicted ones, and never writes the run row; the run's `usage` column is a read
-model. The same service answers the owner's usage reads (FR-029): the attempts themselves carry
-`cache_write_input_tokens`, the summaries do not yet (tasks T036).
+model. The same service answers the owner's usage reads (FR-029), with all six counts in the attempts and in the
+summaries.
 
 ### ProviderKey (root, table `provider_keys`)
 

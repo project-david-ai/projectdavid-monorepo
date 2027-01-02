@@ -52,6 +52,13 @@ def _extract_text(content: Any) -> str:
     return str(content)
 
 
+def _counted_text(message: dict) -> str:
+    """All of a message that its model reads: the reasoning that goes back with a reply, too."""
+    text = _extract_text(message["content"])
+    reasoning = message.get("reasoning_content")
+    return f"{reasoning}\n{text}" if reasoning else text
+
+
 def _merge_content(
     existing: Union[str, list], incoming: Union[str, list]
 ) -> Union[str, list]:
@@ -198,7 +205,7 @@ class ConversationTruncator:
         other_msgs = [m for m in conversation if m.get("role") != "system"]
 
         # Extract plain text for tokenisation — never pass raw content lists
-        all_texts = [_extract_text(m["content"]) for m in system_msgs + other_msgs]
+        all_texts = [_counted_text(m) for m in system_msgs + other_msgs]
         all_counts = self._count_tokens_batch(all_texts)
 
         sys_tokens = sum(all_counts[: len(system_msgs)])
@@ -272,6 +279,9 @@ class ConversationTruncator:
                     last.get("content"),
                     msg.get("content"),
                 )
+                if msg.get("reasoning_content"):
+                    said = (last.get("reasoning_content"), msg["reasoning_content"])
+                    last["reasoning_content"] = "\n".join(filter(None, said))
             else:
                 merged.append(dict(msg))
 

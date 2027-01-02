@@ -1,21 +1,19 @@
-"""Models that Core knows the name of and does not serve (spec 005 T066, GAP-160).
+"""Models that Core knows not to be served (spec 005 T066 and FR-032, GAP-160).
 
-DeepSeek's own API (``deepseek-ai/``) had a chat-only path beside the engine that could not be
-built: every request for it failed and left its Run ``queued``, which blocked the Run's thread. It
-is refused, at Run admission and at the completions route, until the engine serves it. The models
-of the same maker that Together AI and Hyperbolic host (``together-ai/deepseek-ai/...``) are
-served as before.
+A Run of such a model would be stored and then fail, and block its thread meanwhile. So Run
+admission, the completions route and the selector refuse it before anything is written, in words
+that name the models to choose from. These are the names of DeepSeek's own API (``deepseek-ai/``)
+that DeepSeek ended or never had (``clients/deepseek_models.py``). Whether another provider has a
+model is for that provider to say.
 """
 
 from __future__ import annotations
 
 from typing import Any, Optional
 
-TEXT_UNSERVED = "DeepSeek's own API (deepseek-ai/) is not served: choose another model."
+from src.api.entities_api.clients import deepseek_models
 
 
 def unserved_reason(model: Any) -> Optional[str]:
-    """The fixed words that refuse ``model``, or None when Core serves it."""
-    if isinstance(model, str) and model.strip().lower().startswith("deepseek-ai/"):
-        return TEXT_UNSERVED
-    return None
+    """The fixed words that refuse ``model``, or None when nothing is known against it."""
+    return deepseek_models.refusal(model)

@@ -433,10 +433,13 @@ class FileService:
             raise HTTPException(status_code=404, detail="File not found")
 
         if max_bytes is not None:
-            if type(max_bytes) is not int or max_bytes <= 0:
+            if type(max_bytes) is not int or max_bytes <= 0:  # noqa: E721
                 raise ValueError("Invalid storage read limit")
             expected_bytes = file_record.bytes
-            if type(expected_bytes) is not int or not 0 < expected_bytes <= max_bytes:
+            if (
+                type(expected_bytes) is not int  # noqa: E721
+                or not 0 < expected_bytes <= max_bytes
+            ):
                 raise HTTPException(
                     status_code=422, detail="Image exceeds storage limit or is empty."
                 )

@@ -1708,6 +1708,31 @@ def test_a_local_models_tool_call_is_returned_to_the_caller(world, monkeypatch):
     assert world.local.calls[0]["tools"] == tools
 
 
+@pytest.mark.invariant("INV-INF-13", "INV-RUN-25")
+def test_a_local_models_call_in_its_own_form_is_returned_to_the_caller_as_data(
+    world, monkeypatch
+):
+    """The caller was given the markup as the model's words, and no call."""
+    monkeypatch.setenv("OPENAI_COMPAT_SOURCES", "local")
+    monkeypatch.setenv("MODEL_LIMITS", json.dumps({"ollama/qwen3-coder:30b": {}}))
+    schema = {"type": "object", "properties": {"timeout": {"type": "integer"}}}
+    tools = [{"type": "function", "function": {"name": "terminal", "parameters": schema}}]
+    called = (
+        "<tool_call>\n<function=terminal>\n<parameter=timeout>\n30\n</parameter>\n</function>\n"
+        "</tool_call>"
+    )
+    spoken = "Kimi writes <|tool_call_begin|>functions.terminal:0<|tool_call_argument_begin|>{}."
+    for words, calls in ((called, ['{"timeout": 30}']), (spoken, [])):
+        world.local.frames = [
+            {"message": {"content": words}, "done": True, "done_reason": "stop"}
+        ]
+        body = _complete(world, model="ollama/qwen3-coder:30b", tools=tools).json()
+        message = body["choices"][0]["message"]
+        made = [call["function"] for call in message.get("tool_calls") or []]
+        assert made == [{"name": "terminal", "arguments": written} for written in calls]
+        assert (message["content"] or "") == ("" if calls else words)
+
+
 @pytest.mark.invariant("INV-INF-11")
 def test_a_call_an_ollama_model_cannot_read_is_refused_naming_messages(
     world, monkeypatch

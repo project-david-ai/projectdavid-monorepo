@@ -58,6 +58,7 @@ __all__ = [
     "WebStatusEvent",
     "FileSearchStatusEvent",
     "MemoryStatusEvent",
+    "PlanEvent",
     "WebMediaEvent",
     "WebMediaResult",
     "WebImageResult",

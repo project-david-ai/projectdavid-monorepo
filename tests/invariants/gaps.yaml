@@ -447,7 +447,6 @@ gaps:
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_ollama_default_base.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/DEPRECATED_service_now_base.py
       - apps/core/src/api/entities_api/orchestration/workers/base_workers/vllm_raw_worker.py
-      - apps/core/src/api/entities_api/orchestration/workers/deepseek/deepseek_chat_inference.py
       - apps/core/src/api/entities_api/platform_tools/handlers/computer/shell_command_client.py
       - apps/core/src/api/sandbox/services/code_execution_service.py
       - apps/core/src/api/training/services/dataset_service.py
@@ -3857,8 +3856,8 @@ gaps:
     title: A Run of DeepSeek Flash could never be served and blocked its thread
     invariants: [INV-RUN-10]
     observed:
-      - apps/core/src/api/entities_api/orchestration/workers/deepseek/deepseek_chat_inference.py
       - apps/core/src/api/entities_api/orchestration/engine/inference_provider_selector.py::select_provider
+      - apps/core/src/api/entities_api/services/unserved_models.py::unserved_reason
     impact: >-
       deepseek-ai/deepseek-flash was offered and could not be built: every request failed with an error
       frame, the Run stayed queued, nothing was saved and its thread refused the next Run until the Run
@@ -3869,7 +3868,8 @@ gaps:
     resolution: >-
       Closed 2026-12-26 (spec 005 T066): Run admission, the completions route and the selector refuse
       deepseek-ai/ models with fixed words before anything is written; the DeepSeek handler is no longer
-      routed. 014 T019: no model route leaves the engine's loop.
+      routed. 014 T019: no model route leaves the engine's loop. Since 2027-01-01 a worker of the engine
+      serves DeepSeek's API (INV-RUN-26), and the names that it ended or never had are still refused.
     regression_tests:
       - test_run_execution.py::test_a_model_that_is_not_served_is_refused_before_anything_runs
 
@@ -6316,6 +6316,123 @@ gaps:
       - test_package_floors.py::test_every_module_of_the_sdk_loads_without_the_servers_packages
       - test_package_floors.py::test_each_application_of_the_server_says_itself_who_is_an_administrator
       - test_package_floors.py::test_the_web_tools_own_routes_are_an_administrators
+  - id: GAP-266
+    severity: medium
+    status: closed
+    title: What a host of a coding session's list may learn was left to the list alone
+    invariants: [INV-COD-16, INV-COD-60]
+    observed:
+      - apps/core/src/api/entities_api/egress/rules.py::upstream_headers
+      - apps/core/src/api/entities_api/egress/proxy.py::_exchange
+    impact: >-
+      INV-COD-15 and INV-COD-16 say which hosts a coding session reaches and that its requests are
+      downloads. What a host does with a request was not asked, and a host that was added later was
+      under no rule but these two. It concerns a deployment only where the operator turned network on for
+      coding sessions, an owner is permitted and an Assistant asks for it: all three are off by default,
+      and a session without network has no path to the proxy.
+    remediation: >-
+      Let the proxy write what a host is told beside the address, and hold the hosts that fetch for
+      others to what they hold.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-31 (spec 016 T255, research D154): the client is named from a fixed list, a range is
+      one plain range, a host that publishes records of its downloads gets the address in one spelling,
+      and Go's two services are asked only for what they hold. An operator who does not run this version
+      yet can keep network off for coding sessions (`CODING_EGRESS_ENABLED=false`).
+    regression_tests:
+      - test_coding_egress.py::test_a_registry_with_open_records_learns_which_file_and_nothing_beside_it
+      - test_coding_egress.py::test_a_client_is_named_to_every_host_by_a_name_of_a_fixed_list
+      - test_coding_egress.py::test_a_range_goes_to_a_host_as_one_plain_range_or_not_at_all
+      - test_coding_egress.py::test_gos_services_ask_no_other_host_on_a_sessions_behalf
+      - test_coding_egress.py::test_a_go_project_gets_its_modules_and_their_sums
+  - id: GAP-267
+    severity: medium
+    status: closed
+    title: An image of Core could hold two versions of one package, and older ones of ours than its release
+    invariants: [INV-ARC-16]
+    observed:
+      - apps/core/docker/training/Dockerfile
+      - apps/core/docker/api/Dockerfile
+    impact: >-
+      Two images installed their lists of packages apart and copied the results together. Where both
+      lists brought a package, its files lay over each other in two versions: an API image once held two
+      releases of its web framework and did not start. The versions of this repository's own packages
+      stood in the files of each image, which somebody edited after a release of theirs: twice the ORM in
+      Core's images had to be corrected after the release, and a repair of the services package reached
+      no image by itself. The services package named four libraries that it does not use, and no upper
+      version of the framework that it does. No build or release started an image before it got its version.
+    remediation: >-
+      Install everything into one environment, in one order, and check it. Take the versions of this
+      repository's packages from the release's manifest, publish them before the images are built, and
+      start an image before it gets its version.
+    encoded_by: []
+    resolution: >-
+      Closed 2026-12-31: one program fills and checks every image, the release writes what it installs, a
+      release of a package brings a Core release by itself, and an image that does not start stays
+      without a version.
+    regression_tests:
+      - test_image_packages.py::test_one_environment_is_filled_in_one_order
+      - test_image_packages.py::test_a_second_copy_and_a_changed_file_are_found
+      - test_image_packages.py::test_nothing_else_installs_python_packages_into_an_image
+      - test_image_packages.py::test_a_release_gives_an_image_its_version_after_it_has_started
+  - id: GAP-268
+    severity: medium
+    status: closed
+    title: A tool call that a model wrote in the form of its own family was shown to its reader or lost
+    invariants: [INV-RUN-25]
+    observed:
+      - apps/core/src/api/entities_api/clients/delta_normalizer.py
+      - apps/core/src/api/entities_api/orchestration/workers/base_workers/deepseek_base.py
+      - apps/core/src/api/entities_api/services/openai_compat_service.py
+    impact: >-
+      Every model family writes a tool call in marks of its own, which its server is meant to read and to
+      send as data. Where a server left them in the reply's text, Core made a call of one of these forms,
+      JSON between the tags that Qwen uses. It knew the marks of Kimi's and GPT-OSS's calls and handed on
+      their arguments without the function's name, and it took what GLM, Qwen's coding models and older
+      DeepSeek models write for a block that it could not read. Those calls were lost without a word to
+      the client. The calls of Llama, Mistral, Gemma, Kimi K3, Nemotron, Apriel, Phi and newer DeepSeek
+      models reached the client and the thread as words, with the marks in them. One worker found a part
+      of DeepSeek's form when the reply was over, after its marks had been shown. Nothing was done in any
+      of these cases, and the run was completed; a coding run asked its model for the call again. On the
+      compatible route a client took the words before a lost call for the whole answer. Two calls of a
+      server that numbers none of them became one, with both names.
+    remediation: >-
+      Read the forms of each family while the reply comes, by the model that was asked, and hand on each
+      call once, whole and in Core's own form. Count a call that nobody can read, and show its marks to nobody.
+    encoded_by: []
+    resolution: >-
+      Closed 2027-01-01: one reader knows the forms of eleven model families and stands behind every
+      worker that reads its model's text and behind the compatible route, over the Rust machine and the
+      Python one alike. What one worker did for DeepSeek's form alone is gone.
+    regression_tests:
+      - test_native_tool_calls.py::test_calls_in_the_form_of_their_model_s_family_are_handed_on_as_core_writes_them
+      - test_native_tool_calls.py::test_what_is_no_call_stays_the_words_that_it_is
+      - test_native_tool_calls.py::test_a_call_that_nobody_can_read_is_counted_and_neither_run_nor_shown
+      - test_native_tool_calls.py::test_a_client_of_the_compatible_route_gets_the_calls_as_data
+      - test_coding_reply_ends.py::test_calls_in_the_form_of_a_model_family_are_run
+  - id: GAP-269
+    severity: low
+    status: closed
+    title: The call of a cancelled Run went on until its model's server said its next word
+    invariants: [INV-RUN-26]
+    observed:
+      - apps/core/src/api/entities_api/utilities/deadlines.py::before_deadline
+      - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
+    impact: >-
+      A cancelled Run was `cancelled` at once. Its worker looked at the cancel only when the next part of
+      the reply came. A server may say nothing for minutes before a reply begins, and for that time the
+      call went on, its connection stayed open, and a client that read the Run's stream waited for its end.
+    remediation: >-
+      Look at the cancel while the next part of a reply is awaited, and end the wait.
+    encoded_by: []
+    resolution: >-
+      Closed 2027-01-01: the wait for the next part of a reply ends half a second after the cancel was
+      seen, on every worker. A managed call still runs to its end for its bill (INV-INF-14), and nobody
+      waits for it.
+    regression_tests:
+      - test_deepseek_provider.py::test_a_cancel_ends_a_call_while_the_provider_says_nothing
+      - test_deepseek_provider.py::test_a_wait_ends_with_its_run_and_at_its_deadline_as_what_it_was
+      - test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more
   - id: GAP-270
     severity: high
     status: closed
@@ -6363,3 +6480,92 @@ gaps:
       server says to it is not read.
     regression_tests:
       - test_tooling.py::test_a_goodbye_that_nobody_answers_is_waited_for_a_moment
+  - id: GAP-272
+    severity: low
+    status: closed
+    title: A machine that remembered nothing made another Assistant of the command's, with the same name
+    invariants: [INV-SDK-07]
+    observed:
+      - packages/sdk/src/projectdavid/cli/code.py::CodingAgent
+    impact: >-
+      `projectdavid-code` kept the id of its Assistant in a file on one machine and looked nowhere else. On
+      another machine, or once that file was gone, it made another one with the same name, the same tool and
+      the same instructions. Its user found several alike in their account, and nothing said which of them
+      were the command's, so an application that offers a user their own agents offered these as well.
+    remediation: >-
+      Look for the command's own Assistants in the account before one is made, and mark them.
+    encoded_by: []
+    resolution: >-
+      Closed 2027-01-01: the command looks for its own among its user's Assistants, by a mark in their
+      metadata, and by its own instructions and their only tool for those that an earlier version made. It
+      makes one only where there is none.
+    regression_tests:
+      - test_sdk.py::test_every_machine_of_a_user_works_with_the_same_assistant
+      - test_sdk.py::test_an_assistant_of_an_earlier_version_goes_on_and_gets_the_mark
+  - id: GAP-273
+    severity: medium
+    status: closed
+    title: A search was refused whenever another one was at the encoder
+    invariants: [INV-KNW-23]
+    observed:
+      - apps/core/src/api/entities_api/services/ingestion/query_runtime.py::QueryEncoder
+    impact: >-
+      One encoder turns the question of every file search into a vector, one question at a time. A question
+      that came while another was at work was answered with a 503 at once, and nothing asked again: of two
+      searches at the same moment one failed, whoever made them. An agent that searched twice in one turn
+      read that its file search had failed.
+    remediation: >-
+      Let a question wait for its turn, for less time than its caller waits for the answer.
+    encoded_by: []
+    resolution: >-
+      Closed 2027-01-01: a question waits up to 20 seconds for its turn, its caller 30 seconds for the
+      answer. It is refused only when that time is over.
+    regression_tests:
+      - test_knowledge_search_turns.py::test_searches_at_the_same_moment_are_each_answered
+      - test_knowledge_search_turns.py::test_a_question_that_gets_no_turn_is_refused_and_the_next_one_is_answered
+  - id: GAP-274
+    severity: medium
+    status: closed
+    title: A reply of some managed models that reached its limit was an internal error
+    invariants: [INV-RUN-17]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/mixins/streaming_mixin.py::_provider_deltas
+    impact: >-
+      An ordinary Run on a managed Kimi, Qwen or GPT-OSS model whose reply ended at its limit of output
+      tokens showed the whole reply and then failed, with the words of an internal error and no code. The
+      reply was not kept in the thread, so the next question was answered without it. Every other model
+      ended such a Run as completed, with the words that it had. A reply that the limit cut off in the
+      middle of a call failed with the same words, which said nothing of the limit.
+    remediation: >-
+      Let a reply that reaches its limit end the Run with its words, whoever serves the model, and name
+      the limit where it cut off a call.
+    encoded_by: []
+    resolution: >-
+      Closed 2027-01-01: the limit ends a managed reply as every other one. A function call that the limit
+      cut off still fails the Run, now with words of its own and the code `output_limit_exceeded`.
+    regression_tests:
+      - test_inference_docs.py::test_a_reply_that_reaches_its_limit_ends_with_the_words_it_has
+      - test_inference_docs.py::test_a_failed_run_says_what_the_table_says
+  - id: GAP-275
+    severity: medium
+    status: closed
+    title: A cancelled reply of seven workers ended with an error
+    invariants: [INV-RUN-21]
+    observed:
+      - apps/core/src/api/entities_api/orchestration/engine/orchestrator_core.py
+    impact: >-
+      Seven workers keep the words of a reply that a cancel cut, and then write that the Run is completed.
+      The Run refuses that, as it should, and the engine took the refusal for a failure: a streamed reply
+      ended with an error frame that said that a cancelled Run cannot change, and a buffered one with 500 in
+      the place of 409. One more worker, in its native mode, ended the stream of a cancelled Run without a
+      word of the cancel. The Run itself was cancelled in every case, and its words were kept.
+    remediation: >-
+      Look at the Run before a failure of its turn is told, and end the reply of a cancelled one as
+      cancelled, whichever worker wrote it.
+    encoded_by: []
+    resolution: >-
+      Closed 2027-01-01: the engine asks for the status of the Run where a turn or its end fails, and ends the
+      reply of a cancelled Run as cancelled. Where the status cannot be read, the failure is told as before.
+    regression_tests:
+      - test_coding_reply_ends.py::test_a_cancel_ends_the_wait_for_a_server_that_says_nothing_more
+      - test_error_text.py::test_a_failure_is_told_where_nobody_can_say_whether_its_run_was_cancelled

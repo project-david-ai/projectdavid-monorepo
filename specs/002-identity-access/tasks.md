@@ -185,3 +185,26 @@ From `dev` at 4607329a.
 
 **Checkpoint (2026-12-31)**: INV-IAM-18 is new and GAP-263 is closed. The context's 20 invariants are proved by
 80 test functions, and its 123 mutants are killed; GAP-223 stays open in part. No table changed.
+
+## Phase 17: The end of a Portal's key (2027-01-01)
+
+- [X] T046 MEDIUM [US5] FR-003, INV-IAM-03 restated: nothing ended a protected key but the erasure of its account.
+  Self-service does not see it, rightly, and no administrator's route took its place, so a Portal whose database
+  and key may both have been read could give every account a new service key while the old ones went on working.
+  Done when: an administrator ends one for good, and no ordinary, foreign or unknown key by the same route; the
+  ended key opens nothing, stays out of its owner's list and no longer counts as a second protected key, which
+  would have stopped the Portal's check of the account; with its test and required mutants. [done 2027-01-01:
+  `DELETE /v1/admin/users/{id}/keys/{prefix}/protection`, `api_key_service.py::revoke_key`,
+  `admin_router.py::inspect_protected_resources`; `test_iam.py`, M-IAM-115 to M-IAM-120, M-IAM-08 re-anchored]
+  It ends again when a backup of the database is restored, also where the backup has it as an ordinary key from before the
+  Portal took it, and the note of it names no account (INV-ARC-14): `deletion_journal.py::_ACCOUNT`,
+  `replay_deletions.py::_send` and `_protect`, M-ARC14-38 to M-ARC14-41. (001: T253)
+- [X] T047 MEDIUM [US5] FR-003, INV-IAM-03 restated: a Portal whose own database was restored from a backup does not know
+  the keys that it protected after it. Core counted them for it, which stopped the Portal's check of the account, and did
+  not name them, so none of them could be ended. Done when: an administrator, and nobody else, learns which protected keys
+  of an account work; one that expired is none of them. [done 2027-01-01: `GET /v1/admin/users/{id}/keys/protection`,
+  `admin_router.py::list_service_keys`; 1 test function in `test_iam.py`, M-IAM-121 to M-IAM-125] (001: T257)
+
+**Checkpoint (2027-01-01)**: the context's 20 invariants are proved by 82 test functions, and its 134 mutants are
+killed; GAP-223 stays open in part. No table changed. An older Core answers the route that ends a key with 405, which a
+Portal takes for "not offered": it then keeps the key that it has.

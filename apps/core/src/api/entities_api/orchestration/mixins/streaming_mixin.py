@@ -74,10 +74,12 @@ class StreamingMixin:
 
     redis: redis_py.Redis
     _cancelled: bool = False
+    #: Set by the monitor's thread when the Run was cancelled, and when the turn has ended.
+    _stop_event: Optional[Event] = None
     project_david_client: Any  # Type hint for IDE support
 
     def start_cancellation_monitor(self, run_id: str, interval: float = 1.0) -> Event:
-        stop_event = Event()
+        stop_event = self._stop_event = Event()
 
         def monitor():
 
@@ -136,22 +138,28 @@ class StreamingMixin:
             if self._research_finalizing:
                 deadline = min(deadline, time.time() + 120)
         self._provider_finish_reason, self._calls_begun = None, 0
-        normalizer_options = (
-            {"native_only": True} if getattr(self, "NATIVE_STREAM_ONLY", False) else {}
-        )
+        native = getattr(self, "NATIVE_STREAM_ONLY", False)
+        normalizer_options = {"native_only": True} if native else {}
         if getattr(self, "_coding", None):
             # A coding Run's cut-off reply reaches the engine, which answers its calls with
             # the cut-off rule's text instead of failing the Run (INV-COD-11).
             normalizer_options["cut_off_calls"] = True
+        elif native:
+            # A reply that reaches its limit ends with the words that it has, whoever serves it.
+            normalizer_options["cut_off_words"] = True
         async with aclosing(raw_stream):
             async with aclosing(
                 DeltaNormalizer.async_iter_deltas(
                     raw_stream,
                     run_id,
+                    model=getattr(self, "_inference_model", None),
+                    functions=getattr(self, "_shown_functions", None),
                     **normalizer_options,
                 )
             ) as normalized:
-                async for chunk in before_deadline(normalized, deadline):
+                async for chunk in before_deadline(
+                    normalized, deadline, getattr(self, "_stop_event", None)
+                ):
                     if chunk.get("type") == "provider_finish":
                         self._provider_finish_reason = chunk.get("reason")
                         self._calls_begun = chunk.get("calls") or 0

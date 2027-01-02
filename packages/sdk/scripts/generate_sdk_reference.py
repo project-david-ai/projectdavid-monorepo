@@ -118,7 +118,7 @@ CLIENTS = (
         "mcp",
         "mcp_client",
         "McpClient",
-        "create_server list_servers retrieve_server update_server rotate_server_credential delete_server discover_tools_page discover_tools list_assistant_tools attach_tools attach_assistant_tools detach_assistant_tools",
+        "create_server list_servers retrieve_server update_server rotate_server_credential delete_server sign_in_servers start_sign_in complete_sign_in retrieve_sign_in sign_out discover_tools_page discover_tools list_assistant_tools attach_tools attach_assistant_tools detach_assistant_tools",
     ),
     (
         "provider-keys",
@@ -358,6 +358,11 @@ def build_pages(root):
                 for n in LEDGER_MODELS
             )
         if slug == "mcp":
+            parts.append("## Sign-in types")
+            for name in ("McpSignInServer", "McpSignInStart", "McpSignIn"):
+                parts.append(
+                    model_block(cls(tree, name), "projectdavid.clients.mcp_client")
+                )
             parts.append("## Discovery types")
             parts.append(
                 model_block(

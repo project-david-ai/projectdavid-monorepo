@@ -25,16 +25,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Exact versions: the shared packages at those of the API image (api_unhashed_reqs.txt).
-# huggingface_hub comes with the base, so its version is the base's digest's.
-RUN pip install --no-cache-dir \
-    "ray[serve]==2.40.0" \
-    "pymysql==1.1.2" \
-    "sqlalchemy==2.0.44" \
-    "projectdavid-common==0.86.0" \
-    "projectdavid-orm==1.29.0" \
-    "passlib==1.7.4" \
-    "python-dotenv==1.2.4" \
+# Exact versions: requirements.txt beside this file, and this repository's own packages as every
+# image gets them (docker/siblings/image_packages.py). The base brings packages of its own, which
+# nothing here checks; huggingface_hub is one of them, so its version is the base's digest's.
+COPY docker/siblings /opt/projectdavid/siblings
+COPY docker/inference/requirements.txt /tmp/requirements.txt
+RUN python3 /opt/projectdavid/siblings/image_packages.py install inference --base \
+        --open /tmp/requirements.txt \
+    && rm /tmp/requirements.txt \
     && python3 -c "import huggingface_hub"
 
 COPY src/api/training/inference_worker.py /app/inference_worker.py

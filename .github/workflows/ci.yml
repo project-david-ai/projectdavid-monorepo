@@ -108,7 +108,7 @@ jobs:
           [[ "$previous" == success ]]
 
       - name: Install tools
-        run: pip install "pyyaml==6.0.3" "git-filter-repo==2.47.0" "pre-commit==4.2.0"
+        run: pip install "pyyaml==6.0.3" "git-filter-repo==2.47.0" "pre-commit==4.2.0" "ruff==0.4.0"
 
       - name: Select validation range
         id: validation
@@ -161,6 +161,10 @@ jobs:
           SKIP: gitleaks
         run: |
           python -m pre_commit run --from-ref "$BASE" --to-ref HEAD
+
+      # What no package's own lint job reads. The packages and Core run the same check there.
+      - name: Ruff over the tooling and the invariant suite
+        run: ruff check tools tests --output-format=github
 
       - name: Registry, release config and manifest agree
         run: python tools/ci/check_registry.py

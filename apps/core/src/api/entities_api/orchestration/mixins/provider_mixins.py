@@ -13,7 +13,6 @@ from src.api.entities_api.orchestration.mixins import (
     ScratchpadMixin,
     ServiceRegistryMixin,
     ShellExecutionMixin,
-    StreamingMixin,
     ToolRoutingMixin,
     WebSearchMixin,
 )

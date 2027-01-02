@@ -8,6 +8,8 @@
 !src/api/entities_api/
 !src/api/entities_api/**
 !docker/
+!docker/siblings/
+!docker/siblings/**
 !docker/ingestion/
 !docker/ingestion/supervisord.conf
 **/__pycache__/

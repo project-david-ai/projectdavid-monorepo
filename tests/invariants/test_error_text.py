@@ -166,7 +166,7 @@ def _what_a_run_tells(frames, run):
     }
 
 
-@pytest.mark.invariant("INV-ARC-03")
+@pytest.mark.invariant("INV-ARC-03", "INV-RUN-21")
 def test_a_failed_provider_stream_reaches_the_run_and_its_stream_as_fixed_words(
     db, make, caplog
 ):
@@ -262,6 +262,23 @@ def test_an_engine_failure_that_cannot_be_recorded_still_reaches_the_stream(
         # the run could not be failed, and the stream still says that it was stopped
         assert not told["status"].endswith("failed"), way
         assert len(told["frames"]) == 1, way
+
+
+@pytest.mark.invariant("INV-ARC-03", "INV-RUN-21")
+def test_a_failure_is_told_where_nobody_can_say_whether_its_run_was_cancelled(
+    db, make, monkeypatch
+):
+    """A failure of a cancelled Run is none, so the engine looks; the look itself may fail too."""
+    from src.api.entities_api.services.runs_service import RunService
+
+    async def stream(self, thread_id, message_id, run_id, assistant_id, model, **kw):
+        monkeypatch.setattr(RunService, "retrieve_run", _raises(RuntimeError(SECRET)))
+        raise HTTPException(409, "It has ended.")
+        yield
+
+    frames, run = _drive(db, make, stream)
+
+    assert _what_a_run_tells(frames, run)["frames"] == ["Stream failure: It has ended."]
 
 
 @pytest.mark.invariant("INV-ARC-03")

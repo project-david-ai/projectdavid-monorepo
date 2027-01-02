@@ -9,11 +9,12 @@ other.
 * A read-only key (prefix ``ro_``) may only use the safe methods.
 * A key whose owner has an erasure receipt is refused like an invalid key (constitution II).
 
-It also asks nothing of the ORM that the image's release may lack: the image pins a release of
-its own (``training_reqs_unhashed.txt``), which has lagged behind Core's before. The receipts are
-therefore read through a description of the table that this module carries: its name and the two
-columns it reads. A proof checks that the description names what the model names. The table is
-created by Core's migrations, in the database that both applications share.
+It also asks nothing of the ORM that the image's release may lack: the ORM of the training image
+was named by hand until the image got its packages from Core's release (INV-ARC-16), and it had
+lagged behind Core's. The receipts are therefore read through a description of the table that this
+module carries: its name and the two columns it reads. A proof checks that the description names
+what the model names. The table is created by Core's migrations, in the database that both
+applications share.
 """
 
 from __future__ import annotations

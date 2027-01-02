@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401
 import core_components as cc
@@ -35,6 +36,50 @@ class ComponentTests(unittest.TestCase):
     def test_core_image_ci_tooling_rebuilds_api_and_ingestion(self):
         for path in (".github/workflows/_core.yml", "tools/ci/core_components.py", "tools/ci/core_components.json"):
             self.assertEqual(self.on(path), ["api", "ingestion"], path)
+
+    def test_the_code_of_a_package_concerns_the_images_that_contain_it(self):
+        everything = ["api", "inference", "ingestion", "sandbox", "training"]
+        for package, images in {
+            "orm": ["api", "inference", "ingestion", "training"],
+            "common": everything,
+            "services": ["api", "ingestion", "training"],
+            "sdk": ["api", "sandbox"],
+            "platform": [],
+        }.items():
+            self.assertEqual(self.on(f"packages/{package}/src/x/y.py"), images, package)
+            self.assertEqual(self.on(f"packages/{package}/README.md", f"packages/{package}/tests/test_x.py"), [])
+
+    def test_a_release_concerns_the_images_that_contain_the_package(self):
+        before = {"packages/orm": "1.0.0", "packages/sdk": "1.0.0", "packages/platform": "1.0.0", "apps/core": "1.0.0"}
+
+        def on(**changed):
+            after = {**before, **{f"packages/{key}": version for key, version in changed.items()}}
+            answers = {"old": before, "new": after}
+            with mock.patch.object(cc, "git_json", lambda revision, _: answers[revision]):
+                flags = cc.affected(self.rules, [cc.MANIFEST, "packages/orm/CHANGELOG.md"], "old", "new")
+            return sorted(name for name, flag in flags.items() if flag)
+
+        self.assertEqual(on(), [])
+        self.assertEqual(on(sdk="1.0.1"), ["api", "sandbox"])
+        self.assertEqual(on(platform="1.0.1"), [])
+
+    def test_what_a_package_asks_for_counts_and_its_version_line_does_not(self):
+        texts = {"old": b'[project]\nversion = "1"\ndependencies = ["a>=1"]\n'}
+
+        def on(after):
+            texts["new"] = after
+            with mock.patch.object(cc, "git_json", lambda *_: {}), \
+                    mock.patch.object(cc, "git_file", lambda revision, _: texts[revision]):
+                return any(cc.affected(self.rules, ["packages/orm/pyproject.toml"], "old", "new").values())
+
+        self.assertFalse(on(texts["old"].replace(b'"1"', b'"2"')))
+        self.assertTrue(on(texts["old"].replace(b"a>=1", b"a>=2")))
+
+    def test_the_installer_concerns_every_image_with_our_packages(self):
+        found = self.on("apps/core/docker/siblings/image_packages.py")
+        self.assertEqual(found, sorted(name for name, spec in self.rules["components"].items() if spec.get("siblings")))
+        # A list says what its release already said.
+        self.assertEqual(self.on("apps/core/docker/siblings/api.txt"), [])
 
     def test_unknown_base_rebuilds_everything(self):
         self.assertTrue(all(cc.affected(self.rules, None).values()))

@@ -1577,7 +1577,7 @@ def test_no_published_text_promises_to_restore_a_deleted_store_or_file(code_root
     paths = app.openapi()["paths"]
     assert not [path for path in paths if "restore" in path]
     told = paths["/v1/vector-stores/{vector_store_id}"]["delete"]["description"]
-    assert "No route restores it" in told
+    assert "Nothing brings it back" in told
     daemons = code_root / "apps/core/src/api/entities_api/daemons"
     for name in ("purge_soft_deleted_files.py", "purge_soft_deleted_vector_stores.py"):
         text = " ".join((daemons / name).read_text().split())

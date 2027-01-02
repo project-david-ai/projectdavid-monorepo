@@ -240,23 +240,35 @@ def test_a_repeated_deletion_has_only_the_rights_of_the_account_that_asked_for_i
 
 
 @pytest.mark.invariant("INV-ARC-14")
+@pytest.mark.parametrize(
+    "route, protected, in_the_backup",
+    [
+        ("/v1/users/{0}/apikeys/{1}", False, False),
+        # The owner has no right to this one. In an older backup it still is an ordinary key.
+        ("/v1/admin/users/{0}/keys/{1}/protection", True, True),
+        ("/v1/admin/users/{0}/keys/{1}/protection", True, False),
+    ],
+    ids=["a_leaked_key", "the_key_of_a_portal", "a_key_that_a_portal_took_since"],
+)
 def test_what_the_backup_does_not_know_an_administrator_of_is_repeated_as_its_owner(
-    db, make, ask, journal
+    db, make, ask, journal, route, protected, in_the_backup
 ):
-    """An administrator revokes somebody's leaked key. The backup is older than that administrator."""
+    """An administrator ends somebody's key. The backup is older than that administrator."""
     owner, stranger, administrator = make.user(), make.user(), make.user(is_admin=True)
     ids = [each.id for each in (owner, stranger, administrator)]
     _, prefix = _key(db, owner)
     _, kept = _key(db, stranger)
+    db.query(ApiKey).update({"is_protected": protected})
+    db.commit()
     since = datetime.now(timezone.utc)
-    path = f"/v1/users/{owner.id}/apikeys/{prefix}"
+    path = route.format(owner.id, prefix)
     assert ask(administrator.id, "DELETE", path).status_code == 204
     (file,) = journal.iterdir()
     # Neither whose key it was nor who asked: the path names the first one.
     assert not [each for each in ids if each in file.read_text() + file.name]
 
-    leaked = {"is_active": True, "expires_at": None}
-    db.query(ApiKey).filter_by(prefix=prefix).update(leaked)
+    restored = {"is_active": True, "expires_at": None, "is_protected": in_the_backup}
+    db.query(ApiKey).update(restored)
     db.delete(administrator)
     db.commit()
     status, said = _replay("--dry-run", since=since)
@@ -264,11 +276,13 @@ def test_what_the_backup_does_not_know_an_administrator_of_is_repeated_as_its_ow
     status, said = _replay(since=since)
     assert status == 0 and said.endswith("repeated: 1\n") and owner.id in said
     db.expire_all()
-    assert not db.query(ApiKey).filter_by(prefix=prefix).one().is_active
-    assert db.query(ApiKey).filter_by(prefix=kept).one().is_active
+    ended = db.query(ApiKey).filter_by(prefix=prefix).one()
+    assert (ended.is_active, ended.is_protected) == (False, protected)
+    other = db.query(ApiKey).filter_by(prefix=kept).one()
+    assert (other.is_active, other.is_protected) == (True, in_the_backup)
 
     # As its owner, and as nobody else: without that account there is nothing to repeat.
-    note(stranger.id, f"/v1/users/user_gone/apikeys/{kept}")
+    note(stranger.id, route.format("user_gone", kept))
     assert _replay(since=datetime.now(timezone.utc) - timedelta(seconds=1))[0] == 0
     db.expire_all()
     assert db.query(ApiKey).filter_by(prefix=kept).one().is_active
@@ -370,6 +384,7 @@ def test_a_deletion_that_stands_is_noted_although_its_answer_is_an_error(
 #: what was made since, and without a note what it deleted would come back.
 IN_THE_DATABASE = {
     "DELETE /v1/actions/{action_id}",
+    "DELETE /v1/admin/users/{target_user_id}/keys/{key_prefix}/protection",
     "DELETE /v1/assistants/{assistant_id}",
     "DELETE /v1/assistants/{assistant_id}/mcp-tools",
     "DELETE /v1/coding/network-credentials/{host}",
@@ -377,6 +392,7 @@ IN_THE_DATABASE = {
     "DELETE /v1/git/links/github",
     "DELETE /v1/mcp/servers/{server_id}",
     "DELETE /v1/mcp/servers/{server_id}/aws-role",
+    "DELETE /v1/mcp/servers/{server_id}/sign-in",
     "DELETE /v1/memories",
     "DELETE /v1/memories/{memory_id}",
     "DELETE /v1/messages/{message_id}",

@@ -150,8 +150,8 @@ class OutcomeTests(unittest.TestCase):
             self.assertEqual(oc.read_records(path), {r.instance_id: r for r in records})
             predictions = Path(scratch) / "predictions.jsonl"
             oc.write_predictions(predictions, "arm", {"b__b-1": "diff", "a__a-1": "  \n"})
-            lines = [json.loads(l) for l in predictions.read_text().splitlines()]
-            self.assertEqual([l["instance_id"] for l in lines], ["a__a-1", "b__b-1"])
+            lines = [json.loads(line) for line in predictions.read_text().splitlines()]
+            self.assertEqual([line["instance_id"] for line in lines], ["a__a-1", "b__b-1"])
             self.assertEqual(lines[0]["model_patch"], "")
             self.assertEqual(lines[1]["model_patch"], "diff\n")
             self.assertEqual(oc.read_predictions(predictions), {"a__a-1": "", "b__b-1": "diff\n"})

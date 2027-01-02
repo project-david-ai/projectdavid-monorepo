@@ -118,13 +118,17 @@ function assertSnapshot(root, branch, expected) {
   if (remote !== `${expected}\trefs/heads/${branch}`) throw new Error('Remote branch changed; discard stale plan');
 }
 
-function reconcilePlatform(root, {releases, changes}, day) {
+// A Python step completes the plan: it reads one as JSON and answers with one.
+function complete(script, root, {releases, changes}, day) {
   const input = JSON.stringify({releases, changes: Object.fromEntries(changes)});
-  const result = JSON.parse(execFileSync('python', [path.join(__dirname, 'reconcile_platform.py'),
+  const result = JSON.parse(execFileSync('python', [path.join(__dirname, script),
     '--root', root, '--date', day], {input, encoding: 'utf8', env: {...process.env, PYTHONUTF8: '1'},
       maxBuffer: 32 * 1024 * 1024}));
   return {releases: result.releases, changes: new Map(Object.entries(result.changes))};
 }
+// The order counts: a library that is released brings a Core release, and Core's the Platform's.
+const propagateInternal = (root, plan, day) => complete('propagate_internal.py', root, plan, day);
+const reconcilePlatform = (root, plan, day) => complete('reconcile_platform.py', root, plan, day);
 
 async function main() {
   const {values} = parseArgs({options: {
@@ -147,7 +151,7 @@ async function main() {
   const manifest = await Manifest.fromManifest(github, branch, CONFIG, MANIFEST);
   const candidates = await manifest.buildPullRequests();
   const day = new Date().toISOString().slice(0, 10);
-  const {releases, changes} = reconcilePlatform(root, collect(root, candidates), day);
+  const {releases, changes} = reconcilePlatform(root, propagateInternal(root, collect(root, candidates), day), day);
   assertSnapshot(root, branch, sha);
   console.log(JSON.stringify({branch, commit: sha, releases, files: [...changes.keys()].sort(), apply: values.apply}, null, 2));
   if (values.apply) {
@@ -163,5 +167,5 @@ async function main() {
   }
 }
 
-module.exports = {collect, reconcilePlatform};
+module.exports = {collect, propagateInternal, reconcilePlatform};
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

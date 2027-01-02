@@ -24,7 +24,13 @@ from mcp.types import (
 from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 from typing_extensions import Self
 
-from .mcp_outbound_transport import max_tool_list_bytes, reading
+from .mcp_outbound_transport import (
+    McpNotOpened,
+    max_tool_list_bytes,
+    note,
+    reading,
+    refused_responses,
+)
 
 if TYPE_CHECKING:
     from httpx2 import AsyncClient
@@ -143,7 +149,16 @@ class RemoteMcpClient:
         if self._entered:
             raise McpClientStateError("MCP client connections cannot be reused")
         self._entered = True
-        await self._client.__aenter__()
+        refused: list[str] = []
+        try:
+            with refused_responses() as refused:
+                await self._client.__aenter__()
+        except Exception as exc:
+            if not refused:
+                raise
+            # For whoever opens it here, and for the call of a Run that waits for the session.
+            note(refused[0])
+            raise McpNotOpened(refused[0]) from exc
         self._connected = True
         return self
 

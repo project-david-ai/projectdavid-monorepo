@@ -45,9 +45,10 @@ files and the backups, or they are lost with the disk that you restore the datab
 
    It erases the accounts first, then sends every other deletion again, each one once, as the account
    that asked for it. Where the backup does not know that account or its rights, an administrator of
-   after the backup, it asks as the owner of what is deleted. `waiting` means that something is not
-   ready, a Run that has not ended or a service that does not answer: repeat the command until it ends
-   with status 0. `cannot be read` names a damaged entry. Something was deleted at the time in its name,
+   after the backup, it asks as the owner of what is deleted. A key that a portal replaced is ended again
+   whether or not the backup knows the administrator who ended it, also where the backup has it as an
+   ordinary key, from before the portal took it. `waiting` means that something is not ready, a Run that
+   has not ended or a service that does not answer: repeat the command until it ends with status 0. `cannot be read` names a damaged entry. Something was deleted at the time in its name,
    and nobody can say what, so the status stays 1 and whether to open the service is your decision.
 6. Start the proxy and `ingestion-worker`. Do not run the command again after that: "delete all my
    memories" would take those that were made since.

@@ -48,11 +48,13 @@ class InferenceUsage:
         cached = _optional_count(
             _details(usage, "prompt_tokens_details"), "cached_tokens"
         )
-        flat_cached = _optional_count(usage, "cached_tokens")
-        if cached is not None and flat_cached is not None and cached != flat_cached:
-            raise ValueError("Conflicting cached token counts")
-        if cached is None:
-            cached = flat_cached
+        # DeepSeek's name for it is the second one.
+        for name in ("cached_tokens", "prompt_cache_hit_tokens"):
+            flat_cached = _optional_count(usage, name)
+            if cached is not None and flat_cached is not None and cached != flat_cached:
+                raise ValueError("Conflicting cached token counts")
+            if cached is None:
+                cached = flat_cached
         cache_write = _optional_count(
             _details(usage, "prompt_tokens_details"), "cache_write_tokens"
         )

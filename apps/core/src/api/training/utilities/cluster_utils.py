@@ -1,5 +1,4 @@
 # src/api/training/utilities/cluster_utils.py
-import logging
 import os
 import socket
 

@@ -43,7 +43,7 @@ def check_env_vars():
 
 def run_flow_test():
     """Executes the end-to-end test flow."""
-    print(f"--- Starting ProjectDavid Flow Test ---")
+    print("--- Starting ProjectDavid Flow Test ---")
     print(f"Using Base URL: {BASE_URL}")
     print(f"Using User ID: {USER_ID}")
 

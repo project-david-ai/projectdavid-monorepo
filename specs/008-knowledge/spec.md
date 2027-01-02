@@ -348,6 +348,11 @@ with `INVARIANTS_MYSQL_URL` set.
   the SDK). The signature covers the choice, a link minted without it is what it was before, and a
   download MUST refuse (422) a value other than `true` or `false` given once. Invariant:
   INV-KNW-08.
+- **FR-022** (searches at the same moment): The encoder works on one question at a time. A question
+  that comes meanwhile MUST wait for its turn, for less time than its caller waits for the answer,
+  and MUST be refused only when it got none by then, or when as many are there already as the service
+  takes at once (16 connections). While it waits it MUST NOT hold up an erasure of its owner.
+  Invariant: INV-KNW-23 (GAP-273, closed 2027-01-01).
 
 FR-009, FR-010, FR-012 to FR-019 were written from what the code does or plainly sets out to do;
 where the code falls short, the requirement names the gap.
@@ -372,11 +377,11 @@ Full model: [data-model.md](data-model.md).
 
 ### Measurable Outcomes
 
-- **SC-001**: All 24 invariants of this context (22 aggregate, 2 process) are proved by at least one test
-  (99 test functions); checked by `test_registry.py`. The file also holds a function that proves
+- **SC-001**: All 25 invariants of this context (23 aggregate, 2 process) are proved by at least one test
+  (103 test functions); checked by `test_registry.py`. The file also holds a function that proves
   INV-ARC-03 for the file service's error messages, GAP-16 of
   [001](../001-platform-baseline/spec.md).
-- **SC-002**: All 103 required knowledge mutants are killed; checked by
+- **SC-002**: All 110 required knowledge mutants are killed; checked by
   `python mutation/run_kill_list.py --context knowledge`, and with `--mysql`
   for the 27 that need MySQL (M-KNW04-01, M-KNW06-05, M-KNW06-06 and M-KNW19-01 to M-KNW22-06).
 - **SC-003**: The 3 gaps of this context registered before 2026-12-26 (GAP-06 high, GAP-07 and
@@ -384,7 +389,8 @@ Full model: [data-model.md](data-model.md).
   mutant reopens each one.
 - **SC-004**: Each of GAP-180 to GAP-189 has a test that fails on e0e16e4 and passes, and the
   inventory and storage billing requirements (FR-018, FR-019) are proved by tests that run in CI
-  (met 2026-12-27). GAP-239, which a run of the whole stack found the same day, is closed the same way.
+  (met 2026-12-27). GAP-239, which a run of the whole stack found the same day, is closed the same way,
+  and so is GAP-273 (2027-01-01).
 
 ## Assumptions
 

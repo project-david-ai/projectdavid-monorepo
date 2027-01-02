@@ -37,7 +37,7 @@ owner; a signer needs its secret; the rule that Run admission used for the Assis
 function that the message service reads as well (`services/assistant_access.py`); the existing key
 prefix carries the kind of a key (`services/api_key_policy.py`), so no column is needed; the web
 cache's keys carry the tenant. Make the rules executable: 25 invariants on three aggregates, proved
-by 60 test functions of their own (beside the proof of GAP-36 under INV-ARC-03) and the route walk
+by 61 test functions of their own (beside the proof of GAP-36 under INV-ARC-03) and the route walk
 of INV-IAM-08, guarded by 133 required mutants, with every gap of the context closed (GAP-31 to
 GAP-44, GAP-64, GAP-198 and GAP-254). What came after the first change (the coding tool's names, the names that
 are routed on a condition of the Run, the web access switch, the arguments of a call, what a command
