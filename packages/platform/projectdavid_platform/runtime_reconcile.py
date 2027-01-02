@@ -71,6 +71,15 @@ def load_compose(text: str) -> Any:
     return yaml.load(text, Loader=_ComposeLoader) or {}  # nosec B506 - a SafeLoader
 
 
+def overlay_text(additions: Mapping) -> Optional[str]:
+    """The overlay's file, or None where there is nothing to add."""
+    if not additions:
+        return None
+    return _COMPOSE_OVERLAY_HEADER + yaml.dump(
+        additions, Dumper=_OverlayDumper, sort_keys=False
+    )
+
+
 def generate_secret(name: str) -> str:
     """Match Core's instance-secret formats, without importing Core into Platform."""
     if name == "PROJECT_DAVID_CREDENTIAL_KEY":
@@ -220,25 +229,19 @@ def _mount_new_volumes(desired: Mapping, current: Mapping, additions: dict) -> N
             services.setdefault(name, {})["volumes"] = mounts
 
 
-def reconcile_compose(
+def runtime_additions(
     *,
     packaged_compose: str,
     local_compose: Path,
-    overlay_path: Path,
     supports_override: Callable[[], bool] = lambda: True,
     packaged_nginx: Optional[str] = None,
     packaged_collector: Optional[str] = None,
-) -> bool:
-    """Create a generated additive Compose overlay without editing user YAML.
+) -> tuple[dict, list[str]]:
+    """What the overlay of an existing runtime has to say, and what its operator has to be told.
 
-    Returns whether an overlay is required. An existing non-generated file at the
-    overlay location is never overwritten. No container restarts occur here.
-    ``supports_override`` says whether this host's Docker Compose reads ``!override``.
-    ``packaged_nginx`` is the release's nginx.conf, for a runtime that mounts a shipped one, and
-    ``packaged_collector`` its configuration of the collector of traces.
+    Beside the local file it writes the copies that the overlay mounts in the place of files that
+    an earlier release shipped (``replace_shipped``), and nothing else.
     """
-    if not local_compose.is_file():
-        return False
     desired = load_compose(packaged_compose)
     current = load_compose(local_compose.read_text(encoding="utf-8"))
     if not isinstance(desired, Mapping) or not isinstance(current, Mapping):
@@ -308,14 +311,38 @@ def reconcile_compose(
     additions = {} if additions is _MISSING else additions
     _mount_new_volumes(desired, current, additions)
     apply_replacements(additions, replacements)
+    return additions, warnings
+
+
+def reconcile_compose(
+    *,
+    packaged_compose: str,
+    local_compose: Path,
+    overlay_path: Path,
+    supports_override: Callable[[], bool] = lambda: True,
+    packaged_nginx: Optional[str] = None,
+    packaged_collector: Optional[str] = None,
+) -> bool:
+    """Create a generated additive Compose overlay without editing user YAML.
+
+    Returns whether an overlay is required. An existing non-generated file at the
+    overlay location is never overwritten. No container restarts occur here.
+    ``supports_override`` says whether this host's Docker Compose reads ``!override``.
+    ``packaged_nginx`` is the release's nginx.conf, for a runtime that mounts a shipped one, and
+    ``packaged_collector`` its configuration of the collector of traces.
+    """
+    if not local_compose.is_file():
+        return False
+    additions, warnings = runtime_additions(
+        packaged_compose=packaged_compose,
+        local_compose=local_compose,
+        supports_override=supports_override,
+        packaged_nginx=packaged_nginx,
+        packaged_collector=packaged_collector,
+    )
     for warning in warnings:
         log.warning("%s: %s", local_compose.name, warning)
-    new_text = (
-        _COMPOSE_OVERLAY_HEADER
-        + yaml.dump(additions, Dumper=_OverlayDumper, sort_keys=False)
-        if additions
-        else None
-    )
+    new_text = overlay_text(additions)
     if overlay_path.exists():
         existing_text = overlay_path.read_text(encoding="utf-8")
         if not existing_text.startswith(_COMPOSE_OVERLAY_HEADER):
@@ -339,6 +366,8 @@ __all__ = [
     "RuntimeReconciliationError",
     "generate_secret",
     "load_compose",
+    "overlay_text",
     "reconcile_env",
     "reconcile_compose",
+    "runtime_additions",
 ]
