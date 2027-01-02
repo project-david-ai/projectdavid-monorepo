@@ -140,7 +140,8 @@ session, bound to the attempt), INV-COD-06 (bounded), INV-COD-07 (no replay, ato
 edits), INV-COD-08 (edit semantics), INV-COD-09 (modes), INV-COD-10 (record), INV-COD-11 (cut-off
 calls), PI-16; since T117, INV-COD-40 (an answer's end is its own command's); since T125 to T128,
 INV-COD-45 (a long output is kept whole in the session), INV-COD-46 (commands in the background),
-INV-COD-47 (what a call is for) and INV-COD-48 (what the repository tells agents); in phase 2b, INV-COD-14 to INV-COD-17 (the only path out, its destinations, downloads
+INV-COD-47 (what a call is for) and INV-COD-48 (what the repository tells agents); since T260, INV-COD-62 (what is asked
+of the service, counted in numbers that name nobody); in phase 2b, INV-COD-14 to INV-COD-17 (the only path out, its destinations, downloads
 only with no credential from the guest, bounds and record); since T047, INV-COD-30 (the proxy adds
 only Core's credential, for the tunnel's own host, after every check); since T083, INV-COD-31 (the
 proxy gives an owner's sessions what they downloaded anonymously and its host made fit to keep, from

@@ -297,6 +297,31 @@ Since 2027-01-02 this key is remembered like every other one (D14), and the comp
   for a fair share of the work, and several things have one there, such as `OPENAI_COMPAT_MAX_IN_FLIGHT`; a request would
   have to pass the key check first); a higher number for everybody (the same fault, later).
 
+### D16. One program on the host, and everything else of a release in its image (INV-ARC-21)
+
+- **Decision**: the host that serves the platform has one program of this repository, `tools/deploy/core-production.py`, which an
+  operator installs, and one file that says what a deployment may do there. Everything that belongs to a release comes in its
+  API image, which the program pulls by the digest that the release verified: the migrations and their names, three checks
+  (`cli/deployment.py`), and the definitions of the platform's other services (`runtime_deployment.py`).
+- **Rationale**: what a person has to copy to a host for a release is forgotten once, and then the host runs something
+  that no release was tested with. An image is one thing with one digest.
+- **Which migration runs without a person**: the program runs it on a copy of the database and compares the tables before and
+  after, and the contents of those that were there by their sums. It goes on where tables, columns that need no value and
+  indexes that refuse nothing have come, and nothing else has changed: the release before works with such a database, so the
+  way back needs no copy. A word of the author in the migration would say what it is meant to do, and this is what it does.
+  MySQL makes each change of a table final at once, so there is no way back inside the migration itself.
+- **Why the question of a customer comes first too**: a service that is broken already, by its model's provider for example,
+  would otherwise take back a good release. The way out for a repair of exactly that is to leave the question out of one
+  deployment.
+- **What is cut off**: a deployment waits for work in flight, ten minutes at most. The alternative without any cut is a second
+  machine beside the first and a switch between them, with stores that both can use.
+- **Alternatives**: a deployment service of the cloud (an agent, a bucket and hooks whose contents are what this program
+  is); the platform's package from PyPI on the host (a second thing to verify, with dependencies of its own); files that the
+  host fetches from a branch (it would run what nobody released); the health of the containers as the only proof, as until
+  now (an API can be healthy and reach no model).
+- **Limit**: one host at a time. The databases are never recreated by a deployment. About a minute passes without an answer
+  while the API and the proxy start.
+
 ## Coverage limits
 
 | Area | Status | Why |
@@ -308,7 +333,7 @@ Since 2027-01-02 this key is remembered like every other one (D14), and the comp
 | Column widths under MySQL strict mode (`Run.last_error` is `VARCHAR(256)`) | Emulated, and compared with the server | SQLite does not enforce widths; the proofs check the length of what is stored and that a refused write cannot stop the `failed` transition. What a caller sends for an Assistant, a Run, a message, an Action or an upload is held to the widths by Core itself, whose limits a test compares with the columns that the migrations build on a MySQL server (INV-ARC-13, since 2026-12-30: until then the caller read a 500) |
 | Core's Rust extensions, the GPU training worker | Not run | Not built in this environment |
 | Private portal and governance repositories | Not read | AGENTS.md keeps the public and private boundary |
-| Shipped compose files, images and the running stack | Checked as files; the stack was run outside the suite | The suite reads every compose file, generator and image file by itself: published ports, credentials, privileges, logins and the inference image's inputs (INV-ARC-05 to INV-ARC-08). It starts no container. Core, the sandbox and the billing side were run together in local development from 2026-12-27 on, which found GAP-238 to GAP-245; the training and inference images need a GPU and were not run |
+| Shipped compose files, images and the running stack | Checked as files; the stack was run outside the suite | The suite reads every compose file, generator and image file by itself: published ports, credentials, privileges, logins and the inference image's inputs (INV-ARC-05 to INV-ARC-08). It starts no container. A deployment is played over a stand-in for the host (INV-ARC-21); on 2027-01-02 the same program also took a whole local stack from one release to the next, with a migration, a release that answered wrongly, one that did not start and a deployment that was killed, and back. Core, the sandbox and the billing side were run together in local development from 2026-12-27 on, which found GAP-238 to GAP-245; the training and inference images need a GPU and were not run |
 
 Core's own unit tests were run as a baseline in the same environment: 1404 passed, 11 failed, 9
 skipped; the 11 failures are tool-routing tests that need a compiled Rust extension missing

@@ -141,8 +141,9 @@ COMPOSE_SOURCES = {
 
 #: A compose file, by the names that Docker Compose and this repository give one.
 COMPOSE_FILE_NAME = re.compile(r"^(docker-)?compose([.-][\w.-]+)?\.ya?ml$")
-#: Directories whose files the repository does not ship (tests, caches, dependencies).
-NOT_SHIPPED = frozenset({"tests", "node_modules", "__pycache__"})
+#: Directories whose files the repository does not ship (tests, caches, dependencies, and what the
+#: build of an image left, copies of the platform's files among it: tools/release/siblings.py).
+NOT_SHIPPED = frozenset({"tests", "node_modules", "__pycache__", "locked"})
 
 
 class ComposeLoader(yaml.SafeLoader):

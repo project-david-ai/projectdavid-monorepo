@@ -1375,8 +1375,8 @@ mutants:
     invariant: INV-ARC-15
     file: tools/deploy/core-production.py
     edits:
-      - find: "    print(f'Core {version} deployed; readiness passed', flush=True)\n    limit_logs()\n"
-        replace: "    print(f'Core {version} deployed; readiness passed', flush=True)\n"
+      - find: "    finish(backup, began, 'deployed')\n    limit_logs()\n"
+        replace: "    finish(backup, began, 'deployed')\n"
     tests: ["test_log_retention.py::test_every_deployment_that_is_live_looks_at_the_limits"]
     rationale: "No deployment sets a limit."
 

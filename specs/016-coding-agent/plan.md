@@ -328,6 +328,12 @@ asked through the client that only ever speaks to the deployment's git host (VI)
 are bounded (XII). Nothing is stored, so an erasure has nothing more to reach (II). INV-COD-61 is catalogued under
 GitAccountLink (VIII); there is no amendment.*
 
+*Re-checked on 2027-01-02 for what the sandbox counts (task T260) against v8.7.0, and it passes: a count names nobody (I, V),
+is told to the API alone, holds at most 200 start-up times and the last 1,000 refusals (XII), and is gone with the process, so an
+erasure has nothing to reach (II). That an operator can see how much of the bounds is in use was no part of the constitution:
+principle XII says so since v8.8.0, which the same pull request carries. INV-COD-62 is catalogued under WorkspaceSession
+(VIII).*
+
 | Principle | Status of the design | Evidence |
 |---|---|---|
 | I Tenant isolation | Passes | the route bills and admits the key's owner only and keeps no state; with the `local` source it serves a fine-tuned model only to its owner, an owner check that the Run path gains too (PG-02, INV-TRN-03); a workspace belongs to its thread's owner and its routes answer a foreign thread like a missing one; a session mounts one workspace and, with network on, one socket of its own; coding frames go only to the stream of the request that drives the Run; in 2c, a link and a binding answer another owner like missing ones, and a binding needs the owner's own linked account to read the repository (INV-IAM-10, INV-INF-08, INV-INF-13, INV-TRN-03, INV-COD-03, INV-COD-04, INV-COD-14, INV-COD-18, INV-COD-22) |
@@ -535,6 +541,7 @@ green, never merged by its author.
 | Later | `feat(core)`: access that is taken away reaches the proxy that holds it (built on 2026-12-29 outside Spec Kit, completed on 2026-12-30; tasks T253 and T254) | the record that a replaced or deleted credential or link and an erasure leave in their own transaction, the program that repeats it until the proxy confirms, the erasure that waits for it, and the end of a record: a day after its confirmation, and with the account | INV-COD-59, INV-COD-23 and INV-COD-29 restated, GAP-246 and GAP-247 closed; principles II and V gain requirements (v8.3.0) | T047, T061 to T071 |
 | Later | `feat(core)`: a host learns which download a session asks for, and nothing beside it (built on 2026-12-31; tasks T255 and T257) | the client by a name of a fixed list, a range in one form, one spelling of the address and no query where records are published, and Go's mirror and checksum database for what they hold | INV-COD-60, INV-COD-16 restated, GAP-266 closed; principle VI gains a requirement (v8.7.0) | T131, T169 |
 | Later | `feat(core)`, `feat(sdk)`: an owner chooses a workspace's repository and branch from lists (built on 2027-01-01; tasks T256 and T258) | two routes, `GET /v1/git/repositories` and `GET /v1/git/repositories/{owner}/{name}/branches`, what of an installation an owner may see, the tokens that read it, the bounds, the half of the host's hour that lists leave, and the SDK's two methods | INV-COD-61, INV-COD-23 restated; no constitution change | T072 |
+| Later | `feat(core)`: the sandbox counts what is asked of it (built on 2027-01-02; task T260) | sessions at the same time, start-up times, ends, refusals and workspaces in numbers that name nobody, told to the API alone | INV-COD-62; principle XII gains a requirement (v8.8.0) | T017 to T029 |
 
 ## Project Structure
 
@@ -712,6 +719,7 @@ tests/invariants/test_coding_egress_cache.py # T083 (INV-COD-31 and the restated
 tests/invariants/test_coding_revocations.py  # T253, T254 (INV-COD-59)
 tests/invariants/test_coding_repositories.py # T256, T258 (INV-COD-61; INV-COD-22 and INV-COD-23 for the lists)
 tests/invariants/test_sandbox_billing.py     # T242 to T252 (INV-COD-56 to INV-COD-58)
+tests/invariants/test_capacity.py            # T260 (INV-COD-62; INV-ARC-19 of 001)
 apps/core/tests/sandbox_isolation/test_coding_sessions.py  # 2a: hostile probes inside a real coding session; 2b: network probes; 2c: git probes over a stand-in host
 apps/core/tests/sandbox_isolation/test_coding_check.py, test_coding_together.py  # T118, T120, T122, T233: the look and the groups inside a real coding session
 apps/core/tests/sandbox_isolation/coding_network.py       # 2b: the CI job `image`'s check with the real internet, and the measurement

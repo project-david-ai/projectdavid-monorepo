@@ -11,17 +11,17 @@ Aggregates: CodingWorkspace, WorkspaceSession, ContextCondensation, GitAccountLi
 
 | Kind | Enforced | Partial | Violated | Total |
 |---|---|---|---|---|
-| aggregate | 61 | 0 | 0 | 61 |
+| aggregate | 62 | 0 | 0 | 62 |
 | process | 3 | 0 | 0 | 3 |
-| **all** | 64 | 0 | 0 | 64 |
+| **all** | 65 | 0 | 0 | 65 |
 
-815 test functions prove them, 1 open gap touches them (55 closed) and 2104 mutants are required to be killed.
+822 test functions prove them, 1 open gap touches them (55 closed) and 2122 mutants are required to be killed.
 
 ## Verify
 
 ```bash
 cd tests/invariants
-python -m pytest test_coding_agent.py test_coding_capabilities.py test_coding_check.py test_coding_condensation.py test_coding_context_room.py test_coding_credentials.py test_coding_egress.py test_coding_egress_cache.py test_coding_git.py test_coding_guide.py test_coding_long_runs.py test_coding_model_calls.py test_coding_outside.py test_coding_progress.py test_coding_reply_ends.py test_coding_repositories.py test_coding_revocations.py test_coding_skills.py test_coding_tasks.py test_coding_terminal.py test_coding_together.py test_deepseek_provider.py test_native_tool_calls.py test_run_record_locks.py test_sandbox_billing.py
+python -m pytest test_capacity.py test_coding_agent.py test_coding_capabilities.py test_coding_check.py test_coding_condensation.py test_coding_context_room.py test_coding_credentials.py test_coding_egress.py test_coding_egress_cache.py test_coding_git.py test_coding_guide.py test_coding_long_runs.py test_coding_model_calls.py test_coding_outside.py test_coding_progress.py test_coding_reply_ends.py test_coding_repositories.py test_coding_revocations.py test_coding_skills.py test_coding_tasks.py test_coding_terminal.py test_coding_together.py test_deepseek_provider.py test_native_tool_calls.py test_run_record_locks.py test_sandbox_billing.py
 python mutation/run_kill_list.py --context coding
 python -m pytest test_registry.py
 ```
@@ -578,6 +578,14 @@ An owner is shown as choices for a workspace only repositories on which the oper
 - Tests: `test_coding_git.py`: `test_github_is_reached_over_its_own_hosts_without_redirects_or_the_proxy_settings`; `test_coding_repositories.py`: `test_a_github_that_does_not_answer_is_said_to_be_unavailable`, `test_a_list_ends_with_what_it_has_when_its_time_is_over`, `test_a_list_is_asked_for_with_a_token_for_metadata_alone_that_is_gone_before_the_answer`, `test_a_list_needs_gits_switch_a_link_and_a_valid_name`, `test_a_long_list_ends_at_its_pages_and_says_that_there_are_more`, `test_a_long_list_stops_between_its_pages_where_half_of_the_hour_is_gone`, `test_a_refusal_because_too_much_was_asked_is_no_answer_about_a_repository`, `test_a_repositorys_branches_begin_with_the_default_one`, `test_an_account_that_took_over_the_login_or_has_no_app_shows_nothing`, `test_an_owners_lists_are_counted_before_github_is_asked`, `test_another_accounts_access_is_asked_for_a_bounded_number_of_repositories`, `test_another_accounts_repositories_show_only_what_the_linked_account_can_work_with`, `test_branches_are_read_only_where_the_linked_account_could_clone`, `test_lists_leave_half_of_an_hour_to_clones_pushes_and_pull_requests`, `test_lists_look_at_the_hour_of_the_app_and_of_an_installation_alone`, `test_nothing_of_the_database_is_held_while_github_answers`, `test_one_check_that_fails_does_not_take_the_others_with_it`, `test_one_organisation_that_fails_does_not_take_the_list_with_it`, `test_organisations_asked_for_without_a_token_are_asked_for_seldom`, `test_the_linked_accounts_own_repositories_are_listed_the_last_pushed_to_first`, `test_the_lists_are_served_to_the_owner_of_the_key`, `test_the_organisations_are_looked_at_although_the_app_is_not_on_the_account_itself`, `test_the_organisations_that_the_account_shows_are_looked_at_without_being_named`
 - Mutants: M-COD61-01 to M-COD61-49, M-COD61-51 to M-COD61-70
 
+### INV-COD-62: aggregate WorkspaceSession, enforced
+
+The sandbox service counts what is asked of it, from its start and in numbers alone: for how long there were how many sessions at the same time, how many started, how long the last 200 of them took to start, why they ended, and how many Runs were refused for which limit, a Run that asks again only once. Of the workspaces it counts how many there are, of how many accounts, how many the account with the most has, and their bytes, without following a link. Only the API is told, no account, thread, Run or path is named, and no reader sets a count back: an answer says when the counts began, so a reader takes the difference of two. Counting fails no call and keeps nothing that grows with the number of calls.
+
+- Code: `apps/core/src/api/sandbox/services/coding/measures.py::Measures`, `apps/core/src/api/sandbox/services/coding/service.py::CodingService`, `apps/core/src/api/sandbox/services/coding/workspaces.py::WorkspaceStore`, `apps/core/src/api/sandbox/services/owner_limits.py`, `apps/core/src/api/sandbox/routers/v1.py::capacity_endpoint`
+- Tests: `test_capacity.py`: `test_a_service_that_starts_no_session_still_says_what_it_keeps`, `test_the_last_start_up_times_are_kept_and_the_oldest_are_dropped`, `test_the_sandbox_tells_it_to_the_api_alone`, `test_the_service_counts_what_it_starts_refuses_and_ends_and_names_nobody`, `test_the_time_is_kept_for_which_there_were_so_many_sessions`, `test_what_is_kept_is_counted_without_following_a_link_and_what_ended_as_removed`, `test_whoever_asks_for_the_same_again_is_refused_once_in_the_count`
+- Mutants: M-COD62-01 to M-COD62-18
+
 ## Process invariants owned by other contexts
 
 This context takes part in these cross-context rules; each is specified, proved and mutated in the spec of the context that owns it.
@@ -657,4 +665,4 @@ Evidence, impact and remediation: [gap-report.md](../../../specs/001-platform-ba
 
 ## Required mutants
 
-The 2104 of this context have lists of their own: [mutation-kill-list.md](mutation-kill-list.md) and, for INV-COD-41 and INV-COD-42, [mutation-kill-list-check.md](mutation-kill-list-check.md).
+The 2122 of this context have lists of their own: [mutation-kill-list.md](mutation-kill-list.md) and, for INV-COD-41 and INV-COD-42, [mutation-kill-list-check.md](mutation-kill-list-check.md).

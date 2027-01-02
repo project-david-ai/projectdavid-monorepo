@@ -148,6 +148,7 @@ OUTBOUND_CLIENTS = {
     "services/brave_search.py": "operator",  # Brave's API, where the deployment chose it
     "orchestration/mixins/web_search_mixin.py": "stack",
     "services/sandbox_drain.py": "stack",
+    "services/capacity.py": "stack",  # how much room the sandbox has
     "daemons/reconcile_sandbox_billing.py": "stack",  # the sandbox's list of billed sessions
     "daemons/replay_deletions.py": "stack",  # Core's own routes, inside the process
     "services/coding_tool.py": "stack",

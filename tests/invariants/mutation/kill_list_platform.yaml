@@ -333,8 +333,8 @@ mutants:
     invariant: INV-ARC-07
     file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
     edits:
-      - find: "    container_name: inference_worker\n    restart: unless-stopped\n    profiles: [\"training\"]\n"
-        replace: "    container_name: inference_worker\n    restart: unless-stopped\n    profiles: [\"training\"]\n    cap_add:\n      - SYS_MODULE\n"
+      - find: "    container_name: inference_worker\n    restart: unless-stopped\n"
+        replace: "    container_name: inference_worker\n    restart: unless-stopped\n    cap_add:\n      - SYS_MODULE\n"
     tests: [test_platform_exposure.py::test_no_shipped_service_takes_more_of_the_host_than_its_job_needs]
     rationale: "A generated inference worker may load kernel modules."
 

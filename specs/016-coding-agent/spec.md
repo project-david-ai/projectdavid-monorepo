@@ -27,7 +27,8 @@ legacy truncation, as FR-030 asks (M11), and GitLab and Bitbucket are not served
 until the proxy that holds it confirms that it is gone (FR-119, tasks.md, phase 41). Since 2026-12-31 a host that
 hands on what it is asked learns which download a session asks for and nothing beside it (FR-120, tasks.md,
 phase 42). Since 2027-01-01 an owner can choose a workspace's repository and branch from lists (FR-121, tasks.md,
-phase 43). What a second reading found in both is in phase 44.
+phase 43). What a second reading found in both is in phase 44. Since 2027-01-02 the sandbox says, in numbers alone, how
+much is asked of it (FR-122, tasks.md, phase 46).
 
 **Input**: The request to turn a coding-agent design, agreed in discussion, into a Spec Kit design.
 The design builds a coding agent on Core's own agent loop, harness ([014](../014-agent-harness/spec.md))
@@ -78,7 +79,7 @@ section 2):
 
 This context specifies the coding agent in four phases, the second in three pull requests (2a, 2b
 and 2c), and later phases. The design proposed the rules `INV-COD-01` to `INV-COD-24` for the new
-context `coding` (this spec; later tasks added `INV-COD-25` to `INV-COD-61`), `INV-INF-08` to
+context `coding` (this spec; later tasks added `INV-COD-25` to `INV-COD-62`), `INV-INF-08` to
 `INV-INF-14` for `accounting`
 ([007](../007-inference-accounting/spec.md)), `INV-IAM-10` for `identity`
 ([002](../002-identity-access/spec.md)), `INV-TRN-03` for `training`
@@ -1790,6 +1791,14 @@ Access that is taken away (built 2026-12-29, outside Spec Kit; written down and 
   for each owner before the host is asked, and MUST leave half of what the host answers in an hour to the app, and to
   the tokens of an installation, to clones, pushes and pull requests. Nothing of them MUST be stored in the database or
   logged. Contract: contracts/git-push.md, section 12. Invariant INV-COD-61; INV-COD-23 restated.
+- **FR-122** (how much is asked of the sandbox; task T260): The sandbox service MUST count, from its start and in numbers
+  alone, for how long there were how many sessions at the same time, how many started and how long the last 200 took from
+  their first call until they were ready, why sessions ended, and how many Runs were refused for which limit, a Run that
+  asks again only once. It MUST say how many workspaces it keeps, of how many accounts, the most of one account and their
+  bytes, without following a link, and which limits it holds. It MUST tell the API alone, which passes it to an
+  administrator (001 FR-038), and MUST name no account, thread, Run or path. A reader MUST NOT change a count: the answer
+  says when the counts began, and a reader takes the difference of two. Counting MUST NOT fail or delay a call and MUST NOT
+  keep more the more calls there are. Contract: contracts/workspace-session.md, section 9. Invariant INV-COD-62.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -2071,6 +2080,9 @@ the sandbox service nor a client can change (research D52). Full model:
   other; no token is left when the answer is there; a list of any length costs a fixed number of requests; and where
   half of the host's hour is gone, lists stop, a push still gets its token, and an account with the app reads like one
   without it.
+- **SC-038** (FR-122): After sessions that started, were refused and ended, each for a known reason, the counts are exactly
+  those; a Run that asks again after a refusal adds nothing; a link out of a workspace adds no byte; and no answer holds the
+  id of an account, a thread or a Run.
 
 ## Assumptions
 

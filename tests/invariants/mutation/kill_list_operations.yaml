@@ -1,0 +1,1084 @@
+# Required mutation kill list: how the platform is run. What the sandbox counts of coding sessions (spec 016,
+# INV-COD-62) and an administrator reads of the machine (spec 001, INV-ARC-19), what each container may keep and
+# take (INV-ARC-20), what an upgrade does to the privileges of an older sandbox (spec 013, INV-SBX-09), and how a
+# release reaches the host of production and comes back (INV-ARC-21). What only a MySQL server shows of the last is
+# in kill_list_mysql.yaml. Same schema as kill_list.yaml, whose header describes it.
+version: 1
+mutants:
+  # ---------------------------------------------------------------- INV-COD-62
+  - id: M-COD62-01
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/measures.py
+    edits:
+      - find: "self._seconds_at[self._live] += now - self._since"
+        replace: "self._seconds_at[sessions] += now - self._since"
+    tests:
+      - "test_capacity.py::test_the_time_is_kept_for_which_there_were_so_many_sessions"
+    rationale: "The time is counted for the number of sessions that came after it, so a full sandbox looks empty."
+
+  - id: M-COD62-02
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/measures.py
+    edits:
+      - find: "self._live, self._since = sessions, now"
+        replace: "self._live = sessions"
+    tests:
+      - "test_capacity.py::test_the_time_is_kept_for_which_there_were_so_many_sessions"
+    rationale: "Each change counts all the time since the start once more."
+
+  - id: M-COD62-03
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/measures.py
+    edits:
+      - find: "            self._count(self._live)\n            return {\n"
+        replace: "            return {\n"
+    tests:
+      - "test_capacity.py::test_the_time_is_kept_for_which_there_were_so_many_sessions"
+    rationale: "The time since the last session began or ended is missing, all of it while the sandbox stays full."
+
+  - id: M-COD62-04
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/measures.py
+    edits:
+      - find: "self._starts: deque[float] = deque(maxlen=STARTS)"
+        replace: "self._starts: deque[float] = deque()"
+    tests:
+      - "test_capacity.py::test_the_last_start_up_times_are_kept_and_the_oldest_are_dropped"
+    rationale: "The start-up times grow for as long as the service runs, and so does every answer."
+
+  - id: M-COD62-05
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/measures.py
+    edits:
+      - find: "            if key not in self._told:\n                self._refused[reason] += 1\n"
+        replace: "            self._refused[reason] += 1\n"
+    tests:
+      - "test_capacity.py::test_whoever_asks_for_the_same_again_is_refused_once_in_the_count"
+    rationale: "One Run that asks every second counts as many refusals, and looks like a crowd."
+
+  - id: M-COD62-06
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/measures.py
+    edits:
+      - find: "            self._told.move_to_end(key)\n"
+        replace: ""
+    tests:
+      - "test_capacity.py::test_whoever_asks_for_the_same_again_is_refused_once_in_the_count"
+    rationale: "A Run that has asked for a long time is forgotten first and counted again."
+
+  - id: M-COD62-07
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/measures.py
+    edits:
+      - find: "while len(self._told) > REMEMBERED:"
+        replace: "while False:"
+    tests:
+      - "test_capacity.py::test_whoever_asks_for_the_same_again_is_refused_once_in_the_count"
+    rationale: "Who was refused is remembered for good."
+
+  - id: M-COD62-08
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                    self.measures.refused(\"owner\", admission.run_id)\n"
+        replace: "                    self.measures.refused(\"total\", admission.run_id)\n"
+    tests:
+      - "test_capacity.py::test_the_service_counts_what_it_starts_refuses_and_ends_and_names_nobody"
+    rationale: "An account at its own limit looks like a sandbox that is too small."
+
+  - id: M-COD62-09
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        self.measures.closed(reason)\n"
+        replace: ""
+    tests:
+      - "test_capacity.py::test_the_service_counts_what_it_starts_refuses_and_ends_and_names_nobody"
+    rationale: "Nobody sees why sessions end."
+
+  - id: M-COD62-10
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "        self.measures.closed(reason)\n        self.measures.live(len(self.live_sessions()))\n"
+        replace: "        self.measures.closed(reason)\n"
+    tests:
+      - "test_capacity.py::test_the_service_counts_what_it_starts_refuses_and_ends_and_names_nobody"
+    rationale: "A session that has ended counts as live until the next one starts."
+
+  - id: M-COD62-11
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                self.measures.opened(time.monotonic() - asked)\n"
+        replace: "                self.measures.opened(0.0)\n"
+    tests:
+      - "test_capacity.py::test_the_service_counts_what_it_starts_refuses_and_ends_and_names_nobody"
+    rationale: "A start-up time that grows is not seen."
+
+  - id: M-COD62-12
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/service.py
+    edits:
+      - find: "                if os.path.basename(directory).startswith(\"thread-\"):\n                    self.measures.removed()\n"
+        replace: "                self.measures.removed()\n"
+    tests:
+      - "test_capacity.py::test_what_is_kept_is_counted_without_following_a_link_and_what_ended_as_removed"
+    rationale: "An import that nobody finished counts as a workspace whose time had ended."
+
+  - id: M-COD62-13
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "            accounts = []\n        for account in accounts:\n            if not account.is_dir(follow_symlinks=False):\n"
+        replace: "            accounts = []\n        for account in accounts:\n            if not account.is_dir():\n"
+    tests:
+      - "test_capacity.py::test_what_is_kept_is_counted_without_following_a_link_and_what_ended_as_removed"
+    rationale: "A link beside the accounts is followed out of the workspaces."
+
+  - id: M-COD62-14
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "size += held if isinstance(held, int) else 0"
+        replace: "size += held or 0"
+    tests:
+      - "test_capacity.py::test_what_is_kept_is_counted_without_following_a_link_and_what_ended_as_removed"
+    rationale: "One damaged record takes the whole answer away."
+
+  - id: M-COD62-15
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "            self.measures.refused(\"workspaces\", thread_id)\n"
+        replace: ""
+    tests:
+      - "test_capacity.py::test_the_service_counts_what_it_starts_refuses_and_ends_and_names_nobody"
+    rationale: "An account that has as many workspaces as it may is refused, and nobody can see that it happens."
+
+  - id: M-COD62-16
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/coding/workspaces.py
+    edits:
+      - find: "\"owners\": len(owners),"
+        replace: "\"owners\": sorted(owners),"
+    tests:
+      - "test_capacity.py::test_the_service_counts_what_it_starts_refuses_and_ends_and_names_nobody"
+    rationale: "An answer names the accounts that have workspaces."
+
+  - id: M-COD62-17
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/services/owner_limits.py
+    edits:
+      - find: "for (one, _), held in self.counts.items() if one == kind)"
+        replace: "for (one, _), held in self.counts.items())"
+    tests:
+      - "test_capacity.py::test_the_sandbox_tells_it_to_the_api_alone"
+    rationale: "Open shells count as programs that run."
+
+  - id: M-COD62-18
+    invariant: INV-COD-62
+    file: apps/core/src/api/sandbox/routers/v1.py
+    edits:
+      - find: "    if not await from_the_api(x_api_key):\n        raise HTTPException(status_code=403, detail=\"Sandbox capacity denied.\")\n"
+        replace: ""
+    tests:
+      - "test_capacity.py::test_the_sandbox_tells_it_to_the_api_alone"
+    rationale: "Whoever reaches the sandbox's service reads how much room it has."
+
+  # ---------------------------------------------------------------- INV-ARC-19
+  - id: M-ARC19-01
+    invariant: INV-ARC-19
+    file: apps/core/src/api/entities_api/services/capacity.py
+    edits:
+      - find: "free_bytes=found.f_bavail * found.f_frsize"
+        replace: "free_bytes=found.f_bfree * found.f_frsize"
+    tests:
+      - "test_capacity.py::test_the_machine_is_counted_as_its_own_tools_count_it"
+    rationale: "The room that only root can use counts as free, and a full disk is announced too late."
+
+  - id: M-ARC19-02
+    invariant: INV-ARC-19
+    file: apps/core/src/api/entities_api/services/capacity.py
+    edits:
+      - find: "used_bytes=(found.f_blocks - found.f_bfree) * found.f_frsize"
+        replace: "used_bytes=(found.f_blocks - found.f_bavail) * found.f_frsize"
+    tests:
+      - "test_capacity.py::test_the_machine_is_counted_as_its_own_tools_count_it"
+    rationale: "The room that is kept for root counts as used."
+
+  - id: M-ARC19-03
+    invariant: INV-ARC-19
+    file: apps/core/src/api/entities_api/services/capacity.py
+    edits:
+      - find: "available_bytes=held[\"MemAvailable\"]"
+        replace: "available_bytes=held[\"MemFree\"]"
+    tests:
+      - "test_capacity.py::test_the_machine_is_counted_as_its_own_tools_count_it"
+    rationale: "What the system keeps of files and gives back counts as taken, so the memory always looks full."
+
+  - id: M-ARC19-04
+    invariant: INV-ARC-19
+    file: apps/core/src/api/entities_api/services/capacity.py
+    edits:
+      - find: "        busy_seconds=round(user + nice + system + irq + softirq, 1),\n        idle_seconds=round(idle + waiting, 1),\n"
+        replace: "        busy_seconds=round(user + nice + system + irq + softirq + waiting, 1),\n        idle_seconds=round(idle, 1),\n"
+    tests:
+      - "test_capacity.py::test_the_machine_is_counted_as_its_own_tools_count_it"
+    rationale: "Waiting for a disk counts as work of the processors."
+
+  - id: M-ARC19-05
+    invariant: INV-ARC-19
+    file: apps/core/src/api/entities_api/services/capacity.py
+    edits:
+      - find: "except (OSError, KeyError, ValueError, IndexError):"
+        replace: "except OSError:"
+    tests:
+      - "test_capacity.py::test_a_machine_that_cannot_be_read_is_no_failure[no line]"
+      - "test_capacity.py::test_a_machine_that_cannot_be_read_is_no_failure[no number]"
+    rationale: "A machine that says it another way takes the sandbox's numbers away too."
+
+  - id: M-ARC19-06
+    invariant: INV-ARC-19
+    file: apps/core/src/api/entities_api/services/capacity.py
+    edits:
+      - find: "    except (httpx.HTTPError, ValidationError):\n"
+        replace: "    except httpx.HTTPError:\n"
+    tests:
+      - "test_capacity.py::test_a_sandbox_that_does_not_answer_is_told_and_is_no_failure[not its answer]"
+    rationale: "A sandbox of another release fails the whole answer."
+
+  - id: M-ARC19-07
+    invariant: INV-ARC-19
+    file: apps/core/src/api/entities_api/services/capacity.py
+    edits:
+      - find: "            response.raise_for_status()\n            return SandboxCapacity"
+        replace: "            return SandboxCapacity"
+    tests:
+      - "test_capacity.py::test_a_sandbox_that_does_not_answer_is_told_and_is_no_failure[an error]"
+    rationale: "The error of a sandbox is read as its answer."
+
+  - id: M-ARC19-08
+    invariant: INV-ARC-19
+    file: apps/core/src/api/entities_api/services/capacity.py
+    edits:
+      - find: "            trust_env=False,\n"
+        replace: "            trust_env=True,\n"
+    tests:
+      - "test_capacity.py::test_an_administrator_reads_the_machine_and_the_sandbox_in_one_answer"
+    rationale: "The sandbox's key goes to a proxy that an operator set for other addresses."
+
+  - id: M-ARC19-09
+    invariant: INV-ARC-19
+    file: apps/core/src/api/entities_api/routers/admin_router.py
+    edits:
+      - find: "def read_capacity(\n    db: Session = Depends(get_db, scope=\"function\"),\n    _admin: str = Depends(_administrator),\n):"
+        replace: "def read_capacity(\n    db: Session = Depends(get_db, scope=\"function\"),\n):"
+    tests:
+      - "test_capacity.py::test_nobody_but_an_administrator_is_told"
+    rationale: "Anybody reads how full the platform is."
+
+  - id: M-ARC19-10
+    invariant: INV-ARC-19
+    file: apps/core/src/api/entities_api/services/capacity.py
+    edits:
+      - find: "    db.close()  # no connection to the database is held while the sandbox is asked\n"
+        replace: ""
+    tests:
+      - "test_capacity.py::test_no_connection_to_the_database_is_held_while_the_sandbox_is_asked"
+    rationale: "A sandbox that hangs keeps a connection to the database for ten seconds."
+
+  - id: M-ARC19-11
+    invariant: INV-ARC-19
+    file: apps/core/src/api/entities_api/services/capacity.py
+    edits:
+      - find: "        run.status.value for run in runs if coding_explore.binding(run) is None\n"
+        replace: "        run.status.value for run in runs\n"
+    tests:
+      - "test_capacity.py::test_the_coding_tasks_of_the_last_day_are_told_by_how_they_ended"
+    rationale: "A task that sends explorers counts as several."
+
+  - id: M-ARC19-12
+    invariant: INV-ARC-19
+    file: apps/core/src/api/entities_api/services/capacity.py
+    edits:
+      - find: "        ExecutionEvent.occurred_at_us >= since * 1_000_000,\n"
+        replace: ""
+    tests:
+      - "test_capacity.py::test_the_coding_tasks_of_the_last_day_are_told_by_how_they_ended"
+    rationale: "A day's tasks are all tasks that there ever were."
+
+  - id: M-ARC19-13
+    invariant: INV-ARC-19
+    file: apps/core/src/api/entities_api/services/capacity.py
+    edits:
+      - find: "        ExecutionEvent.event_type == CODING_SESSION_OPENED,\n"
+        replace: ""
+    tests:
+      - "test_capacity.py::test_the_coding_tasks_of_the_last_day_are_told_by_how_they_ended"
+    rationale: "Every Run counts as a coding task."
+
+  # ---------------------------------------------------------------- INV-ARC-20
+  - id: M-ARC20-01
+    invariant: INV-ARC-20
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "    logging: *bounded-logs\n    mem_limit: ${QDRANT_MEMORY_LIMIT:-0}\n"
+        replace: "    mem_limit: ${QDRANT_MEMORY_LIMIT:-0}\n"
+    tests:
+      - "test_container_limits.py::test_every_service_has_a_bounded_log_and_starts_again_by_itself"
+    rationale: "The vector store writes a line for each request into a file without an end."
+
+  - id: M-ARC20-02
+    invariant: INV-ARC-20
+    file: packages/platform/docker-compose.yml
+    edits:
+      - find: "    max-file: \"${CONTAINER_LOG_MAX_FILES:-3}\"\n"
+        replace: ""
+    tests:
+      - "test_container_limits.py::test_every_service_has_a_bounded_log_and_starts_again_by_itself"
+    rationale: "A container keeps one file of its log, and loses what came before when the file is full."
+
+  - id: M-ARC20-03
+    invariant: INV-ARC-20
+    file: packages/platform/projectdavid_platform/docker-compose.yml
+    edits:
+      - find: "mem_limit: ${JAEGER_MEMORY_LIMIT:-2g}"
+        replace: "mem_limit: ${JAEGER_MEMORY_LIMIT:-0}"
+    tests:
+      - "test_container_limits.py::test_every_service_has_a_ceiling_of_memory_or_a_reason_for_none"
+    rationale: "The traces can take the memory of everything else."
+
+  - id: M-ARC20-04
+    invariant: INV-ARC-20
+    file: apps/core/src/api/entities_api/cli/generate_docker_compose.py
+    edits:
+      - find: "    mem_limit: ${REDIS_MEMORY_LIMIT:-0}\n"
+        replace: ""
+    tests:
+      - "test_container_limits.py::test_every_service_has_a_ceiling_of_memory_or_a_reason_for_none"
+    rationale: "A generated stack does not take the limit that its operator sets."
+
+  - id: M-ARC20-05
+    invariant: INV-ARC-20
+    file: packages/platform/projectdavid_platform/docker/otel/otel-config.yaml
+    edits:
+      - find: "      exporters: [otlp/jaeger]\n"
+        replace: "      exporters: [otlp/jaeger, debug]\n"
+    tests:
+      - "test_container_limits.py::test_the_collector_writes_no_trace_into_its_log"
+    rationale: "Every trace is written into the log of the container too."
+
+  - id: M-ARC20-06
+    invariant: INV-ARC-20
+    file: packages/platform/projectdavid_platform/runtime_exposure.py
+    edits:
+      - find: "            \"5618fed16a73af162fd6753690c656f08112e4a6c4e3a6be3409f25af4da06e4\",\n"
+        replace: ""
+    tests:
+      - "test_container_limits.py::test_an_upgrade_takes_the_collector_of_an_earlier_release_to_this_one"
+    rationale: "An installation that is upgraded goes on writing every trace into a log."
+
+  - id: M-ARC20-07
+    invariant: INV-ARC-20
+    file: packages/platform/projectdavid_platform/runtime_reconcile.py
+    edits:
+      - find: "    keep_own_limits(desired_services, current_services)\n"
+        replace: ""
+    tests:
+      - "test_container_limits.py::test_an_upgrade_bounds_an_older_stack_and_says_nothing_twice"
+    rationale: "An upgrade gives a service two limits, or the options of another log driver, and the service does not start."
+
+  - id: M-ARC20-08
+    invariant: INV-ARC-20
+    file: packages/platform/projectdavid_platform/runtime_exposure.py
+    edits:
+      - find: "        if \"memory\" in {*limits, *reserved} or \"mem_reservation\" in current:"
+        replace: "        if \"memory\" in limits:"
+    tests:
+      - "test_container_limits.py::test_an_upgrade_bounds_an_older_stack_and_says_nothing_twice"
+    rationale: "An upgrade puts a limit below what the operator reserved, and Compose refuses the whole stack."
+
+  - id: M-ARC20-09
+    invariant: INV-ARC-20
+    file: packages/platform/projectdavid_platform/.env.example
+    edits:
+      - find: "# CONTAINER_LOG_MAX_SIZE=50m\n# CONTAINER_LOG_MAX_FILES=3\n"
+        replace: ""
+    tests:
+      - "test_container_limits.py::test_the_settings_are_in_the_examples_that_an_operator_reads"
+    rationale: "An operator does not learn that the limits are settings."
+
+  # ---------------------------------------------------------------- INV-SBX-09
+  - id: M-SBX09-34
+    invariant: INV-SBX-09
+    file: packages/platform/projectdavid_platform/runtime_exposure.py
+    edits:
+      - find: "    _keep_privileges_together(\n        desired_services, current, replacements, warnings, supports_override\n    )\n"
+        replace: ""
+    tests:
+      - "test_sandbox.py::test_an_upgrade_takes_the_container_of_an_earlier_release_to_these_privileges"
+    rationale: "An upgrade drops every capability of an older sandbox and gives back none, and the sandbox ends at its start."
+
+  - id: M-SBX09-35
+    invariant: INV-SBX-09
+    file: packages/platform/projectdavid_platform/runtime_exposure.py
+    edits:
+      - find: "{key: Override(wanted.get(key) or []) for key in PRIVILEGES}"
+        replace: "{key: wanted.get(key) or [] for key in PRIVILEGES}"
+    tests:
+      - "test_sandbox.py::test_an_upgrade_takes_the_container_of_an_earlier_release_to_these_privileges"
+    rationale: "An upgraded sandbox keeps the right to administer its host's system beside the new ones."
+
+  - id: M-SBX09-36
+    invariant: INV-SBX-09
+    file: packages/platform/projectdavid_platform/runtime_exposure.py
+    edits:
+      - find: "        del wanted[\"cap_drop\"]\n"
+        replace: ""
+    tests:
+      - "test_sandbox.py::test_an_upgrade_takes_the_container_of_an_earlier_release_to_these_privileges"
+    rationale: "An operator's own list stays without what the supervisor needs, and the sandbox ends at its start."
+
+  # ---------------------------------------------------------------- INV-ARC-21
+  - id: M-ARC21-01
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    if to_migrate and not (allowed and allowed.migrate):\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_without_the_hosts_settings_only_images_move]"
+    rationale: "A host that allows no migration gets one, from the API itself at its start and without a copy."
+
+  - id: M-ARC21-02
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    if edited:\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_an_edited_migration_of_an_earlier_release_stops_the_deployment]"
+    rationale: "Two databases of the same revision can differ, and nobody is told."
+
+  - id: M-ARC21-03
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    if not migration['release_before_fits'] and not one_way:\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_migration_that_the_release_before_could_not_go_on_with_needs_a_person]"
+    rationale: "A release that cannot be taken back by itself goes live by itself."
+
+  - id: M-ARC21-04
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "only_adds(before, after) and contents(TRIAL, database, before) == rows"
+        replace: "only_adds(before, after)"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_migration_that_the_release_before_could_not_go_on_with_needs_a_person]"
+    rationale: "A migration that rewrites what stands in the tables counts as one that only adds."
+
+  - id: M-ARC21-05
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "            raise RuntimeError('The migration does not end at the head of the new image')\n"
+        replace: "            pass\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_migration_that_ends_elsewhere_on_the_copy_is_not_begun]"
+    rationale: "A migration that ends at another revision than the release expects is made on the real database."
+
+  - id: M-ARC21-06
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "            if found:\n                raise RuntimeError(f'The effective configuration would change beyond"
+        replace: "            if False:\n                raise RuntimeError(f'The effective configuration would change beyond"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_definitions_that_the_operator_wrote_by_hand_are_not_taken_away]"
+    rationale: "What an operator wrote for a service goes with the next release."
+
+  - id: M-ARC21-07
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "            accept(target['api'], allowed.acceptance, 'before')\n"
+        replace: "            pass\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_release_that_cannot_be_asked_from_outside_is_not_begun]"
+    rationale: "A customer's question that fails for a reason of its own, an account without credit, takes back every good release."
+
+  - id: M-ARC21-08
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "        if left < 0:\n"
+        replace: "        if False:\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_preparation_that_took_too_long_is_not_gone_on_with]"
+    rationale: "The time of the command runs out while the release before is being put back."
+
+  - id: M-ARC21-09
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    if base.read_bytes() != original or config() != before or any(live_id(s) != old[s] for s in moving):\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_host_that_changes_in_the_meantime_is_left_alone]"
+    rationale: "What somebody has changed on the host during the preparation is deployed unseen."
+
+  - id: M-ARC21-10
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)"
+        replace: "fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_two_deployments_never_run_at_once]"
+    rationale: "Two deployments change one host at the same time."
+
+  - id: M-ARC21-11
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    if free >= MINIMUM_FREE:\n        return\n"
+        replace: "    if free >= 0:\n        return\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_too_little_room_stops_the_deployment_and_says_what_to_do]"
+    rationale: "The images of a release fill the disk that the databases write to."
+
+  - id: M-ARC21-12
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & others:\n"
+        replace: "    if not stat.S_ISREG(info.st_mode):\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_settings_that_are_wrong_stop_everything]"
+    rationale: "Any user of the host decides what root deploys."
+
+  - id: M-ARC21-13
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "NAME.fullmatch(s) and s not in STORES for s in services"
+        replace: "NAME.fullmatch(s) for s in services"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_settings_that_are_wrong_stop_everything]"
+    rationale: "A release starts the databases again in the middle of the day."
+
+  - id: M-ARC21-14
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    if unknown:\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_settings_that_are_wrong_stop_everything]"
+    rationale: "A setting that is misspelled is left out without a word, a wait for work in flight for example."
+
+  - id: M-ARC21-15
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "        print('Waiting for work in flight', flush=True)\n"
+        replace: "        print(f'Waiting for {said}', flush=True)\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_what_everybody_can_read_says_nothing_of_the_customers_or_the_host]"
+    rationale: "The public log says how much the customers work at that moment."
+
+  - id: M-ARC21-16
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "        in_flight = wait_for_quiet(min(allowed.quiet_seconds, left)) if changed or migration else None\n"
+        replace: "        in_flight = None\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_what_everybody_can_read_says_nothing_of_the_customers_or_the_host]"
+    rationale: "Every release cuts off the Runs that are under way."
+
+  - id: M-ARC21-17
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "'-m', CHECKS, 'acceptance', '--address', asking['address'], '--model', asking['model']]"
+        replace: "'-m', CHECKS, 'acceptance', '--address', asking['address'], '--model', asking['model'],\n               '--key', own_text(Path(asking['key_file']), 0o077)]"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_complete_release_goes_live_and_is_proved_from_outside]"
+    rationale: "The key of an account stands in the list of the host's processes."
+
+  - id: M-ARC21-18
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "                      key=lambda s: s == 'nginx')\n    print(f'Preflight passed"
+        replace: "                      key=str)\n    print(f'Preflight passed"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_the_proxy_starts_last_whatever_else_takes_a_definition]"
+    rationale: "The proxy serves before what it passes on is ready."
+
+  - id: M-ARC21-19
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    compose('stop', *stopped, timeout=900)\n    record(folder, database="
+        replace: "    record(folder, database="
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_migration_is_tried_on_a_copy_then_made_behind_a_backup]"
+    rationale: "What is written while the copy is made and the database changes is in neither."
+
+  - id: M-ARC21-20
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    record(folder, database={'name': database, **dump(cid, database, folder / 'database.sql.gz')})\n"
+        replace: ""
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_migration_is_tried_on_a_copy_then_made_behind_a_backup]"
+    rationale: "A migration that goes wrong has no way back."
+
+  - id: M-ARC21-21
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    if source.returncode or b'\\n-- Dump completed' not in end:\n"
+        replace: "    if source.returncode:\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_copy_that_is_not_whole_stops_a_migration]"
+    rationale: "Half a copy of the database stands for a whole one, until somebody needs it."
+
+  - id: M-ARC21-22
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    if left:\n        run('docker', 'container', 'rm', *left.split())\n"
+        replace: ""
+    tests:
+      - "test_deployment.py::test_a_deployment[test_what_an_interrupted_start_left_is_not_in_the_way]"
+    rationale: "One deployment that was cut off keeps every later one from starting that service."
+
+  - id: M-ARC21-23
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "        if allowed and any(old[s] != new[s] for s in moving):\n"
+        replace: "        if allowed:\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_release_that_runs_already_changes_nothing]"
+    rationale: "A release that is deployed twice takes the way back to the one before."
+
+  - id: M-ARC21-24
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    if not satisfied:\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_release_that_starts_and_does_not_serve_a_customer_is_taken_back]"
+    rationale: "An API that lost a store counts as deployed."
+
+  - id: M-ARC21-25
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "        record(folder, acceptance=accept(image, allowed.acceptance, 'after'))\n"
+        replace: "        pass\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_release_that_starts_and_does_not_serve_a_customer_is_taken_back]"
+    rationale: "A release that answers no customer counts as deployed."
+
+  - id: M-ARC21-26
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "            if said == 'true 0 healthy':\n"
+        replace: "            if said.startswith('true'):\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_release_whose_container_starts_again_and_again_is_taken_back]"
+    rationale: "A container that ends and starts again and again counts as running."
+
+  - id: M-ARC21-27
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "        try:\n            take_back(backup, allowed, attempted, old, before, revision)\n"
+        replace: "        try:\n            pass\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_release_that_does_not_start_is_taken_back]"
+    rationale: "A release that does not start stays."
+
+  - id: M-ARC21-28
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "        if allowed:\n            keep_evidence(backup, attempted)\n"
+        replace: ""
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_release_that_does_not_start_is_taken_back]"
+    rationale: "Why a release did not start is gone with its containers."
+
+  - id: M-ARC21-29
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    if allowed:\n        start_on_newer(before, revision)\n    for service in attempted:\n"
+        replace: "    for service in attempted:\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_the_release_before_goes_on_with_the_database_of_a_later_one]"
+    rationale: "The release before ends at its start, because it does not know the revision of the database."
+
+  - id: M-ARC21-30
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    files, said = {BASE: proposed, NEWER_DATABASE: None}, None\n"
+        replace: "    files, said = {BASE: proposed}, None\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_the_release_before_goes_on_with_the_database_of_a_later_one]"
+    rationale: "After one release that went back, no later one makes its migrations."
+
+  - id: M-ARC21-31
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    return (json.loads((folder / 'state.json').read_text())['migration']['release_before_fits']\n            and only_adds("
+        replace: "    return (only_adds("
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_database_whose_contents_have_changed_is_not_started_on_either]"
+    rationale: "The release before starts on contents that it cannot read."
+
+  - id: M-ARC21-32
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "            and only_adds(known, shape(container('db'), stack_database(before))))\n"
+        replace: "            or not known)\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_migration_that_stopped_halfway_is_looked_at_before_anything_starts_on_it]"
+    rationale: "The release before starts on a database in which half of a change was made."
+
+  - id: M-ARC21-33
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "        if allowed:\n            end_migration()\n"
+        replace: ""
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_migration_that_goes_on_by_itself_ends_before_anything_starts_on_it]"
+    rationale: "A release starts on a database that is still being changed."
+
+  - id: M-ARC21-34
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    signal.signal(signal.SIGTERM, stop)\n"
+        replace: ""
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_deployment_that_is_told_to_stop_goes_back_and_ends]"
+    rationale: "A deployment that is told to stop leaves the host in between."
+
+  - id: M-ARC21-35
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "        signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        replace: ""
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_deployment_that_is_told_to_stop_goes_back_and_ends]"
+    rationale: "A deployment that is told to stop twice ends on its way back."
+
+  - id: M-ARC21-36
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "        if status in ('applying', 'needs a person'):\n"
+        replace: "        if status == 'applying':\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_what_cannot_be_taken_back_by_itself_is_taken_back_by_a_person]"
+    rationale: "The next release is deployed over one that nobody has put in order."
+
+  - id: M-ARC21-37
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "        if status in ('applying', 'needs a person'):\n"
+        replace: "        if status == 'needs a person':\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_deployment_that_was_cut_off_comes_before_the_next_one]"
+    rationale: "The next release takes half a deployment for what was there before."
+
+  - id: M-ARC21-38
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    if not restore_database and not revision_fits(folder, Allowed(), before, state['revision']):\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_what_cannot_be_taken_back_by_itself_is_taken_back_by_a_person]"
+    rationale: "Going back by hand starts the release before on a database that it cannot read."
+
+  - id: M-ARC21-39
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "        if not there:\n            raise RuntimeError(f'{service}: the image of before"
+        replace: "        if False:\n            raise RuntimeError(f'{service}: the image of before"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_going_back_needs_the_images_of_before]"
+    rationale: "Going back by hand stops halfway for an image that is not there."
+
+  - id: M-ARC21-40
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    dump(cid, database, later)\n"
+        replace: ""
+    tests:
+      - "test_deployment.py::test_a_deployment[test_what_cannot_be_taken_back_by_itself_is_taken_back_by_a_person]"
+    rationale: "What was written since the migration is lost for good."
+
+  - id: M-ARC21-41
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "                '--since', saved['began'], timeout=900, evidence=folder / 'deletions.log')\n"
+        replace: "                '--since', now(), timeout=900, evidence=folder / 'deletions.log')\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_what_cannot_be_taken_back_by_itself_is_taken_back_by_a_person]"
+    rationale: "What people deleted since the copy was made comes back with it."
+
+  - id: M-ARC21-42
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "    for service in sorted(stopped - set(state['services']), key=lambda s: s == 'nginx'):\n        compose('start', service)\n"
+        replace: ""
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_database_whose_contents_have_changed_is_not_started_on_either]"
+    rationale: "After going back by hand nobody reaches the platform."
+
+  - id: M-ARC21-43
+    invariant: INV-ARC-21
+    file: tools/deploy/core-production.py
+    edits:
+      - find: "            if path.stat().st_mtime < time.time() - days * 86400:\n"
+        replace: "            if False:\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_old_records_and_copies_of_the_database_do_not_stay]"
+    rationale: "Copies of the database stay on the host for as long as there are few releases."
+
+  - id: M-ARC21-44
+    invariant: INV-ARC-21
+    file: .github/workflows/deploy-core.yml
+    edits:
+      - find: "                     [[ \"$(jq -r .status <<<\"$said\")\" == deployed ]] || exit 1\n"
+        replace: ""
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_deployment_that_failed_never_reports_success]"
+    rationale: "A release that was taken back shows as deployed."
+
+  - id: M-ARC21-45
+    invariant: INV-ARC-21
+    file: .github/workflows/deploy-core.yml
+    edits:
+      - find: "                   [[ \"$status\" == Success ]]; exit ;;\n"
+        replace: "                   exit 0 ;;\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_deployment_that_failed_never_reports_success]"
+    rationale: "A deployment that failed or ran out of time shows as a success."
+
+  - id: M-ARC21-46
+    invariant: INV-ARC-21
+    file: .github/workflows/deploy-core.yml
+    edits:
+      - find: "            [[ \"$reached\" == Online ]] ||\n"
+        replace: "            [[ -n \"$reached\" ]] ||\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_an_instance_that_is_not_reached_gets_no_command]"
+    rationale: "A command waits for a host that is not reached, and may run hours later."
+
+  - id: M-ARC21-47
+    invariant: INV-ARC-21
+    file: .github/workflows/deploy-core.yml
+    edits:
+      - find: "            rm -f \"$token_file\"\n"
+        replace: ""
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_release_that_goes_live_is_told_in_the_summary]"
+    rationale: "The token of a run stays behind on its runner."
+
+  - id: M-ARC21-48
+    invariant: INV-ARC-21
+    file: .github/workflows/deploy-core.yml
+    edits:
+      - find: "            if [[ $status != 0 && -n \"$ALERT_TOPIC_ARN\" ]]; then\n"
+        replace: "            if false; then\n"
+    tests:
+      - "test_deployment.py::test_a_deployment[test_a_deployment_that_failed_never_reports_success]"
+    rationale: "Nobody is told of a deployment that failed."
+
+  - id: M-ARC21-49
+    invariant: INV-ARC-21
+    file: apps/core/src/api/entities_api/cli/deployment.py
+    edits:
+      - find: "            seen >= int(now) - lease.stall_seconds(),\n"
+        replace: "            seen >= 0,\n"
+    tests:
+      - "test_deployment.py::test_work_in_flight_is_what_somebody_waits_for_now"
+    rationale: "A Run whose worker is gone holds up every deployment to its last minute."
+
+  - id: M-ARC21-50
+    invariant: INV-ARC-21
+    file: apps/core/src/api/entities_api/cli/deployment.py
+    edits:
+      - find: "            InferenceUsageAttempt.created_at_us\n            >= int((now - REQUEST_SECONDS) * 1_000_000),\n"
+        replace: ""
+    tests:
+      - "test_deployment.py::test_work_in_flight_is_what_somebody_waits_for_now"
+    rationale: "A request that broke off days ago holds up every deployment."
+
+  - id: M-ARC21-51
+    invariant: INV-ARC-21
+    file: apps/core/src/api/entities_api/cli/deployment.py
+    edits:
+      - find: "            Run.status.not_in(sorted(ENDED_STATUSES)),\n"
+        replace: "            Run.status.in_(sorted(ENDED_STATUSES)),\n"
+    tests:
+      - "test_deployment.py::test_work_in_flight_is_what_somebody_waits_for_now"
+    rationale: "A deployment waits for Runs that have ended, and cuts off those under way."
+
+  - id: M-ARC21-52
+    invariant: INV-ARC-21
+    file: apps/core/src/api/entities_api/cli/deployment.py
+    edits:
+      - find: "            VectorStoreFile.lease_expires_at > int(now)\n"
+        replace: "            VectorStoreFile.lease_expires_at > int(now) + 86400\n"
+    tests:
+      - "test_deployment.py::test_work_in_flight_is_what_somebody_waits_for_now"
+    rationale: "A document that is being read is cut off."
+
+  - id: M-ARC21-53
+    invariant: INV-ARC-21
+    file: apps/core/src/api/entities_api/cli/deployment.py
+    edits:
+      - find: "        try:\n            ask()\n            return True\n        except Exception:\n            return False\n"
+        replace: "        try:\n            ask()\n        except Exception:\n            pass\n        return True\n"
+    tests:
+      - "test_deployment.py::test_a_store_that_the_new_api_does_not_reach_is_named[database]"
+      - "test_deployment.py::test_a_store_that_the_new_api_does_not_reach_is_named[redis]"
+      - "test_deployment.py::test_a_store_that_the_new_api_does_not_reach_is_named[qdrant]"
+    rationale: "An API that lost a store says that it reaches all of them."
+
+  - id: M-ARC21-54
+    invariant: INV-ARC-21
+    file: apps/core/src/api/entities_api/cli/deployment.py
+    edits:
+      - find: "    if client.runs.retrieve_run(run.id).status != \"completed\":\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_deployment.py::test_a_release_that_does_not_do_it_is_not_accepted[fault2-the Run did not complete]"
+    rationale: "A Run that failed is taken for an answer."
+
+  - id: M-ARC21-55
+    invariant: INV-ARC-21
+    file: apps/core/src/api/entities_api/cli/deployment.py
+    edits:
+      - find: "    if hashlib.sha256(nonce.encode()).hexdigest() not in printed:\n"
+        replace: "    if not printed:\n"
+    tests:
+      - "test_deployment.py::test_a_release_that_does_not_do_it_is_not_accepted[fault3-the second call did not read the file of the first]"
+    rationale: "A sandbox that forgets its files between two calls passes."
+
+  - id: M-ARC21-56
+    invariant: INV-ARC-21
+    file: apps/core/src/api/entities_api/cli/deployment.py
+    edits:
+      - find: "    if httpx.get(found[-1], timeout=30, follow_redirects=True).text != nonce:\n"
+        replace: "    if httpx.get(found[-1], timeout=30, follow_redirects=True).status_code != 200:\n"
+    tests:
+      - "test_deployment.py::test_a_release_that_does_not_do_it_is_not_accepted[fault5-the download of the file is not what was written]"
+    rationale: "A page of an error passes for the file."
+
+  - id: M-ARC21-57
+    invariant: INV-ARC-21
+    file: apps/core/src/api/entities_api/cli/deployment.py
+    edits:
+      - find: "    if httpx.get(f\"{address}/v1/assistants\", timeout=15).status_code != 401:\n"
+        replace: "    if False:\n"
+    tests:
+      - "test_deployment.py::test_a_release_that_does_not_do_it_is_not_accepted[fault1-a request without a key was not refused]"
+    rationale: "A release that lets everybody in goes live."
+
+  - id: M-ARC21-58
+    invariant: INV-ARC-21
+    file: apps/core/src/api/entities_api/cli/deployment.py
+    edits:
+      - find: "            for step in reversed(clean):\n                with contextlib.suppress(Exception):\n                    step()\n"
+        replace: "            pass\n"
+    tests:
+      - "test_deployment.py::test_a_release_is_asked_for_what_a_customer_does"
+    rationale: "Each deployment leaves an assistant, a thread and a file in the account that asks."
+
+  - id: M-ARC21-59
+    invariant: INV-ARC-21
+    file: apps/core/src/api/entities_api/cli/deployment.py
+    edits:
+      - find: "    return type(error).__name__ + ("
+        replace: "    return str(error) + ("
+    tests:
+      - "test_deployment.py::test_a_release_that_does_not_do_it_is_not_accepted[fault6-HTTPStatusError 429]"
+    rationale: "What a model or a customer wrote stands in the public log of a deployment."
+
+  - id: M-ARC21-60
+    invariant: INV-ARC-21
+    file: apps/core/src/api/entities_api/cli/deployment.py
+    edits:
+      - find: "                signal.alarm(ACCEPTANCE_SECONDS)\n"
+        replace: ""
+    tests:
+      - "test_deployment.py::test_a_question_without_an_answer_ends"
+    rationale: "A model that never answers keeps the host between two releases."
+
+  - id: M-ARC21-61
+    invariant: INV-ARC-21
+    file: apps/core/src/api/entities_api/cli/deployment.py
+    edits:
+      - find: "            if attempt >= attempts:\n                raise\n"
+        replace: "            raise\n"
+    tests:
+      - "test_deployment.py::test_a_model_that_is_busy_is_asked_again_a_few_times"
+    rationale: "A model that is busy for a moment takes back a good release."
+
+  - id: M-ARC21-62
+    invariant: INV-ARC-21
+    file: packages/platform/projectdavid_platform/runtime_deployment.py
+    edits:
+      - find: "    part = _part(additions, services)\n"
+        replace: "    part = additions\n"
+    tests:
+      - "test_deployment.py::test_a_release_brings_its_definitions_for_the_named_services_alone"
+    rationale: "A release brings the definitions of services that the operator did not name, the databases among them."
+
+  - id: M-ARC21-63
+    invariant: INV-ARC-21
+    file: packages/platform/projectdavid_platform/runtime_deployment.py
+    edits:
+      - find: "        \"environment \" + str(entry).split(\"=\", 1)[0] for entry in environment\n"
+        replace: "        \"environment \" + str(entry) for entry in environment\n"
+    tests:
+      - "test_deployment.py::test_a_release_brings_its_definitions_for_the_named_services_alone"
+    rationale: "The values of an operator's settings stand in the answer."
+
+  - id: M-ARC21-64
+    invariant: INV-ARC-21
+    file: tools/ci/core_components.json
+    edits:
+      - find: "        \"packages/platform/projectdavid_platform/docker/nginx/nginx.conf\",\n"
+        replace: ""
+    tests:
+      - "test_deployment.py::test_a_release_brings_its_definitions_for_the_named_services_alone"
+    rationale: "The image brings a program without a file that it reads, and the deployment stops on the host."

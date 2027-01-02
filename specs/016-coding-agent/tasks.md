@@ -806,3 +806,13 @@ phases, each reproduced first:
   One repository whose check fails no longer takes the others with it (FR-121, INV-COD-61 restated, contracts/git-push.md,
   section 12). `services/github_app.py` and `services/coding_repositories.py`; 3 test functions; the required mutants
   M-COD61-61 to -70. [done 2027-01-01]
+
+## Phase 46: how much is asked of the sandbox (2027-01-02)
+
+The maintainer asked for the board's story that the platform's limits for coding be watched before they are met.
+
+- [X] T260 [US4] Count what is asked of the sandbox and tell it to the API (FR-122, INV-COD-62; contracts/workspace-session.md,
+  section 9): `services/coding/measures.py` (new) holds the counts, `services/coding/service.py` and
+  `services/coding/workspaces.py` fill them, `services/owner_limits.py` adds the runs and shells at work, and `routers/v1.py`
+  answers the API's key. What an operator keeps of it, compares and is alarmed by is not Core's. 7 test functions in
+  `tests/invariants/test_capacity.py`; the required mutants M-COD62-01 to -18. [done 2027-01-02]
