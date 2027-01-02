@@ -30,6 +30,36 @@
 * **accounting:** integrate durable persistence into inference transport ([b7b473a](https://github.com/project-david-ai/projectdavid-core/commit/b7b473a734ba602ec29a2686e53f4bbf67fa3a09))
 * **db:** introduce durable inference usage ledger migration ([133a04f](https://github.com/project-david-ai/projectdavid-core/commit/133a04fd1c34f751908abeea4e534a6241858ae6))
 
+## [1.99.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.98.0...core-v1.99.0) (2027-01-02)
+
+
+### Features
+
+* **common:** give the Playground's coding tasks a protected assistant of their own ([cf133eb](https://github.com/project-david-ai/projectdavid-monorepo/commit/cf133eb999adb34df7e73d9d414007a50fecdbf6))
+* **core:** let an administrator end the protected key of a Portal ([3e4b8c4](https://github.com/project-david-ai/projectdavid-monorepo/commit/3e4b8c4f1b6f13a1256ec3f30f084d6f4f9e5ea2))
+* **core:** let an owner choose a workspace's repository and branch from lists ([aa933dc](https://github.com/project-david-ai/projectdavid-monorepo/commit/aa933dc748a4affb84ce8a235f55e3024dcb116e))
+* **core:** read each model family's own form of a tool call ([4b9b2a2](https://github.com/project-david-ai/projectdavid-monorepo/commit/4b9b2a2a214c5d47972bc127cfef87058185ec2d))
+* **core:** say in an assistant's summary whether it has the coding tool ([1fd2855](https://github.com/project-david-ai/projectdavid-monorepo/commit/1fd285540731162e4113d077310339c1b56263b0))
+* **core:** serve a reference of the API that says what it does ([043ed88](https://github.com/project-david-ai/projectdavid-monorepo/commit/043ed88409c22b4269c7ea9c06d3b261538a5869))
+* **core:** serve DeepSeek's own API with the customer's key ([bf386ac](https://github.com/project-david-ai/projectdavid-monorepo/commit/bf386ac2e6402d27a81a735ed9a3eb066bb665b6))
+* **core:** sign in to an MCP server that acts for a person ([6788dd7](https://github.com/project-david-ai/projectdavid-monorepo/commit/6788dd730dc39043d94aea5ac1a0e9640c772bb2))
+* **core:** sign in to MCP servers, DeepSeek's own API, native tool calls, an API reference, and images from one list of packages ([1465ada](https://github.com/project-david-ai/projectdavid-monorepo/commit/1465adae31961f759e2945c9a445c8f913e4b4f9))
+
+
+### Bug Fixes
+
+* **core:** answer every search of several at the same moment ([fe5f6ca](https://github.com/project-david-ai/projectdavid-monorepo/commit/fe5f6ca72117f12af820a123b458100ad893c31b))
+* **core:** end a cancelled reply as one on every worker ([c02c48d](https://github.com/project-david-ai/projectdavid-monorepo/commit/c02c48d9a5d00da6a54774a6cd7e0d3531a3dc44))
+* **core:** end a managed reply at its limit with the words it has ([c5acc52](https://github.com/project-david-ai/projectdavid-monorepo/commit/c5acc527867f33c5f37045fd8f2ad4dd8d12cee6))
+* **core:** fill every image from one set of packages, at its release's versions ([2160ef1](https://github.com/project-david-ai/projectdavid-monorepo/commit/2160ef146faf44d84d667d0524358c99bb782799))
+* **core:** tell a host which download a session asks for, and nothing more ([7958b5e](https://github.com/project-david-ai/projectdavid-monorepo/commit/7958b5e721021e191baa74a0e9d550a4ba687ee6))
+
+
+### Documentation
+
+* **core:** one reference for inference: models, keys, costs and failures ([0c5b7ec](https://github.com/project-david-ai/projectdavid-monorepo/commit/0c5b7ecf1507201077598dad610f1a866374b797))
+* **sdk:** examples and tables of the README that run as they stand ([a4f95f3](https://github.com/project-david-ai/projectdavid-monorepo/commit/a4f95f3ce3ad5a1f887b905772444d0def48542f))
+
 ## [1.98.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/core-v1.97.1...core-v1.98.0) (2026-12-31)
 
 

@@ -34,6 +34,15 @@
 
 * add public execution ledger response contracts ([df4377b](https://github.com/project-david-ai/entities-common/commit/df4377bef1ac334c3b45debc0d8993c897a3bfac))
 
+## [0.88.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/common-v0.87.0...common-v0.88.0) (2027-01-02)
+
+
+### Features
+
+* **common:** ask for a new Run without an id or times ([4651cc5](https://github.com/project-david-ai/projectdavid-monorepo/commit/4651cc59f94b7b2b2206a19a4411542405de7dad))
+* **common:** give the Playground's coding tasks a protected assistant of their own ([cf133eb](https://github.com/project-david-ai/projectdavid-monorepo/commit/cf133eb999adb34df7e73d9d414007a50fecdbf6))
+* **core:** sign in to MCP servers, DeepSeek's own API, native tool calls, an API reference, and images from one list of packages ([1465ada](https://github.com/project-david-ai/projectdavid-monorepo/commit/1465adae31961f759e2945c9a445c8f913e4b4f9))
+
 ## [0.87.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/common-v0.86.1...common-v0.87.0) (2026-12-31)
 
 

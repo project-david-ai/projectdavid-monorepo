@@ -4,6 +4,23 @@
 
 * **platform:** pin Core images to :1.95 (Core 1.95.0)
 
+## [1.65.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.64.0...platform-v1.65.0) (2027-01-02)
+
+### Core image reconciliation
+
+* **platform:** pin Core images to :1.99 (Core 1.99.0)
+
+
+### Features
+
+* **core:** sign in to an MCP server that acts for a person ([6788dd7](https://github.com/project-david-ai/projectdavid-monorepo/commit/6788dd730dc39043d94aea5ac1a0e9640c772bb2))
+* **core:** sign in to MCP servers, DeepSeek's own API, native tool calls, an API reference, and images from one list of packages ([1465ada](https://github.com/project-david-ai/projectdavid-monorepo/commit/1465adae31961f759e2945c9a445c8f913e4b4f9))
+
+
+### Documentation
+
+* **platform:** a first Run in the README that runs as it stands ([1c4e944](https://github.com/project-david-ai/projectdavid-monorepo/commit/1c4e94402b8834898c3beae39a6f1b4e6728991c))
+
 ## [1.64.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/platform-v1.63.1...platform-v1.64.0) (2026-12-31)
 
 ### Core image reconciliation

@@ -55,6 +55,18 @@
 
 * **orm:** add durable execution lineage and forensic audit models ([21f89d3](https://github.com/project-david-ai/projectdavid-orm/commit/21f89d385273d21e39fcc32911039fcde6457032))
 
+## [1.31.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.30.0...orm-v1.31.0) (2027-01-02)
+
+
+### Features
+
+* **core:** sign in to MCP servers, DeepSeek's own API, native tool calls, an API reference, and images from one list of packages ([1465ada](https://github.com/project-david-ai/projectdavid-monorepo/commit/1465adae31961f759e2945c9a445c8f913e4b4f9))
+
+
+### Bug Fixes
+
+* **orm:** name what the interface hands on ([29e41d6](https://github.com/project-david-ai/projectdavid-monorepo/commit/29e41d69b5a052a891415da52499435f3ff38a2b))
+
 ## [1.30.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/orm-v1.29.1...orm-v1.30.0) (2026-12-31)
 
 
