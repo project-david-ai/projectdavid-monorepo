@@ -75,6 +75,7 @@ jobs:
           : "${AWS_REGION:?}" "${AWS_ROLE_ARN:?}" "${INSTANCE_ID:?}"
           umask 077
           token_file="$(mktemp)"
+          # shellcheck disable=SC2329 # the trap below calls it
           ended() {
             local status=$?
             if [[ $status != 0 && -n "$ALERT_TOPIC_ARN" ]]; then
