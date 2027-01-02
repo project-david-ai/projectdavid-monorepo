@@ -53,6 +53,26 @@
 
 * **mcp:** expose server credential rotation ([62760ca](https://github.com/project-david-ai/projectdavid/commit/62760caebbe0cea5bf9d63dff1f150f74a633a72))
 
+## [1.136.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.135.0...sdk-v1.136.0) (2027-01-02)
+
+
+### Features
+
+* **common:** give the Playground's coding tasks a protected assistant of their own ([cf133eb](https://github.com/project-david-ai/projectdavid-monorepo/commit/cf133eb999adb34df7e73d9d414007a50fecdbf6))
+* **core:** sign in to MCP servers, DeepSeek's own API, native tool calls, an API reference, and images from one list of packages ([1465ada](https://github.com/project-david-ai/projectdavid-monorepo/commit/1465adae31961f759e2945c9a445c8f913e4b4f9))
+* **sdk:** keep one agent for each set of options, and list what a workspace can start from ([28d8b71](https://github.com/project-david-ai/projectdavid-monorepo/commit/28d8b717f16a982cef5d56a4df28638f75d07d88))
+* **sdk:** sign in to an MCP server that acts for a person ([f1caa4a](https://github.com/project-david-ai/projectdavid-monorepo/commit/f1caa4ad58879691bad112ba51a6254b4df36095))
+
+
+### Bug Fixes
+
+* **sdk:** say that an account was erased when it was ([98d1120](https://github.com/project-david-ai/projectdavid-monorepo/commit/98d1120aee19bed51b54270686baddd7ad08e930))
+
+
+### Documentation
+
+* **sdk:** examples and tables of the README that run as they stand ([a4f95f3](https://github.com/project-david-ai/projectdavid-monorepo/commit/a4f95f3ce3ad5a1f887b905772444d0def48542f))
+
 ## [1.135.0](https://github.com/project-david-ai/projectdavid-monorepo/compare/sdk-v1.134.1...sdk-v1.135.0) (2026-12-31)
 
 
