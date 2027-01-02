@@ -343,11 +343,11 @@ def test_the_proxy_stops_serving_ray_and_jaeger_and_ray_leaves_the_network(tmp_p
     assert reconcile(tmp_path, OLD_COMPUTE, packaged_nginx=NGINX)[0] == text
 
 
-def nginx_label(service):
+def nginx_label(service, name="projectdavid.nginx-config"):
     found = [
         value.partition("=")[2]
         for value in service.get("labels") or []
-        if value.startswith("projectdavid.nginx-config=")
+        if value.startswith(f"{name}=")
     ]
     assert len(found) == 1, service.get("labels")
     return found[0]
@@ -377,6 +377,99 @@ def test_a_runtime_of_a_later_release_gets_the_new_allowances_too(tmp_path):
 def test_the_label_of_the_proxy_changes_with_its_configuration():
     digest = hashlib.sha256(NGINX.encode("utf-8")).hexdigest()
     assert nginx_label(SHIPPED["nginx"]) == digest[:12]
+
+
+# ── The collector of traces, and what a container may keep and use ───────────────────
+COLLECTOR = (PACKAGE_FILES / "docker" / "otel" / "otel-config.yaml").read_text(
+    encoding="utf-8"
+)
+#: Its configuration as earlier releases shipped it: each trace went into the container's log.
+PRINTING = (FIXTURES / "otel-shipped-printing.yaml").read_text(encoding="utf-8")
+OLD_COLLECTOR = """
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:1
+    restart: always
+    command: ["--config=/etc/otel-config.yaml"]
+    volumes:
+      - ./docker/otel/otel-config.yaml:/etc/otel-config.yaml
+"""
+
+
+def with_collector(tmp_path, text=PRINTING):
+    path = tmp_path / "docker" / "otel" / "otel-config.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_an_upgrade_ends_the_printing_of_every_trace(tmp_path, caplog):
+    local = with_collector(tmp_path)
+    text, services = reconcile(tmp_path, OLD_COLLECTOR, packaged_collector=COLLECTOR)
+
+    copy = ".projectdavid-reconciled.otel-config.yaml"
+    assert services["otel-collector"]["volumes"] == [f"./{copy}:/etc/otel-config.yaml:ro"]
+    written = (tmp_path / copy).read_text(encoding="utf-8")
+    assert written.splitlines()[0].endswith("otel-config.yaml is left as it is.")
+    assert yaml.safe_load(written) == yaml.safe_load(COLLECTOR)
+    told = yaml.safe_load(COLLECTOR)
+    assert set(told["exporters"]) == {"otlp/jaeger"}
+    assert told["service"]["pipelines"]["traces"]["exporters"] == ["otlp/jaeger"]
+    assert local.read_text(encoding="utf-8") == PRINTING  # untouched
+    label = nginx_label(services["otel-collector"], "projectdavid.otel-config")
+    assert label == hashlib.sha256(COLLECTOR.encode("utf-8")).hexdigest()[:12]
+    assert label == nginx_label(SHIPPED["otel-collector"], "projectdavid.otel-config")
+    assert "every caller" not in caplog.text
+    again = reconcile(tmp_path, OLD_COLLECTOR, packaged_collector=COLLECTOR)
+    assert again[0] == text
+
+
+@pytest.mark.parametrize("own", [PRINTING + "# mine\n", COLLECTOR])
+def test_another_configuration_of_the_collector_is_left(tmp_path, own):
+    with_collector(tmp_path, own)
+    _, services = reconcile(tmp_path, OLD_COLLECTOR, packaged_collector=COLLECTOR)
+
+    assert "volumes" not in services["otel-collector"]
+    assert not list(tmp_path.glob(".projectdavid-reconciled.otel*"))
+
+
+def test_an_upgrade_bounds_the_log_and_the_memory_of_a_running_stack(tmp_path):
+    _, services = reconcile(tmp_path, OLD)
+
+    for name in ("db", "qdrant", "redis", "api", "ingestion-worker"):
+        assert services[name]["logging"] == SHIPPED[name]["logging"]
+        assert services[name]["mem_limit"] == SHIPPED[name]["mem_limit"]
+
+
+@pytest.mark.parametrize(
+    "own, left_out",
+    [
+        ("logging: {driver: awslogs, options: {awslogs-group: mine}}", ["logging"]),
+        ("logging: {driver: local}", ["logging"]),
+        ("mem_limit: 20g", []),
+        ("mem_reservation: 6g", ["mem_limit"]),
+        ("deploy: {resources: {limits: {memory: 20g}}}", ["mem_limit"]),
+        ("deploy: {resources: {reservations: {memory: 6g}}}", ["mem_limit"]),
+        ("deploy: {resources: {limits: {cpus: '3', pids: 90}}}", ["cpus", "pids_limit"]),
+        ("deploy: {replicas: 1}", []),
+    ],
+)
+def test_an_operators_own_way_to_limit_a_service_gets_no_second_one(
+    tmp_path, own, left_out
+):
+    """Docker and Compose refuse a service whose limits are said twice."""
+    service = SHIPPED["sandbox"]
+    limits = ("logging", "mem_limit", "cpus", "pids_limit", "oom_score_adj")
+    assert set(limits) <= set(service)
+    local = f"services:\n  sandbox:\n    image: {service['image']}\n    {own}\n"
+    _, services = reconcile(tmp_path, local)
+
+    added = set(services["sandbox"])
+    expected = {name for name in limits if name not in left_out}
+    if own.startswith("mem_limit"):
+        expected.discard("mem_limit")  # it has its own, which stays
+    assert added & set(limits) == expected
+    assert "deploy" not in added
 
 
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker is not installed")

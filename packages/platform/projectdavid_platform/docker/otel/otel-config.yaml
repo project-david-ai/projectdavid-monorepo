@@ -10,9 +10,6 @@ processors:
   batch:
 
 exporters:
-  debug:
-    verbosity: detailed
-
   otlp/jaeger:
     endpoint: jaeger:4317
     tls:
@@ -23,4 +20,4 @@ service:
     traces:
       receivers: [otlp]
       processors: [batch]
-      exporters: [debug, otlp/jaeger]
+      exporters: [otlp/jaeger]

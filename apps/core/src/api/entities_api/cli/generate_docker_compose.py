@@ -12,12 +12,24 @@ def generate_dev_docker_compose() -> None:
         return
 
     compose_yaml = """\
+# Docker keeps a container's log for good unless it is told how much: here each service keeps this many
+# files of this size (CONTAINER_LOG_MAX_SIZE and CONTAINER_LOG_MAX_FILES in .env).
+x-bounded-logs: &bounded-logs
+  driver: json-file
+  options:
+    max-size: "${CONTAINER_LOG_MAX_SIZE:-50m}"
+    max-file: "${CONTAINER_LOG_MAX_FILES:-3}"
+
+# The most memory that a service may take is <ITS NAME>_MEMORY_LIMIT in .env, and 0 is no limit. Where
+# the need follows your data, your models or another setting, there is none until you set one.
 services:
 
   db:
     image: mysql:8.0
     container_name: my_mysql_cosmic_catalyst
     restart: always
+    logging: *bounded-logs
+    mem_limit: ${DB_MEMORY_LIMIT:-0}
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set it in .env}
       MYSQL_DATABASE: entities_db
@@ -41,6 +53,8 @@ services:
     image: qdrant/qdrant:latest
     container_name: qdrant_server
     restart: always
+    logging: *bounded-logs
+    mem_limit: ${QDRANT_MEMORY_LIMIT:-0}
     ports:
       - "127.0.0.1:6333:6333"
       - "127.0.0.1:6334:6334"
@@ -58,6 +72,8 @@ services:
     image: redis:7
     container_name: redis
     restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: ${REDIS_MEMORY_LIMIT:-0}
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Set it in .env}"]
     ports:
       - "127.0.0.1:6379:6379"
@@ -70,6 +86,8 @@ services:
     image: ghcr.io/browserless/chromium:latest
     container_name: browserless_chromium
     restart: always
+    logging: *bounded-logs
+    mem_limit: ${BROWSER_MEMORY_LIMIT:-3g}
     # No published port: the network below has no way out, and only the API drives the browser.
     environment:
       - MAX_CONCURRENT_SESSIONS=10
@@ -84,6 +102,8 @@ services:
     image: searxng/searxng:latest
     container_name: searxng
     restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: ${SEARXNG_MEMORY_LIMIT:-1g}
     # No published port: the network below has no way out, and only the API queries SearxNG.
     volumes:
       - ./docker/searxng:/etc/searxng
@@ -109,6 +129,8 @@ services:
       dockerfile: docker/api/Dockerfile
     container_name: searxng_relay
     restart: always
+    logging: *bounded-logs
+    mem_limit: ${SEARXNG_RELAY_MEMORY_LIMIT:-256m}
     network_mode: "service:searxng"
     user: "65534:65534"
     entrypoint: ["python", "-m", "src.api.entities_api.agentegress.relay"]
@@ -131,6 +153,8 @@ services:
     image: jaegertracing/all-in-one:latest
     container_name: jaeger_ui
     restart: always
+    logging: *bounded-logs
+    mem_limit: ${JAEGER_MEMORY_LIMIT:-2g}
     environment:
       - COLLECTOR_OTLP_ENABLED=true
       # A trace goes after three days. Its memory, the default, keeps every one until it restarts.
@@ -146,6 +170,8 @@ services:
     image: otel/opentelemetry-collector-contrib:latest
     container_name: otel_collector
     restart: always
+    logging: *bounded-logs
+    mem_limit: ${OTEL_COLLECTOR_MEMORY_LIMIT:-1g}
     command: ["--config=/etc/otel-config.yaml"]
     volumes:
       - ./docker/otel/otel-config.yaml:/etc/otel-config.yaml
@@ -164,6 +190,8 @@ services:
     image: ollama/ollama:latest
     container_name: ollama
     restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: ${OLLAMA_MEMORY_LIMIT:-0}
     profiles: ["ai"]
     ports:
       - "127.0.0.1:11434:11434"
@@ -182,6 +210,8 @@ services:
       dockerfile: docker/training/Dockerfile
     container_name: training_api
     restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: ${TRAINING_API_MEMORY_LIMIT:-2g}
     profiles: ["training"]
     environment:
       - DATABASE_URL=${DATABASE_URL}
@@ -234,6 +264,8 @@ services:
       dockerfile: docker/training/Dockerfile
     container_name: training_worker
     restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: ${TRAINING_WORKER_MEMORY_LIMIT:-0}
     profiles: ["training"]
     deploy:
       resources:
@@ -294,6 +326,8 @@ services:
       dockerfile: docker/inference/Dockerfile
     container_name: inference_worker
     restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: ${INFERENCE_WORKER_MEMORY_LIMIT:-0}
     profiles: ["training"]
     deploy:
       resources:
@@ -338,6 +372,8 @@ services:
       dockerfile: docker/api/Dockerfile
     container_name: fastapi_cosmic_catalyst
     restart: always
+    logging: *bounded-logs
+    mem_limit: ${API_MEMORY_LIMIT:-4g}
     env_file:
       - .env
     environment:
@@ -418,6 +454,8 @@ services:
   ingestion-worker:
     image: thanosprime/projectdavid-core-ingestion-worker:${INGESTION_IMAGE_TAG:?Set the published ingestion image tag}
     restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: ${INGESTION_WORKER_MEMORY_LIMIT:-8g}
     environment:
       - DATABASE_URL=${DATABASE_URL}
       - QDRANT_URL=http://qdrant:6333
@@ -452,6 +490,8 @@ services:
       dockerfile: docker/router/Dockerfile
     container_name: pd_router
     restart: always
+    logging: *bounded-logs
+    mem_limit: ${ROUTER_MEMORY_LIMIT:-512m}
     environment:
       - UPSTREAM_URL=http://api:9000
       - LISTEN_PORT=9100
@@ -475,6 +515,7 @@ services:
       dockerfile: docker/sandbox/Dockerfile
     container_name: sandbox_api
     restart: always
+    logging: *bounded-logs
     # What the service's runs may take of this host together (spec 013 FR-023; INV-SBX-20). When
     # the host runs short, the sandbox yields first: half the CPU weight of another service, and
     # first in line for the kernel's out-of-memory killer. The process cap leaves room for about
@@ -582,6 +623,8 @@ services:
       dockerfile: docker/api/Dockerfile
     container_name: coding_egress
     restart: always
+    logging: *bounded-logs
+    mem_limit: ${CODING_EGRESS_MEMORY_LIMIT:-0}
     # Root only to put its network rules in place (NET_ADMIN) and to give its sockets' volume to
     # the unprivileged user that it becomes before it serves anything (CHOWN, SETUID, SETGID);
     # by then it holds no capability at all (INV-COD-15).
@@ -645,6 +688,8 @@ services:
       dockerfile: docker/api/Dockerfile
     container_name: coding_git
     restart: always
+    logging: *bounded-logs
+    mem_limit: ${CODING_GIT_MEMORY_LIMIT:-512m}
     # Root only to put its network rules in place (NET_ADMIN) and to give its volumes to the
     # unprivileged user that it becomes before it serves anything (CHOWN, SETUID, SETGID); by
     # then it holds no capability at all (INV-COD-19).
@@ -704,6 +749,8 @@ services:
       dockerfile: docker/api/Dockerfile
     container_name: agent_egress
     restart: always
+    logging: *bounded-logs
+    mem_limit: ${AGENT_EGRESS_MEMORY_LIMIT:-512m}
     # Root only to put its network rules in place (NET_ADMIN) and to give its sockets' volumes
     # to the unprivileged user that it becomes before it serves anything (CHOWN, SETUID,
     # SETGID); by then it holds no capability at all (INV-GWY-03).
@@ -750,6 +797,8 @@ services:
     image: dperson/samba
     container_name: samba_server
     restart: unless-stopped
+    logging: *bounded-logs
+    mem_limit: ${SAMBA_MEMORY_LIMIT:-512m}
     environment:
       - USERID=1000
       - GROUPID=1000
@@ -769,6 +818,8 @@ services:
     image: nginx:alpine
     container_name: nginx_proxy
     restart: always
+    logging: *bounded-logs
+    mem_limit: ${NGINX_MEMORY_LIMIT:-512m}
     ports:
       - "80:80"
     volumes:

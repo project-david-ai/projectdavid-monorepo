@@ -730,6 +730,8 @@ class Orchestrator:
     def _reconcile_compose_defaults(self) -> None:
         """Layer new packaged Compose definitions above user-owned configuration."""
         bundled = importlib.resources.files(PACKAGE_NAME)
+        nginx = bundled / "docker" / "nginx" / "nginx.conf"
+        collector = bundled / "docker" / "otel" / "otel-config.yaml"
         for filename, attribute, overlay_name in (
             (
                 BASE_COMPOSE_FILE,
@@ -756,9 +758,12 @@ class Orchestrator:
                         overlay_path=overlay,
                         supports_override=self._compose_supports_override,
                         packaged_nginx=(
-                            (bundled / "docker" / "nginx" / "nginx.conf").read_text(
-                                encoding="utf-8"
-                            )
+                            nginx.read_text(encoding="utf-8")
+                            if filename == BASE_COMPOSE_FILE
+                            else None
+                        ),
+                        packaged_collector=(
+                            collector.read_text(encoding="utf-8")
                             if filename == BASE_COMPOSE_FILE
                             else None
                         ),

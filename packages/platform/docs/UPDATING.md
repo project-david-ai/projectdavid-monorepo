@@ -146,6 +146,17 @@ for no memory or CPU cap; values of your own for `cpu_shares` and `oom_score_adj
 `docker-compose.yml` are kept. A stack that you start with `docker compose` alone has the numbers of
 that file: 8 GB and 2 CPUs, or no cap in one that version 1.63 of the platform package wrote.
 
+**Logs and memory of the containers.** Docker kept the log of a container for good. Each service now keeps
+three files of 50 MB (`CONTAINER_LOG_MAX_SIZE`, `CONTAINER_LOG_MAX_FILES`), and the collector of traces no
+longer writes every trace into its log. Each service whose need doesn't follow your data or your models has
+a limit of memory: 4 GB for the API, 8 GB for the ingestion worker, 3 GB for the browser, less for the
+others. At its limit the kernel ends a service, and Docker starts it again, where before one service could
+take the memory of all. Look at `docker stats` first if your API or your worker needs more. To change a
+limit, set `<SERVICE>_MEMORY_LIMIT` in `.env`, such as `API_MEMORY_LIMIT` or `QDRANT_MEMORY_LIMIT`; `0` is
+none, as for the databases. `logging` and limits of your own in your `docker-compose.yml` are kept. The next
+`pdavid --mode up` recreates every container once for this, the databases too: their data stays, and the
+platform is away for about a minute.
+
 **HTTPS only.** A browser that reaches Core over HTTPS is now told to use HTTPS alone for that host
 for the next five minutes (HSTS). Over plain HTTP browsers ignore this, so a stack without HTTPS works
 as before. Where the same host name also serves something else over plain HTTP, set `HSTS_MAX_AGE=`,

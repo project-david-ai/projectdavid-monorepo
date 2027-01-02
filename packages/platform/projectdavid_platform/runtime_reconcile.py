@@ -22,9 +22,12 @@ import yaml
 from dotenv import dotenv_values, set_key
 
 from .runtime_exposure import (
+    COLLECTOR,
     Override,
     apply_replacements,
     close_exposure,
+    keep_own_limits,
+    replace_shipped,
     replace_shipped_proxy,
 )
 
@@ -224,13 +227,15 @@ def reconcile_compose(
     overlay_path: Path,
     supports_override: Callable[[], bool] = lambda: True,
     packaged_nginx: Optional[str] = None,
+    packaged_collector: Optional[str] = None,
 ) -> bool:
     """Create a generated additive Compose overlay without editing user YAML.
 
     Returns whether an overlay is required. An existing non-generated file at the
     overlay location is never overwritten. No container restarts occur here.
     ``supports_override`` says whether this host's Docker Compose reads ``!override``.
-    ``packaged_nginx`` is the release's nginx.conf, for a runtime that mounts a shipped one.
+    ``packaged_nginx`` is the release's nginx.conf, for a runtime that mounts a shipped one, and
+    ``packaged_collector`` its configuration of the collector of traces.
     """
     if not local_compose.is_file():
         return False
@@ -289,6 +294,16 @@ def reconcile_compose(
             replacements,
             warnings,
         )
+    if packaged_collector is not None:
+        replace_shipped(
+            local_compose.parent,
+            current_services,
+            COLLECTOR,
+            packaged_collector,
+            replacements,
+            warnings,
+        )
+    keep_own_limits(desired_services, current_services)
     additions = _new_elements(desired, current)
     additions = {} if additions is _MISSING else additions
     _mount_new_volumes(desired, current, additions)

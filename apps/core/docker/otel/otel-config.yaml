@@ -10,9 +10,6 @@ processors:
   batch:
 
 exporters:
-  debug:
-    verbosity: detailed
-
   # Exporting to Jaeger using OTLP protocol (Jaeger All-In-One supports this)
   otlp/jaeger:
     endpoint: jaeger:4317
@@ -24,4 +21,4 @@ service:
     traces:
       receivers: [otlp]
       processors: [batch]
-      exporters: [debug, otlp/jaeger]
+      exporters: [otlp/jaeger]
