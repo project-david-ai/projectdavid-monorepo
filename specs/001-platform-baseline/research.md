@@ -280,6 +280,11 @@ Since 2027-01-02 this key is remembered like every other one (D14), and the comp
   third limit ends at 3,000 a minute; an application that serves many people from one address has those 3,000 for all of
   them together, ten times what everybody shared before. The whole key counts, not the eight characters that name it,
   because those are shown in lists and anybody could use up their owner's allowance with them.
+- **Who waits and who is refused**: a program that asks for one thing after the other never has more than one request on
+  its way, and the slow hash kept it below five a second. Without the hash (D14) the end-to-end run of an application
+  made 77 requests with one key in four seconds and was refused. So ten requests beyond the 50 wait for their turn, which
+  nginx gives every fifth of a second: such a program is as fast as before, after 50 requests at full speed. More than ten
+  would hold an application up that waits for the answers, since one busy person of it would take many of its threads.
 - **Who the visitor is**: a caller from a private network is taken for a proxy in front, and the last address of its
   `X-Forwarded-For` for the visitor, since each proxy adds one at the end and everything before it is the visitor's own
   word. A caller from a public address is the visitor itself, whatever it says.

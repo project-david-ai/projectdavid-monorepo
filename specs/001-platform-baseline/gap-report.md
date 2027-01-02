@@ -139,7 +139,7 @@ and closed; amendment 8.8.0) |
 
 The platform's deepest guarantees hold. Erasure quarantine, the execution ledger, usage
 accounting, provider secrets, MCP outbound safety, run lifecycle rules and training ownership are
-enforced in code, and each of its 4711 required mutants is killed by the suite. The
+enforced in code, and each of its 4713 required mutants is killed by the suite. The
 gaps sit at the edges, where a route or a sibling component skips the rule its neighbours follow
 (and, for the code interpreter, where the platform's default configuration does):
 
@@ -4931,10 +4931,12 @@ nine requests a second and nothing else.
 - **Fix**: the three copies of `nginx.conf` count for each key, and for each visitor where there is none (research D15); a
   refusal is a 429 with `Retry-After`. `runtime_exposure.py` takes the file to an installation that has the one of an earlier
   release. A process remembers a fingerprint of each key that it has checked and still reads the key's row at every request
-  (`dependencies.py::_is_key_of`; research D14). The SDK asks again after a 429 where it did after the 503.
+  (`dependencies.py::_is_key_of`; research D14). The SDK asks again after a 429 where it did after the 503. Without the
+  hash a program that asks for one thing after the other reached its allowance by itself, as the end-to-end run of an
+  application showed: ten requests wait for their turn now, and only what goes beyond them is refused.
 - **Proof**: `test_request_allowance.py` reads the configuration as nginx does;
   `packages/platform/tests/test_proxy_allowances.py` asks a real nginx the same. `test_iam.py` for the keys.
-- **Guard**: M-ARC18-01 to M-ARC18-17, M-IAM12-01 to M-IAM12-09.
+- **Guard**: M-ARC18-01 to M-ARC18-19, M-IAM12-01 to M-IAM12-09.
 - **Measured** on a local stack, with an application in front: of twelve people who opened a chat at the same moment 49
   requests were refused before and none after. With two processors for Core their pages took 9 to 11 seconds with the
   hashes, and 1.3 to 1.5 without.
@@ -5103,7 +5105,7 @@ nine requests a second and nothing else.
 
 - **Verified offline** (2027-01-02): 6657 invariant test cases against the real production code (349
   invariants, 19 contexts), registry checks for catalogue, markers, kill list, closed gaps and rendered
-  contracts, and the 4711 required mutants: the whole list on GitHub on 2027-01-01, and the 26 that are new or
+  contracts, and the 4713 required mutants: the whole list on GitHub on 2027-01-01, and the 28 that are new or
   have changed since. 253 of the cases and 53 of the mutants need a MySQL server on the same machine; CI runs
   them. On 4 cores the other cases took 16 minutes in three parts beside each other, with other checks beside
   them. Two cases do not pass in the container that this was measured in, with or without the change, and pass

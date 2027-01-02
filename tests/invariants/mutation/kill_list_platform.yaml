@@ -663,7 +663,7 @@ mutants:
     invariant: INV-ARC-18
     file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
     edits:
-      - find: "            limit_req zone=keyless burst=50  nodelay;\n"
+      - find: "            limit_req zone=keyless burst=60  delay=50;\n"
         replace: ""
     tests: [test_request_allowance.py::test_what_comes_without_a_key_is_counted_for_each_visitor]
     rationale: "What comes without a key is hardly limited."
@@ -775,3 +775,21 @@ mutants:
         replace: "exc.response.status_code in {500, 502, 503, 504}"
     tests: [test_request_allowance.py::test_the_sdk_asks_again_after_a_refusal_where_it_asks_again_at_all]
     rationale: "A shell session that begins while many requests come at once fails, where the SDK asked again before."
+
+  - id: M-ARC18-18
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "            limit_req zone=key     burst=60  delay=50;\n"
+        replace: "            limit_req zone=key     burst=60  nodelay;\n"
+    tests: [test_request_allowance.py::test_each_key_has_an_allowance_of_its_own_wherever_it_comes_from]
+    rationale: "A program that asks for one thing after the other is refused after a few seconds."
+
+  - id: M-ARC18-19
+    invariant: INV-ARC-18
+    file: packages/platform/projectdavid_platform/docker/nginx/nginx.conf
+    edits:
+      - find: "            limit_req zone=key     burst=60  delay=50;\n"
+        replace: "            limit_req zone=key     burst=350 delay=50;\n"
+    tests: [test_request_allowance.py::test_each_key_has_an_allowance_of_its_own_wherever_it_comes_from]
+    rationale: "Requests of one key wait for up to a minute, and an application that waits for their answers has no thread left for anybody else."

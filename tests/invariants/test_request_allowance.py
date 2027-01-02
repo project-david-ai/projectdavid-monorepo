@@ -100,7 +100,8 @@ class Proxy:
         return self.value(default, request)
 
     def counted(self, peer="172.18.0.1", **headers):
-        """Under which names a request is counted, and how many a minute and at once that lets in."""
+        """Under which names a request is counted, and how many a minute, at once and then only after
+        a wait that lets in."""
         request = SimpleNamespace(
             peer=peer, headers={k.replace("_", "-"): v for k, v in headers.items()}
         )
@@ -114,11 +115,13 @@ class Proxy:
         limits = {}
         for words, _ in self.core:
             if words[0] == "limit_req":
-                assert "nodelay" in words
                 settings = dict(word.split("=", 1) for word in words[1:] if "=" in word)
                 source, rate = zones[settings["zone"]]
+                burst = int(settings["burst"])
+                # nginx lets nobody in at once where neither word says so.
+                free = burst if "nodelay" in words else int(settings.get("delay", 0))
                 if name := self.value(source, request):  # an empty one is not counted
-                    limits[settings["zone"], name] = (rate, int(settings["burst"]))
+                    limits[settings["zone"], name] = (rate, free, burst - free)
         return limits
 
 
@@ -140,8 +143,10 @@ def proxies(code_root):
 
 #: Two keys that are the same in the eight characters by which Core finds a key.
 ONE, OTHER = "ea_Ab3dEfGh1jKlMnOpQrStU", "ea_Ab3dEZZZZZZZZZZZZZZZZ"
-#: What everybody may ask for, and what one visitor may ask for whatever it presents.
-ALLOWANCE, LAST = (300, 50), (3000, 500)
+#: What everybody may ask for, and what one visitor may ask for whatever it presents. Ten requests
+#: may wait for their turn: enough for a program that asks for one thing after the other, and only
+#: two seconds for an application that waits for all of them.
+ALLOWANCE, LAST = (300, 50, 10), (3000, 500, 0)
 
 
 @pytest.mark.invariant("INV-ARC-18")

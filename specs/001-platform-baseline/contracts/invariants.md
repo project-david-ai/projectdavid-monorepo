@@ -18,7 +18,7 @@ Each bounded context has its own Spec Kit spec, linked from its section below; t
 | architecture | 18 | 0 | 0 | 18 |
 | **all** | 347 | 2 | 0 | 349 |
 
-2075 test functions prove them, 248 gaps are registered (3 open, 245 closed) and 4711 mutants are required to be killed.
+2075 test functions prove them, 248 gaps are registered (3 open, 245 closed) and 4713 mutants are required to be killed.
 
 ## Identity and access (`identity`)
 
@@ -3116,12 +3116,12 @@ The reference of the API says what Core does. Every operation, every parameter a
 
 ### INV-ARC-18: architecture, enforced
 
-The proxy of the shipped stack counts the requests of each API key by themselves: 300 a minute and 50 at once. Nobody uses up what another has, and an application that calls for many people, each with a key of their own, is not taken for one caller. What comes without a key is counted for each visitor, with the same allowance, and no visitor gets further than ten times that, whatever it presents. Only a proxy in front, on a private network, says who the visitor is. Whoever is refused gets 429, in the form of Core's errors, with the time to wait, and no error log takes the address of that request. Where the SDK repeats a request after an error of the server, it repeats one that was refused. An upgrade brings this to an installation that has the `nginx.conf` of an earlier release; one of the operator's own stays.
+The proxy of the shipped stack counts the requests of each API key by themselves: 300 a minute and 50 at once. Ten more wait for their turn, two seconds at most, so a program that asks for one thing after the other is slowed down and never refused. Nobody uses up what another has, and an application that calls for many people, each with a key of their own, is not taken for one caller. What comes without a key is counted for each visitor, with the same allowance, and no visitor gets further than ten times that, whatever it presents. Only a proxy in front, on a private network, says who the visitor is. Whoever is refused gets 429, in the form of Core's errors, with the time to wait, and no error log takes the address of that request. Where the SDK repeats a request after an error of the server, it repeats one that was refused. An upgrade brings this to an installation that has the `nginx.conf` of an earlier release; one of the operator's own stays.
 
 - Code: `packages/platform/docker/nginx/nginx.conf`, `packages/platform/projectdavid_platform/docker/nginx/nginx.conf`, `apps/core/docker/nginx/nginx.conf`, `packages/platform/projectdavid_platform/runtime_exposure.py::replace_shipped_proxy`, `packages/sdk/src/projectdavid/clients/assistants_client.py::AssistantsClient`, `packages/sdk/src/projectdavid/clients/tools.py::ToolsClient`, `packages/sdk/src/projectdavid/clients/computer_client.py::ComputerClient`
 - Tests: `test_request_allowance.py`: `test_a_refusal_says_when_to_ask_again_and_is_written_to_no_error_log`, `test_an_upgrade_brings_the_allowances_to_a_runtime_of_an_earlier_release`, `test_each_key_has_an_allowance_of_its_own_wherever_it_comes_from`, `test_only_a_proxy_in_front_says_who_the_visitor_is`, `test_the_sdk_asks_again_after_a_refusal_where_it_asks_again_at_all`, `test_what_comes_without_a_key_is_counted_for_each_visitor`
 - Closed gaps: GAP-276 (high)
-- Mutants: M-ARC18-01 to M-ARC18-17
+- Mutants: M-ARC18-01 to M-ARC18-19
 
 ## Gap register
 

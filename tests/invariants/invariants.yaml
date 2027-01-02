@@ -6935,15 +6935,16 @@ invariants:
     kind: architecture
     context: platform
     rule: >-
-      The proxy of the shipped stack counts the requests of each API key by themselves: 300 a minute and
-      50 at once. Nobody uses up what another has, and an application that calls for many people, each with
-      a key of their own, is not taken for one caller. What comes without a key is counted for each visitor,
-      with the same allowance, and no visitor gets further than ten times that, whatever it presents. Only a
-      proxy in front, on a private network, says who the visitor is. Whoever is refused gets 429, in the form
-      of Core's errors, with the time to wait, and no error log takes the address of that request. Where the
-      SDK repeats a request after an error of the server, it repeats one that was refused. An upgrade brings
-      this to an installation that has the `nginx.conf` of an earlier release; one of the operator's own
-      stays.
+      The proxy of the shipped stack counts the requests of each API key by themselves: 300 a minute and 50
+      at once. Ten more wait for their turn, two seconds at most, so a program that asks for one thing after
+      the other is slowed down and never refused. Nobody uses up what another has, and an application that
+      calls for many people, each with a key of their own, is not taken for one caller. What comes without a
+      key is counted for each visitor, with the same allowance, and no visitor gets further than ten times
+      that, whatever it presents. Only a proxy in front, on a private network, says who the visitor is.
+      Whoever is refused gets 429, in the form of Core's errors, with the time to wait, and no error log
+      takes the address of that request. Where the SDK repeats a request after an error of the server, it
+      repeats one that was refused. An upgrade brings this to an installation that has the `nginx.conf` of
+      an earlier release; one of the operator's own stays.
     status: enforced
     code:
       - packages/platform/docker/nginx/nginx.conf

@@ -478,12 +478,14 @@ The platform CLI validates an offline license signed by Project David.
   `apps/core/src/api/entities_api/reference/words.py`).
 - **FR-037** (an allowance of requests): The proxy of the shipped stack MUST count the requests of each API key by
   themselves, 300 a minute and 50 at once, wherever they come from, and those without a key for each visitor, with the
-  same numbers. It MUST NOT let one visitor further than ten times that, whatever it presents. It MUST take a visitor's
-  address from a proxy in front, where that one is on a private network, and from nobody else. A refusal MUST be a 429
-  in the form of Core's errors and of the compatible APIs', MUST say when to ask again, and MUST NOT bring the address of
-  the request into the error log, where the signature of a download link would stand. Nothing is done with a request that
-  was refused, so the SDK MUST repeat it where it repeats one that the server failed. An upgrade MUST bring this to an
-  installation whose `nginx.conf` is one that a release shipped, and MUST leave one of the operator's own as it is.
+  same numbers. It MUST let ten more wait for their turn, so that a program that asks for one thing after the other is
+  slowed down and never refused, and nobody waits longer than two seconds. It MUST NOT let one visitor further than ten
+  times that, whatever it presents. It MUST take a visitor's address from a proxy in front, where that one is on a
+  private network, and from nobody else. A refusal MUST be a 429 in the form of Core's errors and of the compatible
+  APIs', MUST say when to ask again, and MUST NOT bring the address of the request into the error log, where the
+  signature of a download link would stand. Nothing is done with a request that was refused, so the SDK MUST repeat it
+  where it repeats one that the server failed. An upgrade MUST bring this to an installation whose `nginx.conf` is one
+  that a release shipped, and MUST leave one of the operator's own as it is.
   Invariant: INV-ARC-18 ([tasks.md](tasks.md) T261; the numbers are in `nginx.conf`, the change of a deployment with files
   of its own is in [plan.md](plan.md)).
 

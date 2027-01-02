@@ -15,7 +15,7 @@ python -m pytest -m mutation                         # the same, as part of the 
 
 A mutant edit names an exact fragment and how often it occurs. When a refactor moves the code, the fragment no longer matches and the registry check fails, so the list cannot silently stop testing anything.
 
-The list has 4711 mutants. The 2104 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
+The list has 4713 mutants. The 2104 of the context `coding` stand in [lists of its own](../../../specs/016-coding-agent/contracts/mutation-kill-list.md), so that this file stays below the size that the repository allows; the others follow.
 
 | Mutant | Invariant | File | Fault | Tests that must fail |
 |---|---|---|---|---|
@@ -1794,6 +1794,8 @@ The list has 4711 mutants. The 2104 of the context `coding` stand in [lists of i
 | M-ARC18-15 | INV-ARC-18 | `packages/sdk/src/projectdavid/clients/assistants_client.py` | An agent that is made or changed while many requests come at once fails, where the SDK asked again before. | `test_the_sdk_asks_again_after_a_refusal_where_it_asks_again_at_all` |
 | M-ARC18-16 | INV-ARC-18 | `packages/sdk/src/projectdavid/clients/tools.py` | A tool that is made while many requests come at once fails, where the SDK asked again before. | `test_the_sdk_asks_again_after_a_refusal_where_it_asks_again_at_all` |
 | M-ARC18-17 | INV-ARC-18 | `packages/sdk/src/projectdavid/clients/computer_client.py` | A shell session that begins while many requests come at once fails, where the SDK asked again before. | `test_the_sdk_asks_again_after_a_refusal_where_it_asks_again_at_all` |
+| M-ARC18-18 | INV-ARC-18 | `packages/platform/projectdavid_platform/docker/nginx/nginx.conf` | A program that asks for one thing after the other is refused after a few seconds. | `test_each_key_has_an_allowance_of_its_own_wherever_it_comes_from` |
+| M-ARC18-19 | INV-ARC-18 | `packages/platform/projectdavid_platform/docker/nginx/nginx.conf` | Requests of one key wait for up to a minute, and an application that waits for their answers has no thread left for anybody else. | `test_each_key_has_an_allowance_of_its_own_wherever_it_comes_from` |
 | M-RUN08-01 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Each Run of a chat is told its own second, so none begins like the one before it (GAP-87). | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]`, `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-02 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Every model is told the hour alone, also where no host could serve anything again for it. | `test_the_clock_is_the_runs_start_and_names_the_hour_where_a_prompt_is_served_again` |
 | M-RUN08-03 | INV-RUN-08 | `apps/core/src/api/entities_api/orchestration/mixins/context_mixin.py` | Ergo's worker, which has no such flag, goes on telling every Run its own second. | `test_each_run_of_a_chat_goes_on_from_all_that_the_one_before_was_sent[ergo]` |
