@@ -71,9 +71,15 @@ class AssistantsClient(BaseAPIClient):
                 resp.raise_for_status()
                 return resp
             except httpx.HTTPStatusError as exc:
-                if exc.response.status_code in {500, 503} and attempt < retries - 1:
+                # 429: too many requests came at once, and nothing was done with this one.
+                if (
+                    exc.response.status_code in {429, 500, 503}
+                    and attempt < retries - 1
+                ):
                     logging_utility.warning(
-                        "Retrying request due to server error (attempt %d)", attempt + 1
+                        "Retrying request after status %d (attempt %d)",
+                        exc.response.status_code,
+                        attempt + 1,
                     )
                     time.sleep(2**attempt)
                 else:

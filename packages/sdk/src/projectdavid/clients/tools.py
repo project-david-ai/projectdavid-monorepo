@@ -62,7 +62,8 @@ class ToolsClient(BaseAPIClient):
 
     def _request_with_retries(self, method: str, url: str, **kwargs) -> httpx.Response:
         """
-        Executes HTTP requests with exponential backoff for 5xx errors.
+        Executes HTTP requests with exponential backoff for 5xx errors and for 429: too many
+        requests came at once, and nothing was done with this one.
         """
         retries = 3
         for attempt in range(retries):
@@ -72,11 +73,12 @@ class ToolsClient(BaseAPIClient):
                 return resp
             except httpx.HTTPStatusError as exc:
                 if (
-                    exc.response.status_code in {500, 502, 503, 504}
+                    exc.response.status_code in {429, 500, 502, 503, 504}
                     and attempt < retries - 1
                 ):
                     LOG.warning(
-                        "ToolsClient: Retrying request due to server error (attempt %d)",
+                        "ToolsClient: Retrying request after status %d (attempt %d)",
+                        exc.response.status_code,
                         attempt + 1,
                     )
                     time.sleep(2**attempt)
