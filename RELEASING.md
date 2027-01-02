@@ -196,6 +196,11 @@ deployed this way. The workflow and `tools/deploy/` say what it does. Before it 
 reports what the sandbox's container boundary lacks on the host (`Sandbox boundary: …` in the log);
 it goes on either way.
 
+It refuses a release whose migrations (`apps/core/migrations`, `alembic.ini`) are not byte for byte
+those of the running one, because a migration needs an approval of its own. A released migration is
+therefore never edited, not even its imports: Ruff leaves unused ones alone there, and
+`tools/tests/test_core_deployment.py` fails as soon as one of the files has changed.
+
 ## If something goes wrong
 
 - **A publish job failed**: re-run it from the Actions tab. The tag exists, the build is

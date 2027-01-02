@@ -32,7 +32,7 @@ Every operation emits a structured log line:
 from __future__ import annotations
 
 import logging
-from typing import List
+from typing import Any, List
 
 import sqlalchemy as sa
 from alembic import op
